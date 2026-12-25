@@ -3,7 +3,7 @@ title: 用 GitHub App 部署私有儲存庫
 description: 替叢集建立 GitHub App 並開放給專案，成員就能直接挑 GitHub 儲存庫部署，不用另外設定部署金鑰。
 ---
 
-設定好叢集的 GitHub App，專案成員新增服務時就能直接挑 GitHub 儲存庫，私有儲存庫也不用另外加部署金鑰或權杖。做法是先在**叢集** → **設定** → **GitHub App** 建立 App，安裝到放儲存庫的 GitHub 帳號或組織，再開放給專案。也可以直接從專案的**從 Git 部署**按**連結 GitHub**，畫面會一步步帶你做完。
+設定好叢集的 GitHub App，專案成員新增服務時就能直接挑 GitHub 儲存庫，私有儲存庫也不用另外加部署金鑰或權杖。做法是先在**叢集** → **設定** → **從 GitHub 部署**建立 App，安裝到放儲存庫的 GitHub 帳號或組織，再開放給專案。也可以直接從專案的**從 Git 部署**按**連結 GitHub**，畫面會一步步帶你做完。
 
 ## 開始之前
 
@@ -16,17 +16,16 @@ description: 替叢集建立 GitHub App 並開放給專案，成員就能直接�
 <Steps>
 <Step>
 
-### 填入 App 的名稱
+### 選擇帳號
 
-到**叢集** → **設定** → **GitHub App**，按**建立 GitHub App**，填入：
+到**叢集** → **設定** → **從 GitHub 部署**，按**連結 GitHub**，選擇**自己的帳號**，或選擇**組織**並填入組織名稱。App 的名稱已經填好，要修改名稱或設定 Webhook 時，展開**App 名稱和 Webhook**：
 
 | 欄位 | 填寫方式 |
 | --- | --- |
 | **在 GitHub 上的名稱** | 預設是「Zeabur 開源版」加上叢集名稱，最多 34 個字元，不能和 GitHub 上其他 App 同名。 |
-| **組織** | 留空就建在你自己的帳號下。 |
 | **Webhook 網址** | `https://` 開頭。Zeabur Builder 有開 Webhook 接收器才需要填。沒填時，Zeabur Builder 每分鐘去 GitHub 檢查一次有沒有新提交。 |
 
-![建立 GitHub App 的表單，有在 GitHub 上的名稱、組織和 Webhook 網址，按前往 GitHub 繼續](../images/shots/github-app-create.avif)
+![連結 GitHub 的表單，選擇自己的帳號或組織，按前往 GitHub 繼續](../images/shots/github-app-create.avif)
 
 </Step>
 <Step>
@@ -35,7 +34,7 @@ description: 替叢集建立 GitHub App 並開放給專案，成員就能直接�
 
 按**前往 GitHub**，在 GitHub 確認建立。這個 App 不公開，權限只有讀取儲存庫內容、寫入提交狀態。填了 Webhook 網址時，App 也會收到 push 事件。
 
-GitHub 會把你帶回 Zeabur 開源版。檢查要寫入的機密變數（私密金鑰不會顯示），按**儲存 GitHub App**。從按下**建立 GitHub App** 算起，一小時內要完成這一步。
+GitHub 會把你帶回 Zeabur 開源版。檢查要寫入的機密變數（私密金鑰不會顯示），按**儲存 GitHub App**。從按下**前往 GitHub** 算起，一小時內要完成這一步。
 
 叢集已經有 App 時，新 App 會取代舊的。用舊 App 建置的服務，要等你把新 App 開放給這些服務的專案，才會再抓到新提交。
 
@@ -44,9 +43,9 @@ GitHub 會把你帶回 Zeabur 開源版。檢查要寫入的機密變數（私�
 
 ### 安裝到放儲存庫的帳號
 
-按**安裝到 GitHub**，在 GitHub 選帳號或組織，再選**所有儲存庫**或指定的儲存庫。回到 Zeabur 開源版，**已安裝的帳號**會列出這個帳號。
+按**安裝到 GitHub**，在 GitHub 選帳號或組織，再選**所有儲存庫**或指定的儲存庫。回到 Zeabur 開源版，**從 GitHub 部署**會列出這個帳號。之後要加入其他帳號，按**新增 GitHub 帳號**。
 
-![叢集的 GitHub 分頁，已安裝的帳號 acme 和 bob，各寫出開放給哪些專案](../images/shots/github-app-installed.avif)
+![叢集設定的從 GitHub 部署，列出帳號 acme 和 bob，各寫出開放給哪些專案](../images/shots/github-app-installed.avif)
 
 </Step>
 <Step>

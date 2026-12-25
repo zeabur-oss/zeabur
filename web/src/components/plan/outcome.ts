@@ -50,7 +50,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
   const { project, plan, ask, t, locale, view, navigate } = confirmed
   const id = toast.loading(t("plan.applying"), { description: ask.title })
   try {
-    const { applied } = await applyPlan(project, ask.changes, plan, ask.via)
+    const { applied } = await applyPlan(project, ask.changes, plan, ask)
     const undo = confirmed.undo?.(applied)
     markCreated(ask.changes)
     void projectChanged(project)

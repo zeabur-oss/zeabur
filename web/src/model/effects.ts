@@ -1,9 +1,9 @@
 // What an apply that stopped had done, from the members the server sends with its problem, never
 // from the wording of `detail`.
 import type { Problem, Schemas } from "@/api/client"
-import { deletionAt } from "@/model/undo"
 
 type Written = Schemas.AppliedObject
+type Named = Pick<Schemas.PlanTarget, "apiVersion" | "kind" | "name">
 
 export interface Effects {
   /** The writes kube-apiserver confirmed, in order. */
@@ -48,113 +48,52 @@ const unchanged = (before: Schemas.PlannedObject, after: Schemas.PlannedObject) 
     : before.beforeYaml === after.beforeYaml
 
 export function verdictOf(uncertain: Written, reviewed: Planned, now: Planned): Verdict {
-  const before = reviewed.objects.find((object) => same(uncertain, object))
-  const after = now.objects.find((object) => same(uncertain, object))
+  const before = reviewed.objects.find((object) => same(uncertain, object.target))
+  const after = now.objects.find((object) => same(uncertain, object.target))
   if (!after) return "made"
   if (before?.uid && after.uid && before.uid !== after.uid) return "replaced"
   if (before && unchanged(before, after)) return "notMade"
   return after.write.type !== "delete" && after.changes.length === 0 ? "made" : "unsure"
 }
 
-/** The same from a refusal of the new plan; `undefined` when it says nothing about the write. */
-export function verdictOfRefusal(
-  { object, change }: Uncertain,
-  refusal: Problem,
-): Verdict | undefined {
-  if ((refusal.at?.change ?? change) !== change) return undefined
-  if (object.verb === "delete" && refusal.kind === "not-found") return "made"
-  if (object.verb === "create" && refusal.kind === "already-exists") return "exists"
-  return undefined
+/** Whether `refusal` of the new plan says that the object to create, whose answer was lost, is there. */
+export const existsNow = (uncertain: Written, { kind, failed }: Problem): boolean =>
+  uncertain.verb === "create" &&
+  kind === "already-exists" &&
+  failed != null &&
+  same(uncertain, failed.object)
+
+const same = (a: Named, b: Named) =>
+  a.apiVersion === b.apiVersion && a.kind === b.kind && a.name === b.name
+
+/** The objects of a plan whose apply stopped, for a new plan of the same changes. The server works
+ * out what is left from them. */
+export type Resume = Schemas.ResumedObject[]
+
+/** `plan` after its apply stopped with `problem`; `earlier` when that plan was itself of what was
+ * left. The writes confirmed are the first ones of the plan. */
+export function resumeOf(plan: Planned, problem: Problem, earlier: Resume = []): Resume {
+  const { done } = effectsOf(problem) ?? { done: [] }
+  const planned = plan.objects.map(({ target, uid, write }, i) => ({
+    target,
+    uid: done[i]?.uid ?? uid,
+    deletes: write.type === "delete",
+    done: i < done.length,
+  }))
+  const before = earlier.filter((o) => !planned.some(({ target }) => same(o.target, target)))
+  return [...before, ...planned]
 }
 
-/** The changes without the one that `refusal` says is about an object already gone, or already
- * there; `undefined` for another refusal, or when no other change is left. */
-export function withoutRefused(changes: readonly Schemas.Change[], refusal: Problem) {
-  const index = refusal.at?.change
-  if (index === undefined || !["not-found", "already-exists"].includes(refusal.kind))
-    return undefined
-  const others = changes.filter((_, i) => i !== index)
-  return others.length > 0 ? others : undefined
-}
+/** `resume` with `object` taken as created, whoever created it. */
+export const accepted = (resume: Resume, object: Written): Resume =>
+  resume.map((o) => (same(o.target, object) ? { ...o, uid: undefined, done: true } : o))
 
-/** The write whose answer was lost, and the change that asks for it in the new plan. */
-export interface Uncertain {
-  object: Written
-  change?: number
-}
-
-const same = (a: Written, { target }: Schemas.PlannedObject) =>
-  a.apiVersion === target.apiVersion && a.kind === target.kind && a.name === target.name
-
-/** What an apply of `plan` that stopped leaves to do. */
-export interface Rest {
-  /** Empty when nothing is left, or when it cannot be asked for again without what is done. */
-  changes: Schemas.Change[]
-  uncertain?: Uncertain
-  /** The objects after the write it stopped at, which were not sent. */
-  notSent: Schemas.PlanTarget[]
-}
-
-/** A change, and the objects of the plan it stands for where the plan says. */
-interface Part {
-  change: Schemas.Change
-  objects: Schemas.PlannedObject[]
-}
-
-/**
- * A plan of a creation refuses an object that is there, and one of a deletion an object that is
- * gone. So a creation or deletion that is partly done is asked for again object by object, as it
- * was reviewed. Any other change is planned again whole, and leaves what already is as asked.
- */
-export function restOf(changes: readonly Schemas.Change[], plan: Planned, problem: Problem): Rest {
-  const { done, uncertain } = effectsOf(problem) ?? { done: [] }
-  const isDone = (object: Schemas.PlannedObject) => done.some((written) => same(written, object))
-  const isUncertain = (object: Schemas.PlannedObject) =>
-    uncertain !== undefined && same(uncertain, object)
-  const partsOf = (change: Schemas.Change, index: number): Part[] | undefined => {
-    const objects = plan.objects.filter((object) => object.change === index)
-    const whole = [{ change, objects }]
-    if (!creations.has(change.op)) return whole
-    const left = objects.filter((object) => !isDone(object))
-    const untouched = left.length === objects.length && !left.some(isUncertain)
-    if (untouched || (objects.length === 1 && left.length === 1)) return whole
-    return eachCreated(left) ?? (left.length === objects.length ? whole : undefined)
-  }
-  // The plan does not say which change deletes an object, so only a request of nothing but
-  // deletions is taken apart.
-  const parts = changes.every(({ op }) => op === "delete")
-    ? [eachDeleted(plan.objects.filter((object) => !isDone(object)))]
-    : changes.map(partsOf)
-  const known = parts.every((part) => part !== undefined) ? parts.flat() : []
-  const at = known.findIndex(({ objects }) => objects.some(isUncertain))
-  return {
-    changes: known.map(({ change }) => change),
-    uncertain: uncertain && {
-      object: uncertain,
-      change: at >= 0 ? at : known.length === 1 ? 0 : undefined,
-    },
-    notSent: problem.failed
-      ? plan.objects.slice(problem.failed.step + 1).map(({ target }) => target)
-      : [],
-  }
-}
-
-/** A creation of each object; `undefined` when the apply was to fill one in, such as a generated
- * password, which the plan shows only as a stand-in. */
-function eachCreated(objects: Schemas.PlannedObject[]): Part[] | undefined {
-  const parts = objects.flatMap((object) =>
-    object.write.type === "create" && !object.fills?.length
-      ? [{ change: { op: "create" as const, object: object.write.body }, objects: [object] }]
-      : [],
+/** The objects `plan` still has to write: a change that already is as asked writes nothing. */
+export const leftOf = ({ objects }: Planned) =>
+  objects.filter(
+    ({ write, changes }) =>
+      write.type === "create" || write.type === "delete" || changes.length > 0,
   )
-  return parts.length === objects.length ? parts : undefined
-}
-
-/** A deletion of each object; `undefined` when the plan also changes one that stays. */
-function eachDeleted(objects: Schemas.PlannedObject[]): Part[] | undefined {
-  if (!objects.every(({ write }) => write.type === "delete")) return undefined
-  return objects.map((object) => ({ change: deletionAt(object.target), objects: [object] }))
-}
 
 const creations = new Set<Schemas.Change["op"]>([
   "create",

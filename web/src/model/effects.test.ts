@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Problem, Schemas } from "@/api/client"
-import { effectsOf, restOf, verdictOf, verdictOfRefusal, withoutRefused } from "@/model/effects"
+import { accepted, effectsOf, existsNow, leftOf, resumeOf, verdictOf } from "@/model/effects"
 import { kubeObject, plannedObject } from "@/test/fixtures"
 
 const written = (name: string, verb = "patch"): Schemas.AppliedObject => ({
@@ -58,107 +58,59 @@ describe("what an apply that stopped had done", () => {
   })
 })
 
-describe("what is left to do", () => {
-  const create = (name: string): Schemas.Change => ({ op: "create", yaml: name })
-  const changes = ["a", "b", "c"].map(create)
-  const reviewed = plan(
-    ...["a", "b", "c"].map((name, change) =>
-      object(name, { change, write: { type: "create", body: kubeObject() } }),
-    ),
-  )
+describe("what a new plan is told of the one that stopped", () => {
+  const deletion = (name: string) =>
+    object(name, { uid: `u-${name}`, write: { type: "delete", resourceVersion: "1" } })
+  const creation = (name: string) =>
+    object(name, { uid: undefined, write: { type: "create", body: kubeObject() } })
+  const said = (resume: ReturnType<typeof resumeOf>) =>
+    resume.map(({ target, uid, deletes, done }) => [target.name, uid, deletes, done])
 
-  test("a confirmed creation is not planned again, and the rest keeps its place", () => {
-    const rest = restOf(
-      changes,
-      reviewed,
-      problem({
-        applied: [written("a", "create")],
-        unknown: written("b", "create"),
-        failed: { step: 1, dryRun: false, object: written("b", "create") },
-      }),
-    )
-    expect(rest.changes).toEqual([create("b"), create("c")])
-    expect(rest.uncertain).toEqual({ object: written("b", "create"), change: 0 })
-    expect(rest.notSent.map(({ name }) => name)).toEqual(["c"])
-  })
-
-  test("a service whose objects are partly created is finished object by object", () => {
-    const service = { op: "createImageService", name: "a" } as Schemas.Change
-    const made = (name: string, over: Partial<Schemas.PlannedObject> = {}) =>
-      object(name, {
-        change: 0,
-        write: { type: "create", body: kubeObject({ kind: name }) },
-        ...over,
-      })
-    const stopped = problem({ applied: [written("a", "create")], unknown: written("b", "create") })
-    const rest = restOf([service], plan(made("a"), made("b"), made("c")), stopped)
-    expect(rest.changes).toEqual([
-      { op: "create", object: kubeObject({ kind: "b" }) },
-      { op: "create", object: kubeObject({ kind: "c" }) },
+  test("every object is named, the confirmed ones as done with the uid they were written with", () => {
+    const stopped = problem({
+      applied: [{ ...written("a", "create"), uid: "u-new" }],
+      unknown: written("b", "delete"),
+    })
+    expect(said(resumeOf(plan(creation("a"), deletion("b"), object("c")), stopped))).toEqual([
+      ["a", "u-new", false, true],
+      ["b", "u-b", true, false],
+      ["c", "u1", false, false],
     ])
-    expect(rest.uncertain?.change).toBe(0)
-
-    const filled = made("c", { fills: [{ type: "deployKey" }] })
-    expect(restOf([service], plan(made("a"), made("b"), filled), stopped).changes).toEqual([])
-    const untouched = problem({ unknown: written("a", "create") })
-    expect(restOf([service], plan(made("a"), filled), untouched).changes).toEqual([service])
   })
 
-  test("a deletion that is partly done asks only for the objects still to delete", () => {
-    const deletion = (name: string) =>
-      object(name, { write: { type: "delete", resourceVersion: "1" } })
-    const web: Schemas.Change = {
-      op: "delete",
-      resource: { group: "apps", version: "v1", resource: "deployments" },
-      name: "a",
-      owned: true,
-    }
-    const rest = restOf(
-      [web],
-      plan(deletion("a"), deletion("b")),
+  test("a second stop keeps what the first one had done", () => {
+    const first = resumeOf(
+      plan(deletion("a"), deletion("b"), deletion("c")),
       problem({ applied: [written("a", "delete")] }),
     )
-    expect(rest.changes).toEqual([{ op: "delete", resource: web.resource, name: "b" }])
-
-    const edited = plan(deletion("a"), object("stays"))
-    const stopped = problem({ applied: [written("a", "delete")] })
-    expect(restOf([web], edited, stopped).changes).toEqual([])
-  })
-
-  test("the deletion of a project is asked for again as it was", () => {
-    const project: Schemas.Change = { op: "deleteProject" }
-    const namespace = object("shop", { write: { type: "delete", resourceVersion: "1" } })
-    const rest = restOf([project], plan(namespace), problem({ unknown: written("shop", "delete") }))
-    expect(rest.changes).toEqual([project])
-    expect(rest.uncertain?.change).toBe(0)
-  })
-
-  test("goes on without a change whose object is already gone or there, and no other", () => {
-    const refused = (kind: Problem["kind"], change: number) => problem({ kind, at: { change } })
-    expect(withoutRefused(changes, refused("not-found", 1))).toEqual([create("a"), create("c")])
-    expect(withoutRefused(changes, refused("invalid", 1))).toBeUndefined()
-    expect(withoutRefused(changes.slice(0, 1), refused("already-exists", 0))).toBeUndefined()
-  })
-
-  test("a change that writes several objects is planned again whole", () => {
-    const edit: Schemas.Change = {
-      op: "scale",
-      workload: { kind: "Deployment", name: "a" },
-      replicas: 2,
-    }
-    const rest = restOf(
-      [edit],
-      plan(object("a", { change: 0 }), object("b", { change: 0 })),
-      problem({ applied: [written("a")] }),
+    const second = resumeOf(
+      plan(deletion("b"), deletion("c")),
+      problem({ applied: [written("b", "delete")] }),
+      first,
     )
-    expect(rest.changes).toEqual([edit])
-    expect(rest.uncertain).toBeUndefined()
+    expect(said(second)).toEqual([
+      ["a", "u-a", true, true],
+      ["b", "u-b", true, true],
+      ["c", "u-c", true, false],
+    ])
+  })
 
-    // The plan names only the objects that a change creates.
-    const build: Schemas.Change = { op: "removeBuild", workload: edit.workload }
-    const mixed = plan(object("a", { change: 0 }), object("web"))
-    expect(restOf([build], mixed, problem({ applied: [written("a", "create")] })).changes).toEqual([
-      build,
+  test("an object taken as it is counts as done, whoever created it", () => {
+    const stopped = resumeOf(
+      plan(creation("a"), creation("b")),
+      problem({ unknown: written("a", "create") }),
+    )
+    expect(said(accepted(stopped, written("a", "create")))).toEqual([
+      ["a", undefined, false, true],
+      ["b", undefined, false, false],
+    ])
+  })
+
+  test("an object that already is as asked is not left to write", () => {
+    const asAsked = object("a", { changes: [] })
+    expect(leftOf(plan(asAsked, object("b"), deletion("c"))).map((o) => o.target.name)).toEqual([
+      "b",
+      "c",
     ])
   })
 })
@@ -198,13 +150,14 @@ describe("a write whose answer was lost, after a fresh plan", () => {
   })
 
   test("a refusal of the new plan speaks only for the object it is about", () => {
-    const at = (kind: Problem["kind"], change?: number) =>
-      problem({ kind, at: change === undefined ? undefined : { change } })
-    const deleted = { object: written("web", "delete"), change: 0 }
-    const created = { object: written("web", "create"), change: 1 }
-    expect(verdictOfRefusal(deleted, at("not-found", 0))).toBe("made")
-    expect(verdictOfRefusal(created, at("already-exists", 1))).toBe("exists")
-    expect(verdictOfRefusal(created, at("already-exists", 0))).toBeUndefined()
-    expect(verdictOfRefusal(deleted, at("unavailable"))).toBeUndefined()
+    const taken = (name: string) =>
+      problem({
+        kind: "already-exists",
+        failed: { step: 0, dryRun: true, object: written(name, "create") },
+      })
+    expect(existsNow(written("web", "create"), taken("web"))).toBe(true)
+    expect(existsNow(written("web", "create"), taken("api"))).toBe(false)
+    expect(existsNow(written("web", "create"), problem({ kind: "already-exists" }))).toBe(false)
+    expect(existsNow(written("web", "delete"), taken("web"))).toBe(false)
   })
 })

@@ -10,7 +10,7 @@ Both settings are on the service's **Networking** tab. **Password and allowed IP
 - Letting in only some IPs: The domain must use an Ingress served by Traefik. Gateway domains (HTTPRoute) have no equivalent setting, and their **⋯** menu doesn't have **Password and allowed IPs**.
 - Limiting where replicas can connect: The cluster's network plugin must support NetworkPolicy; K3s's built-in controller does. If the plugin doesn't, Kubernetes still creates the objects, but they block nothing.
 - You need permission to modify the project's domains and NetworkPolicy objects. If Helm, Argo CD, or Flux manages the service, make changes in the original values or Git repository.
-- These settings are separate from **Isolate** in the project settings. Isolation controls whether other projects can connect to the project. IP restrictions apply to a single service and don't change the project's `zeabur-project` rules.
+- These settings are separate from **Connections from other projects** in the project settings. That setting controls whether other projects can connect to the project. IP restrictions apply to a single service and don't change the project's `zeabur-project` rules.
 
 ## Restrict who can open a service's domains
 

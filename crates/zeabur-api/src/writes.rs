@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kube::api::TypeMeta;
-pub(crate) use run::{Step, after, run};
+pub(crate) use run::{Step, after, effect, run};
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,

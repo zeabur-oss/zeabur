@@ -271,8 +271,19 @@ impl Planner<'_> {
                 format!("{kind} {name} has no resourceVersion."),
             ));
         };
+        let target = Target {
+            api_version: resource.api_version(),
+            kind: kind.clone(),
+            plural: resource.resource.clone(),
+            name: name.to_owned(),
+        };
+        let done = self
+            .resume
+            .iter()
+            .any(|o| o.deletion_done(&target, meta.uid.as_deref()));
         if let Some(expected) = expected
             && expected != version
+            && !done
         {
             return Err(error(
                 ErrorKind::Conflict,
@@ -304,12 +315,6 @@ impl Planner<'_> {
             }
             None => refuse_managed_deletion(&meta, &kind, name)?,
         }
-        let target = Target {
-            api_version: resource.api_version(),
-            kind: kind.clone(),
-            plural: resource.resource.clone(),
-            name: name.to_owned(),
-        };
         if self.objects.iter().any(|w| w.target == target) {
             return Err(deleted_and_changed(&kind, name));
         }
@@ -595,7 +600,11 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn deletable_object(&self, resource: &ResourceRef, name: &str) -> Result<Value, PlanError> {
+    pub(crate) fn deletable_object(
+        &self,
+        resource: &ResourceRef,
+        name: &str,
+    ) -> Result<Value, PlanError> {
         let fetched = self
             .input
             .reads

@@ -3,6 +3,7 @@
 pub(crate) mod cron;
 pub mod direct;
 pub mod evidence;
+pub mod failure;
 pub mod logs;
 pub mod metrics;
 pub mod proxy;

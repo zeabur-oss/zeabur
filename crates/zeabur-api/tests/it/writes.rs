@@ -1561,4 +1561,199 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(deleted_names(&cluster), Vec::<String>::new());
     }
+
+    /// `request` planned again after an apply of `planned` stopped: `done` names the objects whose
+    /// write kube-apiserver confirmed.
+    fn resumed(request: &Value, planned: &Value, done: &[&str]) -> Value {
+        let resume: Vec<Value> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| {
+                json!({"target": o["target"], "uid": o["uid"],
+                    "deletes": o["write"]["type"] == "delete",
+                    "done": done.iter().any(|name| o["target"]["name"] == *name)})
+            })
+            .collect();
+        json!({"changes": request["changes"], "resume": resume})
+    }
+
+    fn planned_names(planned: &Value) -> Vec<&str> {
+        planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["target"]["name"].as_str().unwrap())
+            .collect()
+    }
+
+    fn drop_mongo(cluster: &MemoryCluster) {
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|o| o.metadata.name.as_deref() != Some("mongo"));
+        });
+    }
+
+    /// Given a database whose deletion got no answer and did not reach the cluster, when what is
+    /// left is planned, then the database and its claims are deleted once each.
+    #[tokio::test]
+    async fn a_deletion_that_did_not_arrive_is_planned_again_as_it_was() {
+        let cluster = cluster();
+        with_mongodb(&cluster, &json!([]));
+        let app = app(&cluster);
+        let request = delete(&mongodbs(), "mongo", None);
+        let planned = plan(&app, &request).await;
+        let again = plan(&app, &resumed(&request, &planned, &[])).await;
+        assert_eq!(planned_names(&again), planned_names(&planned));
+    }
+
+    /// Given a database that is gone with one of its claims, when what is left is planned and
+    /// applied, then only its other claim is deleted: the plan that stopped says which it is.
+    #[tokio::test]
+    async fn the_claims_of_a_database_that_is_gone_are_still_deleted() {
+        let cluster = cluster();
+        with_mongodb(&cluster, &json!([]));
+        let app = app(&cluster);
+        let request = delete(&mongodbs(), "mongo", None);
+        let planned = plan(&app, &request).await;
+        drop_mongo(&cluster);
+        let first = "mongod-data-mongo-rs0-0";
+        // The claim stays until its finalizer is done, and is not asked for again.
+        let left = resumed(&request, &planned, &["mongo", first]);
+        let again = plan(&app, &left).await;
+        assert_eq!(planned_names(&again), ["mongod-data-mongo-rs0-1"]);
+
+        let mut body = apply_body(&request["changes"], &again);
+        body["resume"] = left["resume"].clone();
+        let (status, applied) = post(app, "/api/v1/projects/shop/apply", &body).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(deleted_names(&cluster), ["mongod-data-mongo-rs0-1"]);
+    }
+
+    /// Given a claim made again under the same name after the review, when what is left is
+    /// planned, then the new claim is left alone.
+    #[tokio::test]
+    async fn an_object_made_again_is_not_deleted_for_the_one_reviewed() {
+        let cluster = cluster();
+        with_mongodb(&cluster, &json!([]));
+        let app = app(&cluster);
+        let request = delete(&mongodbs(), "mongo", None);
+        let planned = plan(&app, &request).await;
+        drop_mongo(&cluster);
+        cluster.update(|s| {
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            claims[0].metadata.uid = Some("u-later".to_owned());
+        });
+        let again = plan(&app, &resumed(&request, &planned, &["mongo"])).await;
+        assert_eq!(planned_names(&again), ["mongod-data-mongo-rs0-1"]);
+    }
+
+    /// Given web gone and flags, the ConfigMap it was to be deleted with, still there, when what
+    /// is left is planned and applied, then flags is deleted; when worker reads flags by then,
+    /// flags stays and the plan names worker.
+    #[tokio::test]
+    async fn what_a_deleted_service_used_is_deleted_only_while_nothing_else_uses_it() {
+        for shared in [false, true] {
+            let cluster = cluster();
+            with_flags(&cluster);
+            let app = app(&cluster);
+            let request = delete_web_with_flags();
+            let planned = plan(&app, &request).await;
+            cluster.update(|s| {
+                let objects = s.objects.get_mut("shop").unwrap();
+                objects
+                    .deployments
+                    .retain(|d| d.metadata.name.as_deref() != Some("web"));
+            });
+            if shared {
+                edit_worker(&cluster, reads_flags);
+            }
+            let left = resumed(&request, &planned, &["web"]);
+            let again = plan(&app, &left).await;
+            if shared {
+                assert_eq!(planned_names(&again), Vec::<&str>::new());
+                assert_eq!(
+                    again["warnings"],
+                    json!([{"type": "stays", "reason": "shared",
+                        "object": {"kind": "ConfigMap", "name": "flags"},
+                        "workloads": [{"kind": "Deployment", "name": "worker"}]}])
+                );
+                continue;
+            }
+            let mut body = apply_body(&request["changes"], &again);
+            body["resume"] = left["resume"].clone();
+            let (status, applied) = post(app, "/api/v1/projects/shop/apply", &body).await;
+            assert_eq!(status, StatusCode::OK, "{applied}");
+            assert_eq!(deleted_names(&cluster), ["flags"]);
+        }
+    }
+
+    /// Given web changed as asked and worker's change not sent, when what is left is planned, then
+    /// the plan has only the change that is not done.
+    #[tokio::test]
+    async fn a_confirmed_change_is_not_planned_again() {
+        let cluster = cluster();
+        with_flags(&cluster);
+        let app = app(&cluster);
+        let request = json!({"changes": [
+            set_env("web")["changes"][0], set_env("worker")["changes"][0]]});
+        let planned = plan(&app, &request).await;
+        let again = plan(&app, &resumed(&request, &planned, &["web"])).await;
+        assert_eq!(planned_names(&again), ["worker"]);
+    }
+
+    fn config_maps(names: &[&str]) -> Value {
+        let creations: Vec<Value> = names
+            .iter()
+            .map(|name| {
+                json!({"op": "create", "object": {"apiVersion": "v1", "kind": "ConfigMap",
+                    "metadata": {"name": name}, "data": {"a": "b"}}})
+            })
+            .collect();
+        json!({"changes": creations})
+    }
+
+    /// Given the first of two creations confirmed, when what is left is planned, then only the
+    /// second is created; when the first is gone since, both are.
+    #[tokio::test]
+    async fn a_confirmed_creation_is_planned_again_only_when_its_object_is_gone() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let request = config_maps(&["first", "second"]);
+        let planned = plan(&app, &request).await;
+        let left = resumed(&request, &planned, &["first"]);
+        assert_eq!(
+            planned_names(&plan(&app, &left).await),
+            ["first", "second"],
+            "nothing of the name first is there"
+        );
+        crate::common::planned_and_applied(
+            &app,
+            "shop",
+            config_maps(&["first"])["changes"].clone(),
+        )
+        .await;
+        assert_eq!(planned_names(&plan(&app, &left).await), ["second"]);
+    }
+
+    /// Given a creation whose answer was lost and that reached the cluster, when what is left is
+    /// planned, then the refusal names the object that is there.
+    #[tokio::test]
+    async fn a_creation_that_did_arrive_is_named_by_the_refusal_of_the_new_plan() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let request = config_maps(&["first", "second"]);
+        let planned = plan(&app, &request).await;
+        crate::common::planned_and_applied(
+            &app,
+            "shop",
+            config_maps(&["first"])["changes"].clone(),
+        )
+        .await;
+        let left = resumed(&request, &planned, &[]);
+        let (status, problem) = post(app, "/api/v1/projects/shop/plan", &left).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["kind"], "already-exists");
+        assert_eq!(problem["failed"]["object"]["name"], "first");
+    }
 }

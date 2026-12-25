@@ -104,12 +104,36 @@ export interface Description {
   listsRemovals: boolean
 }
 
+export interface Summary {
+  lines: string[]
+  action: string
+  /** What happens, in rows that take the place of the plan's own list. */
+  rows?: { title: string; hint?: string }[]
+}
+
+/** What a plan of what is left does, object by object: its changes also name what is done. */
+export function sayLeft(t: Translate, ask: Asked, left: readonly Schemas.PlannedObject[]): Summary {
+  if (left.length === 0) return { lines: [t("effects.nothingLeft")], action: t("effects.finish") }
+  const named = (type: "create" | "delete" | "change") =>
+    left
+      .filter(
+        ({ write }) =>
+          (write.type === "create" || write.type === "delete" ? write.type : "change") === type,
+      )
+      .map(({ target }) => `${kindName(t, target.kind)} ${target.name}`)
+  const lines = (["create", "change", "delete"] as const).flatMap((type) => {
+    const names = named(type)
+    return names.length > 0 ? [t(`effects.left.${type}`, t("common.list", names))] : []
+  })
+  return { lines, action: actionOf(t, ask) }
+}
+
 export interface Asked {
   changes: readonly Change[]
   service?: WorkloadRef
   /** A form's own words for what it asks when its changes are only the means: the review's
    * lines, in place of the changes' own, and its button. */
-  summary?: { lines: string[]; action: string }
+  summary?: Summary
 }
 
 export function describe(
@@ -119,7 +143,7 @@ export function describe(
   podsOf: PodsOf,
   mountsOf: MountsOf = () => [],
 ): Description {
-  if (writtenCreates(ask.changes)) return describeWritten(t, ask, plan)
+  if (!ask.summary && writtenCreates(ask.changes)) return describeWritten(t, ask, plan)
   const more: Record<string, string[]> = {}
   const named: Named = (names, sentence) => {
     const { text, rest } = bounded(t, names)

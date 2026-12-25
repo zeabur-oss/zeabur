@@ -23,6 +23,7 @@ const coverage = (
   state,
   scheduledBy: [],
   points,
+  backedUp: false,
   errors: [],
 })
 

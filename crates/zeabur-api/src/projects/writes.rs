@@ -38,6 +38,7 @@ pub(crate) mod preview;
 mod project_deletion;
 pub(super) mod release_store;
 pub(crate) mod releases;
+mod resume;
 pub(crate) mod risk;
 mod secrets;
 mod template_upgrade;
@@ -72,7 +73,8 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
     Change, ChangeReads, ClusterInputs, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
-    PlanError, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
+    PlanError, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, ResumedObject, Target,
+    Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
@@ -83,6 +85,17 @@ use crate::projects::{deploy_keys, snapshot, templates};
 use crate::sealing as token;
 use crate::settings::Settings;
 use crate::writes::{Step, run};
+
+/// What a person asks to change in a project, as one plan.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+pub struct ProjectPlanRequest {
+    /// The changes, applied in order.
+    pub changes: Vec<Change>,
+    /// The objects of the plan that an earlier apply of the same changes stopped in, to plan
+    /// only what is left; empty for a first plan.
+    #[serde(default)]
+    pub resume: Vec<ResumedObject>,
+}
 
 /// A plan: the writes it makes, as the person reviews them and as `apply` takes them back.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -123,6 +136,9 @@ pub struct ApplyRequest {
     /// The changes the plan was made from: a tools pod is built from them at apply, and a
     /// project's deletion waits for its databases.
     pub changes: Vec<Change>,
+    /// The `resume` the plan was made with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resume: Vec<ResumedObject>,
     /// The writes of the plan's `objects`, unchanged and in order.
     pub writes: Vec<ReviewedWrite>,
     /// The form that made the plan, when it is one the experience program tells apart.
@@ -233,18 +249,19 @@ async fn compute(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
+    resume: &[ResumedObject],
     now: &str,
     read_at: Timestamp,
     settings: &Settings,
 ) -> Result<Plan, ApiError> {
-    let plan = compute_changes(cluster, project, request, now, read_at, settings).await?;
+    let plan = compute_changes(cluster, project, request, resume, now, read_at, settings).await?;
     let follow = uptime_checks::follow(cluster, project, request, &plan).await?;
     if follow.is_empty() {
         return Ok(plan);
     }
     let mut request = request.clone();
     request.changes.extend(follow);
-    compute_changes(cluster, project, &request, now, read_at, settings).await
+    compute_changes(cluster, project, &request, resume, now, read_at, settings).await
 }
 
 /// Reads what a plan needs and computes it.
@@ -252,6 +269,7 @@ async fn compute_changes(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
+    resume: &[ResumedObject],
     now: &str,
     read_at: Timestamp,
     settings: &Settings,
@@ -281,16 +299,17 @@ async fn compute_changes(
     let storage_classes = storage_classes(cluster, wanted.storage_classes).await?;
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let mut objects = edited_objects(cluster, project, request, wanted.builds).await?;
+    let mut objects = edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
-    let reclaim_policies = reclaim_policies(cluster, request, &snapshot, &routes, &objects).await?;
+    let reclaim_policies =
+        reclaim_policies(cluster, request, resume, &snapshot, &routes, &objects).await?;
     let reloader = if wanted.config_reload {
         crate::cluster::config_reload::runs(crate::cluster::config_reload::read(cluster).await.0)
     } else {
         None
     };
-    let mut plan = zeabur_plan::plan(
+    let mut plan = zeabur_plan::plan_left(
         Input {
             snapshot: &snapshot,
             http_routes: &routes,
@@ -322,6 +341,7 @@ async fn compute_changes(
             },
         },
         request,
+        resume,
     )
     .map_err(plan_problem)?;
     let policies: Vec<&str> = deleted(request)
@@ -348,6 +368,7 @@ async fn compute_any(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
+    resume: &[ResumedObject],
     now: &str,
     read_at: Timestamp,
     settings: &Settings,
@@ -396,7 +417,9 @@ async fn compute_any(
             )
             .await
         }
-        PlanClass::Objects => compute(cluster, project, request, now, read_at, settings).await,
+        PlanClass::Objects => {
+            compute(cluster, project, request, resume, now, read_at, settings).await
+        }
     }
 }
 
@@ -404,7 +427,7 @@ async fn compute_any(
 #[utoipa::path(post, path = "/api/v1/projects/{project}/plan", tag = "projects",
     operation_id = "planProject",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    request_body = PlanRequest,
+    request_body = ProjectPlanRequest,
     responses((status = 200, body = PlanResponse),
               Problems<400>,
               Problems<404>,
@@ -415,9 +438,10 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Credential(handoff): Credential,
     Path(project): Path<String>,
-    Json(request): Json<PlanRequest>,
+    Json(ProjectPlanRequest { changes, resume }): Json<ProjectPlanRequest>,
 ) -> Result<Json<PlanResponse>, ApiError> {
-    let response = build_plan(&state, cluster, handoff, &project, request).await?;
+    let request = PlanRequest { changes };
+    let response = build_plan(&state, cluster, handoff, &project, request, &resume).await?;
     Ok(Json(response))
 }
 
@@ -427,6 +451,7 @@ async fn build_plan(
     handoff: Option<crate::access::Handoff>,
     project: &str,
     request: PlanRequest,
+    resume: &[ResumedObject],
 ) -> Result<PlanResponse, ApiError> {
     let identity = cluster
         .whoami()
@@ -473,6 +498,7 @@ async fn build_plan(
         cluster.as_ref(),
         project,
         &opened,
+        resume,
         &made_at,
         now,
         &state.settings,
@@ -488,6 +514,7 @@ async fn build_plan(
         class,
         PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
     ) {
+        resume::leave_out_done(cluster.as_ref(), project, resume, &mut plan).await?;
         let dry_run =
             creations::dry_run(cluster.as_ref(), project, &mut plan, &mut ownership).await;
         if matches!(class, PlanClass::UpgradeTemplate) {
@@ -633,6 +660,7 @@ async fn apply_writes(
             None,
             project,
             changes.clone(),
+            &request.resume,
         ))
         .await?;
         still_deleted(&request.writes, &reviewed(&fresh.plan))?;

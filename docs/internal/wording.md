@@ -125,7 +125,7 @@ why. Add a row before introducing a new concept.
 | project | 專案 | 项目 | A project card or row names the project; its namespace, when the name differs, is on the Objects page |
 | service | 服務 | 服务 | |
 | cluster | 叢集 | 集群 | |
-| node | 節點 | 节点 | Where a sentence says where files are kept or what fails with a machine, as a disk's row does: server, 伺服器, 服务器 |
+| server (a Kubernetes node) | 伺服器 | 服务器 | On the cluster pages, and where a sentence says where files are kept or what fails with a machine, as a disk's row does. A sentence that means the K3s or RKE2 server role says control-plane server (控制平面伺服器／控制平面服务器); "node" stays in commands, YAML and names such as node port |
 | namespace | Namespace | Namespace | Kubernetes kind, as the dashboard writes it. Only where the namespace is what's chosen (use an existing namespace); a name kept by Kubernetes is a name, not a namespace |
 | replica (a Pod; also a database's server: CNPG `spec.instances`, a replica set's `size`) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本), a database's replicas (主要副本 for the primary). Never 成員, which names a person on the Members page, or 執行個體/实例. YAML and the Objects page say Pod |
 | container | 容器 | 容器 | |
@@ -137,10 +137,10 @@ why. Add a row before introducing a new concept.
 | environment variable; Variables tab | 環境變數 | 环境变量; tab 变量 | Tab names as on the dashboard |
 | Usage tab, resource usage | 用量 | 用量 | Dashboard's Usage tab |
 | Overview | 概覽 | 概览 | |
+| Data (a project's page for its disks) | 資料 | 数据 | The sidebar row and page title |
 | Settings | 設定 | 设置 | |
 | General (settings section) | 一般設定 | 通用设置 | |
 | Description | 描述 | 描述 | |
-| Danger zone | 危險區域 | 危险区域 | |
 | secret (a Secret) | 機密變數 | 机密变量 | 密钥 is a key. The S3 "secret access key" keeps its name |
 | config file (a ConfigMap) | 設定檔 | 配置文件 | |
 | disk (a PersistentVolumeClaim) | 磁碟 | 磁盘 | What a service keeps its files on, never "claim" or "volume". The PersistentVolume behind it is named as one |

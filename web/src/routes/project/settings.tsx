@@ -1,51 +1,33 @@
-import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link, Navigate } from "@tanstack/react-router"
-import { useState } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
+import { getRouteApi, Link, Navigate, useLocation } from "@tanstack/react-router"
+import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { backupsQuery, namespaceQuery, projectQuery } from "@/api/queries"
-import { rules } from "@/api/rules"
+import { namespaceQuery, projectQuery } from "@/api/queries"
+import { membersQuery } from "@/api/members"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
 import { CopyButton } from "@/components/bits"
-import { FormField } from "@/components/form-field"
+import { GateTip, useGates } from "@/components/gate"
 import { Notifications } from "@/components/notifications"
 import { LoadingRows } from "@/components/page"
-import { ProjectMembers } from "@/components/members/project-members"
-import { GateTip, useGates } from "@/components/gate"
+import { bounded } from "@/components/plan/groups"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { projectGlyphs } from "@/components/project-icon"
-import { useI18n, useT } from "@/i18n"
-import { watchSettings } from "@/components/shell/project-settings-nav"
-import { formatAgo } from "@/lib/format"
+import { SettingsGroup } from "@/components/setting-rows"
+import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"
-import { BuildLimits } from "@/routes/project/build-limits"
-import { NetworkSettings } from "@/routes/project/network-settings"
-import {
-  mayChange,
-  projectIcons,
-  projectPartsOf,
-  type ProjectIconName,
-  type ProjectPart,
-} from "@/model/project"
+import { memberName, projectPeople } from "@/model/members"
+import { buildNumber, mayChange } from "@/model/project"
+import { reachOf } from "@/model/project-reach"
 import type { Service } from "@/model/service"
+import { BuildDrawer } from "@/routes/project/build-limits"
+import { ProjectDetails } from "@/routes/project/details"
+import { ReachDrawer, reachText } from "@/routes/project/network-settings"
+import { StopProject } from "@/routes/project/stop"
+import { GroupRow } from "@/components/group"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Part } from "@/components/part-nav"
-import { SettingRow, SettingRows } from "@/components/settings-rows"
-import { Input } from "@zeabur-oss/design-system/components/input"
-import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@zeabur-oss/design-system/components/popover"
-import { Textarea } from "@zeabur-oss/design-system/components/textarea"
-import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
-
-type ClusterCoverage = Schemas.ClusterCoverage
+import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 
 const route = getRouteApi("/projects/$project/settings")
 
@@ -57,8 +39,8 @@ export function ProjectSettingsPage() {
   const deleting = useProjectSummary(project)?.deleting
   if (deleting) return <Navigate to="/projects/$project" params={{ project }} replace />
   return (
-    <PageColumn width="content" gap="xl" className="mt-6 mb-20 md:mt-8">
-      <PageHeader title={t("projectSettings.title")} />
+    <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+      <PageHeader title={t("project.entry.settings")} />
       {namespace.isPending ? (
         <LoadingRows label={t("common.loading")} rows={4} />
       ) : namespace.isError ? (
@@ -70,88 +52,54 @@ export function ProjectSettingsPage() {
   )
 }
 
+/** What a person decides about the project. A namespace that is not a project has only its name and
+ * the way to make it one. */
 export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   const project = namespace.name
-  const reach = useQuery({ ...projectQuery(project), enabled: namespace.adopted }).data?.extensions
-    ?.networkPolicy
-  const backups = useQuery({ ...backupsQuery(project), enabled: namespace.adopted }).data?.cluster
-  const parts = projectPartsOf(namespace, { network: !!reach, backups: !!backups })
+  const readOnly = !mayChange(namespace)
+  // A build that ran out of memory links to the limits themselves.
+  const buildsAsked = useLocation({ select: (l) => l.hash === "builds" })
+  if (!namespace.adopted)
+    return (
+      <SettingsGroup title={t("projectSettings.advanced")}>
+        <NamespaceRow name={project} />
+        <ShownRow namespace={namespace} />
+      </SettingsGroup>
+    )
   return (
-    <div
-      ref={(node) => (node ? watchSettings(node, parts) : undefined)}
-      className="flex flex-col gap-12"
-    >
-      {parts.map((id) => (
-        <Part key={id} id={id} label={t(`projectPart.${id}`)}>
-          <header className="mb-2 flex flex-col gap-1">
-            <h2 className="type-name text-main">{t(`projectPart.${id}`)}</h2>
-            <p className="type-meta text-secondary">{t(`projectPart.${id}.about`)}</p>
-          </header>
-          <PartBody id={id} namespace={namespace} backups={backups} />
-        </Part>
-      ))}
-    </div>
+    <>
+      {readOnly ? <ReadOnlyNote namespace={namespace} /> : null}
+      <ProjectDetails namespace={namespace} readOnly={readOnly} />
+      <Members project={project} />
+      <Notifications project={project} title={t("projectSettings.notify")} />
+      <SettingsGroup title={t("projectSettings.advanced")}>
+        <ConnectionsRow project={project} />
+        <EditRow
+          title={t("projectSettings.build")}
+          sub={buildText(t, namespace)}
+          asked={buildsAsked}
+        >
+          {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
+        </EditRow>
+        <RestartRow project={project} />
+        <NamespaceRow name={project} />
+        {namespace.system ? <ShownRow namespace={namespace} /> : null}
+      </SettingsGroup>
+      {namespace.system || namespace.deleting ? null : <StopProject project={project} />}
+    </>
   )
 }
 
-function PartBody({
-  id,
-  namespace,
-  backups,
-}: {
-  id: ProjectPart
-  namespace: Schemas.ProjectNamespace
-  backups?: ClusterCoverage | null
-}) {
-  const project = namespace.name
-  switch (id) {
-    case "project":
-      return <ProjectDetails namespace={namespace} />
-    case "builds":
-      return <BuildLimits namespace={namespace} />
-    case "connections":
-      return <NetworkSettings project={project} />
-    case "backups":
-      return backups ? <ClusterBackups coverage={backups} /> : null
-    case "notifications":
-      return <Notifications project={project} />
-    case "services":
-      return <BatchActions project={project} />
-    case "danger":
-      return <DangerZone project={project} />
-  }
-}
-
-/** The project's details and who may use it, then the Kubernetes namespace behind it. */
-function ProjectDetails({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+function ReadOnlyNote({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   const [help, setHelp] = useState(false)
-  const readOnly = !mayChange(namespace)
   return (
-    <>
-      <div>
-        {namespace.adopted ? (
-          <>
-            {readOnly ? (
-              <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-secondary">
-                {t("projectSettings.readOnly")}
-                <Button size="sm" variant="link" onClick={() => setHelp(true)}>
-                  {t("projectSettings.getAccess")}
-                </Button>
-              </p>
-            ) : null}
-            <DetailsForm
-              // A new form when the saved details change, so it starts from them.
-              key={JSON.stringify([namespace.displayName, namespace.description, namespace.icon])}
-              namespace={namespace}
-              readOnly={readOnly}
-            />
-          </>
-        ) : null}
-        <ProjectMembers namespace={namespace} />
-        <NamespaceGroup namespace={namespace} />
-      </div>
+    <p className="flex flex-wrap items-center gap-2 text-sm text-secondary">
+      {t("projectSettings.readOnly")}
+      <Button size="sm" variant="link" onClick={() => setHelp(true)}>
+        {t("projectSettings.getAccess")}
+      </Button>
       {help ? (
         <AccessDialog
           namespace={namespace.name}
@@ -160,373 +108,154 @@ function ProjectDetails({ namespace }: { namespace: Schemas.ProjectNamespace }) 
           onClose={() => setHelp(false)}
         />
       ) : null}
-    </>
+    </p>
   )
 }
 
-/** The Kubernetes namespace behind the project, and whether Zeabur shows it. */
-function NamespaceGroup({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+/** Who can open the project. None without Zeabur Identity, which keeps the members. */
+function Members({ project }: { project: string }) {
   const t = useT()
+  const { data, isError } = useQuery(membersQuery)
+  if (isError) return <MembersCard title={t("projectSettings.membersUnread")} />
+  if (!data?.installed) return null
+  const people = projectPeople(data.items, project).map(({ member }) => memberName(member))
   return (
-    <SettingRows>
-      <SettingRow
-        label={t("projectSettings.namespace")}
-        description={t("projectSettings.namespaceHint")}
-      >
-        <span className="flex items-center gap-1 font-mono text-sm" translate="no">
-          {namespace.name}
-          <CopyButton value={namespace.name} />
-        </span>
-      </SettingRow>
-      {namespace.adopted && !namespace.system ? null : (
-        <SettingRow
-          label={t("projectSettings.shown")}
-          description={
-            namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")
-          }
-        >
-          {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
-        </SettingRow>
-      )}
-    </SettingRows>
+    <MembersCard
+      title={t("projectSettings.members", people.length)}
+      sub={bounded(t, people).text}
+      readOnly={data.canManage?.denied}
+    />
   )
 }
 
-function DangerZone({ project }: { project: string }) {
-  const t = useT()
-  return (
-    <SettingRows>
-      <SettingRow label={t("projectSettings.remove")} description={t("projectSettings.removeHint")}>
-        <AdoptButton
-          namespace={project}
-          adopted
-          variant="destructive"
-          label={t("projectSettings.removeAction")}
-        />
-      </SettingRow>
-      <SettingRow label={t("projectSettings.delete")} description={t("projectSettings.deleteHint")}>
-        <DeleteProjectButton project={project} />
-      </SettingRow>
-    </SettingRows>
-  )
-}
-
-function DeleteProjectButton({ project }: { project: string }) {
-  const t = useT()
-  const planner = usePlanner(project)
-  return (
-    <>
-      <Button
-        variant="destructive"
-        size="sm"
-        onClick={() =>
-          planner.plan({
-            title: t("title.deleteProject", project),
-            changes: [{ op: "deleteProject" }],
-          })
-        }
-      >
-        {t("projectSettings.deleteAction")}
-      </Button>
-      {planner.dialog}
-    </>
-  )
-}
-
-function DetailsForm({
-  namespace,
+function MembersCard({
+  title,
+  sub,
   readOnly,
 }: {
-  namespace: Schemas.ProjectNamespace
-  readOnly: boolean
+  title: string
+  sub?: string
+  readOnly?: boolean
 }) {
   const t = useT()
-  const planner = usePlanner(namespace.name)
-  const initial = {
-    displayName: namespace.displayName ?? "",
-    description: namespace.description ?? "",
-    icon: (namespace.icon ?? undefined) as ProjectIconName | undefined,
-  }
-  const form = useForm({
-    defaultValues: initial,
-    onSubmit: ({ value }) =>
-      planner.plan({
-        title: t("title.details", namespace.name),
-        changes: [
-          {
-            op: "details",
-            displayName: value.displayName.trim() || undefined,
-            description: value.description.trim() || undefined,
-            icon: value.icon,
-          },
-        ],
-      }),
-  })
-  const atMost =
-    (max: number) =>
-    ({ value }: { value: string }) =>
-      [...value.trim()].length > max ? t("projectSettings.tooLong", max) : undefined
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (!readOnly) void form.handleSubmit()
-      }}
-    >
-      <SettingRows>
-        <form.Field name="icon">
-          {(f) => (
-            <SettingRow
-              label={t("projectSettings.icon")}
-              description={t("projectSettings.iconHint")}
-            >
-              <IconPicker value={f.state.value} onChange={f.handleChange} disabled={readOnly} />
-            </SettingRow>
-          )}
-        </form.Field>
-        <form.Field
-          name="displayName"
-          validators={{ onChange: atMost(rules["Change.details.displayName"].maxLength) }}
-        >
-          {(f) => (
-            <SettingRow
-              label={t("projectSettings.name")}
-              description={t("projectSettings.nameHint", namespace.name)}
-              className="max-sm:items-stretch"
-            >
-              <FormField
-                label={t("projectSettings.name")}
-                hideLabel
-                errors={f.state.meta.errors}
-                className="w-full sm:w-80"
-              >
-                <Input
-                  value={f.state.value}
-                  placeholder={namespace.name}
-                  disabled={readOnly}
-                  onChange={(event) => f.handleChange(event.target.value)}
-                  onBlur={f.handleBlur}
-                />
-              </FormField>
-            </SettingRow>
-          )}
-        </form.Field>
-        <form.Field
-          name="description"
-          validators={{ onChange: atMost(rules["Change.details.description"].maxLength) }}
-        >
-          {(f) => (
-            <SettingRow
-              label={t("projectSettings.description")}
-              description={t("projectSettings.descriptionHint")}
-              align="start"
-              className="max-sm:items-stretch"
-            >
-              <FormField
-                label={t("projectSettings.description")}
-                hideLabel
-                errors={f.state.meta.errors}
-                className="w-full sm:w-80"
-              >
-                <Textarea
-                  value={f.state.value}
-                  rows={3}
-                  disabled={readOnly}
-                  onChange={(event) => f.handleChange(event.target.value)}
-                  onBlur={f.handleBlur}
-                />
-              </FormField>
-            </SettingRow>
-          )}
-        </form.Field>
-        {readOnly ? null : (
-          <form.Subscribe
-            selector={(s) =>
-              [
-                s.values.displayName.trim() !== initial.displayName ||
-                  s.values.description.trim() !== initial.description ||
-                  s.values.icon !== initial.icon,
-              ] as const
-            }
-          >
-            {([changed]) =>
-              changed ? (
-                <div className="flex items-center justify-end gap-2 py-3">
-                  <Button type="button" variant="ghost" size="sm" onClick={() => form.reset()}>
-                    {t("draft.discard")}
-                  </Button>
-                  <Button type="submit" size="sm">
-                    {t("action.saveDetails")}
-                  </Button>
-                </div>
-              ) : null
-            }
-          </form.Subscribe>
-        )}
-      </SettingRows>
-      {planner.dialog}
-    </form>
+    <SettingsGroup title={t("projectSettings.who")}>
+      <GroupRow title={title} sub={sub}>
+        <Link to="/members" className={buttonVariants({ variant: "outline", size: "sm" })}>
+          {readOnly ? t("projectSettings.seeMembers") : t("projectSettings.manageMembers")}
+        </Link>
+      </GroupRow>
+    </SettingsGroup>
   )
 }
 
-function IconPicker({
-  value,
-  onChange,
-  disabled,
+function ConnectionsRow({ project }: { project: string }) {
+  const t = useT()
+  const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy
+  if (!reach) return null
+  return (
+    <EditRow title={t("projectSettings.reach")} sub={reachText(t, reachOf(reach))}>
+      {(close) => <ReachDrawer project={project} reach={reach} onClose={close} />}
+    </EditRow>
+  )
+}
+
+function buildText(t: Translate, { buildMemory, buildCpu }: Schemas.ProjectNamespace) {
+  const most = [
+    ...(buildMemory
+      ? [t("projectSettings.memoryOf", buildNumber("buildMemory", buildMemory))]
+      : []),
+    ...(buildCpu ? [t("projectSettings.cpuOf", buildNumber("buildCpu", buildCpu))] : []),
+  ]
+  return most.length > 0
+    ? t("projectSettings.buildAtMost", most)
+    : t("projectSettings.buildDefault")
+}
+
+/** A row that says what is set, and the drawer that changes it. */
+function EditRow({
+  title,
+  sub,
+  asked = false,
+  children,
 }: {
-  value?: ProjectIconName
-  onChange: (icon: ProjectIconName | undefined) => void
-  disabled: boolean
+  title: string
+  sub: string
+  /** Whether the address asks for this row's drawer. */
+  asked?: boolean
+  children: (close: () => void) => ReactNode
 }) {
   const t = useT()
-  const Current = projectGlyphs[value ?? "folder"]
+  const [open, setOpen] = useState(asked)
   return (
-    <span className="flex items-center gap-3">
-      <span className="flex size-9 items-center justify-center rounded-lg border border-main bg-secondary text-main">
-        <Current aria-hidden="true" className="size-4.5" />
-      </span>
-      <Popover>
-        <PopoverTrigger
-          render={<Button type="button" variant="outline" size="sm" disabled={disabled} />}
-        >
-          {t("projectSettings.changeIcon")}
-          <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-64">
-          <ToggleGroup
-            aria-label={t("projectSettings.icon")}
-            value={value ? [value] : []}
-            onValueChange={(next) => {
-              const choice = next[0]
-              onChange(projectIcons.find((name) => name === choice))
-            }}
-            variant="outline"
-            className="flex-wrap"
-          >
-            {projectIcons.map((name) => {
-              const Glyph = projectGlyphs[name]
-              return (
-                <ToggleGroupItem
-                  key={name}
-                  value={name}
-                  aria-label={t(`icon.${name}`)}
-                  title={t(`icon.${name}`)}
-                  variant="outline"
-                >
-                  <Glyph aria-hidden="true" />
-                </ToggleGroupItem>
-              )
-            })}
-          </ToggleGroup>
-        </PopoverContent>
-      </Popover>
-    </span>
+    <GroupRow title={title} sub={sub}>
+      <Button
+        variant="outline"
+        size="sm"
+        aria-label={t("projectSettings.editOf", title)}
+        onClick={() => setOpen(true)}
+      >
+        {t("projectSettings.edit")}
+      </Button>
+      {open ? children(() => setOpen(false)) : null}
+    </GroupRow>
   )
 }
 
 const restartable = (s: Service) =>
   s.kind === "Deployment" || s.kind === "StatefulSet" || s.kind === "DaemonSet"
 
-/** Pausing skips what another tool manages: it would scale it back. */
-function BatchActions({ project }: { project: string }) {
+function RestartRow({ project }: { project: string }) {
   const t = useT()
-  const view = useQuery(projectQuery(project))
+  const services = useQuery(projectQuery(project)).data?.services.filter(restartable) ?? []
   const planner = usePlanner(project)
-  const gates = useGates(project)
-  const services = view.data?.services ?? []
-  const running = services.filter(
-    (s) => (s.kind === "Deployment" || s.kind === "StatefulSet") && (s.replicas?.desired ?? 0) > 0,
-  )
-  const pausable = running.filter((s) => !s.provenance.tool)
-  const skipped = running.flatMap((s) =>
-    s.provenance.tool ? [{ name: s.name, tool: s.provenance.tool }] : [],
-  )
-  const restarting = services.filter(restartable)
+  const gate = useGates(project)("changeServices")
   if (services.length === 0) return null
   return (
-    <>
-      <SettingRows>
-        <SettingRow
-          label={t("projectSettings.pauseAll")}
-          description={t("projectSettings.pauseAllHint")}
+    <GroupRow title={t("projectSettings.restartAll")} sub={t("projectSettings.restartAllHint")}>
+      <GateTip gate={gate}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            planner.plan({
+              title: t("title.restartAll", project),
+              changes: services.map((s) => ({
+                op: "restart" as const,
+                workload: { kind: s.kind, name: s.name },
+              })),
+            })
+          }
         >
-          <GateTip gate={gates("scale")}>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={pausable.length === 0}
-              onClick={() =>
-                planner.plan({
-                  title: t("title.pauseAll", project),
-                  skipped,
-                  changes: pausable.map((s) => ({
-                    op: "scale" as const,
-                    workload: { kind: s.kind, name: s.name },
-                    replicas: 0,
-                  })),
-                })
-              }
-            >
-              {t("projectSettings.pause")}
-            </Button>
-          </GateTip>
-        </SettingRow>
-        <SettingRow
-          label={t("projectSettings.restartAll")}
-          description={t("projectSettings.restartAllHint")}
-        >
-          <GateTip gate={gates("changeServices")}>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={restarting.length === 0}
-              onClick={() =>
-                planner.plan({
-                  title: t("title.restartAll", project),
-                  changes: restarting.map((s) => ({
-                    op: "restart" as const,
-                    workload: { kind: s.kind, name: s.name },
-                  })),
-                })
-              }
-            >
-              {t("ops.restart")}
-            </Button>
-          </GateTip>
-        </SettingRow>
-      </SettingRows>
+          {t("ops.restart")}
+        </Button>
+      </GateTip>
       {planner.dialog}
-    </>
+    </GroupRow>
   )
 }
 
-/** Whether the cluster's Velero backups cover the project. */
-function ClusterBackups({ coverage }: { coverage: ClusterCoverage }) {
+function NamespaceRow({ name }: { name: string }) {
   const t = useT()
-  const { locale } = useI18n()
-  const line = (() => {
-    switch (coverage.type) {
-      case "noVelero":
-        return t("clusterBackups.project.noVelero")
-      case "notCovered":
-        return t("clusterBackups.project.notCovered")
-      case "waiting":
-        return t("clusterBackups.project.waiting")
-      case "last": {
-        const ago = coverage.at ? formatAgo(coverage.at, locale) : "—"
-        return coverage.outcome === "failed"
-          ? t("clusterBackups.project.lastFailed", ago)
-          : t("clusterBackups.project.last", ago)
-      }
-    }
-  })()
   return (
-    <SettingRows>
-      <SettingRow label={t("clusterBackups.project.label")} description={line}>
-        <Link to="/cluster/backups" className={buttonVariants({ variant: "outline", size: "sm" })}>
-          {t("clusterBackups.project.open")}
-        </Link>
-      </SettingRow>
-    </SettingRows>
+    <GroupRow title={t("projectSettings.namespace")} sub={t("projectSettings.namespaceHint")}>
+      <span className="flex shrink-0 items-center gap-1 type-mono text-main" translate="no">
+        {name}
+        <CopyButton value={name} of={t("projectSettings.namespace")} />
+      </span>
+    </GroupRow>
+  )
+}
+
+/** Whether Zeabur shows the namespace as a project. */
+function ShownRow({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+  const t = useT()
+  return (
+    <GroupRow
+      title={t("projectSettings.shown")}
+      sub={namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")}
+    >
+      {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
+    </GroupRow>
   )
 }

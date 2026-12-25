@@ -7,6 +7,7 @@ import {
 import { RouteError, RoutePending } from "@/components/route-states"
 import { route as account } from "@/routes/account.route"
 import { route as clusterBackups } from "@/routes/cluster/backups.route"
+import { route as clusterDisks } from "@/routes/cluster/disks.route"
 import { route as clusterEvents } from "@/routes/cluster/events.route"
 import { route as components } from "@/routes/cluster/components.route"
 import {
@@ -27,6 +28,7 @@ import { route as createForm } from "@/routes/project/create-form.route"
 import { route as createObjects } from "@/routes/project/create.route"
 import { route as createService } from "@/routes/project/create-service.route"
 import { route as changes } from "@/routes/project/changes.route"
+import { route as data } from "@/routes/project/data-page.route"
 import { route as createTemplate } from "@/routes/project/create-template.route"
 import { route as objects } from "@/routes/project/objects.route"
 import { route as project } from "@/routes/project/page.route"
@@ -42,6 +44,7 @@ import { route as settings } from "@/routes/settings.route"
 //   /                                          Home: what needs you, grouped by where it comes
 //                                              from, then the projects
 //   /cluster                                   the cluster: version, attention, servers, usage
+//   /cluster/disks                             every disk and each server's room, filtered in the URL
 //   /cluster/events                            the cluster's Kubernetes events, filtered in the URL
 //   /cluster/backups                           Velero's backups: where they go, the schedule, each
 //                                              run
@@ -60,6 +63,7 @@ import { route as settings } from "@/routes/settings.route"
 //                                              map or a list (?view=map|list, ?service=… quick look)
 //   /projects/$project/settings                Settings: the project's details, adopted or not,
 //                                              and where its alerts go
+//   /projects/$project/data                    the project's data: its disks
 //   /projects/$project/changes                 who changed what, by day; ?service=Kind/name
 //   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
 //                                              its YAML
@@ -89,6 +93,7 @@ export const router = createRouter({
     cluster.addChildren([
       clusterOverview,
       clusterEvents,
+      clusterDisks,
       clusterBackups,
       clusterNotifications,
       clusterServer,
@@ -99,6 +104,7 @@ export const router = createRouter({
     ]),
     projects,
     project,
+    data,
     changes,
     objects,
     createService,

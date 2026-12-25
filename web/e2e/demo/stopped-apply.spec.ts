@@ -8,8 +8,14 @@ import { expect, test } from "../fixtures"
 type Applied = { applied: Schemas.Applied[] }
 type Apply = Schemas.ApplyRequest
 
-const written = ({ target }: { target: Schemas.PlanTarget }, verb: string) => ({
+const written = (
+  { target }: { target: Schemas.PlanTarget },
+  verb: string,
+  applied?: Schemas.Applied,
+) => ({
   verb,
+  uid: applied?.uid,
+  resourceVersion: applied?.resourceVersion,
   namespace: "shop",
   apiVersion: target.apiVersion,
   kind: target.kind,
@@ -110,8 +116,8 @@ for (const words of said) {
       let applies = 0
       await page.route("**/api/v1/projects/shop/apply", async (route) => {
         applies += 1
-        const { body } = await send(page, route, 2)
-        const [first, second] = body.writes.map((write) => written(write, "create"))
+        const { body, applied } = await send(page, route, 2)
+        const [first, second] = body.writes.map((write, i) => written(write, "create", applied[i]))
         await refuse(route, 503, "unavailable", {
           applied: [first],
           unknown: second,
@@ -142,9 +148,9 @@ test("a creation refused part way offers to delete only what it created", async 
   const names = ["a", "b"].map((name) => `refused-${name}-${Date.now()}`)
   await page.route("**/api/v1/projects/shop/apply", async (route) => {
     const { body, applied } = await send(page, route, 1)
-    const [first, second] = body.writes.map((write) => written(write, "create"))
+    const [first, second] = body.writes.map((write, i) => written(write, "create", applied[i]))
     await refuse(route, 403, "forbidden", {
-      applied: [{ ...first, resourceVersion: applied[0]?.resourceVersion ?? "1" }],
+      applied: [first],
       failed: { step: 1, dryRun: false, object: second },
     })
   })

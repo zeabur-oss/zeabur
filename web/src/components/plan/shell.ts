@@ -1,10 +1,10 @@
 // What the shell's plan dialog shows (fallback.tsx). Its own module, so asking for the dialog does
 // not load it.
+import type { Schemas } from "@/api/client"
 import { store } from "@/lib/stores"
 import type { PlanAsk } from "@/components/plan/planner"
 import type { Reviewed } from "@/components/plan/replan"
 import type { Stopped } from "@/components/plan/stopped"
-import type { Uncertain } from "@/model/effects"
 
 export interface Open {
   project: string
@@ -14,7 +14,7 @@ export interface Open {
   /** The plan an apply refused because the project moved on since. */
   reviewed?: Reviewed
   /** The write of that plan whose answer was lost. */
-  uncertain?: Uncertain
+  uncertain?: Schemas.AppliedObject
   /** What the page that asked first does once the change is applied. */
   onApplied?: () => void
 }

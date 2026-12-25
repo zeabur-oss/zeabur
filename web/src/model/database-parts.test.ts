@@ -4,7 +4,6 @@ import {
   databaseEdges,
   databaseNodes,
   engineVersion,
-  storageRows,
   versionLabel,
   withoutDatabases,
 } from "@/model/database-parts"
@@ -185,31 +184,6 @@ describe("the map's databases", () => {
     )
     expect(node?.volumes).toStrictEqual([{ name: "mongod-data-mongo-rs0-0", size: "10Gi" }])
     expect(node?.health).toBe("ok")
-  })
-})
-
-describe("the Storage card", () => {
-  test("lists a database's volumes as one row under the database", () => {
-    const rows = storageRows(
-      [
-        claim("mongod-data-mongo-rs0-0", [rs0], { sizeBytes: 10 * 2 ** 30 }),
-        claim("pg-1", []),
-        claim("uploads", [api], { sizeBytes: 2 ** 30 }),
-      ],
-      [mongo, pg],
-      [psmdb],
-    )
-    expect(rows.map((r) => [r.key, r.database?.name, r.bytes])).toStrictEqual([
-      ["database:mongodb/mongo", "mongo", 10 * 2 ** 30],
-      ["database:postgresql/pg", "pg", 5 * 2 ** 30],
-      ["uploads", undefined, 2 ** 30],
-    ])
-    expect(rows[0]?.claims[0]?.services).toStrictEqual([])
-  })
-
-  test("keeps a database's volume that a service also mounts as its own row", () => {
-    const rows = storageRows([claim("pg-1", [api])], [pg], [psmdb])
-    expect(rows.map((r) => [r.key, r.database])).toStrictEqual([["pg-1", undefined]])
   })
 })
 

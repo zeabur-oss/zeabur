@@ -11,7 +11,7 @@ import { objectPlace } from "@/lib/objects"
 import { cn } from "@/lib/utils"
 import { finishedOf, stateBadge } from "@/model/backup-state"
 import type { Health } from "@/model/service"
-import { isRefused, subjectOf } from "@/lib/status"
+import { subjectOf } from "@/lib/status"
 
 type Outcome = Schemas.BackupOutcome
 export type Coverage = Schemas.BackupCoverage
@@ -61,15 +61,6 @@ export const toolsOf = (coverage: Coverage) => [
 /** A target's newest backup that reads. */
 export const lastOf = (coverage: Coverage) => coverage.points.find((r) => !r.error)
 
-/** A target's newest finished backup that reads: the one its state rests on. */
-
-/** A namespace row with nothing backing it up would only repeat the provider note. */
-export function shownCoverage(coverage: Coverage[]) {
-  return coverage.filter(
-    (c) => c.target.kind !== "namespace" || c.scheduledBy.length > 0 || c.points.length > 0,
-  )
-}
-
 /** The targets whose newest finished backup failed, for Needs attention. */
 export const failingCoverage = (coverage: Coverage[]) =>
   coverage.filter((c) => c.state === "failing")
@@ -94,18 +85,6 @@ export function CoverageState({ coverage }: { coverage: Coverage }) {
       ) : null}
     </span>
   )
-}
-
-/** What is backed up and by which tools, or what could not be read. */
-export function CoverageName({ coverage }: { coverage: Coverage }) {
-  const t = useT()
-  const { target, errors } = coverage
-  return [
-    target.kind === "namespace" ? t("backups.namespace") : target.name,
-    errors.length > 0
-      ? t("backups.unreadable", errors.map(subjectOf).join(", "))
-      : toolsOf(coverage).join(", ") || t("backups.unscheduled"),
-  ].join(t("common.sep"))
 }
 
 /** A target's backups; `detail` replaces the providers line, `action` follows the status. */
@@ -218,29 +197,5 @@ function PointOutcome({ run, stalled }: { run: Schemas.BackupRun; stalled: boole
     <StatusPill health={stalled ? "warn" : outcomeHealth[run.outcome]} size="sm">
       {stalled ? t("db.backup.stalled") : t(`backups.${run.outcome}`)}
     </StatusPill>
-  )
-}
-
-export function ProviderNotes({ data }: { data: Schemas.ProjectBackups }) {
-  const t = useT()
-  const installed = data.providers.filter((p) => !p.error)
-  const refused = data.providers.filter((p) => isRefused(p.error))
-  return (
-    <>
-      {installed.length === 0 && refused.length === 0 ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("backups.noProvider")}
-          {t("common.gap")}
-          <Link to="/cluster/components" className="text-foreground hover:underline">
-            {t("backups.seeComponents")}
-          </Link>
-        </p>
-      ) : null}
-      {refused.map((p) => (
-        <p key={p.module} className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("backups.refused", p.module)}
-        </p>
-      ))}
-    </>
   )
 }

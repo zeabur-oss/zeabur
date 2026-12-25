@@ -9,14 +9,7 @@ import type { Reviewed } from "@/components/plan/replan"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import {
-  onlyCreates,
-  restOf,
-  verdictOf,
-  verdictOfRefusal,
-  withoutRefused,
-  type Uncertain,
-} from "@/model/effects"
+import { accepted, existsNow, onlyCreates, resumeOf, verdictOf } from "@/model/effects"
 import { cleanupOf } from "@/model/undo"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -42,7 +35,9 @@ export interface Stopped {
 export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose: () => void }) {
   const t = useT()
   const { project, ask, plan, problem, onApplied } = stopped
-  const rest = restOf(ask.changes, plan, problem)
+  const notSent = problem.failed
+    ? plan.objects.slice(problem.failed.step + 1).map(({ target }) => target)
+    : []
   const created = onlyCreates(ask.changes)
     ? cleanupOf(
         problem.applied ?? [],
@@ -62,7 +57,7 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
         <DialogBody>
           <div className="flex flex-col gap-3">
             <Problem problem={problem} />
-            <NotSent targets={rest.notSent} />
+            <NotSent targets={notSent} />
           </div>
         </DialogBody>
         <DialogFooter>
@@ -77,19 +72,17 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
               {t("create.deleteCreated", created.length)}
             </Button>
           ) : null}
-          {rest.changes.length > 0 ? (
-            <Button
-              size="sm"
-              onClick={() =>
-                open({ ...ask, changes: rest.changes }, plan, {
-                  uncertain: rest.uncertain,
-                  onApplied,
-                })
-              }
-            >
-              {t("effects.review")}
-            </Button>
-          ) : null}
+          <Button
+            size="sm"
+            onClick={() =>
+              open({ ...ask, resume: resumeOf(plan, problem, ask.resume) }, plan, {
+                uncertain: problem.unknown ?? undefined,
+                onApplied,
+              })
+            }
+          >
+            {t("effects.review")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -118,48 +111,49 @@ export function UncertainNow({
   reviewed,
   plan,
 }: {
-  uncertain: Uncertain
+  uncertain: Schemas.AppliedObject
   reviewed: Reviewed
   plan: Reviewed
 }) {
   const t = useT()
-  const verdict = verdictOf(uncertain.object, reviewed, plan)
+  const verdict = verdictOf(uncertain, reviewed, plan)
   return (
     <Said calm={verdict === "made" || verdict === "notMade"}>
-      {t(`effects.now.${verdict}`, nameOf(t, uncertain.object))}
+      {t(`effects.now.${verdict}`, nameOf(t, uncertain))}
     </Said>
   )
 }
 
-/** The refusal of a plan made again. When it is about the write whose answer was lost, it answers
- * what became of that write. The other changes can go on without one whose object is already gone,
- * or already there. */
+/** The refusal of a plan made again. When it says that the object whose answer was lost is there, the
+ * person can take it as it is and go on with the others. */
 export function RefusedAgain({
   uncertain,
   error,
   ask,
   reopen,
 }: {
-  uncertain?: Uncertain
+  uncertain?: Schemas.AppliedObject
   error: unknown
   ask: PlanAsk
   reopen: (ask: PlanAsk) => void
 }) {
   const t = useT()
-  const refusal = toProblem(error)
-  const verdict = uncertain && verdictOfRefusal(uncertain, refusal)
-  const others = withoutRefused(ask.changes, refusal)
+  if (!uncertain) return <Problem error={error} />
+  const name = nameOf(t, uncertain)
+  if (!existsNow(uncertain, toProblem(error)))
+    return (
+      <>
+        <Said>{t("effects.now.unread", name)}</Said>
+        <Problem error={error} />
+      </>
+    )
+  const resume = accepted(ask.resume ?? [], uncertain)
   return (
     <>
-      {uncertain ? (
-        <Said calm={verdict === "made"}>
-          {t(`effects.now.${verdict ?? "unread"}`, nameOf(t, uncertain.object))}
-        </Said>
-      ) : null}
-      {verdict ? null : <Problem error={error} />}
-      {others ? (
+      <Said>{t("effects.now.exists", name)}</Said>
+      {resume.some(({ done }) => !done) ? (
         <div>
-          <Button variant="outline" size="sm" onClick={() => reopen({ ...ask, changes: others })}>
+          <Button variant="outline" size="sm" onClick={() => reopen({ ...ask, resume })}>
             {t("effects.others")}
           </Button>
         </div>

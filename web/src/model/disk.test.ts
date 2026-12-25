@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { diskOf, onlyServer, placeOf, placeOptions, smallerClaims, survivesOne } from "@/model/disk"
+import {
+  diskOf,
+  onlyServer,
+  placeOf,
+  placeOptions,
+  smallerClaims,
+  isOn,
+  survivesOne,
+} from "@/model/disk"
 import type { ProjectStorage, StorageClass } from "@/model/storage"
 import { origin, service } from "@/test/fixtures"
 
@@ -34,6 +42,7 @@ const longhornLocal: StorageClass = { ...longhorn, name: "fast", kind: "local", 
 const claim = (name: string, over: Partial<ClaimStorage> = {}): ClaimStorage => ({
   origin: origin("PersistentVolumeClaim", name),
   claim: name,
+  owned: false,
   ...over,
 })
 
@@ -77,6 +86,7 @@ describe("where a disk's data is", () => {
       ready: 2,
       spread: 2,
       servers: ["vps-1", "vps-3"],
+      across: ["vps-1", "vps-3"],
     })
     expect(survivesOne(place)).toBe(true)
   })
@@ -95,7 +105,10 @@ describe("where a disk's data is", () => {
       copied("data-db-0", ["vps-1", "vps-2"]),
       copied("data-db-1", ["vps-2", "vps-3"]),
     ]
-    expect(placeOf(claims, longhorn)).toMatchObject({ kind: "copies", servers: [] })
+    const place = placeOf(claims, longhorn)
+    expect(place).toMatchObject({ kind: "copies", servers: [] })
+    expect(isOn(place, "vps-1")).toBe(true)
+    expect(isOn(place, "vps-4")).toBe(false)
   })
 
   test("copies are known from the class when Longhorn may not be read", () => {
@@ -103,6 +116,7 @@ describe("where a disk's data is", () => {
       kind: "copies",
       wanted: 2,
       servers: [],
+      across: [],
     })
   })
 

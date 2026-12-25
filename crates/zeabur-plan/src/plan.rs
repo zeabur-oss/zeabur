@@ -35,6 +35,7 @@ use crate::checks::ResourceRef;
 use crate::create::ServedKind;
 use crate::json::{add, apply_patch, meta_of, pointer, remove, replace, test};
 use crate::releases::Release;
+use crate::resume::ResumedObject;
 use crate::rules::{diff, managed_code, tool_name};
 
 #[expect(
@@ -336,6 +337,8 @@ pub(crate) struct Working {
 )]
 pub(crate) struct Planner<'a> {
     pub(crate) input: Input<'a>,
+    /// The objects of the plan an earlier apply of the changes stopped in; empty for a first plan.
+    pub(crate) resume: &'a [ResumedObject],
     pub(crate) conventions: &'a Conventions,
     pub(crate) project: Project,
     /// What ties the snapshot's objects to its workloads and pods.
@@ -526,6 +529,29 @@ pub fn plan_with(
     request: &PlanRequest,
     conventions: &Conventions,
 ) -> Result<Plan, PlanError> {
+    plan_of(input, request, &[], conventions)
+}
+
+/// The [`plan`] of what is left of `request` after an apply of it stopped: `resume` holds the
+/// objects of the plan that stopped (the `resume` module).
+///
+/// # Errors
+///
+/// As [`plan`].
+pub fn plan_left(
+    input: Input<'_>,
+    request: &PlanRequest,
+    resume: &[ResumedObject],
+) -> Result<Plan, PlanError> {
+    plan_of(input, request, resume, &Conventions::ZEABUR)
+}
+
+fn plan_of(
+    input: Input<'_>,
+    request: &PlanRequest,
+    resume: &[ResumedObject],
+    conventions: &Conventions,
+) -> Result<Plan, PlanError> {
     if request.changes.is_empty() {
         return Err(error(
             ErrorKind::BadRequest,
@@ -536,6 +562,7 @@ pub fn plan_with(
     class_of(&request.changes)?;
     let mut planner = Planner {
         input,
+        resume,
         conventions,
         project: zeabur_graph::project_with(input.snapshot, conventions),
         evidence: zeabur_graph::evidence(input.snapshot),
@@ -554,16 +581,26 @@ pub fn plan_with(
         keys: BTreeMap::new(),
         fills: BTreeMap::new(),
     };
+    let mut gone = Vec::new();
     for index in crate::create::order(&request.changes) {
         let Some(change) = request.changes.get(index) else {
             continue;
         };
+        if let Some(uid) = planner.deleted_before(change)? {
+            gone.push(uid);
+            continue;
+        }
         planner.change(change, index).map_err(|e| PlanError {
             change: Some(index),
             ..e
         })?;
     }
-    planner.finish()
+    if !gone.is_empty() {
+        planner.delete_left(&gone)?;
+    }
+    let mut plan = planner.finish()?;
+    crate::resume::leave_out_deleted(&mut plan, resume);
+    Ok(plan)
 }
 
 impl<'a> Planner<'a> {
