@@ -15,7 +15,7 @@ import { listedGap, project as projectOf, service } from "@/test/fixtures"
 const t: Translate = (key, ..._args: unknown[]) => key
 
 const project = projectOf({
-  services: [...["api", "worker", "report", "chart", "import"].map((name) => service({ name }))],
+  services: ["api", "worker", "report", "chart", "import"].map((name) => service({ name })),
 })
 
 const limits = (name: string, memory = "256Mi", requests = "128Mi") =>
