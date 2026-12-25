@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type PointerEvent,
-  type ReactNode,
-} from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import CornersOutIcon from "~icons/ph/corners-out"
@@ -64,21 +57,19 @@ function quickLookLeft(canvas: HTMLElement) {
 }
 
 /**
- * The services drawn by role, with what connects them, and `children` (a side column) beside them;
- * a click opens the quick look at the row's right edge, over the side column.
+ * The services drawn by role, with what connects them; a click opens the quick look at the row's
+ * right edge.
  */
 export function ProjectMap({
   project,
   data,
   selected,
   onSelect,
-  children,
 }: {
   project: string
   data: Project
   selected?: string
   onSelect: (id?: string) => void
-  children?: ReactNode
 }) {
   const t = useT()
   const events = useProjectEvents(project)
@@ -94,7 +85,6 @@ export function ProjectMap({
       <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <Graph project={project} data={data} selected={selected} onOpen={onSelect} />
       </div>
-      {children}
       {open && presence.mounted ? (
         <QuickLook
           key={serviceId(open)}

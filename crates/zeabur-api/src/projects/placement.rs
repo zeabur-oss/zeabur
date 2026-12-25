@@ -133,7 +133,7 @@ async fn add_columns(
             Some((api_version, kind, resource))
         }))
         .map(|(api_version, kind, resource)| async move {
-            let table = cluster.list_table(&resource, namespace).await;
+            let table = cluster.list_table(&resource, Some(namespace)).await;
             (api_version, kind, table)
         })
         .buffered(CONCURRENCY)

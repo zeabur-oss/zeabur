@@ -162,7 +162,7 @@ fn identity_object(
     let metadata = json!({"name": name, "namespace": "zeabur-identity",
         "uid": format!("identity-{name}"), "creationTimestamp": created,
         "labels": labels, "annotations": annotations});
-    let status = extra.get("status").cloned().unwrap_or_else(|| json!({}));
+    let status = extra.get("status");
     from(
         json!({"apiVersion": "identity.zeabur.com/v1alpha1", "kind": kind,
         "metadata": metadata, "spec": spec, "status": status}),
@@ -170,7 +170,8 @@ fn identity_object(
 }
 
 /// Zeabur Identity's people: Alice (an admin with two passkeys), Bob (one passkey and a link
-/// that adds another), Carol (GitHub and a passkey), and Dan, invited and not yet signed in.
+/// that adds another), Carol (GitHub and a passkey), Dan, invited and not yet signed in, and Frank,
+/// whose link ended unused.
 fn people() -> Vec<DynamicObject> {
     let now = clock().as_second();
     let passkey = |name: &str, user: &str, created: &str, label: &str, extra: &Value| {
@@ -202,7 +203,8 @@ fn people() -> Vec<DynamicObject> {
             "2026-10-01T00:00:00Z",
             &json!({"user": user,
             "client": "zeabur", "audience": "zeabur", "authTime": now - ago,
-            "expiresAt": now + 86_400}),
+            "expiresAt": now + 86_400, "initialIdleExpiresAt": now + 3_600,
+            "initialHash": "sha256:0000"}),
             &json!({}),
         )
     };
@@ -221,6 +223,7 @@ fn people() -> Vec<DynamicObject> {
         user("bob", "Bob Chen", false, "2026-05-11T10:30:00Z"),
         user("carol", "Carol Lin", false, "2026-07-21T04:12:00Z"),
         user("dan", "", false, "2026-10-20T09:00:00Z"),
+        user("frank", "Frank Wu", false, "2026-10-02T09:00:00Z"),
         passkey(
             "cred-alice-mac",
             "alice",
@@ -1907,6 +1910,133 @@ fn alerting() -> Vec<DynamicObject> {
             .expect("Zeabur's alert rules")
             .remove(0),
     ]
+}
+
+/// Trivy Operator found known vulnerabilities and a secret in the image of the shop's web, and
+/// nothing in the one of its api. A report of the web's previous release is left over.
+fn scans(state: &mut State) {
+    let group = "aquasecurity.github.io";
+    let counts = ["Critical", "High", "Medium", "Low", "Unknown"].map(|name| PrinterColumn {
+        name: name.to_owned(),
+        type_: "integer".to_owned(),
+        json_path: format!(".report.summary.{}Count", name.to_lowercase()),
+        priority: 1,
+    });
+    for (resource, kind) in [
+        ("vulnerabilityreports", "VulnerabilityReport"),
+        ("exposedsecretreports", "ExposedSecretReport"),
+    ] {
+        state.served.push(ServedResource::readable(
+            group, "v1alpha1", resource, kind, true,
+        ));
+        state
+            .printer_columns
+            .insert(format!("{resource}.{group}"), counts.to_vec());
+    }
+    let replica_set = |name: &str, owner: &str, revision: &str| {
+        from(json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
+            "metadata": {"name": name, "namespace": "shop",
+                "annotations": {"deployment.kubernetes.io/revision": revision},
+                "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+                    "name": owner, "uid": format!("scanned-{owner}"), "controller": true}]}}))
+    };
+    let report = |kind: &str, of: &str, container: &str, summary: [u32; 5], found: Value| {
+        let [critical, high, medium, low, unknown] = summary;
+        let list = if kind == "VulnerabilityReport" {
+            "vulnerabilities"
+        } else {
+            "secrets"
+        };
+        from(
+            json!({"apiVersion": format!("{group}/v1alpha1"), "kind": kind,
+            "metadata": {"name": format!("replicaset-{of}-{container}"), "namespace": "shop",
+                "labels": {"trivy-operator.container.name": container,
+                    "trivy-operator.resource.kind": "ReplicaSet",
+                    "trivy-operator.resource.name": of, "trivy-operator.resource.namespace": "shop"},
+                "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": of,
+                    "uid": of, "controller": true}]},
+            "report": {"updateTimestamp": "2026-10-26T03:12:00Z",
+                "summary": {"criticalCount": critical, "highCount": high, "mediumCount": medium,
+                    "lowCount": low, "unknownCount": unknown},
+                list: found}}),
+        )
+    };
+    let flaw = |id: &str, severity: &str, package: &str, now: &str, fixed: &str, title: &str| {
+        json!({"vulnerabilityID": id, "severity": severity, "resource": package,
+            "installedVersion": now, "fixedVersion": fixed, "title": title,
+            "primaryLink": format!("https://avd.aquasec.com/nvd/{}", id.to_lowercase()),
+            "publishedDate": "", "lastModifiedDate": ""})
+    };
+    let found = json!([
+        flaw(
+            "CVE-2023-44487",
+            "HIGH",
+            "nghttp2-libs",
+            "1.51.0-r1",
+            "1.51.0-r2",
+            "HTTP/2 rapid reset can use up the server's resources"
+        ),
+        flaw(
+            "CVE-2023-38545",
+            "CRITICAL",
+            "libcurl",
+            "8.3.0-r2",
+            "8.4.0-r0",
+            "heap based buffer overflow in the SOCKS5 proxy handshake"
+        ),
+        flaw(
+            "CVE-2023-5363",
+            "HIGH",
+            "libcrypto3",
+            "3.1.3-r0",
+            "3.1.4-r0",
+            "Incorrect cipher key and IV length processing"
+        ),
+        flaw(
+            "CVE-2023-42363",
+            "MEDIUM",
+            "busybox",
+            "1.36.1-r2",
+            "",
+            "use-after-free in awk"
+        ),
+    ]);
+    let secret = json!([{"target": "/app/.env", "ruleID": "aws-access-key-id",
+        "category": "AWS", "severity": "CRITICAL", "title": "AWS Access Key ID",
+        "match": "AWS_ACCESS_KEY_ID=********************"}]);
+    state.dynamic.extend([
+        replica_set("web-scanned-1", "web", "1"),
+        replica_set("web-scanned-2", "web", "2"),
+        replica_set("api-scanned-1", "api", "1"),
+        report(
+            "VulnerabilityReport",
+            "web-scanned-1",
+            "web",
+            [9, 9, 9, 9, 0],
+            json!([]),
+        ),
+        report(
+            "VulnerabilityReport",
+            "web-scanned-2",
+            "web",
+            [1, 2, 1, 0, 0],
+            found,
+        ),
+        report(
+            "ExposedSecretReport",
+            "web-scanned-2",
+            "web",
+            [1, 0, 0, 0, 0],
+            secret,
+        ),
+        report(
+            "VulnerabilityReport",
+            "api-scanned-1",
+            "api",
+            [0; 5],
+            json!([]),
+        ),
+    ]);
 }
 
 /// The shop's web has measured use; its api is still being measured.
@@ -4567,6 +4697,7 @@ async fn main() -> std::io::Result<()> {
     let mut state = state();
     object_storage_keys(&mut state);
     autoscalers(&mut state);
+    scans(&mut state);
     scaling(&mut state);
     uptime(&mut state);
     docs_build_pod(&mut state);

@@ -4,7 +4,9 @@ import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 
-import { databasesQuery, revealSecret } from "@/api/queries"
+import type { Schemas } from "@/api/client"
+import { databasesQuery } from "@/api/queries"
+import * as zeabur from "@/api/zeabur"
 import { useTargets } from "@/components/connect"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -14,11 +16,9 @@ import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime, formatTime } from "@/lib/format"
 import { databaseLink } from "@/lib/place"
 import {
-  keptSecret,
   pointInTime,
   pointServices,
   recoveryRange,
-  restoreChanges,
   restoredName,
   restoreKin,
   restorePoints,
@@ -28,13 +28,6 @@ import { nameProblem, type Database } from "@/model/databases"
 import type { RestoreChoice } from "@/model/restore-form"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-
-/** The values of the original's Secret the copy keeps, read as the person; none when it keeps
- * none. */
-async function keptValues(project: string, database: Database) {
-  const kept = keptSecret(database)
-  return kept ? { kept, values: await revealSecret(project, kept.name) } : undefined
-}
 
 /** The form that restores `database` into a new one, from the backup `start` when one is chosen. */
 export function DatabaseRestore({
@@ -54,11 +47,16 @@ export function DatabaseRestore({
   const plan = async (choice: RestoreChoice) => {
     const point = pointOf(points, choice)
     const name = choice.into.type === "new" ? choice.into.name : database.name
-    const copied = await keptValues(project, database)
+    const { changes } = await zeabur.planDatabaseRestore(project, database.engine, database.name, {
+      name,
+      from: point.target
+        ? { type: "time", at: point.target }
+        : { type: "backup", name: point.backup },
+    })
     return {
       title: t("db.restore.plan", database.name, name),
-      changes: restoreChanges(database, point, name, project, copied?.values),
-      notes: restoreNotes(t, locale, point, name, copied?.kept),
+      changes,
+      notes: restoreNotes(t, locale, point, changes),
     }
   }
   return (
@@ -104,13 +102,16 @@ function restoreNotes(
   t: Translate,
   locale: Locale,
   point: RestorePoint,
-  name: string,
-  kept: { name: string; suffix: string } | undefined,
+  changes: Schemas.Change[],
 ) {
   const instant = point.target
     ? [t("db.restore.instant", formatTime(point.target, locale), point.target)]
     : []
-  const copied = kept ? [t("db.restore.copiedSecret", kept.name, `${name}-${kept.suffix}`)] : []
+  const copied = changes.flatMap((change) =>
+    change.op === "create" && change.copyFrom && change.object
+      ? [t("db.restore.copiedSecret", change.copyFrom.secret, change.object.metadata.name ?? "")]
+      : [],
+  )
   return [...instant, ...copied]
 }
 

@@ -29,6 +29,7 @@ mod components;
 mod creations;
 mod crowdsec;
 mod database_changes;
+mod database_restores;
 mod databases;
 mod deploy_from_git;
 mod domains;
@@ -75,6 +76,7 @@ mod usage;
 mod velero;
 mod volume_backups;
 mod volume_restores;
+mod vulnerabilities;
 mod writes;
 mod zeabur_version;
 

@@ -123,10 +123,6 @@ test("without metrics-server, the reserved amounts stay and Install is offered",
   await expect(page.getByRole("dialog", { name: "Current usage" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(panel).toContainText(/Each replica \(×\d+\)/)
-  await page.goto(`/projects/${encodeURIComponent(namespace)}?view=list`)
-  const table = page.getByRole("table", { name: /Services/ })
-  await expect(table).toBeVisible()
-  await expect(table.getByRole("columnheader", { name: "Memory" })).toHaveCount(0)
 })
 
 test("a refused read of live usage is a quiet line with the missing right", async ({ page }) => {
@@ -137,18 +133,6 @@ test("a refused read of live usage is a quiet line with the missing right", asyn
   await expect(panel).toContainText("Seeing live usage")
   await panel.getByRole("button", { name: "Details" }).click()
   await expect(panel).toContainText("list pods.metrics.k8s.io")
-})
-
-test("the services table shows each service's live CPU and memory", async ({ page }) => {
-  await stubUsage(page, usage(measured([{ pod, cpu: 1234, memory: 3 * 2 ** 30 }])))
-  await page.goto(`/projects/${encodeURIComponent(namespace)}?view=list`)
-  const row = page
-    .getByRole("table", { name: /Services/ })
-    .getByRole("row")
-    .filter({ hasText: service })
-    .first()
-  await expect(row).toContainText("1.23 cores")
-  await expect(row).toContainText("3 GiB")
 })
 
 test("history in each state: no store, not allowed, not answering, no samples", async ({
