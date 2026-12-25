@@ -996,6 +996,37 @@ mod tests {
         assert_eq!(reached(&disabled), Some(Vec::new()));
     }
 
+    /// The operator refuses the rename of a user it made, and applies nothing else of the object.
+    #[test]
+    fn a_refused_rename_says_nothing_about_either_user() {
+        // `other` was made for the user `original`, and now names the key's user.
+        let mut other = iam(
+            "S3Identity",
+            "other",
+            &serde_json::json!({"name": "cdn-user", "disabled": true}),
+        );
+        other.data["status"] = serde_json::json!({"identityName": "original"});
+        let named = with(by_hand(), vec![other]);
+        assert_eq!(reached(&named), reached(&by_hand()));
+
+        let renamed = [
+            ("cdn", "status", "identityName", Value::from("cdn-user")),
+            (
+                "cdn-user",
+                "status",
+                "identityName",
+                Value::from("cdn-user"),
+            ),
+            ("cdn-user", "spec", "name", Value::from("someone")),
+            ("cdn-user", "spec", "disabled", Value::from(true)),
+        ]
+        .into_iter()
+        .fold(by_hand(), |objects, (name, part, field, value)| {
+            set(objects, name, [part, field], value)
+        });
+        assert_eq!(reached(&renamed), None);
+    }
+
     #[test]
     fn only_the_oldest_identity_of_a_user_disables_it() {
         // `second` claims the user `cdn-user` too.

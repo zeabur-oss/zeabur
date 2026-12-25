@@ -342,11 +342,14 @@ impl Access<'_> {
         if self.unread {
             return None;
         }
-        if self
-            .owner(&self.iam.identities, |i| i.spec.name.as_ref(), user)
-            .is_some_and(|i| i.kind.spec.disabled == Some(true))
-        {
-            return Some(Vec::new());
+        if let Some(identity) = self.owner(&self.iam.identities, user_of, user) {
+            // The operator refuses a rename and then applies nothing else of the object either.
+            if iam_name(identity.kind.spec.name.as_ref(), identity) != user {
+                return None;
+            }
+            if identity.kind.spec.disabled == Some(true) {
+                return Some(Vec::new());
+            }
         }
         let policies: Vec<&str> = bindings
             .iter()
@@ -422,14 +425,7 @@ impl Access<'_> {
         let identity = self
             .own(&self.iam.identities)
             .filter(|i| name_of(i.object) == name && goes(i.kind.spec.reclaim_policy))
-            .filter(|i| {
-                let made = i
-                    .kind
-                    .status
-                    .as_ref()
-                    .and_then(|s| s.identity_name.as_ref());
-                iam_name(filled(made).as_ref().or(i.kind.spec.name.as_ref()), i) == name
-            })
+            .filter(|i| iam_name(user_of(&i.kind), i) == name)
             .filter(|_| !user_kept);
         own.iter()
             .map(|b| self.reference("S3PolicyBinding", &b.object))
@@ -496,6 +492,16 @@ impl Access<'_> {
 }
 
 /// The IAM name of an object: `spec.name`, or its own.
+/// The IAM user an `S3Identity` was made with, which a change of `spec.name` does not change.
+fn user_of(identity: &crd::S3Identity) -> Option<&String> {
+    let made = identity
+        .status
+        .as_ref()
+        .and_then(|s| s.identity_name.as_ref());
+    made.filter(|name| !name.is_empty())
+        .or(identity.spec.name.as_ref())
+}
+
 fn iam_name<K>(spec: Option<&String>, located: &Located<'_, K>) -> String {
     filled(spec).unwrap_or_else(|| name_of(located.object))
 }
