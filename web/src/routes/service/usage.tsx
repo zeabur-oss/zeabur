@@ -540,8 +540,8 @@ function LiveMissing({ state }: { state: Unmeasured }) {
     )
   const missing = state === "not-installed"
   return (
-    <Empty variant="outline" size="inline">
-      <EmptyHeader className="max-sm:basis-full">
+    <Empty variant="outline" size="inline" className="max-sm:flex-col max-sm:items-start">
+      <EmptyHeader>
         <EmptyTitle>{t(`usage.why.${state}`)}</EmptyTitle>
         <EmptyDescription>
           {t(missing ? "usage.whatMetricsServer" : "usage.stillRuns")}
