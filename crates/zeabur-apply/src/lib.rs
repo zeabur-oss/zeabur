@@ -401,6 +401,7 @@ impl Sealer {
     }
 
     /// When the values it sealed stop opening.
+    #[must_use]
     pub const fn expires_at(&self) -> Timestamp {
         self.expires_at
     }
