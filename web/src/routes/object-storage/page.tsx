@@ -278,9 +278,7 @@ function Overview({
               {t("db.membersReady", store.ready, store.members)}
             </FactValue>
           </OverviewFact>
-          {store.connection ? (
-            <OutsideAddressFact project={project} inside={store.connection} />
-          ) : null}
+          {store.gateway ? <OutsideAddressFact project={project} inside={store.gateway} /> : null}
           <OverviewFact label={t("db.fact.storage")}>
             <FactValue>{store.storage ? amount(store.storage, "bytes") : "—"}</FactValue>
           </OverviewFact>
@@ -293,12 +291,12 @@ function Overview({
       <Unusable errors={store.errors} />
       <Warnings events={events} onEvents={onEvents} />
       <Connection project={project} store={store} />
-      {store.connection ? (
+      {store.gateway ? (
         <InternetAccess
           project={project}
           root={storeAddress(store)}
           title={storeTitle(store)}
-          inside={store.connection}
+          inside={store.gateway}
           internet={store.internet}
           secret="accessKey"
           uri={{ label: t("s3.endpoint"), of: ({ host, port }) => `http://${host}:${port}` }}

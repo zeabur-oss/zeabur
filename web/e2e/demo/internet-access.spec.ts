@@ -58,3 +58,22 @@ test("open object storage has an endpoint for clients outside", async ({ page })
   await expect(form.getByRole("note")).toContainText("The connection isn't encrypted")
   await expect(form).toContainText("A client already connected stays")
 })
+
+test("open object storage that lost its access key can still be closed", async ({ page }) => {
+  await page.route(/projects\/lab\/object-storage(\?.*)?$/, async (route) => {
+    if (route.request().resourceType() === "document") return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const store of body.items) {
+      delete store.connection
+      delete store.accessKey
+      store.internet = { type: "refused", reason: "noPassword" }
+    }
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto("/projects/lab/object-storage/files")
+  await expect(internet(page)).toContainText("There's no access key")
+  await expect(internet(page).getByRole("button", { name: "Edit" })).toHaveCount(0)
+  await internet(page).getByRole("button", { name: "Close", exact: true }).click()
+  await expect(page.getByRole("dialog").last()).toContainText("8333")
+})

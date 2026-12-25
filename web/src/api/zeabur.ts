@@ -13029,6 +13029,19 @@ export type SeaweedBucket = {
 }
 
 /**
+ * Where a store's S3 gateway answers inside the cluster.
+ */
+export type SeaweedGateway = {
+  /** The Service's DNS name. */
+  host: string
+  /**
+   * Its port.
+   * @minimum 0
+   */
+  port: number
+}
+
+/**
  * The object as written, without `status` and `managedFields`.
  */
 export type SeaweedObjectStorageObject = { [key: string]: unknown }
@@ -13058,6 +13071,7 @@ export type SeaweedObjectStorage = {
    * only what needs it: the connection without a key it may be, a shown list without them.
    */
   errors?: Status[]
+  gateway?: SeaweedGateway | null
   /** Its IAM objects: identities, credentials, policies and policy bindings, by kind and name. */
   iam: ObjectReference[]
   /**

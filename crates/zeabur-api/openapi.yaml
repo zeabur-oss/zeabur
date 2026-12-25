@@ -24745,6 +24745,21 @@ components:
           - "null"
           format: int64
           description: The bytes stored, as last counted.
+    SeaweedGateway:
+      type: object
+      description: Where a store's S3 gateway answers inside the cluster.
+      required:
+      - host
+      - port
+      properties:
+        host:
+          type: string
+          description: The Service's DNS name.
+        port:
+          type: integer
+          format: int32
+          description: Its port.
+          minimum: 0
     SeaweedObjectStorage:
       type: object
       description: One object store.
@@ -24803,6 +24818,13 @@ components:
           description: |-
             The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
             only what needs it: the connection without a key it may be, a shown list without them.
+        gateway:
+          oneOf:
+          - $ref: "#/components/schemas/SeaweedGateway"
+            description: >-
+              Its S3 gateway, with or without an access key; absent when the object does not
+              read.
+          - type: "null"
         iam:
           type: array
           items:

@@ -197,6 +197,16 @@ pub struct PolicyStatement {
     pub resources: Vec<String>,
 }
 
+/// Where a store's S3 gateway answers inside the cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[schema(as = SeaweedGateway)]
+pub struct Gateway {
+    /// The Service's DNS name.
+    pub host: String,
+    /// Its port.
+    pub port: u16,
+}
+
 /// One object store.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -241,6 +251,9 @@ pub struct ObjectStorage {
     pub storage_class: Option<String>,
     /// Its IAM objects: identities, credentials, policies and policy bindings, by kind and name.
     pub iam: Vec<zeabur_model::ObjectReference>,
+    /// Its S3 gateway, with or without an access key; absent when the object does not read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gateway: Option<Gateway>,
     /// Where to connect, inside the cluster, and the Secret with the access key. Absent until the
     /// store has an access key.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -858,7 +871,6 @@ pub fn object_storage(
     let storage_class = volume.and_then(|v| filled(v.storage_class_name.as_ref()));
     let version = filled(spec.version.as_ref())
         .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
-    let port = s3_port(spec);
 
     let key = access_key(&name, &credentials, &located.bindings).map(key_of);
     let mut rows: Vec<Bucket> = buckets
@@ -870,10 +882,15 @@ pub fn object_storage(
 
     let objects = iam_origins(namespace, &name, &credentials, &located);
 
-    let connection = if gaps.connection.is_empty() {
+    let gateway = Gateway {
+        host: format!("{name}-s3.{namespace}.svc"),
+        port: s3_port(spec),
+    };
+    let known = gaps.connection.is_empty();
+    let connection = if known {
         key.as_ref().map(|key| Connection {
-            host: format!("{name}-s3.{namespace}.svc"),
-            port,
+            host: gateway.host.clone(),
+            port: gateway.port,
             database: None,
             username: key.user.clone(),
             secret_name: key.secret.clone(),
@@ -884,12 +901,17 @@ pub fn object_storage(
     } else {
         None
     };
-    // Without an access key, the gateway lets everyone in.
-    let internet = connection
-        .as_ref()
-        .map_or(Internet::refused(NotOffered::NoPassword), |connection| {
-            Internet::offered(connection, None, false)
-        });
+    // Without an access key, the gateway lets everyone in. One that does not read may be its key.
+    let internet = connection.as_ref().map_or_else(
+        || {
+            Internet::refused(if known {
+                NotOffered::NoPassword
+            } else {
+                NotOffered::Unread
+            })
+        },
+        |connection| Internet::offered(connection, None, false),
+    );
     let message = (state != State::Ready)
         .then(|| ready_message(&listed))
         .flatten();
@@ -913,6 +935,7 @@ pub fn object_storage(
         storage,
         storage_class,
         iam: objects,
+        gateway: Some(gateway),
         connection,
         internet,
         access_key: key.map(|key| key.shown),
@@ -958,6 +981,7 @@ impl ObjectStorage {
             storage: None,
             storage_class: None,
             iam: Vec::new(),
+            gateway: None,
             connection: None,
             internet: Internet::refused(NotOffered::Unread),
             access_key: None,
@@ -1330,6 +1354,13 @@ mod tests {
             Some("Master: 0/1 ready, Volume: 0/1 ready")
         );
         assert!(store.connection.is_none());
+        // It may be open to the internet all the same, and is closed by its gateway's port.
+        let gateway = store.gateway.unwrap();
+        assert_eq!(
+            (gateway.host.as_str(), gateway.port),
+            ("files-s3.shop.svc", 8333)
+        );
+        assert_eq!(store.internet, Internet::refused(NotOffered::NoPassword));
         assert_eq!(store.storage_class.as_deref(), Some("longhorn"));
     }
 
@@ -1466,6 +1497,7 @@ mod tests {
             )
             .unwrap();
             assert!(store.connection.is_none());
+            assert_eq!(store.internet, Internet::refused(NotOffered::Unread));
             assert_eq!(named(&store.errors), ["S3Credentials files-app"]);
         }
     }
