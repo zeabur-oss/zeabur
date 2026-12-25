@@ -8,6 +8,8 @@
 //!
 //! API tokens ([`super::tokens`]) are planned the same way.
 
+use std::collections::BTreeSet;
+
 use axum::extract::State;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -975,20 +977,24 @@ fn tests_only(write: &ClusterWrite) -> bool {
 /// grant or role binding is refused when the object, read now as the person, belongs to another
 /// than `holder`.
 ///
-/// A project binding that is gone is a `409`: a change of role replaces it by one of another name,
-/// so the holder may still have access.
+/// A change of role replaces a project binding by one of another name. Where one is gone, the
+/// holder's bindings there now go instead, except the one `change` wants [`replacements`].
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 async fn present(
+    state: &AppState,
     cluster: &dyn Cluster,
-    username: &str,
-    holder: &Holder,
+    change: &MemberChange,
     writes: Vec<ClusterWrite>,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
+    let username = username_of(change);
+    let holder = &holder_of(change);
     let mut kept = Vec::new();
+    let mut gone = BTreeSet::new();
+    let mut gone_at = 0;
     for (index, write) in writes.into_iter().enumerate() {
         if !matches!(write.write, Write::Delete { .. }) {
             kept.push(write);
@@ -1022,13 +1028,10 @@ async fn present(
             target.is(RBAC_GROUP, "rolebindings") && target.name != holder.registry_binding_name();
         let Some(found) = found else {
             if project_binding {
-                return Err(ApiError::from(Problem::new(
-                    Kind::Conflict,
-                    format!(
-                        "The access to project {} changed after the plan was made.",
-                        target.namespace
-                    ),
-                )));
+                if gone.is_empty() {
+                    gone_at = kept.len();
+                }
+                gone.insert(target.namespace.clone());
             }
             continue;
         };
@@ -1052,7 +1055,63 @@ async fn present(
         }
         kept.push(write);
     }
+    if !gone.is_empty() {
+        let mut more = replacements(state, cluster, change, &gone).await?;
+        more.retain(|write| !kept.iter().any(|planned| planned.target == write.target));
+        kept.splice(gone_at..gone_at, more);
+    }
     Ok(kept)
+}
+
+/// The deletions that leave the holder of `change` only the role it wants in `projects`, and in the
+/// build registry's namespace no binding that no role needs.
+async fn replacements(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    change: &MemberChange,
+    projects: &BTreeSet<String>,
+) -> Result<Vec<ClusterWrite>, ApiError> {
+    let wanted = wanted_by(change);
+    let holder = holder_of(change);
+    let registry = registry_namespace(cluster, state.settings.builds.registry.as_deref()).await?;
+    let registry = registry_of(cluster, &holder, registry.as_deref()).await?;
+    let (here, elsewhere): (Vec<Binding>, Vec<Binding>) = access::bindings_for(cluster, &holder)
+        .await?
+        .into_iter()
+        .partition(|binding| projects.contains(&binding.project));
+    let reaches = access::reaches_registry(&wanted)
+        || access::reaches_registry(&access::grants_of(&elsewhere, &holder));
+    let mut computed = Computed::default();
+    computed.steps(
+        &holder,
+        access::steps(&holder, &here, &wanted),
+        reaches,
+        registry.as_ref(),
+    );
+    computed
+        .writes
+        .retain(|write| matches!(write.write, Write::Delete { .. }));
+    Ok(computed.writes)
+}
+
+/// The project roles `change` asks for.
+fn wanted_by(change: &MemberChange) -> Vec<ProjectGrant> {
+    match change {
+        MemberChange::Invite { projects, .. }
+        | MemberChange::Access { projects, .. }
+        | MemberChange::CreateToken { projects, .. }
+        | MemberChange::TokenAccess { projects, .. } => projects.clone(),
+        MemberChange::Project { project, role, .. } => role
+            .map(|role| ProjectGrant {
+                project: project.clone(),
+                role,
+            })
+            .into_iter()
+            .collect(),
+        MemberChange::Remove { .. }
+        | MemberChange::RenewToken { .. }
+        | MemberChange::DeleteToken { .. } => Vec::new(),
+    }
 }
 
 /// Carries out a member plan: checks each write is one this change makes, sends them, then issues
@@ -1094,7 +1153,7 @@ pub(crate) async fn apply(
         | MemberChange::Remove { .. }
         | MemberChange::CreateToken { .. } => {}
     }
-    let writes = present(cluster, username_of(&change), &holder_of(&change), writes).await?;
+    let writes = present(&state, cluster, &change, writes).await?;
     let applied = crate::writes::carry_out(cluster, &writes).await?;
     let invitation = writes.iter().rfind(|w| {
         w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })

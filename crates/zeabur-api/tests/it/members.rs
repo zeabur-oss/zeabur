@@ -911,26 +911,32 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     }
 
+    /// Another admin replaces the binding by one of another role between the plan and the apply.
     #[tokio::test]
-    async fn taking_a_project_is_refused_when_another_admin_changed_the_role_meanwhile() {
-        let cluster = signed_in("zeabur:ada");
-        let app = TestApi::new(&cluster).with_settings(settings()).router();
-        let take = json!({"op": "project", "username": "bob", "project": "shop"});
-        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&take)).await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let role =
-            json!({"op": "project", "username": "bob", "project": "shop", "role": "developer"});
-        let (status, body, _) = change(&cluster, role).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let (status, body) = send(
-            &app,
-            "POST",
-            "/api/v1/members/apply",
-            Some(&json!({"change": take, "writes": plan["writes"]})),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert!(bindings(&cluster, "bob").contains(&"shop/zeabur-project-developer".to_owned()));
+    async fn taking_a_project_takes_the_role_another_admin_gave_meanwhile() {
+        for take in [
+            json!({"op": "project", "username": "bob", "project": "shop"}),
+            json!({"op": "remove", "username": "bob"}),
+        ] {
+            let cluster = signed_in("zeabur:ada");
+            let app = TestApi::new(&cluster).with_settings(settings()).router();
+            let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&take)).await;
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            let role =
+                json!({"op": "project", "username": "bob", "project": "shop", "role": "developer"});
+            let (status, body, _) = change(&cluster, role).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let (status, body) = send(
+                &app,
+                "POST",
+                "/api/v1/members/apply",
+                Some(&json!({"change": take, "writes": plan["writes"]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let left = bindings(&cluster, "bob");
+            assert!(!left.iter().any(|b| b.starts_with("shop/")), "{left:?}");
+        }
     }
 
     /// Another admin may change the member's access after the person picked them.
