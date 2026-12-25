@@ -44,6 +44,22 @@ export function itemsOf(text: string): string[] | undefined {
   }
 }
 
+/** The first item of a list's text that the schema refuses. */
+export const badItem = ({ items }: InputSchema, text: string) =>
+  itemsOf(text)?.find((item) => misses(items?.pattern, item))
+
+/** Whether an input is a list that a form edits as lines. */
+export const isLines = ({ items }: InputSchema) => items?.type === "string" && !items.format
+
+/** A list's text from lines, one item each. */
+export const textOfLines = (lines: string) =>
+  JSON.stringify(
+    lines
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean),
+  )
+
 /** Why a value is refused: a required one left empty, or one its schema refuses. A pattern
  * JavaScript cannot read is left to the server. */
 export function inputProblem(input: TemplateInput, value: string): "empty" | "invalid" | undefined {
@@ -61,7 +77,7 @@ function refused(schema: InputSchema, value: string): boolean {
     case "string":
       return stringRefused(schema, value)
     case "array":
-      return itemsOf(value) === undefined
+      return itemsOf(value) === undefined || badItem(schema, value) !== undefined
   }
   return false
 }
@@ -76,12 +92,31 @@ function integerRefused(schema: InputSchema, value: string) {
 
 function stringRefused(schema: InputSchema, value: string) {
   if (schema.maxLength != null && [...value].length > schema.maxLength) return true
-  if (schema.pattern == null) return false
+  return misses(schema.pattern, value)
+}
+
+function misses(source: string | null | undefined, text: string) {
+  if (source == null) return false
   let pattern: RegExp
   try {
-    pattern = new RegExp(schema.pattern, "u")
+    pattern = new RegExp(source, "u")
   } catch {
     return false
   }
-  return !pattern.test(value)
+  return !pattern.test(text)
+}
+
+/** The values that a form offers for an input that takes any value, by the input's name. */
+const common: Record<string, string[]> = {
+  retention: ["7d", "14d", "30d", "90d"],
+  memoryLimit: ["512Mi", "768Mi", "1Gi", "2Gi"],
+}
+
+/** The choices for an input of a component: its schema's, else the common ones. `held`, the value
+ * that holds now, is always one of them. */
+export function choicesOf({ name, schema }: TemplateInput, held: string): string[] | undefined {
+  if (schema.enum) return undefined
+  const offered = schema.type === "string" ? common[name] : undefined
+  if (!offered) return undefined
+  return held === "" || offered.includes(held) ? offered : [held, ...offered]
 }

@@ -3,11 +3,11 @@ title: View and install cluster components
 description: Check which components are installed, their status, and what's missing, then install them from the page or with zeaburctl.
 ---
 
-Open **Cluster** → **Components**. **Catalog** lists every component in Zeabur Catalog, with the version installed on this cluster. On K3s and RKE2, a cluster administrator installs and removes components here. On other clusters, or to keep components in a GitOps repository, print their manifests with `zeaburctl components export` and apply them yourself.
+Open **Cluster** → **Components** to see what each installed component does and whether it's running, and what else you can install. On K3s and RKE2, a cluster administrator installs and removes components here. On other clusters, or to keep components in a GitOps repository, print their manifests with `zeaburctl components export` and apply them yourself.
 
-![The component catalog on the cluster components page](../images/shots/cluster-components.avif)
+![The installed components and the ones that can be installed](../images/shots/cluster-components.avif)
 
-A card shows how much memory the component uses, from Zeabur Catalog's measurement of its pods on a fresh cluster. For a component that does work, such as builds, the figure includes one unit of that work: Zeabur Builder's figure is for one build. Zeabur OSS doesn't check whether the cluster has that much free. Compare the figure with the free memory on **Cluster** → **Nodes**.
+The memory figure is from Zeabur Catalog's measurement of its pods on a fresh cluster. For a component that does work, such as builds, the figure includes one unit of that work: Zeabur Builder's figure is for one build. Zeabur OSS doesn't check whether the cluster has that much free. Compare the figure with the free memory on **Cluster** → **Nodes**.
 
 ## Before you begin
 
@@ -15,13 +15,22 @@ To detect installed components, the components page needs permission to read CRD
 
 ## Check what's in the cluster
 
-The card of an installed component shows its version and installation source (K3s, HelmChart, or Helm). When Zeabur OSS installed it and Zeabur Catalog tests a newer version, the card shows both versions and an **Update to** button; **Major version** marks an update to a new major version. A version newer than Zeabur Catalog's is marked **Newer than tested**. Components that aren't running are marked **Failing**, and a component with steps that Zeabur OSS still has to write shows **Apply changes**.
+**Installed** lists each component's function, status, product and memory. The ones that need attention come first:
 
-When components need something, a line above the cards counts them. Click **Show**, or filter by **Needs attention**, to see only those cards.
+| Status | Meaning | Next step |
+| --- | --- | --- |
+| **Stopped working** | None of its pods is ready. The row says what doesn't work until it's back. | **View logs** |
+| **Install not finished** | An install stopped partway. | **Continue** |
+| **Changes to apply** | This Zeabur OSS version writes different settings for it. | **Apply changes** |
+| **Update available** | Zeabur OSS installed it, and Zeabur Catalog tests a newer version. | **Update** |
+| **Running** | Its pods are ready. | None |
+| **Installed** | It's installed, but Zeabur OSS doesn't know whether its pods are ready. | None |
 
-Filter by **Installed** to see only installed components, or use **Search components** to find components by name or purpose.
+Click a row for the version, installation source (K3s, HelmChart, or Helm), license and how the component was detected. An update to a new major version is marked **Major version**, and a version newer than Zeabur Catalog's is marked **Newer than tested**.
 
-If a feature such as backups or notifications already works, but its component card still shows **Install**, the components page hasn't detected it. It was likely installed under a different name or with another method. Find the existing deployment before installing another copy.
+**Can be installed** lists the other components by purpose. Use the search field to find a component by function or name.
+
+If a feature such as backups or notifications already works, but the component is still under **Can be installed**, the components page hasn't detected it. It was likely installed under a different name or with another method. Find the existing deployment before installing another copy.
 
 ## Install from the page
 
@@ -32,13 +41,13 @@ If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manife
 <Steps>
 <Step>
 
-### Review the steps
+### Check the settings
 
-Click **Install** on a component card. When the component has settings, the dialog shows them first, with the values they start with. The defaults work for most clusters, so you can click **Next** right away. The dialog then lists each step and the objects it writes; click an object to see its YAML. When the component needs another one the cluster lacks, that one comes first. Nothing is written yet.
+Click **Install** next to a component. Its panel shows what the component does, what's installed with it and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
 
-Under **Advanced**, each chart of the component has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Each required Secret value has its own field at the top of the form, and the optional ones are here, with Zeabur Catalog's description below them.
+**Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Required Secret values have their own fields in the panel, and the optional ones are here.
 
-The settings above **Advanced** change the same values as the YAML field. A yes-or-no setting has a switch, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Choose **Use the default** to go back to Zeabur Catalog's value.
+The form's settings change the same values as the YAML field. A setting that few people change, such as `csi.attacherReplicaCount` of Longhorn, shows under **Other settings and YAML** by the name the chart gives it. A yes-or-no setting has a switch, a setting with fixed choices has a list, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Any other list, such as the addresses CrowdSec never blocks, is a text field with one item per line. Choose **Use the default** to go back to Zeabur Catalog's value.
 
 The component's namespaces get the Pod Security level that Zeabur Catalog declares for it. If Pods already in a namespace break that level, such as another component's Pods in a shared namespace, the namespace keeps its level, and its object in the step shows the cluster's warning.
 
@@ -47,18 +56,18 @@ The component's namespaces get the Pod Security level that Zeabur Catalog declar
 
 ### Install
 
-Click **Install**. Zeabur OSS writes one step at a time with your account, and starts the next step once the one before it is ready. The browser tab drives the install, so keep Zeabur OSS open in it until every step and health check shows **Ready**. You can click **Hide** and use other pages meanwhile: a line at the bottom of the page shows the step, and clicking it opens the dialog again. Closing or reloading the tab asks first, because it stops the install between two steps.
+Click **Install**. If Zeabur OSS finds something you haven't seen yet, such as databases that would restart, it shows that first and waits for you to click again. Zeabur OSS writes one step at a time with your account, and starts the next step once the one before it is ready. The browser tab drives the install, so keep Zeabur OSS open in it until every step and health check shows **Ready**. You can close the panel and use other pages meanwhile: a line at the bottom of the page shows the step, and clicking it opens the panel again. Closing or reloading the tab asks first, because it stops the install between two steps.
 
-An install that stopped shows **Incomplete** on its card and on **Cluster** → **Backups**. Any cluster administrator can click **Manage** on the card to go on from where it stopped; enter the component's values again if it asks for them. When a health check takes longer than expected, the dialog says what to check.
+An install that stopped shows **Install not finished** on the components page. Any cluster administrator can click **Continue** to go on from where it stopped; enter the component's values again if it asks for them. If an install fails, the panel shows the cause, what to check and **Install again**.
 
 </Step>
 </Steps>
 
-If the dialog says the component is already installed and not by Zeabur OSS, Zeabur OSS leaves it alone. Upgrade or remove it with the tool that installed it.
+If the panel says the component wasn't installed by Zeabur OSS, Zeabur OSS leaves it alone. Upgrade or remove it with the tool that installed it.
 
 ## Change a component's values
 
-To change the values of a component Zeabur OSS installed, click **Manage** on its card, then **Change values**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
+To change the values of a component Zeabur OSS installed, click it, change them and click **Save changes**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
 
 ```sh
 kubectl edit helmchartconfig <chart> -n kube-system
@@ -66,7 +75,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller merges `spec.values` over the `HelmChart`'s values. Zeabur OSS keeps the `HelmChartConfig`: a value set there stays when Zeabur OSS installs or upgrades the component, and the form shows it.
 
-Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the step shows **Failed**, and the dialog lists each field with the tool that set it, its value now and the value Zeabur OSS writes. Move a change you want to keep into the `HelmChartConfig` first. Then click **Take over fields** and install, and Zeabur OSS writes its values. If Flux or Argo CD set the field, it writes the field back when it syncs, so change it in the repository it syncs from instead.
+Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the panel lists each field with the tool that set it, its value now and the value after the change. Move a change you want to keep into the `HelmChartConfig` first. Then click **Use Zeabur's settings**. If Flux or Argo CD set the field, it writes the field back when it syncs, so change it in the repository it syncs from instead.
 
 ## Install with zeaburctl
 
@@ -145,9 +154,9 @@ The agent asks you for the context, the format and each placeholder, and shows y
 
 ## Change settings of built-in components
 
-K3s and RKE2 install some components themselves, such as Traefik. Their cards show K3s or RKE2 as their source, and their cards have no **Install** or **Manage** button, because Zeabur OSS changes only components it installed. Don't edit their manifest files in the server's manifests directory: K3s rewrites them every time it starts.
+K3s and RKE2 install some components themselves, such as Traefik. Their panels show K3s or RKE2 as the source and have no button to change or remove them, because Zeabur OSS changes only components it installed. Don't edit their manifest files in the server's manifests directory: K3s rewrites them every time it starts.
 
-When the distribution installs a component as a Helm chart, its card names its `HelmChart`, for example `traefik` on K3s and `rke2-traefik` on RKE2. To change the chart's values, write a `HelmChartConfig` with the same name in `kube-system`. helm-controller passes its `valuesContent` to Helm as an extra values file and upgrades the chart. On K3s, metrics-server is plain manifests, not a chart, so its card names no chart and a `HelmChartConfig` doesn't change it.
+When the distribution installs a component as a Helm chart, its details name its `HelmChart`, for example `traefik` on K3s and `rke2-traefik` on RKE2. To change the chart's values, write a `HelmChartConfig` with the same name in `kube-system`. helm-controller passes its `valuesContent` to Helm as an extra values file and upgrades the chart. On K3s, metrics-server is plain manifests, not a chart, so its card names no chart and a `HelmChartConfig` doesn't change it.
 
 For example, to make Traefik on K3s trust `X-Forwarded-*` headers on its `web` entry point from a load balancer in `10.0.0.0/8`, save this on a server as `/var/lib/rancher/k3s/server/manifests/traefik-config.yaml`:
 
@@ -176,9 +185,17 @@ kubectl delete helmchartconfig traefik -n kube-system
 
 helm-controller then upgrades the chart again with the distribution's values.
 
+## Unblock an address
+
+If a visitor can't open your site, CrowdSec may have blocked them. Click **Block attacks** on the components page. The panel shows whether blocking works, and lists the blocked addresses with the reason and when each block ends.
+
+Click **Unblock** beside the address, and choose how long CrowdSec should leave it alone. The visitor gets through within a minute.
+
+Zeabur OSS reads and changes the list by running CrowdSec's own `cscli` in its Pods with your account. You need the right to `create` `pods/exec` in CrowdSec's namespace.
+
 ## Remove components
 
-To remove a component Zeabur OSS installed, click **Manage** on its card. When every step and health check is ready, the dialog removes; while an install is unfinished, for example when a health check fails, the dialog shows **Remove** next to **Install**. Check the steps, then click **Remove**. Zeabur OSS deletes its objects in the reverse order; deleting a chart makes helm-controller uninstall it. The dialog lists what stays, such as CRDs and keys. Zeabur OSS refuses while another installed component needs it, or while objects of its custom resources are still in use, and names them. Objects in use are ones Zeabur OSS wrote for another component, and others outside the component's own namespace.
+To remove a component Zeabur OSS installed, click it, then **Remove**. Zeabur OSS first shows what stops working, the databases or services that use the component, and what stays, such as CRDs and keys. Click **Remove** to confirm. Zeabur OSS deletes the component's objects in the reverse order; deleting a chart makes helm-controller uninstall it. Zeabur OSS refuses while another installed component needs it, or while objects of its custom resources are still in use, and names them. Objects in use are ones Zeabur OSS wrote for another component, and others outside the component's own namespace.
 
 Remove a component Zeabur OSS didn't install through the same files or tools you used to install it, such as `kubectl delete -f`, `helm uninstall`, Flux, or Argo CD.
 

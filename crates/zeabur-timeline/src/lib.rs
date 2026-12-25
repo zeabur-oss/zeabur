@@ -20,6 +20,8 @@
 //!   (`lastState.terminated`, `state.terminated`), out-of-memory kills included; a normal exit of a
 //!   Job's container is left out.
 //!
+//! A write that made a release is in the release's entry, which then says who wrote.
+//!
 //! # Reverting
 //!
 //! A release that is running now carries the plan that returns to the release before it (the
@@ -35,8 +37,8 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::Pod;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
-use k8s_openapi::jiff::Timestamp;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
+use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 use zeabur_core::problem::Status;
 use zeabur_graph::fields::{Fields, Step};
@@ -44,7 +46,7 @@ use zeabur_graph::{Snapshot, Workload};
 use zeabur_model::kernel::names::CATALOG_FIELD_MANAGER;
 use zeabur_model::{Message, ObjectReference, WorkloadKind, WorkloadRef};
 use zeabur_plan::json::ReadError;
-use zeabur_plan::releases::History;
+use zeabur_plan::releases::{self, History};
 use zeabur_plan::{Change, PlanRequest, Release};
 
 /// How many entries a timeline holds at most.
@@ -123,6 +125,17 @@ pub struct ReleaseRef {
     pub current: bool,
 }
 
+/// An image a release replaced.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ImageChange {
+    /// The image of the release before.
+    pub before: String,
+    /// The image of this release.
+    pub after: String,
+}
+
 /// One thing that happened.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -140,7 +153,16 @@ pub struct TimelineEntry {
     /// `timeline.termination.<oomKilled|exited>`. A warning names the service and, when it is
     /// about a pod, the replica; the component's own words are in `note`, not in the sentence.
     pub message: Message,
-    /// Who wrote, for a write.
+    /// What a release or a write changed, one short sentence for each part, the most telling
+    /// first: those of the release, or
+    /// `timeline.changed.<created|replicas|deployed|settings>`. `managedFields` do not say which
+    /// field a write changed, so a write that is no release is `settings`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<Message>,
+    /// The images a release replaced.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<ImageChange>,
+    /// Who wrote, for a write, and for a release whose write is still known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writer: Option<Writer>,
     /// The fields the manager owns, for a write.
@@ -237,16 +259,31 @@ fn owned_fields(trie: &Fields) -> Vec<String> {
     out
 }
 
+/// The field managers' entries of an object, without its status writes.
+fn written(meta: &ObjectMeta) -> impl Iterator<Item = &ManagedFieldsEntry> {
+    meta.managed_fields
+        .iter()
+        .flatten()
+        .filter(|entry| entry.subresource.as_deref() != Some("status"))
+}
+
+/// When a person or a tool last changed an object: its newest write that
+/// [`TimelineEntry::is_change`] counts, or its creation.
+#[must_use]
+pub fn last_change(meta: &ObjectMeta) -> Option<Timestamp> {
+    written(meta)
+        .filter(|entry| tool(entry) != ManagerTool::Controller)
+        .filter_map(|entry| entry.time.as_ref())
+        .chain(&meta.creation_timestamp)
+        .map(|time| time.0)
+        .max()
+}
+
 /// Each field manager's last write to `workload`. An entry whose fields do not read is still a
 /// write, without fields, and its error goes to `unreadable`.
 fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineEntry> {
     let me = workload.reference();
-    workload
-        .meta()
-        .managed_fields
-        .iter()
-        .flatten()
-        .filter(|entry| entry.subresource.as_deref() != Some("status"))
+    written(workload.meta())
         .filter_map(|entry| {
             let at = entry.time.as_ref()?.0;
             let manager = entry.manager.clone()?;
@@ -271,6 +308,16 @@ fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineE
                 message: Message::new(&format!("timeline.write.{}", tool_key(tool)))
                     .with("manager", manager.clone())
                     .with("fields", fields.join(", ")),
+                changed: vec![Message::new(
+                    if workload.meta().creation_timestamp.as_ref().map(|t| t.0) == Some(at) {
+                        "timeline.changed.created"
+                    } else if entry.subresource.as_deref() == Some("scale") {
+                        "timeline.changed.replicas"
+                    } else {
+                        "timeline.changed.settings"
+                    },
+                )],
+                images: Vec::new(),
                 writer: Some(Writer {
                     manager,
                     tool,
@@ -289,6 +336,66 @@ fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineE
             })
         })
         .collect()
+}
+
+/// The release that had the number before `release`, when the cluster still holds it.
+fn before<'a>(releases: &'a [Release], release: &Release) -> Option<&'a Release> {
+    let number = release.revision - 1;
+    releases
+        .iter()
+        .find(|r| r.revision == number || r.earlier_revisions.contains(&number))
+}
+
+/// Whether `release` was used again. It then has the number of its last use but the time of its
+/// first, so what its last use changed does not belong there. A `ControllerRevision` does not
+/// record its earlier numbers, so there the release before it being younger tells.
+fn used_again(releases: &[Release], release: &Release) -> bool {
+    !release.earlier_revisions.is_empty()
+        || before(releases, release).is_some_and(|b| b.created_at > release.created_at)
+}
+
+/// What `release` changed when it was made.
+fn changed_by(releases: &[Release], release: &Release) -> Vec<Message> {
+    release
+        .changed
+        .clone()
+        .filter(|changed| !changed.is_empty() && !used_again(releases, release))
+        .unwrap_or_else(|| vec![Message::new("timeline.changed.deployed")])
+}
+
+/// The images `release` put in place of others when it was made. Empty when a template does not
+/// read: the entry still says that something was deployed.
+fn images_replaced(releases: &[Release], release: &Release) -> Vec<ImageChange> {
+    before(releases, release)
+        .filter(|_| !used_again(releases, release))
+        .and_then(|before| releases::images_replaced(before, release).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(before, after)| ImageChange { before, after })
+        .collect()
+}
+
+/// How long after a write its release may appear.
+const RELEASE_FOLLOWS: SignedDuration = SignedDuration::from_secs(5);
+
+/// Puts the write that made a release and that release into one entry. `managedFields` say which
+/// fields a manager owns, not which it changed, so with several writes that could have made the
+/// release none is named and all stay.
+fn join_writes(releases: &mut [TimelineEntry], writes: &mut Vec<TimelineEntry>) {
+    for release in releases {
+        let mut made = writes
+            .iter()
+            .enumerate()
+            .filter(|(_, write)| write.fields.iter().any(|f| f == "spec.template"))
+            .filter(|(_, write)| {
+                let after = release.at.duration_since(write.at);
+                (SignedDuration::ZERO..=RELEASE_FOLLOWS).contains(&after)
+            })
+            .map(|(index, _)| index);
+        if let (Some(index), None) = (made.next(), made.next()) {
+            release.writer = writes.remove(index).writer;
+        }
+    }
 }
 
 fn releases(workload: &WorkloadRef, releases: &[Release]) -> Vec<TimelineEntry> {
@@ -316,6 +423,8 @@ fn releases(workload: &WorkloadRef, releases: &[Release]) -> Vec<TimelineEntry> 
                 kind: EntryKind::Release,
                 workload: workload.clone(),
                 message,
+                changed: changed_by(releases, release),
+                images: images_replaced(releases, release),
                 writer: None,
                 fields: Vec::new(),
                 release: Some(ReleaseRef {
@@ -470,6 +579,8 @@ fn warnings(
                 kind: EntryKind::Warning,
                 workload: workload.clone(),
                 message,
+                changed: Vec::new(),
+                images: Vec::new(),
                 writer: None,
                 fields: Vec::new(),
                 release: None,
@@ -529,6 +640,8 @@ fn terminations(workload: &WorkloadRef, pods: &[&Pod]) -> Vec<TimelineEntry> {
                         .with("container", status.name.clone())
                         .with("reason", reason)
                         .with("exitCode", terminated.exit_code.to_string()),
+                    changed: Vec::new(),
+                    images: Vec::new(),
                     writer: None,
                     fields: Vec::new(),
                     release: None,
@@ -584,10 +697,25 @@ pub fn of_workload(
         })
         .collect();
     let mut out = releases(&me, &held);
-    out.extend(writes(workload, unreadable));
+    let mut writes = writes(workload, unreadable);
+    join_writes(&mut out, &mut writes);
+    out.extend(writes);
     out.extend(warnings(&me, &held, sources.events, &pods));
     out.extend(terminations(&me, &pods));
     Ok(out)
+}
+
+impl TimelineEntry {
+    /// Whether a person or a tool changed the workload. Warnings and stops are no changes, and
+    /// the cluster's own controllers only carry out what others asked for.
+    #[must_use]
+    pub fn is_change(&self) -> bool {
+        matches!(self.kind, EntryKind::Release | EntryKind::Write)
+            && self
+                .writer
+                .as_ref()
+                .is_none_or(|writer| writer.tool != ManagerTool::Controller)
+    }
 }
 
 /// Newest first, then by kind, at most [`LIMIT`]; whether some were left out.
@@ -674,6 +802,155 @@ mod tests {
                 "spec.template"
             ]
         );
+    }
+
+    #[test]
+    fn the_last_change_is_the_newest_write_of_a_person_or_a_tool() {
+        let last = |writes: &[(&str, &str, &str)]| {
+            let managed: Vec<_> = writes
+                .iter()
+                .map(|(manager, subresource, time)| {
+                    json!({"manager": manager, "operation": "Update",
+                        "subresource": subresource, "time": time})
+                })
+                .collect();
+            let meta: ObjectMeta = serde_json::from_value(json!({"name": "web",
+                "creationTimestamp": "2026-10-01T00:00:00Z", "managedFields": managed}))
+            .unwrap();
+            last_change(&meta).unwrap().to_string()
+        };
+        assert_eq!(
+            last(&[
+                ("zeabur", "", "2026-10-02T00:00:00Z"),
+                ("kubectl-scale", "scale", "2026-10-03T00:00:00Z"),
+                ("kube-controller-manager", "", "2026-10-04T00:00:00Z"),
+                ("some-operator", "status", "2026-10-05T00:00:00Z"),
+            ]),
+            "2026-10-03T00:00:00Z"
+        );
+        assert_eq!(last(&[]), "2026-10-01T00:00:00Z");
+    }
+
+    /// The writer of a release made at midnight, and the managers whose writes stay.
+    fn joined(writers: &[(&str, &str, &str)]) -> (Option<String>, Vec<String>) {
+        let fields: Vec<_> = writers
+            .iter()
+            .map(|(manager, at, field)| {
+                json!({"manager": manager, "operation": "Update", "time": at,
+                    "fieldsV1": {"f:spec": {*field: {"f:spec": {}}}}})
+            })
+            .collect();
+        let deployment: k8s_openapi::api::apps::v1::Deployment = serde_json::from_value(json!({
+            "metadata": {"name": "web", "creationTimestamp": "2026-09-01T00:00:00Z",
+                "managedFields": fields}}))
+        .unwrap();
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let manager = |entry: &TimelineEntry| entry.writer.as_ref().map(|w| w.manager.clone());
+        let mut entries = releases(&web, &[release("web-7d9f", 1, true)]);
+        let mut rest = writes(Workload::Deployment(&deployment), &mut Vec::new());
+        join_writes(&mut entries, &mut rest);
+        (
+            manager(&entries[0]),
+            rest.iter().filter_map(manager).collect(),
+        )
+    }
+
+    /// Only the write of the template just before a release made it.
+    #[test]
+    fn a_release_says_who_made_it_and_other_writes_stay() {
+        let (writer, stay) = joined(&[
+            ("helm", "2026-09-30T23:59:59Z", "f:template"),
+            ("kubectl-scale", "2026-09-30T23:59:59Z", "f:replicas"),
+            ("kubectl-edit", "2026-10-01T00:00:01Z", "f:template"),
+            ("argocd-controller", "2026-09-30T23:00:00Z", "f:template"),
+        ]);
+        assert_eq!(writer.as_deref(), Some("helm"));
+        assert_eq!(stay, ["kubectl-scale", "kubectl-edit", "argocd-controller"]);
+    }
+
+    #[test]
+    fn a_release_that_two_writes_could_have_made_names_neither() {
+        let (writer, stay) = joined(&[
+            ("kubectl-set", "2026-09-30T23:59:57Z", "f:template"),
+            ("helm", "2026-09-30T23:59:59Z", "f:template"),
+        ]);
+        assert_eq!(writer, None);
+        assert_eq!(stay, ["kubectl-set", "helm"]);
+    }
+
+    /// A release whose containers have these names and images.
+    fn with_containers(revision: i64, containers: &[(&str, &str)]) -> Release {
+        let containers: Vec<_> = containers
+            .iter()
+            .map(|(name, image)| json!({"name": name, "image": image}))
+            .collect();
+        Release {
+            template: json!({"spec": {"containers": containers}}),
+            ..release(&format!("web-{revision}"), revision, false)
+        }
+    }
+
+    #[test]
+    fn an_image_is_replaced_in_the_container_of_the_same_name() {
+        let before = with_containers(1, &[("web", "web:1"), ("proxy", "proxy:1")]);
+        for (after, expected) in [
+            (vec![("proxy", "proxy:1"), ("web", "web:1")], vec![]),
+            (
+                vec![("log", "log:1"), ("web", "web:2"), ("proxy", "proxy:1")],
+                vec![("web:1", "web:2")],
+            ),
+        ] {
+            let after = with_containers(2, &after);
+            let replaced = images_replaced(&[after.clone(), before.clone()], &after);
+            let replaced: Vec<_> = replaced
+                .iter()
+                .map(|i| (i.before.as_str(), i.after.as_str()))
+                .collect();
+            assert_eq!(replaced, expected);
+        }
+    }
+
+    #[test]
+    fn an_init_container_with_a_new_image_is_a_replaced_image() {
+        let of = |revision, image: &str| {
+            let mut release = with_containers(revision, &[("web", "web:1")]);
+            release.template["spec"]["initContainers"] =
+                json!([{"name": "migrate", "image": image}]);
+            release
+        };
+        let (before, after) = (of(1, "migrate:1"), of(2, "migrate:2"));
+        assert_eq!(
+            images_replaced(&[after.clone(), before], &after),
+            [ImageChange {
+                before: "migrate:1".to_owned(),
+                after: "migrate:2".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
+    fn a_release_used_again_does_not_say_its_last_change_at_its_first_time() {
+        let mut again = with_containers(3, &[("app", "app:0")]);
+        again.changed = Some(vec![Message::new("release.changed.image")]);
+        let mut held = [again.clone(), with_containers(2, &[("app", "app:1")])];
+        assert_eq!(images_replaced(&held, &again).len(), 1);
+        assert_eq!(changed_by(&held, &again)[0].key, "release.changed.image");
+        let says_nothing = |held: &[Release], again: &Release| {
+            assert_eq!(images_replaced(held, again), []);
+            assert_eq!(changed_by(held, again)[0].key, "timeline.changed.deployed");
+        };
+        // A ReplicaSet says that it was used before; a ControllerRevision is older than the one
+        // before it.
+        let mut replica_set = again.clone();
+        replica_set.earlier_revisions = vec![1];
+        says_nothing(&held, &replica_set);
+        held[1].created_at = again
+            .created_at
+            .map(|at| at + SignedDuration::from_hours(24));
+        says_nothing(&held, &again);
     }
 
     /// A write whose fields do not read still shows, without fields, and its error is reported.

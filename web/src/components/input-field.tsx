@@ -1,6 +1,6 @@
 // The field of an input, shared by the forms of templates and components: a switch for a boolean,
 // a select for a value with choices, a picker of projects for a list of namespaces, a number
-// field for an integer, and a text field.
+// field for an integer, a text area for another list, and a text field.
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 
@@ -9,7 +9,15 @@ import { FormField, TrimmedInput } from "@/components/form-field"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { newSecretProblem } from "@/model/app-templates"
-import { inputWords, itemsOf, textOf, type TemplateInput } from "@/model/inputs"
+import {
+  badItem,
+  inputWords,
+  isLines,
+  itemsOf,
+  textOf,
+  textOfLines,
+  type TemplateInput,
+} from "@/model/inputs"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
@@ -22,6 +30,7 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
+import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
 export type InputProblem = ReturnType<typeof newSecretProblem>
 
@@ -63,6 +72,17 @@ export function InputField({
         names={itemsOf(value || fallback) ?? []}
         errors={errors}
         onChange={(names) => onChange(JSON.stringify(names))}
+      />
+    )
+  if (isLines(input.schema))
+    return (
+      <LinesField
+        label={words.label}
+        description={words.description}
+        value={value}
+        fallback={fallback}
+        errors={errors}
+        onChange={onChange}
       />
     )
   const choices = inputChoices(input, fallback, t)
@@ -109,24 +129,34 @@ export function InputRow({
   input,
   value,
   fallback,
+  choices,
   problem,
   onChange,
 }: {
   input: TemplateInput
   value: string
   fallback: string
+  /** The values to choose from, for an input that takes any value. */
+  choices?: string[]
   problem?: InputProblem
   onChange: (value: string) => void
 }) {
   const t = useT()
   const { locale } = useI18n()
   const words = inputWords(input, locale)
+  const label = input.label ? (
+    words.label
+  ) : (
+    <span className="type-mono break-all" translate="no">
+      {input.name}
+    </span>
+  )
   const errors = inputErrors(input, value || fallback, problem, t)
   if (input.schema.items?.format === "namespace")
     return (
       <div className="px-5 py-4">
         <NamespacesField
-          label={words.label}
+          label={label}
           description={words.description}
           names={itemsOf(value || fallback) ?? []}
           errors={errors}
@@ -134,34 +164,34 @@ export function InputRow({
         />
       </div>
     )
+  if (isLines(input.schema))
+    return (
+      <div className="px-5 py-4">
+        <LinesField
+          label={label}
+          description={words.description}
+          value={value}
+          fallback={fallback}
+          errors={errors}
+          onChange={onChange}
+        />
+      </div>
+    )
   return (
     <Row
-      label={words.label}
+      label={label}
       description={words.description}
       errors={errors}
-      wide={input.schema.type === "string"}
+      wide={input.schema.type === "string" && !choices}
       onReset={value !== "" && value !== fallback ? () => onChange("") : undefined}
     >
-      <RowControl input={input} value={value} fallback={fallback} onChange={onChange} />
-    </Row>
-  )
-}
-
-/** A switch as a row, for a setting the catalog gives no words for. */
-export function SwitchRow({
-  label,
-  description,
-  checked,
-  onChange,
-}: {
-  label: ReactNode
-  description?: string
-  checked: boolean
-  onChange: (on: boolean) => void
-}) {
-  return (
-    <Row label={label} description={description}>
-      <Switch size="sm" checked={checked} onCheckedChange={onChange} />
+      <RowControl
+        input={input}
+        value={value}
+        fallback={fallback}
+        offered={choices}
+        onChange={onChange}
+      />
     </Row>
   )
 }
@@ -213,11 +243,13 @@ function RowControl({
   input,
   value,
   fallback,
+  offered,
   onChange,
 }: {
   input: TemplateInput
   value: string
   fallback: string
+  offered?: string[]
   onChange: (value: string) => void
 }) {
   const t = useT()
@@ -228,7 +260,9 @@ function RowControl({
     return (
       <Switch size="sm" checked={held === "true"} onCheckedChange={(on) => onChange(String(on))} />
     )
-  const choices = inputChoices(input, fallback, t)
+  const choices =
+    offered?.map((value) => ({ value, label: amountWords(value, t) })) ??
+    inputChoices(input, fallback, t)
   if (choices) return <Select size="sm" value={held} onValueChange={onChange} items={choices} />
   const integer = input.schema.type === "integer"
   return (
@@ -293,8 +327,50 @@ export function SwitchField({
   )
 }
 
+/** A list as a text area with one item per line. */
+function LinesField({
+  label,
+  description,
+  value,
+  fallback,
+  errors,
+  onChange,
+}: {
+  label: ReactNode
+  description: string
+  value: string
+  fallback: string
+  errors: string[]
+  onChange: (value: string) => void
+}) {
+  const t = useT()
+  // The lines while the field has the focus, so that an empty line stays.
+  const [typed, setTyped] = useState<string>()
+  const text = value || fallback
+  return (
+    <FormField
+      label={label}
+      hint={t("common.sentences", [description, t("components.onePerLine")])}
+      errors={errors}
+    >
+      <Textarea
+        mono
+        rows={3}
+        value={typed ?? itemsOf(text)?.join("\n") ?? text}
+        autoComplete="off"
+        onChange={(event) => {
+          setTyped(event.target.value)
+          const next = textOfLines(event.target.value)
+          onChange(next === (fallback || "[]") ? "" : next)
+        }}
+        onBlur={() => setTyped(undefined)}
+      />
+    </FormField>
+  )
+}
+
 /** A checkbox for each project, and for each chosen namespace that is none. */
-export function NamespacesField({
+function NamespacesField({
   label,
   description,
   names,
@@ -342,6 +418,15 @@ export function NamespacesField({
   )
 }
 
+/** A duration (`14d`) or an amount of memory (`512Mi`) in words; any other value as it is. */
+function amountWords(value: string, t: Translate) {
+  const [, count, unit] = /^(\d+)([dwy]|[MG]i)$/.exec(value) ?? []
+  if (!count || !unit) return value
+  if (unit === "d" || unit === "w" || unit === "y")
+    return t(`components.for.${unit}`, Number(count))
+  return `${count} ${unit}B`
+}
+
 /** The select's items for an input with choices; an optional one without a default can be unset. */
 function inputChoices(input: TemplateInput, fallback: string, t: Translate) {
   const choices = input.schema.enum
@@ -365,8 +450,10 @@ function expected({ schema }: TemplateInput, value: string, t: Translate) {
   switch (schema.type) {
     case "boolean":
       return t("add.templateInputBoolean")
-    case "array":
-      return t("add.templateInputList")
+    case "array": {
+      const bad = badItem(schema, value)
+      return bad === undefined ? t("add.templateInputList") : t("components.badItem", bad)
+    }
     case "integer":
       return t("add.templateInputNumber", schema.minimum ?? undefined, schema.maximum ?? undefined)
     case "string":

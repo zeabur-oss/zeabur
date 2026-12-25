@@ -642,6 +642,8 @@ pub struct ClusterPod {
     /// A mirror pod: the kubelet's copy of a static pod (annotation
     /// `kubernetes.io/config.mirror`).
     pub mirror: bool,
+    /// Its `Ready` condition is `True`.
+    pub ready: bool,
     /// Being deleted (`metadata.deletionTimestamp` is set).
     pub terminating: bool,
     /// The `PersistentVolumeClaim`s its volumes name.
@@ -799,6 +801,9 @@ pub struct Preconditions {
     /// `gracePeriodSeconds`: how long a pod's containers may take to stop; its own
     /// `terminationGracePeriodSeconds` when `None`, at once when `0`.
     pub grace_period_seconds: Option<u32>,
+    /// `propagationPolicy: Foreground`: the object stays until the dependents that block its
+    /// deletion are gone. In the background when `false`.
+    pub foreground: bool,
 }
 
 /// One write to one object.

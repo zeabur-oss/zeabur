@@ -5,7 +5,7 @@ import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/reac
 import { objectKey } from "@/lib/objects"
 import { servicePlace, type ServicePlace } from "@/routes/search"
 
-export type ProjectEntry = "overview" | "create" | "objects" | "settings"
+export type ProjectEntry = "overview" | "changes" | "create" | "objects" | "settings"
 
 type RouteId = RouteIds<RegisteredRouter["routeTree"]>
 
@@ -22,16 +22,41 @@ export interface Place {
   database?: string
   /** The object store on its page. */
   objectStorage?: string
+  /** The server on its page. */
+  server?: string
 }
 
 const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project": "overview",
   "/projects/$project/objects": "objects",
+  "/projects/$project/changes": "changes",
   "/projects/$project/create": "create",
   "/projects/$project/create/$what": "create",
   "/projects/$project/create/template/$template": "create",
   "/projects/$project/create/yaml": "objects",
   "/projects/$project/settings": "settings",
+}
+
+type Match = ReturnType<typeof useMatches>[number]
+
+/** The one service, store or server a page is about; `undefined` on any other page. */
+function thingAt(match: Match): Place | undefined {
+  const route = match.routeId
+  if (match.routeId === "/projects/$project/services/$kind/$name") {
+    const { project, kind, name } = match.params
+    const { tab, mode } = match.search
+    return { route, project, service: `${kind}/${name}`, tab: mode ?? tab }
+  }
+  if (match.routeId === "/projects/$project/databases/$engine/$name") {
+    const { project, engine, name } = match.params
+    return { route, project, database: `${engine}/${name}` }
+  }
+  if (match.routeId === "/projects/$project/object-storage/$name") {
+    const { project, name } = match.params
+    return { route, project, objectStorage: name }
+  }
+  if (match.routeId === "/cluster/servers/$server") return { route, server: match.params.server }
+  return undefined
 }
 
 /** The place, from the route the router matched (the deepest match). */
@@ -40,20 +65,9 @@ export function usePlace(): Place {
     select: (matches): Place => {
       const match = matches.at(-1)
       if (!match) return { route: "__root__" }
+      const thing = thingAt(match)
+      if (thing) return thing
       const route = match.routeId
-      if (match.routeId === "/projects/$project/services/$kind/$name") {
-        const { project, kind, name } = match.params
-        const { tab, mode } = match.search
-        return { route, project, service: `${kind}/${name}`, tab: mode ?? tab }
-      }
-      if (match.routeId === "/projects/$project/databases/$engine/$name") {
-        const { project, engine, name } = match.params
-        return { route, project, database: `${engine}/${name}` }
-      }
-      if (match.routeId === "/projects/$project/object-storage/$name") {
-        const { project, name } = match.params
-        return { route, project, objectStorage: name }
-      }
       const entry = entries[route]
       if (!entry || !("project" in match.params)) return { route }
       return {
@@ -70,13 +84,18 @@ export function usePlace(): Place {
 export function serviceLink(
   project: string,
   service: { kind: string; name: string },
-  { tab, pod, previous }: { tab?: ServicePlace; pod?: string; previous?: true } = {},
+  {
+    tab,
+    pod,
+    previous,
+    container,
+  }: { tab?: ServicePlace; pod?: string; previous?: true; container?: string } = {},
 ) {
   const place = servicePlace(tab)
   return {
     to: "/projects/$project/services/$kind/$name" as const,
     params: { project, kind: service.kind, name: service.name },
-    search: { tab: place.tab, mode: place.mode, pod, previous },
+    search: { tab: place.tab, mode: place.mode, pod, previous, container },
     hash: place.hash,
   }
 }
@@ -121,8 +140,8 @@ export const podLogsLink = (
   project: string,
   service: { kind: string; name: string },
   pod: string,
-  { previous }: { previous?: true } = {},
-) => serviceLink(project, service, { tab: "logs", pod, previous })
+  { previous, container }: { previous?: true; container?: string } = {},
+) => serviceLink(project, service, { tab: "logs", pod, previous, container })
 
 /** The pod's YAML on the Objects page. */
 export const podObjectLink = (project: string, pod: string) => ({

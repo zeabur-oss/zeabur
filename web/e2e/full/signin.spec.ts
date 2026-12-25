@@ -45,11 +45,11 @@ test("a first admin enrols a passkey, signs in and acts with full rights", async
     await expect(page.getByRole("button", { name: /, signed in as admin$/ })).toContainText("admin")
   })
 
-  await test.step("an admin account sees the cluster's nodes without asking for more", async () => {
+  await test.step("an admin account sees the cluster's servers without asking for more", async () => {
     await page.goto("/cluster")
-    const nodes = page.getByRole("region", { name: "Nodes" })
-    await expect(nodes.getByRole("list", { name: "Nodes" })).toBeVisible({ timeout: 30_000 })
-    await expect(nodes.getByText("Seeing the nodes needs more rights.")).toBeHidden()
+    const servers = page.getByRole("region", { name: "Servers" })
+    await expect(servers.getByRole("list", { name: "Servers" })).toBeVisible({ timeout: 30_000 })
+    await expect(servers.getByText("Seeing the servers needs more rights.")).toBeHidden()
   })
 
   await test.step("the terminal runs a command in the pod", async () => {
@@ -75,7 +75,7 @@ test("a first admin enrols a passkey, signs in and acts with full rights", async
   await test.step("a restart applies", async () => {
     await page.goto(servicePage)
     await expect(page.getByRole("heading", { level: 1, name: service })).toBeVisible()
-    await page.getByRole("button", { name: "Restart" }).click()
+    await page.getByRole("button", { name: "Restart", exact: true }).click()
     const dialog = page.getByRole("dialog", { name: `Restart ${service}` })
     await dialog.getByRole("button", { name: "Restart", exact: true }).click()
     await expect(

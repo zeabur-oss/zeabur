@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
 import * as zeabur from "@/api/zeabur"
@@ -5,12 +6,13 @@ import { PartNav } from "@/components/part-nav"
 import { CopyText } from "@/components/copy-text"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
-import { ObjectYaml } from "@/components/store-detail"
+import { CreatedAt, ObjectYaml } from "@/components/store-detail"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { kindWord, useGrowth } from "@/components/storage-class"
 import { useDraftPlanner } from "@/components/plan/planner"
 import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
 import { useT, type Translate } from "@/i18n"
+import { claimObjectLink } from "@/lib/place"
 import { plainAmount } from "@/lib/quantity"
 import { aboveLimit, isAmount } from "@/lib/amount"
 import {
@@ -90,6 +92,7 @@ export function DatabaseSettings({
           ) : null}
           <Shape key={shapeKey(database)} project={project} database={database} />
           {name}
+          <CreatedAt at={database.createdAt} />
         </>
       )}
     </div>
@@ -289,10 +292,31 @@ function Shape({ project, database }: { project: string; database: Database }) {
             />
           </FormField>
         </div>
+        <VolumeLink project={project} database={database} />
       </Part>
       {footer}
       {planner.dialog}
     </form>
+  )
+}
+
+/** Opens its volume, or the objects of the database when it has several. */
+function VolumeLink({ project, database }: { project: string; database: Database }) {
+  const t = useT()
+  const [claim, ...more] = database.claims
+  if (!claim) return null
+  const link =
+    more.length > 0
+      ? {
+          to: "/projects/$project/objects" as const,
+          params: { project },
+          search: { q: database.name },
+        }
+      : claimObjectLink(project, claim)
+  return (
+    <Link {...link} className="w-fit text-sm text-secondary hover:text-main hover:underline">
+      {t("db.seeVolumes", database.claims.length)}
+    </Link>
   )
 }
 

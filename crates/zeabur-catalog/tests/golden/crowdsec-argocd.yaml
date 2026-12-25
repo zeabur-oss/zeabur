@@ -179,7 +179,9 @@ metadata:
 spec:
   plugin:
     crowdsec-bouncer:
+      # Off, requests pass and CrowdSec still records its decisions.
       enabled: true
+      clientTrustedIPs: []
       # Local copy of decisions; requests never wait on LAPI.
       crowdsecMode: stream
       crowdsecLapiScheme: https

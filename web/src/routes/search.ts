@@ -92,6 +92,8 @@ interface ServiceSearch {
   /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
    * absent. */
   previous?: boolean
+  /** Whose logs; the pod's first container when absent. */
+  container?: string
   /** `1h` when absent. */
   range?: Range
   /** Per replica when absent. */
@@ -104,14 +106,16 @@ export const serviceSearch = z.pipe(
     mode: choice(modes),
     pod: text,
     previous: flag,
+    container: text,
     range: choice(ranges),
     split: choice(splits),
   }),
-  z.transform(({ tab, mode, pod, previous, range, split }): ServiceSearch => ({
+  z.transform(({ tab, mode, pod, previous, container, range, split }): ServiceSearch => ({
     tab: tab === "overview" ? undefined : tab,
     mode: mode && tab === serviceModes[mode] ? mode : undefined,
     pod,
     previous: tab === "logs" ? previous : undefined,
+    container: tab === "logs" ? container : undefined,
     range,
     split,
   })),
@@ -188,6 +192,9 @@ export const objectsSearch = z.object({
   empty: flag,
 })
 
+/** `service` is `Kind/name` of the one whose changes are listed. */
+export const changesSearch = z.object({ service: text })
+
 /** Cluster → GitHub: what GitHub sends back at the end of its manifest flow, and the project
  * whose Git form led here. */
 export const gitHubAppSearch = z.object({
@@ -209,14 +216,16 @@ export const clusterEventsSearch = z.object({
 })
 export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
 
-const projectSortKeys = ["health", "name"] as const
-export type ProjectSortKey = (typeof projectSortKeys)[number]
+/** Cluster → Components: the search, and the component whose details are open. */
+export const componentsSearch = z.object({ q: text })
+
+const projectOrders = ["changed", "memory", "cpu", "name"] as const
 
 /** The projects list. */
 export const projectsSearch = z.object({
   q: text,
-  sort: choice(projectSortKeys),
-  desc: flag,
+  /** Absent: the projects that need a look first. */
+  sort: choice(projectOrders),
 })
 export type ProjectsSearch = z.output<typeof projectsSearch>
 
@@ -263,6 +272,7 @@ export const podSearch =
     ...search,
     pod: pod || undefined,
     previous: undefined,
+    container: undefined,
   })
 
 export const previousSearch =

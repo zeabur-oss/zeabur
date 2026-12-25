@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Renders the chart corpus in fixtures/charts/ from Zeabur Catalog at the commit in flake.lock
-# (ZEABUR_CATALOG, set by the dev shell): every component's single-node profile, rendered by the
-# catalogue's own `zeabur-catalog render` (helm template with the release values, the profile, CI
+# (ZEABUR_CATALOG, set by the dev shell): every component, rendered by the
+# catalogue's own `zeabur-catalog render` (helm template with the release values, CI
 # test inputs and contributions; `urls` releases downloaded, `manifests` releases as written), for
 # the newest Kubernetes version in its config/kubernetes.yaml. CustomResourceDefinitions and empty
 # documents are removed; everything else is kept verbatim. The CustomResourceDefinitions of the
@@ -15,7 +15,6 @@
 set -euo pipefail
 
 : "${ZEABUR_CATALOG:?run inside nix develop}"
-PROFILE=single-node
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 commit=$(jq -r .nodes.catalog.locked.rev "$script_dir/../flake.lock")
 out_dir=${1:-$script_dir/../fixtures/charts}
@@ -28,7 +27,7 @@ src=$work/catalog
 cp -R "$ZEABUR_CATALOG" "$src"
 chmod -R u+w "$src"
 
-# zeabur-catalog render: every component, both profiles, every Kubernetes version, twice. Its exit
+# zeabur-catalog render: every component, every Kubernetes version, twice. Its exit
 # status also covers kubeconform, which is not this corpus's concern, so it is reported and
 # missing files are caught below instead.
 for run in 1 2; do
@@ -42,7 +41,14 @@ done
 yq() { (cd "$src" && nix develop -c yq "$@"); }
 kube_version=$(yq -r '.versions[-1]' config/kubernetes.yaml)
 
-if ! diff -r "$work/render-1/$kube_version/$PROFILE" "$work/render-2/$kube_version/$PROFILE" >&2; then
+for run in 1 2; do
+  if [[ ! -d $work/render-$run/$kube_version/components ]]; then
+    echo "error: zeabur-catalog render wrote no $kube_version/components; its log ends:" >&2
+    tail -n 20 "$work/render-$run.log" >&2
+    exit 1
+  fi
+done
+if ! diff -r "$work/render-1/$kube_version/components" "$work/render-2/$kube_version/components" >&2; then
   echo "error: two renders differ; the output contains random or time-dependent values" >&2
   exit 1
 fi
@@ -50,7 +56,8 @@ fi
 # Prints documents of the files verbatim, each after a `---` line. With `-` as the first argument:
 # every document but CustomResourceDefinitions and documents with nothing but blank lines and
 # comments. Otherwise: only the CustomResourceDefinitions the first argument names, separated by
-# spaces.
+# spaces. Of two with one name the first is kept: Helm does not replace a CustomResourceDefinition
+# that an earlier release installed.
 filter() {
   local want=$1 file line doc="" crd=0 json=0 content=0 name=""
   shift
@@ -65,6 +72,8 @@ filter() {
       if [[ -n $doc && $crd == 0 && $content == 1 ]]; then printf -- '---\n%s' "$doc"; fi
     elif [[ $crd == 1 || $json == 1 ]] && [[ " $want " == *" $name "* ]]; then
       printf -- '---\n%s' "$doc"
+      want=" $want "
+      want=${want/" $name "/ }
     fi
     doc="" crd=0 json=0 content=0 name=""
   }
@@ -91,11 +100,12 @@ filter() {
 crd_names() {
   case $1 in
   k8up) echo "backups.k8up.io podconfigs.k8up.io restores.k8up.io schedules.k8up.io snapshots.k8up.io" ;;
+  keda) echo "scaledobjects.keda.sh" ;;
   longhorn) echo "replicas.longhorn.io volumes.longhorn.io" ;;
   seaweedfs-operator) echo "buckets.seaweed.seaweedfs.com s3credentials.seaweed.seaweedfs.com s3identities.seaweed.seaweedfs.com s3policies.seaweed.seaweedfs.com s3policybindings.seaweed.seaweedfs.com seaweeds.seaweed.seaweedfs.com" ;;
   system-upgrade-controller) echo "plans.upgrade.cattle.io" ;;
   falco) echo "policyreports.wgpolicyk8s.io clusterpolicyreports.wgpolicyk8s.io" ;;
-  victoria-metrics-operator) echo "vmalertmanagerconfigs.operator.victoriametrics.com" ;;
+  victoria-metrics-operator) echo "vmalertmanagerconfigs.operator.victoriametrics.com vmprobes.operator.victoriametrics.com" ;;
   zeabur-builder) echo "builds.builder.zeabur.com buildruns.builder.zeabur.com clusterbuilders.builder.zeabur.com" ;;
   velero) echo "backups.velero.io backupstoragelocations.velero.io downloadrequests.velero.io podvolumebackups.velero.io restores.velero.io schedules.velero.io" ;;
   percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbrestores.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
@@ -149,7 +159,7 @@ licence() {
   crowdsec)
     echo "crowdsec: [MIT]($gh/crowdsecurity/helm-charts/blob/main/LICENSE), notice in \`LICENSE-crowdsec-helm-charts.txt\`; bouncer-middleware: $catalog"
     ;;
-  victoria-logs) echo "$catalog" ;;
+  request-metrics | victoria-logs) echo "$catalog" ;;
   local-path-provisioner) echo "[Apache-2.0]($gh/rancher/local-path-provisioner/blob/master/LICENSE)" ;;
   metrics-server) echo "[Apache-2.0]($gh/kubernetes-sigs/metrics-server/blob/master/LICENSE)" ;;
   victoria-metrics | victoria-metrics-operator)
@@ -194,14 +204,11 @@ failed=()
 for path in "$src"/components/*/component.yaml; do
   component=$(basename "$(dirname "$path")")
   rel=components/$component/component.yaml
-  if [[ $(yq -r ".defaults.\"$PROFILE\"" "$rel") == unsupported ]]; then
-    continue
-  fi
   file=$component.yaml
   rendered=()
   missing=0
   while IFS= read -r release; do
-    f=$work/render-1/$kube_version/$PROFILE/$component/$release.yaml
+    f=$work/render-1/$kube_version/components/$component/$release.yaml
     if [[ -f $f ]]; then rendered+=("$f"); else missing=1; fi
   done < <(yq -r '.releases[].name' "$rel")
   if ((missing)); then
@@ -257,10 +264,10 @@ input the projection covers. One file per component of the
 order as one multi-document YAML stream.
 
 - Source: \`zeabur-oss/catalog\` at commit \`$commit\`.
-- Profile: \`$PROFILE\`, Kubernetes version \`$kube_version\` (the newest in its
+- Kubernetes version \`$kube_version\` (the newest in its
   \`config/kubernetes.yaml\`).
 - Rendered by the catalogue's own \`zeabur-catalog render\`: \`helm template --include-crds\`
-  with the release's values, the profile, the components' CI test inputs (\`testValue\`/\`default\`) and
+  with the release's values, the components' CI test inputs (\`testValue\`/\`default\`) and
   values contributed by other components (CrowdSec's Traefik middleware). \`urls\` releases are
   the downloaded upstream manifests; \`manifests\` releases are the inline objects.
 - CustomResourceDefinition documents and empty documents are removed. Everything else is
@@ -299,7 +306,7 @@ Tests check each type against the \`openAPIV3Schema\` here, so a type follows th
 the catalogue installs.
 
 - Source: \`zeabur-oss/catalog\` at commit \`$commit\`,
-  profile \`$PROFILE\`, Kubernetes version \`$kube_version\`, rendered as \`../charts\` is (see its README).
+  Kubernetes version \`$kube_version\`, rendered as \`../charts\` is (see its README).
 - Only the CRDs that \`crd_names\` in \`scripts/render-chart-corpus.sh\` lists, verbatim. A product the
   catalogue does not install has its CRD from the release the module follows (\`outside_crds\`).
 

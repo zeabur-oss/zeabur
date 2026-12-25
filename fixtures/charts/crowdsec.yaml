@@ -38,6 +38,38 @@ data:
     labels:
       type: containerd
       program: traefik
+    ---
+    filenames:
+      - /var/log/containers/traefik-*_kube-system_*.log
+    force_inotify: true
+    poll_without_inotify: false
+    labels:
+      type: containerd
+      program: traefik
+    ---
+    filenames:
+      - /var/log/containers/rke2-traefik-*_kube-system_*.log
+    force_inotify: true
+    poll_without_inotify: false
+    labels:
+      type: containerd
+      program: traefik
+---
+# Source: crowdsec/templates/agent-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: crowdsec-parsers-s02-enrich
+data:
+  shared-address-space.yaml: |
+    name: zeabur/shared-address-space
+    description: Never ban RFC 6598 shared address space (100.64.0.0/10).
+    whitelist:
+      reason: node, tailnet or source-NAT address
+      cidr: ["100.64.0.0/10"]
+    
+
+
 ---
 # Source: crowdsec/templates/docker-start-configmap.yaml
 apiVersion: v1
@@ -516,8 +548,8 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/agent-configmap: 524e841fd2661b639b1cc3aee213e22b04572ed44b8d8c81289d7e16b76bab8c
-        checksum/acquis-configmap: afe96ab4c4d3883fae945443e2b028afea416723bf8320b34d5ed1d9898a525d
+        checksum/agent-configmap: ea47313f0c94802874942379aad90532ff7abb2bd7ed0298d1a216c5e280b6e9
+        checksum/acquis-configmap: bb00ac1882178007cb4debe03cef847d75bec4bbba024cde7f266bfe0a3d649c
       labels:
         k8s-app: crowdsec
         type: agent
@@ -525,7 +557,7 @@ spec:
     spec:
       initContainers:
       - name: wait-for-lapi
-        image: "crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4"
+        image: "crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42"
         imagePullPolicy: IfNotPresent
         command: ['sh', '-c', 'until nc "$LAPI_HOST" "$LAPI_PORT" -z; do echo waiting for lapi to start; sleep 5; done']
         resources:
@@ -544,7 +576,7 @@ spec:
             value: "8080"
       containers:
       - name: crowdsec-agent
-        image: "crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4"
+        image: "crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42"
         imagePullPolicy: IfNotPresent
         env:
           - name: DISABLE_LOCAL_API
@@ -624,6 +656,9 @@ spec:
 
         volumeMounts:
           
+          - name: crowdsec-parsers-s02-enrich-shared-address-space
+            mountPath: /etc/crowdsec/parsers/s02-enrich/shared-address-space.yaml
+            subPath: shared-address-space.yaml
           
           
           - name: acquis-config-volume
@@ -643,6 +678,12 @@ spec:
       - name: varlog
         hostPath:
           path: /var/log
+      - name: crowdsec-parsers-s02-enrich-shared-address-space
+        configMap:
+          name: crowdsec-parsers-s02-enrich
+          items:
+          - key: shared-address-space.yaml
+            path: shared-address-space.yaml
       
       
       
@@ -680,7 +721,7 @@ spec:
     spec:
       containers:
       - name: crowdsec-lapi
-        image: "crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4"
+        image: "crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42"
         imagePullPolicy: IfNotPresent
         env:
           - name: LOCAL_API_URL
@@ -965,7 +1006,9 @@ metadata:
 spec:
   plugin:
     crowdsec-bouncer:
+      # Off, requests pass and CrowdSec still records its decisions.
       enabled: true
+      clientTrustedIPs: []
       # Local copy of decisions; requests never wait on LAPI.
       crowdsecMode: stream
       crowdsecLapiScheme: https

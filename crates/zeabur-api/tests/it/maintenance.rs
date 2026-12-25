@@ -101,6 +101,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_node_is_shown_as_yaml_without_its_status() {
+        let app = app(&cluster());
+        let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/manifest", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let yaml = body["yaml"].as_str().unwrap();
+        assert!(yaml.starts_with("apiVersion: v1\nkind: Node\n"), "{yaml}");
+        assert!(yaml.contains("kubernetes.io/hostname: vps-3"), "{yaml}");
+        assert!(!yaml.contains("allocatable"), "{yaml}");
+
+        let (status, _) = send(&app, "GET", "/api/v1/cluster/nodes/gone/manifest", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
     async fn a_node_replaced_after_the_plan_is_not_removed() {
         let cluster = cluster();
         let app = app(&cluster);
@@ -286,11 +300,15 @@ mod tests {
         let app = app(&cluster);
         let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        let services = body["services"].as_array().unwrap();
+        assert_eq!(services[0]["workload"]["name"], "web-5d8", "{body}");
         assert_eq!(
-            body["refused"],
-            json!([{"namespace": "shop", "name": "web", "budget": "web-budget",
-                    "disruptionsAllowed": 0}])
+            services[0]["effects"],
+            json!([{"type": "held", "budget": "web-budget", "disruptionsAllowed": 0},
+                   {"type": "interrupted"}])
         );
+        assert_eq!(services[1]["workload"]["name"], "debug", "{body}");
+        assert_eq!(services[1]["effects"], json!([{"type": "unmanaged"}]));
         assert_eq!(body["errors"], json!([]));
 
         cluster.update(|s| {
@@ -299,13 +317,148 @@ mod tests {
         });
         let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["refused"], json!([]));
+        assert_eq!(
+            body["services"][1]["effects"],
+            json!([{"type": "interrupted"}])
+        );
         let errors = body["errors"].as_array().unwrap();
         assert!(
             errors.iter().any(|e| e["code"] == 403
                 && e["details"]["kind"] == "poddisruptionbudgets"
                 && e["details"]["group"] == "policy"),
             "{body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_a_ready_replica_on_another_node_keeps_a_service_running() {
+        for (ready, effects) in [
+            ("False", json!([{"type": "interrupted"}])),
+            ("True", json!([])),
+        ] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                let mut other = pod("web-2", Some("ReplicaSet"));
+                other.spec.as_mut().unwrap().node_name = Some("vps-1".to_owned());
+                other.status = serde_json::from_value(json!({
+                    "phase": "Running", "conditions": [{"type": "Ready", "status": ready}]
+                }))
+                .unwrap();
+                s.objects.get_mut("shop").unwrap().pods.push(other);
+            });
+            let app = app(&cluster);
+            let (_, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
+            let web = body["services"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["workload"]["name"] == "web-5d8")
+                .unwrap_or_else(|| panic!("{body}"));
+            assert_eq!(web["effects"], effects, "Ready is {ready}");
+            assert_eq!(body["podScan"], "complete");
+        }
+    }
+
+    async fn services(app: &axum::Router, node: &str) -> Value {
+        let path = format!("/api/v1/cluster/nodes/{node}/services");
+        let (status, body) = send(app, "GET", &path, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    #[tokio::test]
+    async fn a_nodes_services_count_their_replicas_here_and_everywhere() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let mut other = pod("web-2", Some("ReplicaSet"));
+            other.spec.as_mut().unwrap().node_name = Some("vps-1".to_owned());
+            s.objects.get_mut("shop").unwrap().pods.push(other);
+        });
+        let body = services(&app(&cluster), "vps-3").await;
+        let counts: BTreeMap<&str, (u64, u64)> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| {
+                (
+                    i["workload"]["kind"].as_str().unwrap(),
+                    (
+                        i["replicas"].as_u64().unwrap(),
+                        i["total"].as_u64().unwrap(),
+                    ),
+                )
+            })
+            .collect();
+        assert_eq!(
+            counts,
+            BTreeMap::from([
+                ("DaemonSet", (1, 1)),
+                ("Pod", (1, 1)),
+                ("ReplicaSet", (1, 2))
+            ])
+        );
+        assert_eq!(body["podScan"], "complete");
+    }
+
+    #[tokio::test]
+    async fn a_member_gets_the_services_of_the_projects_they_may_open() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces = ["shop", "billing"]
+                .map(|name| {
+                    serde_json::from_value(json!({"metadata": {"name": name,
+                        "labels": {"zeabur.com/project": "true"}}}))
+                    .unwrap()
+                })
+                .to_vec();
+            let mut ledger = pod("ledger", Some("StatefulSet"));
+            ledger.metadata.namespace = Some("billing".to_owned());
+            s.objects.insert(
+                "billing".to_owned(),
+                NamespaceObjects {
+                    namespace: "billing".to_owned(),
+                    pods: vec![ledger],
+                    ..NamespaceObjects::default()
+                },
+            );
+            s.forbidden_resources.insert("pods".to_owned());
+            s.forbidden_namespaces.insert("billing".to_owned());
+        });
+        let body = services(&app(&cluster), "vps-3").await;
+        assert_eq!(body["podScan"], "unreadable", "{body}");
+        let items = body["items"].as_array().unwrap();
+        assert!(!items.is_empty(), "{body}");
+        assert!(
+            items.iter().all(|i| i["workload"]["namespace"] == "shop"),
+            "{body}"
+        );
+    }
+
+    /// The wide read of the pods stops before it reaches the ones on this node.
+    #[tokio::test]
+    async fn a_removal_finds_the_replicas_of_the_node_in_a_cluster_too_large_for_one_read() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let elsewhere = (0..=5_000).map(|n| {
+                let mut pod = pod(&format!("load-{n}"), None);
+                pod.spec.as_mut().unwrap().node_name = Some("vps-1".to_owned());
+                pod
+            });
+            s.objects.insert(
+                "aaa".to_owned(),
+                NamespaceObjects {
+                    namespace: "aaa".to_owned(),
+                    pods: elsewhere.collect(),
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let app = app(&cluster);
+        let planned = plan(&app, "remove").await;
+        assert_eq!(
+            planned["warnings"],
+            json!([{"type": "podsLeft", "pods": 2}]),
+            "{planned}"
         );
     }
 

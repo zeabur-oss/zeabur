@@ -10,6 +10,14 @@ metadata:
     app.kubernetes.io/name: web
     app.kubernetes.io/part-of: shop
   name: web
+  managedFields:
+    - manager: zeabur
+      operation: Update
+      time: now-2d
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:template: {}
   uid: deployment-web
   namespace: shop
 spec:
@@ -52,6 +60,28 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+          volumeMounts:
+            - mountPath: /app/config
+              name: files
+            - mountPath: /app/certs
+              name: certs
+            - mountPath: /app/flags.json
+              name: flags
+              subPath: flags.json
+            - mountPath: /tmp
+              name: tmp
+      volumes:
+        - configMap:
+            name: web-files
+          name: files
+        - name: certs
+          secret:
+            secretName: web-certs
+        - configMap:
+            name: web-flags
+          name: flags
+        - emptyDir: {}
+          name: tmp
 status:
   availableReplicas: 2
   conditions:
@@ -79,6 +109,14 @@ metadata:
     app.kubernetes.io/name: api
     app.kubernetes.io/part-of: shop
   name: api
+  managedFields:
+    - manager: zeabur
+      operation: Update
+      time: now-3h
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:replicas: {}
   uid: deployment-api
   namespace: shop
 spec:
@@ -210,6 +248,28 @@ spec:
             requests:
               cpu: 100m
               memory: 128Mi
+          volumeMounts:
+            - mountPath: /app/config
+              name: files
+            - mountPath: /app/certs
+              name: certs
+            - mountPath: /app/flags.json
+              name: flags
+              subPath: flags.json
+            - mountPath: /tmp
+              name: tmp
+      volumes:
+        - configMap:
+            name: worker-files
+          name: files
+        - name: certs
+          secret:
+            secretName: worker-certs
+        - configMap:
+            name: worker-flags
+          name: flags
+        - emptyDir: {}
+          name: tmp
 status:
   availableReplicas: 1
   observedGeneration: 3
@@ -376,6 +436,14 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: redis
   name: redis
+  managedFields:
+    - manager: kubectl-edit
+      operation: Update
+      time: now-3d
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:template: {}
   uid: statefulset-redis
   namespace: shop
 spec:
@@ -423,6 +491,14 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: nightly-report
+  managedFields:
+    - manager: helm
+      operation: Update
+      time: now-1d
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:schedule: {}
   uid: cronjob-nightly-report
   namespace: shop
 spec:
@@ -446,9 +522,10 @@ spec:
               name: report
           restartPolicy: OnFailure
   schedule: 0 2 * * *
+  successfulJobsHistoryLimit: 14
 status:
-  lastScheduleTime: now-12d7h
-  lastSuccessfulTime: now-12d6h56m48s
+  lastScheduleTime: now-7h
+  lastSuccessfulTime: now-6h59m
 ---
 apiVersion: v1
 kind: Pod
@@ -469,7 +546,29 @@ spec:
   containers:
     - image: example
       name: web
+      volumeMounts:
+        - mountPath: /app/config
+          name: files
+        - mountPath: /app/certs
+          name: certs
+        - mountPath: /app/flags.json
+          name: flags
+          subPath: flags.json
+        - mountPath: /tmp
+          name: tmp
   nodeName: vps-1
+  volumes:
+    - configMap:
+        name: web-files
+      name: files
+    - name: certs
+      secret:
+        secretName: web-certs
+    - configMap:
+        name: web-flags
+      name: flags
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -531,7 +630,29 @@ spec:
   containers:
     - image: example
       name: web
+      volumeMounts:
+        - mountPath: /app/config
+          name: files
+        - mountPath: /app/certs
+          name: certs
+        - mountPath: /app/flags.json
+          name: flags
+          subPath: flags.json
+        - mountPath: /tmp
+          name: tmp
   nodeName: vps-3
+  volumes:
+    - configMap:
+        name: web-files
+      name: files
+    - name: certs
+      secret:
+        secretName: web-certs
+    - configMap:
+        name: web-flags
+      name: flags
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -655,7 +776,29 @@ spec:
   containers:
     - image: example
       name: worker
+      volumeMounts:
+        - mountPath: /app/config
+          name: files
+        - mountPath: /app/certs
+          name: certs
+        - mountPath: /app/flags.json
+          name: flags
+          subPath: flags.json
+        - mountPath: /tmp
+          name: tmp
   nodeName: vps-3
+  volumes:
+    - configMap:
+        name: worker-files
+      name: files
+    - name: certs
+      secret:
+        secretName: worker-certs
+    - configMap:
+        name: worker-flags
+      name: flags
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -692,7 +835,29 @@ spec:
   containers:
     - image: example
       name: worker
+      volumeMounts:
+        - mountPath: /app/config
+          name: files
+        - mountPath: /app/certs
+          name: certs
+        - mountPath: /app/flags.json
+          name: flags
+          subPath: flags.json
+        - mountPath: /tmp
+          name: tmp
   nodeName: vps-1
+  volumes:
+    - configMap:
+        name: worker-files
+      name: files
+    - name: certs
+      secret:
+        secretName: worker-certs
+    - configMap:
+        name: worker-flags
+      name: flags
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -729,7 +894,14 @@ spec:
   containers:
     - image: example
       name: db
+      volumeMounts:
+        - mountPath: /data
+          name: data
   nodeName: vps-3
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: data-db-0
 status:
   containerStatuses:
     - image: example
@@ -759,7 +931,14 @@ spec:
   containers:
     - image: example
       name: redis
+      volumeMounts:
+        - mountPath: /data
+          name: data
   nodeName: vps-1
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: data-redis-0
 status:
   containerStatuses:
     - image: example
@@ -822,7 +1001,19 @@ spec:
   containers:
     - image: example
       name: mongod
+      volumeMounts:
+        - mountPath: /data/db
+          name: mongod-data
+        - mountPath: /tmp
+          name: tmp
+      workingDir: /data/db
   nodeName: vps-1
+  volumes:
+    - name: mongod-data
+      persistentVolumeClaim:
+        claimName: mongod-data-sessions-rs0-0
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -853,7 +1044,19 @@ spec:
   containers:
     - image: example
       name: mongod
+      volumeMounts:
+        - mountPath: /data/db
+          name: mongod-data
+        - mountPath: /tmp
+          name: tmp
+      workingDir: /data/db
   nodeName: vps-1
+  volumes:
+    - name: mongod-data
+      persistentVolumeClaim:
+        claimName: mongod-data-sessions-rs0-1
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -884,7 +1087,19 @@ spec:
   containers:
     - image: example
       name: mongod
+      volumeMounts:
+        - mountPath: /data/db
+          name: mongod-data
+        - mountPath: /tmp
+          name: tmp
+      workingDir: /data/db
   nodeName: vps-1
+  volumes:
+    - name: mongod-data
+      persistentVolumeClaim:
+        claimName: mongod-data-sessions-rs0-2
+    - emptyDir: {}
+      name: tmp
 status:
   containerStatuses:
     - image: example
@@ -1009,6 +1224,72 @@ data:
 metadata:
   name: web-config
   namespace: shop
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  app.yaml: |
+    theme: light
+    itemsPerPage: 24
+    checkout:
+      guest: true
+metadata:
+  name: web-files
+  namespace: shop
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  flags.json: |
+    {
+      "newCheckout": true
+    }
+metadata:
+  name: web-flags
+  namespace: shop
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-certs
+  namespace: shop
+type: Opaque
+data:
+  client.crt: ""
+  client.key: ""
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  app.yaml: |
+    theme: light
+    itemsPerPage: 24
+    checkout:
+      guest: true
+metadata:
+  name: worker-files
+  namespace: shop
+---
+apiVersion: v1
+kind: ConfigMap
+data:
+  flags.json: |
+    {
+      "newCheckout": true
+    }
+metadata:
+  name: worker-flags
+  namespace: shop
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: worker-certs
+  namespace: shop
+type: Opaque
+data:
+  client.crt: ""
+  client.key: ""
 ---
 apiVersion: v1
 kind: ConfigMap

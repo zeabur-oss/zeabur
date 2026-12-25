@@ -21,7 +21,7 @@ import { signOut } from "@/auth/session"
 import { usePages } from "@/components/gate"
 import { clusterPages } from "@/model/pages"
 import { localeName, locales, useI18n, useT } from "@/i18n"
-import { lastKnown } from "@/lib/last-known"
+import { forgetKnown, lastKnown } from "@/lib/last-known"
 import { nameSourceOf } from "@/lib/cluster-name"
 import { setTheme, useTheme, type ThemeChoice } from "@/theme"
 import { Avatar } from "@zeabur-oss/design-system/components/avatar"
@@ -118,7 +118,12 @@ export function ContextMenu() {
         {session?.signsIn ? (
           <>
             <MenuSeparator />
-            <MenuItem onClick={() => void signOut()}>
+            <MenuItem
+              onClick={() => {
+                forgetKnown()
+                void signOut()
+              }}
+            >
               <SignOutIcon aria-hidden="true" />
               {t("shell.signOut")}
             </MenuItem>

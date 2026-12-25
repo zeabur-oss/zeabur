@@ -24,8 +24,16 @@ import { enters, shellHealth, shellsOn, shellWord } from "@/model/node-shell"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
-/** A node row's root shell: the action, then the shell pods on the node. */
-export function NodeShells({ node }: { node: string }) {
+/** The button that opens a root shell on a node; `compact` shows its icon alone. */
+export function NodeShells({
+  node,
+  compact = false,
+  variant,
+}: {
+  node: string
+  compact?: boolean
+  variant: "ghost" | "outline"
+}) {
   const t = useT()
   const allowed = useClusterAdmin()
   const [opening, setOpening] = useState(false)
@@ -34,14 +42,13 @@ export function NodeShells({ node }: { node: string }) {
     <>
       <Tooltip content={t("nodeShell.action")}>
         <Button
-          variant="ghost"
-          size="sm"
-          className="-my-1 self-start max-sm:-ml-3 sm:order-last sm:self-center"
+          variant={variant}
+          size={compact ? "icon-sm" : "sm"}
           aria-label={t("nodeShell.actionOn", node)}
           onClick={() => setOpening(true)}
         >
-          <TerminalIcon aria-hidden="true" data-icon="inline-start" />
-          <span className="sm:sr-only">{t("nodeShell.action")}</span>
+          <TerminalIcon aria-hidden="true" data-icon={compact ? undefined : "inline-start"} />
+          {compact ? null : t("nodeShell.terminal")}
         </Button>
       </Tooltip>
       {opening ? (

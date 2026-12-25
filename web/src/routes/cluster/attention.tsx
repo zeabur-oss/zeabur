@@ -9,10 +9,10 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { capabilitiesQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { ServersLink } from "@/components/cluster-problem"
 import { Entry } from "@/components/section"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { useT } from "@/i18n"
-import { useQuantityFormat } from "@/lib/quantity"
+import { useSentence, useT, type Sentence, type Translate } from "@/i18n"
 import { healthRank, type Health } from "@/model/service"
 import { useDate } from "@/routes/cluster/upgrade"
 import type { Newer } from "@/model/update-check"
@@ -45,46 +45,30 @@ export interface Attention {
   unreachable: boolean
 }
 
-type NodeNotice = Schemas.NodeIssueGroup & {
-  kind: "cordoned" | "draining" | "maintenance" | "reservedMemory" | "reservedCpu"
-}
-
-/** A node's problem is in the problem list; these only limit what the node takes next. */
-const isNotice = (group: Schemas.NodeIssueGroup): group is NodeNotice => !group.problem
-
-/** A node issue group's sentence: what, then what follows and the next step. */
-function nodeIssueText(
+/** What to do about nodes that limit what they take next: what, then what follows and the next
+ * step. */
+function nodeNotice(
   t: Translate,
-  { kind, issues }: NodeNotice,
-  percent: (share: number) => string,
+  write: (sentence: Sentence) => string,
+  { kind, nodes, says }: Schemas.NodeIssueGroup,
 ) {
-  const [first] = issues
-  const n = issues.length
-  const node = first?.node ?? ""
-  const share = first?.share != null ? percent(first.share) : ""
+  const n = nodes.length
+  const node = nodes[0]?.node ?? ""
   switch (kind) {
     case "cordoned":
-      return {
-        text: t("node.cordoned", n, node),
-        detail: t("common.sentences", [t("node.cordoned.why"), t("node.cordoned.fix", n, node)]),
-      }
-    case "reservedMemory":
-    case "reservedCpu":
-      return {
-        text: t(`node.${kind}`, n, node, share),
-        detail: t("common.sentences", [t(`node.${kind}.why`), t(`node.${kind}.fix`)]),
-      }
+    case "maintenance":
+    case "draining":
+      return [
+        t(`node.${kind}`, n, node),
+        t("common.sentences", [t(`node.${kind}.why`), t(`node.${kind}.fix`)]),
+      ] as const
     default:
-      return {
-        text: t(`node.${kind}`, n, node),
-        detail: t("common.sentences", [t(`node.${kind}.why`), t(`node.${kind}.fix`)]),
-      }
+      return [
+        t("node.noRoom", n, node),
+        t("common.sentences", [t("node.facts", says.map(write)), t("node.noRoom.fix")]),
+      ] as const
   }
 }
-
-/** A newer Zeabur release: how to upgrade the way it was installed, and for a security
- * release the versions that fix the running one. */
-type Translate = ReturnType<typeof useT>
 
 function UpdateLinks({ zeabur, newer }: { zeabur: Schemas.ZeaburVersion; newer: Newer }) {
   const t = useT()
@@ -104,6 +88,8 @@ function UpdateLinks({ zeabur, newer }: { zeabur: Schemas.ZeaburVersion; newer: 
   )
 }
 
+/** A newer Zeabur release: how to upgrade the way it was installed, and for a security
+ * release the versions that fix the running one. */
 export function updateItem(t: Translate, zeabur: Schemas.ZeaburVersion, newer: Newer): ClusterItem {
   const by = zeabur.installedBy ?? undefined
   const local = by === "zeaburctl"
@@ -216,41 +202,27 @@ export function skewItem(
   }
 }
 
-/** The server's node issue groups that are no problem, one item each. */
-function nodeItems(
+/** The server's node issue groups that are no problem, one item each; a problem is in the
+ * problem list. */
+export function nodeItems(
   t: Translate,
-  percent: (share: number) => string,
-  nodes?: Schemas.NodeList,
+  write: (sentence: Sentence) => string,
+  nodes?: Pick<Schemas.NodeList, "attention">,
 ): ClusterItem[] {
-  const items: ClusterItem[] = []
-  const nodesLink = (
-    <Link
-      to="/cluster"
-      hash="cluster-nodes"
-      className={buttonVariants({ variant: "outline", size: "sm" })}
-    >
-      {t("cluster.nodes")}
-    </Link>
-  )
-  for (const group of (nodes?.attention ?? []).filter(isNotice)) {
-    const { text, detail } = nodeIssueText(t, group, percent)
-    items.push({
-      key: `node-${group.kind}`,
-      health: group.health,
-      text,
-      detail,
-      members:
-        group.issues.length > 1
-          ? group.issues.map((i) => ({
-              key: i.node,
-              label: i.node,
-              note: i.share != null ? percent(i.share) : undefined,
-            }))
-          : undefined,
-      link: nodesLink,
+  return (nodes?.attention ?? [])
+    .filter((group) => !group.problem)
+    .map((group) => {
+      const [text, detail] = nodeNotice(t, write, group)
+      const names = group.nodes.map((at) => at.node)
+      return {
+        key: `node-${group.kind}-${names[0] ?? ""}`,
+        health: group.health,
+        text,
+        detail,
+        members: names.length > 1 ? names.map((name) => ({ key: name, label: name })) : undefined,
+        link: <ServersLink names={names} />,
+      }
     })
-  }
-  return items
 }
 
 export function useAttention(): Attention {
@@ -272,7 +244,7 @@ function useReleaseAttention(): ClusterItem | undefined {
 function useClusterAttention(): Attention {
   const t = useT()
   const date = useDate()
-  const { percent } = useQuantityFormat()
+  const write = useSentence()
   const upgradesRead = useQuery(upgradesQuery)
   const nodesRead = useQuery(nodesQuery)
   const capabilitiesRead = useQuery(capabilitiesQuery)
@@ -280,7 +252,7 @@ function useClusterAttention(): Attention {
   const items = [
     eolItem(t, date, upgrades),
     skewItem(t, upgrades),
-    ...nodeItems(t, percent, nodesRead.data),
+    ...nodeItems(t, write, nodesRead.data),
     componentsBehind(capabilitiesRead.data, t),
   ]
   const reads = [upgradesRead, nodesRead, capabilitiesRead]

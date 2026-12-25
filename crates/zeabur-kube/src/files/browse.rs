@@ -17,22 +17,28 @@
 //! - A mount point, `/` and a folder holding a mount point cannot be renamed or deleted: `rm -r`
 //!   would follow into the volume.
 //!
-//! A folder is not downloaded whole: an archive of it could reach into a Secret volume mounted
-//! below it.
+//! A folder that holds a mount point is neither copied nor downloaded whole: that could reach into
+//! a Secret volume mounted below it.
 //!
 //! The limits are [`MAX_ENTRIES`], [`MAX_TRANSFER`] and [`MAX_PREVIEW`].
 
-use k8s_openapi::api::core::v1::{Pod, Volume};
+use std::collections::BTreeMap;
+
+use k8s_openapi::api::core::v1::{KeyToPath, Pod, Volume};
 use serde::Serialize;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 
-use super::{EntryKind, FileError, FilePath, Listing, Target, stat_all};
+use super::{Entry, EntryKind, FileError, FilePath, Found, Listing, Target, stat_all};
 
 /// The most entries a listing returns; a larger folder says how many it has.
 pub const MAX_ENTRIES: usize = 1000;
 /// The largest file downloaded or uploaded, in bytes.
 pub const MAX_TRANSFER: u64 = 100_000_000;
+/// The most files a search returns.
+pub const MAX_MATCHES: usize = 500;
+/// The most bytes a copy, or a move between two mounts, takes.
+pub const MAX_COPY: u64 = 1_000_000_000;
 /// The largest file shown as text, in bytes.
 pub const MAX_PREVIEW: u64 = 1_000_000;
 
@@ -90,6 +96,11 @@ pub struct FileMount {
     /// or Secret's key, or a folder of a claim. Absent when the whole volume is mounted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub_path: Option<String>,
+    /// The key of `object` each file of the volume is made of, by the file's path in the volume.
+    /// Absent when every key is a file under its own name. A file that is not listed is made of
+    /// something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<BTreeMap<String, String>>,
     /// What is mounted is one file, not a folder: a ConfigMap's key mounted with `subPath`, say.
     /// The container says so; `false` while its files are not reached (`reader`).
     pub file: bool,
@@ -157,6 +168,10 @@ pub struct Files {
     pub container: String,
     /// Its mounts, by path, the image's last.
     pub mounts: Vec<FileMount>,
+    /// The folder the program starts in, links resolved; absent when neither the container nor
+    /// the pod's spec says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_dir: Option<String>,
     /// How the files are reached.
     pub reader: FileReader,
     /// The limits.
@@ -209,6 +224,30 @@ pub struct FileList {
     /// How many entries it has (that match `filter`).
     pub total_size: usize,
     /// It has more names than Zeabur reads; `totalSize` counts those read.
+    pub more: bool,
+}
+
+/// One entry a search found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct FileMatch {
+    /// The folder it is in.
+    pub folder: String,
+    /// The entry.
+    pub entry: FileEntry,
+}
+
+/// What a search found below a folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct FileMatches {
+    /// The folder searched.
+    pub path: String,
+    /// The entries, folders first, then by name.
+    pub items: Vec<FileMatch>,
+    /// The search stopped at a limit of time or number, so there may be more.
     pub more: bool,
 }
 
@@ -276,6 +315,32 @@ fn classify(volume: Option<&Volume>) -> (FileMountKind, Option<String>, bool) {
     }
 }
 
+/// The key of the volume's ConfigMap or Secret each file is made of, by path; `None` when every key
+/// is a file under its own name.
+fn items_of(volume: Option<&Volume>) -> Option<BTreeMap<String, String>> {
+    let by_path = |items: &Vec<KeyToPath>| {
+        items
+            .iter()
+            .map(|item| (item.path.clone(), item.key.clone()))
+            .collect()
+    };
+    let volume = volume?;
+    if let Some(secret) = &volume.secret {
+        return secret.items.as_ref().map(by_path);
+    }
+    if let Some(config) = &volume.config_map {
+        return config.items.as_ref().map(by_path);
+    }
+    // Several sources write to one folder and a later one replaces the files of an earlier one, so
+    // the object of a file is known only when there is one source.
+    let [source] = volume.projected.as_ref()?.sources.as_deref()? else {
+        return Some(BTreeMap::new());
+    };
+    let secret = source.secret.as_ref().and_then(|s| s.items.as_ref());
+    let config = source.config_map.as_ref().and_then(|c| c.items.as_ref());
+    secret.or(config).map(by_path)
+}
+
 /// The mounts of `container` in `pod`, by path, then the image at `/`.
 #[must_use]
 pub fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
@@ -303,6 +368,7 @@ pub fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
                 object,
                 read_only: read_only || m.read_only == Some(true),
                 sub_path: m.sub_path.clone().or_else(|| m.sub_path_expr.clone()),
+                items: items_of(volume),
                 file: false,
                 lost: (kind == FileMountKind::EmptyDir).then_some(FileLost::Replaced),
             })
@@ -320,10 +386,22 @@ pub fn mounts_of(pod: &Pod, container: &str) -> Vec<FileMount> {
             .and_then(|s| s.read_only_root_filesystem)
             == Some(true),
         sub_path: None,
+        items: None,
         file: false,
         lost: Some(FileLost::Restart),
     });
     mounts
+}
+
+/// The `workingDir` the pod's spec sets for `container`; the image's own is not in the spec.
+#[must_use]
+pub fn working_dir_of(pod: &Pod, container: &str) -> Option<FilePath> {
+    pod.spec
+        .iter()
+        .flat_map(|s| &s.containers)
+        .find(|c| c.name == container)
+        .and_then(|c| c.working_dir.as_deref())
+        .and_then(FilePath::parse)
 }
 
 /// The mount `path` is in: the deepest that holds it.
@@ -486,12 +564,22 @@ impl Scope {
         Ok(())
     }
 
-    /// Refuses renaming or deleting `/`, a mount point, or a folder that holds one.
+    /// Refuses renaming, moving or deleting `/`, a mount point, or a folder that holds one.
     ///
     /// # Errors
     ///
     /// A conflict for those, and as [`Self::writable`].
     pub fn movable(&self, path: &FilePath) -> Result<(), Box<Problem>> {
+        self.whole(path)?;
+        self.writable(path)
+    }
+
+    /// Refuses taking `/`, a mount point, or a folder that holds one as a whole.
+    ///
+    /// # Errors
+    ///
+    /// A conflict for those.
+    pub fn whole(&self, path: &FilePath) -> Result<(), Box<Problem>> {
         let holds = self
             .mounts
             .iter()
@@ -505,7 +593,33 @@ impl Scope {
                 &[("path", path.as_str())],
             )));
         }
-        self.writable(path)
+        Ok(())
+    }
+
+    /// Refuses downloading a folder as an archive when it is the kernel's, a Secret's, or holds a
+    /// mount point. A mounted folder itself is taken.
+    ///
+    /// # Errors
+    ///
+    /// A conflict for those.
+    pub fn packable(&self, path: &FilePath, real: &FilePath) -> Result<(), Box<Problem>> {
+        self.readable(path, real)?;
+        let below = self
+            .mounts
+            .iter()
+            .filter_map(|m| FilePath::parse(&m.path))
+            .any(|m| m != *real && m.is_within(real));
+        if below || real.is_root() {
+            self.whole(real)?;
+        }
+        Ok(())
+    }
+
+    /// Whether `a` and `b` are in the same mount, so a move between them is only a rename.
+    #[must_use]
+    pub fn same_mount(&self, a: &FilePath, b: &FilePath) -> bool {
+        let at = |p| mount_of(&self.mounts, p).map(|m| m.path.as_str());
+        at(a) == at(b)
     }
 }
 
@@ -545,6 +659,66 @@ pub async fn mark_files(target: Target<'_>, mounts: &mut [FileMount]) -> Result<
 /// The kubelet's own entries of a ConfigMap, Secret or projected volume start with this.
 const KUBELET_ENTRY: &str = "..";
 
+/// An entry as shown; the size of a Secret's file is left out.
+fn shown(entry: Entry, secret: bool) -> FileEntry {
+    let kind = match (entry.kind, entry.target) {
+        (EntryKind::Link, None) => FileEntryType::BrokenLink,
+        (EntryKind::Directory, _) | (EntryKind::Link, Some(EntryKind::Directory)) => {
+            FileEntryType::Directory
+        }
+        (EntryKind::File, _) | (EntryKind::Link, Some(EntryKind::File)) => FileEntryType::File,
+        (EntryKind::Other, _) | (EntryKind::Link, Some(EntryKind::Other | EntryKind::Link)) => {
+            FileEntryType::Other
+        }
+    };
+    FileEntry {
+        size: (kind == FileEntryType::File && !secret).then_some(entry.size),
+        link: entry.kind == EntryKind::Link,
+        name: entry.name,
+        kind,
+        modified: entry.modified,
+    }
+}
+
+/// Whether `path` is one of the kubelet's own entries of the ConfigMap or Secret it is in, or
+/// below one: the keys are what the volume holds.
+#[must_use]
+pub fn is_kubelets(mounts: &[FileMount], path: &FilePath) -> bool {
+    mount_of(mounts, path)
+        .filter(|m| matches!(m.kind, FileMountKind::ConfigMap | FileMountKind::Secret))
+        .and_then(|m| path.as_str().strip_prefix(m.path.as_str()))
+        .and_then(|below| below.strip_prefix('/'))
+        .is_some_and(|below| below.starts_with(KUBELET_ENTRY))
+}
+
+/// What a search below `folder` found, as shown: as [`file_list`] shows a folder's entries. The
+/// search itself leaves out what [`is_kubelets`] names.
+#[must_use]
+pub fn file_matches(folder: &FilePath, found: Found, mounts: &[FileMount]) -> FileMatches {
+    let mut items: Vec<FileMatch> = found
+        .entries
+        .into_iter()
+        .filter_map(|(path, entry)| {
+            Some(FileMatch {
+                folder: path.parent()?.as_str().to_owned(),
+                entry: shown(entry, is_secret(mounts, &path)),
+            })
+        })
+        .collect();
+    items.sort_by_cached_key(|m| {
+        (
+            m.entry.kind != FileEntryType::Directory,
+            m.entry.name.to_lowercase(),
+            m.folder.clone(),
+        )
+    });
+    FileMatches {
+        path: folder.as_str().to_owned(),
+        items,
+        more: found.more,
+    }
+}
+
 /// A folder's entries as listed.
 ///
 /// In a Secret's volume the sizes are left out. The kubelet's own entries (`..data` and the
@@ -563,28 +737,7 @@ pub fn file_list(folder: &FilePath, listing: Listing, mounts: &[FileMount]) -> F
         .entries
         .into_iter()
         .filter(|e| !hidden(&e.name))
-        .map(|e| {
-            let kind = match (e.kind, e.target) {
-                (EntryKind::Link, None) => FileEntryType::BrokenLink,
-                (EntryKind::Directory, _) | (EntryKind::Link, Some(EntryKind::Directory)) => {
-                    FileEntryType::Directory
-                }
-                (EntryKind::File, _) | (EntryKind::Link, Some(EntryKind::File)) => {
-                    FileEntryType::File
-                }
-                (EntryKind::Other, _)
-                | (EntryKind::Link, Some(EntryKind::Other | EntryKind::Link)) => {
-                    FileEntryType::Other
-                }
-            };
-            FileEntry {
-                size: (kind == FileEntryType::File && !secret).then_some(e.size),
-                link: e.kind == EntryKind::Link,
-                name: e.name,
-                kind,
-                modified: e.modified,
-            }
-        })
+        .map(|e| shown(e, secret))
         .collect();
     FileList {
         path: folder.as_str().to_owned(),
@@ -637,6 +790,8 @@ pub const LIMITS: FileLimits = FileLimits {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use serde_json::json;
 
     use super::{FileMountKind, FilePath, Pod, is_kernel, is_secret, mounts_of};
@@ -669,6 +824,64 @@ mod tests {
 
     fn path(p: &str) -> FilePath {
         FilePath::parse(p).unwrap()
+    }
+
+    #[test]
+    fn a_renamed_key_is_found_by_the_path_of_its_file() {
+        let pod: Pod = serde_json::from_value(json!({
+            "spec": {
+                "containers": [{"name": "web", "volumeMounts": [
+                    {"name": "all", "mountPath": "/all"},
+                    {"name": "picked", "mountPath": "/picked"},
+                    {"name": "mixed", "mountPath": "/mixed"},
+                    {"name": "same-name", "mountPath": "/same-name"},
+                    {"name": "one-source", "mountPath": "/one-source"}
+                ]}],
+                "volumes": [
+                    {"name": "all", "configMap": {"name": "web-config"}},
+                    {"name": "picked", "configMap": {"name": "web-config", "items": [
+                        {"key": "actual", "path": "config.yaml"}
+                    ]}},
+                    {"name": "mixed", "projected": {"sources": [
+                        {"configMap": {"name": "web-config"}},
+                        {"configMap": {"name": "shared-config"}}
+                    ]}},
+                    {"name": "same-name", "projected": {"sources": [
+                        {"configMap": {"name": "app", "items": [
+                            {"key": "settings", "path": "config.json"}
+                        ]}},
+                        {"secret": {"name": "app", "items": [
+                            {"key": "token", "path": "token.txt"}
+                        ]}}
+                    ]}},
+                    {"name": "one-source", "projected": {"sources": [
+                        {"secret": {"name": "app", "items": [
+                            {"key": "token", "path": "token.txt"}
+                        ]}}
+                    ]}}
+                ]
+            }
+        }))
+        .unwrap();
+        let mounts = mounts_of(&pod, "web");
+        let items = |p: &str| mounts.iter().find(|m| m.path == p).unwrap().items.clone();
+        assert_eq!(items("/all"), None);
+        assert_eq!(
+            items("/picked"),
+            Some(BTreeMap::from([(
+                "config.yaml".to_owned(),
+                "actual".to_owned()
+            )]))
+        );
+        assert_eq!(items("/mixed"), Some(BTreeMap::new()));
+        assert_eq!(items("/same-name"), Some(BTreeMap::new()));
+        assert_eq!(
+            items("/one-source"),
+            Some(BTreeMap::from([(
+                "token.txt".to_owned(),
+                "token".to_owned()
+            )]))
+        );
     }
 
     #[test]

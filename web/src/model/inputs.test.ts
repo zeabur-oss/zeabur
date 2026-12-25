@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test"
 
-import { inputProblem, itemsOf, textOf, valueOf, type TemplateInput } from "@/model/inputs"
+import {
+  choicesOf,
+  inputProblem,
+  itemsOf,
+  textOf,
+  textOfLines,
+  valueOf,
+  type TemplateInput,
+} from "@/model/inputs"
 
 const list: TemplateInput = {
   name: "watch",
@@ -34,5 +42,28 @@ describe("the text of an input's value", () => {
     expect(inputProblem(list, '["a"]')).toBeUndefined()
     expect(inputProblem(list, "a")).toBe("invalid")
     expect(inputProblem(list, "")).toBe("empty")
+  })
+
+  test("of lines is a list without the empty ones", () => {
+    expect(textOfLines(" a \n\nb\n")).toBe('["a","b"]')
+    expect(textOfLines("\n")).toBe("[]")
+  })
+})
+
+describe("the choices of a component's input", () => {
+  const retention: TemplateInput = {
+    name: "retention",
+    description: "",
+    required: false,
+    schema: { type: "string" },
+  }
+
+  test("keep the value that holds, also when it is none of the common ones", () => {
+    expect(choicesOf(retention, "14d")).not.toContain("45d")
+    expect(choicesOf(retention, "45d")).toContain("45d")
+  })
+
+  test("are none for an input that nothing is known about", () => {
+    expect(choicesOf({ ...retention, name: "endpoint" }, "x")).toBeUndefined()
   })
 })

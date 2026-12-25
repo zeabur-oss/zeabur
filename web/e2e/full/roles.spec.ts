@@ -75,7 +75,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
 
     await developer.goto(servicePage(first))
     await expect(developer.getByRole("heading", { level: 1, name: service })).toBeVisible()
-    await developer.getByRole("button", { name: "Restart" }).click()
+    await developer.getByRole("button", { name: "Restart", exact: true }).click()
     const dialog = developer.getByRole("dialog", { name: `Restart ${service}` })
     await dialog.getByRole("button", { name: "Restart", exact: true }).click()
     await expect(
@@ -226,7 +226,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     expect(refusal(await logHistory(first))).toBe(403)
 
     await viewer.goto("/cluster")
-    const usage = viewer.getByRole("region", { name: "Resource usage" })
+    const usage = viewer.getByRole("region", { name: "Project usage" })
     await expect(usage.getByText("Seeing what each namespace uses needs more rights.")).toBeVisible(
       { timeout: 30_000 },
     )

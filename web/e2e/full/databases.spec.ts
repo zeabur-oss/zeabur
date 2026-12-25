@@ -144,12 +144,13 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.goto(databasePage(db.path, db.name))
       await expect(developer.getByRole("heading", { level: 1, name: db.name })).toBeVisible()
       // The first run pulls the database image.
-      await expect(developer.locator("main header").first()).toContainText("Ready", {
+      await expect(developer.getByRole("region", { name: "Status" })).toContainText("Ready", {
         timeout: 600_000,
       })
     })
 
     await test.step(`the Developer connects ${db.name} to ${service}`, async () => {
+      await developer.getByRole("button", { name: "See connection details" }).click()
       const connect = developer.getByRole("region", { name: "Connect", exact: true })
       await connect.getByRole("button", { name: "Connect to a service" }).click()
       const drawer = developer.getByRole("dialog", { name: `Connect ${db.name} to services` })
@@ -188,12 +189,9 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     })
 
     await test.step(`the Developer reads ${db.name} as YAML and has a terminal`, async () => {
-      await expect(
-        developer
-          .locator("main header")
-          .first()
-          .getByRole("button", { name: "Terminal", exact: true }),
-      ).toBeEnabled()
+      await developer.locator("main header").first().getByRole("button", { name: "More" }).click()
+      await expect(developer.getByRole("menuitem", { name: "Terminal", exact: true })).toBeEnabled()
+      await developer.keyboard.press("Escape")
       await developer.getByRole("tab", { name: "Logs" }).click()
       await expect(developer.getByRole("tabpanel", { name: "Logs" })).toBeVisible()
       await developer.getByRole("tab", { name: "Settings" }).click()
@@ -246,7 +244,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         await drawer.getByRole("button", { name: "Start restore" }).click()
         await apply(developer, `Restore ${db.name} into ${restored}`)
         await developer.goto(databasePage(db.path, restored))
-        await expect(developer.locator("main header").first()).toContainText("Ready", {
+        await expect(developer.getByRole("region", { name: "Status" })).toContainText("Ready", {
           timeout: 600_000,
         })
       })
@@ -257,10 +255,10 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     const viewer = await member(browser, viewerLink, "e2e-db-viewer", zeabur)
     for (const db of engines) {
       await viewer.goto(databasePage(db.path, db.name))
-      await expect(viewer.locator("main header").first()).toContainText("Ready", {
+      await expect(viewer.getByRole("region", { name: "Status" })).toContainText("Ready", {
         timeout: 60_000,
       })
-      const connect = viewer.getByRole("region", { name: "Connect", exact: true })
+      const connect = viewer.getByRole("tabpanel", { name: "Overview" })
       // Closed, naming the missing action, rather than refused after a click.
       await expect(connect.getByRole("button", { name: "Reveal" })).toBeDisabled()
       await expect(connect).toContainText(
@@ -268,12 +266,9 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       )
       // Viewers do not read logs or open terminals.
       await expect(viewer.getByRole("tab", { name: "Logs" })).toHaveCount(0)
-      await expect(
-        viewer
-          .locator("main header")
-          .first()
-          .getByRole("button", { name: "Terminal", exact: true }),
-      ).toBeDisabled()
+      await viewer.locator("main header").first().getByRole("button", { name: "More" }).click()
+      await expect(viewer.getByRole("menuitem", { name: "Terminal", exact: true })).toBeDisabled()
+      await viewer.keyboard.press("Escape")
       await viewer.getByRole("tab", { name: "Backups" }).click()
       const backups = viewer.getByRole("region", { name: "Backups" })
       await expect(backups).toContainText("Restorable to")

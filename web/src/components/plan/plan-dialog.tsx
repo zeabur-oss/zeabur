@@ -35,6 +35,7 @@ import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
   Collapsible,
   CollapsibleContent,
@@ -104,7 +105,7 @@ function usePlan(
   const navigate = useNavigate()
   const { ask, plan, offered, choose } = useOwnedPlan(project, given)
   const document = useQuery({
-    ...projectQuery(project, { poll: false }),
+    ...projectQuery(project),
     enabled: false,
   })
   const serviceOf = (workload: Schemas.WorkloadRef) =>
@@ -118,10 +119,7 @@ function usePlan(
   const description = plan.data ? describe(t, ask, plan.data, podsOf, mountsOf) : undefined
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const named = typedName(ask.changes, project)
-  const [typed, setTyped] = useState("")
-  const typedInput = useRef<HTMLInputElement>(null)
-  const unconfirmed = awaitsName(ask.changes, typed, project)
+  const confirmation = useConfirmation(project, ask)
 
   const confirm = () => {
     if (!plan.data) return
@@ -203,38 +201,80 @@ function usePlan(
           <ProjectDeletion project={project} plan={plan.data} reopen={reopen} />
         </>
       ) : null}
-      {named !== undefined && plan.data ? (
-        <div className="mt-4 flex flex-col gap-2">
-          <TypeNameLabel
-            name={named}
-            onFill={() => {
-              setTyped(named)
-              typedInput.current?.focus()
-            }}
-          />
-          <Input
-            ref={typedInput}
-            id="plan-typed-name"
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-            autoComplete="off"
-            spellCheck={false}
-            translate="no"
-          />
-        </div>
-      ) : null}
+      {plan.data ? confirmation.field(plan.data) : null}
     </>
   )
   const action = (
     <ApplyButton
       plan={plan}
       high={level === "high"}
-      unconfirmed={unconfirmed}
+      unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
     />
   )
   return { light, cancel, conclusion, content, action }
+}
+
+/** What the person does before the plan can be applied: the ask's tick, else the name to type. */
+function useConfirmation(project: string, ask: PlanAsk) {
+  const [ticked, setTicked] = useState(false)
+  const [typed, setTyped] = useState("")
+  const { tick } = ask
+  if (tick)
+    return {
+      missing: !ticked,
+      field: (plan: Schemas.PlanResponse) => (
+        <label className="mt-4 flex items-start gap-2.5 type-body text-main">
+          <Checkbox checked={ticked} onCheckedChange={(on) => setTicked(on === true)} />
+          {tick(keepsData(plan))}
+        </label>
+      ),
+    }
+  const name = typedName(ask.changes, project)
+  return {
+    missing: awaitsName(ask.changes, typed, project),
+    field: () =>
+      name === undefined ? null : <TypeName name={name} typed={typed} onType={setTyped} />,
+  }
+}
+
+function TypeName({
+  name,
+  typed,
+  onType,
+}: {
+  name: string
+  typed: string
+  onType: (typed: string) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div className="mt-4 flex flex-col gap-2">
+      <TypeNameLabel
+        name={name}
+        onFill={() => {
+          onType(name)
+          input.current?.focus()
+        }}
+      />
+      <Input
+        ref={input}
+        id="plan-typed-name"
+        value={typed}
+        onChange={(event) => onType(event.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        translate="no"
+      />
+    </div>
+  )
+}
+
+/** Whether the data of every disk the plan deletes stays in the cluster. */
+const keepsData = ({ warnings }: Schemas.PlanResponse) => {
+  const claims = warnings.filter((w) => w.type === "claimDataMayBeLost")
+  return claims.length > 0 && claims.every((w) => w.reclaimPolicy === "Retain")
 }
 
 /** The plan's apply button; none for a plan the cluster refused. */
@@ -287,6 +327,11 @@ export function PlanDialog(props: PlanProps) {
             <Button variant="ghost" size="sm" onClick={cancel}>
               {t("plan.cancel")}
             </Button>
+            {props.ask.first ? (
+              <Button variant="outline" size="sm" onClick={props.ask.first.onClick}>
+                {props.ask.first.label}
+              </Button>
+            ) : null}
             {action}
           </span>
         </div>
