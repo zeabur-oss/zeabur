@@ -268,7 +268,12 @@ function TokenProjects({
     <fieldset className="flex min-w-0 flex-col gap-2">
       <legend className="mb-1 text-sm font-medium">{t("apiTokens.projects")}</legend>
       <p className="type-meta text-muted-foreground">{t("apiTokens.projectsHint")}</p>
-      <ProjectPicker chosen={chosen} onChosen={onChosen} held={held ?? []} />
+      <ProjectPicker
+        chosen={chosen}
+        onChosen={onChosen}
+        held={held ?? []}
+        none={t("apiTokens.noneChosen")}
+      />
     </fieldset>
   )
 }
