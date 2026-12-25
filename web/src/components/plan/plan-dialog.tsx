@@ -139,6 +139,20 @@ function RefusedPlan({
 const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
   warnings.flatMap((w) => (w.type === "claimDataMayBeLost" ? [w.claim] : []))
 
+/** The rows of the ask's own summary. */
+function AskedRows({ ask, plan }: { ask: PlanAsk; plan: Schemas.PlanResponse }) {
+  const asked = ask.summary?.rows ?? []
+  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
+  if (rows.length === 0) return null
+  return (
+    <Card variant="list">
+      {rows.map(({ title, hint }) => (
+        <GroupRow key={title} title={title} sub={hint} />
+      ))}
+    </Card>
+  )
+}
+
 function PlanSays({
   project,
   ask,
@@ -166,20 +180,12 @@ function PlanSays({
         alerted={!grouped && !description.risk && plan.risk.level === "high"}
       />
     )
-  const asked = ask.summary?.rows ?? []
-  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
   const losses = <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
   const first = losesData(plan)
   return (
     <div className="flex flex-col gap-4 empty:hidden">
       {first ? losses : null}
-      {rows.length > 0 ? (
-        <Card variant="list">
-          {rows.map(({ title, hint }) => (
-            <GroupRow key={title} title={title} sub={hint} />
-          ))}
-        </Card>
-      ) : null}
+      <AskedRows ask={ask} plan={plan} />
       {first ? null : losses}
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
