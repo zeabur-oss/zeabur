@@ -2703,6 +2703,8 @@ export const BackupState = {
  * One target's coverage across providers.
  */
 export type BackupCoverage = {
+  /** A finished backup of it exists, by any provider, also one older than `points`. */
+  backedUp: boolean
   /**
    * Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
    * unreadable object may be a schedule or a later run of it.
@@ -2713,6 +2715,14 @@ export type BackupCoverage = {
    * every unreadable one that names it.
    */
   points: BackupRun[]
+  /**
+   * When the newest backup that can restore it on its own ended: for a claim, a succeeded
+   * K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+   * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
+   * standing says it.
+   * @nullable
+   */
+  restorableTo?: string | null
   /** The schedules covering it (`<provider>:<namespace>/<name>`), active ones only. */
   scheduledBy: string[]
   /** How its backups stand. */
@@ -2762,6 +2772,34 @@ export type BackupDeletion = {
 }
 
 /**
+ * A time a project can be restored to.
+ */
+export type ProjectRestorePoint = {
+  /** When it ended, else when it started. */
+  at: string
+  /** The backup. */
+  backup: string
+  /** It copied the files on every volume. */
+  fsBackup: boolean
+  /** Some items failed, so it may not bring everything back. */
+  partial: boolean
+}
+
+/**
+ * What one backup can bring back.
+ */
+export type BackupHolds = {
+  /** The projects that no longer exist, by name. Each comes back under its own name. */
+  deleted: string[]
+  /** Why the projects that no longer exist could not be looked for. */
+  errors: Status[]
+  /** The projects that exist, by name. Each comes back as a new project beside it. */
+  live: string[]
+  /** The backup as a time to restore to. */
+  point: ProjectRestorePoint
+}
+
+/**
  * The keys of the bucket.
  */
 export type BackupKeys =
@@ -2777,6 +2815,47 @@ export type BackupKeys =
       name: string
       type: "destination"
     }
+
+/**
+ * A volume or a database, and how its backups stand.
+ */
+export type ProjectData = {
+  /** A finished backup of it exists, by any tool. */
+  backedUp: boolean
+  /** How its backups stand. */
+  state: BackupState
+  /** What it is. */
+  target: BackupTarget
+}
+
+/**
+ * One project, as the cluster's backups hold it.
+ */
+export type BackupProject = {
+  /**
+   * When it was created. An older backup may hold another project of the same name.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** Its volumes and databases, with how the backups of each stand. */
+  data: ProjectData[]
+  /** What could not be read of the project's backups. */
+  errors: Status[]
+  /** The backups it can be restored from, newest first, partly failed ones too. */
+  points: ProjectRestorePoint[]
+  /** The project's namespace. */
+  project: string
+  /**
+   * When the newest succeeded Velero backup that holds it ended. Absent without one, and when
+   * `errors` say why it is not known.
+   * @nullable
+   */
+  restorableTo?: string | null
+  /** An active Velero schedule covers it. */
+  scheduled: boolean
+  /** What fails or cannot be read, failing ones first. */
+  targets: BackupCoverage[]
+}
 
 /**
  * A catalogue component, as an install link names it.
@@ -2922,6 +3001,12 @@ export type BackupVerdict = {
   error?: Status | null
   /** How it shows. */
   health: Health
+  /**
+   * For `failed` and `locationUnavailable`: when the first backup of the current run of
+   * failures started. Absent when none has failed yet.
+   * @nullable
+   */
+  since?: string | null
   /** The state. */
   state: VerdictState
 }
@@ -3804,6 +3889,84 @@ export type CertificateDates = {
 }
 
 /**
+ * The values it names, such as the container and the exit code.
+ */
+export type MessageParams = { [key: string]: string }
+
+/**
+ * A sentence a client words in its own language: a stable key and the values it names.
+ *
+ * Zeabur never sends prose for diagnoses, gaps and the plain-language parts of a problem, so
+ * every interface translates them the same way and a key's meaning is part of the contract.
+ */
+export type Message = {
+  /** The sentence, such as `diagnosis.crashLoop.cause.exitCode`. */
+  key: string
+  /** The values it names, such as the container and the exit code. */
+  params?: MessageParams
+}
+
+/**
+ * An image a release replaced.
+ */
+export type ImageChange = {
+  /** The image of this release. */
+  after: string
+  /** The image of the release before. */
+  before: string
+}
+
+/**
+ * The tool behind a field manager, by its name.
+ */
+export type ManagerTool = (typeof ManagerTool)[keyof typeof ManagerTool]
+
+export const ManagerTool = {
+  zeabur: "zeabur",
+  helm: "helm",
+  argoCd: "argoCd",
+  flux: "flux",
+  kubectl: "kubectl",
+  autoscaler: "autoscaler",
+  controller: "controller",
+  other: "other",
+} as const
+
+/**
+ * Who wrote, as far as `managedFields` say.
+ */
+export type Writer = {
+  /** The field manager. */
+  manager: string
+  /**
+   * `Apply` or `Update`.
+   * @nullable
+   */
+  operation?: string | null
+  /**
+   * The subresource written, such as `scale`.
+   * @nullable
+   */
+  subresource?: string | null
+  /** The tool it is. */
+  tool: ManagerTool
+}
+
+/**
+ * A change made before a service began to fail.
+ */
+export type ChangeBefore = {
+  /** When. */
+  at: string
+  /** What changed, one short sentence for each part, as the timeline says it. */
+  changed: Message[]
+  /** The images it replaced. */
+  images?: ImageChange[]
+  object?: ObjectReference | null
+  writer?: Writer | null
+}
+
+/**
  * Whether alerts reach anyone.
  */
 export type ChannelsOutcome = (typeof ChannelsOutcome)[keyof typeof ChannelsOutcome]
@@ -3907,6 +4070,27 @@ export type ChartState = {
 }
 
 /**
+ * What a check found.
+ */
+export type CheckOutcome = (typeof CheckOutcome)[keyof typeof CheckOutcome]
+
+export const CheckOutcome = {
+  fine: "fine",
+  note: "note",
+  notRead: "notRead",
+} as const
+
+/**
+ * One thing that was looked at.
+ */
+export type Check = {
+  /** In one sentence: `failure.check.<logs|config|memory|node>.<…>`. */
+  message: Message
+  /** What was found. */
+  outcome: CheckOutcome
+}
+
+/**
  * A public source a rule rests on.
  */
 export type Citation = {
@@ -3975,12 +4159,23 @@ export type ClaimStorage = {
   ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
+   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+   * person may not list the project's Pods.
+   * @nullable
+   */
+  mounted?: boolean | null
+  /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
    * @nullable
    */
   node?: string | null
   /** The PersistentVolumeClaim. */
   origin: ObjectReference
+  /**
+   * Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+   * runs. It is that object's to delete.
+   */
+  owned: boolean
   /**
    * Whether the PersistentVolume may be used only on some nodes (a required node affinity);
    * absent when it could not be read or there is none yet.
@@ -4109,31 +4304,11 @@ export type Cluster = {
 }
 
 /**
- * One project's failing and unreadable targets.
+ * Every project, as the cluster's backups hold it.
  */
-export type ProjectBackupTargets = {
-  /** What could not be read of the project's backups. */
-  errors: Status[]
-  /** The project's namespace. */
-  project: string
-  /** Its targets that fail or cannot be read, failing ones first. */
-  targets: BackupCoverage[]
-}
-
-/**
- * The projects whose backups need a look.
- */
-export type ClusterBackupTargets = {
-  /**
-   * Projects with a failing or unknown target, or whose backups could not be read in full, the
-   * most failing first.
-   */
-  projects: ProjectBackupTargets[]
-  /**
-   * How many projects were read.
-   * @minimum 0
-   */
-  read: number
+export type ClusterBackupProjects = {
+  /** The projects, by name. */
+  items: BackupProject[]
 }
 
 /**
@@ -4169,6 +4344,8 @@ export type VeleroBackup = {
    * @minimum 0
    */
   errors: number
+  /** The namespaces it leaves out. */
+  excluded: string[]
   /**
    * When Velero deletes it.
    * @nullable
@@ -4180,6 +4357,8 @@ export type VeleroBackup = {
    * @nullable
    */
   finishedAt?: string | null
+  /** It copied the files on every volume (file-system backup). */
+  fsBackup: boolean
   /**
    * Objects copied.
    * @minimum 0
@@ -4323,6 +4502,27 @@ export type ListedVeleroLocation =
   | {
       error: Status
     }
+
+/**
+ * Whether an alert reaches anyone.
+ */
+export type NoticeState = (typeof NoticeState)[keyof typeof NoticeState]
+
+export const NoticeState = {
+  told: "told",
+  nobody: "nobody",
+  unknown: "unknown",
+} as const
+
+/**
+ * Whether an alert reaches anyone, and through which channels.
+ */
+export type NoticeReach = {
+  /** The active channels that receive it. */
+  channels: string[]
+  /** Whether it reaches anyone. */
+  state: NoticeState
+}
 
 /**
  * One restore.
@@ -4488,6 +4688,14 @@ export type ClusterBackups = {
   locations: ListedVeleroLocation
   /** The namespace Velero's server works in; Velero's default when no server was found. */
   namespace: string
+  /**
+   * When the next backup runs; absent when no schedule is active, or when one runs at times
+   * Zeabur does not work out.
+   * @nullable
+   */
+  nextRun?: string | null
+  /** Whether a channel of the cluster hears of a backup that failed. */
+  notice: NoticeReach
   /** The backup tools of the cluster: K8up for volumes and Velero for whole projects. */
   providers: BackupProvider[]
   /** The newest restores, newest first, a hundred at most. */
@@ -4504,6 +4712,25 @@ export type ClusterBackups = {
   totalBackups?: number | null
   /** What the Backups tab says first. */
   verdict: BackupVerdict
+}
+
+/**
+ * The claims of the cluster.
+ */
+export type ClusterClaimList = {
+  /**
+   * Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+   * catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+   */
+  components: string[]
+  /** What could not be read. */
+  errors: Status[]
+  /** `cluster/claims`. */
+  id: string
+  /** Each claim, by namespace and name. */
+  items: ObjectReference[]
+  /** The list stopped at 5,000 claims: there are more. */
+  partial: boolean
 }
 
 /**
@@ -7559,24 +7786,6 @@ export type FailedWrite = {
 }
 
 /**
- * The values it names, such as the container and the exit code.
- */
-export type MessageParams = { [key: string]: string }
-
-/**
- * A sentence a client words in its own language: a stable key and the values it names.
- *
- * Zeabur never sends prose for diagnoses, gaps and the plain-language parts of a problem, so
- * every interface translates them the same way and a key's meaning is part of the contract.
- */
-export type Message = {
-  /** The sentence, such as `diagnosis.crashLoop.cause.exitCode`. */
-  key: string
-  /** The values it names, such as the container and the exit code. */
-  params?: MessageParams
-}
-
-/**
  * What went wrong, in categories a person can act on. An open set: clients must expect new
  * values and treat an unknown one by its HTTP status.
  */
@@ -7681,11 +7890,33 @@ export type DebugStatus = {
 }
 
 /**
- * The projects a backup holds that no longer exist.
+ * A project that no longer exists. It comes back under its own name.
+ */
+export type DeletedProject = {
+  /** The times it can be restored to, newest first. */
+  points: ProjectRestorePoint[]
+  /** Its name. */
+  project: string
+}
+
+/**
+ * The projects only the backups still hold.
  */
 export type DeletedProjects = {
-  /** Their names, sorted. */
-  items: string[]
+  /** Why some of them could not be searched. */
+  errors: Status[]
+  /** The projects, by name. */
+  items: DeletedProject[]
+  /**
+   * How many backups were searched.
+   * @minimum 0
+   */
+  searched: number
+  /**
+   * How many backups can be restored; older ones than those searched may hold more projects.
+   * @minimum 0
+   */
+  total: number
 }
 
 /**
@@ -7932,6 +8163,8 @@ export const DiagnosisSeverity = {
 export type Diagnosis = {
   /** The cause, in one sentence. */
   cause: Message
+  /** `cause` says only what is seen: nothing the cluster records tells why. */
+  causeUnknown?: boolean
   /**
    * The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
    * knows it.
@@ -9217,16 +9450,6 @@ export type Hop = {
 }
 
 /**
- * An image a release replaced.
- */
-export type ImageChange = {
-  /** The image of this release. */
-  after: string
-  /** The image of the release before. */
-  before: string
-}
-
-/**
  * Why an image's configuration could not be read.
  */
 export type UnreadableReason = (typeof UnreadableReason)[keyof typeof UnreadableReason]
@@ -9401,6 +9624,17 @@ export type IssuedTokenView = {
   /** The bearer token. */
   token: string
 }
+
+/**
+ * Whether a change came shortly before the failure.
+ */
+export type JustBefore = (typeof JustBefore)[keyof typeof JustBefore]
+
+export const JustBefore = {
+  changed: "changed",
+  nothing: "nothing",
+  unclear: "unclear",
+} as const
 
 /**
  * A copy of a destination's keys that a plan does not update.
@@ -10316,22 +10550,6 @@ export type MaintenancePlan = {
   /** The write; empty when the node already is as asked. */
   writes: ClusterWrite[]
 }
-
-/**
- * The tool behind a field manager, by its name.
- */
-export type ManagerTool = (typeof ManagerTool)[keyof typeof ManagerTool]
-
-export const ManagerTool = {
-  zeabur: "zeabur",
-  helm: "helm",
-  argoCd: "argoCd",
-  flux: "flux",
-  kubectl: "kubectl",
-  autoscaler: "autoscaler",
-  controller: "controller",
-  other: "other",
-} as const
 
 /**
  * The requests the recommender suggests for one container.
@@ -11254,6 +11472,8 @@ export type NodeShellView = {
  * The node shell pods.
  */
 export type NodeShells = {
+  /** How long a shell runs at most, in seconds. */
+  deadlineSeconds: number
   /** The namespace the shells run in, never a project's. */
   namespace: string
   /** Oldest first. */
@@ -13656,6 +13876,29 @@ export type ServerFrame =
     }
 
 /**
+ * What is known of a failure whose cause is not.
+ */
+export type ServiceFailure = {
+  /** What people and tools changed up to `since`, newest first, at most five. */
+  changes: ChangeBefore[]
+  /** What was looked at. */
+  checks: Check[]
+  /** Reads the person was refused. */
+  errors: Status[]
+  /** `projects/<project>/services/<kind>/<name>/failure`. */
+  id: string
+  /** Whether a change came shortly before `since`. */
+  justBefore: JustBefore
+  rollback?: PlanRequest | null
+  /**
+   * The earliest failure on record of the replicas that fail now. Absent when none fails, or
+   * the cluster holds no time.
+   * @nullable
+   */
+  since?: string | null
+}
+
+/**
  * A service's CPU, memory and restarts over a range, one sample per pod and time.
  */
 export type ServiceMetrics = {
@@ -14073,26 +14316,6 @@ export type TemplateReadme = {
 export type TerminalAccessRequest = {
   /** A `Role` and its `RoleBinding` to the person, as YAML ready to apply. */
   yaml: string
-}
-
-/**
- * Who wrote, as far as `managedFields` say.
- */
-export type Writer = {
-  /** The field manager. */
-  manager: string
-  /**
-   * `Apply` or `Update`.
-   * @nullable
-   */
-  operation?: string | null
-  /**
-   * The subresource written, such as `scale`.
-   * @nullable
-   */
-  subresource?: string | null
-  /** The tool it is. */
-  tool: ManagerTool
 }
 
 /**
@@ -15071,6 +15294,24 @@ export const applyClusterBackups = async (
   })
 }
 
+export const getListDeletedBackupProjectsUrl = () => {
+  return `/api/v1/cluster/backups/deleted-projects`
+}
+
+/**
+ * @summary The projects that no longer exist and that a backup can still bring back, read as the person,
+who must be able to create a `DownloadRequest` in Velero's namespace. Searches the ten newest
+backups that finished.
+ */
+export const listDeletedBackupProjects = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DeletedProjects> => {
+  return zeaburFetch<DeletedProjects>(getListDeletedBackupProjectsUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getPlanClusterBackupsUrl = () => {
   return `/api/v1/cluster/backups/plan`
 }
@@ -15090,36 +15331,18 @@ export const planClusterBackups = async (
   })
 }
 
-export const getGetClusterBackupTargetsUrl = () => {
-  return `/api/v1/cluster/backups/targets`
+export const getListClusterBackupProjectsUrl = () => {
+  return `/api/v1/cluster/backups/projects`
 }
 
 /**
- * @summary Every adopted project's failing and unreadable backup targets, read as the person.
+ * @summary Every adopted project with how far back it can be restored and how the backups of its data
+stand, read as the person. What could not be read of one is in its `errors`.
  */
-export const getClusterBackupTargets = async (
+export const listClusterBackupProjects = async (
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ClusterBackupTargets> => {
-  return zeaburFetch<ClusterBackupTargets>(getGetClusterBackupTargetsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getListDeletedBackupProjectsUrl = (backup: string) => {
-  return `/api/v1/cluster/backups/${encodeURIComponent(String(backup))}/deleted-projects`
-}
-
-/**
- * @summary The projects in `backup` that no longer exist in the cluster: each comes back under its own
-name. Read as the person, who must be able to create a `DownloadRequest` in Velero's
-namespace.
- */
-export const listDeletedBackupProjects = async (
-  backup: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<DeletedProjects> => {
-  return zeaburFetch<DeletedProjects>(getListDeletedBackupProjectsUrl(backup), {
+): Promise<ClusterBackupProjects> => {
+  return zeaburFetch<ClusterBackupProjects>(getListClusterBackupProjectsUrl(), {
     ...options,
     method: "GET",
   })
@@ -15139,6 +15362,24 @@ export const downloadClusterBackup = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
   return zeaburFetch<unknown>(getDownloadClusterBackupUrl(backup), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListProjectsOfClusterBackupUrl = (backup: string) => {
+  return `/api/v1/cluster/backups/${encodeURIComponent(String(backup))}/projects`
+}
+
+/**
+ * @summary The projects `backup` can bring back, read as the person. `404` for a backup that Velero does
+not hold, or that left nothing to restore.
+ */
+export const listProjectsOfClusterBackup = async (
+  backup: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<BackupHolds> => {
+  return zeaburFetch<BackupHolds>(getListProjectsOfClusterBackupUrl(backup), {
     ...options,
     method: "GET",
   })
@@ -15192,6 +15433,23 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListClusterClaimsUrl = () => {
+  return `/api/v1/cluster/claims`
+}
+
+/**
+ * @summary The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
+all namespaces, else namespace by namespace; what is refused is named in `errors`.
+ */
+export const listClusterClaims = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterClaimList> => {
+  return zeaburFetch<ClusterClaimList>(getListClusterClaimsUrl(), {
     ...options,
     method: "GET",
   })
@@ -18312,6 +18570,26 @@ export const getServiceEvidence = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<EvidenceBundle> => {
   return zeaburFetch<EvidenceBundle>(getGetServiceEvidenceUrl(project, kind, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceFailureUrl = (project: ProjectName, kind: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/failure`
+}
+
+/**
+ * @summary What is known of a failure whose cause is not: since when the service fails, what changed
+before, and what was looked at. For a service with a diagnosis whose `causeUnknown` is set.
+ */
+export const getServiceFailure = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceFailure> => {
+  return zeaburFetch<ServiceFailure>(getGetServiceFailureUrl(project, kind, name), {
     ...options,
     method: "GET",
   })

@@ -3,14 +3,15 @@ import { describe, test, expect } from "bun:test"
 import type { Schemas } from "@/api/client"
 import { actionOf, describe as describePlan, failureOf } from "@/components/plan/describe"
 import { projectGlyphs } from "@/components/project-icon"
+import * as fx from "@/test/fixtures"
 import type { Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import {
-  projectPartsOf,
-  buildCeiling,
+  pausingOf,
   buildLimitProblem,
   buildLimitsChange,
-  isBuildQuantity,
+  buildNumber,
+  buildQuantity,
   projectMention,
   compareProjects,
   matchesProject,
@@ -28,7 +29,7 @@ import {
   standing,
   type ProjectOrder,
 } from "@/model/project"
-import type { Health } from "@/model/service"
+import type { Health, Service } from "@/model/service"
 import { destinationOf } from "@/model/destination"
 
 const english: Translate = (key, ...args) => {
@@ -303,23 +304,33 @@ describe("a project named in a sentence", () => {
 })
 
 describe("a project's build limits", () => {
-  test("a limit is a Kubernetes quantity above zero", () => {
-    for (const ok of ["2Gi", "512Mi", "1.5", "500m", "1e3", " 2G "])
-      expect(isBuildQuantity(ok)).toBe(true)
-    for (const bad of ["", "0", "0m", "-1", "2GB", "Gi", "two", "1 Gi", "1e"])
-      expect(isBuildQuantity(bad)).toBe(false)
+  test("a saved limit shows as GiB and cores, and is written as Kubernetes keeps it", () => {
+    expect(["1536Mi", "2Gi", "1G"].map((q) => buildNumber("buildMemory", q))).toEqual([
+      "1.5",
+      "2",
+      "0.931",
+    ])
+    expect(["500m", "2", "1.25"].map((q) => buildNumber("buildCpu", q))).toEqual([
+      "0.5",
+      "2",
+      "1.25",
+    ])
+    expect(["1.5", "2", "0.1"].map((n) => buildQuantity("buildMemory", n))).toEqual([
+      "1536Mi",
+      "2Gi",
+      "102Mi",
+    ])
+    expect(["0.5", "2"].map((n) => buildQuantity("buildCpu", n))).toEqual(["500m", "2"])
   })
 
-  test("a limit above the largest node is refused, one within it or unchecked is not", () => {
+  test("a number is above zero, and at most what the largest server has", () => {
     const node = { maxBuildMemoryBytes: 4 * 2 ** 30, maxBuildCpuMillicores: 2000 }
-    expect(buildLimitProblem("buildMemory", "8Gi", node)).toBe("tooLarge")
-    expect(buildLimitProblem("buildMemory", "4Gi", node)).toBeUndefined()
-    expect(buildLimitProblem("buildCpu", "2500m", node)).toBe("tooLarge")
-    expect(buildLimitProblem("buildCpu", "2", node)).toBeUndefined()
-    expect(buildLimitProblem("buildCpu", "lots", node)).toBe("invalid")
-    expect(buildLimitProblem("buildMemory", "", node)).toBeUndefined()
-    expect(buildLimitProblem("buildMemory", "64Gi", {})).toBeUndefined()
-    expect(buildCeiling(node)).toEqual({ buildMemory: "4Gi", buildCpu: "2" })
+    expect(buildLimitProblem("buildMemory", "8", node)).toBe("tooLarge")
+    expect(buildLimitProblem("buildMemory", "4", node)).toBeUndefined()
+    expect(buildLimitProblem("buildCpu", "2.5", node)).toBe("tooLarge")
+    expect(buildLimitProblem("buildMemory", "64", {})).toBeUndefined()
+    for (const bad of ["0", "-1", "2Gi", "two", ".", "0.0001"])
+      expect(buildLimitProblem("buildMemory", bad, node)).toBe("invalid")
   })
 
   test("an empty field is left out, so its annotation is removed", () => {
@@ -373,26 +384,31 @@ describe("the order of projects", () => {
   })
 })
 
-describe("A project's Settings parts", () => {
-  const adopted = { adopted: true, system: false, deleting: null }
-  test("group by object, with the danger zone last", () => {
-    expect(projectPartsOf(adopted, { network: true, backups: true })).toStrictEqual([
-      "project",
-      "builds",
-      "connections",
-      "backups",
-      "notifications",
-      "services",
-      "danger",
+describe("Pausing a project", () => {
+  const service = (kind: Service["kind"], name: string, rest: Partial<Service> = {}) =>
+    fx.service({ kind, name, replicas: { ready: 1, desired: 1 }, ...rest })
+  test("stops what can be scaled, and names what still runs and why", () => {
+    const argo = { provenance: { tool: "Argo CD" as const } }
+    const schedule = {
+      cron: "@daily",
+      suspended: true,
+      concurrency: "allow" as const,
+      keepFailed: 1,
+      keepSucceeded: 3,
+    }
+    const { pausable, scheduled, managed, others } = pausingOf([
+      service("Deployment", "web"),
+      service("StatefulSet", "queue"),
+      service("Deployment", "stopped", { replicas: { ready: 0, desired: 0 } }),
+      service("Deployment", "api", argo),
+      service("Deployment", "admin", argo),
+      service("CronJob", "report", { replicas: null }),
+      service("CronJob", "off", { replicas: null, schedule }),
+      service("DaemonSet", "agent"),
     ])
-  })
-
-  test("leave out what the cluster can't show and what can't be removed", () => {
-    expect(
-      projectPartsOf({ ...adopted, system: true }, { network: false, backups: false }),
-    ).toStrictEqual(["project", "builds", "notifications", "services"])
-    expect(
-      projectPartsOf({ ...adopted, adopted: false }, { network: true, backups: true }),
-    ).toStrictEqual(["project"])
+    expect(pausable.map((s) => s.name)).toEqual(["web", "queue"])
+    expect(scheduled).toEqual(["report"])
+    expect(managed).toEqual([{ tool: "Argo CD", names: ["api", "admin"] }])
+    expect(others).toEqual(["agent"])
   })
 })

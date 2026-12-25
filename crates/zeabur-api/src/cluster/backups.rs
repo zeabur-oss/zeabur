@@ -7,7 +7,9 @@
 //! | `POST /api/v1/cluster/backups/plan` | what setting the location or the schedule, pausing it, backing up now or restoring a backup writes; writes nothing |
 //! | `POST /api/v1/cluster/backups/apply` | writes those writes, as the plan returned them |
 //! | `GET /api/v1/cluster/backups/{backup}/download` | the backup's contents as a file (see [`super::backup_download`]) |
-//! | `GET /api/v1/cluster/backups/{backup}/deleted-projects` | the projects in the backup that no longer exist (see [`super::restore_copy`]) |
+//! | `GET /api/v1/cluster/backups/projects` | every project, with how far back it can be restored (see [`super::backup_projects`]) |
+//! | `GET /api/v1/cluster/backups/{backup}/projects` | the projects one backup can bring back (see [`super::backup_projects`]) |
+//! | `GET /api/v1/cluster/backups/deleted-projects` | the projects only the backups still hold (see [`super::backup_projects`]) |
 //!
 //! A project restore never brings back routes. The domains come back last: `attachDomains`
 //! restores only the routes from the backup, and refuses while another project serves one of
@@ -40,7 +42,9 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::is_ca_bundle;
 use zeabur_model::{AccessReview, Health, Listed, PodSecurityLevel};
+use zeabur_modules::alertmanager::AlertmanagerEvent;
 use zeabur_modules::backups::Outcome;
+use zeabur_modules::database_backups::Time;
 use zeabur_modules::velero::crd::{
     Backup as VeleroBackup, BackupStorageLocation, PodVolumeBackup, Restore as VeleroRestore,
     Schedule as VeleroSchedule,
@@ -54,6 +58,7 @@ use crate::cluster::{backup_download, s3_destinations};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
+use crate::notifications::Notice;
 use crate::projects::backups::{BackupProvider, provider};
 use crate::writes::{ClusterWrite, Sealer, WriteTarget};
 
@@ -101,6 +106,12 @@ pub struct ClusterBackups {
     pub providers: Vec<BackupProvider>,
     /// What the Backups tab says first.
     pub verdict: Verdict,
+    /// When the next backup runs; absent when no schedule is active, or when one runs at times
+    /// Zeabur does not work out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_run: Option<Timestamp>,
+    /// Whether a channel of the cluster hears of a backup that failed.
+    pub notice: Notice,
 }
 
 /// The cluster's backups in one state. An open set.
@@ -143,6 +154,10 @@ pub struct Verdict {
     /// and `ok`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
+    /// For `failed` and `locationUnavailable`: when the first backup of the current run of
+    /// failures started. Absent when none has failed yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<Timestamp>,
     /// Why the state is `unknown`: the read that failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Status>,
@@ -163,6 +178,7 @@ impl Verdict {
             state,
             health,
             backup: None,
+            since: None,
             error: None,
         }
     }
@@ -186,7 +202,10 @@ impl Verdict {
             return Self::of(VerdictState::NoLocation);
         };
         if location.phase == v::LocationPhase::Unavailable {
-            return Self::of(VerdictState::LocationUnavailable);
+            return Self {
+                since: failing_since(backups),
+                ..Self::of(VerdictState::LocationUnavailable)
+            };
         }
         if schedules.is_empty() {
             return Self::of(VerdictState::NoSchedule);
@@ -200,10 +219,42 @@ impl Verdict {
             Some(Outcome::Running) => about(VerdictState::Running),
             _ if schedules.iter().all(|s| s.paused) => Self::of(VerdictState::Paused),
             None => Self::of(VerdictState::Waiting),
-            Some(Outcome::Failed | Outcome::PartiallyFailed) => about(VerdictState::Failed),
+            Some(Outcome::Failed | Outcome::PartiallyFailed) => Self {
+                since: failing_since(backups),
+                ..about(VerdictState::Failed)
+            },
             Some(_) => about(VerdictState::Ok),
         }
     }
+}
+
+/// When the current run of failures started: the oldest of the newest finished backups that went
+/// as the newest one did. `backups` are newest first.
+fn failing_since(backups: &[v::BackupView]) -> Option<Timestamp> {
+    let mut finished = backups
+        .iter()
+        .filter(|b| !matches!(b.outcome, Outcome::Running | Outcome::Unknown))
+        .peekable();
+    let newest = finished.peek()?.outcome;
+    if newest == Outcome::Succeeded {
+        return None;
+    }
+    finished
+        .take_while(|b| b.outcome == newest)
+        .last()
+        .and_then(v::BackupView::time)
+}
+
+/// When the next backup of `schedules` runs after `now`; `None` when an active one runs at times
+/// other than once a day or a week.
+fn next_run(schedules: &[v::ScheduleView], now: Timestamp) -> Option<Timestamp> {
+    schedules
+        .iter()
+        .filter(|s| !s.paused)
+        .map(|s| Time::of_cron(&s.cron)?.next_after(now))
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
+        .min()
 }
 
 /// The location Zeabur edits: the default one, else the one named `default`.
@@ -733,6 +784,8 @@ fn unread(
         keys_from: None,
         errors: Vec::new(),
         providers,
+        next_run: None,
+        notice: Notice::default(),
     }
 }
 
@@ -771,6 +824,36 @@ fn newest_first(
     listed
 }
 
+/// Velero's backups that read, newest first, and why some may be missing.
+#[derive(Default)]
+pub(super) struct VeleroBackups {
+    pub(super) backups: Vec<v::BackupView>,
+    pub(super) error: Option<Status>,
+}
+
+/// The backups Velero keeps; none when it is not installed.
+pub(super) async fn velero_backups(cluster: &dyn Cluster) -> Result<VeleroBackups, ApiError> {
+    let failed = |error| VeleroBackups {
+        error: Some(error),
+        ..VeleroBackups::default()
+    };
+    let namespace = match velero_namespace(cluster).await? {
+        Velero::In(namespace) => namespace,
+        Velero::Several(namespaces) => {
+            return Ok(failed(several_veleros(&namespaces).0.to_status()));
+        }
+        Velero::NotInstalled(_) => return Ok(VeleroBackups::default()),
+        Velero::Refused(error) => return Ok(failed(error)),
+    };
+    let read = reading::<VeleroBackup>(cluster, &velero::BACKUPS, Some(&namespace))
+        .await?
+        .unwrap_or_default();
+    Ok(VeleroBackups {
+        error: read.error().cloned(),
+        backups: newest_first(&read, &BTreeMap::new(), &[], &Parsed::default()),
+    })
+}
+
 /// The cluster's backups through Velero: its locations with whether Velero reaches them, its
 /// schedules, and the newest hundred backups with how each went. Read as the person; Velero not
 /// installed is the `error` `404`, and a refused list says so in its place.
@@ -798,6 +881,10 @@ pub(crate) async fn get(
             unread(None, error.clone(), providers(Some(error)))
         }
     };
+    if backups.error.is_none() {
+        backups.notice =
+            crate::notifications::cluster_notice(cluster, AlertmanagerEvent::BackupFailed).await;
+    }
     backups.errors.extend(k8up.filter(Status::is_refusal));
     Ok(Json(backups))
 }
@@ -883,6 +970,12 @@ async fn read_velero(
     );
     Ok(ClusterBackups {
         verdict,
+        next_run: schedules
+            .error()
+            .is_none()
+            .then(|| next_run(&readable_schedules, Timestamp::now()))
+            .flatten(),
+        notice: Notice::default(),
         error: None,
         namespace: namespace.to_owned(),
         server_available,

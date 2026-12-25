@@ -104,12 +104,19 @@ export interface Description {
   listsRemovals: boolean
 }
 
+export interface Summary {
+  lines: string[]
+  action: string
+  /** What happens, in rows that take the place of the plan's own list. */
+  rows?: { title: string; hint?: string }[]
+}
+
 export interface Asked {
   changes: readonly Change[]
   service?: WorkloadRef
   /** A form's own words for what it asks when its changes are only the means: the review's
    * lines, in place of the changes' own, and its button. */
-  summary?: { lines: string[]; action: string }
+  summary?: Summary
 }
 
 export function describe(

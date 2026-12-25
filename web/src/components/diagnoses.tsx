@@ -158,10 +158,20 @@ interface AboutDiagnosis {
   route?: Schemas.RouteTraceView
   /** The tab this is shown on, which needs no link to itself. */
   here?: "networking"
+  /** What to do, where more is known than the diagnosis says. */
+  fix?: string
 }
 
 /** A diagnosis on its own: everything the page leaves out beside its cause. */
-export function DiagnosisDrawer({ onClose, ...about }: AboutDiagnosis & { onClose: () => void }) {
+export function DiagnosisDrawer({
+  onClose,
+  known,
+  ...about
+}: AboutDiagnosis & {
+  onClose: () => void
+  /** What is known where the cause is not: it comes first, and the cause is no title then. */
+  known?: ReactNode
+}) {
   const t = useT()
   const write = useSentence()
   return (
@@ -169,10 +179,12 @@ export function DiagnosisDrawer({ onClose, ...about }: AboutDiagnosis & { onClos
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
       size="md"
-      title={write(about.d.cause)}
+      title={known ? t("failure.title") : write(about.d.cause)}
       closeLabel={t("common.close")}
     >
+      {known ? <div className="mb-6 flex flex-col gap-5">{known}</div> : null}
       <div className="flex flex-col gap-1.5 type-body">
+        {known ? <p className="font-medium text-main">{write(about.d.cause)}</p> : null}
         <DiagnosisBody {...about} />
       </div>
     </Drawer>
@@ -180,7 +192,7 @@ export function DiagnosisDrawer({ onClose, ...about }: AboutDiagnosis & { onClos
 }
 
 /** Everything under a diagnosis's cause: why, what to do, and what it was read from. */
-function DiagnosisBody({ d, service, project, also, route, here }: AboutDiagnosis) {
+function DiagnosisBody({ d, service, project, also, route, here, fix }: AboutDiagnosis) {
   const t = useT()
   const write = useSentence()
   const raw = rawRows(t, d, service)
@@ -197,7 +209,7 @@ function DiagnosisBody({ d, service, project, also, route, here }: AboutDiagnosi
       <Layers
         why={write(d.why)}
         also={also}
-        fix={write(d.fix)}
+        fix={fix ?? write(d.fix)}
         fixLead={lead}
         action={
           <DiagnosisActions

@@ -137,7 +137,7 @@ Only the account type can grant the `admins` group. For details, see [Admin acco
 
 ## How long sign-in lasts
 
-By default, regular accounts must sign in again after 1 hour of inactivity. Admin accounts also default to 1 hour. You can change this to 15 minutes under **Cluster** → **Settings** → **Sign-in**, and it's always 15 minutes when AAL3 is on. All accounts must sign in again after 12 hours, even if they're active.
+By default, regular accounts must sign in again after 1 hour of inactivity. Admin accounts also default to 1 hour. You can change this to 15 minutes under **Cluster** → **Settings** → **How administrators are protected**, and it's always 15 minutes when AAL3 is on. All accounts must sign in again after 12 hours, even if they're active.
 
 | Account | Token lifetime | Idle timeout | Maximum session length |
 |---|---|---|---|
@@ -173,7 +173,7 @@ Terminals stay open while in use and close after 15 minutes of inactivity.
 
 ## Sign-in settings
 
-**Sign-in** under **Cluster** → **Settings** affects only admin accounts, not regular accounts. The settings are stored in the `zeabur-identity-settings` config file in the namespace where Zeabur Identity runs. Zeabur Identity reads them at every sign-in and token refresh, so no restart is needed.
+**How administrators are protected** under **Cluster** → **Settings** affects only admin accounts, not regular accounts. The settings are stored in the `zeabur-identity-settings` config file in the namespace where Zeabur Identity runs. Zeabur Identity reads them at every sign-in and token refresh, so no restart is needed.
 
 | Setting | Config file key and values | Default | Effect |
 |---|---|---|---|

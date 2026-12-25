@@ -202,22 +202,21 @@ test("the cluster settings are one page, and the old addresses open their sectio
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Settings" }).click()
   await expect(page).toHaveURL(/\/cluster\/settings$/)
-  const contents = page.getByRole("main").getByRole("navigation", { name: "Settings" })
-  await contents.getByRole("link", { name: "Domains" }).click()
-  await expect(page.getByRole("region", { name: "Domains" })).toBeInViewport()
-  await expect(contents.getByRole("link", { name: "Domains" })).toHaveAttribute(
-    "aria-current",
-    "location",
-  )
+  await expect(page.getByRole("region", { name: "Addresses and HTTPS" })).toBeVisible()
 
   await page.goto("/cluster/notifications")
   await expect(page).toHaveURL(/\/cluster\/settings#cluster-notifications$/)
-  await expect(page.getByRole("region", { name: "Notifications", exact: true })).toBeInViewport()
+  await expect(
+    page.getByRole("region", { name: "Notify when the cluster has a problem" }),
+  ).toBeInViewport()
 
-  // GitHub sends the browser back to this address with its answer.
+  // A project's form leads here to connect GitHub, so the form for it is open.
   await page.goto("/cluster/github-app?project=shop")
   await expect(page).toHaveURL(/\/cluster\/settings\?project=shop#github-app$/)
-  await expect(page.getByRole("region", { name: "GitHub App" })).toBeInViewport()
+  const connect = page.getByRole("dialog", { name: "Connect GitHub" })
+  await connect.getByRole("button", { name: "Cancel" }).click()
+  await expect(connect).toBeHidden()
+  await expect(page.getByRole("region", { name: "Deploy from GitHub" })).toBeInViewport()
 })
 
 test("the project page puts the failing service first, with a link to its failing pod's logs", async ({
@@ -971,11 +970,11 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   const status = page
     .getByRole("tabpanel", { name: "Overview" })
     .getByRole("region", { name: "Status" })
-  await expect(status).toContainText(`${failing} keeps crashing and restarting.`, {
+  await expect(status).toContainText("No cause found yet.", {
     timeout: 60_000,
   })
-  await status.getByRole("button", { name: "Why and what to do" }).click()
-  const diagnosis = page.getByRole("dialog", { name: `${failing} keeps crashing and restarting.` })
+  await status.getByRole("button", { name: "See the diagnosis" }).click()
+  const diagnosis = page.getByRole("dialog", { name: "Diagnosis" })
   await expect(diagnosis).toContainText(/It has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
   await diagnosis
@@ -1207,12 +1206,12 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   })
 
   await page.goto(`/projects/${other}/settings`)
-  await page.getByRole("textbox", { name: "Project name" }).fill("Adopted in a test")
-  await page.getByRole("button", { name: "Change icon" }).click()
-  await page.getByRole("button", { name: "Rocket" }).click()
-  await page.keyboard.press("Escape")
-  await page.getByRole("button", { name: "Save details" }).click()
-  await confirmPlan(page, `${other} details`, "Save details")
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  const drawer = page.getByRole("dialog", { name: "Name and description" })
+  await drawer.getByRole("textbox", { name: "Name", exact: true }).fill("Adopted in a test")
+  await drawer.getByRole("button", { name: "Rocket" }).click()
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(drawer).toHaveCount(0)
   await page.goto(`/projects/${other}`)
   await expect(page.getByRole("navigation", { name: "Project sections" })).toContainText(
     "Adopted in a test",
@@ -1221,12 +1220,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Remove", exact: true }).click()
-  await confirmPlan(
-    page,
-    `Stop showing ${other} as a project`,
-    "Stop showing as a project",
-    "Nothing in it is deleted.",
-  )
+  await confirmPlan(page, `Remove ${other} from Zeabur`, "Remove", "Services keep running")
   await page.goto("/projects")
   await openOthers(page)
   await expect(

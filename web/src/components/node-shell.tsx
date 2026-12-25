@@ -1,5 +1,5 @@
-// A root shell on a node, for cluster administrators: the plan that opens or removes its pod, and
-// the pods left on a node.
+// A root shell on a node, for cluster administrators: the button that opens it, the plan that
+// removes its pod or first changes the namespace it runs in, and the pods left on a node.
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import TerminalIcon from "~icons/ph/terminal"
@@ -36,29 +36,19 @@ export function NodeShells({
 }) {
   const t = useT()
   const allowed = useClusterAdmin()
-  const [opening, setOpening] = useState(false)
   if (!allowed) return null
   return (
-    <>
-      <Tooltip content={t("nodeShell.action")}>
-        <Button
-          variant={variant}
-          size={compact ? "icon-sm" : "sm"}
-          aria-label={t("nodeShell.actionOn", node)}
-          onClick={() => setOpening(true)}
-        >
-          <TerminalIcon aria-hidden="true" data-icon={compact ? undefined : "inline-start"} />
-          {compact ? null : t("nodeShell.terminal")}
-        </Button>
-      </Tooltip>
-      {opening ? (
-        <NodeShellDialog
-          request={{ op: "open", node }}
-          onClose={() => setOpening(false)}
-          onApplied={(pod) => openNodeShell(node, pod)}
-        />
-      ) : null}
-    </>
+    <Tooltip content={t("nodeShell.action")}>
+      <Button
+        variant={variant}
+        size={compact ? "icon-sm" : "sm"}
+        aria-label={t("nodeShell.actionOn", node)}
+        onClick={() => openNodeShell(node)}
+      >
+        <TerminalIcon aria-hidden="true" data-icon={compact ? undefined : "inline-start"} />
+        {compact ? null : t("nodeShell.terminal")}
+      </Button>
+    </Tooltip>
   )
 }
 
@@ -137,10 +127,11 @@ function ShellWord({ shell }: { shell: NodeShell }) {
 export function NodeShellDialog({
   request,
   onClose,
-  onApplied,
+  onApplied = onClose,
 }: {
   request: NodeShellRequest
   onClose: () => void
+  /** Runs in place of `onClose` once the plan is applied. */
   onApplied?: (pod: string) => void
 }) {
   const t = useT()
@@ -150,8 +141,7 @@ export function NodeShellDialog({
     mutationFn: (planned: NodeShellPlan) => applyNodeShell(planned.writes),
     onSuccess: (applied) => {
       refreshNodeShells()
-      onClose()
-      onApplied?.(applied.pod)
+      onApplied(applied.pod)
     },
     onError: refreshNodeShells,
   })

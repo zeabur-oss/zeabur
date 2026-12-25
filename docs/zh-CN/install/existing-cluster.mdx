@@ -130,7 +130,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 加上 `--reset-then-reuse-values` 后，Helm 会先采用新版 chart 的默认值（包括镜像），再套用你设置过的值。改用 `--reuse-values` 时，Helm 会连旧版 chart 的默认值一起保留，镜像就停在旧版。
 
-可以用逗号分隔多个应用域名，默认使用第一个。之后也能在**集群** → **设置**的**域名**区域修改，那里会检查 DNS 记录并列出需要添加的记录，方法见[配置 DNS 记录](../configure/dns.mdx)。使用自己的域名且 `domains.suffixes` 留空时，需要手动填写完整域名。新服务的证书由 `domains.clusterIssuer` 指定的 ClusterIssuer 签发，默认是 `letsencrypt`。
+可以用逗号分隔多个应用域名，默认使用第一个。之后也能在**集群** → **设置** → **新服务的网址**修改，那里会检查 DNS 记录并列出需要添加的记录，方法见[配置 DNS 记录](../configure/dns.mdx)。使用自己的域名且 `domains.suffixes` 留空时，需要手动填写完整域名。新服务的证书由 `domains.clusterIssuer` 指定的 ClusterIssuer 签发，默认是 `letsencrypt`。
 
 ## 遇到问题
 

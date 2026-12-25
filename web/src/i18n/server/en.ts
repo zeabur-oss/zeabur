@@ -468,8 +468,8 @@ export const serverEn = {
       : `${p.node ?? ""} uses ${p.percent ?? ""}% of its disk.`,
   "sentence.diagnosis.nodeDiskFull.why": (p: P): string =>
     p.severity === "fail"
-      ? "The kubelet is about to stop replicas to free space."
-      : "From 90% the kubelet stops replicas to free space.",
+      ? "The cluster is about to stop replicas to free space."
+      : "From 90% the cluster stops replicas to free space.",
   "sentence.diagnosis.nodeDiskFull.fix": () =>
     "Delete old logs or volumes you no longer need, or grow the disk.",
   "sentence.nodeIssue.notReady": () => "not ready",

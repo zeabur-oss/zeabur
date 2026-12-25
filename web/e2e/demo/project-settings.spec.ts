@@ -1,32 +1,95 @@
 import { expect, test } from "../fixtures"
 
-test("project settings links follow the visible sections and keep the footer in place", async ({
-  page,
-}) => {
+test("the name and description change in a drawer, without a review", async ({ page }) => {
+  const name = `Lab ${Date.now()}`
   await page.goto("/projects/lab/settings")
-  const nav = page.getByRole("navigation", { name: "Project settings" })
-  const current = nav.locator('[aria-current="location"]')
-  await expect(current).toHaveText("Project")
-  const footer = nav.locator('[data-slot="sidebar-footer"]')
-  await expect
-    .poll(() => footer.evaluate((node) => window.innerHeight - node.getBoundingClientRect().bottom))
-    .toBeLessThan(32)
-  for (const name of ["Builds", "All services", "Danger zone"]) {
-    await nav.getByRole("link", { name, exact: true }).click()
-    await expect(page.getByRole("region", { name, exact: true })).toBeInViewport()
-    await expect(current).toHaveText(name)
-  }
-  await page.getByRole("main").evaluate((node) => node.scrollTo(0, 0))
-  await expect(current).toHaveText("Project")
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  const drawer = page.getByRole("dialog", { name: "Name and description" })
+  await drawer.getByRole("textbox", { name: "Name", exact: true }).fill(name)
+  await drawer.getByRole("textbox", { name: /^Description/ }).fill("Things we try")
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(drawer).toBeHidden()
+  const main = page.getByRole("main")
+  await expect(main.getByText(name)).toBeVisible()
+  await expect(main.getByText("Things we try")).toBeVisible()
 })
 
-test("choosing a settings section closes the phone menu", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 780 })
+test("pausing says what stops, what stays and what still runs", async ({ page }) => {
+  await page.goto("/projects/shop/settings")
+  await page.getByRole("button", { name: "Pause", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Pause all services" })
+  await expect(dialog).toContainText("their domains won't open")
+  await expect(dialog).toContainText("Data and settings stay")
+  await expect(dialog).toContainText("nightly-report still runs on schedule")
+  await expect(dialog.getByRole("button", { name: "Pause all services" })).toBeEnabled()
+})
+
+test("a channel that can't send names the reason, and its secret is typed again", async ({
+  page,
+}) => {
+  await page.goto("/projects/shop/settings")
+  const row = page.getByRole("region", { name: "Notify when something goes wrong" })
+  await expect(row).toContainText("Can't send to Webhook")
+  await row.getByRole("button", { name: /^Enter again/ }).click()
+  await expect(page.getByRole("dialog")).toContainText("When to notify")
+})
+
+test("Settings keeps the project's menu and gives the Namespace to copy", async ({ page }) => {
+  await page.goto("/projects/shop/settings")
+  const nav = page.getByRole("navigation", { name: "Project sections" })
+  await expect(nav.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  )
+  await expect(page.getByRole("button", { name: "Copy Namespace" })).toBeVisible()
+})
+
+test("only ticked projects can connect, until all can again", async ({ page }) => {
   await page.goto("/projects/lab/settings")
-  await page.getByRole("button", { name: "Menu", exact: true }).click()
-  const menu = page.getByRole("dialog")
-  await menu.getByRole("link", { name: "Builds" }).click()
-  await expect(menu).toBeHidden()
-  await expect(page).toHaveURL(/#builds$/)
-  await expect(page.getByRole("region", { name: "Builds", exact: true })).toBeInViewport()
+  const main = page.getByRole("main")
+  const drawer = page.getByRole("dialog", { name: "Connections from other projects" })
+  const save = async (choose: () => Promise<void>) => {
+    await page.getByRole("button", { name: "Edit: Connections from other projects" }).click()
+    await choose()
+    await drawer.getByRole("button", { name: "Save changes" }).click()
+    // Who can connect changes, so the review asks first.
+    const review = page.getByRole("dialog", { name: "Connections to lab from other projects" })
+    await review.getByRole("button", { name: "Save changes" }).click()
+    await expect(drawer).toBeHidden()
+  }
+  await save(async () => {
+    await drawer.getByRole("radio", { name: /^Only allowed projects/ }).click()
+    await expect(drawer).toContainText("no other project can connect")
+    await drawer.getByRole("checkbox", { name: "blog" }).click()
+  })
+  await expect(main).toContainText("Only blog can connect to the services here")
+  await save(() => drawer.getByRole("radio", { name: /^All projects/ }).click())
+  await expect(main).toContainText("Every project can connect to the services here")
+})
+
+test("a build limit is a number of GiB and cores", async ({ page }) => {
+  await page.goto("/projects/lab/settings")
+  const main = page.getByRole("main")
+  const drawer = page.getByRole("dialog", { name: "Build resources" })
+  const edit = () => page.getByRole("button", { name: "Edit: Build resources" }).click()
+  await edit()
+  await drawer.getByRole("radio", { name: /^Set a limit/ }).click()
+  await drawer.getByRole("textbox", { name: "Memory" }).fill("64")
+  await expect(drawer).toContainText("The largest server only has")
+  await expect(drawer.getByRole("button", { name: "Save changes" })).toBeDisabled()
+  await drawer.getByRole("textbox", { name: "Memory" }).fill("1.5")
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(main).toContainText("Each build uses at most 1.5 GiB of memory")
+  await edit()
+  await drawer.getByRole("radio", { name: /^Use the default limit/ }).click()
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(main).toContainText("Uses the default limit")
+})
+
+test("the link of a build that ran out of memory opens the build's limits", async ({ page }) => {
+  await page.goto("/projects/lab/settings#builds")
+  const drawer = page.getByRole("dialog", { name: "Build resources" })
+  await expect(drawer.getByRole("radio", { name: /^Set a limit/ })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(drawer).toBeHidden()
 })

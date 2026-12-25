@@ -44,8 +44,10 @@ export type DockTab =
       id: string
       kind: "node"
       node: string
-      /** The shell pod, which only lives as long as its terminal. */
-      pod: string
+      /** Bumped by each explicit ask, which starts a terminal when the tab has none open. */
+      asked: number
+      /** The shell pod, which only lives as long as its terminal; absent until one is started. */
+      pod?: string
     }
 
 export interface DockState {
@@ -173,14 +175,28 @@ function openTools(project: string | undefined, { pod, command, run }: KubectlOp
   dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
 }
 
-/** Opens the root shell in a node shell pod, or shows it. */
-export function openNodeShell(node: string, pod: string) {
+/** Shows the node's root shell, or starts one; with `pod`, the shell in that pod. */
+export function openNodeShell(node: string, pod?: string) {
   const state = dock.get()
-  const id = `node:${pod}`
-  const tabs = state.tabs.some((tab) => tab.id === id)
-    ? state.tabs
-    : [...state.tabs, { id, kind: "node" as const, node, pod }]
+  const found = state.tabs.find(
+    (tab) => tab.kind === "node" && tab.node === node && (!pod || tab.pod === pod),
+  )
+  const id = found?.id ?? `node:${++opened}`
+  const tabs = found
+    ? state.tabs.map((tab) =>
+        tab === found && tab.kind === "node" && !pod ? { ...tab, asked: tab.asked + 1 } : tab,
+      )
+    : [...state.tabs, { id, kind: "node" as const, node, pod, asked: pod ? 0 : 1 }]
   dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
+}
+
+/** The pod the node's terminal runs in, once it is started. */
+export function setNodeShellPod(id: string, pod: string) {
+  update({
+    tabs: dock
+      .get()
+      .tabs.map((tab) => (tab.id === id && tab.kind === "node" ? { ...tab, pod } : tab)),
+  })
 }
 
 export function updateShell(id: string, patch: { pod?: string; container?: string }) {

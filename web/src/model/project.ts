@@ -4,7 +4,7 @@ import { kubeAmount } from "@/lib/amount"
 import { textProblem } from "@/model/rules"
 import { parseQuantity } from "@/lib/amount"
 import { isRefused, listItems, loadedValue, unreadError } from "@/lib/status"
-import { healthRank, serviceTitle, type Health } from "@/model/service"
+import { healthRank, serviceTitle, type Health, type Service } from "@/model/service"
 
 export type ProjectIconName = Schemas.ProjectIcon
 
@@ -102,45 +102,48 @@ export const namespaceOps = new Set<Schemas.Change["op"]>([
   "createProject",
 ])
 
-/** Whether Builder takes it as a build limit: a Kubernetes quantity above zero (zeabur-model
- * `is_build_quantity`). */
-export function isBuildQuantity(value: string): boolean {
-  return (parseQuantity(value) ?? 0) > 0
-}
-
 export type BuildLimit = "buildMemory" | "buildCpu"
 
-/** The largest node's room, as the namespace says it; the plan checks it again. */
-export function buildCeiling(
-  namespace: Pick<Schemas.ProjectNamespace, "maxBuildMemoryBytes" | "maxBuildCpuMillicores">,
-): { buildMemory?: string; buildCpu?: string } {
-  const { maxBuildMemoryBytes: memory, maxBuildCpuMillicores: cpu } = namespace
-  return {
-    buildMemory:
-      memory == null ? undefined : kubeAmount(Math.floor(memory / 2 ** 20) * 2 ** 20, "bytes"),
-    buildCpu: cpu == null ? undefined : kubeAmount(cpu / 1000, "cpu"),
-  }
+type BuildRoom = Pick<Schemas.ProjectNamespace, "maxBuildMemoryBytes" | "maxBuildCpuMillicores">
+
+const GIB = 2 ** 30
+
+/** A saved build limit in the unit its field has beside it: GiB, or cores. */
+export function buildNumber(kind: BuildLimit, saved: string): string {
+  const amount =
+    kind === "buildMemory"
+      ? (parseQuantity(saved) ?? 0) / GIB
+      : (parseQuantity(saved, -3) ?? 0) / 1000
+  return String(Number(amount.toFixed(3)))
 }
 
-/** What is wrong with a build limit as typed: not a quantity above zero, or more than the
- * largest node has. */
+/** A number of GiB or cores as Kubernetes writes it, to a whole MiB or thousandth of a core. */
+export const buildQuantity = (kind: BuildLimit, typed: string): string =>
+  kind === "buildMemory"
+    ? kubeAmount(Math.round(Number(typed) * 1024) * 2 ** 20, "bytes")
+    : kubeAmount(Number(typed), "cpu")
+
+/** The most one server has to give, in GiB or cores. */
+export function buildMost(kind: BuildLimit, room: BuildRoom): number | undefined {
+  const [amount, unit] =
+    kind === "buildMemory" ? [room.maxBuildMemoryBytes, GIB] : [room.maxBuildCpuMillicores, 1000]
+  return amount == null ? undefined : amount / unit
+}
+
+/** What is wrong with a number of GiB or cores: not above zero once written as Kubernetes keeps
+ * it, or more than the largest server has. The plan checks it again. */
 export function buildLimitProblem(
   kind: BuildLimit,
-  value: string,
-  namespace: Pick<Schemas.ProjectNamespace, "maxBuildMemoryBytes" | "maxBuildCpuMillicores">,
+  typed: string,
+  room: BuildRoom,
 ): "invalid" | "tooLarge" | undefined {
-  const text = value.trim()
-  if (text === "") return undefined
-  if (!isBuildQuantity(text)) return "invalid"
-  if (kind === "buildMemory") {
-    const bytes = parseQuantity(text)
-    const max = namespace.maxBuildMemoryBytes
-    return bytes !== undefined && max != null && bytes > max ? "tooLarge" : undefined
-  }
-  const match = /^\+?(\d+(?:\.\d*)?|\.\d+)(m)?$/.exec(text)
-  const max = namespace.maxBuildCpuMillicores
-  if (!match || max == null) return undefined
-  return Number(match[1]) * (match[2] ? 1 : 1000) > max ? "tooLarge" : undefined
+  if (
+    !/^(\d+\.?\d*|\.\d+)$/.test(typed) ||
+    (parseQuantity(buildQuantity(kind, typed), -3) ?? 0) <= 0
+  )
+    return "invalid"
+  const most = buildMost(kind, room)
+  return most !== undefined && Number(typed) > most ? "tooLarge" : undefined
 }
 
 /** The plan change for the build limits a form holds; an empty field removes its annotation. */
@@ -262,30 +265,27 @@ export function projectState(project: ProjectSummary): ProjectState | undefined 
   return workloads.paused ? { word: "paused", health: "idle" } : { word: "running", health: "ok" }
 }
 
-/** The parts of a project's Settings, each named by what it is for. */
-export type ProjectPart =
-  | "project"
-  | "builds"
-  | "connections"
-  | "backups"
-  | "notifications"
-  | "services"
-  | "danger"
-
-/** The parts shown: a project not shown in Zeabur has only its details; the danger zone,
- * last, only where removing or deleting it is possible. */
-export function projectPartsOf(
-  namespace: Pick<Schemas.ProjectNamespace, "adopted" | "system" | "deleting">,
-  has: { network: boolean; backups: boolean },
-): ProjectPart[] {
-  if (!namespace.adopted) return ["project"]
-  return [
-    "project",
-    "builds",
-    ...(has.network ? (["connections"] as const) : []),
-    ...(has.backups ? (["backups"] as const) : []),
-    "notifications",
-    "services",
-    ...(namespace.system || namespace.deleting ? [] : (["danger"] as const)),
-  ]
+/** What pausing a whole project does to each service: stopped, still started by its schedule,
+ * scaled back by the tool that manages it, or not one that can be paused. */
+export function pausingOf(services: readonly Service[]): {
+  pausable: Service[]
+  scheduled: string[]
+  managed: { tool: string; names: string[] }[]
+  others: string[]
+} {
+  const running = services.filter(
+    (s) => (s.kind === "Deployment" || s.kind === "StatefulSet") && (s.replicas?.desired ?? 0) > 0,
+  )
+  const managed = new Map<string, string[]>()
+  for (const { name, provenance } of running)
+    if (provenance.tool)
+      managed.set(provenance.tool, [...(managed.get(provenance.tool) ?? []), name])
+  return {
+    pausable: running.filter((s) => !s.provenance.tool),
+    scheduled: services
+      .filter((s) => s.kind === "CronJob" && !s.schedule?.suspended)
+      .map((s) => s.name),
+    managed: [...managed].map(([tool, names]) => ({ tool, names })),
+    others: services.filter((s) => s.kind === "DaemonSet").map((s) => s.name),
+  }
 }
