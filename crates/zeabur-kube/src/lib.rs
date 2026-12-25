@@ -79,6 +79,7 @@ pub use port::{
     ExecStream, ExitStatus, FIELD_MANAGER, GatewayRef, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, ObjectTarget, PodWorkload, Preconditions, RawList, Resize,
     SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    read_error,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 

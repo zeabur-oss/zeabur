@@ -29,7 +29,7 @@ use futures_util::{Stream, StreamExt as _};
 use tar::{EntryType, Header};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
 
-use crate::port::{Cluster, ClusterError, ExecStream, ExitStatus};
+use crate::port::{Cluster, ClusterError, ExecStream, ExitStatus, MAX_ERROR, read_error};
 
 /// The longest path accepted, as Linux's `PATH_MAX`.
 const MAX_PATH: usize = 4096;
@@ -43,8 +43,6 @@ const STAT_BATCH_BYTES: usize = 24 * 1024;
 const STAT_BATCH: usize = 200;
 /// The `stat` calls of one listing at once.
 const STAT_CONCURRENCY: usize = 4;
-/// What is kept of standard error, for the message.
-const MAX_ERROR: usize = 4096;
 const BLOCK: usize = 512;
 /// The most of a search's paths read.
 const MAX_SEARCH_OUTPUT: usize = 1024 * 1024;
@@ -749,30 +747,38 @@ struct Output {
     cut: bool,
 }
 
-async fn read_capped(
-    reader: &mut (impl AsyncRead + Unpin + ?Sized),
+/// Standard output was longer than asked for.
+struct Cut;
+
+/// Reads standard output into `out` and returns what is kept of standard error. Once the output is
+/// cut, nobody reads the rest of it, so the end of standard error may never come.
+async fn read_both(
+    out: &mut Vec<u8>,
+    output: impl AsyncRead + Unpin,
+    error: impl AsyncRead + Unpin,
     cap: usize,
-) -> (Vec<u8>, bool) {
-    let mut out = Vec::new();
-    let cut = read_into(&mut out, reader, cap).await;
-    (out, cut)
+) -> Result<Vec<u8>, Cut> {
+    let ((), stderr) = tokio::try_join!(read_into(out, output, cap), async {
+        Ok(read_error(error).await)
+    })?;
+    Ok(stderr)
 }
 
-/// Reads up to `cap` bytes into `out`; whether there were more.
+/// Reads up to `cap` bytes into `out`.
 async fn read_into(
     out: &mut Vec<u8>,
-    reader: &mut (impl AsyncRead + Unpin + ?Sized),
+    mut reader: impl AsyncRead + Unpin,
     cap: usize,
-) -> bool {
+) -> Result<(), Cut> {
     let mut buffer = vec![0_u8; 16 * 1024];
     loop {
         match reader.read(&mut buffer).await {
-            Ok(0) | Err(_) => return false,
+            Ok(0) | Err(_) => return Ok(()),
             Ok(n) => {
                 out.extend_from_slice(buffer.get(..n).unwrap_or_default());
                 if out.len() > cap {
                     out.truncate(cap);
-                    return true;
+                    return Err(Cut);
                 }
             }
         }
@@ -797,23 +803,20 @@ fn not_found(command: &[String]) -> FileError {
 async fn run(target: Target<'_>, command: &[String], cap: usize) -> Result<Output, FileError> {
     let ExecStream {
         input,
-        mut output,
-        mut error,
+        output,
+        error,
         exit,
     } = open(target, command).await?;
     drop(input);
-    let ((stdout, cut), (stderr, _)) = tokio::join!(
-        read_capped(&mut output, cap),
-        read_capped(&mut error, MAX_ERROR)
-    );
-    if cut {
+    let mut stdout = Vec::new();
+    let Ok(stderr) = read_both(&mut stdout, output, error, cap).await else {
         return Ok(Output {
             status: ExitStatus::Exited(0),
             stdout,
             stderr: String::new(),
-            cut,
+            cut: true,
         });
-    }
+    };
     let status = exit.await;
     if status == ExitStatus::CommandNotFound {
         return Err(not_found(command));
@@ -822,7 +825,7 @@ async fn run(target: Target<'_>, command: &[String], cap: usize) -> Result<Outpu
         status,
         stdout,
         stderr: error_text(&stderr),
-        cut,
+        cut: false,
     })
 }
 
@@ -964,21 +967,16 @@ pub async fn search(
     let command = search_command(folder, text);
     let ExecStream {
         input,
-        mut output,
-        mut error,
+        output,
+        error,
         exit,
     } = open(target, &command).await?;
     drop(input);
     let mut found = Vec::new();
-    let reading = async {
-        tokio::join!(
-            read_into(&mut found, &mut output, MAX_SEARCH_OUTPUT),
-            read_capped(&mut error, MAX_ERROR)
-        )
-    };
-    let finished = tokio::time::timeout(SEARCH_TIME, reading).await.ok();
-    let cut = finished.as_ref().is_none_or(|(cut, _)| *cut);
-    if let Some((false, (stderr, _))) = finished {
+    let reading = read_both(&mut found, output, error, MAX_SEARCH_OUTPUT);
+    let finished = tokio::time::timeout(SEARCH_TIME, reading).await;
+    let cut = !matches!(finished, Ok(Ok(_)));
+    if let Ok(Ok(stderr)) = finished {
         // `find` exits 1 when it may not enter a folder; the rest is still found.
         match exit.await {
             ExitStatus::CommandNotFound => return Err(not_found(&command)),
@@ -1155,16 +1153,17 @@ pub async fn download(
     let ExecStream {
         input,
         mut output,
-        mut error,
+        error,
         exit,
     } = open(target, &command).await?;
     drop(input);
+    let errors = tokio::spawn(read_error(error));
     let header = first_entry(&mut output).await;
     let (flag, size) = match header {
         Ok(found) => found,
         Err(protocol) => {
             // An archive that never started: the command failed or is missing.
-            let (stderr, _) = read_capped(&mut error, MAX_ERROR).await;
+            let stderr = errors.await.unwrap_or_default();
             return Err(match exit.await {
                 ExitStatus::CommandNotFound => not_found(&command),
                 ExitStatus::Exited(0) => protocol,
@@ -1183,11 +1182,6 @@ pub async fn download(
     if size > limit {
         return Err(FileError::TooLarge { size, limit });
     }
-    tokio::spawn(async move {
-        let mut sink = tokio::io::sink();
-        // Standard error must be read for output to keep flowing; its words are not needed.
-        let _copied = tokio::io::copy(&mut error, &mut sink).await;
-    });
     let state = (output, size, Some(exit));
     let body = futures_util::stream::unfold(state, |(mut output, left, exit)| async move {
         if left == 0 {
@@ -1231,11 +1225,11 @@ pub async fn archive(
     let ExecStream {
         input,
         output,
-        mut error,
+        error,
         exit,
     } = open(target, &command).await?;
     drop(input);
-    let errors = tokio::spawn(async move { read_capped(&mut error, MAX_ERROR).await.0 });
+    let errors = tokio::spawn(read_error(error));
     let state = Some((output, errors, exit, 0_u64));
     Ok(Box::pin(futures_util::stream::unfold(
         state,
@@ -1299,9 +1293,9 @@ pub async fn upload<E: std::fmt::Display + Send>(
     let command = unpack_command(folder);
     let ExecStream {
         mut input,
-        mut output,
-        mut error,
-        exit,
+        output,
+        error,
+        mut exit,
     } = open(target, &command).await?;
     let modified = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1339,13 +1333,18 @@ pub async fn upload<E: std::fmt::Display + Send>(
         drop(input);
         Ok(())
     };
-    let (written, _, (stderr, _)) = tokio::join!(
-        write,
-        read_capped(&mut output, MAX_ERROR),
-        read_capped(&mut error, MAX_ERROR)
-    );
+    let sending = async {
+        tokio::select! {
+            biased;
+            written = write => (exit.await, written),
+            // Nobody reads the input now, so a write would wait forever. `tar` exits with 0 only
+            // after it has read the whole file.
+            status = &mut exit => (status, Ok(())),
+        }
+    };
+    let ((status, written), _, stderr) =
+        tokio::join!(sending, read_error(output), read_error(error));
     // A missing tar or a failed unpack says more than the broken pipe it leaves the writer.
-    let status = exit.await;
     match status {
         ExitStatus::CommandNotFound => Err(not_found(&command)),
         ExitStatus::Exited(0) => written,

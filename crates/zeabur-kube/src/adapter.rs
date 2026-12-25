@@ -246,7 +246,7 @@ pub(crate) fn exit_status(status: Option<MetaStatus>) -> ExitStatus {
 
 /// A process's standard input that closes when dropped, as [`ExecStream::input`] promises.
 /// kube's writer is one half of a pipe, and dropping a half alone does not close the pipe.
-struct Stdin(tokio::io::WriteHalf<tokio::io::SimplexStream>);
+pub(crate) struct Stdin(pub(crate) tokio::io::WriteHalf<tokio::io::SimplexStream>);
 
 impl tokio::io::AsyncWrite for Stdin {
     fn poll_write(
