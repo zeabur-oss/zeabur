@@ -43,7 +43,7 @@ If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manife
 
 ### Check the settings
 
-Click **Install** next to a component. Its panel shows what the component does, what's installed with it and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
+Click **Install** next to a component. Its panel shows what the component does and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
 
 **Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Required Secret values have their own fields in the panel, and the optional ones are here.
 
