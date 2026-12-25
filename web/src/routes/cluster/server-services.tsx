@@ -15,6 +15,7 @@ import type { Translate } from "@/i18n"
 import { memoryOf } from "@/lib/amount"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
+import { unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { Section } from "@/routes/cluster/section"
 import { NotMeasured } from "@/routes/cluster/server-parts"
@@ -71,7 +72,9 @@ function Services({ data }: { data: Schemas.NodeServices }) {
             </FoldedRows>
           </>
         ) : (
-          <p className="px-5 py-4 type-body text-secondary">{t("server.services.none")}</p>
+          <p className="px-5 py-4 type-body text-secondary">
+            {t(unusable(data.errors).length > 0 ? "projects.partlyRead" : "server.services.none")}
+          </p>
         )}
         <OtherServices items={others} />
       </Sheet>

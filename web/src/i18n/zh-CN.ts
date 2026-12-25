@@ -690,6 +690,7 @@ export const zhCN: Messages = {
   "projects.hidden": (n) => `你没有权限查看另外 ${n} 个项目。`,
   "projects.notRead": "无法读取",
   "projects.partlyRead": "部分内容无法读取",
+  "projects.domainsNotRead": "无法读取域名",
   "projects.filterOther": "筛选 Namespace",
   "projects.noOtherMatch": (query) => `没有匹配“${query}”的 Namespace。`,
   "projects.noneDenied": "请管理员新建项目，或授予你已有项目的访问权限。",
@@ -2408,6 +2409,8 @@ export const zhCN: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取节点：构建上限没有和最大的节点比对。",
+  "warn.networkPolicyUnknown":
+    "无法读取 Namespace，所以这个项目不会有网络隔离，其他项目可以连接它的服务。",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 读取配置文件或机密变量：回滚不会改动这些内容。`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -5166,6 +5169,7 @@ export const zhCN: Messages = {
   "runsOn.prefer.why": "不能用时，改到其他有空间的服务器",
   "runsOn.data": (server) => `只能在 ${server} 运行`,
   "runsOn.data.why": (server) => `数据只存在 ${server} 的磁盘上`,
+  "runsOn.data.unknown": "无法读取数据在哪台服务器",
   "runsOn.unmatched": "目前没有符合的服务器",
   "runsOn.unmatched.wait": "新的副本无法启动，要等到有符合的服务器",
   "runsOn.unmatched.other": "会先使用其他有空间的服务器",

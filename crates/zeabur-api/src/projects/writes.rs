@@ -340,7 +340,7 @@ async fn compute_changes(
                 storage_classes: storage_classes.as_deref(),
                 reloader,
                 kinds: &kinds,
-                platform_namespaces: false,
+                platform_namespaces: Some(false),
                 users_unread: !unread_users(&unreadable).is_empty(),
                 node_capacity: None,
                 servers: servers.as_deref(),

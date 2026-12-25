@@ -137,8 +137,8 @@ pub struct ClusterInputs<'a> {
     /// was not read, and every `create` is refused.
     pub kinds: &'a [ServedKind],
     /// Some namespace carries [`zeabur_model::kernel::isolation::PLATFORM_LABEL`]: a new project
-    /// gets its `NetworkPolicy`.
-    pub platform_namespaces: bool,
+    /// gets its `NetworkPolicy`. `None` when the namespaces could not be read.
+    pub platform_namespaces: Option<bool>,
     /// Whether a list of what may use an object of the project (its pods and workloads) could not
     /// be read: an object that seems unused may be in use.
     pub users_unread: bool,
@@ -157,7 +157,7 @@ impl Default for ClusterInputs<'_> {
             storage_classes: Some(&[]),
             reloader: None,
             kinds: &[],
-            platform_namespaces: false,
+            platform_namespaces: Some(false),
             users_unread: false,
             node_capacity: None,
             servers: None,
