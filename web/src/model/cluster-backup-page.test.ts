@@ -122,7 +122,7 @@ describe("the first line", () => {
     const rows = projectRows([project("shop")], [])
     const said = (verdict: Partial<Schemas.BackupVerdict>) => {
       const found = data("ok")
-      return causeOf({ ...found, verdict: { ...found.verdict, ...verdict } }, rows)
+      return causeOf({ ...found, verdict: { ...found.verdict, ...verdict } }, rows, true)
     }
     const since = "2026-10-22T03:00:00Z"
     expect(said({ state: "missed", schedule: "zeabur", since })).toMatchObject({
