@@ -76,7 +76,7 @@ export function useClusterDisks() {
   const adopted = namespaces.filter(isProject)
   const storage = useQueries({ queries: namespaces.map((n) => storageQuery(n)) })
   const volumes = useQueries({ queries: namespaces.map((n) => volumesQuery(n)) })
-  const views = useQueries({ queries: adopted.map((n) => projectQuery(n, { poll: false })) })
+  const views = useQueries({ queries: adopted.map((n) => projectQuery(n)) })
   const databases = useQueries({ queries: adopted.map((n) => databasesQuery(n)) })
   const components = new Set(claims.data?.components)
   const reads = namespaces.map((project, i) => {
