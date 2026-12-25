@@ -15,11 +15,11 @@ To detect installed components, the components page needs permission to read CRD
 
 ## Check what's in the cluster
 
-**Installed** lists each component's function, status, product and memory. The ones that need attention come first:
+**Installed** lists each component with what it's for, its status and its memory. The ones that need attention come first:
 
 | Status | Meaning | Next step |
 | --- | --- | --- |
-| **Stopped working** | None of its pods is ready. The row says what doesn't work until it's back. | **View logs** |
+| **Stopped working** | One of its workloads has no ready pod. The row names the workload. | **View logs** |
 | **Install not finished** | An install stopped partway. | **Continue** |
 | **Changes to apply** | This Zeabur OSS version writes different settings for it. | **Apply changes** |
 | **Update available** | Zeabur OSS installed it, and Zeabur Catalog tests a newer version. | **Update** |
@@ -28,7 +28,7 @@ To detect installed components, the components page needs permission to read CRD
 
 Click a row for the version, installation source (K3s, HelmChart, or Helm), license and how the component was detected. An update to a new major version is marked **Major version**, and a version newer than Zeabur Catalog's is marked **Newer than tested**.
 
-**Can be installed** lists the other components by purpose. Use the search field to find a component by function or name.
+**Can be installed** lists the other components by name. Use the search field to find a component by its name or by what it's for.
 
 If a feature such as backups or notifications already works, but the component is still under **Can be installed**, the components page hasn't detected it. It was likely installed under a different name or with another method. Find the existing deployment before installing another copy.
 
@@ -43,7 +43,7 @@ If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manife
 
 ### Check the settings
 
-Click **Install** next to a component. Its panel shows what the component does, what's installed with it and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
+Click **Install** next to a component. Its panel shows what the component does and the settings you're likely to change, such as how long to keep logs. The defaults work for most clusters. When the component needs another one the cluster lacks, that one is installed first. Nothing is written yet.
 
 **Other settings and YAML** has the rest, such as the memory limit, and **Install steps** lists the objects each step writes; click an object to see its YAML. Each chart of the component also has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Required Secret values have their own fields in the panel, and the optional ones are here.
 
@@ -187,7 +187,7 @@ helm-controller then upgrades the chart again with the distribution's values.
 
 ## Unblock an address
 
-If a visitor can't open your site, CrowdSec may have blocked them. Click **Block attacks** on the components page. The panel shows whether blocking works, and lists the blocked addresses with the reason and when each block ends.
+If a visitor can't open your site, CrowdSec may have blocked them. Click **CrowdSec** on the components page. The panel shows whether blocking works, and lists the blocked addresses with the reason and when each block ends.
 
 Click **Unblock** beside the address, and choose how long CrowdSec should leave it alone. The visitor gets through within a minute.
 
@@ -195,7 +195,7 @@ Zeabur OSS reads and changes the list by running CrowdSec's own `cscli` in its P
 
 ## Remove components
 
-To remove a component Zeabur OSS installed, click it, then **Remove**. Zeabur OSS first shows what stops working, the databases or services that use the component, and what stays, such as CRDs and keys. Click **Remove** to confirm. Zeabur OSS deletes the component's objects in the reverse order; deleting a chart makes helm-controller uninstall it. Zeabur OSS refuses while another installed component needs it, or while objects of its custom resources are still in use, and names them. Objects in use are ones Zeabur OSS wrote for another component, and others outside the component's own namespace.
+To remove a component Zeabur OSS installed, click it, then **Remove**. Zeabur OSS first shows what the component is for, the databases or services that use it, and what stays, such as CRDs and keys. Click **Remove** to confirm. Zeabur OSS deletes the component's objects in the reverse order; deleting a chart makes helm-controller uninstall it. Zeabur OSS refuses while another installed component needs it, or while objects of its custom resources are still in use, and names them. Objects in use are ones Zeabur OSS wrote for another component, and others outside the component's own namespace.
 
 Remove a component Zeabur OSS didn't install through the same files or tools you used to install it, such as `kubectl delete -f`, `helm uninstall`, Flux, or Argo CD.
 

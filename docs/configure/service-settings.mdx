@@ -37,7 +37,7 @@ For how to use the tabs, see [View logs, events, and usage, and open a terminal]
 
 Open the service's **Settings** → **Replicas and resources** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data.
 
-To have more replicas only at some hours, install **Scale replicas with the workload** (KEDA) on **Cluster** → **Components** first. **More replicas at some hours** then appears in the same group:
+To have more replicas only at some hours, install **KEDA** on **Cluster** → **Components** first. **More replicas at some hours** then appears in the same group:
 
 1. Select **Add hours** and choose the days, the start and end, the time zone, and the replicas for those hours.
 2. Enter **Replicas at other times**. With 0, the service stops at other times. KEDA waits about five minutes after the hours end before it stops the last replica.
