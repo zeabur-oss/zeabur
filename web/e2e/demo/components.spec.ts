@@ -207,32 +207,27 @@ test("a component that K3s installed says who updates it, without a button to ch
   await expect(drawer.getByRole("button", { name: "Remove" })).toHaveCount(0)
 })
 
-test("a removal says what stops and which databases use the component", async ({ page }) => {
+/** The component, installed by Zeabur and running. */
+async function alreadyInstalled(page: Page, component: string, displayName: string) {
   const response = await page.request.get("/api/v1/cluster/capabilities")
   const list = (await response.json()) as Schemas.CapabilityList
+  const installations = [{ component, displayName, running: true, source: "zeabur" as const }]
   await page.route("**/api/v1/cluster/capabilities", (route) =>
     route.fulfill({
       json: {
         ...list,
         items: list.items.map((capability) =>
-          capability.components.some((c) => c.id === "cloudnative-pg")
-            ? {
-                ...capability,
-                existing: true,
-                installations: [
-                  {
-                    component: "cloudnative-pg",
-                    displayName: "CloudNativePG",
-                    running: true,
-                    source: "zeabur",
-                  },
-                ],
-              }
+          capability.components.some((c) => c.id === component)
+            ? { ...capability, existing: true, installations }
             : capability,
         ),
       },
     }),
   )
+}
+
+test("a removal says what stops and which databases use the component", async ({ page }) => {
+  await alreadyInstalled(page, "cloudnative-pg", "CloudNativePG")
   // The demo has no install to remove: its install plan stands in for the removal.
   const plan = await installPlan(page, "cloudnative-pg")
   await page.route("**/api/v1/cluster/components/cloudnative-pg/plan", (route) => {
@@ -273,6 +268,16 @@ test("without the catalog, the page says what still works", async ({ page }) => 
   await page.goto("/cluster/components")
   await expect(page.getByText("Couldn't download the component catalog")).toBeVisible()
   await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled()
+})
+
+test("the vulnerability scanner lists the services that need a newer image", async ({ page }) => {
+  await alreadyInstalled(page, "trivy-operator", "Trivy Operator")
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "Find vulnerabilities in images" }).click()
+  const services = page.getByRole("region", { name: "Services with known vulnerabilities" })
+  await expect(services.getByRole("listitem")).toHaveCount(1)
+  await services.getByRole("link", { name: /web.*1 critical/ }).click()
+  await expect(page).toHaveURL(/\/projects\/shop\/services\/Deployment\/web/)
 })
 
 test("a chart's own setting has a field, and the field and the YAML edit one value", async ({
