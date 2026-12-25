@@ -522,7 +522,7 @@ mod tests {
             users.into_iter().map(|user| user.name).collect()
         };
         assert_eq!(users("job-0-scratch"), ["job-0"]);
-        assert!(users("scratch").is_empty());
+        assert_eq!(users("scratch"), Vec::<String>::new());
     }
 
     #[test]
