@@ -1,7 +1,7 @@
 // The disks of the whole cluster as the server found them: whose each is, and whether a Pod mounts
 // it. Which place and how much room to say is up to the page, as for a project's disks.
 import type { Schemas } from "@/api/client"
-import { placeOf, sharesServer } from "@/model/disk"
+import { placeOf, sharesServer, type Disk } from "@/model/disk"
 import { diskOrder, type DiskService, type ListedDisk } from "@/model/project-disks"
 import { classNamed } from "@/model/storage"
 import { databaseFill } from "@/model/volume-use"
@@ -22,22 +22,27 @@ export const clusterDisks = (
     .map((row) => clusterDisk(row, classes))
     .toSorted((a, b) => Number(a.component) - Number(b.component) || diskOrder(a, b))
 
+function diskOf(row: Schemas.ClusterDisk, classes: Schemas.StorageClassView[]): Disk {
+  const { claims, storage } = row
+  const storageClass = classNamed({ classes: { items: classes } }, row.storageClass)
+  return {
+    claims,
+    storageClass,
+    unlimited: sharesServer(storage, storageClass),
+    size: row.size ?? undefined,
+    fill: databaseFill(row.usage, claims),
+    place: placeOf(storage, storageClass, row.node ?? undefined),
+  }
+}
+
 function clusterDisk(row: Schemas.ClusterDisk, classes: Schemas.StorageClassView[]): ClusterDisk {
   const { claims, storage, usedBy } = row
-  const storageClass = classNamed({ classes: { items: classes } }, row.storageClass)
   const common = {
     key: claims.join(),
     project: row.namespace,
     title: row.title ?? undefined,
     component: !row.project,
-    disk: {
-      claims,
-      storageClass,
-      unlimited: sharesServer(storage, storageClass),
-      size: row.size ?? undefined,
-      fill: databaseFill(row.usage, claims),
-      place: placeOf(storage, storageClass, row.node ?? undefined),
-    },
+    disk: diskOf(row, classes),
   }
   switch (usedBy.type) {
     case "service": {

@@ -148,9 +148,7 @@ function looseDisk(
     key: name,
     kind: "other",
     mounted,
-    // One that a Pod or another object holds is theirs, and after a failed read nobody knows.
-    removable:
-      complete && mounted === false && stored[0]?.owned === false && claim?.orphan === true,
+    removable: complete && nobodyHolds(stored[0], claim),
     disk: {
       claims: [name],
       storageClass,
@@ -162,6 +160,10 @@ function looseDisk(
     },
   }
 }
+
+/** No Pod mounts it, and no other object owns or names it. What was not read counts as held. */
+const nobodyHolds = (stored: Schemas.ClaimStorage | undefined, claim: Claim | undefined) =>
+  stored?.mounted === false && stored.owned === false && claim?.orphan === true
 
 const classOf = (stored: Schemas.ClaimStorage | undefined, claim: Claim | undefined) =>
   stored?.storageClass ?? claim?.storageClass
