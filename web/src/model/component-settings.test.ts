@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { entersList, settingFields, valueIn, withValue } from "@/model/component-settings"
+import { entersList, settingInputs, valueIn, withValue } from "@/model/component-settings"
 
 const schema = {
   type: "object",
@@ -13,17 +13,33 @@ const schema = {
       type: "object",
       properties: { clusterWide: { type: "boolean", description: "Every namespace." } },
     },
-    tags: { type: "array", items: { type: "string" } },
-    replicas: { type: "integer" },
+    replicas: { type: "integer", minimum: 1, title: "Copies" },
+    kind: { enum: ["Deployment", "DaemonSet"] },
+    pool: { type: "array", items: { type: "object" } },
+    labels: { type: "object", additionalProperties: { type: "string" } },
   },
 }
 
 describe("component settings", () => {
-  test("finds the namespace lists and booleans through properties, in schema order", () => {
-    expect(settingFields(schema)).toEqual([
-      { path: ["watchNamespaces"], kind: "namespaces", description: "A watched namespace." },
-      { path: ["rbac", "clusterWide"], kind: "boolean", description: "Every namespace." },
+  test("gives a field to each leaf a form can draw, in schema order, and leaves the rest", () => {
+    const fields = settingInputs(schema)
+    expect(fields.map(({ paths }) => paths)).toEqual([
+      [["watchNamespaces"]],
+      [["rbac", "clusterWide"]],
+      [["replicas"]],
+      [["kind"]],
     ])
+    expect(fields.map(({ input }) => input.description)).toEqual([
+      "A watched namespace.",
+      "Every namespace.",
+      "",
+      "",
+    ])
+    expect(fields[2]?.input).toMatchObject({
+      label: "Copies",
+      schema: { type: "integer", minimum: 1 },
+    })
+    expect(fields[3]?.input.schema.enum).toEqual(["Deployment", "DaemonSet"])
   })
 
   test("reads a value, and nothing where a map is missing", () => {

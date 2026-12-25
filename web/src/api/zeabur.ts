@@ -523,6 +523,22 @@ export type AlertmanagerChannelSettings =
     }
 
 /**
+ * An address to let through.
+ */
+export type AllowAddress = {
+  /** An IPv4 or IPv6 address, or a range (`203.0.113.0/24`). */
+  address: string
+  /** Why, for whoever reads CrowdSec's allowlist later. */
+  comment?: string
+  /**
+   * For how many days; until someone removes it when absent.
+   * @minimum 0
+   * @nullable
+   */
+  days?: number | null
+}
+
+/**
  * What a member may do in one project.
  */
 export type ProjectRole = (typeof ProjectRole)[keyof typeof ProjectRole]
@@ -3109,6 +3125,49 @@ export type BackupsPlan = {
   restore?: string | null
   /** The writes, in order; empty when nothing changes. Send them to `apply` unchanged. */
   writes: ClusterWrite[]
+}
+
+/**
+ * An address that CrowdSec blocks.
+ */
+export type BlockedAddress = {
+  /** The address or range, as CrowdSec saw it. */
+  address: string
+  /**
+   * The two-letter code of its country, when CrowdSec knows it.
+   * @nullable
+   */
+  country?: string | null
+  /** The scenarios behind it (`crowdsecurity/http-probing`), the newest first. */
+  scenarios: string[]
+  /** When the block ends. */
+  until: string
+}
+
+/**
+ * How one step of the protection goes.
+ */
+export type ProtectionState = (typeof ProtectionState)[keyof typeof ProtectionState]
+
+export const ProtectionState = {
+  works: "works",
+  waiting: "waiting",
+  stopped: "stopped",
+  off: "off",
+  unknown: "unknown",
+} as const
+
+/**
+ * The Traefik plugin that turns blocked addresses away.
+ */
+export type Blocking = {
+  /**
+   * When it last asked CrowdSec whom to block.
+   * @nullable
+   */
+  lastPull?: string | null
+  /** How it goes. */
+  state: ProtectionState
 }
 
 /**
@@ -6710,6 +6769,57 @@ export type CreatableList = {
 }
 
 /**
+ * An attack that CrowdSec saw.
+ */
+export type SeenAttack = {
+  /** The address it came from. */
+  address: string
+  /**
+   * When CrowdSec reported it.
+   * @nullable
+   */
+  at?: string | null
+  /** The scenario it matched. */
+  scenario: string
+}
+
+/**
+ * What CrowdSec decided.
+ */
+export type Decisions = {
+  /** The latest attacks, the newest first. */
+  attacks: SeenAttack[]
+  /** Whom it blocks now, the newest first. */
+  blocked: BlockedAddress[]
+  /** There are more than `blocked` holds. */
+  more: boolean
+}
+
+/**
+ * The agents that read Traefik's access log.
+ */
+export type LogReading = {
+  /**
+   * The lines read since the agents started.
+   * @minimum 0
+   */
+  lines: number
+  /** How it goes. */
+  state: ProtectionState
+}
+
+/**
+ * CrowdSec as it works now.
+ */
+export type CrowdSec = {
+  /** The last step: turning away whom CrowdSec decided to block. */
+  blocking: Blocking
+  decisions?: Decisions | null
+  /** The first step: reading the visits. */
+  reading: LogReading
+}
+
+/**
  * What kind of data a plan loses.
  */
 export type DataLossKind = (typeof DataLossKind)[keyof typeof DataLossKind]
@@ -9479,6 +9589,41 @@ export type ListedLogHistoryLine =
     }
 
 /**
+ * CPU and memory.
+ */
+export type Resources = {
+  /**
+   * CPU, in millicores.
+   * @minimum 0
+   */
+  cpuMillicores: number
+  /**
+   * Memory, in bytes.
+   * @minimum 0
+   */
+  memoryBytes: number
+}
+
+/**
+ * What the pods of one namespace use now.
+ */
+export type NamespaceUse = Resources & {
+  /** The namespace. */
+  namespace: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedNamespaceUse =
+  | {
+      items: NamespaceUse[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * The name of the pod a sample is of.
  */
 export type SampleMetadata = {
@@ -9694,6 +9839,30 @@ export type ProjectBuildRun = ZeaburBuilderRun & {
 export type ListedProjectBuildRun =
   | {
       items: ProjectBuildRun[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A host that serves a project.
+ */
+export type ProjectDomain = {
+  /** The host. */
+  host: string
+  /**
+   * Its address: `http` only when an Ingress serves it without TLS. For an `HTTPRoute` the
+   * Gateway's listener decides, so it is `https`.
+   */
+  url: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedProjectDomain =
+  | {
+      items: ProjectDomain[]
     }
   | {
       error: Status
@@ -9952,12 +10121,28 @@ export type ServiceSummary = {
  */
 export type ProjectWorkloads = {
   /**
+   * When a person or a tool last changed one of its services, as its timeline says; when it was
+   * created, if none did later.
+   * @nullable
+   */
+  changedAt?: string | null
+  /**
+   * The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
+   * labels, then the shortest. A wildcard is not listed.
+   */
+  domains: ListedProjectDomain
+  /**
    * What `health` does not count, because it could not be read: a kind of workload, the
    * pods, the builds or the databases.
    */
   errors: Status[]
   /** How many of its services and databases are healthy, rolling out, warning or failing. */
   health: ProjectHealth
+  /**
+   * Nothing in it is meant to run: every service is scaled to zero,
+   * every task suspended and every database paused.
+   */
+  paused?: boolean
   /** Its services with their health: sorted by kind, then name, as in the project document. */
   services: ServiceSummary[]
 }
@@ -12416,6 +12601,12 @@ export type ProjectDocument = Project & {
   extensions: ProjectExtensions
   /** `projects/<name>`. */
   id: string
+  /**
+   * Something in it is on its way: a service rolls out, a replica that should run is not up, a
+   * build runs, or its new image is about to reach its service. A client reads the project
+   * again soon, and only then on a timer.
+   */
+  inProgress: boolean
 }
 
 /**
@@ -12921,6 +13112,20 @@ export type ProjectUsage = {
    * @nullable
    */
   window?: string | null
+}
+
+/**
+ * What each namespace uses now.
+ */
+export type ProjectsUsage = {
+  /** `cluster/project-usage`. */
+  id: string
+  /**
+   * Each namespace with a sample, by name. One missing here has none: unknown, not zero. Not
+   * read: `404` when metrics-server is not installed, a refusal, else that it did not answer.
+   */
+  namespaces: ListedNamespaceUse
+  total?: Resources | null
 }
 
 /**
@@ -15004,6 +15209,40 @@ export const listClusterClaims = async (
   })
 }
 
+export const getAllowAddressUrl = () => {
+  return `/api/v1/cluster/components/crowdsec/allow`
+}
+
+/**
+ * @summary Lets an address through: adds it to CrowdSec's allowlist, so that no scenario blocks it again,
+and deletes the decisions against it. Traefik follows at its next pull, within a minute.
+ */
+export const allowAddress = async (
+  allowAddressBody: AllowAddress,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getAllowAddressUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", allowAddressBody, options?.headers),
+  })
+}
+
+export const getGetCrowdSecUrl = () => {
+  return `/api/v1/cluster/components/crowdsec/state`
+}
+
+/**
+ * @summary Whether CrowdSec works, whom it blocks and why, read as the person.
+ */
+export const getCrowdSec = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<CrowdSec> => {
+  return zeaburFetch<CrowdSec>(getGetCrowdSecUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getListComponentHealthUrl = () => {
   return `/api/v1/cluster/components/health`
 }
@@ -15624,6 +15863,25 @@ export const listClusterProblems = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProblemList> => {
   return zeaburFetch<ProblemList>(getListClusterProblemsUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectsUsageUrl = () => {
+  return `/api/v1/cluster/project-usage`
+}
+
+/**
+ * Approximate ("meant only for autoscaling purposes"). A person who may not read every namespace
+ * gets the projects they may read. Always `200`: `namespaces` says why metrics-server was not
+ * read.
+ * @summary What the pods of each namespace use now, and what the nodes have.
+ */
+export const getProjectsUsage = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectsUsage> => {
+  return zeaburFetch<ProjectsUsage>(getGetProjectsUsageUrl(), {
     ...options,
     method: "GET",
   })

@@ -363,6 +363,70 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/components/crowdsec/allow:
+    post:
+      tags:
+      - cluster
+      summary: |-
+        Lets an address through: adds it to CrowdSec's allowlist, so that no scenario blocks it again,
+        and deletes the decisions against it. Traefik follows at its next pull, within a minute.
+      operationId: allowAddress
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AllowAddress"
+        required: true
+      responses:
+        "204":
+          description: CrowdSec lets the address through
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/components/crowdsec/state:
+    get:
+      tags:
+      - cluster
+      summary: Whether CrowdSec works, whom it blocks and why, read as the person.
+      operationId: getCrowdSec
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CrowdSec"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/components/health:
     get:
       tags:
@@ -1320,6 +1384,27 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProblemList"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/project-usage:
+    get:
+      tags:
+      - cluster
+      summary: What the pods of each namespace use now, and what the nodes have.
+      description: |-
+        Approximate ("meant only for autoscaling purposes"). A person who may not read every namespace
+        gets the projects they may read. Always `200`: `namespaces` says why metrics-server was not
+        read.
+      operationId: getProjectsUsage
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectsUsage"
         "401":
           content:
             application/problem+json:
@@ -7289,6 +7374,26 @@ components:
       - domain-down
       - node-not-ready
       - runtime-security
+    AllowAddress:
+      type: object
+      description: An address to let through.
+      required:
+      - address
+      properties:
+        address:
+          type: string
+          description: An IPv4 or IPv6 address, or a range (`203.0.113.0/24`).
+        comment:
+          type: string
+          description: Why, for whoever reads CrowdSec's allowlist later.
+        days:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: For how many days; until someone removes it when absent.
+          minimum: 0
+      additionalProperties: false
     ApiTokenView:
       type: object
       description: One API token.
@@ -8117,6 +8222,46 @@ components:
         username:
           type: string
           description: The user name; no colon.
+    BlockedAddress:
+      type: object
+      description: An address that CrowdSec blocks.
+      required:
+      - address
+      - scenarios
+      - until
+      properties:
+        address:
+          type: string
+          description: The address or range, as CrowdSec saw it.
+        country:
+          type:
+          - string
+          - "null"
+          description: The two-letter code of its country, when CrowdSec knows it.
+        scenarios:
+          type: array
+          items:
+            type: string
+          description: The scenarios behind it (`crowdsecurity/http-probing`), the newest first.
+        until:
+          type: string
+          format: date-time
+          description: When the block ends.
+    Blocking:
+      type: object
+      description: The Traefik plugin that turns blocked addresses away.
+      required:
+      - state
+      properties:
+        lastPull:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it last asked CrowdSec whom to block.
+        state:
+          $ref: "#/components/schemas/ProtectionState"
+          description: How it goes.
     BucketCount:
       type: object
       description: What is under a prefix.
@@ -12147,6 +12292,24 @@ components:
           items:
             $ref: "#/components/schemas/CreatableKind"
           description: The namespaced kinds, by group then kind.
+    CrowdSec:
+      type: object
+      description: CrowdSec as it works now.
+      required:
+      - reading
+      - blocking
+      properties:
+        blocking:
+          $ref: "#/components/schemas/Blocking"
+          description: "The last step: turning away whom CrowdSec decided to block."
+        decisions:
+          oneOf:
+          - $ref: "#/components/schemas/Decisions"
+            description: "The step between: absent while CrowdSec's local API does not run."
+          - type: "null"
+        reading:
+          $ref: "#/components/schemas/LogReading"
+          description: "The first step: reading the visits."
     DataEdit:
       type: object
       description: One requested change to a ConfigMap or Secret key.
@@ -12928,6 +13091,27 @@ components:
         target:
           type: string
           description: The container it shares processes with.
+    Decisions:
+      type: object
+      description: What CrowdSec decided.
+      required:
+      - blocked
+      - more
+      - attacks
+      properties:
+        attacks:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeenAttack"
+          description: The latest attacks, the newest first.
+        blocked:
+          type: array
+          items:
+            $ref: "#/components/schemas/BlockedAddress"
+          description: Whom it blocks now, the newest first.
+        more:
+          type: boolean
+          description: There are more than `blocked` holds.
     DeletedProjects:
       type: object
       description: The projects a backup holds that no longer exist.
@@ -16439,6 +16623,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_NamespaceUse:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/NamespaceUse"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_PodSample:
       oneOf:
       - type: object
@@ -16483,6 +16684,23 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/ProjectBuildRun"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ProjectDomain:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ProjectDomain"
       - type: object
         required:
         - error
@@ -16726,6 +16944,21 @@ components:
           type: string
           format: date-time
           description: When it was written.
+    LogReading:
+      type: object
+      description: The agents that read Traefik's access log.
+      required:
+      - state
+      - lines
+      properties:
+        lines:
+          type: integer
+          format: int64
+          description: The lines read since the agents started.
+          minimum: 0
+        state:
+          $ref: "#/components/schemas/ProtectionState"
+          description: How it goes.
     LogSnapshot:
       type: object
       description: A snapshot of a container's log.
@@ -17689,6 +17922,18 @@ components:
               What its pods use now, with `pods` the number measured; absent unless `metrics` is
               `available`.
           - type: "null"
+    NamespaceUse:
+      allOf:
+      - $ref: "#/components/schemas/Resources"
+        description: "What its pods use: CPU over metrics-server's window, and the working set."
+      - type: object
+        required:
+        - namespace
+        properties:
+          namespace:
+            type: string
+            description: The namespace.
+      description: What the pods of one namespace use now.
     NetworkPolicyAccess:
       type: string
       description: How far a peer may reach.
@@ -21691,6 +21936,7 @@ components:
       - type: object
         required:
         - id
+        - inProgress
         - errors
         - extensions
         properties:
@@ -21707,11 +21953,32 @@ components:
           id:
             type: string
             description: "`projects/<name>`."
+          inProgress:
+            type: boolean
+            description: |-
+              Something in it is on its way: a service rolls out, a replica that should run is not up, a
+              build runs, or its new image is about to reach its service. A client reads the project
+              again soon, and only then on a timer.
       description: |-
         A project: its services, the resources they use and how they relate, read as the person.
 
         The one document a client needs for a project: the service, variables and objects views are
         cut from it rather than read again.
+    ProjectDomain:
+      type: object
+      description: A host that serves a project.
+      required:
+      - host
+      - url
+      properties:
+        host:
+          type: string
+          description: The host.
+        url:
+          type: string
+          description: |-
+            Its address: `http` only when an Ingress serves it without TLS. For an `HTTPRoute` the
+            Gateway's listener decides, so it is `https`.
     ProjectExtensions:
       type: object
       description: What integrations add to a project document, one member per module.
@@ -22255,8 +22522,22 @@ components:
       required:
       - health
       - services
+      - domains
       - errors
       properties:
+        changedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When a person or a tool last changed one of its services, as its timeline says; when it was
+            created, if none did later.
+        domains:
+          $ref: "#/components/schemas/Listed_ProjectDomain"
+          description: |-
+            The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
+            labels, then the shortest. A wildcard is not listed.
         errors:
           type: array
           items:
@@ -22269,11 +22550,38 @@ components:
           description: >-
             How many of its services and databases are healthy, rolling out, warning or
             failing.
+        paused:
+          type: boolean
+          description: |-
+            Nothing in it is meant to run: every service is scaled to zero,
+            every task suspended and every database paused.
         services:
           type: array
           items:
             $ref: "#/components/schemas/ServiceSummary"
           description: "Its services with their health: sorted by kind, then name, as in the project document."
+    ProjectsUsage:
+      type: object
+      description: What each namespace uses now.
+      required:
+      - id
+      - namespaces
+      properties:
+        id:
+          type: string
+          description: "`cluster/project-usage`."
+        namespaces:
+          $ref: "#/components/schemas/Listed_NamespaceUse"
+          description: |-
+            Each namespace with a sample, by name. One missing here has none: unknown, not zero. Not
+            read: `404` when metrics-server is not installed, a refusal, else that it did not answer.
+        total:
+          oneOf:
+          - $ref: "#/components/schemas/Resources"
+            description: |-
+              What use is measured against, as on the cluster page: the CPU the nodes have for pods, and
+              their whole memory. Absent when the nodes were not read.
+          - type: "null"
     PrometheusRange:
       type: string
       description: How far back a history reaches.
@@ -22300,6 +22608,15 @@ components:
         pod:
           type: string
           description: The pod.
+    ProtectionState:
+      type: string
+      description: How one step of the protection goes.
+      enum:
+      - works
+      - waiting
+      - stopped
+      - "off"
+      - unknown
     Provenance:
       type: object
       description: Which tool manages an object, if any.
@@ -23055,6 +23372,23 @@ components:
         version:
           type: string
           description: The version.
+    Resources:
+      type: object
+      description: CPU and memory.
+      required:
+      - cpuMillicores
+      - memoryBytes
+      properties:
+        cpuMillicores:
+          type: integer
+          format: int64
+          description: CPU, in millicores.
+          minimum: 0
+        memoryBytes:
+          type: integer
+          format: int64
+          description: Memory, in bytes.
+          minimum: 0
     RestartingDatabase:
       type: object
       description: A database that restarts on a new image.
@@ -24331,6 +24665,25 @@ components:
         value:
           type: string
           description: "The value: text as is, binary data as base64."
+    SeenAttack:
+      type: object
+      description: An attack that CrowdSec saw.
+      required:
+      - address
+      - scenario
+      properties:
+        address:
+          type: string
+          description: The address it came from.
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When CrowdSec reported it.
+        scenario:
+          type: string
+          description: The scenario it matched.
     ServerFrame:
       oneOf:
       - type: object

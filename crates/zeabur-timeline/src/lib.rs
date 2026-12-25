@@ -37,7 +37,7 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::Pod;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 use zeabur_core::problem::Status;
@@ -259,16 +259,31 @@ fn owned_fields(trie: &Fields) -> Vec<String> {
     out
 }
 
+/// The field managers' entries of an object, without its status writes.
+fn written(meta: &ObjectMeta) -> impl Iterator<Item = &ManagedFieldsEntry> {
+    meta.managed_fields
+        .iter()
+        .flatten()
+        .filter(|entry| entry.subresource.as_deref() != Some("status"))
+}
+
+/// When a person or a tool last changed an object: its newest write that
+/// [`TimelineEntry::is_change`] counts, or its creation.
+#[must_use]
+pub fn last_change(meta: &ObjectMeta) -> Option<Timestamp> {
+    written(meta)
+        .filter(|entry| tool(entry) != ManagerTool::Controller)
+        .filter_map(|entry| entry.time.as_ref())
+        .chain(&meta.creation_timestamp)
+        .map(|time| time.0)
+        .max()
+}
+
 /// Each field manager's last write to `workload`. An entry whose fields do not read is still a
 /// write, without fields, and its error goes to `unreadable`.
 fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineEntry> {
     let me = workload.reference();
-    workload
-        .meta()
-        .managed_fields
-        .iter()
-        .flatten()
-        .filter(|entry| entry.subresource.as_deref() != Some("status"))
+    written(workload.meta())
         .filter_map(|entry| {
             let at = entry.time.as_ref()?.0;
             let manager = entry.manager.clone()?;
@@ -787,6 +802,33 @@ mod tests {
                 "spec.template"
             ]
         );
+    }
+
+    #[test]
+    fn the_last_change_is_the_newest_write_of_a_person_or_a_tool() {
+        let last = |writes: &[(&str, &str, &str)]| {
+            let managed: Vec<_> = writes
+                .iter()
+                .map(|(manager, subresource, time)| {
+                    json!({"manager": manager, "operation": "Update",
+                        "subresource": subresource, "time": time})
+                })
+                .collect();
+            let meta: ObjectMeta = serde_json::from_value(json!({"name": "web",
+                "creationTimestamp": "2026-10-01T00:00:00Z", "managedFields": managed}))
+            .unwrap();
+            last_change(&meta).unwrap().to_string()
+        };
+        assert_eq!(
+            last(&[
+                ("zeabur", "", "2026-10-02T00:00:00Z"),
+                ("kubectl-scale", "scale", "2026-10-03T00:00:00Z"),
+                ("kube-controller-manager", "", "2026-10-04T00:00:00Z"),
+                ("some-operator", "status", "2026-10-05T00:00:00Z"),
+            ]),
+            "2026-10-03T00:00:00Z"
+        );
+        assert_eq!(last(&[]), "2026-10-01T00:00:00Z");
     }
 
     /// The writer of a release made at midnight, and the managers whose writes stay.
