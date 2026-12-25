@@ -367,7 +367,7 @@ mod tests {
         let escape = |key: &str| key.replace('~', "~0").replace('/', "~1");
         match (before, after) {
             (Some(Value::Object(a)), Some(Value::Object(b))) => {
-                for key in a.keys().chain(b.keys()).collect::<BTreeSet<_>>() {
+                for key in a.keys().chain(b.keys()) {
                     let at = format!("{at}/{}", escape(key));
                     differences(&at, a.get(key), b.get(key), found);
                 }
