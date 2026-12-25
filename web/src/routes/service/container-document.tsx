@@ -5,7 +5,7 @@ import FileIcon from "~icons/ph/file"
 import LockIcon from "~icons/ph/file-lock"
 
 import { useDataObject } from "@/components/data-object"
-import { Nothing } from "@/components/files/contents"
+import { EmptyPage } from "@/components/empty-page"
 import {
   DocumentShell,
   DocumentText,
@@ -86,16 +86,12 @@ function ShowTool({
 function Hidden({ onShow }: { onShow: () => void }) {
   const t = useT()
   return (
-    <Nothing
-      icon={LockIcon}
-      title={t("files.contentsHidden")}
-      action={
-        <Button variant="secondary" size="sm" onClick={onShow}>
-          <EyeIcon aria-hidden="true" />
-          {t("files.showContents")}
-        </Button>
-      }
-    />
+    <EmptyPage framed icon={LockIcon} title={t("files.contentsHidden")}>
+      <Button variant="outline" size="sm" onClick={onShow}>
+        <EyeIcon aria-hidden="true" />
+        {t("files.showContents")}
+      </Button>
+    </EmptyPage>
   )
 }
 
@@ -117,15 +113,11 @@ function NoValue({
       </div>
     )
   return (
-    <Nothing
-      icon={FileIcon}
-      title={t("files.keyElsewhere", name)}
-      action={
-        <Button variant="secondary" size="sm" onClick={onEdit}>
-          {t("files.edit", name)}
-        </Button>
-      }
-    />
+    <EmptyPage framed icon={FileIcon} title={t("files.keyElsewhere", name)}>
+      <Button variant="outline" size="sm" onClick={onEdit}>
+        {t("files.edit", name)}
+      </Button>
+    </EmptyPage>
   )
 }
 

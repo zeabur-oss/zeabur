@@ -23,6 +23,11 @@ use crate::requests::Requests;
 use crate::rules::{Authorized, Backend, Scoped as _};
 use crate::upstream::{self, Answer, Capped, Client};
 
+/// A client that connects and sends nothing would hold its socket until it leaves.
+const HANDSHAKE_TIME: Duration = Duration::from_secs(10);
+/// With too many files open, accept fails again at once until one closes.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+
 /// The answer's body.
 pub type ProxyBody = BoxBody<Bytes, io::Error>;
 
@@ -257,7 +262,10 @@ pub async fn serve<R: Reviewer>(
                 Ok((stream, _)) => stream,
                 Err(error) => {
                     tracing::warn!(%error, "accept failed");
-                    continue;
+                    tokio::select! {
+                        () = tokio::time::sleep(ACCEPT_PAUSE) => continue,
+                        () = &mut stop => break,
+                    }
                 }
             },
             () = &mut stop => break,
@@ -275,7 +283,9 @@ pub async fn serve<R: Reviewer>(
             http.timer(hyper_util::rt::TokioTimer::new());
             let served = if let Some(tls) = tls {
                 let handshake = tokio::select! {
-                    handshake = tls.accept(stream) => handshake,
+                    handshake = tokio::time::timeout(HANDSHAKE_TIME, tls.accept(stream)) => {
+                        handshake.unwrap_or_else(|elapsed| Err(elapsed.into()))
+                    }
                     _ = stopped.wait_for(|stopping| *stopping) => return,
                 };
                 match handshake {
@@ -653,6 +663,33 @@ mod tests {
             .await
             .expect("stopping waited for the handshake")
             .unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_client_that_never_starts_the_tls_handshake_is_disconnected() {
+        let config = rustls::ServerConfig::builder()
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(rustls::server::ResolvesServerCertUsingSni::new()));
+        let tls = TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let proxy = proxy(Uri::from_static("http://127.0.0.1"), Fake::default(), 1);
+        tokio::spawn(serve(listener, Some(tls), proxy, std::future::pending()));
+
+        // The client waits in real time on its own thread: a tokio timer here would also move the
+        // paused clock.
+        let (closed, seen) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let mut silent = std::net::TcpStream::connect(address).unwrap();
+            silent
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            closed
+                .send(io::Read::read(&mut silent, &mut [0; 1]))
+                .unwrap();
+        });
+        let read = seen.await.unwrap();
+        assert!(matches!(read, Ok(0)), "still connected: {read:?}");
     }
 
     // Usage history asks for CPU, memory and restarts at once; VictoriaMetrics queues what it

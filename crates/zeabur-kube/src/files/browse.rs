@@ -17,6 +17,9 @@
 //! - A mount point, `/` and a folder holding a mount point cannot be renamed or deleted: `rm -r`
 //!   would follow into the volume.
 //!
+//! An action on a file looks at where the path and the mounts really are, links followed
+//! ([`Scope::locate`]).
+//!
 //! A folder that holds a mount point is neither copied nor downloaded whole: that could reach into
 //! a Secret volume mounted below it.
 //!
@@ -29,7 +32,9 @@ use serde::Serialize;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 
-use super::{Entry, EntryKind, FileError, FilePath, Found, Listing, Target, stat_all};
+use super::{
+    Entry, EntryKind, FileError, FilePath, Found, Listing, Target, real_paths, resolve, stat_all,
+};
 
 /// The most entries a listing returns; a larger folder says how many it has.
 pub const MAX_ENTRIES: usize = 1000;
@@ -460,9 +465,88 @@ pub struct Scope {
     pub mounts: Vec<FileMount>,
     /// The paths a debug container mounts; `None` when commands run in the container itself.
     pub reachable: Option<Vec<String>>,
+    /// A mount whose real place the container did not tell ([`Self::locate`]).
+    pub unknown: Option<String>,
 }
 
 impl Scope {
+    /// The real place of each of `paths`, every link followed, and this scope with its mounts where
+    /// they really are, by one command. `None` for a path that was not found.
+    ///
+    /// # Errors
+    ///
+    /// [`FileError::CommandNotFound`] when the image has no `find` or `readlink`; when the command
+    /// fails or its output does not read.
+    pub async fn locate<const N: usize>(
+        &self,
+        target: Target<'_>,
+        paths: &[FilePath; N],
+    ) -> Result<([Option<FilePath>; N], Self), FileError> {
+        let mounted: Vec<FilePath> = self
+            .mounts
+            .iter()
+            .filter(|m| m.kind != FileMountKind::Image)
+            .filter_map(|m| FilePath::parse(&m.path))
+            .collect();
+        let asked: Vec<FilePath> = paths.iter().chain(&mounted).cloned().collect();
+        let mut found = real_paths(target, &asked).await?.into_iter();
+        let real = paths.each_ref().map(|_| found.next().flatten());
+        let places: BTreeMap<FilePath, FilePath> = mounted
+            .iter()
+            .zip(found)
+            .filter_map(|(mount, place)| Some((mount.clone(), place?)))
+            .collect();
+        // Without `readlink`, `find` prints no real path; `resolve` tells that from missing paths.
+        if let [first, ..] = paths.as_slice()
+            && places.is_empty()
+            && real.iter().all(Option::is_none)
+        {
+            resolve(target, first).await?;
+        }
+        let place_of = |path: FilePath| places.get(&path).unwrap_or(&path).as_str().to_owned();
+        let reachable: Option<Vec<FilePath>> = self
+            .reachable
+            .as_ref()
+            .map(|paths| paths.iter().filter_map(|p| FilePath::parse(p)).collect());
+        // A debug container does not mount every volume.
+        let unknown = mounted
+            .iter()
+            .filter(|mount| reachable.as_ref().is_none_or(|r| r.contains(mount)))
+            .find(|mount| !places.contains_key(mount))
+            .map(|mount| mount.as_str().to_owned());
+        let mounts = self.mounts.iter().cloned().map(|mount| FileMount {
+            path: FilePath::parse(&mount.path).map_or(mount.path, place_of),
+            ..mount
+        });
+        let scope = Self {
+            mounts: mounts.collect(),
+            reachable: reachable.map(|paths| paths.into_iter().map(place_of).collect()),
+            unknown,
+        };
+        Ok((real, scope))
+    }
+
+    /// Refuses a deletion or a move while the real place of a mount is unknown: it could empty the
+    /// volume.
+    ///
+    /// # Errors
+    ///
+    /// A conflict that names the mount.
+    pub fn certain(&self) -> Result<(), Box<Problem>> {
+        let Some(path) = &self.unknown else {
+            return Ok(());
+        };
+        Err(Box::new(refuse(
+            Kind::Conflict,
+            &format!(
+                "The container does not tell where the volume at {path} really is, so nothing is \
+                 deleted or moved."
+            ),
+            "mountUnknown",
+            &[("path", path)],
+        )))
+    }
+
     /// Parses `path` and refuses the kernel's paths and the ones the debug container does not
     /// reach.
     ///

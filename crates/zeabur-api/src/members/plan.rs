@@ -28,8 +28,8 @@ use super::directory::{IdentityKind, Named, setup_links};
 use super::handlers::{directory, issuer_of};
 use super::tokens::{self, IssuedTokenView};
 use super::writes::{
-    INVITE_SECONDS, SetupLinkView, admin_patch, bad, is_username, link, made_invitation, new_user,
-    refuse, user_object,
+    INVITE_SECONDS, SetupLinkView, admin_patch, bad, end_others, is_username, link,
+    made_invitation, new_user, refuse, user_object,
 };
 use crate::error::{ApiError, Problems, read_problem, to_json};
 use crate::extract::Json;
@@ -1009,13 +1009,18 @@ pub(crate) async fn apply(
     }
     let writes = present(cluster, username_of(&change), writes).await?;
     let applied = crate::writes::carry_out(cluster, &writes).await?;
-    let invited = writes.iter().any(|w| {
+    let invitation = writes.iter().rfind(|w| {
         w.target.is(super::GROUP, "invitations") && matches!(w.write, Write::Create { .. })
     });
-    if let Some(used) = &state.used
-        && invited
-    {
-        used(zeabur_telemetry::Feature::MemberInvited);
+    if let Some(invitation) = invitation {
+        if let Some(used) = &state.used {
+            used(zeabur_telemetry::Feature::MemberInvited);
+        }
+        // The plan deletes the links it read; another one may be made since.
+        let made = &invitation.target.name;
+        if let Err(error) = end_others(cluster, namespace, username_of(&change), made).await {
+            return Err(crate::writes::after(error, applied));
+        }
     }
     let issued = match requested {
         Some((name, seconds)) => {

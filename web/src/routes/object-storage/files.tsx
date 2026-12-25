@@ -1,7 +1,10 @@
 // An object store's Files tab: a bucket's folders and objects, read and changed through the store's
 // S3 gateway by Zeabur, which holds the keys.
+import HardDrivesIcon from "~icons/ph/hard-drives"
+
 import { pathOf, prefixOf, type BucketPlace } from "@/api/bucket-files"
 import { toProblem } from "@/api/client"
+import { EmptyPage } from "@/components/empty-page"
 import { FileManager } from "@/components/files/manager"
 import { useSize } from "@/components/files/uploads"
 import { useGate, useGateReason } from "@/components/gate"
@@ -11,12 +14,6 @@ import { useT } from "@/i18n"
 import type { ObjectStorage } from "@/model/object-storage"
 import { bucketSource } from "@/routes/object-storage/bucket-source"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-} from "@zeabur-oss/design-system/components/empty"
 
 /** A folder of a bucket, or an object open in it. */
 export interface BucketAt {
@@ -78,15 +75,10 @@ export function BucketFilesTab({
 function NoBuckets({ onOverview }: { onOverview: () => void }) {
   const t = useT()
   return (
-    <Empty size="sm">
-      <EmptyHeader>
-        <EmptyDescription>{t("bucketFiles.noBuckets")}</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" size="sm" onClick={onOverview}>
-          {t("bucketFiles.openOverview")}
-        </Button>
-      </EmptyContent>
-    </Empty>
+    <EmptyPage icon={HardDrivesIcon} title={t("s3.noBuckets")} text={t("bucketFiles.noBuckets")}>
+      <Button variant="outline" size="sm" onClick={onOverview}>
+        {t("bucketFiles.openOverview")}
+      </Button>
+    </EmptyPage>
   )
 }

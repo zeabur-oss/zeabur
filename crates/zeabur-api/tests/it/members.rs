@@ -2,11 +2,13 @@
 
 #[cfg(test)]
 mod tests {
+    use axum::Router;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::Settings;
     use zeabur_api::members::access::{Holder, ProjectRole, baseline_binding, role_binding};
     use zeabur_api::settings::IdentitySettings;
+    use zeabur_core::problem::{AppliedObject, Status};
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
@@ -1060,6 +1062,99 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
     }
 
+    /// Plans an invitation of `username`, `count` times before any is applied.
+    async fn plans(app: &Router, username: &str, count: usize) -> Vec<Value> {
+        let invite = json!({"op": "invite", "username": username});
+        let mut plans = Vec::new();
+        for _ in 0..count {
+            let (status, plan) = send(app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            plans.push(plan);
+        }
+        plans
+    }
+
+    async fn apply_invitation(app: &Router, username: &str, plan: &Value) -> (StatusCode, Value) {
+        let body = json!({"change": {"op": "invite", "username": username},
+                          "writes": plan["writes"]});
+        send(app, "POST", "/api/v1/members/apply", Some(&body)).await
+    }
+
+    #[tokio::test]
+    async fn of_two_links_planned_at_once_only_the_one_applied_last_works() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let plans = plans(&app, "bob", 2).await;
+        // The first plan is applied again at the end: its link was ended, so it is made again.
+        for plan in [&plans[0], &plans[1], &plans[0]] {
+            let (status, body) = apply_invitation(&app, "bob", plan).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(
+                invitations_of(&cluster, "bob"),
+                [plan["link"]["name"].as_str().unwrap()]
+            );
+        }
+        let (status, _) = apply_invitation(&app, "bob", &plans[0]).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(
+            invitations_of(&cluster, "bob"),
+            [plans[0]["link"]["name"].as_str().unwrap()]
+        );
+    }
+
+    /// Someone else can make a link for a member between the write of their `User` and that of
+    /// their first link; a link of a removed member of the same name can be left too.
+    #[tokio::test]
+    async fn the_first_link_of_a_new_member_ends_any_other() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let plans = plans(&app, "cy", 1).await;
+        cluster.update(|s| {
+            s.dynamic.push(object(
+                "Invitation",
+                "inv-cy",
+                json!({"user": "cy", "tokenHash": format!("sha256:{}", "0".repeat(64)), "expiresAt": 4_000_000_000_i64}),
+                json!({"identity.zeabur.com/user": "cy"}),
+            ));
+        });
+        let (status, body) = apply_invitation(&app, "cy", &plans[0]).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            invitations_of(&cluster, "cy"),
+            [plans[0]["link"]["name"].as_str().unwrap()]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_link_that_could_not_end_an_older_one_says_so() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let plans = plans(&app, "bob", 2).await;
+        let (status, body) = apply_invitation(&app, "bob", &plans[0]).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let older = plans[0]["link"]["name"].as_str().unwrap();
+        cluster.update(|s| {
+            s.write_refusals.insert(
+                format!("Invitation/{older}"),
+                Status::new(500, "InternalError", "etcd is slow"),
+            );
+        });
+        let (status, problem) = apply_invitation(&app, "bob", &plans[1]).await;
+        assert!(status.is_server_error(), "{status}: {problem}");
+        assert_eq!(problem["summary"]["key"], "members.olderLink");
+        assert_eq!(problem["summary"]["params"]["name"], "bob");
+        let made: Vec<AppliedObject> = serde_json::from_value(problem["applied"].clone()).unwrap();
+        assert!(
+            made.iter()
+                .any(|o| o.verb == "create" && plans[1]["link"]["name"] == o.name.as_str())
+        );
+
+        let path = "/api/v1/members/bob/setup-links";
+        let (status, problem) = send(&app, "POST", path, Some(&json!({}))).await;
+        assert!(status.is_server_error(), "{status}: {problem}");
+        assert_eq!(problem["summary"]["key"], "members.olderLink");
+    }
+
     #[tokio::test]
     async fn a_deletion_of_an_object_already_gone_is_done_and_another_members_object_is_refused() {
         let cluster = signed_in("zeabur:ada");
@@ -1111,7 +1206,7 @@ mod tests {
     /// Turning on AAL3 needs a device-bound passkey of your own, so you can still sign in after.
     #[tokio::test]
     async fn aal3_turns_on_only_for_an_admin_with_a_device_bound_passkey() {
-        let aal3 = json!({"adminAal3": true});
+        let aal3 = json!({"adminSignIn": "device-bound-passkey"});
         let uri = "/api/v1/settings/sign-in";
         let (status, problem) = call(&signed_in("zeabur:bob"), "PUT", uri, Some(&aal3)).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
@@ -1134,25 +1229,39 @@ mod tests {
         assert_eq!(
             (
                 &before["teams"],
-                &before["adminAal3"],
+                &before["adminSignIn"],
                 &before["deviceBoundPasskey"]
             ),
-            (&json!("single"), &json!(false), &json!(true))
+            (&json!("single"), &json!("two-factor"), &json!(true))
         );
         let (status, after) = call(
             &bound,
             "PUT",
             "/api/v1/settings/sign-in",
-            Some(&json!({"adminAal3": true, "teams": "multiple"})),
+            Some(&json!({"adminSignIn": "device-bound-passkey", "teams": "multiple"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{after}");
         assert_eq!(
-            (&after["teams"], &after["adminAal3"]),
-            (&json!("multiple"), &json!(true))
+            (&after["teams"], &after["adminSignIn"]),
+            (&json!("multiple"), &json!("device-bound-passkey"))
         );
         assert_eq!(after["storedIn"]["name"], "zeabur-identity-settings");
         assert_eq!(after["storedIn"]["namespace"], NS);
+        assert_eq!(writes(&bound).len(), 1, "both settings in one write");
+
+        let (status, off) = call(
+            &bound,
+            "PUT",
+            uri,
+            Some(&json!({"adminSignIn": "two-factor"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{off}");
+        assert_eq!(
+            (&off["teams"], &off["adminSignIn"]),
+            (&json!("multiple"), &json!("two-factor"))
+        );
     }
 
     #[tokio::test]
@@ -1164,7 +1273,13 @@ mod tests {
             .with_settings(settings())
             .with_used(used)
             .router();
-        let (status, _) = send(&app, "PUT", uri, Some(&json!({"adminAal3": true}))).await;
+        let (status, _) = send(
+            &app,
+            "PUT",
+            uri,
+            Some(&json!({"adminSignIn": "device-bound-passkey"})),
+        )
+        .await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(taken(&seen), Vec::<Feature>::new());
         let (status, body) = send(&app, "PUT", uri, Some(&json!({"teams": "multiple"}))).await;

@@ -66,12 +66,14 @@ interface Shown {
 export function DatabaseOverview({
   events,
   onLogs,
+  onEvents,
   ...shown
 }: Shown & {
   events: Event[]
   onLogs: (pod: string) => void
+  onEvents: () => void
 }) {
-  const { project, database, onTab } = shown
+  const { project, database } = shown
   const whole = useQuery(projectQuery(project)).data
   const troubled = whole
     ? workloadsOf(database, whole).find((s) => (s.diagnoses?.length ?? 0) > 0)
@@ -108,7 +110,7 @@ export function DatabaseOverview({
       <Unusable errors={[...(database.errors ?? []), ...(database.backups.errors ?? [])]} />
       <Cautions project={project} database={database} />
       <Backups {...shown} recent={recent} />
-      <Warnings events={events} onEvents={() => onTab("events")} />
+      <Warnings events={events} onEvents={onEvents} />
     </div>
   )
 }

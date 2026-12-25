@@ -10,7 +10,7 @@ test("without the right to read the backups, the tab names it and the other tabs
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Backups" }).click()
   // The overview has a "Details" button too.
-  await expect(page.getByRole("main")).toContainText("needs more rights")
+  await expect(page.getByRole("main")).toContainText("You can't see")
   await page.getByRole("button", { name: "Details", exact: true }).click()
   await expect(page.getByRole("main")).toContainText("list deployments.apps")
   await expect(page.getByRole("button", { name: "Copy ClusterRole" })).toBeEnabled()
@@ -24,7 +24,7 @@ test("without the right to read the components, the tab names it and the other t
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Components" }).click()
   // The overview has a "Details" button too.
-  await expect(page.getByRole("main")).toContainText("needs more rights")
+  await expect(page.getByRole("main")).toContainText("You can't see")
   await page.getByRole("button", { name: "Details", exact: true }).click()
   await expect(page.getByRole("main")).toContainText(
     "get/list customresourcedefinitions.apiextensions.k8s.io",

@@ -77,7 +77,7 @@ export function DatabaseSettings({
     )
   return (
     <div className="flex flex-col gap-6">
-      <ModeSwitch tab="settings" mode={mode} onMode={onMode}>
+      <ModeSwitch mode={mode} onMode={onMode}>
         {mode ? null : (
           <PartNav label={t("db.settings")} parts={parts} name={(part) => t(`part.${part}`)} />
         )}

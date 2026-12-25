@@ -87,6 +87,7 @@ aws-lc-rs.workspace = true
 zeabur-kube = { workspace = true, features = ["memory"] }
 zeabur-registry = { workspace = true, features = ["fake"] }
 zeabur-test-support = { workspace = true, features = ["allocations", "sandbox", "scene", "tls"] }
+zeabur-identity-core.workspace = true
 zeabur-ui = { workspace = true, features = ["interface"] }
 http-body-util.workspace = true
 tokio-tungstenite.workspace = true

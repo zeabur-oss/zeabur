@@ -2,11 +2,13 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import DatabaseIcon from "~icons/ph/database"
 import HardDrivesIcon from "~icons/ph/hard-drives"
+import StackIcon from "~icons/ph/stack"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
 import { databasesQuery, nodesQuery, projectQuery, toolsQuery } from "@/api/queries"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods } from "@/components/dock/tabs"
+import { EmptyPage } from "@/components/empty-page"
 import { GateNote, useClusterAdmin, useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -19,12 +21,6 @@ import { formatAgo } from "@/lib/format"
 import { usePlace } from "@/lib/place"
 import { podRuns, shortPodName, type Pod } from "@/model/service"
 import { firstPlace, terminalPlaces, type TerminalPlace } from "@/model/terminal-places"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
 
 const KUBECTL = "kubectl"
 const SERVERS = "servers"
@@ -59,12 +55,12 @@ export function TerminalPicker({ autoFocus = false }: { autoFocus?: boolean }) {
           </PlacePanel>
         </>
       ) : (
-        <Empty className="flex-1">
-          <EmptyHeader>
-            <EmptyTitle>{t("dock.emptyTitle")}</EmptyTitle>
-            <EmptyDescription>{t("dock.emptyBody")}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <EmptyPage
+          icon={TerminalWindowIcon}
+          title={t("dock.emptyTitle")}
+          text={t("dock.emptyBody")}
+          framed
+        />
       )}
     </div>
   )
@@ -158,14 +154,7 @@ function Chosen({
   tools: ToolsPod[]
 }) {
   const t = useT()
-  if (!choice)
-    return (
-      <Empty className="flex-1">
-        <EmptyHeader>
-          <EmptyTitle>{t("project.noServices")}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    )
+  if (!choice) return <EmptyPage icon={StackIcon} title={t("project.noServices")} framed />
   if (choice.kind === "servers") return <Servers />
   if (choice.kind === "kubectl") return <Kubectl project={project} pods={tools} />
   return <Replicas project={project} place={choice.place} />

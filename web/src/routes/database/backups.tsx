@@ -1,13 +1,14 @@
 // A database's Backups tab: how far back it can be restored, its backups, and what a restore left
 // to do.
 import { useState, type ReactNode } from "react"
+import ArchiveIcon from "~icons/ph/archive"
 import CaretRightIcon from "~icons/ph/caret-right"
-import InfoIcon from "~icons/ph/info"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { More } from "@/components/bits"
+import { EmptyLine, EmptyPage } from "@/components/empty-page"
 import { GateTip, useGate } from "@/components/gate"
 import { InstallAlert } from "@/components/install-alert"
 import { ListRow } from "@/components/list-row"
@@ -39,7 +40,6 @@ import {
   useStartBackups,
 } from "@/routes/database/backup-settings"
 import { DatabaseRestore, DatabaseRestores } from "@/routes/database/restore"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import {
@@ -76,10 +76,11 @@ export function DatabaseBackups({
   const close = () => setOpen(undefined)
   if (database.unmanaged)
     return (
-      <Alert>
-        <InfoIcon aria-hidden="true" />
-        <AlertDescription>{t("db.backup.unmanaged")}</AlertDescription>
-      </Alert>
+      <EmptyPage
+        icon={ArchiveIcon}
+        title={t("db.backup.unmanagedTitle")}
+        text={t("db.backup.unmanaged")}
+      />
     )
   const props = { project, database, onOpen: setOpen }
   return (
@@ -423,7 +424,9 @@ function RunList(props: TabProps) {
       <ul className="flex flex-col divide-y divide-main">
         {archiveFailure ? <ArchiveFailure failure={archiveFailure} /> : null}
         {runs.length === 0 ? (
-          <li className="px-4 py-3 type-body text-secondary">{t("backups.noRun")}</li>
+          <li>
+            <EmptyLine>{t("backups.noRun")}</EmptyLine>
+          </li>
         ) : null}
         {(all ? runs : runs.slice(0, SHOWN)).map((run) => (
           <RunRow key={run.name} {...props} run={run} />

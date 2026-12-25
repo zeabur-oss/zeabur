@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { lazy, Suspense, useState, type PointerEvent, type ReactNode } from "react"
 
 import { historyQuery } from "@/api/queries"
+import { EmptyLine } from "@/components/empty-page"
 import { Ago, Hint, Segmented } from "@/components/bits"
 import { LineButton } from "@/components/overview-card"
 import { LoadingRows } from "@/components/page"
@@ -220,7 +221,7 @@ function HappenedList({
           </Timeline>
         </div>
       ) : lane.failed ? null : (
-        <p className="px-4 py-3 type-body text-secondary">{lane.none ?? t("recent.nothing")}</p>
+        <EmptyLine>{lane.none ?? t("recent.nothing")}</EmptyLine>
       )}
       <Notes notes={said} />
     </>

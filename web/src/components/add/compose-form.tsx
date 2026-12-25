@@ -10,7 +10,6 @@ import {
   composeConversionQuery,
   creatableQuery,
   databasesQuery,
-  nodesQuery,
   objectStorageQuery,
   templatesQuery,
 } from "@/api/queries"
@@ -25,11 +24,10 @@ import type { PlanAsk } from "@/components/plan/planner"
 import { TextFile } from "@/components/text-file"
 import { useT, type Translate } from "@/i18n"
 import {
-  composeChanges,
+  composeChange,
   differences,
   imageServices,
   managedOffer,
-  portsOf,
   type ComposeChoices,
   type ComposeService,
   type Conversion,
@@ -60,13 +58,12 @@ type Finding = ComposeService["findings"][number]
 type Offer = ReturnType<typeof managedOffer>
 type Files = Record<string, string>
 
-/** What the project allows and has, for turning the file into objects. */
+/** What the project allows and has, for the choices of each service. */
 function useComposeContext(project: string) {
   const domains = useQuery(clusterQuery).data?.domains ?? {}
   const options = imageOptions(rightsOf(useQuery(creatableQuery(project)).data))
   const operators = useQuery(databasesQuery(project)).data?.operators ?? []
   const store = useQuery(objectStorageQuery(project)).data
-  const nodes = useQuery(nodesQuery).data?.items.length || 1
   const templates = useQuery(templatesQuery).data?.items ?? []
   const gates = useGates(project)
   const databases = gates("changeDatabases").open
@@ -81,7 +78,7 @@ function useComposeContext(project: string) {
       missingTemplate(engine, templates) ||
       unfinishedRequirement(engine, templates, installations) !== undefined,
   )
-  return { domains, options, nodes, templates, states, mayCreate, taken }
+  return { domains, options, states, mayCreate, taken }
 }
 
 /** Each engine the project can make, and whether its operator is ready. One is offered
@@ -139,19 +136,16 @@ function useChoices(
 function differencesOf(
   conversion: Conversion | undefined,
   offers: Map<string, Offer>,
-  context: Parameters<typeof differences>[3],
 ): Map<string, Difference[]> {
   const out = new Map<string, Difference[]>()
   for (const service of conversion?.services ?? []) {
-    const offer = offers.get(service.name)
-    if (conversion && offersEngine(offer))
-      out.set(service.name, differences(conversion, service, offer.engine, context))
+    if (offersEngine(offers.get(service.name))) out.set(service.name, differences(service))
   }
   return out
 }
 
-/** "Docker Compose": the server reads the file; each service is planned as the "Docker image"
- * form plans one, and each database image as the database form, in one plan. */
+/** "Docker Compose": the server reads the file, and creates its services with the choices made here
+ * in one plan. */
 export function ComposeForm({ project }: { project: string }) {
   const t = useT()
   const navigate = useNavigate()
@@ -164,11 +158,7 @@ export function ComposeForm({ project }: { project: string }) {
     conversion,
     context,
   )
-  const diffs = differencesOf(conversion, offers, {
-    project,
-    nodes: context.nodes,
-    templates: context.templates,
-  })
+  const diffs = differencesOf(conversion, offers)
   const made = (conversion?.services ?? []).filter((s) => s.image)
   const problems = problemsOf(t, made, choices.published, context.taken)
   const check = useCheck(reading || !!error || made.length === 0 || problems.size > 0)
@@ -178,7 +168,7 @@ export function ComposeForm({ project }: { project: string }) {
     title: t("add.composePlan", made.length),
     via: "compose",
     view: router.buildLocation(place).href,
-    changes: conversion ? composeChanges(conversion, choices, { project, ...context }) : [],
+    changes: conversion ? [composeChange({ yaml, envFiles }, conversion, choices)] : [],
     notes: conversion ? notesOf(t, conversion, offers, diffs, choices.managed, envFiles) : [],
   })
   return (
@@ -471,7 +461,7 @@ function ServiceRow({
             onManaged={onManaged}
           />
           {runs ? <ServiceFacts service={service} /> : null}
-          {runs && portsOf(service).length > 0 ? domain : null}
+          {runs && service.ports.length > 0 ? domain : null}
           {problem ? (
             <span className="type-meta text-destructive" role="alert">
               {problem}
@@ -578,7 +568,7 @@ function PublicDomain({
 /** Ports, volumes, what it waits for, and what is left out. */
 function ServiceFacts({ service }: { service: ComposeService }) {
   const t = useT()
-  const ports = portsOf(service)
+  const { ports } = service
   const sep = t("common.sep")
   const lines = [
     ports.length > 0 ? t("add.composePorts", ports.join(sep)) : "",

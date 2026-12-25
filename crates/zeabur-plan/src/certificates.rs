@@ -398,7 +398,7 @@ impl Planner<'_> {
                 self.check_chosen_issuer(name, &hostname)?;
                 self.use_issuer(index, &route.name, &hostname, name)
             }
-            CertificateSource::Own { .. } if issuing_others(&self.current(index), &hostname)? => {
+            CertificateSource::Own { .. } if issuing_others(self.current(index), &hostname)? => {
                 self.move_to_own(route, index, &hostname)
             }
             CertificateSource::Own { .. } => self.use_own(index, &route.name, &hostname),
@@ -414,11 +414,11 @@ impl Planner<'_> {
         hostname: &str,
     ) -> Result<(), PlanError> {
         let current = self.current(index);
-        let meta = meta_of(&current)?;
+        let meta = meta_of(current)?;
         let ingress = route.name.as_str();
         let in_maintenance = self.maintenance_ingress(ingress, hostname).is_some();
         refuse_move(&meta, ingress, hostname, in_maintenance)?;
-        let services = read_ingress(&current)?
+        let services = read_ingress(current)?
             .spec
             .unwrap_or_default()
             .rules
@@ -436,9 +436,10 @@ impl Planner<'_> {
             let spec = errors_spec(&self.page_server()?);
             self.created_middleware(pages, None, spec)?;
         }
+        let current = self.current(index);
         let namespace = self.input.snapshot.namespace.clone();
-        let body = moved_ingress(&current, &namespace, &name, hostname, pages.as_deref())?;
-        let issued = listed_secret(&current, hostname)?;
+        let body = moved_ingress(current, &namespace, &name, hostname, pages.as_deref())?;
+        let issued = listed_secret(current, hostname)?;
         self.remove_domain(route, hostname)?;
         if let Some(issued) = issued {
             self.delete_issued(&issued, ingress)?;
@@ -462,8 +463,8 @@ impl Planner<'_> {
         issuer: &str,
     ) -> Result<(), PlanError> {
         let current = self.current(index);
-        let annotations = meta_of(&current)?.annotations;
-        let tls = tls_of(&current)?;
+        let annotations = meta_of(current)?.annotations;
+        let tls = tls_of(current)?;
         let own = own_secret_name(ingress, hostname);
         let mut operations = Self::annotate(annotations.as_ref(), Some(issuer));
         let entry = listed(&tls, hostname);
@@ -471,7 +472,7 @@ impl Planner<'_> {
         if entry.is_none() || replaced {
             let entries =
                 with_own_entry(&tls, hostname, &issued_secret_name(ingress, hostname, &tls));
-            operations.extend(Self::set_tls(&current, &entries)?);
+            operations.extend(Self::set_tls(current, &entries)?);
         }
         let changed = !operations.is_empty();
         self.patch(index, operations)?;
@@ -507,11 +508,11 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let checked = self.checked(hostname)?;
         let current = self.current(index);
-        let annotations = meta_of(&current)?.annotations;
+        let annotations = meta_of(current)?.annotations;
         let named = annotations
             .as_ref()
             .is_some_and(|a| a.contains_key(CLUSTER_ISSUER) || a.contains_key(ISSUER));
-        let others: Vec<String> = rule_hosts(&current)?
+        let others: Vec<String> = rule_hosts(current)?
             .into_iter()
             .filter(|h| h != hostname)
             .collect();
@@ -526,18 +527,18 @@ impl Planner<'_> {
                 ),
             ));
         }
-        let tls = tls_of(&current)?;
+        let tls = tls_of(current)?;
         let secret = own_secret_name(ingress, hostname);
         let previous = listed(&tls, hostname).and_then(|t| t.secret_name.clone());
         let mut operations = Self::annotate(annotations.as_ref(), None);
         if previous.as_deref() != Some(secret.as_str()) {
             operations.extend(Self::set_tls(
-                &current,
+                current,
                 &with_own_entry(&tls, hostname, &secret),
             )?);
         }
         self.patch(index, operations)?;
-        let owner = owner_of(&meta_of(&current)?);
+        let owner = owner_of(&meta_of(self.current(index))?);
         self.own_secret(&secret, owner.as_ref(), &checked)?;
         if let Some(previous) = previous.filter(|p| named && *p != secret) {
             self.delete_issued(&previous, ingress)?;

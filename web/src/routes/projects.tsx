@@ -1,22 +1,17 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, useNavigate } from "@tanstack/react-router"
+import FolderIcon from "~icons/ph/folder-simple"
+import LockSimpleIcon from "~icons/ph/lock-simple"
 
 import { isStatus, toProblem } from "@/api/client"
 import { projectsQuery } from "@/api/queries"
+import { EmptyPage } from "@/components/empty-page"
 import { NewProjectButton } from "@/components/new-project"
 import { OtherServices } from "@/components/other-services"
 import { Problem } from "@/components/problem"
 import { ProjectCollection } from "@/components/project-card"
 import { useT } from "@/i18n"
 import { readable } from "@/model/project"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
@@ -27,17 +22,11 @@ const route = getRouteApi("/projects")
 function NoProjects({ denied }: { denied: boolean }) {
   const t = useT()
   return (
-    <Empty size="sm">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="empty" seed="projects" />
-        </EmptyMedia>
-        <EmptyTitle>{t("cluster.noProjects")}</EmptyTitle>
-        <EmptyDescription>
-          {denied ? t("projects.noneDenied") : t("projects.noneBody")}
-        </EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <EmptyPage
+      icon={FolderIcon}
+      title={t("cluster.noProjects")}
+      text={t(denied ? "projects.noneDenied" : "home.firstProject.body")}
+    />
   )
 }
 
@@ -71,15 +60,11 @@ export function ProjectsPage() {
         <Skeleton variant="card" className="h-50" />
       ) : projects.isError ? (
         isStatus(projects.error, 403) ? (
-          <Empty variant="outline">
-            <EmptyHeader>
-              <EmptyMedia>
-                <Illustration kind="forbidden" />
-              </EmptyMedia>
-              <EmptyTitle>{t("projects.forbiddenTitle")}</EmptyTitle>
-              <EmptyDescription>{toProblem(projects.error).detail}</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
+          <EmptyPage
+            icon={LockSimpleIcon}
+            title={t("projects.forbiddenTitle")}
+            text={toProblem(projects.error).detail}
+          />
         ) : (
           <Problem error={projects.error} />
         )

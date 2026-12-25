@@ -18,6 +18,7 @@ use zeabur_builder_api::build_run::{self, BuildRun};
 use zeabur_builder_api::cluster_builder::{ClusterBuilder, Credential, Planner};
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, annotations, labels};
+use zeabur_model::adapters::images::{repository, tag};
 use zeabur_model::readiness::{self, Condition as SentCondition, GenericStatus, Readiness};
 use zeabur_model::{Health, placement};
 
@@ -386,16 +387,6 @@ impl From<build_run::PlanReport> for PlanReport {
     }
 }
 
-/// The repository of an image reference: without its digest and tag.
-#[must_use]
-pub fn repository(image: &str) -> &str {
-    let image = image.split_once('@').map_or(image, |(name, _)| name);
-    match image.rsplit_once(':') {
-        Some((name, tag)) if !tag.contains('/') => name,
-        _ => image,
-    }
-}
-
 /// How a `Build` reads its Git repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -615,12 +606,6 @@ pub fn runs_latest(image: &str, build: &ZeaburBuilderBuild) -> bool {
     if let (Some(have), Some(want)) = (digest(image), digest(latest)) {
         return have == want;
     }
-    let tag = |image: &str| {
-        let name = image.split_once('@').map_or(image, |(name, _)| name);
-        name.strip_prefix(repository(name))
-            .filter(|tag| !tag.is_empty())
-            .map(str::to_owned)
-    };
     tag(image).is_some() && tag(image) == tag(latest)
 }
 

@@ -185,6 +185,28 @@ export const AddressKind = {
 } as const
 
 /**
+ * The ways an admin account may sign in, from the weakest to the strictest.
+ */
+export type AdminSignIn = (typeof AdminSignIn)[keyof typeof AdminSignIn]
+
+export const AdminSignIn = {
+  any: "any",
+  "two-factor": "two-factor",
+  passkey: "passkey",
+  "device-bound-passkey": "device-bound-passkey",
+} as const
+
+/**
+ * The ways to sign in that Zeabur sets. The others are set by hand.
+ */
+export type AdminSignInChoice = (typeof AdminSignInChoice)[keyof typeof AdminSignInChoice]
+
+export const AdminSignInChoice = {
+  "two-factor": "two-factor",
+  "device-bound-passkey": "device-bound-passkey",
+} as const
+
+/**
  * A node a problem is on.
  */
 export type AffectedNode = {
@@ -1707,6 +1729,47 @@ export type ImageServiceChange = {
 }
 
 /**
+ * The files `env_file` names, and `.env`, as in [`ComposeRequest::env_files`].
+ */
+export type ComposeChangeEnvFiles = { [key: string]: string }
+
+/**
+ * The public hostname of each service that gets one, by Kubernetes name.
+ */
+export type ComposeChangePublished = { [key: string]: string }
+
+/**
+ * A [`crate::Change::Compose`].
+ */
+export type ComposeChange = {
+  /** The files `env_file` names, and `.env`, as in [`ComposeRequest::env_files`]. */
+  envFiles?: ComposeChangeEnvFiles
+  /** The services an operator makes in place of their image, by Kubernetes name. */
+  managed?: string[]
+  /** The public hostname of each service that gets one, by Kubernetes name. */
+  published?: ComposeChangePublished
+  /** The Compose file, YAML. */
+  yaml: string
+}
+
+/**
+ * A [`Change::CreateObjectStorage`].
+ */
+export type NewObjectStorage = {
+  /** The S3 names of its buckets. */
+  buckets?: string[]
+  /** The store's name. */
+  name: string
+  /** The disk its files are on, a Kubernetes quantity such as `10Gi`. */
+  storage: string
+  /**
+   * The `StorageClass` of its disks; the cluster's default when left out.
+   * @nullable
+   */
+  storageClass?: string | null
+}
+
+/**
  * The `stringData` keys whose values the apply makes as random bytes, by key. The plan
  * shows a stand-in for each.
  */
@@ -2137,6 +2200,12 @@ export type Change =
     }
   | (ImageServiceChange & {
       op: "createImageService"
+    })
+  | (ComposeChange & {
+      op: "compose"
+    })
+  | (NewObjectStorage & {
+      op: "createObjectStorage"
     })
   | (CopyS3KeysChange & {
       op: "copyS3Keys"
@@ -5967,6 +6036,17 @@ export type ReleaseInput = {
 }
 
 /**
+ * Why `apply` refuses a value of a release.
+ */
+export type ReleaseProblem = {
+  /** The dotted path of the value; empty for the values as a whole. */
+  at: string
+  /** `<path>: <what is wrong>`, in English. */
+  detail: string
+  summary?: Message | null
+}
+
+/**
  * The schema of each value, by name.
  */
 export type ValuesSchemaProperties = { [key: string]: { [key: string]: unknown } }
@@ -6014,11 +6094,8 @@ export type ComponentRelease = {
    * generates.
    */
   layer: ComponentReleaseLayer
-  /**
-   * How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
-   * is here.
-   */
-  problems: string[]
+  /** What is wrong with the values. `apply` refuses while one is here. */
+  problems: ReleaseProblem[]
   /** The release, the key in `values.<component>.releases`. */
   release: string
   /**
@@ -6517,6 +6594,29 @@ export type Finding =
     }
 
 /**
+ * What an operator makes in place of a service's image.
+ */
+export type ManagedService = {
+  /**
+   * How many members it has.
+   * @minimum 0
+   */
+  members: number
+  /**
+   * The port services reach it on.
+   * @minimum 0
+   */
+  port: number
+  /** The disk of each member, a Kubernetes quantity. */
+  storage: string
+  /**
+   * The version it runs, when that is not the image's.
+   * @nullable
+   */
+  version?: string | null
+}
+
+/**
  * What a variable that points at a database holds.
  */
 export type Part = (typeof Part)[keyof typeof Part]
@@ -6583,10 +6683,12 @@ export type ComposeService = {
    * @nullable
    */
   image?: string | null
+  managed?: ManagedService | null
   /** Its Kubernetes name, a DNS label. */
   name: string
   /**
-   * The TCP ports it listens on (`ports` targets, then `expose`), without repeats.
+   * The TCP ports it listens on (`ports` targets, then `expose`), without repeats. A database
+   * image whose service names none has its usual port.
    * @items.minimum 0
    */
   ports: number[]
@@ -14780,11 +14882,7 @@ export const Teams = {
  * A change of how admin accounts sign in. A field left out stays as it is.
  */
 export type SignInChange = {
-  /**
-   * Admin accounts sign in only with a device-bound passkey.
-   * @nullable
-   */
-  adminAal3?: boolean | null
+  adminSignIn?: AdminSignInChoice | null
   teams?: Teams | null
 }
 
@@ -14792,13 +14890,13 @@ export type SignInChange = {
  * How admin accounts sign in.
  */
 export type SignInSetting = {
-  /** Admin accounts sign in only with a device-bound passkey. */
-  adminAal3: boolean
+  /** The ways an admin account may sign in. */
+  adminSignIn: AdminSignIn
   /** Whether the person may change them, as far as their RBAC rules in that namespace tell. */
   canChange: AccessReview
   /**
-   * Whether the person is an admin account with a device-bound passkey, which turning on
-   * `adminAal3` needs.
+   * Whether the person is an admin account with a device-bound passkey, which
+   * `device-bound-passkey` needs.
    */
   deviceBoundPasskey: boolean
   /** The ConfigMap, when it could not be read. */
@@ -20377,8 +20475,8 @@ export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
+claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
  */
 export const planVolumeBackups = async (
   project: ProjectName,
@@ -20641,8 +20739,8 @@ export const getSetSignInSettingUrl = () => {
 /**
  * @summary Changes how admin accounts sign in, by writing Zeabur Identity's settings ConfigMap as you
 (created the first time). Who may: whoever may update (and create) the ConfigMap
-`zeabur-identity-settings` in Zeabur Identity's namespace. Turning on `adminAal3` is refused
-unless you are an admin account with a device-bound passkey.
+`zeabur-identity-settings` in Zeabur Identity's namespace. `device-bound-passkey` is refused
+unless you are an admin account with one.
  */
 export const setSignInSetting = async (
   signInChange: SignInChange,

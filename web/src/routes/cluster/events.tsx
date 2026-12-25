@@ -1,18 +1,18 @@
-import { useQuery, type UseQueryResult } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
-import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import CaretRightIcon from "~icons/ph/caret-right"
+import CheckCircleIcon from "~icons/ph/check-circle"
+import PulseIcon from "~icons/ph/pulse"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { clusterEventsQuery } from "@/api/queries"
-import { Ago, Segmented } from "@/components/bits"
+import { Segmented } from "@/components/bits"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
+import { EventFacts, EventFrame, eventRowClass, EventRows } from "@/components/event-frame"
 import { FilterField } from "@/components/filter-field"
-import { UpdatedAt } from "@/components/freshness"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { FoldedRows, Sheet } from "@/components/section"
-import { StatusDot } from "@/components/status"
 import { NotRead } from "@/components/unreachable"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
@@ -20,29 +20,15 @@ import { objectPlace } from "@/lib/objects"
 import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { eventRows, eventWord, type EventRow } from "@/model/events"
-import { severity } from "@/model/severity"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import type { ClusterEventsSearch } from "@/routes/search"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 const route = getRouteApi("/cluster/events")
 
 type ClusterEvent = Schemas.ClusterEventView
 
-/** Rows drawn before "more" opens the rest. */
-const ROWS_SHOWN = 100
 const TYPING = 300
 
 export function EventsPage() {
@@ -52,69 +38,66 @@ export function EventsPage() {
   const events = useQuery(clusterEventsQuery(search))
   const set = (patch: Partial<ClusterEventsSearch>) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
+  if (events.isError)
+    return (
+      <ClusterFrame tab="events">
+        <NotListed error={events.error} />
+      </ClusterFrame>
+    )
   return (
     <ClusterFrame tab="events">
-      <div className="flex flex-col gap-3">
-        <Filters search={search} choices={events.data} onChange={set}>
-          <Refresh
-            at={events.dataUpdatedAt}
-            busy={events.isFetching}
-            onRefresh={() => void events.refetch()}
-          />
-        </Filters>
-        <Answer
-          events={events}
-          empty={
-            isFiltered(search)
-              ? t("clusterEvents.noMatch")
-              : search.type === "all"
-                ? t("clusterEvents.none")
-                : t("events.noWarnings")
-          }
-          filtered={isFiltered(search)}
-          onClear={() => set({ namespace: undefined, kind: undefined, q: undefined })}
-        />
-      </div>
+      <EventFrame
+        toolbar={<Filters search={search} choices={events.data} onChange={set} />}
+        note={events.data ? <Limits list={events.data} /> : undefined}
+        busy={events.isFetching}
+        onRefresh={() => void events.refetch()}
+      >
+        {events.data ? (
+          <div className={cn("flex flex-col", events.isPlaceholderData && "opacity-60")}>
+            <Listed
+              list={events.data}
+              search={search}
+              onClear={() => set({ namespace: undefined, kind: undefined, q: undefined })}
+            />
+          </div>
+        ) : (
+          <div className="p-3">
+            <LoadingRows label={t("common.loading")} rows={8} />
+          </div>
+        )}
+      </EventFrame>
     </ClusterFrame>
   )
 }
 
-const isFiltered = ({ namespace, kind, q }: ClusterEventsSearch) =>
-  [namespace, kind, q].some(Boolean)
-
-function Answer({
-  events,
-  empty,
-  filtered,
+/** The rows, or why there is none. An empty list is not proof that nothing happened: `Limits` under
+ * it says what it cannot hold. */
+function Listed({
+  list: { items, partial },
+  search,
   onClear,
 }: {
-  events: UseQueryResult<Schemas.ClusterEventList>
-  empty: string
-  filtered: boolean
+  list: Schemas.ClusterEventList
+  search: ClusterEventsSearch
   onClear: () => void
 }) {
   const t = useT()
-  if (events.isPending) return <LoadingRows label={t("common.loading")} rows={8} />
-  if (events.isError) return <NotListed error={events.error} />
-  const { items, partial } = events.data
-  if (items.length === 0)
+  if (items.length > 0)
+    return <EventRows rows={eventRows(items)}>{(row) => <Row row={row} />}</EventRows>
+  if ([search.namespace, search.kind, search.q].some(Boolean))
     return (
-      <NoEvents
-        title={partial ? t("clusterEvents.noneRead") : empty}
-        filtered={filtered}
-        partial={partial}
+      <NothingFound
+        title={t(partial ? "clusterEvents.noneRead" : "clusterEvents.noMatch")}
+        query={search.q}
+        clear={t("common.clearFilters")}
         onClear={onClear}
+        framed
       />
     )
-  return (
-    <div className={cn("@container flex flex-col gap-3", events.isPlaceholderData && "opacity-60")}>
-      <Sheet>
-        <FoldedRows items={eventRows(items)} limit={ROWS_SHOWN} keyOf={(row) => row.event.id}>
-          {(row) => <Row row={row} />}
-        </FoldedRows>
-      </Sheet>
-      <Limits list={events.data} />
-    </div>
+  return search.type === "all" ? (
+    <EmptyPage icon={PulseIcon} title={t("events.none")} framed />
+  ) : (
+    <EmptyPage icon={CheckCircleIcon} title={t("events.noWarnings")} framed />
   )
 }
 
@@ -128,6 +111,7 @@ function NotListed({ error }: { error: Error }) {
       what={t("clusterEvents.what")}
       missing={[{ group: "events.k8s.io", resources: ["events"], verbs: ["list"] }]}
       role="overview"
+      page
     />
   )
 }
@@ -136,42 +120,24 @@ function NotListed({ error }: { error: Error }) {
 function Limits({ list: { items, totalSize, partial } }: { list: Schemas.ClusterEventList }) {
   const t = useT()
   return (
-    <p className="type-meta text-secondary">
+    <>
       {t("common.sentences", [
         totalSize > items.length ? t("clusterEvents.newest", items.length, totalSize) : undefined,
         partial ? t("clusterEvents.partial") : undefined,
         t("clusterEvents.kept"),
       ])}
-    </p>
+    </>
   )
 }
 
-function Row({ row: { event, count, warning } }: { row: EventRow }) {
-  const t = useT()
-  const times = count > 1 ? t("clusterEvents.times", count) : undefined
+function Row({ row }: { row: EventRow }) {
   return (
-    <RowLink event={event}>
-      <span className="flex h-5 items-center">
-        <StatusDot health={warning ? severity.warningEvent : "idle"} />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex flex-wrap items-baseline gap-x-2">
-          <span className="sr-only">{warning ? t("events.warning") : t("events.normal")}</span>
-          <What event={event} />
-          <Whose event={event} />
-        </span>
-        <span className="type-mono break-words text-secondary" translate="no">
-          {event.note}
-        </span>
-        <span className="type-meta text-secondary @xl:hidden">
-          <Ago iso={event.lastSeenAt} />
-          {times ? `${t("common.sep")}${times}` : null}
-        </span>
-      </span>
-      <span className="flex shrink-0 flex-col items-end gap-0.5 type-meta text-secondary tabular-nums @max-xl:hidden">
-        <Ago iso={event.lastSeenAt} className="leading-5 text-main" />
-        {times}
-      </span>
+    <RowLink event={row.event}>
+      <EventFacts
+        row={row}
+        title={<What event={row.event} />}
+        about={<Whose event={row.event} />}
+      />
     </RowLink>
   )
 }
@@ -182,7 +148,7 @@ function What({ event }: { event: ClusterEvent }) {
   const word = eventWord(event)
   const name = event.service?.name ?? event.regarding?.name ?? ""
   return (
-    <span className="min-w-0 text-sm font-medium break-words text-main" title={event.reason}>
+    <span title={event.reason}>
       {word ? t(`event.word.${word}`, name) : `${name} ${event.reason}`}
     </span>
   )
@@ -194,7 +160,7 @@ function Whose({ event: { service, regarding } }: { event: ClusterEvent }) {
   if (!regarding) return null
   const { kind, namespace } = regarding
   return (
-    <span className="flex min-w-0 gap-x-2 type-meta text-secondary">
+    <>
       {namespace ? (
         <span className="truncate" translate="no">
           {namespace}
@@ -203,16 +169,14 @@ function Whose({ event: { service, regarding } }: { event: ClusterEvent }) {
       {service ? null : (
         <span>{kind === "Node" ? t("clusterEvents.server") : kindName(t, kind)}</span>
       )}
-    </span>
+    </>
   )
 }
-
-const rowClass = "flex w-full items-start gap-3 px-5 py-3 text-left type-body"
 
 /** Opens the service, the servers, or the object the event is about. */
 function RowLink({ event, children }: { event: ClusterEvent; children: ReactNode }) {
   const { service, regarding } = event
-  const className = cn(rowClass, "focus-inset hover:bg-v2-surface-hover")
+  const className = cn(eventRowClass, "focus-inset hover:bg-v2-surface-hover")
   const content = (
     <>
       {children}
@@ -234,7 +198,7 @@ function RowLink({ event, children }: { event: ClusterEvent; children: ReactNode
       </Link>
     )
   const place = regarding ? objectPlace(regarding) : undefined
-  if (!place) return <div className={rowClass}>{children}</div>
+  if (!place) return <div className={eventRowClass}>{children}</div>
   return (
     <Link
       to="/projects/$project/objects"
@@ -247,76 +211,30 @@ function RowLink({ event, children }: { event: ClusterEvent; children: ReactNode
   )
 }
 
-/** An empty list is not proof that nothing happened, so it says what it cannot hold: events
- * Kubernetes no longer keeps, and those past the limit of one read. */
-function NoEvents({
-  title,
-  filtered,
-  partial,
-  onClear,
-}: {
-  title: string
-  filtered: boolean
-  partial: boolean
-  onClear: () => void
-}) {
-  const t = useT()
-  return (
-    <Empty size="sm">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind={filtered ? "no-results" : "empty"} seed="cluster-events" />
-        </EmptyMedia>
-        <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>
-          {t("common.sentences", [
-            partial ? t("clusterEvents.partial") : undefined,
-            t("clusterEvents.kept"),
-          ])}
-        </EmptyDescription>
-      </EmptyHeader>
-      {filtered ? (
-        <EmptyContent>
-          <Button variant="outline" size="sm" onClick={onClear}>
-            {t("clusterEvents.clear")}
-          </Button>
-        </EmptyContent>
-      ) : null}
-    </Empty>
-  )
-}
-
 function Filters({
   search,
   choices,
   onChange,
-  children,
 }: {
   search: ClusterEventsSearch
   choices?: Schemas.ClusterEventList
   onChange: (patch: Partial<ClusterEventsSearch>) => void
-  children: ReactNode
 }) {
   const t = useT()
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="max-sm:-order-2">
-        <Segmented
-          label={t("events.show")}
-          value={search.type ?? "warnings"}
-          onChange={(value) => onChange({ type: value === "all" ? value : undefined })}
-          options={[
-            { value: "warnings", label: t("events.warnings") },
-            { value: "all", label: t("common.all") },
-          ]}
-        />
-      </div>
+    <>
+      <Segmented
+        label={t("events.show")}
+        value={search.type ?? "warnings"}
+        onChange={(value) => onChange({ type: value === "all" ? value : undefined })}
+        options={[
+          { value: "warnings", label: t("events.warnings") },
+          { value: "all", label: t("common.all") },
+        ]}
+      />
       <Whom search={search} choices={choices} onChange={onChange} />
       <TextFilter value={search.q ?? ""} onChange={(q) => onChange({ q: q || undefined })} />
-      <span className="ml-auto flex items-center gap-1 type-meta text-secondary max-sm:-order-1">
-        {children}
-      </span>
-    </div>
+    </>
   )
 }
 
@@ -383,29 +301,5 @@ function TextFilter({ value, onChange }: { value: string; onChange: (value: stri
       label={t("clusterEvents.filter")}
       slash
     />
-  )
-}
-
-function Refresh({ at, busy, onRefresh }: { at: number; busy: boolean; onRefresh: () => void }) {
-  const t = useT()
-  return (
-    <>
-      {at ? <UpdatedAt at={at} /> : null}
-      <Tooltip content={t("freshness.refresh")}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={onRefresh}
-          disabled={busy}
-          aria-busy={busy}
-          aria-label={t("freshness.refresh")}
-        >
-          <ArrowClockwiseIcon
-            aria-hidden="true"
-            className={cn(busy && "motion-safe:animate-spin motion-reduce:animate-pulse")}
-          />
-        </Button>
-      </Tooltip>
-    </>
   )
 }

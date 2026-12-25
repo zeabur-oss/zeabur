@@ -2,10 +2,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { useRef, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
+import ArticleIcon from "~icons/ph/article"
+import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
+import WarningIcon from "~icons/ph/warning"
 
 import { toProblem, type Schemas } from "@/api/client"
 import { followUrl, logHistoryQuery, logsQuery, type LogOptions } from "@/api/queries"
 import { Ago } from "@/components/bits"
+import { EmptyPage } from "@/components/empty-page"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
@@ -13,6 +17,7 @@ import { useT } from "@/i18n"
 import { isNotInstalled, isRefused, resourceOf } from "@/lib/status"
 import { around, type AroundRequest } from "@/model/request-log"
 import { failedBefore, logContainers, worstPod, type Pod, type Service } from "@/model/service"
+import { ComponentAction } from "@/routes/service/component-action"
 import { AroundNote, AroundPicker } from "@/routes/service/log-around"
 import { useLogStream } from "@/routes/service/log-stream"
 import {
@@ -29,12 +34,6 @@ import {
 } from "@/routes/service/log-toolbar"
 import { LogView, type Level, type LogLook } from "@/routes/service/log-view"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Spinner } from "@zeabur-oss/design-system/components/spinner"
@@ -109,13 +108,10 @@ export function LogsTab(props: LogsProps) {
 function NoPods({ picker }: { picker?: ReactNode }) {
   const t = useT()
   return (
-    <Empty variant="outline">
-      {picker}
-      <EmptyHeader>
-        <EmptyTitle>{t("logs.noPods")}</EmptyTitle>
-        <EmptyDescription>{t("logs.noPodsBody")}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <Frame>
+      {picker ? <div className="border-b border-main p-3">{picker}</div> : null}
+      <EmptyPage icon={ArticleIcon} title={t("logs.noPods")} text={t("logs.noPodsBody")} framed />
+    </Frame>
   )
 }
 
@@ -158,7 +154,18 @@ function useToolbar(
   const linesRef = useRef<string[]>(undefined)
   const { shell } = source
   return {
-    look: { filter, level, onLevel: setLevel, wrap, timestamps, linesRef },
+    look: {
+      filter,
+      level,
+      onLevel: setLevel,
+      onShowAll: () => {
+        setFilter("")
+        setLevel("all")
+      },
+      wrap,
+      timestamps,
+      linesRef,
+    },
     toolbar: {
       container,
       asked: containers.length > 1 ? container : undefined,
@@ -459,26 +466,29 @@ function History({
     const { error } = data.lines
     if (isNotInstalled(error))
       return (
-        <Empty className="flex-1" data-log-history="not-installed">
-          <EmptyHeader>
-            <EmptyTitle>{t("logs.historyNotInstalled")}</EmptyTitle>
-            <EmptyDescription>{t("logs.historyNotInstalledBody")}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <EmptyPage
+          icon={ClockCounterClockwiseIcon}
+          title={t("logs.historyNotInstalled")}
+          text={t("logs.historyNotInstalledBody")}
+          framed
+        >
+          <ComponentAction id="victoria-logs">{t("requests.installStore")}</ComponentAction>
+        </EmptyPage>
       )
     if (isRefused(error)) return <HistoryRefused error={error} via={data.source.via} />
     return (
-      <Empty className="flex-1" data-log-history="failed">
-        <EmptyHeader>
-          <EmptyTitle>{t("logs.historyUnavailable")}</EmptyTitle>
-          <EmptyDescription>
-            <span className="font-mono" translate="no">
-              {error.message}
-            </span>
-          </EmptyDescription>
-        </EmptyHeader>
+      <EmptyPage
+        icon={WarningIcon}
+        title={t("logs.historyUnavailable")}
+        text={
+          <span className="font-mono" translate="no">
+            {error.message}
+          </span>
+        }
+        framed
+      >
         {refresh}
-      </Empty>
+      </EmptyPage>
     )
   }
   const lines = data.lines.items

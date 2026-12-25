@@ -1,34 +1,61 @@
 //! Variables whose ConfigMap or Secret was written after a running pod started: see
 //! [`zeabur_model::PendingRestart`] for what that does and does not tell.
 
+use std::collections::BTreeMap;
+
 use k8s_openapi::api::core::v1::Pod;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_model::{Container, PendingRestart, Source, SourceKind};
 
-use crate::fields::{Step, may_own};
-use crate::snapshot::{ByName, Snapshot, name_of};
-use crate::workload::Workload;
+use crate::fields::{Fields, Step};
+use crate::snapshot::{ByName, name_of};
 
-/// The last write to `meta` by a manager owning `path`, and that manager. An entry whose fields
-/// do not read may own it, so it counts.
-fn last_write(meta: &ObjectMeta, path: &[Step]) -> Option<(Timestamp, String)> {
-    meta.managed_fields
-        .iter()
-        .flatten()
-        .filter(|entry| may_own(entry, path))
-        .filter_map(|entry| Some((entry.time.as_ref()?.0, entry.manager.clone()?)))
-        .max_by_key(|(time, _)| *time)
+/// The writes to each ConfigMap and Secret that a variable names, read from its `managedFields`
+/// once for all the variables.
+#[derive(Default)]
+pub(crate) struct Writes<'a>(BTreeMap<(SourceKind, &'a str), Vec<Write<'a>>>);
+
+/// A write with its time, by one manager.
+struct Write<'a> {
+    at: Timestamp,
+    manager: &'a str,
+    /// The fields the manager owns; `None` when they do not read.
+    fields: Option<Fields>,
 }
 
-/// The running pod of `workload` that started first, with its start.
-fn oldest(snapshot: &Snapshot, workload: Workload<'_>) -> Option<(Timestamp, String)> {
-    snapshot
-        .pods
+impl<'a> Writes<'a> {
+    fn of(&mut self, kind: SourceKind, meta: &'a ObjectMeta) -> &[Write<'a>] {
+        self.0.entry((kind, name_of(meta))).or_insert_with(|| {
+            meta.managed_fields
+                .iter()
+                .flatten()
+                .filter_map(|entry| {
+                    Some(Write {
+                        at: entry.time.as_ref()?.0,
+                        manager: entry.manager.as_deref()?,
+                        fields: Fields::of(entry).ok(),
+                    })
+                })
+                .collect()
+        })
+    }
+}
+
+/// The last of `writes` by a manager owning `path`. One whose fields do not read may own it, so it
+/// counts.
+fn last_write<'w>(writes: &'w [Write<'_>], path: &[Step]) -> Option<&'w Write<'w>> {
+    writes
         .iter()
-        .filter(|pod| crate::pods::belongs(snapshot, workload, &pod.metadata))
+        .filter(|write| write.fields.as_ref().is_none_or(|f| f.reaches(path)))
+        .max_by_key(|write| write.at)
+}
+
+/// The running pod of `pods` that started first, with its start.
+fn oldest(pods: &[&Pod]) -> Option<(Timestamp, String)> {
+    pods.iter()
         .filter(|pod| pod.metadata.deletion_timestamp.is_none())
-        .filter_map(|pod: &Pod| {
+        .filter_map(|pod| {
             let status = pod.status.as_ref()?;
             (status.phase.as_deref() == Some("Running"))
                 .then_some(())
@@ -38,8 +65,9 @@ fn oldest(snapshot: &Snapshot, workload: Workload<'_>) -> Option<(Timestamp, Str
         .min_by_key(|(time, _)| *time)
 }
 
-fn written_after(
-    objects: &ByName<'_>,
+fn written_after<'a>(
+    objects: &ByName<'a>,
+    writes: &mut Writes<'a>,
     source: &Source,
     started: &(Timestamp, String),
 ) -> Option<PendingRestart> {
@@ -58,40 +86,41 @@ fn written_after(
     if let Some(key) = &source.key {
         path.push(Step::field(key));
     }
-    let (written, manager) = last_write(meta, &path)
+    let writes = writes.of(source.kind, meta);
+    let last = last_write(writes, &path)
         .into_iter()
         .chain(
             source
                 .key
                 .as_ref()
                 .filter(|_| source.kind == SourceKind::ConfigMap)
-                .and_then(|key| last_write(meta, &[Step::field("binaryData"), Step::field(key)])),
+                .and_then(|key| last_write(writes, &[Step::field("binaryData"), Step::field(key)])),
         )
-        .max_by_key(|(time, _)| *time)?;
-    (written > started.0).then(|| PendingRestart {
-        written_at: written,
-        manager,
+        .max_by_key(|write| write.at)?;
+    (last.at > started.0).then(|| PendingRestart {
+        written_at: last.at,
+        manager: last.manager.to_owned(),
         pod: started.1.clone(),
     })
 }
 
 /// Marks the variables and imports of `containers` whose object was written after the oldest
-/// running pod of `workload` started.
-pub(crate) fn mark(
-    snapshot: &Snapshot,
-    objects: &ByName<'_>,
-    workload: Workload<'_>,
+/// running pod of `pods`, their workload's, started.
+pub(crate) fn mark<'a>(
+    objects: &ByName<'a>,
+    writes: &mut Writes<'a>,
+    pods: &[&Pod],
     containers: &mut [Container],
 ) {
-    let Some(started) = oldest(snapshot, workload) else {
+    let Some(started) = oldest(pods) else {
         return;
     };
     for container in containers {
         for variable in &mut container.env {
-            variable.pending_restart = written_after(objects, &variable.source, &started);
+            variable.pending_restart = written_after(objects, writes, &variable.source, &started);
         }
         for import in &mut container.imported_env {
-            import.pending_restart = written_after(objects, &import.source, &started);
+            import.pending_restart = written_after(objects, writes, &import.source, &started);
         }
     }
 }
@@ -101,6 +130,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::Snapshot;
 
     /// The pod of a Deployment, controlled by `owner`, and a ConfigMap whose `mode` key was
     /// written at `config_written`.

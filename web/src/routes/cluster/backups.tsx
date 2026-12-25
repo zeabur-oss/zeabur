@@ -65,6 +65,7 @@ function BackupsBody({ backups }: { backups: UseQueryResult<Data> }) {
         error={backups.error ?? undefined}
         what={t("clusterBackups.what")}
         role="backups"
+        page
       />
     )
   if (backups.isPending) return <LoadingRows label={t("cluster.backups")} rows={4} />

@@ -1,10 +1,12 @@
 import type { ReactNode } from "react"
+import BracketsCurlyIcon from "~icons/ph/brackets-curly"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import ProhibitIcon from "~icons/ph/prohibit"
 
 import type { Schemas } from "@/api/client"
 import { CopyButton } from "@/components/bits"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { GatedMenuItem } from "@/components/gate"
 import type { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
@@ -74,7 +76,7 @@ function ByContainer<T extends { container: string }>({
 /** The variables set on the service itself; one just added is first. */
 export function OwnGroup({ rows }: { rows: EnvRow[] }) {
   const t = useT()
-  const { editor, matches } = useVariables()
+  const { editor, matches, query, clearQuery } = useVariables()
   const shown = rows.filter((row) => row.id === editor.openId || matches(row.name, row.value))
   const added = shown.filter((row) => !row.was)
   const stored = shown.filter((row) => row.was)
@@ -91,11 +93,33 @@ export function OwnGroup({ rows }: { rows: EnvRow[] }) {
         <ByContainer items={stored}>{(row) => <VariableRow key={row.id} row={row} />}</ByContainer>
       ) : null}
       {shown.length === 0 ? (
-        <p className="px-4 py-3 type-body text-secondary">
-          {t(rows.length === 0 ? "vars.emptyBody" : "vars.noMatch")}
-        </p>
+        rows.length === 0 ? (
+          <NoVariables />
+        ) : (
+          <NothingFound title={t("vars.noMatch")} query={query} onClear={clearQuery} framed />
+        )
       ) : null}
     </Group>
+  )
+}
+
+function NoVariables() {
+  const t = useT()
+  const { editor, editable, change } = useVariables()
+  const mayAdd = editable && change.open
+  return (
+    <EmptyPage
+      icon={BracketsCurlyIcon}
+      title={t("vars.none")}
+      text={mayAdd ? t("vars.noneHint") : undefined}
+      framed
+    >
+      {mayAdd ? (
+        <Button variant="outline" size="sm" onClick={() => editor.add()}>
+          {t("vars.add")}
+        </Button>
+      ) : null}
+    </EmptyPage>
   )
 }
 
