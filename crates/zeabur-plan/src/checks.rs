@@ -1,6 +1,6 @@
 //! Checks for storage, probes and YAML edits, each one fixture operation (`fixtures/mutation`).
 
-use k8s_openapi::api::core::v1::{ExecAction, GRPCAction, HTTPGetAction, Probe, TCPSocketAction};
+use k8s_openapi::api::core::v1::{ExecAction, HTTPGetAction, Probe};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 #[expect(
@@ -11,7 +11,7 @@ use serde_json::Value;
 use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
 use zeabur_model::kernel::quantity;
 
-use crate::json::{meta_of, value_of};
+use crate::json::meta_of;
 use crate::rules::Refusal;
 
 fn refusal(code: &str) -> Refusal {
@@ -169,23 +169,38 @@ pub enum ProbeHandler {
     Exec,
 }
 
-/// A probe as a person asks for it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+impl ProbeHandler {
+    fn of(probe: &Probe) -> Option<Self> {
+        [
+            (probe.http_get.is_some(), Self::HttpGet),
+            (probe.tcp_socket.is_some(), Self::TcpSocket),
+            (probe.grpc.is_some(), Self::Grpc),
+            (probe.exec.is_some(), Self::Exec),
+        ]
+        .into_iter()
+        .find_map(|(set, handler)| set.then_some(handler))
+    }
+}
+
+/// The fields of a probe that a person changes. The probe keeps each field left out.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ProbeRequest {
-    /// How it checks.
-    pub handler: ProbeHandler,
-    /// The port, for HTTP and TCP.
+    /// How it checks. A new probe needs it. Another handler than the present one replaces it and
+    /// keeps the timings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handler: Option<ProbeHandler>,
+    /// The port, for HTTP, TCP and gRPC. A new handler of these needs it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub port: Option<i32>,
-    /// The path, for HTTP.
+    /// The path, for HTTP; `/` for a new handler.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// `HTTP` (the default) or `HTTPS`, for HTTP.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scheme: Option<String>,
-    /// The command, for exec.
+    /// The command and its arguments, for exec. No shell reads them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<Vec<String>>,
     /// Seconds before the first check.
@@ -202,7 +217,8 @@ pub struct ProbeRequest {
     pub failure_threshold: Option<i32>,
 }
 
-/// The `Probe` object for `request` on a container declaring `ports` (`mutation.probeConfig`).
+/// `current` with the fields that `request` names, for a container that declares `ports`
+/// (`mutation.probeConfig`).
 ///
 /// A container that declares ports is probed on one of them; one that declares none may be
 /// probed anywhere, since `ports` is informational [k8s-ports].
@@ -211,73 +227,97 @@ pub struct ProbeRequest {
 ///
 /// # Errors
 ///
-/// `missing_probe_port`, `invalid_probe_port`, `undeclared_probe_port`, `invalid_probe_path`,
-/// `invalid_probe_scheme`, `missing_probe_command`, `invalid_probe_timing`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
-pub fn probe_config(request: &ProbeRequest, ports: &[i32]) -> Result<Value, Refusal> {
-    let checked_port = || -> Result<i32, Refusal> {
-        let port = request.port.ok_or_else(|| refusal("missing_probe_port"))?;
-        if !(1..=65_535).contains(&port) {
-            return Err(refusal("invalid_probe_port"));
-        }
-        if !ports.is_empty() && !ports.contains(&port) {
+/// `missing_probe_handler`, `probe_field_mismatch`, `missing_probe_port`, `invalid_probe_port`,
+/// `undeclared_probe_port`, `invalid_probe_path`, `invalid_probe_scheme`,
+/// `missing_probe_command`, `invalid_probe_timing`.
+pub fn probe_config(
+    request: &ProbeRequest,
+    current: Probe,
+    ports: &[i32],
+) -> Result<Probe, Refusal> {
+    let present = ProbeHandler::of(&current);
+    let handler = request
+        .handler
+        .or(present)
+        .ok_or_else(|| refusal("missing_probe_handler"))?;
+    let http = handler == ProbeHandler::HttpGet;
+    let exec = handler == ProbeHandler::Exec;
+    if (!http && (request.path.is_some() || request.scheme.is_some()))
+        || (exec && request.port.is_some())
+        || (!exec && request.command.is_some())
+    {
+        return Err(refusal("probe_field_mismatch"));
+    }
+    match request.port {
+        None if !exec && present != Some(handler) => return Err(refusal("missing_probe_port")),
+        Some(port) if !(1..=65_535).contains(&port) => return Err(refusal("invalid_probe_port")),
+        Some(port) if !ports.is_empty() && !ports.contains(&port) => {
             return Err(refusal("undeclared_probe_port"));
         }
-        Ok(port)
+        _ => {}
+    }
+    let mut probe = Probe {
+        http_get: None,
+        tcp_socket: None,
+        grpc: None,
+        exec: None,
+        initial_delay_seconds: request
+            .initial_delay_seconds
+            .or(current.initial_delay_seconds),
+        period_seconds: request.period_seconds.or(current.period_seconds),
+        timeout_seconds: request.timeout_seconds.or(current.timeout_seconds),
+        failure_threshold: request.failure_threshold.or(current.failure_threshold),
+        ..current
     };
-    let mut probe = match request.handler {
+    match handler {
         ProbeHandler::HttpGet => {
-            let port = checked_port()?;
-            let path = request.path.clone().unwrap_or_else(|| "/".to_owned());
-            if !path.starts_with('/') {
-                return Err(refusal("invalid_probe_path"));
+            let mut get = current.http_get.unwrap_or_else(|| HTTPGetAction {
+                path: Some("/".to_owned()),
+                ..HTTPGetAction::default()
+            });
+            if let Some(port) = request.port {
+                get.port = IntOrString::Int(port);
             }
-            let scheme = match request.scheme.as_deref() {
-                None | Some("HTTP") => None,
-                Some("HTTPS") => Some("HTTPS".to_owned()),
-                Some(_) => return Err(refusal("invalid_probe_scheme")),
-            };
-            Probe {
-                http_get: Some(HTTPGetAction {
-                    path: Some(path),
-                    port: IntOrString::Int(port),
-                    scheme,
-                    ..HTTPGetAction::default()
-                }),
-                ..Probe::default()
+            if let Some(path) = &request.path {
+                if !path.starts_with('/') {
+                    return Err(refusal("invalid_probe_path"));
+                }
+                get.path = Some(path.clone());
             }
+            if let Some(scheme) = &request.scheme {
+                if !matches!(scheme.as_str(), "HTTP" | "HTTPS") {
+                    return Err(refusal("invalid_probe_scheme"));
+                }
+                get.scheme = Some(scheme.clone());
+            }
+            probe.http_get = Some(get);
         }
-        ProbeHandler::TcpSocket => Probe {
-            tcp_socket: Some(TCPSocketAction {
-                port: IntOrString::Int(checked_port()?),
-                host: None,
-            }),
-            ..Probe::default()
-        },
-        ProbeHandler::Grpc => Probe {
-            grpc: Some(GRPCAction {
-                port: checked_port()?,
-                service: None,
-            }),
-            ..Probe::default()
-        },
+        ProbeHandler::TcpSocket => {
+            let mut socket = current.tcp_socket.unwrap_or_default();
+            if let Some(port) = request.port {
+                socket.port = IntOrString::Int(port);
+            }
+            probe.tcp_socket = Some(socket);
+        }
+        ProbeHandler::Grpc => {
+            let mut grpc = current.grpc.unwrap_or_default();
+            if let Some(port) = request.port {
+                grpc.port = port;
+            }
+            probe.grpc = Some(grpc);
+        }
         ProbeHandler::Exec => {
             let command = request
                 .command
                 .clone()
+                .or_else(|| current.exec.and_then(|exec| exec.command))
                 .filter(|c| c.first().is_some_and(|first| !first.is_empty()))
                 .ok_or_else(|| refusal("missing_probe_command"))?;
-            Probe {
-                exec: Some(ExecAction {
-                    command: Some(command),
-                }),
-                ..Probe::default()
-            }
+            probe.exec = Some(ExecAction {
+                command: Some(command),
+            });
         }
-    };
+    }
     // The API's minimums [k8s-probe-fields].
     //
     // [k8s-probe-fields]: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes
@@ -293,11 +333,7 @@ pub fn probe_config(request: &ProbeRequest, ports: &[i32]) -> Result<Value, Refu
     {
         return Err(refusal("invalid_probe_timing"));
     }
-    probe.initial_delay_seconds = request.initial_delay_seconds;
-    probe.period_seconds = request.period_seconds;
-    probe.timeout_seconds = request.timeout_seconds;
-    probe.failure_threshold = request.failure_threshold;
-    Ok(value_of(&probe))
+    Ok(probe)
 }
 
 // ── Compute ──────────────────────────────────────────────────────────────────────────────────
@@ -467,8 +503,6 @@ pub fn reconcile_identity(
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-
     use super::*;
 
     #[test]
@@ -486,30 +520,25 @@ mod tests {
     }
 
     #[test]
-    fn exec_probes_need_a_command_and_timings_are_kept() {
-        let probe = ProbeRequest {
-            handler: ProbeHandler::Exec,
-            port: None,
-            path: None,
-            scheme: None,
-            command: Some(vec!["pg_isready".to_owned()]),
-            initial_delay_seconds: Some(5),
-            period_seconds: None,
-            timeout_seconds: None,
-            failure_threshold: Some(3),
+    fn a_new_probe_needs_a_handler_and_what_the_handler_checks() {
+        let new = |request: ProbeRequest| probe_config(&request, Probe::default(), &[]);
+        let handler = |handler| ProbeRequest {
+            handler: Some(handler),
+            ..ProbeRequest::default()
         };
         assert_eq!(
-            probe_config(&probe, &[]),
-            Ok(
-                json!({"exec": {"command": ["pg_isready"]}, "initialDelaySeconds": 5, "failureThreshold": 3})
-            )
+            new(ProbeRequest::default()),
+            Err(refusal("missing_probe_handler"))
         );
-        let empty = ProbeRequest {
-            command: Some(Vec::new()),
-            ..probe
-        };
         assert_eq!(
-            probe_config(&empty, &[]),
+            new(handler(ProbeHandler::TcpSocket)),
+            Err(refusal("missing_probe_port"))
+        );
+        assert_eq!(
+            new(ProbeRequest {
+                command: Some(Vec::new()),
+                ..handler(ProbeHandler::Exec)
+            }),
             Err(refusal("missing_probe_command"))
         );
     }

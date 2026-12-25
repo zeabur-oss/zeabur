@@ -1,10 +1,18 @@
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import { fixed, type Change, type OpsOf } from "@/components/plan/ops/op"
-import { fieldsOf } from "@/components/plan/ops/objects"
+import {
+  fixed,
+  type Change,
+  type ChangeOf,
+  type OpsOf,
+  type SentencePlan,
+} from "@/components/plan/ops/op"
+import { fieldsOf, plannedOf } from "@/components/plan/ops/objects"
 import { plainAmount } from "@/lib/quantity"
 import { someNames } from "@/lib/some-names"
 import { windowText } from "@/model/image-updates"
+import { podTemplatePath } from "@/model/pod-templates"
+import { probeDefaults, templateProbe } from "@/model/probe-edit"
 import { labelText } from "@/model/reservation"
 import { imageDifference } from "@/model/service"
 
@@ -29,26 +37,32 @@ export function rolling(
   return rollout?.downtime ? t("confirm.interrupted", name) : t("confirm.rolling", name)
 }
 
-/** Unset timings are Kubernetes' defaults
- * (https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#configure-probes). */
-function probeSentence(
-  t: Translate,
-  service: string,
-  probe: Schemas.ProbeKind,
-  set: Schemas.ProbeRequest | undefined,
-): string {
-  if (!set) return t(`confirm.probeRemoved.${probe}`, service)
-  const port = String(set.port ?? "")
+/** The check as the plan leaves it, since the change names only the fields that change; nothing
+ * when the plan does not write the service. */
+function probeSentence(t: Translate, change: ChangeOf<"probe">, plan?: SentencePlan): string {
+  const { workload, container, probe } = change
+  if (!change.set) return t(`confirm.probeRemoved.${probe}`, workload.name)
+  const after = plannedOf(plan, workload.kind, workload.name)?.after
+  const template = podTemplatePath(after?.apiVersion, workload.kind)?.reduce<unknown>(
+    (at, field) => (at as Record<string, unknown> | undefined)?.[field],
+    after,
+  )
+  const values = templateProbe(template, container ?? undefined, probe)
+  if (!values || values.handler === "none") return ""
+  const { port, path, command } = values
   const checks: Record<Schemas.ProbeHandler, () => string> = {
-    HTTPGet: () => t("confirm.check.http", port, set.path ?? "/"),
+    HTTPGet: () => t("confirm.check.http", port, path || "/"),
     TCPSocket: () => t("confirm.check.tcp", port),
     GRPC: () => t("confirm.check.grpc", port),
-    Exec: () => t("confirm.check.exec", (set.command ?? []).join(" ")),
+    Exec: () => t("confirm.check.exec", command),
   }
-  const check = checks[set.handler]()
-  const period = set.periodSeconds ?? 10
-  const failures = set.failureThreshold ?? 3
-  return t(`confirm.probeSet.${probe}`, service, check, period, failures)
+  return t(
+    `confirm.probeSet.${probe}`,
+    workload.name,
+    checks[values.handler](),
+    Number(values.periodSeconds || probeDefaults.periodSeconds),
+    Number(values.failureThreshold || probeDefaults.failureThreshold),
+  )
 }
 
 const resourceLabels = (t: Translate): Record<string, [string, string]> => ({
@@ -58,11 +72,11 @@ const resourceLabels = (t: Translate): Record<string, [string, string]> => ({
 
 type Bound = "requests" | "limits"
 
-/** The pairs of one bound: each value set with what it was, then each one the change drops. */
+/** The pairs of one bound: each amount set with what it was, then each one the change removes. */
 function boundPairs(
   t: Translate,
   bound: Bound,
-  values: Record<string, string>,
+  values: Record<string, string | null>,
   fields: readonly Schemas.FieldChange[],
 ): [string, string][] {
   const label = (resource: string) =>
@@ -71,18 +85,22 @@ function boundPairs(
     plainAmount(t, raw, resource === "cpu" ? "cpu" : "bytes")
   const before = (resource: string) =>
     fields.find((f) => f.path.endsWith(`.resources.${bound}.${resource}`))?.before ?? undefined
-  const set = Object.entries(values).map(([resource, value]): [string, string] => {
+  const set = Object.entries(values).flatMap(([resource, value]): [string, string][] => {
+    if (value === null) return []
     const was = before(resource)
     return [
-      label(resource),
-      was && was !== value
-        ? `${amount(resource, was)} → ${amount(resource, value)}`
-        : amount(resource, value),
+      [
+        label(resource),
+        was && was !== value
+          ? `${amount(resource, was)} → ${amount(resource, value)}`
+          : amount(resource, value),
+      ],
     ]
   })
   const dropped = fields.flatMap((field): [string, string][] => {
     const resource = new RegExp(`\\.resources\\.${bound}\\.([^.]+)$`).exec(field.path)?.[1]
-    if (!resource || resource in values || typeof field.after === "string") return []
+    if (!resource || typeof values[resource] === "string" || typeof field.after === "string")
+      return []
     if (typeof field.before !== "string") return []
     return [[label(resource), `${amount(resource, field.before)} → ${t("form.notSet")}`]]
   })
@@ -93,8 +111,8 @@ function boundPairs(
 function resourcesSentence(
   t: Translate,
   service: string,
-  requests: Record<string, string> = {},
-  limits: Record<string, string> = {},
+  requests: Record<string, string | null> = {},
+  limits: Record<string, string | null> = {},
   fields: readonly Schemas.FieldChange[] = [],
 ): string {
   return t("confirm.resources", service, [
@@ -254,7 +272,7 @@ export const workloadOps: OpsOf<
     action: (t) => t("action.saveResources"),
   },
   probe: {
-    sentence: (t, c) => probeSentence(t, c.workload.name, c.probe, c.set ?? undefined),
+    sentence: (t, c, _, plan) => probeSentence(t, c, plan),
     action: (t) => t("action.saveHealthChecks"),
   },
   port: {

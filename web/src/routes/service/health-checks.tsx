@@ -9,9 +9,10 @@ import { useEdit } from "@/components/plan/use-edit"
 import { useT, type Translate } from "@/i18n"
 import {
   numbered,
+  probeDefaults,
+  probeEdit,
   probeKinds,
   probeProblems,
-  probeRequest,
   summaryProbe,
   templateProbe,
   type ProbeKind,
@@ -22,6 +23,7 @@ import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/compone
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
 /** The traffic, restart and startup checks of the service's first container. */
 export function HealthCheckRows({
@@ -67,7 +69,12 @@ function probeWords(t: Translate, probe: ProbeValues): string {
       : handler === "HTTPGet"
         ? t("form.probeAsks", `HTTP ${path || "/"}`, port)
         : t("form.probeAsks", handler === "GRPC" ? "gRPC" : "TCP", port)
-  return t("form.probeNow", asks, periodSeconds || "10", failureThreshold || "3")
+  return t(
+    "form.probeNow",
+    asks,
+    periodSeconds || probeDefaults.periodSeconds,
+    failureThreshold || probeDefaults.failureThreshold,
+  )
 }
 
 function ProbeRow({
@@ -88,12 +95,12 @@ function ProbeRow({
   const { before, value: values, set } = useEdit(current)
   const [open, setOpen] = useState(false)
   const label = t(`form.probe.${kind}`)
-  const edited = !readOnly && JSON.stringify(values) !== JSON.stringify(before)
+  const edit = readOnly ? undefined : probeEdit(before, values)
   useHold(
     `probe:${kind}`,
-    edited
+    edit
       ? {
-          changes: [{ op: "probe", workload, container, probe: kind, set: probeRequest(values) }],
+          changes: [{ op: "probe", workload, container, probe: kind, ...edit }],
           said: [t("draft.fromTo", label, probeWords(t, before), probeWords(t, values))],
           scope: { ops: ["probe"], workload, probe: kind },
         }
@@ -191,14 +198,16 @@ function ProbeFields({
 
 function CommandField({ value, set, tried }: FieldsProps) {
   const t = useT()
+  const problem = probeProblems(value).command
   return (
     <FormField
       label={t("form.probeCommand")}
-      errors={tried && probeProblems(value).command ? [t("form.probeCommandMissing")] : []}
+      errors={tried && problem ? [t(`form.probeCommand.${problem}`)] : []}
     >
-      <Input
+      <Textarea
         size="sm"
         mono
+        rows={1}
         value={value.command}
         placeholder="cat /tmp/ready"
         onChange={(event) => set({ command: event.target.value })}
@@ -240,8 +249,8 @@ function AddressFields({ value, set, tried, preset }: FieldsProps) {
 }
 
 const timing = [
-  ["periodSeconds", "form.probePeriod", "10"],
-  ["failureThreshold", "form.probeFailures", "3"],
+  ["periodSeconds", "form.probePeriod"],
+  ["failureThreshold", "form.probeFailures"],
 ] as const
 
 function TimingFields({ value, set }: FieldsProps) {
@@ -249,14 +258,14 @@ function TimingFields({ value, set }: FieldsProps) {
   const problems = probeProblems(value)
   return (
     <div className="grid grid-cols-2 items-start gap-4">
-      {timing.map(([key, label, placeholder]) => (
+      {timing.map(([key, label]) => (
         <FormField key={key} label={t(label)} errors={problems[key] ? [t("form.badNumber")] : []}>
           <Input
             size="sm"
             mono
             inputMode="numeric"
             value={value[key]}
-            placeholder={placeholder}
+            placeholder={probeDefaults[key]}
             onChange={(event) => set({ [key]: event.target.value })}
           />
         </FormField>

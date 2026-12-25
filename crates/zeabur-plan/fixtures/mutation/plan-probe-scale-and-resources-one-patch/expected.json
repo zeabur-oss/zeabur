@@ -74,18 +74,13 @@
           },
           {
             "op": "replace",
-            "path": "/spec/template/spec/containers/0/resources",
-            "value": {
-              "limits": {
-                "memory": "512Mi",
-                "nvidia.com/gpu": "1"
-              },
-              "requests": {
-                "cpu": "200m",
-                "memory": "128Mi",
-                "nvidia.com/gpu": "1"
-              }
-            }
+            "path": "/spec/template/spec/containers/0/resources/limits/memory",
+            "value": "512Mi"
+          },
+          {
+            "op": "replace",
+            "path": "/spec/template/spec/containers/0/resources/requests/cpu",
+            "value": "200m"
           }
         ],
         "type": "patch"

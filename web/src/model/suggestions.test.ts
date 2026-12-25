@@ -10,12 +10,23 @@ import {
   stepOf,
   warningsAbout,
 } from "@/model/suggestions"
-import { listedGap, project as projectOf, service } from "@/test/fixtures"
+import { container, listedGap, project as projectOf, service } from "@/test/fixtures"
 
 const t: Translate = (key, ..._args: unknown[]) => key
 
 const project = projectOf({
-  services: ["api", "worker", "report", "chart", "import"].map((name) => service({ name })),
+  services: [
+    ...["api", "worker", "report", "chart", "import"].map((name) => service({ name })),
+    service({
+      name: "queue",
+      containers: [
+        container({
+          name: "queue",
+          resources: { requests: { memory: "448Mi" }, limits: {} },
+        }),
+      ],
+    }),
+  ],
 })
 
 const limits = (name: string, memory = "256Mi", requests = "128Mi") =>
@@ -52,11 +63,13 @@ describe("rowsOf", () => {
 
 describe("stepOf", () => {
   test("one confirmation sets every service, with the memory typed for each", () => {
-    const set = step(limits("api"), limits("worker", "512Mi", "448Mi"), limits("report"))
+    const reserves = limits("queue")
+    if (reserves.fix.type === "setResources") reserves.fix.values.requests = {}
+    const set = step(limits("api"), limits("worker", "512Mi", "448Mi"), reserves)
     if (set.as !== "set") throw new Error(`sets the services, not ${set.as}`)
-    const typed = ["768", "384"]
+    const typed = ["768", "384", "320"]
     const ask = setAsk(
-      set.settings.slice(0, 2).map((setting, i) => ({ setting, mib: typed[i] })),
+      set.settings.map((setting, i) => ({ setting, mib: typed[i] })),
       "title",
       project,
       t,
@@ -65,6 +78,7 @@ describe("stepOf", () => {
       { workload: { name: "api" }, requests: { memory: "128Mi" }, limits: { memory: "768Mi" } },
       // A limit under the reserved memory is refused, so the reserved memory follows it.
       { workload: { name: "worker" }, requests: { memory: "384Mi" }, limits: { memory: "384Mi" } },
+      { workload: { name: "queue" }, requests: { memory: "320Mi" }, limits: { memory: "320Mi" } },
     ])
   })
 
@@ -89,8 +103,9 @@ describe("stepOf", () => {
     expect(step(check("worker"))).toMatchObject({ as: "open" })
   })
 
-  test("a memory limit that a container has is sent as it is written", () => {
-    const has = limits("worker", "500M")
+  test("a container that has a memory limit keeps it", () => {
+    const has = limits("worker")
+    if (has.fix.type === "setResources") has.fix.values.limits = {}
     has.message.params = { missing: "requests.cpu,requests.memory" }
     const set = step(limits("api"), has)
     if (set.as !== "set") throw new Error(`sets the services, not ${set.as}`)
@@ -101,7 +116,7 @@ describe("stepOf", () => {
       project,
       t,
     )
-    expect(ask.changes[1]).toMatchObject({ limits: { memory: "500M" } })
+    expect(ask.changes[1]).toMatchObject({ requests: { memory: "128Mi" }, limits: {} })
   })
 
   test("what a plan cannot change is listed apart and leaves the rest settable", () => {
