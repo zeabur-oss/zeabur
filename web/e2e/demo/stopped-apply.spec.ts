@@ -166,6 +166,9 @@ test("a creation refused part way offers to delete only what it created", async 
   await expect(cleanup).not.toContainText(names[1] ?? "")
 })
 
+/** The title of the review counts what is left, once it is known. */
+const whatIsLeft = /^(Review what is left|1 change left to apply)$/
+
 async function saveVariable(page: Page, reached: boolean) {
   await page.route("**/api/v1/projects/shop/apply", async (route) => {
     const { body } = await send(page, route, reached ? 1 : 0)
@@ -195,7 +198,7 @@ async function saveVariable(page: Page, reached: boolean) {
 test("a new plan says whether the change with the lost answer reached the cluster", async ({
   page,
 }) => {
-  const again = page.getByRole("dialog", { name: "Save changes to api" })
+  const again = page.getByRole("dialog", { name: whatIsLeft })
   await (await saveVariable(page, true)).click()
   await expect(again).toContainText("The change to Deployment api did reach the cluster")
   await expect(again).toContainText("Nothing is left to change.")
@@ -216,7 +219,7 @@ test("a new plan that fails says there is still no way to tell", async ({ page }
   const review = await saveVariable(page, false)
   await page.route("**/api/v1/projects/shop/plan", (route) => refuse(route, 503, "unavailable", {}))
   await review.click()
-  await expect(page.getByRole("dialog", { name: "Save changes to api" })).toContainText(
+  await expect(page.getByRole("dialog", { name: whatIsLeft })).toContainText(
     "There is still no way to tell whether the change to Deployment api reached the cluster.",
   )
 })
