@@ -2691,6 +2691,14 @@ export type BackupCoverage = {
    * every unreadable one that names it.
    */
   points: BackupRun[]
+  /**
+   * When the newest backup that can restore it on its own ended: for a claim, a succeeded
+   * K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+   * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
+   * standing says it.
+   * @nullable
+   */
+  restorableTo?: string | null
   /** The schedules covering it (`<provider>:<namespace>/<name>`), active ones only. */
   scheduledBy: string[]
   /** How its backups stand. */
