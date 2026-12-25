@@ -14,7 +14,8 @@ use crate::doctor::with_params;
 /// One wording of a sentence. The first whose `when` holds is the one to print.
 #[derive(Debug, Deserialize)]
 struct Wording {
-    /// The value a parameter has: `""` for none, `","` for a list of several.
+    /// The value a parameter has: `""` for none, `","` for a list of several, `">1"` for a number
+    /// of several.
     #[serde(default)]
     when: BTreeMap<String, String>,
     /// The sentence, with `{name}` for the parameter `name`.
@@ -31,6 +32,7 @@ impl Wording {
             match wanted.as_str() {
                 "" => matches!(value, "" | "none"),
                 "," => value.contains(','),
+                ">1" => value.parse::<u64>().is_ok_and(|n| n > 1),
                 wanted => value == wanted,
             }
         })
@@ -94,5 +96,12 @@ mod tests {
             sentence(&missing.with("object", "ConfigMap")),
             "web can't start: config file {key} doesn't exist."
         );
+        let silent = Message::new("diagnosis.nodeSilent.cause").with("node", "a");
+        for (nodes, said) in [
+            ("1", "a stopped reporting to the cluster."),
+            ("3", "3 servers stopped reporting to the cluster."),
+        ] {
+            assert_eq!(sentence(&silent.clone().with("nodes", nodes)), said);
+        }
     }
 }

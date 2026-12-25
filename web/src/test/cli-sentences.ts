@@ -20,19 +20,30 @@ const someCuts = Array.from({ length: 2 ** cuts.length - 1 }, (_, i) =>
   cuts.filter((_, at) => ((i + 1) >> at) & 1).join(","),
 )
 
-/** The values of `name` that change the wording of `source`: `""` for none, `","` for a list. */
+/** The values of `name` that change the wording of `source`: `""` for none, `","` for a list,
+ * `">1"` for a number of several. */
 function deciding(source: string, name: string): string[] {
   if (name === "cuts") return ["", ...someCuts]
   const values = [...source.matchAll(new RegExp(`p\\.${name} === "(\\w+)"`, "g"))].map(
     (m) => m[1] ?? "",
   )
   const optional = new RegExp(`!p\\.${name}\\b|p\\.${name} \\? `).test(source)
-  const list = source.includes(`items(p.${name})`)
-  return [...values.filter((v) => v !== "none"), ...(optional ? [""] : []), ...(list ? [","] : [])]
+  return [
+    ...values.filter((v) => v !== "none"),
+    ...(source.includes(`Number(p.${name}) === 1`) ? ["1"] : []),
+    ...(source.includes(`Number(p.${name}) > 1`) ? [">1"] : []),
+    ...(optional ? [""] : []),
+    ...(source.includes(`items(p.${name})`) ? [","] : []),
+  ]
 }
+
+/** A number above 1 that no sentence has, in place of the parameter at `at`. */
+const several = (at: number) => String(900_000_000 + at)
 
 function wordings(say: (p: Record<string, string>) => string): Wording[] {
   const source = String(say)
+  if (/Number\(p\.\w+\)(?! === 1\b| > 1\b)/.test(source))
+    throw new Error(`zeaburctl can't choose a wording by this number: ${source}`)
   const names = [...new Set([...source.matchAll(/\bp\.(\w+)/g)].map((m) => m[1] ?? ""))]
   let cases: Record<string, string>[] = [{}]
   for (const name of names)
@@ -42,9 +53,15 @@ function wordings(say: (p: Record<string, string>) => string): Wording[] {
     ])
   const said = cases.map((when) => {
     const params = Object.fromEntries(names.map((name) => [name, when[name] ?? `{${name}}`]))
-    for (const [name, value] of Object.entries(when))
+    for (const [name, value] of Object.entries(when)) {
       if (value === ",") params[name] = `{${name}},…`
-    return { when, text: say(params).replaceAll("}, …", "}") }
+      if (value === ">1") params[name] = several(names.indexOf(name))
+    }
+    const text = names.reduce(
+      (said, name, at) => said.replaceAll(several(at), `{${name}}`),
+      say(params),
+    )
+    return { when, text: text.replaceAll("}, …", "}") }
   })
   return said.map(({ when, text }) => (Object.keys(when).length > 0 ? { when, text } : { text }))
 }
