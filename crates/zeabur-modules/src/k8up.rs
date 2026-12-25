@@ -258,28 +258,9 @@ pub fn backup(schedule: &K8upSchedule, name: &str) -> Backup {
 }
 
 /// The `PodConfig` that `schedule`'s backups use, when it names one.
-fn pod_config(schedule: &K8upSchedule) -> Option<String> {
-    Inherited::of(schedule).pod_config_ref.map(|r| r.name)
-}
-
-/// The `PodConfig` that Zeabur made for `claim`'s own schedule, when only that schedule uses it.
-/// `None` when it names another one, or while one of the other `schedules` uses it or does not
-/// read.
 #[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`)"
-)]
-pub fn own_pod_config(schedules: &[DynamicObject], claim: &str) -> Option<String> {
-    let made = schedule_name(claim);
-    schedules
-        .iter()
-        .all(|object| {
-            let own = object.metadata.name.as_deref() == Some(made.as_str());
-            try_parsed::<K8upSchedule>(object)
-                .is_ok_and(|s| (pod_config(&s).as_deref() == Some(made.as_str())) == own)
-        })
-        .then_some(made)
+pub fn pod_config(schedule: &K8upSchedule) -> Option<String> {
+    Inherited::of(schedule).pod_config_ref.map(|r| r.name)
 }
 
 /// The condition of `kind` in `status` that is true.
