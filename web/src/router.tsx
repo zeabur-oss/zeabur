@@ -29,6 +29,7 @@ import { route as createForm } from "@/routes/project/create-form.route"
 import { route as createObjects } from "@/routes/project/create.route"
 import { route as createService } from "@/routes/project/create-service.route"
 import { route as changes } from "@/routes/project/changes.route"
+import { route as suggestions } from "@/routes/project/suggestions.route"
 import { route as data } from "@/routes/project/data-page.route"
 import { route as createTemplate } from "@/routes/project/create-template.route"
 import { route as objects } from "@/routes/project/objects.route"
@@ -68,6 +69,7 @@ import { route as settings } from "@/routes/settings.route"
 //   /projects/$project/data                    the project's data: its disks
 //   /projects/$project/settings/members        who can use the project, and with which API tokens
 //   /projects/$project/changes                 who changed what, by day; ?service=Kind/name
+//   /projects/$project/suggestions             settings the services lack; ?service=Kind/name
 //   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
 //                                              its YAML
 //   /projects/$project/create                  every way to deploy a service, with one search
@@ -75,13 +77,14 @@ import { route as settings } from "@/routes/settings.route"
 //                                              the form that deploys or upgrades a template
 //   /projects/$project/create/yaml             objects written as YAML, created through a plan
 //   /projects/$project/services/$kind/$name    one service: ?tab=logs|deployments|networking|
-//                                              variables|settings (Overview when absent), or a
-//                                              view from its menu (events, yaml); Settings'
-//                                              parts as #anchors
+//                                              variables|settings (Overview when absent), Logs
+//                                              with ?source=requests|events, and Settings' parts
+//                                              as #anchors
 //   /projects/$project/databases/$engine/$name one database an operator runs: ?tab=logs|backups|
-//                                              events|settings (Overview when absent), and
-//                                              Settings' YAML view (?mode=yaml)
-//   /projects/$project/object-storage/$name    one object store: ?tab=files|logs|events|settings, Files with ?bucket= and ?prefix=
+//                                              settings (Overview when absent), its events
+//                                              (?tab=logs&source=events), and Settings' YAML
+//                                              view (?mode=yaml)
+//   /projects/$project/object-storage/$name    one object store: ?tab=files|logs|settings, Files with ?bucket= and ?prefix=
 //   /settings                                  personal preferences: language and theme
 //   /account                                   your account: who you are, your role in each
 //                                              project, a link to manage how you sign in
@@ -111,6 +114,7 @@ export const router = createRouter({
     project,
     data,
     changes,
+    suggestions,
     objects,
     createService,
     createTemplate,

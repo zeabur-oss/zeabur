@@ -30,7 +30,7 @@ use std::process::ExitCode;
 
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
-use zeabur_api::gaps::GapList;
+use zeabur_api::gaps::{GapList, ListedGap};
 use zeabur_api::projects::namespace::ProjectNamespace;
 use zeabur_api::resources::objects::{ObjectDocument, ObjectList};
 use zeabur_api::views::{CapabilityList, ProjectList, Upgrades, WhoAmI};
@@ -526,7 +526,7 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
         Err(problem) => return Check::from_problem(NAME, problem),
     };
     let mut check = Check::new(NAME);
-    for gap in &gaps.items {
+    for ListedGap { gap, .. } in &gaps.items {
         if gap.severity == zeabur_model::Severity::Warning {
             check.raise(Status::Warning);
         }

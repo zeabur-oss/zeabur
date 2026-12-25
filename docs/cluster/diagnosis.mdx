@@ -78,16 +78,19 @@ kubectl -n shop get events --field-selector involvedObject.name=<replica-name>
 
 In `describe`, `Last State` has the reason and exit code from the previous termination, and `Events` has the scheduling and image-pull messages.
 
-## Missing settings
+## Suggestions
 
-**Missing setup**, opened with **View suggestions** under **Needs attention** on the project page, and shown on **Cluster** → **Overview**, lists settings that haven't failed yet but are likely to. Each item is marked **Warning** (it can cause downtime or data loss) or **Advice**, with a link to the docs it is based on, and a **Fix**, **Install**, or **Set up backups** button. For example:
+**View suggestions**, under **Needs attention** on the project page, opens the settings that are missing but haven't caused a problem yet. They are grouped by what they help you avoid, and one row covers every service that lacks the same setting:
 
-- A container has no reserved CPU and memory, or no memory maximum.
-- The service has no traffic check. "Running" only means the container has started.
-- Data is written inside the container, with no disk mounted, so a redeploy deletes it.
-- A disk has no backup.
-- The project has no connection rules, so every service can connect to every other service.
-- A route points to a Service that doesn't exist, or the cluster still uses an Ingress controller that is no longer maintained.
+- **Avoid losing data**: a database or disk has no backup, or data is written inside the container and a redeploy deletes it.
+- **Avoid an outage**: a service has no memory limit or no traffic check, or the cluster still uses an Ingress controller that is no longer maintained.
+- **Security**: other projects can connect to the project's services.
+
+**Set limits** and **Add checks** change all the services you select with one confirmation. The suggested memory limit is twice the memory in use now; without metrics-server it is a starting value. A setting that Zeabur OSS can't choose for you opens the page or the YAML where you change it.
+
+To leave out a suggestion that doesn't apply, choose **Skip** in its menu. It then stays under **Skipped** for everyone in the project until someone chooses **Restore**. A new service that lacks the same setting is still listed. The Namespace keeps the choice in the annotation `zeabur.com/skipped-suggestions`.
+
+A setting that already breaks something, such as a route to a Service that doesn't exist, is under **Needs attention** and can't be skipped. **Cluster** → **Overview** lists the settings of the whole cluster under **Suggestions**.
 
 These rules are Zeabur OSS's own checks. kubectl has no matching command. You can check individual items yourself, for example which containers have no memory maximum:
 

@@ -9,7 +9,6 @@ import GearSixIcon from "~icons/ph/gear-six"
 import HardDrivesIcon from "~icons/ph/hard-drives"
 import InfoIcon from "~icons/ph/info"
 import KeyIcon from "~icons/ph/key"
-import ListBulletsIcon from "~icons/ph/list-bullets"
 import PlusIcon from "~icons/ph/plus"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import TrashIcon from "~icons/ph/trash"
@@ -76,7 +75,7 @@ import {
   type ShellTab,
   YamlItem,
 } from "@/routes/store/shell"
-import { Events, MemberLogs } from "@/routes/service/views"
+import { MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -90,7 +89,6 @@ const tabIcons: Record<ObjectStorageTab, Icon> = {
   overview: InfoIcon,
   files: FolderIcon,
   logs: TextAlignLeftIcon,
-  events: ListBulletsIcon,
   settings: GearSixIcon,
 }
 
@@ -98,7 +96,6 @@ const tabLabel = {
   overview: "tab.overview",
   files: "tab.files",
   logs: "tab.logs",
-  events: "tab.events",
   settings: "tab.settings",
 } as const
 
@@ -152,14 +149,13 @@ function Body({
   const navigate = route.useNavigate()
   const openFiles = (at: BucketAt) => void navigate({ search: { tab: "files", ...at }, hash: "" })
   const page = useStorePage(project, search.tab, objectStorageTabs)
-  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
+  const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
   const kind = useStoreKind(`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`, store)
   const events = storeEvents(useProjectEvents(project), store)
   const entry = (id: ObjectStorageTab, render: () => ReactNode): ShellTab<ObjectStorageTab> => ({
     id,
     icon: tabIcons[id],
-    label: t(tabLabel[id]),
-    when: shown.includes(id),
+    label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
     render,
   })
   return (
@@ -179,7 +175,7 @@ function Body({
             store={store}
             events={events}
             onLogs={() => setTab("logs")}
-            onEvents={() => setTab("events")}
+            onEvents={page.openEvents}
             onFiles={(bucket) => openFiles({ bucket })}
           />
         )),
@@ -202,10 +198,11 @@ function Body({
             onPodChange={setPod}
             previous={search.previous}
             onPreviousChange={setPrevious}
+            events={events}
+            unreadable={unreadable}
+            showsEvents={search.source === "events"}
+            onSource={page.setSource}
           />
-        )),
-        entry("events", () => (
-          <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
         )),
         entry("settings", () => <ObjectStorageSettings project={project} store={store} />),
       ]}

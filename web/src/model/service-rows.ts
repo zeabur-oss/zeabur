@@ -1,17 +1,22 @@
 // The overview's services: the project's workloads and the databases operators run, counted
 // together as the projects list and the sidebar count them.
 import type { Database } from "@/model/databases"
+import { reachableOutside } from "@/model/port-addresses"
 import {
-  serviceTitle,
+  domainsOf,
+  endpointsOf,
   healthRank,
-  replicaCounts,
+  isTask,
   restartsOf,
   serviceId,
+  serviceTitle,
   statusOf,
   type Health,
+  type Network,
   type Service,
 } from "@/model/service"
 import { storeTitle } from "@/model/rename"
+import { measured, sumUsage, type Amount, type ProjectUsage } from "@/model/usage"
 
 export type Row = { service: Service; database?: never } | { database: Database; service?: never }
 
@@ -26,39 +31,80 @@ export const rowKey = ({ service, database }: Row) =>
 export const rowName = ({ service, database }: Row) =>
   database ? storeTitle(database) : serviceTitle(service)
 
-export const rowKind = ({ service, database }: Row) => (database ? database.kind : service.kind)
-
 const rowHealth = ({ service, database }: Row): Health =>
   database ? database.status.health : statusOf(service).health
 
-export const rowNeedsAttention = (row: Row) =>
-  rowHealth(row) === "fail" || rowHealth(row) === "warn"
+export const rowUnhealthy = (row: Row) => rowHealth(row) === "fail" || rowHealth(row) === "warn"
 
 export const rowHealthy = (row: Row) => rowHealth(row) === "ok" || rowHealth(row) === "idle"
 
-const rowRestarts = ({ service, database }: Row) => restartsOf(database ?? service)
+export type RowType = "data" | "jobs" | "domain" | "internal"
 
-/** Ready over desired; 2 for a row that wants none, so it sorts after the full ones. */
-const readyRatio = ({ service, database }: Row) => {
-  const { ready, desired } = database
-    ? { ready: database.ready, desired: database.members }
-    : replicaCounts(service)
-  return desired > 0 ? ready / desired : 2
+/** The first type that fits, in the order of `RowType`. */
+export function rowType(network: Network, { service, database }: Row): RowType {
+  if (database || service.dataStore) return "data"
+  if (isTask(service.kind)) return "jobs"
+  return service.routeNames.length > 0 || endpointsOf(network, service).some(reachableOutside)
+    ? "domain"
+    : "internal"
 }
 
-export type RowSort = "name" | "status" | "ready" | "restarts" | "kind"
+export const rowRestarts = ({ service, database }: Row) => restartsOf(database ?? service)
 
-export function compareRows(key: RowSort, a: Row, b: Row): number {
-  switch (key) {
-    case "status":
-      return healthRank[rowHealth(a)] - healthRank[rowHealth(b)]
-    case "ready":
-      return readyRatio(a) - readyRatio(b)
-    case "restarts":
-      return rowRestarts(a) - rowRestarts(b)
-    case "kind":
-      return rowKind(a).localeCompare(rowKind(b))
-    default:
-      return rowName(a).localeCompare(rowName(b))
+/** What the running pods use together; nothing when none runs or one has no sample. */
+export function rowUsage({ service, database }: Row, usage?: ProjectUsage): Amount | undefined {
+  const pods = (database ?? service).pods.filter((pod) => pod.phase === "Running")
+  const sum = sumUsage(measured({ pods }, usage))
+  return sum.pods > 0 && sum.pods === pods.length ? sum : undefined
+}
+
+export type NumberSort = "restarts" | "cpu" | "memory"
+export type RowSort = "name" | "status" | "domain" | NumberSort
+
+export const isNumberSort = (sort: RowSort | undefined): sort is NumberSort =>
+  sort === "restarts" || sort === "cpu" || sort === "memory"
+
+/** Names, states and domains start from the first, numbers from the largest; `reversed` turns
+ * that around. A row without the value comes last in both orders. */
+export function sortRows(
+  rows: readonly Row[],
+  sort: RowSort,
+  reversed: boolean,
+  { network, usage }: { network: Network; usage?: ProjectUsage },
+): Row[] {
+  const valueOf = (row: Row) => {
+    switch (sort) {
+      case "name":
+        return rowName(row)
+      case "status":
+        return healthRank[rowHealth(row)]
+      case "domain":
+        return row.service && domainsOf(network, row.service)[0]?.host
+      case "restarts":
+        return rowRestarts(row)
+      default:
+        return rowUsage(row, usage)?.[sort]
+    }
   }
+  const direction = isNumberSort(sort) === reversed ? 1 : -1
+  return rows
+    .map((row) => ({ row, value: valueOf(row) }))
+    .toSorted((a, b) => {
+      const byName = rowName(a.row).localeCompare(rowName(b.row))
+      if (a.value === undefined || b.value === undefined)
+        return Number(a.value === undefined) - Number(b.value === undefined) || byName
+      const order =
+        typeof a.value === "string"
+          ? a.value.localeCompare(String(b.value))
+          : a.value - Number(b.value)
+      return order * direction || byName
+    })
+    .map(({ row }) => row)
 }
+
+/** Rows listed before the button that shows the rest. */
+const FIRST_ROWS = 20
+
+/** How many of `rows` to list while folded: an unhealthy row is never left out. */
+export const foldedLength = (rows: readonly Row[]) =>
+  Math.min(rows.length, Math.max(FIRST_ROWS, rows.findLastIndex(rowUnhealthy) + 1))

@@ -179,7 +179,7 @@ impl FixtureOp for Rules {
         let project = project(&read.snapshot);
         let mut rules: Vec<&dyn Rule> = Vec::new();
         for rule in BUILTIN.iter().copied() {
-            if params.rules.iter().any(|id| id == rule.id()) {
+            if params.rules.iter().any(|id| id == rule.id().as_str()) {
                 rules.push(rule);
             }
         }

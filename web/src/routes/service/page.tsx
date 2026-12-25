@@ -1,4 +1,3 @@
-import { More } from "@/components/bits"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { getRouteApi, useBlocker } from "@tanstack/react-router"
@@ -79,7 +78,7 @@ import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { VariablesTab } from "@/routes/service/variables"
-import { Events, Logs } from "@/routes/service/views"
+import { Logs } from "@/routes/service/views"
 import { StoreShell, YamlItem, type ShellTab } from "@/routes/store/shell"
 
 const tabIcons: Record<Page, Icon> = {
@@ -113,16 +112,12 @@ const tabOfPart: Record<DraftPart, Page> = {
 const editing: readonly Page[] = ["networking", "variables", "settings"]
 
 /** Tabs that show one replica and keep it when another of them opens. */
-const podTabs: readonly Page[] = ["logs", "deployments", "files"]
+const podTabs: readonly Page[] = ["logs", "files"]
 
-/** Logs need the right to read them. A CronJob has no replica between two runs, so its Files show
- * only when the row of a run that has one opened them. */
-const tabsOf = (service: Service, open: Page, logs: boolean) =>
-  serviceTabs.filter(
-    (tab) =>
-      (tab !== "logs" || logs) &&
-      (tab !== "files" || service.kind !== "CronJob" || open === "files"),
-  )
+/** A CronJob has no replica between two runs, so its Files show only when the row of a run that has
+ * one opened them. */
+const tabsOf = (service: Service, open: Page) =>
+  serviceTabs.filter((tab) => tab !== "files" || service.kind !== "CronJob" || open === "files")
 
 const route = getRouteApi("/projects/$project/services/$kind/$name")
 
@@ -201,8 +196,7 @@ function ServiceView({
   const edges = edgesOf(data)
   const mine = eventsFor(events, service)
   const logs = useLogsReadable(project)
-  const tab: Page = search.tab === "logs" && !logs ? "overview" : (search.tab ?? "overview")
-  const mode = search.mode
+  const tab: Page = search.tab ?? "overview"
   const fresh = useQuery(projectQuery(project))
   const go = (place: ServicePlace, pod?: string) =>
     void navigate(serviceLink(project, service, { tab: place, pod }))
@@ -293,7 +287,6 @@ function ServiceView({
         })
     : undefined
   const id = `${service.kind}/${service.name}`
-  const shown = tabsOf(service, tab, logs)
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
   const say = () => toast.success(t("common.copied"))
@@ -333,24 +326,16 @@ function ServiceView({
         onPreviousChange={setPrevious}
         search={search}
         onSearch={setRequests}
+        events={mine}
+        unreadable={unreadable}
       />
     ),
-    deployments: () => {
-      return mode === "events" ? (
-        <Events
-          events={mine}
-          pod={search.pod}
-          unreadable={unreadable}
-          views={<More onClick={() => setTab("deployments")}>{t("deployments.see")}</More>}
-          onPod={setPod}
-        />
-      ) : (
-        <div className="flex flex-col gap-6">
-          {service.kind === "CronJob" ? <TaskRuns project={project} service={service} /> : null}
-          <DeploymentsTab project={project} service={service} events={mine} onTab={go} />
-        </div>
-      )
-    },
+    deployments: () => (
+      <div className="flex flex-col gap-6">
+        {service.kind === "CronJob" ? <TaskRuns project={project} service={service} /> : null}
+        <DeploymentsTab project={project} service={service} onTab={go} />
+      </div>
+    ),
     usage: () => <MetricsTab project={project} service={service} />,
     networking: () => (
       <div key={draft.generation} className="flex flex-col gap-6">
@@ -386,11 +371,14 @@ function ServiceView({
       />
     ),
   }
-  const tabs: ShellTab<Page>[] = serviceTabs.map((id) => ({
+  const tabLabel = (id: Page) => {
+    if (id === "deployments" && service.kind === "CronJob") return t("tasks.runs")
+    return t(id === "logs" && !logs ? "tab.events" : `tab.${id}`)
+  }
+  const tabs: ShellTab<Page>[] = tabsOf(service, tab).map((id) => ({
     id,
     icon: tabIcons[id],
-    label: t(id === "deployments" && service.kind === "CronJob" ? "tasks.runs" : `tab.${id}`),
-    when: shown.includes(id),
+    label: tabLabel(id),
     mark: pendingIn.has(id) ? <PendingMark /> : undefined,
     keepMounted: kept(id),
     render: panels[id],

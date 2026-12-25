@@ -1,12 +1,11 @@
 //! What a refused write tells the person: a plan that moved on, the request refused, or a
-//! quota's or a policy's refusal (see [`crate::projects::writes::admission`]).
+//! quota's or a policy's refusal (see [`crate::admission`]).
 
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest};
 
-use super::redact;
-use crate::projects::writes::admission;
+use crate::{admission, redact};
 
 /// The problem for a refused `write` of the object `what`, reading the object again when
 /// kube-apiserver answers `422`.
@@ -15,11 +14,11 @@ use crate::projects::writes::admission;
 /// [k8s-patch-handler], and its message is not an interface. So on a `422` to a patch, its `test`
 /// operations are checked against the object read again: one that no longer holds is a `409`,
 /// otherwise the `422` passes through. Only when the object cannot be read is the message consulted
-/// ([`write_problem`]). A `403` or a webhook's `400` from admission becomes `quota-exceeded` or
-/// `policy-denied` ([`crate::projects::writes::admission`]).
+/// (`write_problem`). A `403` or a webhook's `400` from admission becomes `quota-exceeded` or
+/// `policy-denied` ([`crate::admission`]).
 ///
 /// [k8s-patch-handler]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
-pub(crate) async fn refused(
+pub async fn refused(
     cluster: &dyn Cluster,
     what: &str,
     write: &WriteRequest,
@@ -41,7 +40,7 @@ pub(crate) async fn refused(
             .await
             && let Ok(current) = serde_json::to_value(&current)
         {
-            return if crate::writes::tests_hold(operations, &current) {
+            return if crate::tests_hold(operations, &current) {
                 error.into_problem(what)
             } else {
                 moved_on(what)
@@ -169,7 +168,8 @@ fn denied(write: &WriteRequest) -> Denied {
 }
 
 /// The verb kube-apiserver's authorizers check for `body`.
-pub(crate) const fn verb(body: &WriteBody) -> &'static str {
+#[must_use]
+pub const fn verb(body: &WriteBody) -> &'static str {
     match body {
         WriteBody::Create(_) | WriteBody::CreateAs { .. } => "create",
         WriteBody::Delete(_) => "delete",
@@ -182,7 +182,8 @@ pub(crate) const fn verb(body: &WriteBody) -> &'static str {
 }
 
 /// The `409` for `objects` that already exist in the namespace `project`: a create never updates.
-pub(crate) fn already_exist(objects: &str, project: &str) -> Problem {
+#[must_use]
+pub fn already_exist(objects: &str, project: &str) -> Problem {
     let mut problem = Problem::new(
         Kind::AlreadyExists,
         format!("{objects} already exist in project {project}."),
@@ -200,7 +201,8 @@ pub(crate) fn already_exist(objects: &str, project: &str) -> Problem {
 
 /// The field of a written object a refusal is about: a field that its kind does not have, the
 /// first field kube-apiserver names, or `metadata.name` for a name that is taken.
-pub(crate) fn refused_field(problem: &Problem) -> Option<String> {
+#[must_use]
+pub fn refused_field(problem: &Problem) -> Option<String> {
     problem
         .kubernetes
         .iter()
@@ -221,7 +223,8 @@ fn strict_field(message: &str) -> Option<&str> {
 }
 
 /// `problem` without any value a Secret of `writes` holds once written, as written or base64.
-pub(crate) fn without_values<'w>(
+#[must_use]
+pub fn without_values<'w>(
     problem: Problem,
     writes: impl Iterator<Item = &'w WriteRequest>,
 ) -> Problem {
@@ -238,29 +241,20 @@ pub(crate) fn without_values<'w>(
 mod tests {
     use serde_json::json;
     use zeabur_core::problem::{Denied, Kind, Status};
-    use zeabur_kube::{ClusterError, WriteBody, WriteRequest};
-
-    use crate::projects::writes::write_request;
+    use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
+    use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
+    use zeabur_kube::{ClusterError, ResourceRef, WriteBody, WriteRequest};
 
     const WEB: &str = "Deployment web";
 
-    fn target() -> zeabur_plan::Target {
-        zeabur_plan::Target {
-            api_version: "apps/v1".to_owned(),
-            kind: "Deployment".to_owned(),
-            plural: "deployments".to_owned(),
-            name: "web".to_owned(),
-        }
-    }
-
     fn patch() -> WriteRequest {
-        write_request(
-            "shop",
-            &target(),
-            &zeabur_plan::Write::Patch {
-                operations: vec![json!({"op": "test", "path": "/metadata/generation", "value": 1})],
-            },
-        )
+        WriteRequest {
+            target: ResourceRef::of::<Deployment>().target("shop", "web"),
+            body: WriteBody::JsonPatch(
+                json!([{"op": "test", "path": "/metadata/generation", "value": 1}]),
+            ),
+            dry_run: false,
+        }
     }
 
     fn write_problem(error: ClusterError) -> zeabur_core::problem::Problem {
@@ -354,10 +348,7 @@ mod tests {
             .unwrap();
         assert_eq!((denied.verb.as_str(), denied.name), ("create", None));
         let core = WriteRequest {
-            target: zeabur_kube::ObjectTarget {
-                api_version: "v1".to_owned(),
-                ..patch().target
-            },
+            target: ResourceRef::of::<Pod>().target("shop", "web"),
             ..patch()
         };
         let denied = super::write_problem(forbidden(), WEB, &core)
@@ -365,14 +356,10 @@ mod tests {
             .unwrap();
         assert_eq!(denied.group, "");
         // The project's Namespace is cluster-scoped: its patch names no namespace.
-        let namespace = write_request(
-            "shop",
-            &zeabur_plan::Target::namespace("shop"),
-            &zeabur_plan::Write::Patch {
-                operations: Vec::new(),
-            },
-        );
-        assert_eq!(namespace.target.namespace, "");
+        let namespace = WriteRequest {
+            target: ResourceRef::of::<Namespace>().target("", "shop"),
+            ..patch()
+        };
         let denied = super::write_problem(forbidden(), WEB, &namespace)
             .denied
             .unwrap();

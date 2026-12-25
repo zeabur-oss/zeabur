@@ -32,7 +32,7 @@
 
 use zeabur_graph::{OwnerGraph, created_by_claim_template};
 use zeabur_model::{
-    Citation, Container, Fix, Gap, Message, MountCategory, Project, ResourceKind, Service,
+    Citation, Container, Fix, Gap, GapRule, Message, MountCategory, Project, ResourceKind, Service,
     Severity, VolumeValues, WorkloadKind, WorkloadRef, starting,
 };
 
@@ -120,8 +120,8 @@ fn new_disk(container: &Container, directory: &str) -> Option<VolumeValues> {
 pub struct EphemeralData;
 
 impl Rule for EphemeralData {
-    fn id(&self) -> &'static str {
-        "ephemeral-data"
+    fn id(&self) -> GapRule {
+        GapRule::EphemeralData
     }
 
     fn citations(&self) -> Vec<Citation> {
@@ -162,7 +162,7 @@ impl Rule for EphemeralData {
                     )
                 };
                 gaps.push(Gap {
-                    rule: self.id().to_owned(),
+                    rule: self.id(),
                     severity: if matches!(software, "redis" | "valkey") {
                         Severity::Advice
                     } else {
@@ -182,9 +182,6 @@ impl Rule for EphemeralData {
         gaps
     }
 }
-
-/// The id of the rule for databases without an operator or a backup.
-pub const DATABASE_WITHOUT_OPERATOR: &str = "database-without-operator";
 
 /// The operator of Zeabur Catalog that runs a database.
 #[derive(Debug, Clone, Copy)]
@@ -294,7 +291,7 @@ fn without_operator(
         message = message.with("tool", tool.name());
     }
     Some(Gap {
-        rule: DATABASE_WITHOUT_OPERATOR.to_owned(),
+        rule: GapRule::DatabaseWithoutOperator,
         severity: Severity::Advice,
         subject: container.origin.clone(),
         service: Some(service.id.clone()),

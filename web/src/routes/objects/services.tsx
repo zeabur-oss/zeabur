@@ -5,6 +5,7 @@ import CubeIcon from "~icons/ph/cube"
 import PlusIcon from "~icons/ph/plus"
 
 import { Ago } from "@/components/bits"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedSome } from "@/components/refused"
@@ -27,7 +28,6 @@ import { ProjectHeader } from "@/routes/project/header"
 import type { Roots } from "@/routes/objects/roots"
 import { unplacedWords } from "@/routes/objects/words"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Empty, EmptyDescription, EmptyHeader } from "@zeabur-oss/design-system/components/empty"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 const route = getRouteApi("/projects/$project/objects")
@@ -47,6 +47,13 @@ export function ServicesPage({
   const navigate = route.useNavigate()
   const [query, setQuery] = useState(search.q ?? "")
   const needle = query.trim().toLowerCase()
+  const find = (value: string) => {
+    setQuery(value)
+    void navigate({
+      search: (previous) => ({ ...previous, q: value || undefined }),
+      replace: true,
+    })
+  }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <ProjectHeader
@@ -67,13 +74,7 @@ export function ServicesPage({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <FilterBox
             value={query}
-            onChange={(value) => {
-              setQuery(value)
-              void navigate({
-                search: (previous) => ({ ...previous, q: value || undefined }),
-                replace: true,
-              })
-            }}
+            onChange={find}
             label={t("objects.search")}
             slash
             className="sm:w-80"
@@ -95,7 +96,13 @@ export function ServicesPage({
           <>
             <RefusedSome errors={placement.data.errors} />
             {needle ? (
-              <Found project={project} placement={placement.data} roots={roots} needle={needle} />
+              <Found
+                project={project}
+                placement={placement.data}
+                roots={roots}
+                query={query.trim()}
+                onClear={() => find("")}
+              />
             ) : (
               <Services project={project} placement={placement.data} roots={roots} />
             )}
@@ -143,11 +150,7 @@ function Services({
   return (
     <>
       {services.length === 0 ? (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyDescription>{t("objects.noObjects")}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <EmptyPage icon={CubeIcon} title={t("objects.noObjects")} />
       ) : (
         <Rows id="objects-services" title={t("objects.services")}>
           {services.map(({ object, title, icon, kinds, count }) => (
@@ -185,23 +188,19 @@ function Found({
   project,
   placement,
   roots,
-  needle,
+  query,
+  onClear,
 }: {
   project: string
   placement: Placement
   roots: Roots
-  needle: string
+  query: string
+  onClear: () => void
 }) {
   const t = useT()
-  const found = placement.objects.filter((placed) => matches(placed, needle))
+  const found = placement.objects.filter((placed) => matches(placed, query.toLowerCase()))
   if (found.length === 0)
-    return (
-      <Empty size="sm">
-        <EmptyHeader>
-          <EmptyDescription>{t("objects.noMatch", needle)}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
+    return <NothingFound title={t("objects.noMatch", query)} onClear={onClear} />
   return (
     <Rows id="objects-found" title={t("objects.found")}>
       {found.map((placed) => {

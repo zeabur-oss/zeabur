@@ -4,12 +4,12 @@ Every screenshot is a Playwright test in `scripts/shots`, taken from the demo se
 from nixpkgs by `scripts/docs-shots.sh`. Each spec is one image set, with its settings in
 `scripts/shots/sets.ts`:
 
-| Set      | Spec                      | Images                                 | Where                                    |
-| -------- | ------------------------- | -------------------------------------- | ---------------------------------------- |
-| `docs`   | `scripts/shots/docs.ts`   | The documentation and oss.zeabur.com   | `docs/[<locale>/]images/shots/<id>.avif` |
-| `readme` | `scripts/shots/readme.ts` | The README, English, 1×, at most 30 KB | `docs/images/<id>-<theme>.avif`          |
+| Set       | Spec                       | Images                                      | Where                                              |
+| --------- | -------------------------- | ------------------------------------------- | -------------------------------------------------- |
+| `docs`    | `scripts/shots/docs.ts`    | The documentation and oss.zeabur.com        | `docs/[<locale>/]images/shots/<id>.avif`           |
+| `readme`  | `scripts/shots/readme.ts`  | The README, English, 1×, at most 30 KB      | `docs/images/<id>-<theme>.avif`                    |
 | `desktop` | `scripts/shots/desktop.ts` | The Desktop app's pages, 2×, light and dark | `docs/[<locale>/]images/desktop/<id>-<theme>.avif` |
-| `cover`  | `scripts/shots/cover.ts`  | The plate of the README cover          | design-system's `covers/zeabur`          |
+| `cover`   | `scripts/shots/cover.ts`   | The cover of the README files               | `docs/images/cover-<locale>-<theme>.avif`          |
 
 All of them are kept in git. Run the script after changing a page a shot covers, and commit the
 images. For each release, knope's `prepare-release` takes the `docs` set again, so the release pull
@@ -32,7 +32,7 @@ GitHub and the website both follow; from `docs/zh-TW/deploy/databases.mdx`:
 ```sh
 nix develop -c scripts/docs-shots.sh                  # docs into docs/[<locale>/]images/shots
 nix develop -c scripts/docs-shots.sh readme           # into docs/images
-nix develop -c scripts/docs-shots.sh cover ../design-system/covers/zeabur
+ZEABUR_SITE=../website nix develop -c scripts/docs-shots.sh cover   # into docs/images
 nix develop -c scripts/docs-shots.sh docs target/try -- -g <title>   # some of them, elsewhere
 ```
 
@@ -68,7 +68,7 @@ test("cluster-nodes", async ({ page, shot }) => {
 - `blank`: a selector whose text changes on every run, left out of the image.
 - `keepPointer`: leave the pointer where the steps left it, to show a hover state. Otherwise it
   moves to the corner of the page first.
-- `fit: false`: keep the window at its size, for the cover's plate.
+- `fit: false`: keep the window at its size, for the cover.
 
 Selectors never use visible text: it changes with the locale. Use a route in `href`, an attribute,
 or a `data-testid` added to the component.
@@ -128,5 +128,7 @@ script builds. The Playwright config makes a project for each set, locale and th
   the app has no code for screenshots and `web` needs no Tauri package. The other sets never build
   or install `desktop/web`; `scripts/docs-shots.sh desktop` does. `clean`
   removes images whose shot is gone.
-- **Cover** (`cover`): the plate of the README cover, at 544×544. It has no `out`: pass
-  design-system's `covers/zeabur`, then render the cover there (its `covers/README.md`).
+- **Cover** (`cover`): the headline over a crop of the dashboard, 1280×640 at twice the pixel density,
+  in all three locales, light and dark, at most 100 KB each. `ZEABUR_SITE` is a checkout of
+  `zeabur-oss/website` after `bun ci`: the cover uses its fonts and logo. The social preview of the
+  repository is the English light cover as a 1280×640 PNG.

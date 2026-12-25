@@ -6,7 +6,7 @@ import WarningIcon from "~icons/ph/warning"
 import { isStatus, isUnreachable, toProblem, type Schemas } from "@/api/client"
 import { clusterRoleQuery } from "@/api/queries"
 import { Problem } from "@/components/problem"
-import { permission, Refused } from "@/components/refused"
+import { permission, Refused, RefusedPage } from "@/components/refused"
 import { NotRead } from "@/components/unreachable"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
@@ -17,6 +17,7 @@ export function Forbidden({
   missing,
   role,
   error,
+  page,
 }: {
   /** None for a part the answer marked `unreadable`. */
   error?: unknown
@@ -24,19 +25,19 @@ export function Forbidden({
   /** What the page lacks; the role's own rules when left out. */
   missing?: Schemas.RoleRule[]
   role: Schemas.ClusterRole
+  /** Nothing else is on the page. */
+  page?: boolean
 }) {
   const t = useT()
   const ask = useQuery(clusterRoleQuery(role, t("cluster.roleReadsSecrets")))
   const { copied, copy } = useCopied()
   const warning = ask.data?.readsSecrets ? t("cluster.roleReadsSecrets") : undefined
-  return (
-    <Refused
-      refusal={error === undefined ? "unreadable" : toProblem(error)}
-      what={t("refused.see", what)}
-      missing={(missing ?? ask.data?.rules ?? []).flatMap((rule) =>
-        rule.resources.map((r) => permission(rule.verbs.join("/"), r, rule.group)),
-      )}
-    >
+  const refusal = error === undefined ? "unreadable" : toProblem(error)
+  const rules = (missing ?? ask.data?.rules ?? []).flatMap((rule) =>
+    rule.resources.map((r) => permission(rule.verbs.join("/"), r, rule.group)),
+  )
+  const copyRole = (
+    <>
       {warning ? (
         <p className="flex items-start gap-1.5 type-meta font-medium text-warn-strong">
           <WarningIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -58,6 +59,15 @@ export function Forbidden({
           {copied ? t("common.copied") : t("cluster.copyRole")}
         </Button>
       </div>
+    </>
+  )
+  return page ? (
+    <RefusedPage refusal={refusal} what={what} missing={rules}>
+      {copyRole}
+    </RefusedPage>
+  ) : (
+    <Refused refusal={refusal} what={t("refused.see", what)} missing={rules}>
+      {copyRole}
     </Refused>
   )
 }

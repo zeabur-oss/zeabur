@@ -1,16 +1,16 @@
 import { lazy, Suspense, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
+import { useLogsReadable } from "@/api/logs-access"
 import { Segmented } from "@/components/bits"
-import { refusedAmong, RefusedKinds } from "@/components/refused"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import { ServiceEvents } from "@/components/event-frame"
+import { refusedAmong } from "@/components/refused"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { openShell } from "@/lib/dock"
 import { isTask, type Event, type Service } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
 import type { RequestSearch } from "@/model/request-log"
-import { EventsTab } from "@/routes/service/events"
 import type { LogSource } from "@/routes/service/log-toolbar"
 
 const RequestLog = lazy(() =>
@@ -24,26 +24,57 @@ const frame = (child: ReactNode) => (
   </Suspense>
 )
 
-/** What the Logs tab lists: what the service wrote, or the requests to it. */
+type Source = "app" | "requests" | "events"
+
+type SourceOption = { value: Source; label: string }
+
+/** What the Logs tab lists: what was written, the requests to a service, or what Kubernetes did.
+ * Nothing to choose for a person who may read the events alone. */
 function SourcePicker({
+  sources,
   source,
   onChange,
 }: {
-  source: "app" | "requests"
-  onChange: (source: "app" | "requests") => void
+  sources: SourceOption[]
+  source: Source
+  onChange: (source: Source) => void
 }) {
   const t = useT()
+  return <Segmented label={t("logs.source")} value={source} onChange={onChange} options={sources} />
+}
+
+function ServiceSourcePicker({
+  reachable,
+  source,
+  onSearch,
+}: {
+  reachable: boolean
+  source: Source
+  onSearch: (change: RequestSearch) => void
+}) {
+  const t = useT()
+  const requests: SourceOption[] = reachable
+    ? [{ value: "requests", label: t("usage.requests") }]
+    : []
   return (
-    <Segmented
-      label={t("logs.source")}
-      value={source}
-      onChange={onChange}
-      options={[
+    <SourcePicker
+      sources={[
         { value: "app", label: t("logs.source.app") },
-        { value: "requests", label: t("usage.requests") },
+        ...requests,
+        { value: "events", label: t("tab.events") },
       ]}
+      source={source}
+      onChange={(next) =>
+        onSearch({ source: next === "app" ? undefined : next, request: undefined })
+      }
     />
   )
+}
+
+/** The list the address asks for, or the logs when the service has no such list. */
+function askedSource({ request, source }: RequestSearch, reachable: boolean): Source {
+  if (!source || request || (source === "requests" && !reachable)) return "app"
+  return source
 }
 
 export function Logs({
@@ -56,9 +87,13 @@ export function Logs({
   onPreviousChange,
   search,
   onSearch,
+  events,
+  unreadable,
 }: {
   project: string
   service: Service
+  events: Event[]
+  unreadable: Schemas.Status[]
   pod?: string
   container?: string
   onPodChange: (pod?: string) => void
@@ -68,17 +103,26 @@ export function Logs({
   search: RequestSearch
   onSearch: (change: RequestSearch) => void
 }) {
+  const logs = useLogsReadable(project)
   // Requests reach a service through a Kubernetes Service.
   const reachable = service.endpointNames.length > 0
-  const source = reachable && search.source && !search.request ? "requests" : "app"
-  const picker = reachable ? (
-    <SourcePicker
-      source={source}
-      onChange={(next) =>
-        onSearch({ source: next === "requests" ? next : undefined, request: undefined })
-      }
-    />
+  const source = logs ? askedSource(search, reachable) : "events"
+  const picker = logs ? (
+    <ServiceSourcePicker reachable={reachable} source={source} onSearch={onSearch} />
   ) : null
+  if (source === "events")
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ServiceEvents
+          project={project}
+          events={events}
+          pod={pod}
+          onAllPods={() => onPodChange(undefined)}
+          refused={refusedAmong(unreadable, refusedPlaces.events)}
+          picker={picker}
+        />
+      </div>
+    )
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {frame(
@@ -114,34 +158,15 @@ export function Logs({
   )
 }
 
-export function Events({
-  events,
-  pod,
-  unreadable,
-  views,
-  onPod,
-}: {
-  events: Event[]
-  pod?: string
-  unreadable: Schemas.Status[]
-  /** Switches back to the deployments. */
-  views?: ReactNode
-  onPod: (pod?: string) => void
-}) {
-  const t = useT()
-  return (
-    <section aria-label={t("tab.events")} className="flex flex-col gap-3">
-      {views ? <SectionHeader id="events" title={t("tab.events")} action={views} /> : null}
-      <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.events)} />
-      <EventsTab events={events} pod={pod} onClearPod={() => onPod(undefined)} />
-    </section>
-  )
-}
-
-/** A database's members' logs: no log store history, and its own terminal. */
+/** The logs of a database's or an object store's replicas, without the log store's history, and
+ * its events. */
 export function MemberLogs({
   project,
   source,
+  events,
+  unreadable,
+  showsEvents,
+  onSource,
   pod,
   onPodChange,
   previous,
@@ -149,22 +174,50 @@ export function MemberLogs({
 }: {
   project: string
   source: LogSource
+  events: Event[]
+  unreadable: Schemas.Status[]
+  showsEvents: boolean
+  onSource: (source?: "events") => void
   pod?: string
   onPodChange: (pod?: string) => void
   previous?: boolean
   onPreviousChange: (previous?: boolean) => void
 }) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  const picker = logs ? (
+    <SourcePicker
+      sources={[
+        { value: "app", label: t("tab.logs") },
+        { value: "events", label: t("tab.events") },
+      ]}
+      source={showsEvents ? "events" : "app"}
+      onChange={(next) => onSource(next === "events" ? next : undefined)}
+    />
+  ) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {frame(
-        <LogsTab
+      {showsEvents || !logs ? (
+        <ServiceEvents
           project={project}
-          source={source}
+          events={events}
           pod={pod}
-          onPodChange={onPodChange}
-          previous={previous}
-          onPreviousChange={onPreviousChange}
-        />,
+          onAllPods={() => onPodChange(undefined)}
+          refused={refusedAmong(unreadable, refusedPlaces.events)}
+          picker={picker}
+        />
+      ) : (
+        frame(
+          <LogsTab
+            project={project}
+            source={source}
+            pod={pod}
+            onPodChange={onPodChange}
+            previous={previous}
+            onPreviousChange={onPreviousChange}
+            picker={picker}
+          />,
+        )
       )}
     </div>
   )

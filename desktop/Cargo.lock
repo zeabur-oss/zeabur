@@ -6770,6 +6770,7 @@ dependencies = [
  "url",
  "utoipa",
  "utoipa-axum",
+ "zeabur-apply",
  "zeabur-catalog",
  "zeabur-catalog-engine",
  "zeabur-core",
@@ -6786,6 +6787,25 @@ dependencies = [
  "zeabur-release",
  "zeabur-telemetry",
  "zeabur-timeline",
+]
+
+[[package]]
+name = "zeabur-apply"
+version = "0.3.15"
+dependencies = [
+ "base64 0.23.1",
+ "json-patch 5.0.0",
+ "kube",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "utoipa",
+ "zeabur-catalog",
+ "zeabur-core",
+ "zeabur-graph",
+ "zeabur-kube",
+ "zeabur-model",
+ "zeabur-plan",
 ]
 
 [[package]]

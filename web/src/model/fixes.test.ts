@@ -103,9 +103,13 @@ describe("fixLink", () => {
     expect(link({ type: "backUpVolume", claim: "other" })).toBe(undefined)
   })
 
-  test("a database without an operator opens the form that creates one", () => {
-    const form = link({ type: "createDatabase", engine: "postgresql", component: "cloudnative-pg" })
-    expect(form).toMatchObject({
+  test("a database without backups opens the form that creates one with them", () => {
+    const fix = {
+      type: "createDatabase",
+      engine: "postgresql",
+      component: "cloudnative-pg",
+    } as const
+    expect(link(fix)).toMatchObject({
       label: "gap.createDatabase",
       link: { params: { project: "shop", what: "postgresql" } },
     })

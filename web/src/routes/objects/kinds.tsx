@@ -5,7 +5,7 @@ import { useRef, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
-import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
+import CubeIcon from "~icons/ph/cube"
 import PlusIcon from "~icons/ph/plus"
 import PushPinIcon from "~icons/ph/push-pin"
 import PushPinFillIcon from "~icons/ph/push-pin-fill"
@@ -13,6 +13,7 @@ import PushPinFillIcon from "~icons/ph/push-pin-fill"
 import type { Schemas } from "@/api/client"
 import { objectsQuery, refreshObjects } from "@/api/queries"
 import { Ago } from "@/components/bits"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { UpdatedAt } from "@/components/freshness"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -24,13 +25,7 @@ import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { Back } from "@/routes/objects/back"
 import { OtherResources } from "@/routes/objects/other-resources"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
+import { FilterBox } from "@/routes/project/filter-box"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { resourceOf } from "@/lib/status"
@@ -248,17 +243,12 @@ function ObjectList({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex h-8 w-full items-center gap-2 rounded-lg border bg-background px-2.5 focus-within:border-ring sm:w-64">
-          <MagnifyingGlassIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => onQuery(event.target.value)}
-            aria-label={t("objects.filter")}
-            placeholder={t("objects.filter")}
-            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-        </label>
+        <FilterBox
+          value={query}
+          onChange={onQuery}
+          label={t("objects.filter")}
+          className="sm:w-64"
+        />
         <Toggle pressed={generated} onChange={onGenerated} hidden={folded.length === 0}>
           {t("objects.generated")}
           <span className="text-muted-foreground tabular-nums">{folded.length}</span>
@@ -295,16 +285,11 @@ function ObjectList({
       </div>
       <RefusedSome errors={unreadable.filter((u) => !placed.has(resourceOf(u)))} />
       {rows.length === 0 ? (
-        <Empty size="sm">
-          <EmptyHeader>
-            <EmptyMedia>
-              <Illustration kind={needle ? "no-results" : "empty"} seed="objects" />
-            </EmptyMedia>
-            <EmptyDescription>
-              {needle ? t("objects.noMatch", query.trim()) : t("objects.none")}
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        needle ? (
+          <NothingFound title={t("objects.noMatch", query.trim())} onClear={() => onQuery("")} />
+        ) : (
+          <EmptyPage icon={CubeIcon} title={t("objects.none")} />
+        )
       ) : (
         <div
           ref={scroller}

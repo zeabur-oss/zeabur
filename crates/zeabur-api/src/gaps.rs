@@ -17,7 +17,7 @@
 //! Diagnoses (what is going wrong with a service right now) are not gaps: they ride on each
 //! service in the project document, see [`crate::projects`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
@@ -28,14 +28,16 @@ use zeabur_core::problem::Status;
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
     ProjectPolicy, cluster_gaps, databases_without_operator, evaluate, pod_security_warn,
-    retired_classes,
+    policies_not_enforced, retired_classes, suggest_memory_by_use,
 };
 use zeabur_kube::k8s_openapi::api::networking::v1::IngressClass;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
-use zeabur_model::Gap;
 use zeabur_model::http_route::HttpRoute;
+use zeabur_model::{Gap, GapGroup, GapRule, SkippedSuggestions};
 
-use crate::error::{ApiError, Problems, list_of, project_read, read_problem};
+use crate::cluster::modules;
+use crate::error::{ApiError, Problems, get_read, list_of, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -44,9 +46,35 @@ use crate::handlers::{AppState, Person};
 #[serde(rename_all = "camelCase")]
 pub struct GapList {
     /// The findings: warnings first, then by rule and subject.
-    pub items: Vec<Gap>,
+    pub items: Vec<ListedGap>,
     /// Reads the person was refused; rules that need them did not run on their facts.
     pub errors: Vec<Status>,
+}
+
+/// One finding, and where it is listed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ListedGap {
+    /// The finding.
+    #[serde(flatten)]
+    pub gap: Gap,
+    /// What acting on it avoids, or `broken` when it is a problem of now.
+    pub group: GapGroup,
+    /// What a person skips the rule for, as `Kind/name`: the service, else the object.
+    pub about: String,
+    /// A person skipped it for the project.
+    pub skipped: bool,
+}
+
+impl ListedGap {
+    fn new(gap: Gap, skips: &SkippedSuggestions) -> Self {
+        Self {
+            group: gap.rule.group(),
+            about: gap.about(),
+            skipped: skips.contains(&gap),
+            gap,
+        }
+    }
 }
 
 /// The cluster-wide facts the rules need, and the refused reads.
@@ -136,8 +164,13 @@ pub(crate) async fn project(
     Path(project): Path<String>,
 ) -> Result<Json<GapList>, ApiError> {
     let cluster = cluster.as_ref();
-    let (objects, facts) =
-        futures_util::future::join(cluster.namespace_objects(&project), facts(cluster)).await;
+    let namespace = ResourceRef::new("", "v1", "namespaces", "Namespace");
+    let (objects, facts, namespace, distribution_ignores) = futures_util::join!(
+        cluster.namespace_objects(&project),
+        facts(cluster),
+        cluster.get_object(&namespace, None, &project),
+        distribution_ignores_policies(cluster),
+    );
     let objects = objects
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
     let facts = facts?;
@@ -146,7 +179,18 @@ pub(crate) async fn project(
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
     let projection = zeabur_graph::project(&snapshot);
-    let found = module_findings(
+    let namespace = match namespace {
+        Ok(found) => found.map_or_default(|n| n.metadata),
+        Err(error) => {
+            let denied = get_read("", "namespaces", None, &project);
+            let refusal = error
+                .into_unreadable(denied)
+                .map_err(|other| ApiError::from(other.into_problem("Namespace")))?;
+            unreadable.push(refusal.into());
+            ObjectMeta::default()
+        }
+    };
+    let mut found = module_findings(
         cluster,
         &crate::cluster::catalog::current(&state).await.components,
         &project,
@@ -156,6 +200,31 @@ pub(crate) async fn project(
         &mut unreadable,
     )
     .await?;
+    let labels = namespace.labels.unwrap_or_default();
+    let adopted = labels.contains_key(LABEL_PROJECT);
+    let rests_on_policies = |gap: &Gap| {
+        matches!(
+            gap.rule,
+            GapRule::NoNetworkPolicy | GapRule::BlockedConnection | GapRule::DnsEgress
+        )
+    };
+    // Kubernetes audits a refused read, so `kube-system` is read only when its answer can change
+    // the list. A person who may not read it learns nothing of what it declares.
+    let unenforced = distribution_ignores
+        || ((adopted || found.iter().any(rests_on_policies)) && {
+            let system = ResourceRef::new("", "v1", "namespaces", "Namespace");
+            let system = cluster.get_object(&system, None, "kube-system").await;
+            let annotations = system.ok().flatten().and_then(|n| n.metadata.annotations);
+            declares_no_enforcement(annotations.as_ref())
+        });
+    if unenforced {
+        // No policy blocks or protects anything there, whatever the objects say.
+        found.retain(|gap| !rests_on_policies(gap));
+    }
+    if adopted {
+        found.extend(pod_security_warn(&project, &labels));
+        found.extend(unenforced.then(|| policies_not_enforced(&project)));
+    }
     let workloads_incomplete = unreadable.iter().any(|u| {
         matches!(
             u.resource().split('.').next(),
@@ -168,7 +237,7 @@ pub(crate) async fn project(
         retired_ingress_classes: retired_classes(&facts.classes),
         gateways: facts.gateways,
     };
-    let gaps = evaluate(
+    let mut gaps = evaluate(
         &BUILTIN,
         &Input {
             project: &projection,
@@ -179,11 +248,48 @@ pub(crate) async fn project(
         },
         found,
     );
+    if gaps.iter().any(|gap| gap.rule == GapRule::ResourceLimits) {
+        // Without metrics-server the starting values stay, and say that nothing measured them.
+        let used = memory_used(cluster, &project).await;
+        suggest_memory_by_use(&mut gaps, |workload, container| {
+            let service = projection
+                .services
+                .iter()
+                .find(|s| s.workload.kind == workload.kind && s.workload.name == workload.name)?;
+            let pods = service.pods.iter();
+            pods.filter_map(|pod| used.get(&(pod.name.clone(), container.to_owned())))
+                .max()
+                .copied()
+        });
+    }
     unreadable.extend(facts.unreadable);
+    let skips = SkippedSuggestions::from_annotations(namespace.annotations.as_ref());
     Ok(Json(GapList {
-        items: gaps,
+        items: gaps
+            .into_iter()
+            .map(|gap| ListedGap::new(gap, &skips))
+            .collect(),
         errors: unreadable,
     }))
+}
+
+/// The memory each container of each pod uses now, in bytes. Empty when nothing measures it.
+async fn memory_used(cluster: &dyn Cluster, project: &str) -> BTreeMap<(String, String), u64> {
+    use zeabur_modules::metrics_server::{POD_METRICS, pod_usage};
+    let read = modules::read_metrics(cluster, &POD_METRICS, Some(project)).await;
+    let samples = modules::measured(read, |objects| {
+        Ok(pod_usage(&zeabur_modules::try_parsed_all(objects)?))
+    });
+    samples
+        .into_iter()
+        .flatten()
+        .flat_map(|pod| {
+            pod.containers.into_iter().filter_map(move |container| {
+                let bytes = zeabur_core::quantity::bytes(&container.memory)?;
+                Some(((pod.pod.clone(), container.name), bytes))
+            })
+        })
+        .collect()
 }
 
 /// A bound claim or a normal scheduler path needs no extra cluster read.
@@ -223,9 +329,8 @@ async fn delayed_classes(
 
 /// The gaps the modules find in `project`: NetworkPolicy blocking a connection the
 /// project's variables imply, services no NetworkPolicy protects, claims or databases no
-/// backup schedule covers, databases without an operator or a backup, and a Namespace without the
-/// Pod Security warn label. Their reads are the person's; a refused read is named in `unreadable`
-/// and its rule has nothing to say.
+/// backup schedule covers, and databases without an operator or a backup. Their reads are the
+/// person's; a refused read is named in `unreadable` and its rule has nothing to say.
 async fn module_findings(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
@@ -290,34 +395,7 @@ async fn module_findings(
         unreadable.extend(backups.errors);
     }
     found.extend(longhorn_findings(cluster, project, snapshot, projection).await?);
-    found.extend(namespace_findings(cluster, project, unreadable).await?);
     Ok(found)
-}
-
-/// The rule `pod-security-warn` on the project's Namespace, when it is a project. A refused read
-/// is named in `unreadable`.
-async fn namespace_findings(
-    cluster: &dyn Cluster,
-    project: &str,
-    unreadable: &mut Vec<Status>,
-) -> Result<Vec<Gap>, ApiError> {
-    let resource = ResourceRef::new("", "v1", "namespaces", "Namespace");
-    let labels = match cluster.get_object(&resource, None, project).await {
-        Ok(namespace) => namespace
-            .and_then(|n| n.metadata.labels)
-            .unwrap_or_default(),
-        Err(error) => {
-            let refusal = error
-                .into_unreadable(resource.got(None, project))
-                .map_err(|other| ApiError::from(other.into_problem("Namespace")))?;
-            unreadable.push(refusal.into());
-            return Ok(Vec::new());
-        }
-    };
-    if !labels.contains_key(LABEL_PROJECT) {
-        return Ok(Vec::new());
-    }
-    Ok(pod_security_warn(project, &labels).into_iter().collect())
 }
 
 /// The rule `degraded-volume` on the project's claims. A refused read of PersistentVolumes or of
@@ -372,6 +450,23 @@ fn claim_owner(project: &zeabur_model::Project, name: &str) -> Option<zeabur_mod
         .and_then(|r| r.attribution.owners.first().cloned())
 }
 
+/// Whether the annotations of `kube-system`, where a cluster administrator declares it, say that
+/// the network plugin ignores NetworkPolicies.
+fn declares_no_enforcement(system: Option<&BTreeMap<String, String>>) -> bool {
+    system
+        .and_then(|annotations| annotations.get("zeabur.com/network-policy-enforcement"))
+        .is_some_and(|value| value == "disabled")
+}
+
+/// Whether the distribution's network plugin ignores NetworkPolicies. Kubernetes lists the objects
+/// either way. Every signed-in person may read the version.
+async fn distribution_ignores_policies(cluster: &dyn Cluster) -> bool {
+    cluster
+        .version()
+        .await
+        .is_ok_and(|version| crate::cluster::distribution(&version).as_deref() == Some("kubesolo"))
+}
+
 /// The cluster's namespaces and which hold the project policy, and every NetworkPolicy as
 /// `namespace/name`. A refused read is added to `unreadable` and gives none.
 async fn namespace_facts(
@@ -417,20 +512,11 @@ async fn namespace_facts(
     let Some(found) = found else {
         return Ok((Vec::new(), every));
     };
-    // Kubernetes exposes the policy objects even when the network plugin ignores them.
-    // Only trust a cluster administrator's declaration on kube-system.
-    let declared_off = found.iter().any(|meta| {
-        meta.name.as_deref() == Some("kube-system")
-            && meta
-                .annotations
-                .as_ref()
-                .and_then(|a| a.get("zeabur.com/network-policy-enforcement"))
-                .is_some_and(|value| value == "disabled")
-    });
-    let unenforced = declared_off
-        || cluster.version().await.is_ok_and(|version| {
-            crate::cluster::distribution(&version).as_deref() == Some("kubesolo")
-        });
+    let system = found
+        .iter()
+        .find(|meta| meta.name.as_deref() == Some("kube-system"));
+    let unenforced = declares_no_enforcement(system.and_then(|meta| meta.annotations.as_ref()))
+        || distribution_ignores_policies(cluster).await;
     if !unenforced && isolated.is_none() {
         return Ok((Vec::new(), every));
     }
@@ -521,7 +607,10 @@ pub(crate) async fn cluster(
     let (namespaces, policies) = namespace_facts(cluster, &mut facts.unreadable).await?;
     let stores = open_stores(cluster, &state, policies.as_ref(), &mut facts.unreadable).await;
     Ok(Json(GapList {
-        items: cluster_gaps(&facts.classes, &namespaces, &stores),
+        items: cluster_gaps(&facts.classes, &namespaces, &stores)
+            .into_iter()
+            .map(|gap| ListedGap::new(gap, &SkippedSuggestions::default()))
+            .collect(),
         errors: facts.unreadable,
     }))
 }

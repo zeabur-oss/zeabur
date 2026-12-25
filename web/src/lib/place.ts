@@ -2,7 +2,8 @@
 // every page uses to reach a project entry or a place on a service.
 import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/react-router"
 
-import { objectKey, parseRefKey, refKey, type Ref } from "@/lib/objects"
+import type { Schemas } from "@/api/client"
+import { addressOf, objectKey, objectPlace, parseRefKey, refKey, type Ref } from "@/lib/objects"
 import { servicePlace, type ServicePlace } from "@/routes/search"
 
 export type ProjectEntry = "overview" | "data" | "changes" | "create" | "objects" | "settings"
@@ -33,6 +34,7 @@ const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project/objects": "objects",
   "/projects/$project/data": "data",
   "/projects/$project/changes": "changes",
+  "/projects/$project/suggestions": "overview",
   "/projects/$project/create": "create",
   "/projects/$project/create/$what": "create",
   "/projects/$project/create/template/$template": "create",
@@ -113,7 +115,16 @@ export function serviceLink(
   return {
     to: "/projects/$project/services/$kind/$name" as const,
     params: { project, kind: service.kind, name: service.name },
-    search: { tab: place.tab, mode: place.mode, pod, previous, container, domain, route },
+    search: {
+      tab: place.tab,
+      source: place.source,
+      mode: place.mode,
+      pod,
+      previous,
+      container,
+      domain,
+      route,
+    },
     hash: place.hash,
   }
 }
@@ -188,6 +199,15 @@ export const podObjectLink = (project: string, pod: string) => ({
     }),
   },
 })
+
+/** The YAML of an object that a finding names. By its plural where that is known, as the Objects
+ * page lists it, so the others of its service stand beside it. */
+export function yamlLink(project: string, subject: Schemas.ObjectReference) {
+  const address = addressOf(subject.kind, subject.name)
+  const object = address ? objectKey(address) : objectPlace(subject)?.object
+  if (!object) return undefined
+  return { to: "/projects/$project/objects" as const, params: { project }, search: { object } }
+}
 
 export const claimObjectLink = (project: string, claim: string) => ({
   to: "/projects/$project/objects" as const,

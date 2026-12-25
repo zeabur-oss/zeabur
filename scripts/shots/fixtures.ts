@@ -24,7 +24,7 @@ type Shot = {
   until?: string
   /** Text that changes on every run, such as a new invitation's token, left out of the image. */
   blank?: string
-  /** False keeps the window at its size, for the cover's plate. */
+  /** False keeps the window at its size, for the cover. */
   fit?: boolean
   /** Leaves the pointer where the steps left it, to show a hover state. */
   keepPointer?: boolean

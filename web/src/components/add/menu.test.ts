@@ -13,6 +13,7 @@ const choices = (overrides: Partial<AddChoices>): AddChoices => ({
   databases: [],
   git: { open: true, gate: open, install: [], keelUnavailable: false, registrySetting: false },
   yaml: false,
+  reading: false,
   none: false,
   gates: { image: open, database: open },
   ...overrides,

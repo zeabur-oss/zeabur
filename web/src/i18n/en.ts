@@ -66,6 +66,9 @@ export const en = {
   // Common
   "common.colon": ": ",
   "common.retry": "Try again",
+  "common.clearSearch": "Clear search",
+  "common.clearFilters": "Clear filters",
+  "common.searchedFor": (query: string) => `Searched for “${query}”.`,
   "common.all": "All",
   "common.copy": "Copy",
   "copy.refused": "Your browser didn't allow copying",
@@ -172,6 +175,7 @@ export const en = {
   "refused.details": "Details",
   "refused.missing": "Missing rights",
   "refused.see": (what: string) => `Seeing ${what}`,
+  "refused.page": (what: string) => `You can't see ${what}`,
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -261,11 +265,9 @@ export const en = {
   "clusterEvents.server": "Server",
   "clusterEvents.servers": "Servers",
   "clusterEvents.times": (n: number) => `${n} times`,
-  "clusterEvents.noneRead": "None of the events that were read match.",
+  "clusterEvents.noneRead": "None of the events that were read match",
   "clusterEvents.filter": "Search services and messages",
-  "clusterEvents.clear": "Clear filters",
-  "clusterEvents.none": "No events.",
-  "clusterEvents.noMatch": "No events match.",
+  "clusterEvents.noMatch": "No events match",
   "clusterEvents.kept": "Kubernetes keeps events for about one hour.",
   "clusterEvents.newest": (shown: number, total: number) =>
     `Showing the newest ${shown} of ${total} events. Narrow the filters to find older ones.`,
@@ -557,7 +559,7 @@ export const en = {
   "cluster.sortWorst": "Worst first",
   "cluster.sortName": "Name",
   "cluster.filterNodes": "Filter servers",
-  "cluster.noNodeMatch": (query: string) => `No servers match “${query}”.`,
+  "cluster.noNodeMatch": (query: string) => `No servers match “${query}”`,
   "node.word.notReady": "Not ready",
   "node.memory.parts": "Memory by part",
   "node.memory.system": (bytes: string) => `System ${bytes}`,
@@ -744,7 +746,6 @@ export const en = {
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
-  "projects.noneBody": "Create your first project.",
   "projects.new": "New project",
   "projects.newBody":
     "A project keeps related services and databases together. After you create it, you can add services.",
@@ -808,7 +809,7 @@ export const en = {
   "home.otherServices": "View services already in the cluster",
   "projects.columnName": "Name",
   "projects.filter": "Search projects or domains",
-  "projects.noMatch": (query: string) => `No projects match “${query}”.`,
+  "projects.noMatch": (query: string) => `No projects match “${query}”`,
 
   // Project
   "project.notFound": (name: string) => `There's no project named ${name}`,
@@ -823,7 +824,10 @@ export const en = {
   "projectChanges.allServices": "All services",
   "projectChanges.today": "Today",
   "projectChanges.yesterday": "Yesterday",
-  "projectChanges.none": "No changes are recorded.",
+  "projectChanges.none": "No changes are recorded",
+  "projectChanges.noneOf": (name?: string) =>
+    `No changes are recorded for ${name ?? "this service"}`,
+  "projectChanges.showAll": "Show all services",
   "projectChanges.held": "Only what the cluster still holds is shown.",
   "projectChanges.newestOnly": "Only the newest changes are shown.",
   "projectChanges.view": "View",
@@ -831,6 +835,7 @@ export const en = {
   "project.services": "Services",
   "project.events": "Events",
   "project.noServices": "No services yet",
+  "project.noServicesBody": "Deploy your own code, or create a database or a ready-made app.",
   "project.ungrouped": "Ungrouped",
   "project.deleting": "Deleting…",
   "deletion.addedLater": "Anything added after you opened this is deleted too.",
@@ -899,9 +904,13 @@ export const en = {
   "overview.degradedCount": (n: number) => `${n} not ready`,
   "events.show": "Show events",
   "events.warnings": "Warnings",
-  "events.noWarnings": "No warnings.",
+  "events.noWarnings": "No warnings in the last hour",
   "events.empty": "No recent events. Kubernetes keeps events for about an hour.",
   "events.label": "Events, newest first",
+  "events.none": "No events in the last hour",
+  "events.noneWhat": "A replica that restarts or fails a health check shows up here.",
+  "events.nonePod": "No events for this replica in the last hour",
+  "events.allPods": "Show all replicas",
   "events.warning": "Warning",
   "events.normal": "Normal",
   "events.forPod": "Replica",
@@ -915,14 +924,25 @@ export const en = {
   "table.status": "Status",
   "table.domain": "Domain",
   "table.actions": "Actions",
-  "table.kind": "Kind",
-  "services.search": "Filter services",
-  "services.attention": "Needs attention",
+  "services.search": "Search by name, image or domain",
+  "services.unhealthy": "Unhealthy",
   "services.healthy": "Healthy",
-  "services.allKinds": "All kinds",
-  "services.count": (shown: number, total: number) =>
-    shown === total ? plural(total, "service", "services") : `${shown} of ${total}`,
-  "services.noMatch": "No services match.",
+  "services.type": "Type",
+  "services.allTypes": "All types",
+  "services.type.domain": "With a domain",
+  "services.type.internal": "Internal",
+  "services.type.data": "Databases and storage",
+  "services.type.jobs": "Scheduled jobs",
+  "services.sortNumber": "Sort by number",
+  "services.most.restarts": "Most restarts first",
+  "services.most.cpu": "Most CPU first",
+  "services.most.memory": "Most memory first",
+  "services.least.restarts": "Fewest restarts first",
+  "services.least.cpu": "Least CPU first",
+  "services.least.memory": "Least memory first",
+  "services.notMeasured": "Not measured",
+  "services.noMatch": "No services match",
+  "services.showMore": (n: number) => (n === 1 ? "Show 1 more service" : `Show ${n} more services`),
   "services.showAll": (n: number) => `Show all ${n}`,
   "services.showFewer": "Show fewer",
   "names.show": "Show names",
@@ -1432,8 +1452,9 @@ export const en = {
   "logs.info": "Info",
   "logs.download": "Download logs",
   "logs.lines": "Log lines",
-  "logs.empty": "This replica hasn't written anything yet.",
-  "logs.noMatch": "No lines match.",
+  "logs.empty": "This replica hasn't written anything yet",
+  "logs.noMatch": "No lines match",
+  "logs.showAll": "Show all lines",
   "logs.jump": "Jump to latest",
   "logs.ended": "Stream ended",
   "logs.connecting": "Connecting…",
@@ -1455,13 +1476,13 @@ export const en = {
   "logs.historyLatest": (n: number) => `Latest ${n} lines`,
   "logs.historyNotInstalled": "Log history isn't turned on",
   "logs.historyNotInstalledBody":
-    "Logs come from running replicas only. To keep history, install VictoriaLogs from Components in Settings. If your log store runs somewhere else, set its Service with --logs-service, or with logsStore.service in the Helm chart.",
+    "Logs come from running replicas only. Install VictoriaLogs to keep new logs from then on.",
   "logs.whatHistory": "Reading this project's log history",
   "logs.historyRoles":
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
   "logs.historyProxyHint":
     "Zeabur reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
-  "logs.historyUnavailable": "The log store did not respond.",
+  "logs.historyUnavailable": "The log store did not respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
   "logs.around": (time: string) => `Around ${time}`,
@@ -1491,8 +1512,7 @@ export const en = {
   "requests.sent": "Response size",
   "requests.protocol": "Protocol",
   "requests.seeLogs": "See the logs from then",
-  "requests.noMatch": "No requests match.",
-  "requests.clear": "Clear filters",
+  "requests.noMatch": "No requests match",
   "requests.none": (range: string) => `No requests in the last ${range}`,
   "requests.noneThen": "No requests in this time range",
   "requests.noDomain": "This service has no domain",
@@ -1604,10 +1624,11 @@ export const en = {
   "nodeShell.gone": "The session ended and its terminal replica was removed.",
 
   // Variables
-  "vars.emptyBody": "No variables yet. Add one to change a setting without building a new image.",
   "vars.envGroup": "Environment variables",
+  "vars.none": "No environment variables yet",
+  "vars.noneHint": "Add them one by one, or switch to .env to paste several at once.",
   "vars.filter": "Filter variables",
-  "vars.noMatch": "No variable matches.",
+  "vars.noMatch": "No variables match",
   "vars.fromCluster": "Provided by the system",
   "vars.reveal": (secret: string) => `Show values in ${secret}`,
   "vars.hide": (secret: string) => `Hide values in ${secret}`,
@@ -1628,8 +1649,6 @@ export const en = {
   "net.publicNeedsPrivate":
     "A domain sends requests to the service's private address, so it needs one first.",
   "net.privateEmpty": (name: string) => `${name} has no private address`,
-  "net.privateEmptyBody":
-    "Other services and its public domains can send it traffic only once it has one.",
   "net.port": (port: string) => `Port ${port}`,
   "net.anyPort": "The only port",
   "net.addPrivate": "Add a private address",
@@ -1726,7 +1745,7 @@ export const en = {
   "data.replicaPath": (path: string, n: number) => `${path}, one for each of ${n} replicas`,
   "data.delete": "Delete",
   "data.filter": "Filter disks",
-  "data.noMatch": "No disks match.",
+  "data.noMatch": "No disks match",
   "data.unread": "Not every disk could be read, so some may be missing here.",
   "data.none": "This project has no disks",
   "data.noneHint": "When a service has to keep files, add a disk in its Settings.",
@@ -1787,6 +1806,7 @@ export const en = {
   "disk.cluster.project": "Project",
   "disk.cluster.component": "Cluster component",
   "disk.cluster.all": "All disks",
+  "disk.cluster.none": "No disks yet",
   "disk.cluster.left": (size: string) => `${size} left`,
   "disk.cluster.view": (server: string) => `View disks on ${server}`,
   "disk.cluster.search": "Search disks",
@@ -1893,7 +1913,6 @@ export const en = {
   "components.word.installed": "Installed",
   "components.search": "Search components",
   "components.none": "No component matches",
-  "components.clearSearch": "Clear search",
   "components.can": "Can be installed",
   "components.canWhy":
     "Install one when you need it. Creating a database or deploying from Git also asks for the components it needs.",
@@ -2181,6 +2200,8 @@ export const en = {
   "confirm.labelVolume": (claim: string) =>
     `Adds a label and an annotation to ${claim} so that only its own schedule backs it up. Nothing restarts.`,
   "confirm.details": "Saves the name, description, and icon on the namespace.",
+  "confirm.skipSuggestion":
+    "Everyone in the project sees the change. A skipped suggestion can be restored on the Suggestions page.",
   "confirm.warnRestricted":
     "When you review a later change, Zeabur says if its service falls short of the Strict security standard. Services keep running.",
   "confirm.buildLimits":
@@ -2208,7 +2229,7 @@ export const en = {
   "apiTokens.title": "API tokens",
   "apiTokens.about":
     "CI and programs use a token to work on your projects, so nobody has to sign in.",
-  "apiTokens.none": "No API tokens yet. Create one for a script or CI job.",
+  "apiTokens.none": "No API tokens yet",
   "apiTokens.create": "Create token",
   "apiTokens.createTitle": "Create an API token",
   "apiTokens.name": "Name",
@@ -2309,6 +2330,7 @@ export const en = {
   "projectMembers.added": (name: string, project: string) => `Added ${name} to ${project}`,
   "projectMembers.member": "Member",
   "projectMembers.pick": "Pick a member",
+  "projectMembers.noMatch": "No members match",
   "projectMembers.everyone": "Everyone who is a member can already use this project.",
   "projectMembers.notYet": "Not a member yet?",
   "projectMembers.role": "Role",
@@ -2334,7 +2356,6 @@ export const en = {
   "projectSettings.namespace": "Namespace",
   "projectSettings.namespaceHint": "Needed for kubectl. It can't be changed.",
   "projectSettings.stop": "Stop using the project",
-  "projectSettings.shown": "Shown as a project",
   "projectSettings.buildTooLarge": (max: string) => `The largest server only has ${max}`,
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
   "projectSettings.buildInvalid": "Enter a number above 0",
@@ -2347,6 +2368,8 @@ export const en = {
   "project.viewSuggestions": "View suggestions",
   "project.backupsFailing": (n: number) =>
     n === 1 ? "A backup is failing" : `${n} backups are failing`,
+  "project.andEverythingIn": (name: string) => `everything in ${name}`,
+  "project.everythingIn": (name: string) => `Everything in ${name}`,
   "project.andWholeProject": "the whole project",
   "project.lastRun": (time: string) => `last attempt ${time}`,
   "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
@@ -2355,6 +2378,7 @@ export const en = {
   "restartAll.others": "The other services replace their replicas one at a time",
   "restartAll.rolling": "Every service replaces its replicas one at a time",
   "projectSettings.restartAll": "Restart all services",
+  "projectSettings.shown": "Shown as a project",
   "projectSettings.remove": "Remove from Zeabur",
   "projectSettings.removeHint": "Services keep running. They just stop showing here.",
   "projectSettings.removeAction": "Remove",
@@ -2521,8 +2545,8 @@ export const en = {
   "objects.other.description":
     "Objects that belong to no service, database or disk, with the columns kubectl get shows.",
   "objects.other.state": "State",
-  "objects.none": "This project has no objects.",
-  "objects.noMatch": (query: string) => `No objects match “${query}”.`,
+  "objects.none": "This project has no objects",
+  "objects.noMatch": (query: string) => `No objects match “${query}”`,
   "objects.owner": (kind: string) => `by ${kind}`,
   "objects.empty": "Empty",
   "objects.scanning": "Scanning…",
@@ -3092,6 +3116,7 @@ export const en = {
   "title.rollback": (service: string, revision: number) => `Roll back ${service} to #${revision}`,
   "releases.none": "Each time the image or a setting changes, a new deployment shows up here.",
   "deployments.title": "Deployments",
+  "deployments.see": "See deployments",
   "deployments.unknown": "Change not recorded",
   "deployments.unknownBody":
     "The cluster no longer keeps the deployment before this one, so there is nothing to compare it with.",
@@ -3105,12 +3130,7 @@ export const en = {
   "deployments.yaml": "View YAML diff",
   "deployments.rollbackTo": "Roll back to this version",
   "deployments.rollback": "Roll back",
-  "deployments.noWarnings": "No recent warnings",
   "deployments.seeLogs": "View logs",
-  "deployments.see": "See deployments",
-  "deployments.allEvents": "See all events",
-  "deployments.events": "Recent events",
-  "deployments.warningsUnread": "The history could not be read, so recent warnings may be missing",
   "releases.noneTask": "Jobs and CronJobs keep no releases.",
   "releases.current": "in use",
   "releases.compare": "Compare",
@@ -3296,7 +3316,7 @@ export const en = {
   "diagnosis.action.logs": "View logs",
   "diagnosis.action.memory": "Change memory",
   "diagnosis.action.healthChecks": "Change health checks",
-  "diagnosis.action.networking": "View networking",
+  "diagnosis.action.networking": "View domains",
   "diagnosis.action.events": "View events",
   "diagnosis.action.replicas": "Change replicas",
   "diagnosis.action.reservation": "Change reservation",
@@ -3304,16 +3324,166 @@ export const en = {
   "diagnosis.action.storage": "View disks",
   "diagnosis.action.yaml": "Edit YAML",
   "diagnosis.action.security": "Change security settings",
-  "gap.title": "Missing setup",
-  "gap.warning": "Warning",
+  "gap.who": (names: string[], noun: "service" | "project" | "object") =>
+    names.length > 2
+      ? plural(names.length, noun, `${noun}s`)
+      : new Intl.ListFormat("en").format(names),
+  "gap.title.requests": (who: string, n: number) =>
+    `${who} ${n === 1 ? "reserves" : "reserve"} no CPU or memory`,
+  "gap.why.requests":
+    "On a full server, a service without a reservation is slowed or stopped first",
+  "gap.names": (names: string, why: string) => `${names}. ${why}`,
+  "gap.do.setResources": "Set limits",
+  "gap.do.addReadinessCheck": "Add checks",
+  "gap.do.addVolume": "Add a disk",
+  "gap.do.createPolicies": "Limit connections",
+  "gap.do.warnRestricted": "Turn on",
+  "gap.do.allowConnection": "Allow",
+  "gap.do.requests": "Reserve",
+  "gap.do.look": "View",
+  "gap.set.setResources": "Set memory limits",
+  "gap.set.addReadinessCheck": "Add traffic checks",
+  "gap.set.addVolume": "Add a disk",
+  "gap.set.requests": "Reserve CPU and memory",
+  "gap.setWhy.setResources":
+    "The suggested limits leave room above the memory in use now. A replica that goes over its limit restarts.",
+  "gap.setWhy.addReadinessCheck":
+    "A new replica gets traffic only once its port accepts connections.",
+  "gap.setWhy.addVolume":
+    "The disk starts empty. Export the data you need first, then import it once the service runs again.",
+  "gap.setWhy.requests": "Reserved amounts stay available to the service on its server.",
+  "gap.uses": (amount: string) => `Uses ${amount} now`,
+  "gap.notMeasured": "Not measured yet, this is a starting value",
+  "gap.port": (port: number) => `Port ${port}`,
+  "gap.reserves": (cpu: string, memory: string) => `${cpu}, ${memory}`,
+  "gap.disk": (path: string, size: string) => `${path}, ${size}`,
+  "gap.limitOf": (name: string) => `Memory limit of ${name}`,
+  "gap.limitInvalid": "Enter a whole number of MiB.",
+  "gap.applyTo": (n: number) => `Apply to ${plural(n, "service", "services")}`,
+  "gap.happens": "What happens when you apply it",
+  "gap.nextRun": (names: string) => `The next run of ${names} uses it`,
+  "gap.byHand": "Set these on their own pages",
+  "gap.editYaml": "Edit YAML",
+  "gap.actionsFor": (title: string) => `More actions for “${title}”`,
+  "gap.skip": "Skip",
+  "gap.restore": "Restore",
+  "gap.skipTitle": (title: string) => `Skip “${title}”`,
+  "gap.restoreTitle": (title: string) => `Restore “${title}”`,
+  "suggestions.title": "Suggestions",
+  "suggestions.body":
+    "Your services work as they are. These settings help you avoid problems later.",
+  "suggestions.dataLoss": "Avoid losing data",
+  "suggestions.outage": "Avoid an outage",
+  "suggestions.security": "Security",
+  "suggestions.skipped": "Skipped",
+  "suggestions.none": "Nothing is missing",
+  "suggestions.noneBody": "New suggestions show on the project's Overview.",
+  "suggestions.about": (name: string) => `Only for ${name}`,
+  "suggestions.all": "Show the whole project",
+  "gap.title.binding-node": (who: string, n: number) =>
+    `${who} ${n === 1 ? "is" : "are"} tied to one server, so ${n === 1 ? "its" : "their"} disk can't be created`,
+  "gap.why.binding-node":
+    "Choose the server by its labels, so that the scheduler can create the disk",
+  "gap.title.blocked-connection": (who: string, _n: number) => `The connection ${who} is blocked`,
+  "gap.why.blocked-connection": "A connection rule doesn't allow it, so requests fail",
+  "gap.title.claim-lost": (who: string, n: number) =>
+    `${who} lost ${n === 1 ? "its" : "their"} disk`,
+  "gap.why.claim-lost": "Check the backups before you replace it",
+  "gap.title.config-subpath": (who: string, n: number) =>
+    `${who} ${n === 1 ? "doesn't" : "don't"} see changes to ${n === 1 ? "its" : "their"} config files`,
+  "gap.why.config-subpath": "Mounted files update only when the replicas are recreated",
+  "gap.title.cron-deadline": (who: string, n: number) =>
+    `${who} may miss ${n === 1 ? "its" : "their"} run time`,
+  "gap.why.cron-deadline": "It may start only a few seconds late, so a busy cluster skips the run",
+  "gap.title.dangling-route": (who: string, n: number) =>
+    `${who} ${n === 1 ? "gets" : "get"} no traffic`,
+  "gap.why.dangling-route":
+    "The route leads to a service or Gateway that doesn't exist or doesn't accept it",
+  "gap.title.database-without-backup": (who: string, n: number) =>
+    `${who} ${n === 1 ? "has" : "have"} no backups`,
+  "gap.why.database-without-backup":
+    "If the disk fails or data is deleted by mistake, it can't be restored",
+  "gap.title.database-without-operator": (who: string, n: number) =>
+    `${who} ${n === 1 ? "has" : "have"} no backups`,
+  "gap.why.database-without-operator": "Move the data to a database that Zeabur can back up",
+  "gap.title.degraded-volume": (who: string, _n: number) => `The disk of ${who} is missing copies`,
+  "gap.why.degraded-volume": "If another server fails, the data can be lost",
+  "gap.title.dns-egress": (who: string, _n: number) => `${who} may not be able to look up names`,
+  "gap.why.dns-egress": "A connection rule blocks the cluster's DNS",
+  "gap.title.ephemeral-data": (who: string, n: number) =>
+    `${who} ${n === 1 ? "doesn't" : "don't"} keep data on a disk`,
+  "gap.why.ephemeral-data": "The data is lost every time a replica is replaced",
+  "gap.title.health-checks": (who: string, n: number) =>
+    `${who} ${n === 1 ? "has" : "have"} no traffic check`,
+  "gap.why.health-checks": "During an update, a new replica can get traffic before it's ready",
+  "gap.title.hpa-capped": (who: string, n: number) =>
+    `${who} ${n === 1 ? "needs" : "need"} more replicas than allowed`,
+  "gap.why.hpa-capped":
+    "With more traffic it can slow down. Check that the servers have room, then raise the maximum",
+  "gap.title.hpa-conflict": (who: string, _n: number) => `More than one autoscaler controls ${who}`,
+  "gap.why.hpa-conflict": "The number of replicas can keep going up and down. Keep only one",
+  "gap.title.hpa-metric": (who: string, _n: number) => `${who} stopped scaling automatically`,
+  "gap.why.hpa-metric": "The metric it scales by can't be read",
+  "gap.title.hpa-requests": (who: string, _n: number) => `${who} can't scale by usage`,
+  "gap.why.hpa-requests": "No CPU or memory is reserved, so the usage can't be calculated",
+  "gap.title.ingress-port": (who: string, n: number) =>
+    `${who} ${n === 1 ? "leads" : "lead"} to a port that doesn't exist`,
+  "gap.why.ingress-port": "Requests to its domains fail",
+  "gap.title.ingress-service": (who: string, n: number) =>
+    `${who} ${n === 1 ? "leads" : "lead"} to a service that doesn't exist`,
+  "gap.why.ingress-service": "Requests to its domains fail",
+  "gap.title.ingress-to-httproute": (who: string, n: number) =>
+    `${who} ${n === 1 ? "uses" : "use"} an Ingress controller that's no longer maintained`,
+  "gap.why.ingress-to-httproute":
+    "It gets no more security fixes, so move the domains to a Gateway",
+  "gap.title.network-policy-not-enforced": (_who: string, _n: number) =>
+    "This project's connection rules have no effect",
+  "gap.why.network-policy-not-enforced":
+    "The cluster's network plugin doesn't support them. Ask the cluster administrator",
+  "gap.title.no-network-policy": (who: string, _n: number) =>
+    `Other projects can connect to ${who}`,
+  "gap.why.no-network-policy": "Any service in the cluster can reach them",
+  "gap.title.paused-rollout": (who: string, _n: number) => `The update of ${who} is paused`,
+  "gap.why.paused-rollout": "Some replicas still run the old version",
+  "gap.title.pdb-headroom": (who: string, _n: number) =>
+    `${who} can't be moved during server maintenance`,
+  "gap.why.pdb-headroom": "The current rule lets no replica stop, so the server keeps waiting",
+  "gap.title.pdb-overlap": (who: string, _n: number) =>
+    `More than one disruption rule covers ${who}`,
+  "gap.why.pdb-overlap": "The replicas can't be moved during server maintenance",
+  "gap.title.pod-security-warn": (_who: string, _n: number) =>
+    "Services aren't checked for excess permissions",
+  "gap.why.pod-security-warn":
+    "Once it's on, the check lists the services that run as root or with other risky permissions",
+  "gap.title.probe-port": (who: string, _n: number) =>
+    `A health check of ${who} uses a port that doesn't exist`,
+  "gap.why.probe-port": "The check keeps failing",
+  "gap.title.project-without-network-policy": (who: string, _n: number) =>
+    `Other projects can connect to ${who}`,
+  "gap.why.project-without-network-policy":
+    "Any service in the cluster can reach its databases and services",
+  "gap.title.resource-limits": (who: string, n: number) =>
+    `${who} ${n === 1 ? "has" : "have"} no memory limit`,
+  "gap.why.resource-limits":
+    "A service that uses up the memory affects the other services on its server",
+  "gap.title.retired-ingress-controller": (who: string, _n: number) =>
+    `The controller of ${who} is no longer maintained`,
+  "gap.why.retired-ingress-controller": "It gets no more security fixes",
+  "gap.title.rollout-volume": (who: string, _n: number) => `${who} may get stuck during an update`,
+  "gap.why.rollout-volume": "The new and the old replica need the same disk at once",
+  "gap.title.service-selector": (who: string, _n: number) =>
+    `The private address ${who} leads nowhere`,
+  "gap.why.service-selector": "Its labels match no replica",
+  "gap.title.stateful-service": (who: string, _n: number) =>
+    `The replicas of ${who} can't find each other`,
+  "gap.why.stateful-service": "The private address they use doesn't exist",
+  "gap.title.store-open": (who: string, _n: number) => `Any service in the cluster can read ${who}`,
+  "gap.why.store-open": "It holds the history of every project",
+  "gap.title.volume-without-backup": (who: string, n: number) =>
+    `${who} ${n === 1 ? "has" : "have"} no backups`,
+  "gap.why.volume-without-backup":
+    "If the disk fails or data is deleted by mistake, it can't be restored",
   "gap.nodeWarnings": (n: number) => `Show ${plural(n, "warning", "warnings")}`,
-  "gap.advice": "Advice",
-  "gap.unchecked": (count: number) =>
-    `${count} ${count === 1 ? "service has" : "services have"} no traffic check`,
-  "gap.uncheckedWhy":
-    "Without one, Running only means the container started. Add one under each service's Settings.",
-  "gap.uncheckedNames": "Show services",
-  "gap.fix": "Fix",
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",
   "gap.openSettings": "Open settings",
@@ -3425,7 +3595,7 @@ export const en = {
   "dataBackups.unused": "Unused disk",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
-  "dataBackups.noMatch": "Nothing matches.",
+  "dataBackups.noMatch": "No databases or disks match",
   "dataBackups.unread": "Not every backup could be read, so some may be missing or unknown.",
   "dataBackups.outage": (place: string) => `Backups to ${place} are failing`,
   "dataBackups.since": (time: string) => `Nothing new has been saved since ${time}.`,
@@ -3446,6 +3616,7 @@ export const en = {
   "dataBackups.restoreProject": "Restore project",
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
   "dataBackups.none.data": "This project has no databases or disks",
+  "dataBackups.none.why": "Backups cover the data in databases and disks.",
   "restore.volume.noService": "No service uses this disk",
   "restore.volume.checkNew": "You check the files on the new disk",
   "volumeRestore.noSnapshot": "No stored backup of this disk was found.",
@@ -4042,10 +4213,9 @@ export const en = {
   "add.exportDocsAnchor": "export-the-yaml-and-apply-it",
   "add.editYaml": "Edit as YAML",
   "add.planImage": (name: string) => `Deploy ${name}`,
-  "add.viewer": (project: string) =>
-    `You can view ${project} but not add services to it. That needs a developer or admin role.`,
-  "add.emptyBody": "Pick what to run. You check the changes before anything is created.",
   "add.group.services": "Services",
+  "add.viewer.title": (project: string) => `You can't add services to ${project}`,
+  "add.viewer.ask": "That needs a developer or admin role in the project. Ask an admin.",
   "add.group.data": "Databases and storage",
   "add.group.dataHint":
     "Passwords are generated for you, and the connection details can go straight into a service's variables.",
@@ -4519,7 +4689,7 @@ export const en = {
   "s3.secretKey": "Secret access key",
   "s3.buckets": "Buckets",
   "s3.newBucket": "New bucket",
-  "s3.noBuckets": "No buckets yet.",
+  "s3.noBuckets": "No buckets yet",
   "s3.usage": (size: string, objects: number) =>
     objects === 1 ? `${size}, 1 object` : `${size}, ${objects} objects`,
   "s3.noUsage": "Not counted yet",
@@ -4682,7 +4852,8 @@ export const en = {
     `The original disk ${claim} is kept. Delete it once you're sure`,
 
   "db.backup.unmanaged":
-    "This database runs on MongoDB Controllers for Kubernetes, which has no backups for a MongoDBCommunity database. Zeabur can't back it up or restore it.",
+    "The MongoDB Controllers for Kubernetes that run it have no backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",
+  "db.backup.unmanagedTitle": "Zeabur can't back up this database",
   "db.backup.none": "Not backed up",
   "db.backup.unknown":
     "Zeabur cannot tell how backups are set up, so it does not change them. The fields it could not read are listed above.",
@@ -5083,6 +5254,13 @@ export const en = {
   "clusterSettings.admins.single": "Same as everyone: signed out after 1 hour without use",
   "clusterSettings.admins.multiple": "Signed out after 15 minutes without use",
   "clusterSettings.admins.keys": "Security keys only, signed out after 15 minutes without use",
+  "clusterSettings.admins.passkey": (idle: string) =>
+    `Passkeys only, signed out after ${idle} without use`,
+  "clusterSettings.admins.any": (idle: string) =>
+    `A password alone is enough, signed out after ${idle} without use`,
+  "clusterSettings.byHand.any": "Set by hand: a password alone is enough",
+  "clusterSettings.byHand.passkey": "Set by hand: passkeys only",
+  "clusterSettings.byHand.stays": "Stays like this unless you turn on security keys only",
   "clusterSettings.admins.when": "Applies from the next sign-in",
   "clusterSettings.idle": "Sign out after this long without use",
   "clusterSettings.idle.hint": "15 minutes suits a cluster that several teams share",
@@ -5218,8 +5396,8 @@ export const en = {
   "members.denied":
     "You don't have the rights to invite or change members. Ask a cluster administrator.",
   "members.filter": "Filter members",
-  "members.none": "No one can sign in yet.",
-  "members.noMatch": "No members match.",
+  "members.none": "No one can sign in yet",
+  "members.noMatch": (query: string) => `No members match “${query}”`,
   "members.you": "(you)",
   "members.role.admin": "Admin account",
   "members.role.member": "Member",
@@ -5583,8 +5761,6 @@ export const en = {
   "event.word.runEnded": didEn("ended a run"),
   "event.word.completed": didEn("completed"),
   "changes.release": (revision: number) => `Release #${revision}`,
-  "changes.others": (n: number) => plural(n, "other change", "other changes"),
-  "changes.activity": "Recent activity",
   "common.on": "On",
   "common.off": "Off",
   "draft.fromTo": (what: string, before: string, after: string) => `${what} ${before} → ${after}`,
@@ -6198,10 +6374,8 @@ export const en = {
   "project.viewMap": "Map",
   "project.viewList": "List",
   "project.suggestions": (n: number) => plural(n, "suggestion", "suggestions"),
-  "project.suggestionsBody":
-    "Settings these services run without. None of them stops a service now, but each makes a problem easier to catch or avoid.",
+
   "project.activity": "Activity",
-  "project.next.title": "Deploy the first service",
   "freshness.failed": "Couldn't refresh",
   "freshness.justNow": "Updated just now",
   "freshness.ago": (count: number, unit: "minute" | "hour" | "day") =>
@@ -6487,7 +6661,7 @@ export const en = {
   "files.newFolder": "New folder",
   "files.uploadFiles": "Upload files",
   "files.choose": "Choose files",
-  "files.dropHere": "Drag files here to upload them to this folder",
+  "files.dropHere": "Drag files here to upload them.",
   "files.foldersLeftOut": "Folders can't be uploaded. Open the folder and drop its files.",
   "files.empty": "This folder is empty",
   "files.notFound": (text: string) => `Nothing matches “${text}”`,
@@ -6636,8 +6810,7 @@ export const en = {
   "files.waiting": "Waiting",
   "files.failed": "Failed",
   "files.of": (done: string, total: string) => `${done} of ${total}`,
-  "bucketFiles.noBuckets":
-    "This object store has no buckets. Make one on Overview, then upload files to it here.",
+  "bucketFiles.noBuckets": "Create one on Overview, then upload files to it here.",
   "bucketFiles.openOverview": "Open Overview",
   "bucketFiles.refusedWhat": (bucket: string) => `browse the files in ${bucket}`,
   "bucketFiles.browse": (bucket: string) => `Browse the files in ${bucket}`,

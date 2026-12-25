@@ -25,6 +25,7 @@ import type { Gate } from "@/components/gate"
 import {
   podSearch,
   previousSearch,
+  sourceSearch,
   tabSearch,
   type DatabaseTab,
   type ObjectStorageTab,
@@ -159,15 +160,19 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   const leave = useNavigate()
   const go = useNavigate()
   const logs = useLogsReadable(project)
-  const shown = all.filter((value) => value !== "logs" || logs)
   return {
     setTab: (next: Tab) => void go({ to: ".", search: tabSearch(next), hash: "" }),
     setPod: (pod?: string) => void go({ to: ".", search: podSearch(pod), replace: true }),
     setPrevious: (previous?: boolean) =>
       void go({ to: ".", search: previousSearch(previous), replace: true }),
     logsOf: (pod: string) => void go({ to: ".", search: { tab: "logs", pod }, hash: "" }),
-    tab: asked !== undefined && shown.includes(asked) ? asked : ("overview" as Tab),
-    shown,
+    tab: asked !== undefined && all.includes(asked) ? asked : ("overview" as Tab),
+    /** Without the right to read logs, the Logs tab holds the events alone. */
+    logsLabel: logs ? ("tab.logs" as const) : ("tab.events" as const),
+    openEvents: () =>
+      void go({ to: ".", search: { tab: "logs", source: "events" as const }, hash: "" }),
+    setSource: (source?: "events") =>
+      void go({ to: ".", search: sourceSearch(source), replace: true }),
     gates: useGates(project),
     unreadable: useQuery(projectQuery(project)).data?.errors ?? [],
     deleter: usePlanner(

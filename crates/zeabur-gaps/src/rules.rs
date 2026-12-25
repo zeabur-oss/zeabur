@@ -6,12 +6,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use zeabur_graph::{Snapshot, ingress_backends};
+use zeabur_graph::{OwnerGraph, Snapshot, ingress_backends};
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::kernel::isolation::{PROJECT_POLICY, StoreFence, project_policy};
 use zeabur_model::kernel::names::GatewayRef;
+use zeabur_model::kernel::quantity;
 use zeabur_model::{
-    Citation, Container, Fix, Gap, HttpRouteExt, Message, ObjectReference, ParentKey,
+    Citation, Container, Fix, Gap, GapRule, HttpRouteExt, Message, ObjectReference, ParentKey,
     PodSecurityLevel, Project, ReadinessValues, ResourceValues, Service, Severity, WorkloadKind,
     WorkloadRef, accepted, starting,
 };
@@ -51,7 +52,7 @@ pub struct ClusterTraits {
 /// One gap rule.
 pub trait Rule: Sync {
     /// The stable id, such as `resource-limits`.
-    fn id(&self) -> &'static str;
+    fn id(&self) -> GapRule;
     /// The guidance it rests on.
     fn citations(&self) -> Vec<Citation>;
     /// Its findings in `input`.
@@ -59,7 +60,7 @@ pub trait Rule: Sync {
 }
 
 /// The rules Zeabur always runs.
-pub static BUILTIN: [&dyn Rule; 23] = [
+pub static BUILTIN: [&dyn Rule; 22] = [
     &ResourceLimits,
     &crate::durability::EphemeralData,
     &HealthChecks,
@@ -75,7 +76,6 @@ pub static BUILTIN: [&dyn Rule; 23] = [
     &crate::operations::MISSING,
     &crate::operations::PORT,
     &crate::operations::GOVERNING,
-    &crate::operations::ENV,
     &crate::operations::MOUNT,
     &crate::operations::ROLLOUT,
     &crate::operations::BINDING,
@@ -87,12 +87,21 @@ pub static BUILTIN: [&dyn Rule; 23] = [
 
 /// Every finding of `rules` in `input`, and the gaps the modules `found` from their own reads:
 /// warnings first, then by rule, subject and service.
+///
+/// A Job that another object controls has none: its settings are those of that object, such as the
+/// `CronJob` of a run.
 #[must_use]
 pub fn evaluate(rules: &[&dyn Rule], input: &Input<'_>, found: Vec<Gap>) -> Vec<Gap> {
+    let services = input.project.services.iter();
+    let runs: BTreeSet<&str> = services
+        .filter(|service| OwnerGraph::is_owned_job(&service.workload))
+        .map(|service| service.id.as_str())
+        .collect();
     let mut gaps: Vec<Gap> = rules
         .iter()
         .flat_map(|rule| rule.check(input))
         .chain(found)
+        .filter(|gap| gap.service.as_deref().is_none_or(|id| !runs.contains(id)))
         .collect();
     gaps.sort_by(|a, b| {
         (a.severity, &a.rule, &a.subject, &a.service)
@@ -114,6 +123,14 @@ pub(crate) fn workload_of(service: &Service) -> WorkloadRef {
         kind: service.workload.kind,
         name: service.workload.name.clone(),
     }
+}
+
+/// `amount`, or the memory request when that is more: Kubernetes refuses a limit below it.
+fn limit_above(request: Option<&str>, amount: &str) -> String {
+    request
+        .filter(|request| quantity::bytes(request) > quantity::bytes(amount))
+        .unwrap_or(amount)
+        .to_owned()
 }
 
 /// The container's requests and limits, with [`starting`] values where it sets none. The CPU
@@ -138,9 +155,53 @@ fn starting_resources(container: &Container) -> ResourceValues {
             ("cpu", set.limits.get("cpu").map(str::to_owned)),
             (
                 "memory",
-                or(set.limits.get("memory"), starting::MEMORY_LIMIT),
+                or(
+                    set.limits.get("memory"),
+                    &limit_above(set.requests.get("memory"), starting::MEMORY_LIMIT),
+                ),
             ),
         ]),
+        memory_used_bytes: None,
+    }
+}
+
+const MIB: u64 = 1 << 20;
+
+/// Memory amounts are suggested in steps of this many MiB.
+const MEMORY_STEP: u64 = 64;
+
+/// Rests the memory that [`ResourceLimits`] suggests on what the containers use: room for twice
+/// that as the limit, and the use as the request.
+///
+/// A value the container sets stays, and a [`starting`] value is the least. `used` gives the bytes
+/// a container of a workload uses now, when it is measured.
+pub fn suggest_memory_by_use(gaps: &mut [Gap], used: impl Fn(&WorkloadRef, &str) -> Option<u64>) {
+    let suggested = |used: u64, start: &str| {
+        let steps = used.div_ceil(MEMORY_STEP * MIB);
+        let start = quantity::bytes(start).unwrap_or_default() / MIB;
+        format!("{}Mi", (steps * MEMORY_STEP).max(start))
+    };
+    for gap in gaps {
+        let missing = gap.message.params.get("missing").cloned();
+        let lacks = |field: &str| missing.iter().any(|m| m.split(',').any(|one| one == field));
+        let Fix::SetResources { workload, values } = &mut gap.fix else {
+            continue;
+        };
+        let Some(most) = used(workload, &values.container) else {
+            continue;
+        };
+        values.memory_used_bytes = Some(most);
+        if !lacks("limits.memory") {
+            continue;
+        }
+        if lacks("requests.memory") {
+            let request = suggested(most, starting::MEMORY);
+            values.requests.insert("memory".to_owned(), request);
+        }
+        let limit = suggested(most.saturating_mul(2), starting::MEMORY_LIMIT);
+        let request = values.requests.get("memory").map(String::as_str);
+        let limit = limit_above(request, &limit);
+        values.limits.insert("memory".to_owned(), limit);
     }
 }
 
@@ -193,8 +254,8 @@ const fn long_running(service: &Service) -> bool {
 pub struct ResourceLimits;
 
 impl Rule for ResourceLimits {
-    fn id(&self) -> &'static str {
-        "resource-limits"
+    fn id(&self) -> GapRule {
+        GapRule::ResourceLimits
     }
 
     fn citations(&self) -> Vec<Citation> {
@@ -231,7 +292,7 @@ impl Rule for ResourceLimits {
                 }
                 let none = container.resources.is_none();
                 gaps.push(Gap {
-                    rule: self.id().to_owned(),
+                    rule: self.id(),
                     severity: if none {
                         Severity::Warning
                     } else {
@@ -272,8 +333,8 @@ impl Rule for ResourceLimits {
 pub struct HealthChecks;
 
 impl Rule for HealthChecks {
-    fn id(&self) -> &'static str {
-        "health-checks"
+    fn id(&self) -> GapRule {
+        GapRule::HealthChecks
     }
 
     fn citations(&self) -> Vec<Citation> {
@@ -303,7 +364,7 @@ impl Rule for HealthChecks {
                     continue;
                 }
                 gaps.push(Gap {
-                    rule: self.id().to_owned(),
+                    rule: self.id(),
                     severity: Severity::Warning,
                     subject: container.origin.clone(),
                     service: Some(service.id.clone()),
@@ -340,8 +401,8 @@ impl Rule for HealthChecks {
 pub struct IngressToHttpRoute;
 
 impl Rule for IngressToHttpRoute {
-    fn id(&self) -> &'static str {
-        "ingress-to-httproute"
+    fn id(&self) -> GapRule {
+        GapRule::IngressToHttproute
     }
 
     fn citations(&self) -> Vec<Citation> {
@@ -378,7 +439,7 @@ impl Rule for IngressToHttpRoute {
                     continue;
                 };
                 gaps.push(Gap {
-                    rule: self.id().to_owned(),
+                    rule: self.id(),
                     severity: Severity::Warning,
                     subject: ObjectReference::object("Ingress", &route.name),
                     service: None,
@@ -433,8 +494,8 @@ impl Rule for IngressToHttpRoute {
 pub struct DanglingRoute;
 
 impl Rule for DanglingRoute {
-    fn id(&self) -> &'static str {
-        "dangling-route"
+    fn id(&self) -> GapRule {
+        GapRule::DanglingRoute
     }
 
     fn citations(&self) -> Vec<Citation> {
@@ -504,7 +565,7 @@ fn edit_route(kind: &str, route: &str) -> Fix {
 impl DanglingRoute {
     fn gap(self, subject: ObjectReference, message: Message, fix: Fix) -> Gap {
         Gap {
-            rule: self.id().to_owned(),
+            rule: self.id(),
             severity: Severity::Warning,
             subject,
             service: None,
@@ -651,7 +712,7 @@ pub fn pod_security_warn(namespace: &str, labels: &BTreeMap<String, String>) -> 
         return None;
     }
     Some(Gap {
-        rule: "pod-security-warn".to_owned(),
+        rule: GapRule::PodSecurityWarn,
         severity: Severity::Advice,
         subject: ObjectReference::object("Namespace", namespace),
         service: None,
@@ -754,6 +815,21 @@ fn store_citations() -> Vec<Citation> {
     }]
 }
 
+/// The rule `network-policy-not-enforced`: the network plugin of the cluster ignores
+/// NetworkPolicies, so none protects the project `namespace`.
+#[must_use]
+pub fn policies_not_enforced(namespace: &str) -> Gap {
+    Gap {
+        rule: GapRule::NetworkPolicyNotEnforced,
+        severity: Severity::Warning,
+        subject: ObjectReference::object("Namespace", namespace),
+        service: None,
+        message: Message::new("gap.networkPolicyNotEnforced").with("namespace", namespace),
+        fix: Fix::EnforceNetworkPolicies,
+        citations: project_policy_citations(),
+    }
+}
+
 /// What the cluster itself is missing, apart from any project:
 ///
 /// - An IngressClass served by a retired controller. Its fix is to install a maintained controller
@@ -775,7 +851,7 @@ pub fn cluster_gaps(
         .iter()
         .filter(|c| RETIRED_INGRESS_CONTROLLERS.contains(&c.controller.as_str()))
         .map(|class| Gap {
-            rule: "retired-ingress-controller".to_owned(),
+            rule: GapRule::RetiredIngressController,
             severity: Severity::Warning,
             subject: ObjectReference::object("IngressClass", &class.name),
             service: None,
@@ -792,16 +868,7 @@ pub fn cluster_gaps(
         namespaces
             .iter()
             .filter(|n| n.project && !n.platform && n.project_policy == ProjectPolicy::Unenforced)
-            .map(|namespace| Gap {
-                rule: "network-policy-not-enforced".to_owned(),
-                severity: Severity::Warning,
-                subject: ObjectReference::object("Namespace", &namespace.name),
-                service: None,
-                message: Message::new("gap.networkPolicyNotEnforced")
-                    .with("namespace", &namespace.name),
-                fix: Fix::EnforceNetworkPolicies,
-                citations: project_policy_citations(),
-            }),
+            .map(|namespace| policies_not_enforced(&namespace.name)),
     );
     if namespaces.iter().any(|n| n.platform) {
         gaps.extend(
@@ -809,7 +876,7 @@ pub fn cluster_gaps(
                 .iter()
                 .filter(|n| n.project && !n.platform && n.project_policy == ProjectPolicy::Missing)
                 .map(|namespace| Gap {
-                    rule: "project-without-network-policy".to_owned(),
+                    rule: GapRule::ProjectWithoutNetworkPolicy,
                     severity: Severity::Warning,
                     subject: ObjectReference::object("Namespace", &namespace.name),
                     service: None,
@@ -825,7 +892,7 @@ pub fn cluster_gaps(
     }
     gaps.extend(open_stores.iter().map(|OpenStore { fence }| {
         Gap {
-            rule: "store-open".to_owned(),
+            rule: GapRule::StoreOpen,
             severity: Severity::Warning,
             subject: ObjectReference::complete(
                 "v1",
@@ -952,11 +1019,11 @@ mod tests {
         }
     }
 
-    /// A module's gaps reach the list as they are, whatever their rule id.
+    /// A module's gaps reach the list as they are.
     #[test]
     fn a_module_gap_is_listed_beside_the_builtin_ones() {
         let found = Gap {
-            rule: "rule-no-list-names".to_owned(),
+            rule: GapRule::VolumeWithoutBackup,
             severity: Severity::Advice,
             subject: ObjectReference::object("PersistentVolumeClaim", "data"),
             service: None,
@@ -996,31 +1063,49 @@ mod tests {
         if let (Some(app), Some(set)) = (app.as_object_mut(), container.as_object()) {
             app.extend(set.clone());
         }
+        let deployment = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "api"},
+            "spec": {"selector": {"matchLabels": {"app": "api"}},
+                "template": {"metadata": {"labels": {"app": "api"}},
+                    "spec": {"containers": [app]}}}});
+        let service = json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "api"},
+            "spec": {"selector": {"app": "api"}, "ports": ports}});
+        found_in(rule, [deployment, service])
+    }
+
+    fn found_in(rule: &dyn Rule, objects: impl IntoIterator<Item = Value>) -> Vec<Gap> {
         let mut snapshot = Snapshot {
             namespace: "shop".to_owned(),
             ..Snapshot::default()
         };
-        snapshot
-            .insert(json!({"apiVersion": "apps/v1", "kind": "Deployment",
-                "metadata": {"name": "api"},
-                "spec": {"selector": {"matchLabels": {"app": "api"}},
-                    "template": {"metadata": {"labels": {"app": "api"}},
-                        "spec": {"containers": [app]}}}}))
-            .unwrap();
-        snapshot
-            .insert(
-                json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "api"},
-                "spec": {"selector": {"app": "api"}, "ports": ports}}),
-            )
-            .unwrap();
+        for object in objects {
+            snapshot.insert(object).unwrap();
+        }
         let project = zeabur_graph::project(&snapshot);
-        rule.check(&Input {
+        let input = Input {
             project: &project,
             snapshot: &snapshot,
             http_routes: &[],
             services_readable: true,
             cluster: &ClusterTraits::default(),
-        })
+        };
+        evaluate(&[rule], &input, Vec::new())
+    }
+
+    #[test]
+    fn a_run_of_a_schedule_has_no_suggestions_of_its_own() {
+        let template = json!({"spec": {"restartPolicy": "Never",
+            "containers": [{"name": "report", "image": "report:1"}]}});
+        let schedule = json!({"apiVersion": "batch/v1", "kind": "CronJob",
+            "metadata": {"name": "report", "uid": "1"},
+            "spec": {"schedule": "0 2 * * *", "jobTemplate": {"spec": {"template": template}}}});
+        let run = json!({"apiVersion": "batch/v1", "kind": "Job",
+            "metadata": {"name": "report-29331480", "ownerReferences": [{"apiVersion": "batch/v1",
+                "kind": "CronJob", "name": "report", "uid": "1", "controller": true}]},
+            "spec": {"template": template}});
+        let gaps = found_in(&ResourceLimits, [schedule, run]);
+        let about: Vec<_> = gaps.iter().map(|gap| gap.service.as_deref()).collect();
+        assert_eq!(about, [Some("projects/shop/services/cronjob/report")]);
     }
 
     fn api() -> WorkloadRef {
@@ -1044,6 +1129,7 @@ mod tests {
                 container: "app".to_owned(),
                 requests: amounts(requests),
                 limits: amounts(limits),
+                memory_used_bytes: None,
             },
         };
         let none = found(&ResourceLimits, &json!({}), &json!([{"port": 80}]));
@@ -1063,9 +1149,32 @@ mod tests {
             own[0].fix,
             set(
                 &[("cpu", "20m"), ("memory", "1Gi")],
-                &[("cpu", "2"), ("memory", "256Mi")]
+                &[("cpu", "2"), ("memory", "1Gi")]
             )
         );
+    }
+
+    #[test]
+    fn a_memory_limit_leaves_room_above_the_use_and_never_moves_a_set_value() {
+        let suggested = |container: &Value, used: Option<u64>| {
+            let mut gaps = found(&ResourceLimits, container, &json!([{"port": 80}]));
+            suggest_memory_by_use(&mut gaps, |_, _| used);
+            let Fix::SetResources { values, .. } = gaps.remove(0).fix else {
+                panic!("resource limits are set");
+            };
+            let memory = |of: &BTreeMap<String, String>| of.get("memory").cloned().unwrap();
+            (
+                memory(&values.requests),
+                memory(&values.limits),
+                values.memory_used_bytes,
+            )
+        };
+        let amounts = |request: &str, limit: &str, used| (request.into(), limit.into(), used);
+        let used = Some(410 << 20);
+        assert_eq!(suggested(&json!({}), None), amounts("128Mi", "256Mi", None));
+        assert_eq!(suggested(&json!({}), used), amounts("448Mi", "832Mi", used));
+        let set = json!({"resources": {"limits": {"memory": "500Mi"}}});
+        assert_eq!(suggested(&set, used), amounts("128Mi", "500Mi", used));
     }
 
     #[test]

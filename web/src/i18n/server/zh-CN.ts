@@ -288,8 +288,6 @@ export const serverZhCn = {
     `Ingress ${p.name ?? ""} 指定的 ${p.port ?? ""} 不在 Service ${p.backend ?? ""} 的端口列表里。请核对名称或编号。`,
   "sentence.gap.governing": (p: P) =>
     `StatefulSet ${p.name ?? ""} 指定的 Service ${p.backend ?? ""} 不存在。请检查 serviceName 和 Pod 的 DNS 记录。`,
-  "sentence.gap.envConfig": (p: P) =>
-    `${p.name ?? ""} 用环境变量读取 ConfigMap（${p.refs ?? ""}）。修改这些值后，请重启相关容器。`,
   "sentence.gap.mountConfig": (p: P) =>
     `${p.name ?? ""} 用 subPath 挂载含有 ConfigMap 的卷（${p.refs ?? ""}）。请重建 Pod 以更新挂载的文件。`,
   "sentence.gap.rolloutVolume": (p: P) =>
@@ -543,13 +541,13 @@ export const serverZhCn = {
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `让 ${p.endpoint ?? ""} 的 selector 匹配 ${p.service ?? ""} 的标签，或让路由改为指向 ${p.service ?? ""} 自己的私有地址。`,
   "sentence.gap.databaseWithoutOperator.s3": (p: P) =>
-    `${p.service ?? ""} 直接运行 ${p.software ?? ""}，没有 operator 管理，磁盘也没有定时备份。${p.operator ?? ""} 管理的数据库可以备份到 S3、运行多个副本，并在故障时自动切换。新数据库是空的，请先导出数据再导入。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，请在 ${p.tool} 的配置里修改。` : ""}`,
+    `${p.service ?? ""} 没有备份。${p.operator ?? ""} 管理的数据库可以备份到 S3、运行多个副本，并在故障时自动切换。新数据库是空的，请先导出数据再导入。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，请在 ${p.tool} 的配置里修改。` : ""}`,
   "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
-    `${p.service ?? ""} 直接运行 ${p.software ?? ""}，没有 operator 管理，磁盘也没有定时备份。${p.operator ?? ""} 运行的是 Dragonfly，可以把快照存到磁盘、运行多个副本，并在故障时自动切换。Redis 客户端可以直接连接。新数据库是空的，请把需要的数据复制过去。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，请在 ${p.tool} 的配置里修改。` : ""}`,
+    `${p.service ?? ""} 没有备份。${p.operator ?? ""} 运行的是 Dragonfly，可以把快照存到磁盘、运行多个副本，并在故障时自动切换。Redis 客户端可以直接连接。新数据库是空的，请把需要的数据复制过去。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，请在 ${p.tool} 的配置里修改。` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
-    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径不在任何卷上，每次替换副本，数据都会丢失。`,
+    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但这个路径不在任何磁盘上，每次替换副本，数据都会丢失。`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>
-    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径没有会保留数据的卷，每次替换副本，数据都会丢失。此服务创建后就无法再添加卷。请先导出数据、删除服务，再重新创建并把卷挂载到 ${p.path ?? ""}。`,
+    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但这个路径没有会保留数据的磁盘，每次替换副本，数据都会丢失。这个服务创建后就无法再添加磁盘。请先导出数据、删除服务，再重新创建并把磁盘挂载到 ${p.path ?? ""}。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
-    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此卷会随副本一起删除，每次替换副本，数据都会丢失。`,
+    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但这个磁盘会随副本一起删除，每次替换副本，数据都会丢失。`,
 }

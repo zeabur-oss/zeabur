@@ -78,7 +78,7 @@ test.describe(() => {
 })
 test("cluster-events", async ({ page, shot }) => {
   await page.goto("/cluster/events", { waitUntil: "networkidle" })
-  await expect(page.locator('main a[href*="mode=events"]').first()).toBeVisible()
+  await expect(page.locator('main a[href*="source=events"]').first()).toBeVisible()
   await shot({ clip: "main" })
 })
 test("cluster-components", async ({ page, shot }) => {

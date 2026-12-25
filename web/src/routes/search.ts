@@ -1,5 +1,6 @@
 import * as z from "zod/mini"
 
+import type { RowSort, RowType } from "@/model/service-rows"
 import { requestClasses, slowerThan, type RequestSearch } from "@/model/request-log"
 import { ranges, splits, type Range, type Split } from "@/model/usage"
 
@@ -16,11 +17,8 @@ export const serviceTabs = [
 ] as const
 export type ServiceTab = (typeof serviceTabs)[number]
 
-/** Views for people who know Kubernetes, in `?mode=`: the Events of a tab, and the YAML, which leads
- * to the Objects page. */
-const serviceModes = { events: "deployments", yaml: "settings" } as const
-export type ServiceMode = keyof typeof serviceModes
-const modes = Object.keys(serviceModes) as ServiceMode[]
+/** The YAML of a service, for people who know Kubernetes, in `?mode=`. It leads to the Objects page. */
+export type ServiceMode = "yaml"
 
 /** The parts of Settings, each an anchor. */
 const settingsParts = [
@@ -40,12 +38,13 @@ export type SettingsPart = (typeof settingsParts)[number]
 /** The parts a pending edit can belong to. */
 export type DraftPart = "variables" | "networking" | SettingsPart
 
-/** A place on a service's page: a tab, a view, or a part of Settings. */
-export type ServicePlace = ServiceTab | ServiceMode | SettingsPart
+/** A place on a service's page: a tab, the events on Logs, a view, or a part of Settings. */
+export type ServicePlace = ServiceTab | "events" | ServiceMode | SettingsPart
 
 /** Where a place is: the tab, its view, and the part of Settings (the hash). */
 export function servicePlace(place?: ServicePlace): {
   tab?: ServiceTab
+  source?: "events"
   mode?: ServiceMode
   hash?: SettingsPart
 } {
@@ -54,8 +53,9 @@ export function servicePlace(place?: ServicePlace): {
     case "overview":
       return {}
     case "events":
+      return { tab: "logs", source: place }
     case "yaml":
-      return { tab: serviceModes[place], mode: place }
+      return { tab: "settings", mode: place }
     case "display-name":
     case "build":
     case "images":
@@ -88,6 +88,15 @@ const flag = z.catch(
 
 const instant = z.iso.datetime()
 
+/** Events had a tab, and before that a view of Deployments. Their old addresses open them on Logs. */
+const placeOf = <Tab extends string>(
+  tab: Tab | "events" | undefined,
+  mode?: string,
+): { tab?: Tab | "logs"; source?: "events" } =>
+  tab === "events" || (tab === "deployments" && mode === "events")
+    ? { tab: "logs", source: "events" }
+    : { tab }
+
 /** What Files shows of a replica. */
 interface FilesSearch {
   /** The container whose files or logs show; the replica's first when absent. */
@@ -98,7 +107,7 @@ interface FilesSearch {
   file?: string
 }
 
-/** On Logs: the service's requests, or with `request` what the service wrote around one. */
+/** On Logs: the service's requests, its events, or with `request` what the service wrote around one. */
 interface ServiceSearch extends FilesSearch, RequestSearch {
   /** Overview when absent. */
   tab?: ServiceTab
@@ -121,13 +130,24 @@ interface ServiceSearch extends FilesSearch, RequestSearch {
 const openFile = ({ container, path, file }: FilesSearch): FilesSearch =>
   path?.startsWith("/") ? { container, path, file } : { container }
 
+/** What one tab of a service keeps of the address. */
+function ofTab(
+  tab: ServiceTab,
+  { previous, container, path, file, domain, route, ...list }: ServiceSearch,
+  source?: "events",
+): ServiceSearch | undefined {
+  if (tab === "logs") return { ...list, source: source ?? list.source, previous, container }
+  if (tab === "files") return openFile({ container, path, file })
+  return tab === "networking" ? openDomain({ domain, route }) : undefined
+}
+
 const openDomain = ({ domain, route }: Pick<ServiceSearch, "domain" | "route">) =>
   domain ? { domain, route } : undefined
 
 export const serviceSearch = z.pipe(
   z.object({
-    tab: choice(serviceTabs),
-    mode: choice(modes),
+    tab: choice([...serviceTabs, "events"]),
+    mode: choice(["yaml", "events"]),
     pod: text,
     previous: flag,
     range: choice(ranges),
@@ -137,7 +157,7 @@ export const serviceSearch = z.pipe(
     file: text,
     domain: text,
     route: text,
-    source: choice(["requests"]),
+    source: choice(["requests", "events"]),
     status: choice(requestClasses),
     search: text,
     slowerThan: z.catch(z.optional(z.literal(slowerThan)), undefined),
@@ -156,33 +176,17 @@ export const serviceSearch = z.pipe(
       undefined,
     ),
   }),
-  z.transform(
-    ({
-      tab,
-      mode,
-      pod,
-      previous,
-      container,
-      path,
-      file,
-      range,
-      split,
-      domain,
-      route,
-      ...list
-    }): ServiceSearch => ({
-      ...(tab === "logs" ? list : undefined),
+  z.transform(({ tab: asked, mode, pod, range, split, ...given }): ServiceSearch => {
+    const { tab, source } = placeOf(asked, mode)
+    return {
+      ...(tab ? ofTab(tab, given, source) : undefined),
       tab: tab === "overview" ? undefined : tab,
-      mode: mode && tab === serviceModes[mode] ? mode : undefined,
+      mode: mode === "yaml" && tab === "settings" ? mode : undefined,
       pod,
-      previous: tab === "logs" ? previous : undefined,
-      container: tab === "logs" ? container : undefined,
       range,
       split,
-      ...(tab === "files" ? openFile({ container, path, file }) : undefined),
-      ...(tab === "networking" ? openDomain({ domain, route }) : undefined),
-    }),
-  ),
+    }
+  }),
 )
 
 /** The search of a project's data page: Disks when `tab` is absent. */
@@ -194,13 +198,15 @@ export const dataSearch = z.pipe(
 )
 
 /** A database's tabs, in their order. */
-export const databaseTabs = ["overview", "logs", "files", "backups", "events", "settings"] as const
+export const databaseTabs = ["overview", "logs", "files", "backups", "settings"] as const
 export type DatabaseTab = (typeof databaseTabs)[number]
 
 /** The search of a database's or an object store's page. */
 interface StoreSearch<Tab> {
   /** Overview when absent. */
   tab?: Tab
+  /** Its events in place of its logs; only with Logs. */
+  source?: "events"
   pod?: string
   /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
    * absent. */
@@ -208,34 +214,45 @@ interface StoreSearch<Tab> {
 }
 
 /** The tabs that show one replica. */
-const keepsPod = (tab: string | undefined) => tab === "logs" || tab === "events" || tab === "files"
+const keepsPod = (tab: string | undefined) => tab === "logs" || tab === "files"
 
-const storeFields = <Tab extends string>(
-  tab: Tab | undefined,
-  pod: string | undefined,
-  previous: boolean | undefined,
-): StoreSearch<Tab> => ({
-  tab: tab === "overview" ? undefined : tab,
-  pod: keepsPod(tab) ? pod : undefined,
-  previous: tab === "logs" ? previous : undefined,
-})
+function storeFields<Tab extends string>(
+  asked: Tab | "events" | undefined,
+  given: Omit<StoreSearch<Tab>, "tab">,
+): StoreSearch<Tab | "logs"> {
+  const { tab, source } = placeOf(asked)
+  const logs = tab === "logs"
+  return {
+    tab: tab === "overview" ? undefined : tab,
+    source: logs ? (source ?? given.source) : undefined,
+    pod: keepsPod(tab) ? given.pod : undefined,
+    previous: logs ? given.previous : undefined,
+  }
+}
+
+const storeGiven = {
+  source: choice(["events"]),
+  pod: text,
+  previous: flag,
+}
 
 export const databaseSearch = z.pipe(
   z.object({
-    tab: choice(databaseTabs),
-    pod: text,
-    previous: flag,
+    tab: choice([...databaseTabs, "events"]),
+    ...storeGiven,
     container: text,
     path: text,
     file: text,
   }),
-  z.transform(({ tab, pod, previous, ...files }): StoreSearch<DatabaseTab> & FilesSearch => ({
-    ...storeFields(tab, pod, previous),
-    ...(tab === "files" ? openFile(files) : undefined),
-  })),
+  z.transform(
+    ({ tab, container, path, file, ...given }): StoreSearch<DatabaseTab> & FilesSearch => ({
+      ...storeFields<DatabaseTab>(tab, given),
+      ...(tab === "files" ? openFile({ container, path, file }) : undefined),
+    }),
+  ),
 )
 
-export const objectStorageTabs = ["overview", "files", "logs", "events", "settings"] as const
+export const objectStorageTabs = ["overview", "files", "logs", "settings"] as const
 export type ObjectStorageTab = (typeof objectStorageTabs)[number]
 
 /** The search of an object store's page: Files adds the bucket and the folder open in it. */
@@ -250,15 +267,14 @@ interface ObjectStorageSearch extends StoreSearch<ObjectStorageTab> {
 
 export const objectStorageSearch = z.pipe(
   z.object({
-    tab: choice(objectStorageTabs),
-    pod: text,
-    previous: flag,
+    tab: choice([...objectStorageTabs, "events"]),
+    ...storeGiven,
     bucket: text,
     prefix: text,
     file: text,
   }),
-  z.transform(({ tab, pod, previous, bucket, prefix, file }): ObjectStorageSearch => ({
-    ...storeFields(tab, pod, previous),
+  z.transform(({ tab, bucket, prefix, file, ...given }): ObjectStorageSearch => ({
+    ...storeFields<ObjectStorageTab>(tab, given),
     bucket: tab === "files" ? bucket : undefined,
     prefix: tab === "files" && prefix?.endsWith("/") ? prefix : undefined,
     file: tab === "files" ? file : undefined,
@@ -279,6 +295,9 @@ export const objectsSearch = z.object({
 
 /** `service` is `Kind/name` of the one whose changes are listed. */
 export const changesSearch = z.object({ service: text })
+
+/** `service` is `Kind/name` of the one whose suggestions are listed. */
+export const suggestionsSearch = z.object({ service: text })
 
 /** Cluster → GitHub: what GitHub sends back at the end of its manifest flow, and the project
  * whose Git form led here. */
@@ -318,9 +337,16 @@ export const projectsSearch = z.object({
 })
 export type ProjectsSearch = z.output<typeof projectsSearch>
 
-const statusFilters = ["attention", "healthy"] as const
-const sortKeys = ["name", "status", "ready", "restarts", "kind"] as const
-export type SortKey = (typeof sortKeys)[number]
+const statusFilters = ["unhealthy", "healthy"] as const
+const typeFilters = ["domain", "internal", "data", "jobs"] as const satisfies readonly RowType[]
+const sortKeys = [
+  "name",
+  "status",
+  "domain",
+  "restarts",
+  "cpu",
+  "memory",
+] as const satisfies readonly RowSort[]
 const projectViews = ["map", "list"] as const
 export type ProjectView = (typeof projectViews)[number]
 
@@ -333,7 +359,7 @@ export const projectSearch = z.object({
   events: choice(["all"]),
   q: text,
   status: choice(statusFilters),
-  kind: text,
+  type: choice(typeFilters),
   sort: choice(sortKeys),
   desc: flag,
 })
@@ -347,6 +373,10 @@ export const tabSearch =
     tab: next === "overview" ? undefined : next,
     pod: keepsPod(next) ? previous.pod : undefined,
   })
+
+export const sourceSearch =
+  (source?: "events") =>
+  <S extends object>(previous: S) => ({ ...previous, source })
 
 export const podSearch =
   (pod?: string) =>

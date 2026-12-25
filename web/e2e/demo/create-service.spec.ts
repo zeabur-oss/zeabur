@@ -44,6 +44,26 @@ test("each way to deploy is found by its word, and the sidebar row is current", 
   await expect(page.locator(".cm-content")).toContainText("kind: Deployment")
 })
 
+test("a database's form opened by its address waits until the databases are read", async ({
+  page,
+}) => {
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => (answer = resolve))
+  await page.route(/\/projects\/shop\/databases$/, async (route) => {
+    await held
+    await route.continue()
+  })
+  const [asked] = await Promise.all([
+    page.waitForRequest(/\/projects\/shop\/databases$/),
+    page.goto(`${create}/postgresql`),
+  ])
+  expect(asked.method()).toBe("GET")
+  await expect(page.getByRole("main").getByText("Loading")).toBeAttached()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(0)
+  answer()
+  await expect(page.getByRole("heading", { level: 1, name: "Deploy PostgreSQL" })).toBeVisible()
+})
+
 const main = (page: Page) => page.getByRole("main")
 const field = (page: Page, name: string) => main(page).getByRole("textbox", { name, exact: true })
 const created = (page: Page) => main(page).getByRole("region", { name: "Will be created" })
@@ -183,9 +203,7 @@ test("someone who may only view the project sees why it is closed", async ({ pag
     page.getByRole("main").getByRole("button", { name: "Create service" }),
   ).toBeDisabled()
   await page.goto(create)
-  await expect(page.getByRole("main")).toContainText(
-    "You can view shop but not add services to it.",
-  )
+  await expect(page.getByRole("main")).toContainText("You can't add services to shop")
   await expect(search(page)).toHaveCount(0)
 })
 

@@ -185,6 +185,28 @@ export const AddressKind = {
 } as const
 
 /**
+ * The ways an admin account may sign in, from the weakest to the strictest.
+ */
+export type AdminSignIn = (typeof AdminSignIn)[keyof typeof AdminSignIn]
+
+export const AdminSignIn = {
+  any: "any",
+  "two-factor": "two-factor",
+  passkey: "passkey",
+  "device-bound-passkey": "device-bound-passkey",
+} as const
+
+/**
+ * The ways to sign in that Zeabur sets. The others are set by hand.
+ */
+export type AdminSignInChoice = (typeof AdminSignInChoice)[keyof typeof AdminSignInChoice]
+
+export const AdminSignInChoice = {
+  "two-factor": "two-factor",
+  "device-bound-passkey": "device-bound-passkey",
+} as const
+
+/**
  * A node a problem is on.
  */
 export type AffectedNode = {
@@ -1770,6 +1792,48 @@ export const ProjectIcon = {
 } as const
 
 /**
+ * The rule a gap comes from. It is in the API by its name in kebab case.
+ */
+export type GapRule = (typeof GapRule)[keyof typeof GapRule]
+
+export const GapRule = {
+  "binding-node": "binding-node",
+  "blocked-connection": "blocked-connection",
+  "claim-lost": "claim-lost",
+  "config-subpath": "config-subpath",
+  "cron-deadline": "cron-deadline",
+  "dangling-route": "dangling-route",
+  "database-without-backup": "database-without-backup",
+  "database-without-operator": "database-without-operator",
+  "degraded-volume": "degraded-volume",
+  "dns-egress": "dns-egress",
+  "ephemeral-data": "ephemeral-data",
+  "health-checks": "health-checks",
+  "hpa-capped": "hpa-capped",
+  "hpa-conflict": "hpa-conflict",
+  "hpa-metric": "hpa-metric",
+  "hpa-requests": "hpa-requests",
+  "ingress-port": "ingress-port",
+  "ingress-service": "ingress-service",
+  "ingress-to-httproute": "ingress-to-httproute",
+  "network-policy-not-enforced": "network-policy-not-enforced",
+  "no-network-policy": "no-network-policy",
+  "paused-rollout": "paused-rollout",
+  "pdb-headroom": "pdb-headroom",
+  "pdb-overlap": "pdb-overlap",
+  "pod-security-warn": "pod-security-warn",
+  "probe-port": "probe-port",
+  "project-without-network-policy": "project-without-network-policy",
+  "resource-limits": "resource-limits",
+  "retired-ingress-controller": "retired-ingress-controller",
+  "rollout-volume": "rollout-volume",
+  "service-selector": "service-selector",
+  "stateful-service": "stateful-service",
+  "store-open": "store-open",
+  "volume-without-backup": "volume-without-backup",
+} as const
+
+/**
  * A CronJob's `concurrencyPolicy` [k8s-concurrency].
  *
  * [k8s-concurrency]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy
@@ -2229,6 +2293,15 @@ export type Change =
     }
   | {
       op: "warnRestricted"
+    }
+  | {
+      /** The services or objects, as `Kind/name` (`about` in the project's gaps). */
+      about: string[]
+      op: "skipSuggestion"
+      /** The rule. */
+      rule: GapRule
+      /** `false` lists it again. */
+      skipped: boolean
     }
   | {
       /** The command, run by `/bin/sh -c`. */
@@ -9276,6 +9349,13 @@ export type ResourceValues = {
   container: string
   /** Limits, the same way. */
   limits: ResourceValuesLimits
+  /**
+   * The memory the container uses now, in bytes, on the pod that uses the most. The suggested
+   * memory rests on it. Absent when nothing measured it: the memory is a starting value.
+   * @minimum 0
+   * @nullable
+   */
+  memoryUsedBytes?: number | null
   /** Requests, by resource (`cpu`, `memory`). */
   requests: ResourceValuesRequests
 }
@@ -9355,13 +9435,6 @@ export type Fix =
       type: "fenceStore"
     }
   | {
-      /** The component of Zeabur Catalog that runs it. */
-      component: string
-      /** The engine, as the create form names it. */
-      engine: string
-      type: "createDatabase"
-    }
-  | {
       /** The database's `Cluster`. */
       database: string
       type: "backUpDatabase"
@@ -9399,6 +9472,13 @@ export type Fix =
       type: "editRoute"
     }
   | {
+      /** The component from Zeabur Catalog that runs it. */
+      component: string
+      /** The engine, as the create form names it. */
+      engine: string
+      type: "createDatabase"
+    }
+  | {
       type: "enforceNetworkPolicies"
     }
   | {
@@ -9425,8 +9505,8 @@ export type Gap = {
   fix: Fix
   /** What is missing, in one sentence. */
   message: Message
-  /** The rule's stable id, such as `resource-limits`. */
-  rule: string
+  /** The rule that found it. */
+  rule: GapRule
   /**
    * The service it concerns, by id, when it concerns one.
    * @nullable
@@ -9439,13 +9519,37 @@ export type Gap = {
 }
 
 /**
+ * What a person avoids by acting on a gap, or that it already happened.
+ */
+export type GapGroup = (typeof GapGroup)[keyof typeof GapGroup]
+
+export const GapGroup = {
+  broken: "broken",
+  dataLoss: "dataLoss",
+  outage: "outage",
+  security: "security",
+} as const
+
+/**
+ * One finding, and where it is listed.
+ */
+export type ListedGap = Gap & {
+  /** What a person skips the rule for, as `Kind/name`: the service, else the object. */
+  about: string
+  /** What acting on it avoids, or `broken` when it is a problem of now. */
+  group: GapGroup
+  /** A person skipped it for the project. */
+  skipped: boolean
+}
+
+/**
  * What a project or the cluster is missing.
  */
 export type GapList = {
   /** Reads the person was refused; rules that need them did not run on their facts. */
   errors: Status[]
   /** The findings: warnings first, then by rule and subject. */
-  items: Gap[]
+  items: ListedGap[]
 }
 
 /**
@@ -13557,7 +13661,8 @@ export type ProjectNamespace = ProjectDetails &
     /**
      * Whether the person may adopt it or let it go: patch it, and where the admission policy
      * guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
-     * limits needs the same.
+     * limits needs the same. Nobody may adopt a namespace that never is a project, such as
+     * `kube-system`.
      */
     canAdopt: AccessReview
     /** Whether the person may patch the Namespace: change its details. */
@@ -15002,11 +15107,7 @@ export const Teams = {
  * A change of how admin accounts sign in. A field left out stays as it is.
  */
 export type SignInChange = {
-  /**
-   * Admin accounts sign in only with a device-bound passkey.
-   * @nullable
-   */
-  adminAal3?: boolean | null
+  adminSignIn?: AdminSignInChoice | null
   teams?: Teams | null
 }
 
@@ -15014,13 +15115,13 @@ export type SignInChange = {
  * How admin accounts sign in.
  */
 export type SignInSetting = {
-  /** Admin accounts sign in only with a device-bound passkey. */
-  adminAal3: boolean
+  /** The ways an admin account may sign in. */
+  adminSignIn: AdminSignIn
   /** Whether the person may change them, as far as their RBAC rules in that namespace tell. */
   canChange: AccessReview
   /**
-   * Whether the person is an admin account with a device-bound passkey, which turning on
-   * `adminAal3` needs.
+   * Whether the person is an admin account with a device-bound passkey, which
+   * `device-bound-passkey` needs.
    */
   deviceBoundPasskey: boolean
   /** The ConfigMap, when it could not be read. */
@@ -20883,8 +20984,8 @@ export const getSetSignInSettingUrl = () => {
 /**
  * @summary Changes how admin accounts sign in, by writing Zeabur Identity's settings ConfigMap as you
 (created the first time). Who may: whoever may update (and create) the ConfigMap
-`zeabur-identity-settings` in Zeabur Identity's namespace. Turning on `adminAal3` is refused
-unless you are an admin account with a device-bound passkey.
+`zeabur-identity-settings` in Zeabur Identity's namespace. `device-bound-passkey` is refused
+unless you are an admin account with one.
  */
 export const setSignInSetting = async (
   signInChange: SignInChange,

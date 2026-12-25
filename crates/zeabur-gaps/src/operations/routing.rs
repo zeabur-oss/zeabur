@@ -125,12 +125,12 @@ pub(super) fn governing(check: &Check, input: &Input<'_>) -> Vec<Gap> {
         .stateful_sets
         .iter()
         .filter_map(|sts| {
-            let target = sts
-                .spec
-                .as_ref()?
-                .service_name
-                .as_deref()
-                .filter(|n| !n.is_empty())?;
+            let spec = sts.spec.as_ref()?;
+            // The Service gives each replica an address for the others. One alone needs none.
+            if spec.replicas.unwrap_or(1) < 2 {
+                return None;
+            }
+            let target = spec.service_name.as_deref().filter(|n| !n.is_empty())?;
             if input
                 .snapshot
                 .services

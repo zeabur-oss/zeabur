@@ -2562,6 +2562,40 @@ mod tests {
         assert_eq!(cluster_gaps["items"], json!([]));
     }
 
+    /// A suggestion that a person skipped stays in the list, marked, and is open again without
+    /// the entry on the Namespace.
+    #[tokio::test]
+    async fn a_skipped_suggestion_is_marked_until_it_is_restored() {
+        let cluster = cluster();
+        let limits = async || {
+            let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
+            let items = gaps["items"].as_array().unwrap();
+            let found = items.iter().find(|g| g["rule"] == "resource-limits");
+            found.unwrap().clone()
+        };
+        let skip = |entry: Option<String>| {
+            cluster.update(|s| {
+                let shop = s
+                    .namespaces
+                    .iter_mut()
+                    .find(|n| n.metadata.name.as_deref() == Some("shop"))
+                    .unwrap();
+                shop.metadata.annotations =
+                    entry.map(|e| [("zeabur.com/skipped-suggestions".to_owned(), e)].into());
+            });
+        };
+        let open = limits().await;
+        assert_eq!(
+            (&open["group"], &open["skipped"]),
+            (&json!("outage"), &json!(false))
+        );
+        assert_eq!(open["about"], "Deployment/web");
+        skip(Some("resource-limits/Deployment/web".to_owned()));
+        assert_eq!(limits().await["skipped"], true);
+        skip(None);
+        assert_eq!(limits().await["skipped"], false);
+    }
+
     /// A project without the Pod Security warn label is advised to add it; one with any warn
     /// level is not.
     #[tokio::test]
@@ -2741,6 +2775,61 @@ mod tests {
             );
         });
         assert!(find(&get(&cluster, "/api/v1/projects/shop/gaps").await).is_none());
+    }
+
+    /// The version settles that `KubeSolo` ignores policies, so `kube-system`, which a project's
+    /// Developer may not read, is left alone.
+    #[tokio::test]
+    async fn kube_system_is_not_read_when_the_version_settles_enforcement() {
+        let cluster = cluster();
+        cluster.update(|s| "v1.34.0+kubesolo".clone_into(&mut s.version));
+        let recording = zeabur_kube::recording::Recording::new(cluster);
+        let (status, _, body) = call(app(&recording), "GET", "/api/v1/projects/shop/gaps").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(body.contains("network-policy-not-enforced"), "{body}");
+        let calls = recording.calls();
+        assert!(
+            !calls.iter().any(|c| c.ends_with(" kube-system")),
+            "{calls:?}"
+        );
+    }
+
+    /// What `kube-system` declares is told only to someone who may read it; the other gaps stay.
+    #[tokio::test]
+    async fn a_refused_read_of_kube_system_leaves_the_other_gaps() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces.push(
+                serde_json::from_value(json!({"metadata": {"name": "kube-system",
+                    "annotations": {"zeabur.com/network-policy-enforcement": "disabled"}}}))
+                .unwrap(),
+            );
+        });
+        let rules = async || -> Vec<String> {
+            let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
+            let items = gaps["items"].as_array().unwrap().iter();
+            items
+                .map(|g| g["rule"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let readable = rules().await;
+        assert!(
+            !readable.contains(&"no-network-policy".to_owned()),
+            "{readable:?}"
+        );
+
+        cluster.update(|s| {
+            s.forbidden_resources.insert("namespaces".to_owned());
+        });
+        let refused = rules().await;
+        assert!(
+            refused.contains(&"no-network-policy".to_owned()),
+            "{refused:?}"
+        );
+        assert!(
+            refused.contains(&"resource-limits".to_owned()),
+            "{refused:?}"
+        );
     }
 
     #[test]

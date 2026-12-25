@@ -1,5 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query"
+import CubeIcon from "~icons/ph/cube"
 
+import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedSome } from "@/components/refused"
@@ -10,7 +12,6 @@ import { Back } from "@/routes/objects/back"
 import { boxView } from "@/routes/objects/box-words"
 import { ObjectMapView } from "@/routes/objects/map"
 import type { Root, Roots } from "@/routes/objects/roots"
-import { Empty, EmptyDescription, EmptyHeader } from "@zeabur-oss/design-system/components/empty"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 
@@ -70,14 +71,7 @@ function MapOf({
   const viewOf = (box: Parameters<typeof boxView>[1]) =>
     boxView(t, box, { project, placement, ref: of, root })
   const boxes = [...map.path.flat(), ...map.uses]
-  if (boxes.length === 0)
-    return (
-      <Empty size="sm">
-        <EmptyHeader>
-          <EmptyDescription>{t("objects.gone", title)}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
+  if (boxes.length === 0) return <EmptyPage icon={CubeIcon} title={t("objects.gone", title)} />
   return (
     <div className="flex flex-col gap-3">
       <RefusedSome errors={placement.errors} />

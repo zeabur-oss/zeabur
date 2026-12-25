@@ -78,7 +78,7 @@ type FixLink =
   | { to: "/cluster/backups" }
   | { to: "/projects/$project/create/$what"; params: { project: string; what: string } }
 
-type FixForm = {
+export type FixForm = {
   link: FixLink
   label: "gap.setUpBackups" | "gap.openSettings" | "gap.createDatabase"
 }

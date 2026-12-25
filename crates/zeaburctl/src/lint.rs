@@ -15,7 +15,7 @@ use std::process::ExitCode;
 
 use futures_util::StreamExt as _;
 use serde::Serialize;
-use zeabur_api::gaps::GapList;
+use zeabur_api::gaps::{GapList, ListedGap};
 use zeabur_api::views::{ProjectDocument, ProjectList};
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::problem::{Kind, Problem, Status};
@@ -82,7 +82,7 @@ struct Finding {
 }
 
 /// A read that gave nothing, so findings that need it are missing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 struct Skipped {
     /// The namespace; absent for the cluster's reads.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,15 +107,17 @@ impl Report {
         match answer {
             Ok(list) => {
                 self.findings
-                    .extend(list.items.into_iter().map(|gap| Finding {
-                        level: match gap.severity {
-                            Severity::Warning => Level::Warning,
-                            Severity::Advice => Level::Advice,
+                    .extend(list.items.into_iter().filter(|listed| !listed.skipped).map(
+                        |ListedGap { gap, .. }| Finding {
+                            level: match gap.severity {
+                                Severity::Warning => Level::Warning,
+                                Severity::Advice => Level::Advice,
+                            },
+                            namespace: namespace.map(str::to_owned),
+                            service: gap.service.clone(),
+                            found: Found::Gap(gap),
                         },
-                        namespace: namespace.map(str::to_owned),
-                        service: gap.service.clone(),
-                        found: Found::Gap(gap),
-                    }));
+                    ));
                 self.unread(namespace, &list.errors);
             }
             Err(problem) => self.skip(namespace, &problem),
@@ -334,6 +336,7 @@ mod tests {
     use zeabur_api::access::SingleCluster;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{NamespaceObjects, ServedResource};
+    use zeabur_model::GapRule;
 
     use super::*;
     use crate::failure;
@@ -404,7 +407,9 @@ mod tests {
         let found = report
             .findings
             .iter()
-            .find(|f| matches!(&f.found, Found::Gap(g) if g.rule == "database-without-operator"))
+            .find(
+                |f| matches!(&f.found, Found::Gap(g) if g.rule == GapRule::DatabaseWithoutOperator),
+            )
             .unwrap();
         let json = to_value(found).unwrap();
         assert_eq!(json["level"], "advice");
@@ -538,7 +543,7 @@ mod tests {
             namespace: None,
             service: None,
             found: Found::Gap(Gap {
-                rule: String::new(),
+                rule: GapRule::ResourceLimits,
                 severity: Severity::Advice,
                 subject: zeabur_model::ObjectReference::object("Node", "a"),
                 service: None,

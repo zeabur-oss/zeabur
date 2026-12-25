@@ -13,7 +13,7 @@ use axum::extract::{RawQuery, State};
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_graph::{Snapshot, workloads};
+use zeabur_graph::{OwnerGraph, Snapshot, workloads};
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
@@ -30,10 +30,18 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
 /// The project's services as reachability sees them: their ids, pod template labels and ports, and
-/// the ports of the Kubernetes Services that select their pods.
+/// the ports of the Kubernetes Services that select their pods. A Job that another object
+/// controls, such as a run of a `CronJob`, is left out: it is no service.
 pub(crate) fn services(snapshot: &Snapshot) -> Vec<Workload> {
+    let is_run = |w: &zeabur_graph::Workload<'_>| {
+        w.kind() == WorkloadKind::Job
+            && OwnerGraph::references(w.meta())
+                .iter()
+                .any(|owner| owner.controller == Some(true))
+    };
     workloads(snapshot)
         .into_iter()
+        .filter(|w| !is_run(w))
         .map(|w| {
             let labels = w
                 .pod_template()

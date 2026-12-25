@@ -71,7 +71,7 @@ use utoipa::ToSchema;
 use zeabur_model::adapters::selector::{is_empty, matches};
 use zeabur_model::kernel::isolation::{PLATFORM_LABEL, PROJECT_POLICY, project_policy};
 use zeabur_model::{
-    Citation, Fix, Gap, Message, ObjectReference, Severity, WorkloadKind, WorkloadRef,
+    Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, WorkloadKind, WorkloadRef,
 };
 
 use crate::{Module, Read};
@@ -1077,9 +1077,6 @@ pub fn blocked_connections(reachability: &Reachability) -> Vec<&Connection> {
         .collect()
 }
 
-/// The id of the rule [`gaps`] checks.
-pub const BLOCKED_CONNECTION: &str = "blocked-connection";
-
 /// The rule `blocked-connection`: a connection the project's own configuration implies (a variable
 /// pointing at another service) that its NetworkPolicy objects block [k8s-netpol].
 ///
@@ -1130,7 +1127,7 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
                 (to_kind, to_name, preset.object)
             };
             Some(Gap {
-                rule: BLOCKED_CONNECTION.to_owned(),
+                rule: GapRule::BlockedConnection,
                 severity: Severity::Warning,
                 subject: ObjectReference::object(to_kind.as_str(), to_name),
                 service: Some(to.id.clone()),
@@ -1165,7 +1162,7 @@ pub fn dns_gaps(reachability: &Reachability) -> Vec<Gap> {
         .filter_map(|s| {
             let (kind, name) = kind_and_name(&s.service)?;
             Some(Gap {
-                rule: "dns-egress".to_owned(),
+                rule: GapRule::DnsEgress,
                 severity: Severity::Advice,
                 subject: ObjectReference::object(kind.as_str(), name),
                 service: Some(s.service.clone()),
@@ -1191,9 +1188,6 @@ pub struct Exposed<'a> {
     /// NetworkPolicy reads as outside the cluster's pods.
     pub published: &'a [String],
 }
-
-/// The id of the rule [`unprotected`] checks.
-pub const NO_NETWORK_POLICY: &str = "no-network-policy";
 
 /// The rule `no-network-policy`: services of the project that no NetworkPolicy isolates for
 /// ingress, each accepting connections from every pod of the cluster [k8s-isolation].
@@ -1231,7 +1225,7 @@ pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Gap> {
         .filter_map(|w| w.id.rsplit('/').next())
         .collect();
     Some(Gap {
-            rule: NO_NETWORK_POLICY.to_owned(),
+            rule: GapRule::NoNetworkPolicy,
             severity: Severity::Advice,
             subject: ObjectReference::object("Namespace", input.namespace),
             service: None,
@@ -1674,7 +1668,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(gap.rule, NO_NETWORK_POLICY);
+        assert_eq!(gap.rule, GapRule::NoNetworkPolicy);
         assert_eq!(gap.severity, Severity::Advice);
         assert_eq!(gap.subject, ObjectReference::object("Namespace", "shop"));
         assert_eq!(gap.message.params["services"], "web,api");
@@ -2132,7 +2126,7 @@ mod tests {
             json!({"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"deny","namespace":"shop"},"spec":{"podSelector":{},"policyTypes":["Egress"]}}),
         );
         let mut r = reachability(input(&workloads, &[policy], &[]));
-        assert_eq!(dns_gaps(&r)[0].rule, "dns-egress");
+        assert_eq!(dns_gaps(&r)[0].rule, GapRule::DnsEgress);
         for access in [Access::Limited, Access::Allowed] {
             r.services[0].to_dns = access;
             assert_eq!(dns_gaps(&r), []);

@@ -6,6 +6,7 @@ import DatabaseIcon from "~icons/ph/database"
 
 import type { Schemas } from "@/api/client"
 import { OpenComponentButton } from "@/components/component-installs"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { useGate } from "@/components/gate"
 import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
@@ -27,12 +28,6 @@ import { FilterBox } from "@/routes/project/filter-box"
 import { useBackupRows } from "@/routes/project/use-backup-rows"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
-import {
-  Empty,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 
 /** From this many rows on there is a filter. */
@@ -78,7 +73,11 @@ export function Backups({
             <NoData />
           ) : null
         ) : found.length === 0 ? (
-          <p className="type-body text-secondary">{t("dataBackups.noMatch")}</p>
+          <NothingFound
+            title={t("dataBackups.noMatch")}
+            query={query}
+            onClear={() => setQuery("")}
+          />
         ) : (
           <BackupList
             project={project}
@@ -279,13 +278,10 @@ function DiskDrawer({
 function NoData() {
   const t = useT()
   return (
-    <Empty variant="outline">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <DatabaseIcon aria-hidden="true" />
-        </EmptyMedia>
-        <EmptyTitle>{t("dataBackups.none.data")}</EmptyTitle>
-      </EmptyHeader>
-    </Empty>
+    <EmptyPage
+      icon={DatabaseIcon}
+      title={t("dataBackups.none.data")}
+      text={t("dataBackups.none.why")}
+    />
   )
 }
