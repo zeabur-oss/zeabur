@@ -18837,6 +18837,28 @@ components:
             type: string
             description: The member.
       - type: object
+        description: Change a member's role in one project. Their other projects stay as they are.
+        required:
+        - username
+        - project
+        - op
+        properties:
+          op:
+            type: string
+            enum:
+            - project
+          project:
+            type: string
+            description: The project (its namespace).
+          role:
+            oneOf:
+            - $ref: "#/components/schemas/ProjectRole"
+              description: The role there; left out, the member loses the project.
+            - type: "null"
+          username:
+            type: string
+            description: The member, not an admin.
+      - type: object
         description: |-
           Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked
           accounts and sessions, then the member. Nobody removes themselves.

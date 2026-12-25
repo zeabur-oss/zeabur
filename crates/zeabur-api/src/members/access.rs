@@ -1,18 +1,20 @@
 //! Members' rights in projects: RBAC bindings to the chart's member roles.
 //!
 //! An admin is a member whose `User` is an admin account (see the parent module). Everyone
-//! else gets, per project, a `RoleBinding` named `zeabur-member-<username>` in that project's
-//! namespace to the `ClusterRole` `zeabur-project-developer` or `zeabur-project-viewer`, for the
-//! user `zeabur:<username>`, and one `ClusterRoleBinding` of the same name to `zeabur-member`
-//! (node names and status, every project's name). Zeabur Identity gives no group to every user
-//! (a token's groups are the `User`'s `spec.groups` only), and `system:authenticated` would also
-//! grant the baseline to every service account, so the baseline is bound per user.
+//! else gets, per project, a `RoleBinding` named `zeabur-member-<username>:<role>` in that
+//! project's namespace to the `ClusterRole` `zeabur-project-developer` or
+//! `zeabur-project-viewer`, for the user `zeabur:<username>`, and one `ClusterRoleBinding` named
+//! `zeabur-member-<username>` to `zeabur-member` (node names and status, every project's name).
+//! Zeabur Identity gives no group to every user (a token's groups are the `User`'s `spec.groups`
+//! only), and `system:authenticated` would also grant the baseline to every service account, so the
+//! baseline is bound per user.
 //!
 //! Each binding carries the label [`MEMBER_LABEL`] with the user name, which is how Zeabur finds
-//! them again: a role change replaces the binding (its `roleRef` cannot change [k8s-roleref]),
-//! and removing a member deletes them. Writes go as the person, so creating a binding needs the
-//! rights it grants or `bind` on the role [k8s-escalation]: in practice an admin with admin
-//! rights in use.
+//! them again, whatever their names. A `roleRef` cannot change [k8s-roleref], so a role change
+//! creates the new binding, then deletes the old one: a refused create leaves the old role, and
+//! in between the member has the larger of the two. Writes go as the person, so creating a binding
+//! needs the rights it grants or `bind` on the role [k8s-escalation]: in practice an admin with
+//! admin rights in use.
 //!
 //! An API token gets the same bindings as a member ([`Holder::Token`]), named
 //! `zeabur-api-token-<name>`, labelled [`TOKEN_LABEL`], for its ServiceAccount in

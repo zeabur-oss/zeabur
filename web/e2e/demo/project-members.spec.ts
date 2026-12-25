@@ -1,4 +1,5 @@
 import { expect, test } from "../fixtures"
+import { changeMember } from "./change-member"
 
 const address = "/projects/shop/settings/members"
 
@@ -21,13 +22,23 @@ test("settings open the project's members, with its API tokens", async ({ page }
   await expect(page.getByRole("dialog", { name: "Bob Chen" })).toContainText("Access")
 })
 
-test("a member is added to the project and keeps the roles they have", async ({ page }) => {
+test("a member is added to the project and their other projects stay as they are now", async ({
+  page,
+}) => {
   await page.goto("/projects/lab/settings/members")
   await page.getByRole("button", { name: "Add member" }).click()
   const drawer = page.getByRole("dialog")
   await expect(drawer.getByRole("button", { name: "Review changes" })).toBeDisabled()
   await drawer.getByRole("combobox", { name: "Member" }).fill("bob")
   await page.getByRole("option", { name: /Bob Chen/ }).click()
+  // Meanwhile another admin takes the member out of one project and adds them to another.
+  await changeMember(page.request, { op: "project", username: "bob", project: "shop" })
+  await changeMember(page.request, {
+    op: "project",
+    username: "bob",
+    project: "billing",
+    role: "viewer",
+  })
   await drawer.getByRole("radio", { name: /^Viewer/ }).click()
   await drawer.getByRole("button", { name: "Review changes" }).click()
   await expect(drawer).toContainText("lab")
@@ -39,7 +50,9 @@ test("a member is added to the project and keeps the roles they have", async ({ 
   await expect(bob).toContainText("Viewer")
   await page.goto("/members")
   const row = page.getByRole("main").getByRole("listitem").filter({ hasText: "Bob Chen" })
-  await expect(row).toContainText("shop")
+  await expect(row).toContainText("billing")
+  await expect(row).toContainText("lab")
+  await expect(row).not.toContainText("shop")
 })
 
 test("someone who is not a member is invited with this project filled in", async ({ page }) => {

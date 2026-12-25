@@ -139,6 +139,8 @@ pub struct State {
     pub admission_refusals: BTreeMap<String, Status>,
     /// Admission refusals scoped to a full target when kind and name are ambiguous.
     pub target_admission_refusals: BTreeMap<ObjectTarget, Status>,
+    /// Creates that admission refuses, dry runs included, by kind, with kube-apiserver's answer.
+    pub create_refusals: BTreeMap<String, Status>,
     /// The `Warning` headers kube-apiserver sends with each write of an object, dry runs
     /// included, as `kind/name`.
     pub write_warnings: BTreeMap<String, Vec<String>>,
@@ -1792,6 +1794,13 @@ impl Cluster for MemoryCluster {
             }
             if let Some(refusal) = state.refusal(&what, request.dry_run) {
                 return Err(ClusterError::Status(refusal));
+            }
+            if matches!(
+                request.body,
+                WriteBody::Create(_) | WriteBody::CreateAs { .. }
+            ) && let Some(refusal) = state.create_refusals.get(&target.kind)
+            {
+                return Err(ClusterError::Status(refusal.clone()));
             }
             let warnings = state.write_warnings.get(&what).cloned().unwrap_or_default();
             let current = state.stored(target)?;
