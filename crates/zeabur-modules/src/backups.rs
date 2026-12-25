@@ -170,7 +170,7 @@ pub struct Findings {
     /// Its runs that covered something of the project, all of them: [`coverage`] cuts them per
     /// target.
     pub runs: Vec<Run>,
-    /// The volumes that a restore finds a backup of, and when the newest one ended.
+    /// The volumes that a restore finds a backup of, and when the newest one was taken.
     #[serde(skip)]
     pub restorable: Vec<(Target, Timestamp)>,
     /// Its reads that failed: the targets they may hide a schedule or run of are unknown.
@@ -251,11 +251,11 @@ pub struct Coverage {
     pub state: CoverageState,
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
-    /// When the newest backup that can restore it on its own ended: for a claim, a succeeded
-    /// K8up backup in the storage its K8up schedule names now, its own one or the one that selects
-    /// its label; for the
-    /// namespace, a succeeded Velero backup. Absent without one, and for a database, whose
-    /// standing says it.
+    /// The newest time it can be restored to on its own: for a claim, when its newest K8up
+    /// snapshot was taken, in the storage its K8up schedule names now, its own one or the one that
+    /// selects its label; for the namespace, when its newest succeeded Velero backup ended. Absent
+    /// without one, and for a database, whose standing says it. When `state` is `unknown`, there
+    /// may be one that could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restorable_to: Option<Timestamp>,
     /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
