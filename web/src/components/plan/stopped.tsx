@@ -124,8 +124,8 @@ export function UncertainNow({
   )
 }
 
-/** The refusal of a plan made again. When it says that the object whose answer was lost is there, the
- * person can take it as it is and go on with the others. */
+/** The refusal of a plan. When it says that the object whose answer was lost is there, the person
+ * can take it as it is and go on with the others. */
 export function RefusedAgain({
   uncertain,
   error,

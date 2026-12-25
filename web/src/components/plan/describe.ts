@@ -136,6 +136,8 @@ export interface Asked {
   summary?: Summary
 }
 
+const saysItsYaml = (ask: Asked) => !ask.summary && writtenCreates(ask.changes)
+
 export function describe(
   t: Translate,
   ask: Asked,
@@ -143,7 +145,7 @@ export function describe(
   podsOf: PodsOf,
   mountsOf: MountsOf = () => [],
 ): Description {
-  if (!ask.summary && writtenCreates(ask.changes)) return describeWritten(t, ask, plan)
+  if (saysItsYaml(ask)) return describeWritten(t, ask, plan)
   const more: Record<string, string[]> = {}
   const named: Named = (names, sentence) => {
     const { text, rest } = bounded(t, names)

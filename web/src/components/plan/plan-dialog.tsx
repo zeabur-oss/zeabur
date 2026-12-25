@@ -32,7 +32,6 @@ import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
 import { RefusedAgain, UncertainNow } from "@/components/plan/stopped"
-import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -111,22 +110,20 @@ function sayPlan(
 
 /** Why the cluster refused the plan, and the way to the field in the YAML it names. */
 function RefusedPlan({
-  error,
   where,
   onShow,
   children,
 }: {
-  error: unknown
   where?: string
   onShow: () => void
-  /** In place of the refusal alone, for a plan made again. */
-  children?: ReactNode
+  /** The refusal. */
+  children: ReactNode
 }) {
   const t = useT()
   return (
     <div className="flex flex-col gap-3">
       {where ? <p className="type-meta text-muted-foreground">{where}</p> : null}
-      {children ?? <Problem error={error} />}
+      {children}
       {where ? (
         <div>
           <Button variant="outline" size="xs" onClick={onShow}>
@@ -180,6 +177,32 @@ function PlanSays({
   )
 }
 
+/** The plan of an ask. After an apply that stopped, the ask says only what is left, and is
+ * `finished` when nothing is. */
+function useAskedPlan(project: string, given: PlanAsk) {
+  const t = useT()
+  const owned = useOwnedPlan(project, given)
+  const { ask, plan } = owned
+  const left = ask.resume && plan.data ? leftOf(plan.data) : undefined
+  return {
+    ...owned,
+    ask: left ? { ...ask, summary: sayLeft(t, left) } : ask,
+    finished: left?.length === 0,
+  }
+}
+
+/** The changes that undo what an apply of `ask` wrote. There are none for the rest of an apply
+ * that stopped: what it wrote before would stay. */
+function undoAsk(
+  t: Translate,
+  ask: PlanAsk,
+  podsOf: PodsOf,
+  applied: Parameters<typeof undoOf>[2],
+) {
+  const changes = ask.resume ? undefined : undoOf(ask.changes, podsOf, applied)
+  return changes ? { changes, title: undoTitle(t, changes, ask.changes) } : undefined
+}
+
 /** The plan of an ask: what it says, and its buttons. */
 function usePlan(
   {
@@ -199,10 +222,7 @@ function usePlan(
   const t = useT()
   const { locale } = useI18n()
   const navigate = useNavigate()
-  const { ask: asked, plan, offered, choose } = useOwnedPlan(project, given)
-  const left = asked.resume && plan.data ? leftOf(plan.data) : undefined
-  const ask = left ? { ...asked, summary: sayLeft(t, left) } : asked
-  const finished = left?.length === 0
+  const { ask, plan, finished, offered, choose } = useAskedPlan(project, given)
   const document = useQuery({
     ...projectQuery(project),
     enabled: false,
@@ -236,11 +256,7 @@ function usePlan(
       t,
       locale,
       view: ask.view ?? destinationOf(project, ask.changes, plan.data, ask.service),
-      undo: (applied) => {
-        // What an earlier apply of the changes wrote would stay.
-        const changes = ask.resume ? undefined : undoOf(ask.changes, podsOf, applied)
-        return changes ? { changes, title: undoTitle(t, changes, ask.changes) } : undefined
-      },
+      undo: (applied) => undoAsk(t, ask, podsOf, applied),
       navigate: (href) => void navigate({ href }),
       reopen,
       reviewed: plan.data,
@@ -260,11 +276,7 @@ function usePlan(
 
   const conclusion = ready ? (
     <Conclusion
-      replanned={
-        reviewed && (uncertain || !ask.resume) ? (
-          <Since reviewed={reviewed} uncertain={uncertain} plan={plan.data} />
-        ) : undefined
-      }
+      replanned={sinceReviewed(ask, plan.data, reviewed, uncertain)}
       description={description}
       high={level === "high"}
       grouped={grouped}
@@ -276,10 +288,8 @@ function usePlan(
       {plan.isPending || plan.isFetching ? (
         <LoadingRows label={t("plan.planning")} rows={light ? 1 : 3} />
       ) : plan.isError ? (
-        <RefusedPlan error={plan.error} where={where} onShow={cancel}>
-          {reviewed ? (
-            <RefusedAgain uncertain={uncertain} error={plan.error} ask={ask} reopen={reopen} />
-          ) : null}
+        <RefusedPlan where={where} onShow={cancel}>
+          <RefusedAgain uncertain={uncertain} error={plan.error} ask={ask} reopen={reopen} />
         </RefusedPlan>
       ) : description ? (
         <PlanSays
@@ -531,15 +541,15 @@ function Conclusion({
 }
 
 /** What a plan made after an apply that did not finish says about the one reviewed before it. */
-function Since({
-  uncertain,
-  ...plans
-}: {
-  reviewed: Reviewed
-  uncertain?: Schemas.AppliedObject
-  plan: Reviewed
-}) {
-  return uncertain ? <UncertainNow uncertain={uncertain} {...plans} /> : <Replanned {...plans} />
+function sinceReviewed(
+  ask: PlanAsk,
+  plan: Reviewed,
+  reviewed?: Reviewed,
+  uncertain?: Schemas.AppliedObject,
+) {
+  if (!reviewed) return null
+  if (uncertain) return <UncertainNow uncertain={uncertain} reviewed={reviewed} plan={plan} />
+  return ask.resume ? null : <Replanned reviewed={reviewed} plan={plan} />
 }
 
 /** The plan made again after an apply was refused because the project moved on: what it writes
