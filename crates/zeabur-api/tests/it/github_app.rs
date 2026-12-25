@@ -25,8 +25,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Secret};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{
-        Cluster as _, Identity, NamespaceObjects, ResourceRef, ServedResource, WriteBody,
-        WriteRequest,
+        Cluster as _, Identity, NamespaceObjects, ResourceRef, WriteBody, WriteRequest,
     };
     use zeabur_telemetry::Feature;
 
@@ -563,27 +562,22 @@ mod tests {
         let (cluster, app, fake) = setup().await;
         made(&app, &fake).await;
         granted(&cluster, "shop");
-        let install = |version: &str| {
-            let chart = json!({"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
-                "metadata": {"name": "builder", "namespace": "kube-system"},
-                "spec": {"chart": "oci://ghcr.io/zeabur-oss/charts/zeabur-builder",
-                         "version": version}});
+        let install = |labels: Value| {
+            let deployment = json!({"metadata": {"name": "zeabur-builder",
+                "namespace": "builder-system", "labels": labels}});
             cluster.update(|s| {
-                s.served = vec![ServedResource::readable(
-                    "helm.cattle.io",
-                    "v1",
-                    "helmcharts",
-                    "HelmChart",
-                    true,
-                )];
-                s.dynamic = vec![serde_json::from_value(chart).unwrap()];
+                s.objects
+                    .entry("builder-system".to_owned())
+                    .or_default()
+                    .deployments = vec![serde_json::from_value(deployment).unwrap()];
             });
         };
-        install("0.3.10");
+        // A chart before 0.4.0 sets no version.
+        install(json!({"app.kubernetes.io/name": "zeabur-builder"}));
         let (_, found) = send(&app, "GET", BASE, None).await;
         assert_eq!(
             found["builderUpdate"],
-            json!({"installed": "0.3.10", "needed": "0.4.0"}),
+            json!({"needed": "0.4.0"}),
             "{found}"
         );
         assert_eq!(grants(&found), json!({"shop": "granted"}));
@@ -595,7 +589,7 @@ mod tests {
             "taking it from every project works with any version"
         );
 
-        install("0.4.0");
+        install(json!({"app.kubernetes.io/version": "0.4.0"}));
         let (_, found) = send(&app, "GET", BASE, None).await;
         assert_eq!(found["builderUpdate"], Value::Null, "{found}");
         assert_eq!(grants(&found), json!({"shop": "unsaved"}));

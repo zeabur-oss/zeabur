@@ -3766,8 +3766,6 @@ export type BuildSettings = {
  * The update Zeabur Builder needs before an installation can be granted.
  */
 export type BuilderUpdate = {
-  /** The version installed. */
-  installed: string
   /** The oldest version that reads the grants. */
   needed: string
 }

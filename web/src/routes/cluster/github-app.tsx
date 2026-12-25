@@ -307,7 +307,7 @@ function UpdateBuilder({ update }: { update: Schemas.BuilderUpdate }) {
   return (
     <SettingLine
       title={t("clusterSettings.github.updateBuilder")}
-      now={t("clusterSettings.github.updateBuilderHint", update.installed, update.needed)}
+      now={t("clusterSettings.github.updateBuilderHint", update.needed)}
       health="warn"
     >
       <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>

@@ -44,14 +44,12 @@ test("an older Zeabur Builder is updated before projects are chosen", async ({ p
     const json = (await response.json()) as object
     await route.fulfill({
       response,
-      json: { ...json, builderUpdate: { installed: "0.3.10", needed: "0.4.0" } },
+      json: { ...json, builderUpdate: { needed: "0.4.0" } },
     })
   })
   await page.goto("/cluster/settings#github-app")
   await expect(
-    github(page).getByText(
-      "Choosing projects needs version 0.4.0 or later. Version 0.3.10 is installed",
-    ),
+    github(page).getByText("Choosing projects needs version 0.4.0 or later"),
   ).toBeVisible()
   await github(page).getByRole("button", { name: "Choose projects" }).first().click()
   const list = page.getByRole("dialog", { name: "Who can use acme" })

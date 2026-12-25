@@ -5021,8 +5021,8 @@ export const en = {
     "Deleted and created again. Check it to let it use the account",
   "clusterSettings.github.gone": "Deleted. It leaves the list when you save",
   "clusterSettings.github.updateBuilder": "Update Zeabur Builder first",
-  "clusterSettings.github.updateBuilderHint": (installed: string, needed: string) =>
-    `Choosing projects needs version ${needed} or later. Version ${installed} is installed`,
+  "clusterSettings.github.updateBuilderHint": (needed: string) =>
+    `Choosing projects needs version ${needed} or later`,
   "clusterSettings.github.updateFirst": "Update Zeabur Builder first",
   "clusterSettings.github.components": "Open Components",
   "clusterSettings.github.who": (account: string) => `Who can use ${account}`,
@@ -5441,7 +5441,7 @@ export const en = {
   "sentence.problem.githubApiUrl.fix": () =>
     "Set api-url in the github-app Secret to the https address of GitHub's API.",
   "sentence.problem.summary.githubGrantBuilder": (p: P) =>
-    `Choosing projects needs Zeabur Builder ${p.needed ?? ""} or later. Version ${p.installed ?? ""} is installed.`,
+    `Choosing projects needs Zeabur Builder ${p.needed ?? ""} or later.`,
   "sentence.problem.githubGrantBuilder.fix": (p: P) =>
     `Update Zeabur Builder to ${p.needed ?? ""} or later in Cluster → Components, then save again.`,
   "sentence.problem.summary.githubGrantGone": (p: P) =>

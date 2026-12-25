@@ -9732,12 +9732,8 @@ components:
       type: object
       description: The update Zeabur Builder needs before an installation can be granted.
       required:
-      - installed
       - needed
       properties:
-        installed:
-          type: string
-          description: The version installed.
         needed:
           type: string
           description: The oldest version that reads the grants.
@@ -16774,7 +16770,9 @@ components:
         builderUpdate:
           oneOf:
           - $ref: "#/components/schemas/BuilderUpdate"
-            description: Set when the installed Zeabur Builder is too old for the grants Zeabur writes.
+            description: >-
+              Set when the Zeabur Builder in the cluster is too old for the grants Zeabur
+              writes.
           - type: "null"
         canChange:
           $ref: "#/components/schemas/AccessReview"

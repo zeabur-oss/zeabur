@@ -4552,8 +4552,7 @@ export const zhCN: Messages = {
   "clusterSettings.github.recreated": "删除后又重新创建，勾选后才能使用这个账号",
   "clusterSettings.github.gone": "已删除，保存后会从列表移除",
   "clusterSettings.github.updateBuilder": "请先更新 Zeabur Builder",
-  "clusterSettings.github.updateBuilderHint": (installed, needed) =>
-    `选择项目需要 ${needed} 及以上的版本，当前安装的是 ${installed}`,
+  "clusterSettings.github.updateBuilderHint": (needed) => `选择项目需要 ${needed} 及以上的版本`,
   "clusterSettings.github.updateFirst": "请先更新 Zeabur Builder",
   "clusterSettings.github.components": "打开组件",
   "clusterSettings.github.who": (account) => `谁可以使用 ${account}`,
@@ -4935,7 +4934,7 @@ export const zhCN: Messages = {
   "sentence.problem.githubApiUrl.fix": () =>
     "把机密变量 github-app 中的 api-url 改成 GitHub API 的 https 地址。",
   "sentence.problem.summary.githubGrantBuilder": (p) =>
-    `选择项目需要 Zeabur Builder ${p.needed ?? ""} 及以上的版本，当前安装的是 ${p.installed ?? ""}。`,
+    `选择项目需要 Zeabur Builder ${p.needed ?? ""} 及以上的版本。`,
   "sentence.problem.githubGrantBuilder.fix": (p) =>
     `到“集群”→“组件”把 Zeabur Builder 更新到 ${p.needed ?? ""} 及以上，再保存一次。`,
   "sentence.problem.summary.githubGrantGone": (p) => `${p.project ?? ""} 不存在，或正在删除。`,

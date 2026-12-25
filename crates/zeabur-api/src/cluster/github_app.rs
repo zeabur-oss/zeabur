@@ -18,7 +18,7 @@
 //! Zeabur writes both, as the person, through a plan, so RBAC in `builder-system` decides who may:
 //! in practice a cluster administrator, with admin rights. Zeabur grants itself nothing.
 //!
-//! Builder reads UIDs from version [`GRANTS_BY_UID`]. When an older one is installed, a plan that
+//! Builder reads UIDs from version [`GRANTS_BY_UID`]. While an older one runs, a plan that
 //! grants anything is refused ([`BuilderUpdate`]).
 //!
 //! GitHub's manifest flow [gh-manifest] makes the App. The browser posts the manifest to GitHub
@@ -45,7 +45,7 @@ use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
-use zeabur_kube::helm_controller::helmcharts::HelmChart;
+use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -72,6 +72,8 @@ pub const PROJECT_CONFIG_MAP: &str = "zeabur-github-app";
 pub const LABEL: &str = "zeabur.com/github-app";
 /// The annotation Builder's own setup puts on the Secret: the App's page.
 pub const PAGE_ANNOTATION: &str = "builder.zeabur.com/github-app";
+/// Builder's Deployment, in [`NAMESPACE`].
+const BUILDER: &str = "zeabur-builder";
 /// The first version of Zeabur Builder that reads the UIDs of [`GRANTS`].
 pub const GRANTS_BY_UID: Version = Version::new(0, 4, 0);
 /// The web interface's page that sends the manifest to GitHub.
@@ -98,7 +100,7 @@ pub struct GitHubApp {
     /// Why the installations could not be read: the Secret is unusable, or GitHub did not answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub installations_problem: Option<Problem>,
-    /// Set when the installed Zeabur Builder is too old for the grants Zeabur writes.
+    /// Set when the Zeabur Builder in the cluster is too old for the grants Zeabur writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub builder_update: Option<BuilderUpdate>,
     /// Where people open GitHub, `https://github.com`.
@@ -111,8 +113,6 @@ pub struct GitHubApp {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BuilderUpdate {
-    /// The version installed.
-    pub installed: String,
     /// The oldest version that reads the grants.
     pub needed: String,
 }
@@ -327,10 +327,6 @@ fn config_maps() -> ResourceRef {
     ResourceRef::of::<ConfigMap>()
 }
 
-fn helm_charts() -> ResourceRef {
-    ResourceRef::new("helm.cattle.io", "v1", "helmcharts", "HelmChart")
-}
-
 fn secrets() -> ResourceRef {
     ResourceRef::of::<Secret>()
 }
@@ -449,28 +445,24 @@ async fn uids(cluster: &dyn Cluster) -> Result<BTreeMap<String, String>, ApiErro
         .collect())
 }
 
-/// The update Builder needs before it reads UIDs. `None` also when its version is not known: only
-/// a `HelmChart` names it, as in the installed components.
+/// The update Builder needs before it reads UIDs. Its Deployment says which version runs: a chart
+/// of [`GRANTS_BY_UID`] or later labels it. `None` also when the Deployment could not be read.
 async fn builder_update(cluster: &dyn Cluster) -> Option<BuilderUpdate> {
-    let charts = cluster
-        .list_objects(&helm_charts(), None)
+    let deployment = cluster
+        .find::<Deployment>(Some(NAMESPACE), BUILDER)
         .await
         .ok()
         .flatten()?;
-    let charts: Vec<HelmChart> = zeabur_modules::try_parsed_all(&charts).ok()?;
-    let installed = charts.into_iter().find_map(|c| {
-        let chart = c.spec.chart?;
-        (chart.rsplit('/').next() == Some("zeabur-builder")).then_some(c.spec.version)?
-    })?;
-    older(&installed).then(|| BuilderUpdate {
-        installed,
+    let labels = deployment.metadata.labels.unwrap_or_default();
+    let version = labels.get("app.kubernetes.io/version");
+    version.is_none_or(|v| older(v)).then(|| BuilderUpdate {
         needed: GRANTS_BY_UID.to_string(),
     })
 }
 
-/// Whether `installed` is older than [`GRANTS_BY_UID`]. A pre-release of that version is not.
-fn older(installed: &str) -> bool {
-    Version::parse(installed.trim_start_matches('v')).is_ok_and(|v| {
+/// Whether `version` is older than [`GRANTS_BY_UID`]. A pre-release of that version is not.
+fn older(version: &str) -> bool {
+    Version::parse(version).is_ok_and(|v| {
         (v.major, v.minor, v.patch)
             < (
                 GRANTS_BY_UID.major,
@@ -480,15 +472,12 @@ fn older(installed: &str) -> bool {
     })
 }
 
-fn builder_too_old(update: &BuilderUpdate) -> ApiError {
-    let BuilderUpdate { installed, needed } = update;
+fn builder_too_old(BuilderUpdate { needed }: &BuilderUpdate) -> ApiError {
     let mut refused = Problem::new(
         Kind::Conflict,
-        format!("Zeabur Builder {installed} does not read the UIDs of projects."),
+        "This version of Zeabur Builder does not read the UIDs of projects.",
     );
-    refused.summary = Message::new("problem.summary.githubGrantBuilder")
-        .with("installed", installed)
-        .with("needed", needed);
+    refused.summary = Message::new("problem.summary.githubGrantBuilder").with("needed", needed);
     refused.fix_for_occasion(
         format!("Update Zeabur Builder to {needed} or later, then save again."),
         Message::new("problem.githubGrantBuilder.fix").with("needed", needed),

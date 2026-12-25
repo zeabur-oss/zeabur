@@ -132,7 +132,7 @@ describe("connecting GitHub from the Git form", () => {
     const step = connectStep(cluster({ installations: [unsaved, installation(3, [])] }), "shop")
     expect(step?.step === "grant" && step.installations.map((i) => i.id)).toEqual([3])
     const old = cluster({
-      builderUpdate: { installed: "0.3.10", needed: "0.4.0" },
+      builderUpdate: { needed: "0.4.0" },
       installations: [installation(2, ["blog"])],
     })
     expect(connectStep(old, "shop")?.step).toBe("settings")
