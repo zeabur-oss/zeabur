@@ -16,7 +16,7 @@
 //!   issuer rotated the refresh token and before the new one is stored. Only `invalid_grant`
 //!   (revoked, expired, user disabled) ends the session ([rfc6749] §5.2). After any other failure
 //!   the session goes on with what is left of its token, the requests that waited do not ask again,
-//!   and the next renewal waits [`RETRY_PAUSE`].
+//!   and the next renewal waits five seconds.
 //! - **A session that ends during its renewal is over**: the request that waited is signed out, and
 //!   the new refresh token is revoked.
 //! - **Idle and absolute limits** ([`Limits`]): a session unused for `idle`, or older than
@@ -227,7 +227,7 @@ impl<T: Clone + Send + Sync + 'static> Sessions<T> {
 
     /// Starts a session for `username`; returns the identifier for the cookie. `value` is what
     /// [`Bind`] made of the access token, which expires in `expires_in` seconds. The other
-    /// arguments come from the same [`TokenSet`](crate::client::TokenSet).
+    /// arguments come from the same [`TokenSet`].
     ///
     /// # Errors
     ///
