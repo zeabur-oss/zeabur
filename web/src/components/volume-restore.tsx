@@ -143,7 +143,7 @@ function VolumeRestore({
 }) {
   const t = useT()
   const places = placesOf(t, service)
-  const held = useDiskInUse(project, claim, !places.noCurrent)
+  const { held, dialog } = useDiskInUse(project, claim, !places.noCurrent)
   // Stopping the service here must not lose how many replicas it had.
   const [replicas] = useState(service?.replicas?.desired)
   const plan = async ({ backup, into }: RestoreChoice) => {
@@ -165,26 +165,30 @@ function VolumeRestore({
     }
   }
   return (
-    <RestoreForm
-      project={project}
-      name={service?.name ?? claim}
-      moments={snapshots.map((s) => ({ id: s.id, at: s.takenAt }))}
-      places={{ ...places, held }}
-      newName={{
-        label: t("volumeRestore.name"),
-        initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
-        hint:
-          mount?.size && mount.storageClass
-            ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
-            : undefined,
-        problem: (name) =>
-          fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
-      }}
-      steps={stepsOf(t, service?.name)}
-      missing={(into) => t(into === "current" ? "restore.volume.lost" : "restore.volume.missing")}
-      plan={plan}
-      onClose={onClose}
-    />
+    <>
+      {" "}
+      <RestoreForm
+        project={project}
+        name={service?.name ?? claim}
+        moments={snapshots.map((s) => ({ id: s.id, at: s.takenAt }))}
+        places={{ ...places, held }}
+        newName={{
+          label: t("volumeRestore.name"),
+          initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
+          hint:
+            mount?.size && mount.storageClass
+              ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
+              : undefined,
+          problem: (name) =>
+            fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
+        }}
+        steps={stepsOf(t, service?.name)}
+        missing={(into) => t(into === "current" ? "restore.volume.lost" : "restore.volume.missing")}
+        plan={plan}
+        onClose={onClose}
+      />
+      {dialog}
+    </>
   )
 }
 
