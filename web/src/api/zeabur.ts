@@ -11200,6 +11200,14 @@ export type MemberChange =
       username: string
     }
   | {
+      op: "project"
+      /** The project (its namespace). */
+      project: string
+      role?: ProjectRole | null
+      /** The member, not an admin. */
+      username: string
+    }
+  | {
       op: "remove"
       /** The member. */
       username: string

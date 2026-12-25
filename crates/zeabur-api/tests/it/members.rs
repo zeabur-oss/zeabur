@@ -744,8 +744,8 @@ mod tests {
         assert_eq!(
             made[..3],
             [
-                "delete RoleBinding/zeabur-member-bob",
-                "delete RoleBinding/zeabur-member-bob",
+                "delete RoleBinding/zeabur-member-bob:developer",
+                "delete RoleBinding/zeabur-member-bob:viewer",
                 "delete ClusterRoleBinding/zeabur-member-bob"
             ]
         );
@@ -804,8 +804,8 @@ mod tests {
             [
                 "create User/cy",
                 "create ClusterRoleBinding/zeabur-member-cy",
-                "create RoleBinding/zeabur-member-cy",
-                "create RoleBinding/zeabur-member-cy",
+                "create RoleBinding/zeabur-member-cy:viewer",
+                "create RoleBinding/zeabur-member-cy:developer",
                 "create Invitation/inv-",
             ]
         );
@@ -815,8 +815,8 @@ mod tests {
             [
                 "create User/cy",
                 "create ClusterRoleBinding/zeabur-member-cy",
-                "create RoleBinding/zeabur-member-cy",
-                "create RoleBinding/zeabur-member-cy",
+                "create RoleBinding/zeabur-member-cy:viewer",
+                "create RoleBinding/zeabur-member-cy:developer",
             ]
         );
         assert!(made[4].starts_with("create Invitation/"));
@@ -829,7 +829,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            dynamic(&cluster, "shop", "zeabur-member-cy").data["subjects"],
+            dynamic(&cluster, "shop", "zeabur-member-cy:developer").data["subjects"],
             json!([{"kind": "User", "apiGroup": "rbac.authorization.k8s.io", "name": "zeabur:cy"}])
         );
     }
@@ -872,19 +872,168 @@ mod tests {
             ]
         );
         let expected = [
-            "delete RoleBinding/zeabur-member-bob",
-            "delete RoleBinding/zeabur-member-bob",
-            "create RoleBinding/zeabur-member-bob",
-            "create RoleBinding/zeabur-member-bob",
+            "create RoleBinding/zeabur-member-bob:viewer",
+            "create RoleBinding/zeabur-member-bob:developer",
+            "delete RoleBinding/zeabur-member-bob:developer",
+            "delete RoleBinding/zeabur-member-bob:viewer",
         ];
         assert_eq!(writes(&cluster), expected);
         assert_eq!(planned(&plan), expected);
         assert!(
-            plan["writes"][0]["beforeYaml"]
+            plan["writes"][2]["beforeYaml"]
                 .as_str()
                 .unwrap()
                 .contains("zeabur-project-developer")
         );
+    }
+
+    /// Admission may refuse the new binding; the member then still has the old one.
+    #[tokio::test]
+    async fn a_refused_new_role_leaves_the_old_one() {
+        let cluster = signed_in("zeabur:ada");
+        let held = bindings(&cluster, "bob");
+        cluster.update(|s| {
+            s.create_refusals.insert(
+                "RoleBinding".to_owned(),
+                Status::new(403, "Forbidden", "no new role bindings"),
+            );
+        });
+        let (status, body, _) = change(
+            &cluster,
+            json!({"op": "access", "username": "bob", "admin": false, "projects": [
+                {"project": "shop", "role": "developer"},
+                {"project": "blog", "role": "developer"}
+            ]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(bindings(&cluster, "bob"), held);
+    }
+
+    /// A binding of an earlier Zeabur has another name; it is replaced all the same.
+    #[tokio::test]
+    async fn a_role_change_replaces_a_binding_of_any_name_and_leaves_one_of_someone_else() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            let shop = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.metadata.namespace.as_deref() == Some("shop"))
+                .unwrap();
+            shop.metadata.name = Some("zeabur-member-bob".to_owned());
+            let mut other = shop.clone();
+            other.metadata.name = Some("by-hand".to_owned());
+            other.metadata.labels = None;
+            s.dynamic.push(other);
+        });
+        let to_developer =
+            json!({"op": "project", "username": "bob", "project": "shop", "role": "developer"});
+        let (status, body, _) = change(&cluster, to_developer.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            bindings(&cluster, "bob"),
+            [
+                "/zeabur-member",
+                "blog/zeabur-project-developer",
+                "shop/zeabur-project-developer"
+            ]
+        );
+        let by_hand = json!({
+            "target": {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+                       "plural": "rolebindings", "namespace": "shop", "name": "by-hand"},
+            "write": {"type": "delete"}
+        });
+        let (status, body) = call(
+            &cluster,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": to_developer, "writes": [by_hand]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    }
+
+    /// Another admin replaces the binding by one of another role between the plan and the apply.
+    #[tokio::test]
+    async fn taking_a_project_takes_the_role_another_admin_gave_meanwhile() {
+        for take in [
+            json!({"op": "project", "username": "bob", "project": "shop"}),
+            json!({"op": "remove", "username": "bob"}),
+        ] {
+            let cluster = signed_in("zeabur:ada");
+            let app = TestApi::new(&cluster).with_settings(settings()).router();
+            let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&take)).await;
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            let role =
+                json!({"op": "project", "username": "bob", "project": "shop", "role": "developer"});
+            let (status, body, _) = change(&cluster, role).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let (status, body) = send(
+                &app,
+                "POST",
+                "/api/v1/members/apply",
+                Some(&json!({"change": take, "writes": plan["writes"]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let left = bindings(&cluster, "bob");
+            assert!(!left.iter().any(|b| b.starts_with("shop/")), "{left:?}");
+        }
+    }
+
+    /// Another admin may change the member's access after the person picked them.
+    #[tokio::test]
+    async fn a_change_in_one_project_leaves_what_others_changed_meanwhile() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|o| o.metadata.namespace.as_deref() != Some("shop"));
+            s.dynamic.push(rbac(role_binding(
+                "billing",
+                &Holder::member("bob"),
+                ProjectRole::Viewer,
+            )));
+        });
+        let (status, body, plan) = change(
+            &cluster,
+            json!({"op": "project", "username": "bob", "project": "lab", "role": "viewer"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            planned(&plan),
+            ["create RoleBinding/zeabur-member-bob:viewer"]
+        );
+        let (status, body, plan) = change(
+            &cluster,
+            json!({"op": "project", "username": "bob", "project": "lab"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            planned(&plan),
+            ["delete RoleBinding/zeabur-member-bob:viewer"]
+        );
+        assert_eq!(
+            bindings(&cluster, "bob"),
+            [
+                "/zeabur-member",
+                "billing/zeabur-project-viewer",
+                "blog/zeabur-project-developer"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_admin_gets_no_role_in_one_project() {
+        let cluster = signed_in("zeabur:ada");
+        let (status, body, _) = change(
+            &cluster,
+            json!({"op": "project", "username": "ada", "project": "shop", "role": "viewer"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(writes(&cluster).len(), 0);
     }
 
     #[tokio::test]

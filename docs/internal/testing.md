@@ -46,7 +46,7 @@ every pull request; each test starts a server of its own, so no test sees what a
 | `account.spec.ts` | a member reads what they can do in each project, a right that could not be read never reads as no access, and one way to sign in is named with the step to add another |
 | `api-tokens.spec.ts` | an expired token is renewed from its row and its kubeconfig takes the address, a token needs a project and is not lost by closing before a copy, a change of access says what its programs lose, rights given outside Zeabur are told apart, and the tab opens for a person who may not read the members |
 | `members.spec.ts` | a person who has not joined is on the page once with the state of their link, a role changes without choosing the project first, a reset names what it removes, and a link not yet copied is not lost by closing |
-| `project-members.spec.ts` | a project's settings open its members and API tokens, adding a member keeps the roles they have elsewhere, an invitation starts with the project, and a person who may not read the members sees no way to them |
+| `project-members.spec.ts` | a project's settings open its members and API tokens, adding a member leaves their other projects as another admin just changed them, an invitation starts with the project, and a person who may not read the members sees no way to them |
 | `scene.spec.ts` | the pages show the scene `crashloop` as the API reads it: the worker that keeps crashing needs attention, the rolled-back service runs its first image |
 
 In `web/e2e/full` (a cluster with Zeabur Identity, real people and roles):
