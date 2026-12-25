@@ -202,22 +202,21 @@ test("the cluster settings are one page, and the old addresses open their sectio
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Settings" }).click()
   await expect(page).toHaveURL(/\/cluster\/settings$/)
-  const contents = page.getByRole("main").getByRole("navigation", { name: "Settings" })
-  await contents.getByRole("link", { name: "Domains" }).click()
-  await expect(page.getByRole("region", { name: "Domains" })).toBeInViewport()
-  await expect(contents.getByRole("link", { name: "Domains" })).toHaveAttribute(
-    "aria-current",
-    "location",
-  )
+  await expect(page.getByRole("region", { name: "Addresses and HTTPS" })).toBeVisible()
 
   await page.goto("/cluster/notifications")
   await expect(page).toHaveURL(/\/cluster\/settings#cluster-notifications$/)
-  await expect(page.getByRole("region", { name: "Notifications", exact: true })).toBeInViewport()
+  await expect(
+    page.getByRole("region", { name: "Notify when the cluster has a problem" }),
+  ).toBeInViewport()
 
-  // GitHub sends the browser back to this address with its answer.
+  // A project's form leads here to connect GitHub, so the form for it is open.
   await page.goto("/cluster/github-app?project=shop")
   await expect(page).toHaveURL(/\/cluster\/settings\?project=shop#github-app$/)
-  await expect(page.getByRole("region", { name: "GitHub App" })).toBeInViewport()
+  const connect = page.getByRole("dialog", { name: "Connect GitHub" })
+  await connect.getByRole("button", { name: "Cancel" }).click()
+  await expect(connect).toBeHidden()
+  await expect(page.getByRole("region", { name: "Deploy from GitHub" })).toBeInViewport()
 })
 
 test("the project page puts the failing service first, with a link to its failing pod's logs", async ({
@@ -971,11 +970,11 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   const status = page
     .getByRole("tabpanel", { name: "Overview" })
     .getByRole("region", { name: "Status" })
-  await expect(status).toContainText(`${failing} keeps crashing and restarting.`, {
+  await expect(status).toContainText("No cause found yet.", {
     timeout: 60_000,
   })
-  await status.getByRole("button", { name: "Why and what to do" }).click()
-  const diagnosis = page.getByRole("dialog", { name: `${failing} keeps crashing and restarting.` })
+  await status.getByRole("button", { name: "See the diagnosis" }).click()
+  const diagnosis = page.getByRole("dialog", { name: "Diagnosis" })
   await expect(diagnosis).toContainText(/It has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
   await diagnosis

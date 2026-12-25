@@ -1011,6 +1011,9 @@ fn state() -> State {
         };
         from(json!({"metadata": {"name": name, "labels": labels}}))
     };
+    let platform = |name: &str| -> Namespace {
+        from(json!({"metadata": {"name": name, "labels": {"zeabur.com/platform": "true"}}}))
+    };
     let data = demo_data();
     let mut objects = BTreeMap::new();
     for mut project in data.objects {
@@ -1048,6 +1051,7 @@ fn state() -> State {
             namespace("edge", true),
             namespace("default", false),
             namespace("kube-system", false),
+            platform("observability"),
             namespace("zeabur-api-tokens", false),
         ]
         .into_iter()
@@ -1753,6 +1757,10 @@ fn state() -> State {
         previous_logs: BTreeMap::from([(
             "shop/worker-84c2d-w2e5r".to_owned(),
             "\u{1b}[31mERROR\u{1b}[0m connect redis:6379: connection refused\npanic: queue unavailable".to_owned(),
+        ), (
+            // It stops without a word.
+            "lab/crasher-6949b848bd-mv6fd".to_owned(),
+            String::new(),
         )]),
         secret_values: BTreeMap::from([
             (
@@ -3086,6 +3094,8 @@ fn volume(namespace: &str, claim: &str, node: &str, capacity: u64, percent: u64)
     ]
 }
 
+const METRICS_CLAIM: &str = "victoria-metrics";
+
 /// The disk series the sample store holds: each node's filesystem, the volume of each database an
 /// operator runs, and the volume of each StatefulSet pod (which this also mounts in the pod, from
 /// its claim `data-<pod>`). The small control plane's disk and shop's database volume are nearly
@@ -3160,6 +3170,13 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
             }
         }
     }
+    series.extend(volume(
+        "observability",
+        METRICS_CLAIM,
+        "vps-2",
+        20 * GIB,
+        39,
+    ));
     for (node, size, used) in [("vps-1", 40, 35), ("vps-2", 160, 61), ("vps-3", 160, 72)] {
         let (size, used) = (size * GIB, used * GIB);
         let labels = json!({"node": node, "mountpoint": "/", "fstype": "ext4"});
@@ -3850,6 +3867,20 @@ fn storage(s: &mut State) {
                 "parameters": {"numberOfReplicas": "1", "dataLocality": "strict-local"}})),
         ]
     });
+    // The metrics store's disk: a component's, so no project's.
+    s.objects.insert(
+        "observability".to_owned(),
+        NamespaceObjects {
+            namespace: "observability".to_owned(),
+            persistent_volume_claims: vec![from(json!({
+                "metadata": {"name": METRICS_CLAIM, "namespace": "observability"},
+                "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "longhorn",
+                    "resources": {"requests": {"storage": "20Gi"}}},
+                "status": {"phase": "Bound", "capacity": {"storage": "20Gi"}}
+            }))],
+            ..NamespaceObjects::default()
+        },
+    );
     let first = s
         .nodes
         .first()
@@ -3885,7 +3916,8 @@ fn storage(s: &mut State) {
             .collect();
         for (claim, node) in objects.persistent_volume_claims.iter_mut().zip(nodes) {
             let name = claim.metadata.name.clone().unwrap_or_default();
-            let class = if namespace == "shop" && name == "data-redis-0" {
+            let class = if (namespace == "shop" && name == "data-redis-0") || name == METRICS_CLAIM
+            {
                 "longhorn"
             } else {
                 "local-path"

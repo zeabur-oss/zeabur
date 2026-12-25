@@ -363,6 +363,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/claims:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
+        all namespaces, else namespace by namespace; what is refused is named in `errors`.
+      operationId: listClusterClaims
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterClaimList"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/components/crowdsec/allow:
     post:
       tags:
@@ -5687,6 +5706,42 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/failure":
+    get:
+      tags:
+      - services
+      summary: |-
+        What is known of a failure whose cause is not: since when the service fails, what changed
+        before, and what was looked at. For a service with a diagnosis whose `causeUnknown` is set.
+      operationId: getServiceFailure
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: deployment, statefulset, daemonset, job or cronjob; any case
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceFailure"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/services/{kind}/{name}/logs/history":
     get:
       tags:
@@ -7572,6 +7627,16 @@ components:
           description: |-
             Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
             every unreadable one that names it.
+        restorableTo:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the newest backup that can restore it on its own ended: for a claim, a succeeded
+            K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+            namespace, a succeeded Velero backup. Absent without one, and for a database, whose
+            standing says it.
         scheduledBy:
           type: array
           items:
@@ -10382,6 +10447,37 @@ components:
             enum:
             - clusterTools
       description: One change a person asks for.
+    ChangeBefore:
+      type: object
+      description: A change made before a service began to fail.
+      required:
+      - at
+      - changed
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When.
+        changed:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+          description: What changed, one short sentence for each part, as the timeline says it.
+        images:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImageChange"
+          description: The images it replaced.
+        object:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReference"
+            description: The ConfigMap or Secret written, for a change that is not of the service itself.
+          - type: "null"
+        writer:
+          oneOf:
+          - $ref: "#/components/schemas/Writer"
+            description: Who wrote, when it is known.
+          - type: "null"
     ChannelsOutcome:
       type: string
       description: Whether alerts reach anyone.
@@ -10485,6 +10581,26 @@ components:
             The Deployments, StatefulSets and DaemonSets of the release: those whose
             `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` name it.
           minimum: 0
+    Check:
+      type: object
+      description: One thing that was looked at.
+      required:
+      - outcome
+      - message
+      properties:
+        message:
+          $ref: "#/components/schemas/Message"
+          description: "In one sentence: `failure.check.<logs|config|memory|node>.<…>`."
+        outcome:
+          $ref: "#/components/schemas/CheckOutcome"
+          description: What was found.
+    CheckOutcome:
+      type: string
+      description: What a check found.
+      enum:
+      - fine
+      - note
+      - notRead
     Citation:
       type: object
       description: A public source a rule rests on.
@@ -10504,6 +10620,7 @@ components:
       required:
       - origin
       - claim
+      - owned
       properties:
         capacity:
           type:
@@ -10529,6 +10646,13 @@ components:
               Its Longhorn volume and the healthy copies of it; absent when another driver provides the
               PersistentVolume or the person may not read `longhorn-system`.
           - type: "null"
+        mounted:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+            person may not list the project's Pods.
         node:
           type:
           - string
@@ -10539,6 +10663,11 @@ components:
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The PersistentVolumeClaim.
+        owned:
+          type: boolean
+          description: |-
+            Another object owns it (`metadata.ownerReferences`), such as a database that its operator
+            runs. It is that object's to delete.
         pinned:
           type:
           - boolean
@@ -10732,6 +10861,39 @@ components:
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
+    ClusterClaimList:
+      type: object
+      description: The claims of the cluster.
+      required:
+      - id
+      - items
+      - components
+      - partial
+      - errors
+      properties:
+        components:
+          type: array
+          items:
+            type: string
+          description: |-
+            Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+            catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read.
+        id:
+          type: string
+          description: "`cluster/claims`."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectReference"
+          description: Each claim, by namespace and name.
+        partial:
+          type: boolean
+          description: "The list stopped at 5,000 claims: there are more."
     ClusterCoverage:
       oneOf:
       - type: object
@@ -13370,6 +13532,9 @@ components:
         cause:
           $ref: "#/components/schemas/Message"
           description: The cause, in one sentence.
+        causeUnknown:
+          type: boolean
+          description: "`cause` says only what is seen: nothing the cluster records tells why."
         causedBy:
           type:
           - string
@@ -16372,6 +16537,13 @@ components:
         wildcards:
           type: boolean
           description: It can issue wildcard certificates. `false` when its solvers cannot be read.
+    JustBefore:
+      type: string
+      description: Whether a change came shortly before the failure.
+      enum:
+      - changed
+      - nothing
+      - unclear
     KeptCopy:
       type: object
       description: A copy of a destination's keys that a plan does not update.
@@ -24988,6 +25160,50 @@ components:
             $ref: "#/components/schemas/ServiceStatus"
             description: Its health and the word for it, from the workload and its pods.
       description: "A workload and what it uses: what people think of as \"a service\"."
+    ServiceFailure:
+      type: object
+      description: What is known of a failure whose cause is not.
+      required:
+      - id
+      - justBefore
+      - changes
+      - checks
+      - errors
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChangeBefore"
+          description: What people and tools changed up to `since`, newest first, at most five.
+        checks:
+          type: array
+          items:
+            $ref: "#/components/schemas/Check"
+          description: What was looked at.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused.
+        id:
+          type: string
+          description: "`projects/<project>/services/<kind>/<name>/failure`."
+        justBefore:
+          $ref: "#/components/schemas/JustBefore"
+          description: Whether a change came shortly before `since`.
+        rollback:
+          oneOf:
+          - $ref: "#/components/schemas/PlanRequest"
+            description: The changes that undo the one that came just before, to send to `plan`.
+          - type: "null"
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            The earliest failure on record of the replicas that fail now. Absent when none fails, or
+            the cluster holds no time.
     ServiceMetrics:
       type: object
       description: A service's CPU, memory and restarts over a range, one sample per pod and time.

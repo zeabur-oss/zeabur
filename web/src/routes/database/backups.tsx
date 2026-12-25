@@ -197,7 +197,7 @@ function CheckSettings({
 }
 
 /** Backups are known to be off, so starting them overwrites none that could not be read. */
-const startable = (database: Database) =>
+export const startable = (database: Database) =>
   !backupFieldsUnknown(database) &&
   !["unknown", "notInstalled"].includes(database.backups.standing.state)
 
@@ -246,7 +246,18 @@ function StartButtons({
   )
 }
 
-function BackUpNow({ project, database }: { project: string; database: Database }) {
+export function BackUpNow({
+  project,
+  database,
+  size,
+  name,
+}: {
+  project: string
+  database: Database
+  size?: "sm"
+  /** The database, where the button is one of a list. */
+  name?: string
+}) {
   const t = useT()
   const planner = useDraftPlanner(project)
   const gate = useGate(project, "backUpDatabases")
@@ -261,7 +272,14 @@ function BackUpNow({ project, database }: { project: string; database: Database 
   return (
     <>
       <GateTip gate={gate}>
-        <Button variant="secondary" disabled={!!waits} title={waits} onClick={plan}>
+        <Button
+          variant="secondary"
+          size={size}
+          disabled={!!waits}
+          title={waits}
+          aria-label={name ? `${t("db.backup.now")} ${name}` : undefined}
+          onClick={plan}
+        >
           {t("db.backup.now")}
         </Button>
       </GateTip>

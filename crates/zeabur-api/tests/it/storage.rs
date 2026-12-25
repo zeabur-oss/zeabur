@@ -31,6 +31,13 @@ mod tests {
             "status": {"phase": "Bound", "capacity": {"storage": "5Gi"}}})
     }
 
+    /// The same claim, made by an operator for an object of its own.
+    fn owned(mut claim: Value) -> Value {
+        claim["metadata"]["ownerReferences"] =
+            json!([{"apiVersion": "example.com/v1", "kind": "Store", "name": "files", "uid": "1"}]);
+        claim
+    }
+
     fn cluster() -> MemoryCluster {
         let mut state = State {
             identity: Identity {
@@ -45,7 +52,7 @@ mod tests {
                     namespace: "shop".to_owned(),
                     persistent_volume_claims: vec![
                         from_value(claim("web-data", "local-path", "pvc-local")).unwrap(),
-                        from_value(claim("files", "longhorn", "pvc-replicated")).unwrap(),
+                        from_value(owned(claim("files", "longhorn", "pvc-replicated"))).unwrap(),
                     ],
                     ..NamespaceObjects::default()
                 },
@@ -188,9 +195,42 @@ mod tests {
         );
         assert_eq!(local["capacity"], "5Gi");
         assert_eq!(local["requested"], "5Gi");
+        assert_eq!(local["owned"], false);
         let replicated = claims["files"];
+        assert_eq!(replicated["owned"], true);
         assert_eq!(replicated["pinned"], false);
         assert!(replicated.get("node").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_claim_that_a_pod_without_a_service_mounts_is_mounted_until_the_pod_ends() {
+        let cluster = cluster();
+        let mounted = async |cluster: &MemoryCluster| {
+            let body = storage(cluster).await;
+            let claims = body["claims"]["items"].as_array().unwrap();
+            let data = claims.iter().find(|c| c["claim"] == "web-data").unwrap();
+            data["mounted"].clone()
+        };
+        assert_eq!(mounted(&cluster).await, false);
+        let pod = |phase: &str| {
+            from_value(json!({
+                "metadata": {"name": "copy", "namespace": "shop"},
+                "spec": {"containers": [{"name": "copy", "image": "busybox"}],
+                    "volumes": [{"name": "data",
+                        "persistentVolumeClaim": {"claimName": "web-data"}}]},
+                "status": {"phase": phase}
+            }))
+            .unwrap()
+        };
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().pods = vec![pod("Running")]);
+        assert_eq!(mounted(&cluster).await, true);
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().pods = vec![pod("Succeeded")]);
+        assert_eq!(mounted(&cluster).await, false);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces = ["pods".to_owned()].into();
+        });
+        assert_eq!(mounted(&cluster).await, Value::Null);
+        assert_ne!(storage(&cluster).await["errors"], json!([]));
     }
 
     #[tokio::test]

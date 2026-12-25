@@ -137,7 +137,7 @@ zeabur-identityctl account-type alice admin     # 改回一般帳號：regular
 
 ## 登入能維持多久
 
-預設情況下，一般帳號閒置 1 小時就要重新登入。管理員帳號預設也是 1 小時，可以在**叢集** → **設定** → **登入設定**改成 15 分鐘，開啟 AAL3 時一律是 15 分鐘。不管有沒有在用，登入 12 小時後都要重新登入。
+預設情況下，一般帳號閒置 1 小時就要重新登入。管理員帳號預設也是 1 小時，可以在**叢集** → **設定** → **管理員的登入保護**改成 15 分鐘，開啟 AAL3 時一律是 15 分鐘。不管有沒有在用，登入 12 小時後都要重新登入。
 
 | 帳號 | 權杖有效時間 | 閒置多久後結束 | 最長 |
 |---|---|---|---|
@@ -173,7 +173,7 @@ Dashboard 和隨附的 Identity 共用 `global.session` 設定。若使用外部
 
 ## 登入設定
 
-**叢集** → **設定**的**登入設定**只影響管理員帳號，一般帳號不受影響。設定存在 Zeabur Identity 所在 Namespace 的 ConfigMap `zeabur-identity-settings`，Zeabur Identity 每次登入和換權杖時讀取，不用重新啟動。
+**叢集** → **設定**的**管理員的登入保護**只影響管理員帳號，一般帳號不受影響。設定存在 Zeabur Identity 所在 Namespace 的 ConfigMap `zeabur-identity-settings`，Zeabur Identity 每次登入和換權杖時讀取，不用重新啟動。
 
 | 設定 | ConfigMap 的鍵和值 | 預設 | 作用 |
 |---|---|---|---|

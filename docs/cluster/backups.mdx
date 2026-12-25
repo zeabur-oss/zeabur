@@ -15,6 +15,8 @@ Under **Settings**, **How each kind of data is backed up** shows what backs up w
 | Volumes | K8up | The service's **Settings** → **Backups** |
 | Whole project | Velero | **Cluster** → **Backups** |
 
+To see how far back one project can be restored, open the project, then **Data** → **Backups**. It lists each database and disk, with **Restore** or **Start backups** on each row.
+
 ## Before you begin
 
 - Without Velero, the page shows **Turn on backups**. Fill in where the backups go and click **Turn on backups**: Zeabur OSS installs Velero, sets the location, and sets a daily schedule, and shows each change before it applies it. You can also [install Velero as a component](./components.mdx).

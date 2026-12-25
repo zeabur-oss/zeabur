@@ -1,135 +1,168 @@
-import { useForm } from "@tanstack/react-form"
+import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
-import { GateTip, gateOf } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { gateOf } from "@/components/gate"
+import { useDeploy } from "@/components/plan/deploy"
+import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
+import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import {
-  buildCeiling,
   buildLimitProblem,
   buildLimitsChange,
+  buildMost,
+  buildNumber,
+  buildQuantity,
   type BuildLimit,
 } from "@/model/project"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { SettingRow, SettingRows } from "@/components/settings-rows"
 import { Input } from "@zeabur-oss/design-system/components/input"
+import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 
-/** The memory and CPU one build of the project may use; empty uses Builder's default. */
-export function BuildLimits({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+const kinds = ["buildMemory", "buildCpu"] as const
+const labels = { buildMemory: "resources.memory", buildCpu: "resources.cpu" } as const
+const units = { buildMemory: "projectSettings.gib", buildCpu: "projectSettings.cores" } as const
+
+type Numbers = Record<BuildLimit, string>
+
+const savedNumber = (kind: BuildLimit, saved: string | null | undefined) =>
+  saved ? buildNumber(kind, saved) : ""
+
+/** The most memory and CPU one build of the project may use. */
+export function BuildDrawer({
+  namespace,
+  onClose,
+}: {
+  namespace: Schemas.ProjectNamespace
+  onClose: () => void
+}) {
+  const t = useT()
+  const gate = gateOf("changeBuildLimits", namespace.canAdopt, "project")
+  const saved: Numbers = {
+    buildMemory: savedNumber("buildMemory", namespace.buildMemory),
+    buildCpu: savedNumber("buildCpu", namespace.buildCpu),
+  }
+  const [custom, setCustom] = useState(kinds.some((kind) => saved[kind] !== ""))
+  const [numbers, setNumbers] = useState(saved)
+  const { deploy, deploying, refusal, dialog } = useDeploy(namespace.name, onClose)
+  const title = t("projectSettings.build")
+
+  // What nobody edited keeps the words it was saved with, and is not checked again.
+  const edited = (kind: BuildLimit) => numbers[kind] !== saved[kind]
+  const valueOf = (kind: BuildLimit) => {
+    if (!custom || numbers[kind] === "") return ""
+    return edited(kind) ? buildQuantity(kind, numbers[kind]) : (namespace[kind] ?? "")
+  }
+  const problemOf = (kind: BuildLimit) =>
+    numbers[kind] !== "" && edited(kind)
+      ? buildLimitProblem(kind, numbers[kind], namespace)
+      : undefined
+  const ready =
+    !deploying &&
+    (!custom || (kinds.some((k) => numbers[k] !== "") && kinds.every((k) => !problemOf(k))))
+
+  const save = () => {
+    if (!ready || !gate.open) return
+    const values = { buildMemory: valueOf("buildMemory"), buildCpu: valueOf("buildCpu") }
+    if (kinds.every((kind) => values[kind] === (namespace[kind] ?? ""))) return onClose()
+    void deploy({
+      title: t("title.buildLimits", namespace.name),
+      changes: [buildLimitsChange(values)],
+    })
+  }
   return (
-    <LimitsForm
-      // A new form when the saved limits change, so it starts from them.
-      key={JSON.stringify([namespace.buildMemory, namespace.buildCpu])}
-      namespace={namespace}
-    />
+    <FormDrawer
+      title={title}
+      onClose={onClose}
+      footer={
+        <ReviewFooter
+          note={t("projectSettings.buildWhen")}
+          onCancel={onClose}
+          onReview={save}
+          disabled={!ready}
+          gate={gate}
+          label={t("projectSettings.save")}
+        />
+      }
+    >
+      <ReviewForm onReview={save}>
+        <RadioGroup
+          aria-label={title}
+          value={custom ? "custom" : "default"}
+          onValueChange={(value) => setCustom(value === "custom")}
+          disabled={!gate.open}
+        >
+          <RadioOption
+            value="default"
+            label={t("projectSettings.buildAuto")}
+            description={t("projectSettings.buildAutoHint")}
+          />
+          <RadioOption
+            value="custom"
+            label={t("projectSettings.buildCustom")}
+            description={t("projectSettings.buildCustomHint")}
+          />
+        </RadioGroup>
+        {custom ? (
+          <div className="grid grid-cols-2 gap-3">
+            {kinds.map((kind) => (
+              <LimitField
+                key={kind}
+                kind={kind}
+                value={numbers[kind]}
+                problem={problemOf(kind)}
+                most={buildMost(kind, namespace)}
+                disabled={!gate.open}
+                onChange={(value) => setNumbers({ ...numbers, [kind]: value })}
+              />
+            ))}
+          </div>
+        ) : null}
+        {refusal ? <Problem problem={refusal} /> : null}
+      </ReviewForm>
+      {dialog}
+    </FormDrawer>
   )
 }
 
-function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+function LimitField({
+  kind,
+  value,
+  problem,
+  most,
+  disabled,
+  onChange,
+}: {
+  kind: BuildLimit
+  value: string
+  problem: ReturnType<typeof buildLimitProblem>
+  most: number | undefined
+  disabled: boolean
+  onChange: (value: string) => void
+}) {
   const t = useT()
-  const planner = usePlanner(namespace.name)
-  const gate = gateOf("changeBuildLimits", namespace.canAdopt, "project")
-  const closed = !gate.open
-  const ceiling = buildCeiling(namespace)
-  const initial = { buildMemory: namespace.buildMemory ?? "", buildCpu: namespace.buildCpu ?? "" }
-  const form = useForm({
-    defaultValues: initial,
-    onSubmit: ({ value }) =>
-      planner.plan({
-        title: t("title.buildLimits", namespace.name),
-        changes: [buildLimitsChange(value)],
-      }),
-  })
-  const check =
-    (kind: BuildLimit) =>
-    ({ value }: { value: string }) => {
-      const problem = buildLimitProblem(kind, value, namespace)
-      if (problem === "invalid") return t("projectSettings.buildInvalid")
-      return problem ? t("projectSettings.buildTooLarge", ceiling[kind] ?? "") : undefined
-    }
-  const rows: { name: BuildLimit; label: string; hint: string }[] = [
-    {
-      name: "buildMemory",
-      label: t("projectSettings.buildMemory"),
-      hint:
-        t("projectSettings.buildMemoryHint") +
-        (ceiling.buildMemory ? t("projectSettings.buildMost", ceiling.buildMemory) : ""),
-    },
-    {
-      name: "buildCpu",
-      label: t("projectSettings.buildCpu"),
-      hint:
-        t("projectSettings.buildCpuHint") +
-        (ceiling.buildCpu ? t("projectSettings.buildMost", ceiling.buildCpu) : ""),
-    },
-  ]
+  // Rounded down, so the number shown is one the field takes.
+  const max = most === undefined ? undefined : String(Math.floor(most * 10) / 10)
+  const said = {
+    invalid: t("projectSettings.buildInvalid"),
+    tooLarge: t("projectSettings.buildTooLarge", max ?? ""),
+  }
   return (
-    <section>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (!closed) void form.handleSubmit()
-        }}
-      >
-        <SettingRows>
-          {rows.map((row) => (
-            <form.Field key={row.name} name={row.name} validators={{ onChange: check(row.name) }}>
-              {(f) => (
-                <SettingRow
-                  label={row.label}
-                  description={row.hint}
-                  className="max-sm:items-stretch"
-                >
-                  <FormField
-                    label={row.label}
-                    hideLabel
-                    errors={f.state.meta.errors}
-                    className="w-full sm:w-80"
-                  >
-                    <Input
-                      value={f.state.value}
-                      placeholder={t("buildLimits.default")}
-                      disabled={closed}
-                      spellCheck={false}
-                      autoComplete="off"
-                      onChange={(event) => f.handleChange(event.target.value)}
-                      onBlur={f.handleBlur}
-                    />
-                  </FormField>
-                </SettingRow>
-              )}
-            </form.Field>
-          ))}
-          <form.Subscribe
-            selector={(s) =>
-              [
-                s.values.buildMemory.trim() !== initial.buildMemory ||
-                  s.values.buildCpu.trim() !== initial.buildCpu,
-                s.canSubmit,
-              ] as const
-            }
-          >
-            {([changed, valid]) =>
-              closed || changed ? (
-                <div className="flex items-center justify-end gap-2 py-3">
-                  {closed ? null : (
-                    <Button type="button" variant="ghost" size="sm" onClick={() => form.reset()}>
-                      {t("draft.discard")}
-                    </Button>
-                  )}
-                  <GateTip gate={gate}>
-                    <Button type="submit" size="sm" disabled={!changed || !valid}>
-                      {t("action.saveBuildLimits")}
-                    </Button>
-                  </GateTip>
-                </div>
-              ) : null
-            }
-          </form.Subscribe>
-        </SettingRows>
-      </form>
-      {planner.dialog}
-    </section>
+    <FormField
+      label={t(labels[kind])}
+      hint={max && !problem ? t("projectSettings.buildMost", max) : undefined}
+      errors={problem ? [said[problem]] : []}
+    >
+      <span className="flex items-center gap-2">
+        <Input
+          inputMode="decimal"
+          autoComplete="off"
+          value={value}
+          placeholder={t("projectSettings.buildEmpty")}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value.trim())}
+        />
+        <span className="shrink-0 text-sm text-secondary">{t(units[kind])}</span>
+      </span>
+    </FormField>
   )
 }

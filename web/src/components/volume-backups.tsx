@@ -278,11 +278,14 @@ export function ScheduleDrawer({
   claim,
   user,
   onClose,
+  onSecurity,
 }: {
   project: string
   claim: string
   user: BackupUser
   onClose: () => void
+  /** Where the security profile is set, from a page without it. */
+  onSecurity?: () => void
 }) {
   const t = useT()
   const [target, setTarget] = useState<VolumeTarget>(newVolumeTarget)
@@ -332,6 +335,7 @@ export function ScheduleDrawer({
                 onClick={(event) => {
                   event.preventDefault()
                   onClose()
+                  if (onSecurity) return onSecurity()
                   document.getElementById("security")?.scrollIntoView({ block: "start" })
                   history.replaceState(history.state, "", "#security")
                 }}

@@ -45,12 +45,9 @@ export type Action =
   | "deleteNodes"
   | "changeBackups"
   | "restoreBackups"
-  | "changeDomainSuffixes"
-  | "changePublicAddresses"
   | "changeNotifications"
   | "testNotifications"
   | "changeS3Destinations"
-  | "changeGitHubApp"
   | "changeBuildLimits"
 
 /** Who can give the missing permission: a project admin or a cluster administrator. */

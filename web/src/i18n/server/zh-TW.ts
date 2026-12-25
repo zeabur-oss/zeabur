@@ -429,8 +429,8 @@ export const serverZhTw = {
       : `${p.node ?? ""} 的磁碟已用 ${p.percent ?? ""}%。`,
   "sentence.diagnosis.nodeDiskFull.why": (p: P) =>
     p.severity === "fail"
-      ? "kubelet 即將停掉副本來騰出空間。"
-      : "到 90% 時 kubelet 會開始停掉副本來騰出空間。",
+      ? "叢集即將停掉副本來騰出空間。"
+      : "到 90% 時，叢集會開始停掉副本來騰出空間。",
   "sentence.diagnosis.nodeDiskFull.fix": () => "刪除不需要的舊日誌或磁碟區，或加大磁碟。",
   "sentence.nodeIssue.notReady": () => "尚未就緒",
   "sentence.nodeIssue.memoryPressure": () => "記憶體不足",

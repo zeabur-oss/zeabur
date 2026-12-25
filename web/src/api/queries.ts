@@ -728,6 +728,16 @@ export const traceQuery = (project: string, kind: string, name: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** What is known of a failure whose cause is not. */
+export const serviceFailureQuery = (project: string, kind: string, name: string) =>
+  queryOptions({
+    queryKey: ["project", project, "failure", kind, name],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceFailure(project, kind.toLowerCase(), name, { signal }),
+    refetchInterval: POLL,
+    refetchIntervalInBackground: false,
+  })
+
 /** How far the current rollout has come; polled while it moves. */
 export const rolloutQuery = (project: string, kind: string, name: string) =>
   queryOptions({
@@ -795,6 +805,13 @@ export const projectProblemsQuery = (project: string) =>
     refetchInterval: ({ state }) => soon(state, false, state.data?.errors),
     refetchIntervalInBackground: false,
   })
+
+/** Which namespaces have disks: every claim of the cluster, by name. */
+export const clusterClaimsQuery = queryOptions({
+  queryKey: ["cluster", "claims"],
+  queryFn: async ({ signal }) => await zeabur.listClusterClaims({ signal }),
+  staleTime: 30_000,
+})
 
 /** What is wrong in the cluster and in every project the person may read. The server reads every
  * project for it, so it is read when the page opens and when the person comes back to the tab, not
