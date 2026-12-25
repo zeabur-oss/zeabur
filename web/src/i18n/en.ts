@@ -1862,8 +1862,9 @@ export const en = {
   "settings.languageHint": "Messages from the cluster stay in English.",
   "settings.theme": "Theme",
   "settings.timeZone": "Time zone",
-  "settings.timeZoneBrowser": (zone: string) => `This device (${zone})`,
-  "settings.timeZoneHint": "kubectl and most logs print times in UTC.",
+  "settings.timeZoneDevice": "This device",
+  "settings.timeZoneHint": (zone: string) =>
+    `This device is in ${zone}. kubectl and most logs use UTC.`,
   "settings.terminal": "Connect from a terminal",
   "settings.terminalLead":
     "A kubeconfig that signs in with Zeabur Identity lets you run kubectl, zeaburctl ui and zeaburctl up as yourself. To have a coding agent such as Claude Code or Codex write it, copy this prompt into the agent:",
@@ -2205,19 +2206,20 @@ export const en = {
     "Kubernetes or Zeabur keeps this namespace for its own use, so it can't be a project.",
   "apiTokens.title": "API tokens",
   "apiTokens.about":
-    "Scripts and CI use an API token to call the Kubernetes API, with roles in projects like a member's. Every token expires.",
+    "CI and programs use a token to work on your projects, so nobody has to sign in.",
   "apiTokens.none": "No API tokens yet. Create one for a script or CI job.",
   "apiTokens.create": "Create token",
   "apiTokens.createTitle": "Create an API token",
   "apiTokens.name": "Name",
+  "apiTokens.column.expiry": "Expiry",
   "apiTokens.nameHint":
     "Say what uses it, such as github-actions. Use lower-case letters, digits and hyphens.",
   "apiTokens.nameProblem":
     "Use lower-case letters, digits and hyphens, up to 63 characters. Start and end with a letter or digit.",
-  "apiTokens.projects": "Projects",
   "apiTokens.projectsHint":
-    "A token works only in the projects you choose. For work across the cluster, use an admin's own kubeconfig.",
+    "Choose what this token can do in each project. For work across the cluster, use an admin's own kubeconfig.",
   "apiTokens.noneChosen": "No project chosen: this token can't use any project.",
+  "apiTokens.needProject": "Choose a role in at least one project.",
   "apiTokens.noProjectRoles":
     "To create a token, install the chart with memberRoles.enabled=true. Without the member roles, a token can't get a role.",
   "apiTokens.lifetime": "Lasts",
@@ -2234,26 +2236,59 @@ export const en = {
   "apiTokens.renew": "Renew",
   "apiTokens.renewTitle": (name: string) => `Renew ${name}`,
   "apiTokens.renewAbout":
-    "You get a new token with the same name and access. Tokens issued before keep working until they expire.",
-  "apiTokens.delete": "Delete",
+    "Programs can use the current token until it expires. Give them the new one before then.",
+  "apiTokens.renewExpired":
+    "Programs that use this token can't connect until you give them the new one.",
+  "apiTokens.delete": "Delete token",
   "apiTokens.deleteTitle": (name: string) => `Delete ${name}`,
   "apiTokens.deleted": (name: string) => `Deleted ${name}`,
-  "apiTokens.more": (name: string) => `More for ${name}`,
-  "apiTokens.plan.noRole": (name: string) => `${name} gets no role in any project yet.`,
   "apiTokens.plan.renew": (name: string) => `Issues a new token for ${name}.`,
   "apiTokens.plan.lasts": (lasts: string) =>
     `The token lasts ${lasts}, or less if the cluster sets a shorter limit.`,
   "apiTokens.plan.delete": (name: string) => `Deletes ${name} and its roles.`,
-  "apiTokens.plan.revokes": "Every token issued for it stops working at once.",
+  "apiTokens.plan.keepsToken":
+    "The token itself stays the same, so programs that use it need no change.",
+  "apiTokens.plan.revokes": "Programs that use this token lose access at once.",
   "apiTokens.shownTitle": (name: string) => `Token for ${name}`,
-  "apiTokens.shown.lead": "Copy the token now. Zeabur shows it only once.",
+  "apiTokens.shown.lead":
+    "Zeabur shows this token only once. Save it in the program that uses it, or in your CI's secrets.",
   "apiTokens.shown.copy": "Copy token",
+  "apiTokens.shown.notCopied":
+    "You haven't copied the token yet. It isn't shown again after you close this.",
+  "apiTokens.shown.way": "How you use the token",
+  "apiTokens.shown.kubectl": "kubectl or CI",
+  "apiTokens.shown.request": "Call the API",
+  "apiTokens.shown.copyKubeconfig": "Copy kubeconfig",
+  "apiTokens.shown.download": "Download file",
+  "apiTokens.shown.token": "Token",
+  "apiTokens.shown.address": "Kubernetes API address",
+  "apiTokens.shown.copyAddress": "Copy address",
+  "apiTokens.shown.addressHint":
+    "Zeabur doesn't know this cluster's public address. Enter the one the program connects to.",
+  "apiTokens.shown.addressNeeded":
+    "Enter the address first. The kubeconfig doesn't work without it.",
+  "apiTokens.shown.addressProblem": "Enter an https address, such as https://203.0.113.10:6443.",
   "apiTokens.shown.notRecorded": "Couldn't save the expiry, so the list won't show it.",
   "apiTokens.shown.kubeconfig": "kubeconfig",
-  "apiTokens.shown.kubeconfigHint":
-    "Fill in server with the address you reach the Kubernetes API on, such as https://203.0.113.10:6443.",
   "apiTokens.shown.ca": "CA certificate",
   "apiTokens.docs": "Use the token with kubectl or curl",
+  "tokenRights.title": "Rights that differ from the roles",
+  "tokenRights.cluster": "the whole cluster",
+  "tokenRights.see": "see services and their status",
+  "tokenRights.deploy": "deploy and change services",
+  "tokenRights.readLogs": "read logs",
+  "tokenRights.readSecrets": "read secret values",
+  "tokenRights.runCommands": "run commands in containers",
+  "tokenRights.giveRights": "give rights to others",
+  "tokenRights.more.outside": (acts: string[], where: string) =>
+    `Can also ${new Intl.ListFormat("en").format(acts)} in ${where}, given outside Zeabur.`,
+  "tokenRights.more.changed": (acts: string[], where: string) =>
+    `Can also ${new Intl.ListFormat("en").format(acts)} in ${where}, which its roles in Zeabur don't give.`,
+  "tokenRights.missing": (acts: string[], where: string) =>
+    `Can't ${new Intl.ListFormat("en", { type: "disjunction" }).format(acts)} in ${where}, although its role gives that.`,
+  "tokenRights.other": (where: string) => `Has other rights in ${where}, given outside Zeabur.`,
+  "tokenRights.notChecked": (n: number) =>
+    `${plural(n, "more project was", "more projects were")} not checked.`,
   "projectSettings.name": "Name",
   "projectSettings.nameHint": (ns: string) =>
     `Leave empty to show ${ns}. A new name does not change domains or connections between services.`,
@@ -2268,6 +2303,15 @@ export const en = {
   "projectSettings.membersUnread": "Couldn't read the members",
   "projectSettings.manageMembers": "Manage members",
   "projectSettings.seeMembers": "See members",
+  "projectMembers.add": "Add member",
+  "projectMembers.addTo": (project: string) => `Add a member to ${project}`,
+  "projectMembers.added": (name: string, project: string) => `Added ${name} to ${project}`,
+  "projectMembers.member": "Member",
+  "projectMembers.pick": "Pick a member",
+  "projectMembers.everyone": "Everyone who is a member can already use this project.",
+  "projectMembers.notYet": "Not a member yet?",
+  "projectMembers.role": "Role",
+  "projectMembers.tokens": "API tokens that can use this project",
   "projectSettings.notify": "Notify when something goes wrong",
   "projectSettings.advanced": "Advanced",
   "projectSettings.reach": "Connections from other projects",
@@ -4953,27 +4997,22 @@ export const en = {
   "settings.teams.single": "1 hour",
   "settings.teams.multiple": "15 minutes",
   // Account and members (Zeabur Identity)
-  "account.you": "You",
   "account.username": "User name",
   "account.backup":
     "Add a backup passkey on your phone, so losing one device doesn't lock you out.",
   "account.yours": "your account",
+  "account.title": "Account",
+  "account.kubernetes": "What Kubernetes sees",
   "account.groups": "Groups",
-  "account.access": "Project access",
-  "account.clusterAdmin": "You're a cluster administrator, so you're Admin in every project.",
-  "account.unlisted": "You can't list projects here, so your role in each isn't shown.",
-  "account.noProjects": "No projects yet.",
-  "account.unread": "Couldn't read your access",
-  "account.unreadCount": (n: number) =>
-    `Your access to ${n === 1 ? "1 project" : `${n} projects`} couldn't be read. Reload to try again.`,
-  "account.roleIn": (role: string, n: number) =>
-    `${role} in ${n === 1 ? "1 project" : `${n} projects`}`,
-  "account.summary": (parts: string[]) => `You're ${new Intl.ListFormat("en").format(parts)}.`,
-  "account.noRole": (names: string[]) => `No role in ${new Intl.ListFormat("en").format(names)}.`,
-  "account.noRoleCount": (n: number, all: boolean) =>
-    all
-      ? `You have no role in ${n === 1 ? "the project" : `any of the ${n} projects`}.`
-      : `No role in ${n} other projects.`,
+  "account.access": "Projects you can use",
+  "account.clusterAdmin":
+    "You're a cluster administrator and can change everything in this cluster.",
+  "account.unlisted": "Couldn't list the projects, so your access isn't shown.",
+  "account.noProjects": "You can't use any project yet.",
+  "account.unread": "Access unknown",
+  "account.unreadHint": "Couldn't read what you can do here. Reload the page to try again.",
+  "account.askAdmin": "To use another project or do more, ask a cluster administrator.",
+  "account.allProjects": "All projects",
   "account.filter": "Filter projects",
   "account.noMatch": "No projects match.",
   "account.role.admin": "Admin",
@@ -5016,13 +5055,12 @@ export const en = {
   "gate.action.changeS3Destinations": "change S3 destinations",
   "gate.action.changeBuildLimits": "change build limits",
   "account.means.admin": "Everything a Developer can, and gives others access.",
-  "account.means.developer":
-    "Everything a Viewer can, and reads logs, changes services, opens terminals and reads secrets.",
-  "account.means.viewer": "Sees services and replicas.",
   "account.signIn": "Sign-in methods",
-  "account.signInWhere":
-    "Zeabur Identity manages your passkeys, linked accounts and sessions: add or remove a passkey there, or sign out other devices.",
   "account.manageSignIn": "Manage sign-in methods",
+  "account.addWay": "Add a way to sign in",
+  "account.twoWays": "Set up at least two, so that losing one device doesn't lock you out.",
+  "account.onlyWay": (way: string) => `Only ${way}. If you lose it, you can't sign in.`,
+  "account.password": "password",
   "passkey.unnamed": "Passkey",
   "passkey.added": (date: string) => `Added ${date}`,
   "passkey.lastUsed": "Last used",
@@ -5054,6 +5092,7 @@ export const en = {
   "link.anyone": (name: string) =>
     `Anyone who has the link can sign in as ${name}. Send it only to them.`,
   "members.title": "Members",
+  "members.tabs": "Members and API tokens",
   "members.everyone": "the members",
   "members.invite": "Invite member",
   "members.denied":

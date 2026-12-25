@@ -23,7 +23,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 
 type Applied = Schemas.MemberApplied & { link?: Schemas.SetupLinkView }
 
-interface PlanWords {
+export interface PlanWords {
   consequence?: string
   lines: string[]
   action: string

@@ -2305,6 +2305,37 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/members/tokens/{name}/rights":
+    get:
+      tags:
+      - members
+      summary: |-
+        Where the token can do more or less than its roles say, from kube-apiserver. Only a person who
+        may create a `SubjectAccessReview` and list every RoleBinding gets an answer: an administrator.
+      operationId: getTokenRights
+      parameters:
+      - name: name
+        in: path
+        description: The token's name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenRightsView"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/members/{username}/credentials/{id}":
     delete:
       tags:
@@ -2347,7 +2378,9 @@ paths:
     post:
       tags:
       - members
-      summary: "A new setup link for a member: to add a passkey, or (`reset`) to start over after a lost one."
+      summary: |-
+        A new setup link for a member: to add a passkey, or (`reset`) to start over after a lost one.
+        It lasts 7 days for someone who has no way to sign in yet, and 24 hours for anyone else.
       operationId: createSetupLink
       parameters:
       - name: username
@@ -17605,6 +17638,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_MemberView:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/MemberView"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_NamespaceUse:
       oneOf:
       - type: object
@@ -18604,9 +18654,7 @@ components:
           $ref: "#/components/schemas/Listed_InvitationView"
           description: Pending invitations, soonest to expire first.
         items:
-          type: array
-          items:
-            $ref: "#/components/schemas/MemberView"
+          $ref: "#/components/schemas/Listed_MemberView"
           description: Members, by user name.
         projectRoles:
           type: boolean
@@ -28036,6 +28084,64 @@ components:
           - $ref: "#/components/schemas/Writer"
             description: Who wrote, for a write, and for a release whose write is still known.
           - type: "null"
+    TokenAct:
+      type: string
+      description: Something an API token may do, and the requests of which any one lets it.
+      enum:
+      - see
+      - deploy
+      - readLogs
+      - readSecrets
+      - runCommands
+      - giveRights
+    TokenPlace:
+      type: object
+      description: How an API token's rights in one place differ from its role there.
+      required:
+      - more
+      - missing
+      - outside
+      properties:
+        missing:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenAct"
+          description: What its role gives and it cannot do.
+        more:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenAct"
+          description: |-
+            What it can do there that its role does not give. A namespace leaves out what it can do in
+            the whole cluster.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: The namespace; absent for the whole cluster.
+        outside:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectReference"
+          description: |-
+            The bindings there that give it rights and that Zeabur did not make, or that were changed
+            since.
+    TokenRightsView:
+      type: object
+      description: Where an API token's rights differ from its roles in Zeabur.
+      required:
+      - places
+      - notChecked
+      properties:
+        notChecked:
+          type: integer
+          description: How many more namespaces have a binding for it and were not asked about.
+          minimum: 0
+        places:
+          type: array
+          items:
+            $ref: "#/components/schemas/TokenPlace"
+          description: "The places with a difference: the whole cluster first, then each namespace by name."
     Tool:
       type: string
       description: A deployment tool that would revert a direct edit on its next sync or upgrade.

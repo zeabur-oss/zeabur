@@ -296,6 +296,11 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.review_access(request)
     }
 
+    fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool> {
+        self.note(format!("review_access_of {}", who.username));
+        self.inner.review_access_of(who, request)
+    }
+
     fn list_raw<'a>(
         &'a self,
         resource: &'a ResourceRef,

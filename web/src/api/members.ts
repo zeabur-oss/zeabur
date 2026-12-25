@@ -15,6 +15,14 @@ export const membersQuery = queryOptions({
   queryFn: async ({ signal }) => await zeabur.listMembers({ signal }),
 })
 
+/** What a token can do now, as the cluster answers it. Under `members`, so a change of one reads it
+ * again. */
+export const tokenRightsQuery = (name: string) =>
+  queryOptions({
+    queryKey: ["members", "token-rights", name],
+    queryFn: async ({ signal }) => await zeabur.getTokenRights(name, { signal }),
+  })
+
 export function refreshMembers() {
   void queryClient.invalidateQueries({ queryKey: ["members"] })
 }

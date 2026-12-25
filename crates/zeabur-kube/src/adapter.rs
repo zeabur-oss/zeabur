@@ -880,6 +880,12 @@ impl Cluster for UserClient {
         })
     }
 
+    fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool> {
+        bounded(self.deadline, async move {
+            objects::review_access_of(self.kube(), who, request).await
+        })
+    }
+
     fn list_raw<'a>(
         &'a self,
         resource: &'a ResourceRef,

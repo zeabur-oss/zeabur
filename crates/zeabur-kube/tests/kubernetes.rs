@@ -31,10 +31,10 @@ mod tests {
     use kube::api::{Api, ListParams, Patch, PatchParams, PostParams};
     use serde_json::json;
     use zeabur_kube::{
-        Cluster as _, ClusterError, ClusterExt as _, ExecRequest, ExitStatus, ObjectTarget,
-        ResourceRef, TerminalSize, WriteBody, WriteRequest,
+        Cluster as _, ClusterError, ClusterExt as _, ExecRequest, ExitStatus, Identity,
+        ObjectTarget, ResourceRef, TerminalSize, WriteBody, WriteRequest,
     };
-    use zeabur_test_support::sandbox::{PERSON, Sandbox};
+    use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
     use zeabur_test_support::wait::until;
 
     use super::contract;
@@ -722,6 +722,73 @@ mod tests {
         ] {
             assert!(!user.review_access(&request).await.unwrap(), "{request:?}");
         }
+    }
+
+    /// What another account may do is asked with a `SubjectAccessReview`: refused to a person
+    /// without the right to create one, and answered with the account's groups counted.
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn what_an_account_may_do_is_told_only_to_who_may_review_access() {
+        let sandbox = Sandbox::new("zeabur-review", rules()).await;
+        let (user, ns) = (sandbox.user(), sandbox.namespace());
+        let account = Identity {
+            username: format!("system:serviceaccount:{ns}:bot"),
+            groups: vec![format!("system:serviceaccounts:{ns}")],
+            ..Identity::default()
+        };
+        let request =
+            |resource: &str| zeabur_core::problem::Denied::new("get", "", resource, Some(ns), None);
+        assert!(refused(
+            user.review_access_of(&account, &request("secrets")).await
+        ));
+
+        sandbox.delete_cluster_role(ns);
+        create(
+            &Api::<ClusterRole>::all(sandbox.admin().clone()),
+            json!({"metadata": {"name": ns}, "rules": [{
+                "apiGroups": ["authorization.k8s.io"],
+                "resources": ["subjectaccessreviews"], "verbs": ["create"]}]}),
+        )
+        .await;
+        create(
+            &Api::<ClusterRoleBinding>::all(sandbox.admin().clone()),
+            json!({"metadata": {"name": ns},
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": ns},
+                "subjects": [{"kind": "ServiceAccount", "name": PERSON, "namespace": ns}]}),
+        )
+        .await;
+        create(
+            &sandbox.admin_api::<Role>(),
+            json!({"metadata": {"name": "bots"}, "rules": [{
+                "apiGroups": [""], "resources": ["secrets"], "verbs": ["get"]}]}),
+        )
+        .await;
+        create(
+            &sandbox.admin_api::<RoleBinding>(),
+            json!({"metadata": {"name": "bots"},
+                "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "bots"},
+                "subjects": [{"apiGroup": "rbac.authorization.k8s.io", "kind": "Group",
+                    "name": format!("system:serviceaccounts:{ns}")}]}),
+        )
+        .await;
+        // The authorizer sees a new binding a moment later.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !matches!(
+            user.review_access_of(&account, &request("secrets")).await,
+            Ok(true)
+        ) {
+            assert!(
+                Instant::now() < deadline,
+                "the account's right never showed"
+            );
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        assert!(
+            !user
+                .review_access_of(&account, &request("pods/log"))
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]

@@ -749,4 +749,245 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{plan}");
         assert!(!plan.to_string().contains(&token), "{plan}");
     }
+
+    fn role(name: &str, rules: &Value) -> DynamicObject {
+        object(json!({
+            "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+            "metadata": {"name": name, "namespace": ""}, "rules": rules,
+        }))
+    }
+
+    fn binding(namespace: &str, name: &str, role: &str, subject: &Value) -> DynamicObject {
+        let kind = if namespace.is_empty() {
+            "ClusterRoleBinding"
+        } else {
+            "RoleBinding"
+        };
+        object(json!({
+            "apiVersion": "rbac.authorization.k8s.io/v1", "kind": kind,
+            "metadata": {"name": name, "namespace": namespace, "resourceVersion": "1"},
+            "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": role},
+            "subjects": [subject],
+        }))
+    }
+
+    /// A cluster with the token `ci`, Viewer in `blog`, and the roles the bindings name.
+    async fn with_a_viewer_token(extra: Vec<DynamicObject>) -> MemoryCluster {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            s.dynamic.extend([
+                role(
+                    "zeabur-project-viewer",
+                    &json!([
+                        {"apiGroups": [""], "resources": ["pods"], "verbs": ["get", "list"]}]),
+                ),
+                role(
+                    "reads-secrets",
+                    &json!([
+                        {"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"]}]),
+                ),
+                role(
+                    "cluster-admin",
+                    &json!([
+                        {"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}]),
+                ),
+                role("version", &json!([])),
+            ]);
+        });
+        let projects = json!([{"project": "blog", "role": "viewer"}]);
+        let (status, applied, _) = change(&cluster, create("ci", &projects, 86_400)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        cluster.update(|s| s.dynamic.extend(extra));
+        cluster
+    }
+
+    async fn rights(cluster: &MemoryCluster, name: &str) -> (StatusCode, Value) {
+        let app = TestApi::new(cluster).with_settings(settings()).router();
+        send(
+            &app,
+            "GET",
+            &format!("/api/v1/members/tokens/{name}/rights"),
+            None,
+        )
+        .await
+    }
+
+    fn ci() -> Value {
+        json!({"kind": "ServiceAccount", "name": "ci", "namespace": TOKENS})
+    }
+
+    #[tokio::test]
+    async fn a_token_given_more_by_hand_says_what_and_with_which_binding() {
+        let cluster = with_a_viewer_token(vec![
+            binding("shop", "by-hand", "reads-secrets", &ci()),
+            // Another namespace's account of the same name.
+            binding(
+                "payments",
+                "other",
+                "reads-secrets",
+                &json!(
+                {"kind": "ServiceAccount", "name": "ci", "namespace": "payments"}),
+            ),
+            // Every account has it, and it allows none of what is asked.
+            binding(
+                "",
+                "discovery",
+                "version",
+                &json!(
+                {"kind": "Group", "name": "system:authenticated"}),
+            ),
+        ])
+        .await;
+        let (status, body) = rights(&cluster, "ci").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({"notChecked": 0, "places": [
+                {"namespace": "shop", "more": ["readSecrets"], "missing": [], "outside": [
+                    {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+                     "namespace": "shop", "name": "by-hand"}]},
+            ]})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_token_bound_to_the_whole_cluster_by_hand_says_so_once() {
+        let cluster =
+            with_a_viewer_token(vec![binding("", "too-much", "cluster-admin", &ci())]).await;
+        let (_, body) = rights(&cluster, "ci").await;
+        let places = body["places"].as_array().unwrap();
+        assert_eq!(places.len(), 1, "{body}");
+        assert!(places[0].get("namespace").is_none());
+        assert_eq!(places[0]["outside"][0]["name"], "too-much");
+        let can = places[0]["more"].as_array().unwrap();
+        assert!(can.contains(&json!("giveRights")), "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_group_every_service_account_is_in_counts_for_a_token() {
+        let cluster = with_a_viewer_token(vec![binding(
+            "shop",
+            "everyone",
+            "reads-secrets",
+            &json!({"kind": "Group", "name": "system:serviceaccounts"}),
+        )])
+        .await;
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["namespace"], "shop", "{body}");
+        assert_eq!(body["places"][0]["more"], json!(["readSecrets"]));
+        assert_eq!(body["places"][0]["outside"], json!([]));
+    }
+
+    /// The chart's `ClusterRole` for a project role, with the rules Kubernetes gathers for it.
+    fn chart_role(name: &str) -> DynamicObject {
+        use std::collections::BTreeMap;
+        let rules: BTreeMap<String, Vec<Value>> = serde_saphyr::from_str(include_str!(
+            "../../../../deploy/chart/zeabur/files/member-roles.yaml"
+        ))
+        .unwrap();
+        let sets: BTreeMap<String, Vec<String>> = serde_saphyr::from_str(include_str!(
+            "../../../../deploy/chart/zeabur/files/member-role-sets.yaml"
+        ))
+        .unwrap();
+        let gathered: Vec<&Value> = sets[name].iter().flat_map(|set| &rules[set]).collect();
+        role(name, &json!(gathered))
+    }
+
+    #[tokio::test]
+    async fn a_token_with_the_charts_roles_differs_in_nothing() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            s.dynamic.extend([
+                chart_role("zeabur-project-viewer"),
+                chart_role("zeabur-project-developer"),
+            ]);
+        });
+        let projects = json!([{"project": "blog", "role": "viewer"},
+                              {"project": "shop", "role": "developer"}]);
+        let (status, applied, _) = change(&cluster, create("ci", &projects, 86_400)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let (status, body) = rights(&cluster, "ci").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body, json!({"places": [], "notChecked": 0}));
+    }
+
+    #[tokio::test]
+    async fn a_right_to_list_secrets_is_a_right_to_read_them() {
+        let cluster = with_a_viewer_token(vec![]).await;
+        cluster.update(|s| {
+            s.dynamic.push(role(
+                "lists-secrets",
+                &json!([{"apiGroups": [""], "resources": ["secrets"], "verbs": ["list"]}]),
+            ));
+            s.dynamic
+                .push(binding("shop", "by-hand", "lists-secrets", &ci()));
+        });
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["more"], json!(["readSecrets"]), "{body}");
+    }
+
+    /// The list of tokens still shows the role then.
+    #[tokio::test]
+    async fn a_binding_that_no_longer_names_the_token_says_what_is_missing() {
+        let cluster = with_a_viewer_token(vec![]).await;
+        cluster.update(|s| {
+            let binding = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.metadata.namespace.as_deref() == Some("blog"))
+                .unwrap();
+            binding.data["subjects"][0]["name"] = json!("another");
+        });
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["namespace"], "blog", "{body}");
+        assert_eq!(body["places"][0]["missing"], json!(["see"]));
+    }
+
+    #[tokio::test]
+    async fn a_role_that_gives_less_than_zeaburs_says_what_is_missing() {
+        let cluster = with_a_viewer_token(vec![]).await;
+        cluster.update(|s| {
+            let role = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.metadata.name.as_deref() == Some("zeabur-project-viewer"))
+                .unwrap();
+            role.data["rules"] = json!([]);
+        });
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(body["places"][0]["namespace"], "blog", "{body}");
+        assert_eq!(body["places"][0]["missing"], json!(["see"]));
+    }
+
+    #[tokio::test]
+    async fn a_role_changed_by_hand_in_zeaburs_own_binding_is_not_zeaburs() {
+        let cluster = with_a_viewer_token(vec![]).await;
+        cluster.update(|s| {
+            let binding = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.metadata.namespace.as_deref() == Some("blog"))
+                .unwrap();
+            binding.data["roleRef"]["name"] = json!("reads-secrets");
+        });
+        let (_, body) = rights(&cluster, "ci").await;
+        assert_eq!(
+            body["places"][0]["outside"][0]["name"],
+            "zeabur-api-token-ci"
+        );
+    }
+
+    #[tokio::test]
+    async fn only_who_may_review_access_learns_a_tokens_rights_and_only_of_a_token() {
+        let cluster = with_a_viewer_token(vec![]).await;
+        let (status, _) = rights(&cluster, "default").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        cluster.update(|s| {
+            s.refused_rights
+                .insert("create subjectaccessreviews".to_owned());
+        });
+        let (status, body) = rights(&cluster, "ci").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert!(body.to_string().contains("subjectaccessreviews"), "{body}");
+    }
 }
