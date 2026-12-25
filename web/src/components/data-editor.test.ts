@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
-import { dataChangesOf, editAfterTyping, secretKeys } from "@/components/data-editor"
+import { dataChangesOf, editAfterTyping } from "@/components/data-editor"
+import { secretKeys } from "@/components/data-object"
 import { nextRowId } from "@/lib/row-id"
 
 const secretData = { cert: "/wCA", password: "aHVudGVyMg==" }

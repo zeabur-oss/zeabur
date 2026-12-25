@@ -231,6 +231,8 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await storage.getByRole("button", { name: "Add disk" }).click()
   const form = page.getByRole("dialog", { name: "Add disk" }).first()
   await form.getByRole("textbox", { name: "Mount path" }).fill("/uploads")
+  // The default class keeps it on one server; a cluster with several offers better.
+  await expect(form.getByRole("radio", { name: /A copy on each of 2 servers/ })).toBeChecked()
   // A disk of one server has no size to ask: nothing holds it to one.
   await form.getByRole("radio", { name: /On one server only/ }).click()
   await expect(form.getByRole("textbox", { name: "Size" })).toHaveCount(0)

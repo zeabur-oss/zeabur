@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test"
 
+import { databaseClass, newDiskClass } from "@/model/disk"
 import {
   canGrow,
   chosenClass,
   classNamed,
   copiesOf,
-  databaseClass,
   offeredClasses,
   placementOf,
   type ProjectStorage,
@@ -107,8 +107,15 @@ describe("a new database's class", () => {
     expect(databaseClass(storage, 3)).toBeUndefined()
   })
 
-  test("one instance, or a cluster with no local class, keeps the default", () => {
-    expect(databaseClass(withLonghorn, 1)).toBeUndefined()
+  test("one instance goes where its disk is copied, as any new disk does", () => {
+    expect(databaseClass(withLonghorn, 1)).toBe("longhorn")
+    expect(newDiskClass(withLonghorn, 3)).toBe("longhorn")
+    expect(newDiskClass(longhornDefault, 3)).toBeUndefined()
+    expect(newDiskClass(withLonghorn, 1)).toBeUndefined()
+    expect(newDiskClass(refused)).toBeUndefined()
+  })
+
+  test("a cluster with no local class keeps the default", () => {
     const items = [{ ...longhorn, default: true }]
     const onlyLonghorn = { ...storage, classes: { items } }
     expect(databaseClass(onlyLonghorn, 3)).toBeUndefined()

@@ -77,6 +77,7 @@ mod usage;
 mod velero;
 mod volume_backups;
 mod volume_restores;
+mod vulnerabilities;
 mod writes;
 mod zeabur_version;
 

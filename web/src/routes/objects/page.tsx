@@ -5,6 +5,7 @@ import { getRouteApi, useBlocker } from "@tanstack/react-router"
 
 import { placementQuery } from "@/api/queries"
 import { LeaveDialog } from "@/components/leave-dialog"
+import { useT } from "@/i18n"
 import { parseObjectKey, parseRefKey, type Ref } from "@/lib/objects"
 import { keyOf, type Placement } from "@/model/object-map"
 import { useObjectEdits } from "@/routes/objects/edits"
@@ -17,6 +18,7 @@ import { ServicesPage } from "@/routes/objects/services"
 const route = getRouteApi("/projects/$project/objects")
 
 export function ObjectsPage() {
+  const t = useT()
   const { project } = route.useParams()
   const search = route.useSearch()
   const placement = useQuery(placementQuery(project))
@@ -56,11 +58,9 @@ export function ObjectsPage() {
       {page()}
       {edits.dialog}
       {leaving.status === "blocked" ? (
-        <LeaveDialog
-          count={edits.list.length}
-          onStay={() => leaving.reset()}
-          onLeave={() => leaving.proceed()}
-        />
+        <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
+          {t("draft.leaveBody", edits.list.length)}
+        </LeaveDialog>
       ) : null}
     </>
   )
