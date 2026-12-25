@@ -11,11 +11,14 @@
 //!
 //! [ms-rbac]: https://github.com/kubernetes-sigs/metrics-server/blob/master/manifests/base/rbac.yaml
 
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_model::{Health, Listed, ObjectReference};
+use zeabur_modules::prometheus_api::PrometheusSample;
 
 use crate::cluster::{disks, modules, node_health};
 use crate::error::{ApiError, Problems};
@@ -158,6 +161,25 @@ pub struct VolumeUsageList {
     pub errors: Vec<Status>,
 }
 
+/// How full each claim in the kubelets' series is, by namespace and claim.
+pub(crate) fn volume_usage(
+    samples: &[PrometheusSample],
+) -> BTreeMap<(String, String), VolumeUsage> {
+    disks::volume_disks(samples)
+        .into_iter()
+        .map(|(at, disk)| {
+            let usage = VolumeUsage {
+                claim: at.1.clone(),
+                health: node_health::VOLUME.health(node_health::disk_share(Some(&disk))),
+                capacity_bytes: disk.capacity_bytes,
+                used_bytes: disk.used_bytes,
+                available_bytes: disk.available_bytes,
+            };
+            (at, usage)
+        })
+        .collect()
+}
+
 /// How full each volume of the project is, by claim, from the kubelets' volume metrics in the
 /// metrics store, as you. A kubelet measures a volume only while a pod on its node mounts it.
 /// Always `200` for a project's name: `volumes` says why the store was not read, such as a
@@ -180,19 +202,11 @@ pub(crate) async fn volumes(
             format!("{project:?} is not a project's name."),
         )));
     }
-    let asked = disks::ask(cluster.as_ref(), &state, &disks::volume_query(&project)).await;
-    let volumes = asked.samples.map(|samples| {
-        disks::volume_disks(&samples)
-            .into_iter()
-            .map(|(claim, disk)| VolumeUsage {
-                claim,
-                health: node_health::VOLUME.health(node_health::disk_share(Some(&disk))),
-                capacity_bytes: disk.capacity_bytes,
-                used_bytes: disk.used_bytes,
-                available_bytes: disk.available_bytes,
-            })
-            .collect()
-    });
+    let query = disks::volume_query(Some(&project));
+    let asked = disks::ask(cluster.as_ref(), &state, &query).await;
+    let volumes = asked
+        .samples
+        .map(|samples| volume_usage(&samples).into_values().collect());
     Ok(Json(VolumeUsageList {
         id: format!("projects/{project}/volumes"),
         volumes: volumes.into(),

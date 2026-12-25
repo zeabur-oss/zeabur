@@ -102,7 +102,7 @@ ServiceLB 會在每個節點監聽外部連接埠，所以整個叢集裡同一�
 
 要讓隔離的服務連到外部 API，在同一頁的**連線規則**用**限制此服務能連到哪裡**加上位址，見[限制能連入和連出的 IP](./ip-limits.mdx)。
 
-要刪除規則，點規則名稱進入**物件**頁，在 YAML 檢視按**刪除**。
+要刪除規則，點規則名稱開啟它的 YAML，再從 **⋯** 選單選**刪除**。
 
 ## 用 kubectl 做同樣的事
 
@@ -131,7 +131,7 @@ spec:
 
 ### 對外連接埠
 
-Zeabur 開源版開放連接埠時建立 `<Service 名稱>-public-<連接埠>`，複製來源 Service 的 `selector` 和那個連接埠，類型改成 `LoadBalancer`，並設 `allocateLoadBalancerNodePorts: true`，叢集預設不同時也有節點連接埠。標籤 `app.kubernetes.io/name` 是服務名稱，刪除服務時會一起刪掉。開放 `db` 的 5432：
+Zeabur 開源版開放連接埠時建立 `<Service 名稱>-public-<連接埠>`，不是 TCP 時在後面加上 `-udp` 或 `-sctp`。它複製來源 Service 的 `selector` 和那個連接埠，類型改成 `LoadBalancer`，並設 `allocateLoadBalancerNodePorts: true`，叢集預設不同時也有節點連接埠。標籤 `app.kubernetes.io/name` 是服務名稱，刪除服務時會一起刪掉。開放 `db` 的 5432：
 
 ```yaml
 apiVersion: v1

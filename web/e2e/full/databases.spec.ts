@@ -195,10 +195,15 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.getByRole("tab", { name: "Logs" }).click()
       await expect(developer.getByRole("tabpanel", { name: "Logs" })).toBeVisible()
       await developer.getByRole("tab", { name: "Settings" }).click()
-      await developer.getByRole("button", { name: "Open YAML" }).click()
-      const yaml = developer.getByRole("figure", { name: `YAML of ${db.name}` })
-      await expect(yaml).toContainText(`kind: ${db.kind}`)
       await expect(developer.locator("main")).toContainText("kubectl exec")
+      await developer.getByRole("link", { name: "Open YAML" }).click()
+      await developer
+        .locator("main")
+        .getByRole("link", { name: new RegExp(`\\b${db.kind}\\b`) })
+        .first()
+        .click()
+      const yaml = developer.getByRole("textbox", { name: `YAML of ${db.kind}/${db.name}` })
+      await expect(yaml).toContainText(`kind: ${db.kind}`)
       await developer.goto(databasePage(db.path, db.name))
     })
 

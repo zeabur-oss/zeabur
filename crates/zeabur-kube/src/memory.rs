@@ -17,6 +17,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::storage::v1::StorageClass;
+use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
     clippy::disallowed_types,
@@ -31,16 +32,18 @@ use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::{Table, TableColumnDefinition};
 
 mod files;
+mod kind_schemas;
 mod rbac;
 
 pub use files::{MemoryFiles, MemoryNode};
 
+use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
-    Answer, ClaimName, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods,
-    ClusterWorkloads, ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken,
-    LogLines, LogOptions, NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList,
-    SecretSummary, ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
+    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary,
+    ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
 };
 
 /// What the in-memory cluster holds.
@@ -106,12 +109,14 @@ pub struct State {
     ///
     /// Edge: objects of any kind, as kube-apiserver stores them.
     pub dynamic: Vec<DynamicObject>,
+    /// The definitions of custom kinds, whose schemas [`Cluster::kind_schema`] answers.
+    pub definitions: Vec<CustomResourceDefinition>,
     /// The `additionalPrinterColumns` of a served custom resource's CRD, by resource key
     /// (`widgets.example.com`); a resource not here has none, and its Table shows `Age`.
     pub printer_columns: BTreeMap<String, Vec<PrinterColumn>>,
     /// Cluster-wide reads refused with `403 Forbidden`, by resource as [`ResourceRef::key`]
     /// names it: `nodes`, `pods`, `nodes.metrics.k8s.io`, `events.events.k8s.io`,
-    /// `plans.upgrade.cattle.io`.
+    /// `plans.upgrade.cattle.io`; or by path, `/openapi/v3`.
     pub forbidden_resources: BTreeSet<String>,
     /// Reads refused with `403 Forbidden` in every namespace, by resource as
     /// [`ResourceRef::key`] names it (`secrets`, `httproutes.gateway.networking.k8s.io`): a
@@ -1046,7 +1051,13 @@ impl MemoryCluster {
 
 impl Cluster for MemoryCluster {
     fn whoami(&self) -> Answer<'_, Identity> {
-        Box::pin(async move { Ok(self.lock()?.identity.clone()) })
+        Box::pin(async move {
+            let state = self.lock()?;
+            if state.broken.contains("create selfsubjectreviews") {
+                return Err(ClusterError::Status(unavailable()));
+            }
+            Ok(state.identity.clone())
+        })
     }
 
     fn namespaces(&self) -> Answer<'_, Vec<Namespace>> {
@@ -1144,6 +1155,19 @@ impl Cluster for MemoryCluster {
 
     fn version(&self) -> Answer<'_, String> {
         Box::pin(async move { Ok(self.lock()?.version.clone()) })
+    }
+
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>> {
+        Box::pin(async move {
+            let state = self.allowed(None)?;
+            if state.forbidden_resources.contains("/openapi/v3") {
+                return Err(forbidden("/openapi/v3"));
+            }
+            let definitions = state.definitions.clone();
+            drop(state);
+            kind_schemas::kind_schema(&definitions, kind)
+                .map_err(|e| ClusterError::Decode(e.to_string()))
+        })
     }
 
     fn readyz(&self) -> Answer<'_, String> {
@@ -1562,25 +1586,26 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
+    fn list_each<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        limit: usize,
+        each: &'a mut EachObject<'a>,
+    ) -> Answer<'a, Option<bool>> {
         Box::pin(async move {
-            let mut claims: Vec<ClaimName> = self
-                .wide("persistentvolumeclaims")?
-                .objects
-                .iter()
-                .flat_map(|(namespace, objects)| {
-                    objects
-                        .persistent_volume_claims
-                        .iter()
-                        .map(|claim| ClaimName {
-                            namespace: namespace.clone(),
-                            name: claim.metadata.name.clone().unwrap_or_default(),
-                        })
-                })
-                .collect();
-            let truncated = claims.len() > limit;
-            claims.truncate(limit);
-            Ok(ClusterClaims { claims, truncated })
+            // StorageClasses are served without being among the built-in kinds.
+            let class = resource.group == "storage.k8s.io";
+            if !class && !self.lock()?.serves(&resource.api_version()) {
+                return Ok(None);
+            }
+            let objects = self.list_raw(resource, namespace).await?.objects()?;
+            for object in objects.iter().take(limit) {
+                let object = serde_json::value::to_raw_value(object)
+                    .map_err(|e| ClusterError::Decode(e.to_string()))?;
+                each(&object)?;
+            }
+            Ok(Some(objects.len() > limit))
         })
     }
 

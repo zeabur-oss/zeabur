@@ -194,6 +194,17 @@ impl Planner<'_> {
             ));
         }
         let found = self.editable_workload(reference)?;
+        if found.pod_spec().is_some_and(zeabur_graph::reaches_host) {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "reaches_host",
+                format!(
+                    "{} {} can reach the host. Change that in its YAML first.",
+                    reference.kind.as_str(),
+                    reference.name
+                ),
+            ));
+        }
         let kind = found.kind();
         let index = self.working(workload_target(found), workload_json(found)?);
         let spec_pointer = pointer(&spec_tokens(kind));

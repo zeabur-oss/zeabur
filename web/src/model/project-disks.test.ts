@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import type { Database } from "@/model/databases"
-import { fullDisks, projectDisks, sharedServer } from "@/model/project-disks"
+import { fullDisks, projectDisks, sharedServer, withoutPod } from "@/model/project-disks"
 import type { ProjectStorage } from "@/model/storage"
 import * as fx from "@/test/fixtures"
 
@@ -94,7 +94,7 @@ describe("the disks of a project", () => {
     expect(disks([set("db"), set("redis")])).toHaveLength(2)
   })
 
-  test("puts a database's claims together and what nothing uses last", () => {
+  test("puts a database's claims together and what no Pod uses last", () => {
     const database = { name: "pg", claims: ["pg-1", "pg-2"] } as Database
     const found = disks([mounting("api", "files")], {
       databases: [database],
@@ -105,34 +105,33 @@ describe("the disks of a project", () => {
     expect(found.map((d) => [d.kind, d.disk.claims])).toEqual([
       ["service", ["files"]],
       ["database", ["pg-1", "pg-2"]],
-      ["unused", ["old"]],
+      ["other", ["old"]],
     ])
   })
 
-  test("does not call a claim unused while something could not be read", () => {
-    const found = disks([], {
-      resources: [orphan("old")],
-      storage: onServer("old"),
-      complete: false,
-    })
+  test.each([
+    ["no Pod mounts it", {}, true, [true, true]],
+    ["a Pod without a service mounts it", { mounted: true }, true, [false, false]],
+    ["the Pods could not be read", { mounted: undefined }, true, [false, false]],
+    ["another object owns it", { owned: true }, true, [true, false]],
+    ["a service or database could not be read", {}, false, [true, false]],
+  ])("of no known user: when %s", (_, stored, complete, expected) => {
+    const storage = onServer("old")
+    if ("items" in storage.claims) storage.claims.items.forEach((c) => Object.assign(c, stored))
+    const [old] = disks([], { resources: [orphan("old")], storage, complete })
 
-    expect(found.map((d) => d.kind)).toEqual(["other"])
+    expect(old && [withoutPod(old), old.kind === "other" && old.removable]).toEqual(expected)
   })
 
-  test("does not call a claim unused that another object owns", () => {
-    const storage = onServer("old")
-    if ("items" in storage.claims) storage.claims.items.forEach((c) => (c.owned = true))
-    const found = disks([], { resources: [orphan("old")], storage })
+  test("of a stopped service and a paused database have their user, not the lack of a Pod", () => {
+    const stopped = { ...mounting("api", "files"), replicas: { desired: 0, ready: 0 } }
+    const paused = { name: "pg", claims: ["pg-1"] } as Database
+    const found = disks([stopped], { databases: [paused], storage: onServer("files", "pg-1") })
 
-    expect(found.map((d) => d.kind)).toEqual(["other"])
-  })
-
-  test.each([true, undefined])("does not call a claim unused when mounted is %p", (mounted) => {
-    const storage = onServer("old")
-    if ("items" in storage.claims) storage.claims.items.forEach((c) => (c.mounted = mounted))
-    const found = disks([], { resources: [orphan("old")], storage })
-
-    expect(found.map((d) => d.kind)).toEqual(["other"])
+    expect(found.map((d) => [d.kind, withoutPod(d)])).toEqual([
+      ["service", false],
+      ["database", false],
+    ])
   })
 
   test("says which disks are full", () => {

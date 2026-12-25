@@ -766,14 +766,15 @@ pub(crate) fn complete_atomic_maps(
     operation_id = "previewTemplate",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     request_body = zeabur_plan::TemplateChange,
-    responses((status = 200, body = TemplatePreview), Problems<404>, Problems<409>, Problems<422>))]
+    responses((status = 200, body = TemplatePreview), Problems<404>, Problems<409>, Problems<422>, Problems<503>))]
 pub(crate) async fn preview(
     State(state): State<AppState>,
     Person(_cluster): Person,
     Path(project): Path<String>,
     Json(change): Json<TemplateChange>,
 ) -> Result<Json<TemplatePreview>, ApiError> {
-    let catalog = crate::cluster::catalog::current(&state).await.templates;
+    let (_, current) = crate::cluster::catalog::read(&state).await?;
+    let catalog = current.templates;
     check_forms(
         &catalog,
         &PlanRequest {

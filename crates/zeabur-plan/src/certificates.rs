@@ -23,26 +23,29 @@
 //! [le-challenges]: https://letsencrypt.org/docs/challenge-types/
 //! [k8s-tls]: https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::api::networking::v1::{Ingress, IngressRule, IngressSpec, IngressTLS};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde_json::{Value, json};
-use zeabur_model::adapters::traefik;
+use zeabur_graph::Controller;
+use zeabur_model::LocalObjectRef;
+use zeabur_model::adapters::{label, traefik};
 
 use crate::access::owner_of;
-use crate::change::{CertificateSource, ObjectName, RouteRef, Target, Warning};
+use crate::change::{CertificateSource, KeptReason, ObjectName, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::error_pages::errors_spec;
 use crate::json::{ReadError, add, meta_of, pointer, remove, replace, test};
+use crate::owned::{Stay, made_for};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, ingress_target, to_json};
 use crate::route::read_ingress;
 use crate::route_backend::{Feature, backend, unsupported};
-use crate::rules::route_name;
+use crate::rules::{LABEL_SERVICE, route_name};
 
 pub(crate) const CLUSTER_ISSUER: &str = "cert-manager.io/cluster-issuer";
 pub(crate) const ISSUER: &str = "cert-manager.io/issuer";
@@ -442,7 +445,7 @@ impl Planner<'_> {
         let issued = listed_secret(current, hostname)?;
         self.remove_domain(route, hostname)?;
         if let Some(issued) = issued {
-            self.delete_issued(&issued, ingress)?;
+            self.delete_issued(&issued, meta.uid.as_deref())?;
         }
         self.created(ingress_target(&name), &body)?;
         self.warnings.push(Warning::DomainMoved {
@@ -476,8 +479,8 @@ impl Planner<'_> {
         }
         let changed = !operations.is_empty();
         self.patch(index, operations)?;
-        if replaced && self.input.snapshot.secret(&own).is_some() {
-            self.delete(&secrets(), &own, None)?;
+        if replaced {
+            self.delete_own_secret(index, &own)?;
         }
         let others: Vec<String> = tls
             .iter()
@@ -538,10 +541,10 @@ impl Planner<'_> {
             )?);
         }
         self.patch(index, operations)?;
-        let owner = owner_of(&meta_of(self.current(index))?);
-        self.own_secret(&secret, owner.as_ref(), &checked)?;
+        let meta = meta_of(self.current(index))?;
+        self.own_secret(&secret, &meta, &checked)?;
         if let Some(previous) = previous.filter(|p| named && *p != secret) {
-            self.delete_issued(&previous, ingress)?;
+            self.delete_issued(&previous, meta.uid.as_deref())?;
         }
         self.warnings.push(Warning::OwnCertificate {
             hostname: hostname.to_owned(),
@@ -605,11 +608,65 @@ impl Planner<'_> {
         ))
     }
 
-    /// Creates or updates the `kubernetes.io/tls` Secret `name`.
+    /// Deletes Secret `name`, which Ingress `index` no longer lists for the hostname, when Zeabur
+    /// made it for the Ingress and nothing else uses it.
+    fn delete_own_secret(&mut self, index: usize, name: &str) -> Result<(), PlanError> {
+        let Some(secret) = self.input.snapshot.secret(name) else {
+            return Ok(());
+        };
+        let current = self.current(index);
+        let ingress = meta_of(current)?;
+        let lists = |tls: &[IngressTLS]| tls.iter().any(|t| t.secret_name.as_deref() == Some(name));
+        let route = if lists(&tls_of(current)?) {
+            ingress.name.clone()
+        } else {
+            self.input
+                .snapshot
+                .ingresses
+                .iter()
+                .filter(|i| i.metadata.name != ingress.name)
+                .find(|i| {
+                    let tls = i.spec.as_ref().and_then(|s| s.tls.as_deref());
+                    tls.is_some_and(lists)
+                })
+                .and_then(|i| i.metadata.name.clone())
+        };
+        let service = label(ingress.labels.as_ref(), LABEL_SERVICE);
+        let made = made_for(
+            &secret.metadata,
+            ingress.uid.as_deref(),
+            service.map(|s| (LABEL_SERVICE, s)),
+        );
+        let workloads = self.users(&ObjectName::of("Secret", name));
+        let object = LocalObjectRef::new("", "Secret", name);
+        let pods: BTreeSet<String> = self
+            .evidence
+            .pods()
+            .iter()
+            .filter(|used| used.object == object)
+            .filter(|used| !matches!(used.controller, Controller::Workload(_)))
+            .map(|used| used.pod.clone())
+            .collect();
+        let stays = Stay::new("Secret", name);
+        self.warnings.push(if let Some(route) = route {
+            stays.used_by_route(&route)
+        } else if !(workloads.is_empty() && pods.is_empty()) {
+            stays.shared(workloads, pods.into_iter().collect())
+        } else if !made || self.input.cluster.users_unread {
+            stays.because(KeptReason::NotSelected)
+        } else {
+            return self.delete(&secrets(), name, None);
+        });
+        Ok(())
+    }
+
+    /// Creates or updates the `kubernetes.io/tls` Secret `name` for the Ingress of `ingress`. The
+    /// Ingress owns it. For an Ingress the same plan creates, which has no uid yet, the Secret has
+    /// the service label of the Ingress instead.
     fn own_secret(
         &mut self,
         name: &str,
-        owner: Option<&OwnerReference>,
+        ingress: &ObjectMeta,
         checked: &CheckedCertificate,
     ) -> Result<(), PlanError> {
         let data = BTreeMap::from([
@@ -623,7 +680,13 @@ impl Planner<'_> {
             ),
         ]);
         let Some(existing) = self.input.snapshot.secret(name) else {
-            let metadata = self.owned_metadata(name, owner);
+            let owner = owner_of(ingress);
+            let mut metadata = self.owned_metadata(name, owner.as_ref());
+            if owner.is_none() {
+                metadata.labels = label(ingress.labels.as_ref(), LABEL_SERVICE).map(|service| {
+                    BTreeMap::from([(LABEL_SERVICE.to_owned(), service.to_owned())])
+                });
+            }
             return self.created(
                 Target::of::<Secret>(name),
                 &Secret {
@@ -646,19 +709,16 @@ impl Planner<'_> {
         self.patch(index, vec![add("/data", to_json(&data)?)])
     }
 
-    /// Deletes the `Certificate` cert-manager made for Secret `secret` of Ingress `ingress`, if
-    /// it was read and the Ingress owns it.
-    /// Deletes ingress-shim's Certificate for `secret`. The generic delete refuses it, as the
-    /// Ingress owns it; the Ingress no longer names an issuer, so nothing makes it again.
-    fn delete_issued(&mut self, secret: &str, ingress: &str) -> Result<(), ReadError> {
+    /// Deletes the `Certificate` cert-manager made for Secret `secret` of the Ingress with `uid`,
+    /// if it was read and the Ingress owns it. The generic delete refuses it, as the Ingress owns
+    /// it; the Ingress no longer names an issuer, so nothing makes it again.
+    fn delete_issued(&mut self, secret: &str, uid: Option<&str>) -> Result<(), ReadError> {
         let resource = certificates();
         let mut issued = None;
         for f in self.input.reads.objects {
             if f.resource == resource
                 && f.name == secret
-                && zeabur_graph::OwnerGraph::references(&meta_of(&f.object)?)
-                    .iter()
-                    .any(|o| o.kind == "Ingress" && o.name == ingress)
+                && made_for(&meta_of(&f.object)?, uid, None)
             {
                 issued = Some(f);
                 break;

@@ -1303,6 +1303,8 @@ data:
 metadata:
   name: shared-config
   namespace: shop
+  resourceVersion: "1"
+  uid: shared-config
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

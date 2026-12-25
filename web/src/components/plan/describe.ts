@@ -173,10 +173,11 @@ export function describe(
     ...rolled.map((workload) => rolling(t, workload, plan)),
     ...reach.lines,
   ]
+  const risk = riskOf(t, plan.risk, ask, named)
   return {
     consequence: consequenceOf(t, plan.risk, ask),
-    risk: riskOf(t, plan.risk, ask, named),
-    lines,
+    risk,
+    lines: [...new Set(lines)].filter((line) => !risk?.includes(line)),
     more,
     action: actionOf(t, ask, plan.risk),
     said: [...spoken, ...rolled, ...scaled(ask, plan), ...reach.workloads],
@@ -293,7 +294,11 @@ function alsoAffected(ask: Asked, plan: Plan, spokenOf: readonly WorkloadRef[]):
   if (ask.changes.some((c) => acting.has(c.op))) return []
   const names = ask.changes.flatMap((c) => (c.op === "delete" ? [c.name] : namedBy(c)))
   const known = [...replaced(plan), ...spokenOf, ...(ask.service ? [ask.service] : [])]
-  return plan.impact.filter((w) => !names.includes(w.name) && !known.some((k) => same(k, w)))
+  // An edit names no workload, but its object can be one.
+  const written = plan.objects.filter((o) => o.change != null).map((o) => o.target)
+  const isKnown = (w: WorkloadRef) =>
+    known.some((k) => same(k, w)) || written.some((o) => o.kind === w.kind && o.name === w.name)
+  return plan.impact.filter((w) => !names.includes(w.name) && !isKnown(w))
 }
 
 /** Changes that write a whole object or version, so a field can go without being named. */

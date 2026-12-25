@@ -7,3 +7,4 @@ params:
         workload: {kind: Deployment, name: web}
         service: web
         port: 8080
+        protocol: TCP

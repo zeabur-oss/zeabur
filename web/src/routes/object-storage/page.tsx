@@ -18,7 +18,12 @@ import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
-import { deleteObjectStorage, storeEvents, type ObjectStorage } from "@/model/object-storage"
+import {
+  deleteObjectStorage,
+  storeEvents,
+  storeRef,
+  type ObjectStorage,
+} from "@/model/object-storage"
 import { useProjectEvents } from "@/routes/project/data"
 import { StoreConnection } from "@/routes/object-storage/connection"
 import { BucketFilesTab, type BucketAt } from "@/routes/object-storage/files"
@@ -31,6 +36,7 @@ import {
   useStoreKind,
   useStorePage,
   type ShellTab,
+  YamlItem,
 } from "@/routes/store/shell"
 import { MemberLogs } from "@/routes/service/views"
 
@@ -76,7 +82,7 @@ export function ObjectStoragePage() {
         )}
       </Column>
     )
-  return <Body project={project} store={store} updatedAt={query.dataUpdatedAt} />
+  return <Body key={store.name} project={project} store={store} updatedAt={query.dataUpdatedAt} />
 }
 
 function Body({
@@ -100,6 +106,7 @@ function Body({
     id,
     icon: tabIcons[id],
     label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
+    keepMounted: page.keepMounted(id),
     render,
   })
   const planDelete = () =>
@@ -153,13 +160,7 @@ function Body({
           />
         )),
         entry("settings", () => (
-          <ObjectStorageSettings
-            project={project}
-            store={store}
-            mode={search.mode}
-            onMode={page.setMode}
-            onDelete={planDelete}
-          />
+          <ObjectStorageSettings project={project} store={store} onDelete={planDelete} />
         )),
       ]}
       tabsLabel={t("s3.tabs")}
@@ -172,7 +173,9 @@ function Body({
           deleteGate={gates("changeObjectStorage")}
           deleteLabel={t("s3.delete")}
           onDelete={planDelete}
-        />
+        >
+          <YamlItem project={project} root={storeRef(store)} />
+        </StoreMenu>
       }
     >
       {deleter.dialog}

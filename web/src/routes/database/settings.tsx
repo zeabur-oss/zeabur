@@ -1,13 +1,13 @@
-// A database's settings on one page: its version, its replicas and what each gets, its disk, its
-// YAML, its name and deletion. The edits wait in one bar and are reviewed together.
+// A database's settings on one page: its version, its replicas and what each gets, its disk, the way
+// to its YAML, its name and deletion. The edits wait in one bar and are reviewed together.
 import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { usageQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { AmountInput } from "@/components/amount-input"
-import { CopyText } from "@/components/copy-text"
 import { FormField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
 import { sentenceOf } from "@/components/plan/ops"
@@ -23,11 +23,13 @@ import {
   SettingsGroup,
   SettingSwitch,
   useReadOnly,
-  YamlRow,
 } from "@/components/setting-rows"
-import { ObjectYaml } from "@/components/store-detail"
+import { YamlRow } from "@/components/yaml-row"
 import { useT, type Translate } from "@/i18n"
 import { aboveLimit, isAmount, parseAmount } from "@/lib/amount"
+import { useCopied } from "@/lib/copy"
+import { objectKey } from "@/lib/objects"
+import { objectLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { unreadAsWhole } from "@/lib/status"
 import { dimensionOf } from "@/model/compute-edit"
@@ -35,6 +37,7 @@ import {
   amountsOf,
   commands,
   databaseAddress,
+  databaseRef,
   dragonflyLeastMemory,
   engineName,
   memberChoices,
@@ -49,17 +52,15 @@ import {
 import type { Choice } from "@/model/service-servers"
 import { nameRoot, renamed } from "@/model/rename"
 import { busiest } from "@/model/usage-warning"
-import type { ServiceMode } from "@/routes/search"
 import {
   DiskGroup,
   EditBar,
   NameAndDeletion,
-  SettingsOrYaml,
   summaryOf,
   useEdits,
   WhyFixed,
 } from "@/routes/store/settings"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 export const databaseRenaming = (database: Database): Renaming => ({
@@ -70,34 +71,6 @@ export const databaseRenaming = (database: Database): Renaming => ({
   action: "changeDatabases",
   change: (displayName) => nameRoot(databaseAddress(database), displayName),
 })
-
-interface Props {
-  project: string
-  database: Database
-  mode?: ServiceMode
-  onMode: (mode?: ServiceMode) => void
-  onDelete: () => void
-}
-
-export function DatabaseSettings({ mode, onMode, ...props }: Props) {
-  const { project, database } = props
-  return (
-    <SettingsOrYaml
-      yaml={mode === "yaml"}
-      onBack={() => onMode()}
-      view={() => (
-        <div className="flex flex-col gap-8">
-          <ObjectYaml project={project} address={databaseAddress(database)} />
-          {unreadAsWhole(database.errors) ? null : (
-            <Commands project={project} database={database} />
-          )}
-        </div>
-      )}
-    >
-      <Settings {...props} onYaml={() => onMode("yaml")} />
-    </SettingsOrYaml>
-  )
-}
 
 interface Values extends Amounts {
   members: number
@@ -141,12 +114,15 @@ function useDatabaseEdit(project: string, database: Database) {
   return { value, change, problems, dialog: planner.dialog, bar }
 }
 
-function Settings({
+export function DatabaseSettings({
   project,
   database,
-  onYaml,
   onDelete,
-}: Pick<Props, "project" | "database" | "onDelete"> & { onYaml: () => void }) {
+}: {
+  project: string
+  database: Database
+  onDelete: () => void
+}) {
   const t = useT()
   const gate = useGate(project, "changeDatabases")
   const renaming = databaseRenaming(database)
@@ -157,35 +133,38 @@ function Settings({
   const unread = unreadAsWhole(database.errors)
   return (
     <ReadOnlySettings value={fixed}>
-      <WhyFixed tool={renaming.tool} gate={gate} />
-      {inYaml && !fixed ? <ManagedByOperator database={database} onYaml={onYaml} /> : null}
-      {unread ? null : (
-        <ReadOnlySettings value={fixed || inYaml}>
-          <Version project={project} database={database} />
-          <Compute
-            project={project}
-            database={database}
-            values={value}
-            problems={problems}
-            onChange={change}
-          />
-          <Disk project={project} database={database} values={value} onChange={change} />
-        </ReadOnlySettings>
-      )}
-      <SettingsGroup title={t("settings.group.advanced")}>
-        <YamlRow onOpen={onYaml} />
-      </SettingsGroup>
-      <NameAndDeletion
-        renaming={renaming}
-        createdAt={database.createdAt}
-        name={value.name}
-        onName={(name) => change({ name })}
-        remove={
-          inYaml ? undefined : { label: t("db.delete"), hint: t("settings.deleteHint"), onDelete }
-        }
-      />
-      <EditBar {...bar} />
-      {dialog}
+      <div className="flex min-w-0 flex-col gap-8">
+        <WhyFixed tool={renaming.tool} gate={gate} />
+        {inYaml && !fixed ? <ManagedByOperator project={project} database={database} /> : null}
+        {unread ? null : (
+          <ReadOnlySettings value={fixed || inYaml}>
+            <Version project={project} database={database} />
+            <Compute
+              project={project}
+              database={database}
+              values={value}
+              problems={problems}
+              onChange={change}
+            />
+            <Disk project={project} database={database} values={value} onChange={change} />
+          </ReadOnlySettings>
+        )}
+        <SettingsGroup title={t("settings.group.advanced")}>
+          <YamlRow project={project} root={databaseRef(database)} />
+          {unread ? null : <Commands project={project} database={database} />}
+        </SettingsGroup>
+        <NameAndDeletion
+          renaming={renaming}
+          createdAt={database.createdAt}
+          name={value.name}
+          onName={(name) => change({ name })}
+          remove={
+            inYaml ? undefined : { label: t("db.delete"), hint: t("settings.deleteHint"), onDelete }
+          }
+        />
+        <EditBar {...bar} />
+        {dialog}
+      </div>
     </ReadOnlySettings>
   )
 }
@@ -279,13 +258,18 @@ function useSaid(database: Database, before: Values, value: Values): string[] {
   ]
 }
 
-function ManagedByOperator({ database, onYaml }: { database: Database; onYaml: () => void }) {
+function ManagedByOperator({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const operator = operatorName({ module: database.provider, engine: database.engine })
   return (
     <SettingsGroup title={t("db.managed")}>
       <SettingRow label={t("db.managedBy", operator)} hint={t("db.managedHint")}>
-        <SettingButton onClick={onYaml}>{t("db.editYaml")}</SettingButton>
+        <Link
+          {...objectLink(project, objectKey(databaseAddress(database)), databaseRef(database))}
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+        >
+          {t("db.editYaml")}
+        </Link>
       </SettingRow>
     </SettingsGroup>
   )
@@ -586,31 +570,34 @@ function ReservedRow({
   )
 }
 
+/** What to type for the same database with kubectl. */
 function Commands({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const { describe, shell } = commands(project, database)
-  const rows = [
-    { label: t("db.command.describe"), command: describe },
-    { label: t("db.command.shell"), command: shell },
-  ]
   return (
-    <section aria-labelledby="db-commands" className="flex flex-col gap-3">
-      <SectionHeader id="db-commands" title={t("db.commands")} />
-      <ul className="flex flex-col gap-3">
-        {rows.map((row) => (
-          <li key={row.label} className="flex flex-col gap-1.5">
-            <span className="type-meta text-muted-foreground">{row.label}</span>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/40 py-1.5 pr-1.5 pl-3">
-              <code className="min-w-48 flex-1 type-mono break-all" translate="no">
-                {row.command}
-              </code>
-              <div className="ml-auto flex items-center">
-                <CopyText value={() => row.command} label={t("common.copy")} />
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <ReadOnlySettings value={false}>
+      <CommandRow label={t("db.command.describe")} command={describe} />
+      <CommandRow label={t("db.command.shell")} command={shell} />
+    </ReadOnlySettings>
+  )
+}
+
+function CommandRow({ label, command }: { label: string; command: string }) {
+  const t = useT()
+  const { copied, copy } = useCopied()
+  const word = t(copied ? "common.copied" : "common.copy")
+  return (
+    <SettingRow
+      label={label}
+      hint={
+        <code className="type-mono break-all" translate="no">
+          {command}
+        </code>
+      }
+    >
+      <SettingButton label={`${word} ${label}`} onClick={() => void copy(command)}>
+        {word}
+      </SettingButton>
+    </SettingRow>
   )
 }

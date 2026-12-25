@@ -9,7 +9,7 @@ import { afterOf, fallback, next, type After, type Open } from "@/components/pla
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
 import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
-import { useI18n, useT } from "@/i18n"
+import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import type { Resume } from "@/model/effects"
 import type { Skipped } from "@/model/managed"
 import { problemText } from "@/model/problem"
@@ -54,7 +54,7 @@ export interface PlanHooks {
   /** The person confirmed the plan, and its apply starts. */
   onConfirmed?: () => void
   /** An apply that did not write everything it was asked to. */
-  onFailed?: () => void
+  onFailed?: (problem: Problem) => void
 }
 
 /** The plan on screen, and how to show one again: here while mounted, else in the shell's. What
@@ -94,10 +94,11 @@ export function usePlanner(
     onApplied,
     hooks,
   })
-  /** True when the ask waits in the draft instead of opening the dialog. */
-  const plan = (ask: PlanAsk): boolean => {
+  /** True when the ask waits in the draft instead of opening the dialog. `follows` is for what the
+   * page knows only as it asks: `onApplied` and `hooks` do not see a state set in the same step. */
+  const plan = (ask: PlanAsk, follows?: After): boolean => {
     if (!direct && draft?.stage(ask)) return true
-    show(ask)
+    show(ask, undefined, follows)
     return false
   }
   const dialog = open ? (
@@ -115,6 +116,12 @@ export function usePlanner(
   return { plan, reopen: again, close, dialog, fields: refusal?.fields ?? [], refusal }
 }
 
+/** Says as a toast why the changes to plan could not be read. */
+export const toastRefusal = (t: Translate, locale: Locale) => (error: unknown) => {
+  const text = problemText(t, locale, toProblem(error))
+  toast.error(text.headline, { description: text.why ?? text.fix })
+}
+
 /** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */
 export function useDraftPlanner(project: string, onApplied?: () => void) {
   const t = useT()
@@ -123,10 +130,7 @@ export function useDraftPlanner(project: string, onApplied?: () => void) {
   const ask = (request: Promise<Schemas.Draft>, plan: Omit<PlanAsk, "changes">) => {
     void request
       .then(({ changes }) => planner.plan({ ...plan, changes }))
-      .catch((error: unknown) => {
-        const text = problemText(t, locale, toProblem(error))
-        toast.error(text.headline, { description: text.why ?? text.fix })
-      })
+      .catch(toastRefusal(t, locale))
   }
   return { ...planner, ask }
 }

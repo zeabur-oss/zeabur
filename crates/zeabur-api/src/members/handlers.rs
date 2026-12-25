@@ -47,7 +47,16 @@ pub(crate) fn issuer_of(links: &SetupLinks) -> Result<String, ApiError> {
     })
 }
 
-/// Who the person is to Kubernetes; empty when the cluster will not say.
+/// Who the person is to Kubernetes, for a check that needs to know.
+async fn known_you(cluster: &dyn Cluster) -> Result<String, ApiError> {
+    cluster
+        .whoami()
+        .await
+        .map(|i| i.username)
+        .map_err(|e| ApiError::from(e.into_problem("your identity")))
+}
+
+/// Who the person is to Kubernetes, to show; empty when the cluster will not say.
 pub(crate) async fn you(cluster: &dyn Cluster) -> String {
     cluster.whoami().await.map_or_default(|i| i.username)
 }
@@ -201,11 +210,7 @@ pub(crate) async fn setup_link(
     let identity = &state.settings.identity;
     let namespace = identity.namespace.as_str();
     let issuer = issuer_of(&setup_links(cluster.as_ref(), identity).await)?;
-    let (directory, me) = futures_util::join!(
-        directory(cluster.as_ref(), namespace),
-        you(cluster.as_ref())
-    );
-    let directory = directory?;
+    let directory = directory(cluster.as_ref(), namespace).await?;
     let Some(user) = user_object(cluster.as_ref(), namespace, &username).await? else {
         return Err(no_member(&username));
     };
@@ -216,7 +221,7 @@ pub(crate) async fn setup_link(
         INVITE_SECONDS
     };
     if link.reset {
-        if me == format!("{USER_PREFIX}{username}") {
+        if known_you(cluster.as_ref()).await? == format!("{USER_PREFIX}{username}") {
             return Err(refuse(
                 "You cannot reset your own account: it would remove the passkey you are using.",
                 "Add a passkey from your account instead, or ask another admin.",
@@ -297,9 +302,9 @@ pub(crate) async fn remove_passkey(
     let namespace = state.settings.identity.namespace.as_str();
     let (directory, me) = futures_util::join!(
         directory(cluster.as_ref(), namespace),
-        you(cluster.as_ref())
+        known_you(cluster.as_ref())
     );
-    let directory = directory?;
+    let (directory, me) = (directory?, me?);
     let found = credential(&directory, &username, &id)?;
     check_removal(&directory, found, &me)?;
     delete(cluster.as_ref(), IdentityKind::Credential, namespace, found).await?;

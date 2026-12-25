@@ -475,6 +475,7 @@ mod tests {
     fn opening_a_port_is_found_and_closing_one_is_not() {
         let port = |remove| {
             json!([{"op": "publicPort", "workload": web(), "service": "web", "port": 25565,
+                    "protocol": "TCP",
                     "remove": remove}])
         };
         assert_eq!(features(port(false)), [Feature::PublicPortOpened]);

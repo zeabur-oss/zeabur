@@ -138,12 +138,11 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const here = (at: { name: string }) => at.name === node.name
   const problems =
     useQuery(clusterProblemsQuery).data?.items.filter((problem) => problem.nodes?.some(here)) ?? []
-  const items = nodeItems(t, write, {
-    attention: data.attention.flatMap((group) => {
-      const nodes = group.nodes.filter((at) => at.node === node.name)
-      return nodes.length > 0 && !MAINTENANCE.has(group.kind) ? [{ ...group, nodes }] : []
-    }),
+  const attention = data.attention.flatMap((group) => {
+    const nodes = group.nodes.filter((at) => at.node === node.name)
+    return nodes.length > 0 && !MAINTENANCE.has(group.kind) ? [{ ...group, nodes }] : []
   })
+  const items = nodeItems(t, write, { attention }, problems)
   const maintenance = node.issues.find((issue) => MAINTENANCE.has(issue.kind))
   if (problems.length + items.length === 0 && !maintenance) return null
   return (

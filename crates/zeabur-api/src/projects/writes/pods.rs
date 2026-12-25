@@ -34,7 +34,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, WriteRequest};
 use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, Target, Write};
 
-use super::creations::without_secret_values;
+use super::creations::secret_values;
 use crate::cluster::capacity::{Amount, bytes, millicores, pod_amounts};
 use crate::error::ApiError;
 
@@ -139,21 +139,19 @@ fn added<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Added<'p>>, Ap
                 template,
                 claims: after.claims,
                 pods,
-                change: object.change.or_else(|| changed_by(request, object)),
+                change: object.change.or_else(|| scaled_by(request, object)),
             });
         }
     }
     Ok(added)
 }
 
-/// The change of `request` that scales or edits `object`.
-fn changed_by(request: &PlanRequest, object: &PlannedObject) -> Option<usize> {
+/// The change of `request` that scales `object`.
+fn scaled_by(request: &PlanRequest, object: &PlannedObject) -> Option<usize> {
     let target = &object.target;
     request.changes.iter().position(|change| {
         matches!(change, Change::Scale { workload, .. }
             if workload.kind.as_str() == target.kind && workload.name == target.name)
-            || matches!(change, Change::Edit { resource, name, .. }
-                if resource.resource == target.plural && *name == target.name)
     })
 }
 
@@ -240,12 +238,13 @@ async fn admitted(
             Ok((pod, written.warnings))
         }
         Err(error) => {
-            let mut problem = refused(cluster, &super::shown(&target), &write, error).await;
+            let what = super::shown(&target);
+            let mut problem = refused(cluster, &what, &write, error, &secret_values(plan)).await;
             if !matches!(problem.kind, Kind::QuotaExceeded | Kind::PolicyDenied) {
                 return Ok((None, Vec::new()));
             }
             problem.at = at(workload);
-            Err(ApiError::from(without_secret_values(problem, plan)))
+            Err(ApiError::from(problem))
         }
     }
 }

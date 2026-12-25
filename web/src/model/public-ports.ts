@@ -7,26 +7,34 @@ const EXTERNAL = rules["PublicPortChange.external"]
 /** Whether the Service is one that a public port made, and so can be closed. */
 export const isOpened = (e: Endpoint): boolean => !!e.opens
 
+/** A port as a sentence names it: `53`, or `53/UDP` when it is not TCP. */
+export const portName = (port: number, protocol: Schemas.TransportProtocol): string =>
+  protocol === "TCP" ? String(port) : `${port}/${protocol}`
+
 /** A Service port that a public port can open. */
 export interface PortChoice {
   value: string
   label: string
   from: string
   port: number
+  protocol: Schemas.TransportProtocol
 }
 
 /** The ports of `endpoints` that no public port in `open` opens yet. */
 export function portChoices(endpoints: Endpoint[], open: Endpoint[]): PortChoice[] {
-  const isOpen = (from: string, port: number) =>
-    open.some((e) => e.opens?.service === from && e.opens.port === port)
+  const isOpen = (from: string, { port, transport }: Schemas.Port) =>
+    open.some(
+      ({ opens }) => opens?.service === from && opens.port === port && opens.protocol === transport,
+    )
   return endpoints.flatMap((e) =>
     e.ports
-      .filter((p) => !isOpen(e.name, p.port))
+      .filter((p) => !isOpen(e.name, p))
       .map((p) => ({
-        value: `${e.name}/${p.port}`,
-        label: `${e.name}:${p.port} ${p.protocol}`,
+        value: `${e.name}/${p.port}/${p.transport}`,
+        label: `${e.name}:${p.port} ${p.transport === "TCP" ? p.protocol : p.transport}`,
         from: e.name,
         port: p.port,
+        protocol: p.transport,
       })),
   )
 }
@@ -50,6 +58,7 @@ export function openPortChange(
     workload,
     service: choice.from,
     port: choice.port,
+    protocol: choice.protocol,
     ...(external === undefined || external === choice.port ? {} : { external }),
   }
 }

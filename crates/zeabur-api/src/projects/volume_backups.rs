@@ -4,8 +4,8 @@
 //!   bucket: a Secret with the bucket's keys and the restic repository's password, a `PodConfig`
 //!   when the pods may not run as root, the claim labelled for selection, and a `Schedule` that
 //!   backs up that claim alone and prunes by its retention [k8up-api].
-//! - `POST /projects/{p}/volumes/{claim}/backups/stop/plan`: the deletes of the claim's own
-//!   `Schedule` and its `PodConfig`.
+//! - `POST /projects/{p}/volumes/{claim}/backups/stop/plan`: the deletes of the `Schedule` that
+//!   backs up the claim alone and of the `PodConfig` made for it.
 //! - `POST /projects/{p}/volumes/{claim}/backups/now/plan`: a `Backup` that runs the claim's
 //!   schedule once.
 //!
@@ -26,7 +26,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject};
 use zeabur_modules::database_backups::Time;
 use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
@@ -185,6 +185,11 @@ fn check(claim: &str, form: &VolumeBackupForm) -> Result<(), ApiError> {
         ));
     }
     Ok(())
+}
+
+/// The label of what is made to back `claim` up, and of the claim itself.
+fn made_for(claim: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([(VOLUME_LABEL.to_owned(), claim.to_owned())])
 }
 
 /// The bucket and folder, as K8up's `bucket` field takes them: restic reads a path after it.
@@ -421,20 +426,18 @@ pub(crate) async fn draft(
         fs_group,
     } = form.run_as
     {
-        changes.push(created(
-            &restricted_pods(&name, user, group, fs_group),
-            "K8up PodConfig",
-        )?);
+        let mut pod_config = restricted_pods(&name, user, group, fs_group);
+        pod_config.metadata.labels = Some(made_for(&claim));
+        changes.push(created(&pod_config, "K8up PodConfig")?);
     }
     changes.push(Change::LabelVolume(LabelVolumeChange {
         claim: claim.clone(),
-        labels: BTreeMap::from([(VOLUME_LABEL.to_owned(), claim.clone())]),
+        labels: made_for(&claim),
         annotations: BTreeMap::from([(BACKUP_ANNOTATION.to_owned(), "true".to_owned())]),
     }));
-    changes.push(created(
-        &schedule(&name, &project, &claim, &form),
-        "K8up Schedule",
-    )?);
+    let mut schedule = schedule(&name, &project, &claim, &form);
+    schedule.metadata.labels = Some(made_for(&claim));
+    changes.push(created(&schedule, "K8up Schedule")?);
     Ok(Json(Draft::of(changes)))
 }
 
@@ -461,9 +464,38 @@ fn deleted(resource: &str, name: String) -> Change {
     }
 }
 
-/// The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-/// `Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-/// backups taken. Nothing is written.
+/// Every `Schedule` of `project`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a module reads any kind through the generic list path"
+)]
+async fn schedules(cluster: &dyn Cluster, project: &str) -> Result<Vec<DynamicObject>, ApiError> {
+    let [schedules] = read_all(cluster, [&k8up::SCHEDULES], Some(project), &mut Vec::new())
+        .await
+        .map_err(|e| ApiError::from(e.into_problem(&format!("backups of {project}"))))?
+        .map_err(|status| {
+            ApiError::from(Problem::new(
+                Kind::from_status(&status.reason, status.code),
+                status.message,
+            ))
+        })?;
+    Ok(schedules)
+}
+
+/// Whether Zeabur made `PodConfig` `name` for `claim`. One that could not be read counts as not.
+async fn made_pod_config(cluster: &dyn Cluster, project: &str, name: &str, claim: &str) -> bool {
+    let found = cluster
+        .find_object(&k8up::POD_CONFIGS.resource(), Some(project), name)
+        .await;
+    found
+        .ok()
+        .flatten()
+        .is_some_and(|p| zeabur_plan::made_for(&p.metadata, None, Some((VOLUME_LABEL, claim))))
+}
+
+/// The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
+/// that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
+/// uses it. The Secret stays: its password restores the backups taken. Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/stop/plan", tag = "projects",
     operation_id = "planStopVolumeBackups",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -473,29 +505,19 @@ pub(crate) async fn stop(
     Person(cluster): Person,
     Path((project, claim)): Path<(String, String)>,
 ) -> Result<Json<Draft>, ApiError> {
-    let name = k8up::schedule_name(&claim);
-    let object = cluster
-        .find_object(&k8up::SCHEDULES.resource(), Some(&project), &name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("backup schedule {name}"),
-                get_read(
-                    k8up::SCHEDULES.group,
-                    k8up::SCHEDULES.resource,
-                    Some(&project),
-                    &name,
-                ),
-            )
-        })?
-        .ok_or_else(|| missing(&project, &format!("backup schedule {name}")))?;
-    // A schedule that does not read names no PodConfig that Zeabur knows of; it still goes.
-    let pod_config = zeabur_modules::try_parsed(&object)
-        .ok()
-        .and_then(|schedule| k8up::pod_config(&schedule));
-    let mut changes = vec![deleted(k8up::SCHEDULES.resource, name)];
-    changes.extend(pod_config.map(|name| deleted("podconfigs", name)));
+    let schedules = schedules(cluster.as_ref(), &project).await?;
+    let stop = k8up::stop(&schedules, &claim).ok_or_else(|| {
+        missing(
+            &project,
+            &format!("backup schedule for claim {claim} alone"),
+        )
+    })?;
+    let mut changes = vec![deleted(k8up::SCHEDULES.resource, stop.schedule)];
+    if let Some(name) = stop.pod_config
+        && made_pod_config(cluster.as_ref(), &project, &name, &claim).await
+    {
+        changes.push(deleted(k8up::POD_CONFIGS.resource, name));
+    }
     Ok(Json(Draft::of(changes)))
 }
 
@@ -528,15 +550,7 @@ pub(crate) async fn now(
             )
         })?
         .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
-    let [schedules] = read_all(cluster, [&k8up::SCHEDULES], Some(&project), &mut Vec::new())
-        .await
-        .map_err(|e| ApiError::from(e.into_problem(&format!("backups of {project}"))))?
-        .map_err(|status| {
-            ApiError::from(Problem::new(
-                Kind::from_status(&status.reason, status.code),
-                status.message,
-            ))
-        })?;
+    let schedules = schedules(cluster, &project).await?;
     let volume = k8up::Volume {
         name: claim.clone(),
         labels: source.metadata.labels.unwrap_or_default(),

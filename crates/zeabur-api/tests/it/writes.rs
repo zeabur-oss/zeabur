@@ -13,7 +13,8 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::sync::Semaphore;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
-    use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
+    use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace};
+    use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
@@ -718,6 +719,167 @@ mod tests {
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
+    /// Edits of several objects are one plan. When kube-apiserver refuses one of them, the answer
+    /// names that edit and its field, so an editor can mark the line, and no object is written.
+    #[tokio::test]
+    async fn a_refused_edit_among_several_is_named_with_its_field() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.deployments.push(deployment("worker", &json!({})));
+        });
+        let edit = |name: &str, field: &str| {
+            json!({"op": "edit", "name": name, "specOnly": true,
+                "resource": {"group": "apps", "version": "v1", "resource": "deployments",
+                             "kind": "Deployment"},
+                "yaml": format!("spec:\n  {field}: 3\n")})
+        };
+        let request = json!({"changes": [edit("web", "replicas"), edit("worker", "replica")]});
+
+        let (status, problem) = post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(
+            problem["at"],
+            json!({"change": 1, "field": "spec.replica"}),
+            "{problem}"
+        );
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
+    /// Two people edit one ConfigMap. The second one's review keeps the first one's change, or is
+    /// refused at the field that both changed.
+    #[tokio::test]
+    async fn an_edit_of_yaml_says_what_it_shuts_off_or_removes() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let map = json!({"metadata": {"name": "flags", "namespace": "shop"},
+                "data": {"A": "1", "B": "1"}});
+            objects
+                .config_maps
+                .push(serde_json::from_value(map).unwrap());
+            let ingress = json!({"metadata": {"name": "web", "namespace": "shop"},
+                "spec": {"rules": [{"host": "a.test"}]}});
+            objects
+                .ingresses
+                .push(serde_json::from_value(ingress).unwrap());
+        });
+        let reasons = async |group: &str, resource: &str, name: &str, object: Value| {
+            let change = json!({"op": "edit", "name": name, "yaml": object.to_string(),
+                "resource": {"group": group, "version": "v1", "resource": resource}});
+            let request = json!({"changes": [change]});
+            let (status, planned) =
+                post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
+            let reasons = planned["risk"]["reasons"].as_array().unwrap().clone();
+            reasons
+                .iter()
+                .map(|r| r["reason"].clone())
+                .collect::<Vec<_>>()
+        };
+        let scaled = |replicas: i32| {
+            let mut web = serde_json::to_value(deployment("web", &json!({"app": "web"}))).unwrap();
+            web["spec"]["replicas"] = json!(replicas);
+            web
+        };
+        let flags = |data: Value| {
+            json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "flags"},
+                "data": data})
+        };
+        let ingress = |host: &str| {
+            json!({"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+                "metadata": {"name": "web"}, "spec": {"rules": [{"host": host}]}})
+        };
+
+        assert_eq!(
+            reasons("apps", "deployments", "web", scaled(4)).await,
+            ["yamlEdit"]
+        );
+        assert_eq!(
+            reasons("apps", "deployments", "web", scaled(0)).await,
+            ["yamlEdit", "scaleToZero"]
+        );
+        assert_eq!(
+            reasons(
+                "",
+                "configmaps",
+                "flags",
+                flags(json!({"A": "2", "B": "1"}))
+            )
+            .await,
+            ["yamlEdit"]
+        );
+        assert_eq!(
+            reasons("", "configmaps", "flags", flags(json!({"A": "1"}))).await,
+            ["yamlEdit", "deletesKeys"]
+        );
+        assert_eq!(
+            reasons("networking.k8s.io", "ingresses", "web", ingress("b.test")).await,
+            ["yamlEdit", "removesDomain"]
+        );
+    }
+
+    #[tokio::test]
+    async fn an_edit_begun_before_another_change_keeps_that_change() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let data = BTreeMap::from([
+                ("A".to_owned(), "2".to_owned()),
+                ("B".to_owned(), "1".to_owned()),
+            ]);
+            s.objects
+                .get_mut("shop")
+                .unwrap()
+                .config_maps
+                .push(ConfigMap {
+                    metadata: ObjectMeta {
+                        name: Some("flags".to_owned()),
+                        namespace: Some("shop".to_owned()),
+                        ..ObjectMeta::default()
+                    },
+                    data: Some(data),
+                    ..ConfigMap::default()
+                });
+        });
+        let yaml = |a: &str, b: &str| {
+            format!(
+                "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: flags\ndata:\n  A: '{a}'\n  B: '{b}'\n"
+            )
+        };
+        let request = |yaml: String, base: String| {
+            json!({"changes": [{"op": "edit", "name": "flags", "yaml": yaml, "base": base,
+                "resource": {"group": "", "version": "v1", "resource": "configmaps", "kind": "ConfigMap"}}]})
+        };
+        let plan = "/api/v1/projects/shop/plan";
+
+        let (status, planned) = post(
+            app(&cluster),
+            plan,
+            &request(yaml("1", "5"), yaml("1", "1")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(
+            planned["objects"][0]["after"]["data"],
+            json!({"A": "2", "B": "5"}),
+            "{planned}"
+        );
+
+        let (status, problem) = post(
+            app(&cluster),
+            plan,
+            &request(yaml("3", "1"), yaml("1", "1")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            problem["at"],
+            json!({"change": 0, "field": "data.A"}),
+            "{problem}"
+        );
+    }
+
     /// Basic auth on an `HTTPRoute` is refused by Zeabur's planner, not by the cluster: the
     /// problem says so and carries the planner's code, and nothing reaches the cluster.
     #[tokio::test]
@@ -935,15 +1097,16 @@ mod tests {
         let planned = plan(
             &app,
             &json!({"changes": [{"op": "publicPort",
-                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080}]}),
+                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080,
+                "protocol": "TCP"}]}),
         )
         .await;
         assert_eq!(
             planned["warnings"],
             json!([
-                {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 8080, "health": "warn"},
+                {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 8080, "protocol": "TCP", "health": "warn"},
                 {"type": "publicPortBlocked", "workload": {"kind": "Deployment", "name": "web"},
-                    "port": 8080, "policies": ["web-isolate"]}
+                    "port": 8080, "protocol": "TCP", "policies": ["web-isolate"]}
             ]),
             "{planned}"
         );
@@ -982,7 +1145,8 @@ mod tests {
             app.clone(),
             "/api/v1/projects/shop/plan",
             &json!({"changes": [{"op": "publicPort",
-                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080}]}),
+                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080,
+                "protocol": "TCP"}]}),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
@@ -1141,6 +1305,22 @@ mod tests {
                 .unwrap(),
             );
             let objects = s.objects.get_mut("shop").unwrap();
+            objects.stateful_sets.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "mongo-rs0", "namespace": "shop", "uid": "u-mongo-rs0",
+                        "ownerReferences": [{"apiVersion": "psmdb.percona.com/v1",
+                            "kind": "PerconaServerMongoDB", "name": "mongo", "uid": "u-mongo",
+                            "controller": true}]},
+                    "spec": {"replicas": 2, "serviceName": "mongo-rs0",
+                        "selector": {"matchLabels": {"app": "mongo-rs0"}},
+                        "template": {"metadata": {"labels": {"app": "mongo-rs0"}},
+                            "spec": {"containers": [{"name": "mongod", "image": "mongod:8"}]}},
+                        "volumeClaimTemplates": [{"metadata": {"name": "mongod-data"},
+                            "spec": {"accessModes": ["ReadWriteOnce"],
+                                "resources": {"requests": {"storage": "1Gi"}}}}]}
+                }))
+                .unwrap(),
+            );
             for (i, name) in [
                 "mongod-data-mongo-rs0-0",
                 "mongod-data-mongo-rs0-1",
@@ -1242,6 +1422,38 @@ mod tests {
         );
     }
 
+    /// A claim of a third member, from before the MongoDB had two, stays and is offered.
+    #[tokio::test]
+    async fn a_claim_no_member_of_the_mongodb_uses_goes_only_when_chosen() {
+        let cluster = cluster();
+        with_mongodb(&cluster, &json!([]));
+        cluster.update(|s| {
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            let mut older = claims[0].clone();
+            older.metadata.name = Some("mongod-data-mongo-rs0-2".to_owned());
+            older.metadata.uid = Some("u-older".to_owned());
+            claims.push(older);
+        });
+        let app = app(&cluster);
+        let mut request = delete(&mongodbs(), "mongo", None);
+        request["changes"][0]["owned"] = json!(true);
+        let older = json!({"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-2"});
+        let goes = |planned: &Value| {
+            let mut objects = planned["objects"].as_array().unwrap().iter();
+            objects.any(|o| o["target"]["name"] == older["name"])
+        };
+        let planned = plan(&app, &request).await;
+        assert!(!goes(&planned), "{planned}");
+        let stays = json!({"type": "stays", "object": older, "reason": "notSelected"});
+        assert!(
+            planned["warnings"].as_array().unwrap().contains(&stays),
+            "{planned}"
+        );
+        request["changes"][0]["with"] = json!([older]);
+        let planned = plan(&app, &request).await;
+        assert!(goes(&planned), "{planned}");
+    }
+
     /// Given a MongoDB with the finalizer, when it is deleted, then the plan deletes only the
     /// MongoDB and says its data claims go with it: the operator deletes them.
     #[tokio::test]
@@ -1256,6 +1468,7 @@ mod tests {
             json!([{"type": "deletesDependents",
                 "target": {"kind": "PerconaServerMongoDB", "name": "mongo"},
                 "dependents": [
+                    {"kind": "StatefulSet", "name": "mongo-rs0"},
                     {"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-0"},
                     {"kind": "PersistentVolumeClaim", "name": "mongod-data-mongo-rs0-1"}]}])
         );

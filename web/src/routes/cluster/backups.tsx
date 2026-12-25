@@ -223,20 +223,24 @@ function Installed({
 }) {
   const t = useT()
   const [editing, setEditing] = useState<Editing>()
-  const cause = causeOf(data, projects.rows)
+  const cause = causeOf(data, projects.rows, projects.live.isSuccess)
   const step = useStep(data, cause, onPlan, setEditing)
   const unreadable = unreadableObjects(data)
   const stopped = !["ok", "running", "waiting", "data", "unknown"].includes(cause.kind)
   return (
     <>
-      <CauseCard cause={cause} data={data} gate={gate} onStep={step}>
-        {unreadable.length > 0 ? (
-          <p className="type-meta text-secondary" translate="no">
-            {t("clusterBackups.unreadable", unreadable.map((o) => o.name).join(", "))}
-          </p>
-        ) : null}
-        <RefusedKinds errors={data.errors} />
-      </CauseCard>
+      {cause.kind === "unknown" && projects.live.isPending ? (
+        <LoadingRows label={t("cluster.backups")} rows={1} />
+      ) : (
+        <CauseCard cause={cause} data={data} gate={gate} onStep={step}>
+          {unreadable.length > 0 ? (
+            <p className="type-meta text-secondary" translate="no">
+              {t("clusterBackups.unreadable", unreadable.map((o) => o.name).join(", "))}
+            </p>
+          ) : null}
+          <RefusedKinds errors={data.errors} />
+        </CauseCard>
+      )}
       <ProjectRestores data={data} gate={restoreGate} onPlan={onPlan} />
       <ProjectsSection
         projects={projects}

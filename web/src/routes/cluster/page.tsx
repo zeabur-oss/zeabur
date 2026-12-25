@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { clusterAlertsQuery, clusterGapsQuery, clusterProblemsQuery } from "@/api/queries"
+import { clusterAlertsQuery, clusterGapsQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Unusable } from "@/components/refused"
 import { folded, hasNews } from "@/model/alerts"
@@ -66,20 +66,16 @@ const ATTENTION_SHOWN = 5
 
 /** The cluster's own problems, then its maintenance. */
 function useRows() {
-  const attention = useAttention()
-  const list = useQuery(clusterProblemsQuery)
-  const problems = list.data?.items.filter((problem) => !problem.project) ?? []
+  const { problems, items, ...read } = useAttention()
   return {
-    pending: attention.pending || list.isPending,
-    checked: attention.checked && list.data?.errors.length === 0,
-    unreachable: attention.unreachable,
+    ...read,
     rows: [
       ...problems.map((problem) => ({
         key: problem.id,
         health: problem.diagnosis.severity,
         problem,
       })),
-      ...attention.items.map((item) => ({ key: item.key, health: item.health, item })),
+      ...items.map((item) => ({ key: item.key, health: item.health, item })),
     ],
   }
 }
@@ -111,7 +107,7 @@ function Attention() {
           }
         </FoldedRows>
         {checked ? null : (
-          <p className="px-5 py-3 type-meta text-secondary">{t("cluster.notChecked")}</p>
+          <p className="px-5 py-3 type-meta text-secondary">{t("cluster.partlyChecked")}</p>
         )}
       </Sheet>
     </Section>
