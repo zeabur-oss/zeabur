@@ -298,7 +298,7 @@ spec:
           db: app
   backup:
     enabled: false
-    image: percona/percona-backup-mongodb:2.17.1
+    image: percona/percona-backup-mongodb:2.15.0
 ```
 
 With only one or two replicas, add `unsafeFlags.replsetSize: true`. For MongoDB 7.0, use `percona/percona-server-mongodb:7.0.43-23`; it doesn't need `GLIBC_TUNABLES`. The operator stores the `app` user's password in the `app` key of `catalog-custom-user-secret`. Services connect to `catalog-rs0` on port 27017.

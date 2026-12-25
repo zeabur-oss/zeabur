@@ -69,7 +69,7 @@
             ],
             "backup": {
               "enabled": true,
-              "image": "percona/percona-backup-mongodb:2.17.1",
+              "image": "percona/percona-backup-mongodb:2.15.0",
               "storages": {
                 "backups": {
                   "type": "s3",
