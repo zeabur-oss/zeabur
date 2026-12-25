@@ -24,7 +24,7 @@ export function Relation({ placement, of, root }: { placement: Placement; of: Re
         </span>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80">
-        <ul className="flex flex-col gap-1 text-xs wrap-anywhere">
+        <ul className="flex flex-col gap-2 px-2 py-1.5 text-xs wrap-anywhere">
           {words.map((line) => (
             <li key={line}>{line}</li>
           ))}

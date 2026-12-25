@@ -332,7 +332,7 @@ function usePlan(
   const action = (
     <ApplyButton
       plan={plan}
-      high={!ask.summary?.rows && cutsOff(plan.data?.risk)}
+      calm={!!ask.summary?.rows}
       unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
@@ -410,13 +410,14 @@ const cutsOff = (risk?: Schemas.Risk) =>
 /** The plan's apply button; none for a plan the cluster refused. */
 function ApplyButton({
   plan,
-  high,
+  calm,
   unconfirmed,
   label,
   onClick,
 }: {
-  plan: { data?: unknown; isError: boolean; isFetching: boolean }
-  high: boolean
+  plan: { data?: Schemas.PlanResponse; isError: boolean; isFetching: boolean }
+  /** Its rows already say what is at risk. */
+  calm: boolean
   unconfirmed: boolean
   label: string
   onClick: () => void
@@ -425,7 +426,7 @@ function ApplyButton({
   return (
     <Button
       size="sm"
-      variant={high ? "destructive" : "default"}
+      variant={!calm && cutsOff(plan.data?.risk) ? "destructive" : "default"}
       disabled={!plan.data || plan.isFetching || unconfirmed}
       onClick={onClick}
     >
