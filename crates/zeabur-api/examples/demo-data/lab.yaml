@@ -63,6 +63,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-38d
+  annotations:
+    deployment.kubernetes.io/revision: "2"
   generation: 3
   labels:
     app.kubernetes.io/name: crasher
@@ -70,6 +72,16 @@ metadata:
   name: crasher
   uid: deployment-crasher
   namespace: lab
+  managedFields:
+    - manager: zeabur
+      operation: Apply
+      apiVersion: apps/v1
+      time: now-13m
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:spec:
+          f:template:
+            f:spec: {}
 spec:
   replicas: 1
   selector:
@@ -82,7 +94,10 @@ spec:
     spec:
       containers:
         - env: []
-          image: ghcr.io/example/crasher:0.1.0
+          envFrom:
+            - configMapRef:
+                name: crasher-config
+          image: ghcr.io/example/crasher:3.2.0
           name: crasher
           ports:
             - containerPort: 3000
@@ -372,7 +387,7 @@ status:
 apiVersion: v1
 kind: Pod
 metadata:
-  creationTimestamp: now-1d9h47m
+  creationTimestamp: now-13m
   labels:
     app: crasher
     pod-template-hash: 6949b848bd
@@ -401,7 +416,7 @@ status:
           startedAt: now-2m
       name: crasher
       ready: false
-      restartCount: 541
+      restartCount: 6
       state:
         waiting:
           reason: CrashLoopBackOff
@@ -919,6 +934,37 @@ metadata:
   annotations:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-38d
+  name: crasher-5d7f6c9b44
+  uid: replicaset-crasher-5d7f6c9b44
+  namespace: lab
+  ownerReferences:
+    - apiVersion: apps/v1
+      controller: true
+      kind: Deployment
+      name: crasher
+      uid: deployment-crasher
+spec:
+  selector:
+    matchLabels:
+      app: crasher
+  template:
+    metadata:
+      labels:
+        app: crasher
+    spec:
+      containers:
+        - image: ghcr.io/example/crasher:3.1.4
+          envFrom:
+            - configMapRef:
+                name: crasher-config
+          name: crasher
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  annotations:
+    deployment.kubernetes.io/revision: "2"
+  creationTimestamp: now-13m
   name: crasher-6949b848bd
   uid: replicaset-crasher-6949b848bd
   namespace: lab
@@ -938,7 +984,10 @@ spec:
         app: crasher
     spec:
       containers:
-        - image: ghcr.io/example/crasher:0.1.0
+        - image: ghcr.io/example/crasher:3.2.0
+          envFrom:
+            - configMapRef:
+                name: crasher-config
           name: crasher
 ---
 apiVersion: apps/v1
@@ -1061,4 +1110,41 @@ regarding:
   namespace: lab
 reportingController: kubelet
 reportingInstance: node-1
+type: Warning
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  creationTimestamp: now-38d
+  managedFields:
+    - manager: kubectl-edit
+      operation: Update
+      apiVersion: v1
+      time: now-2d
+      fieldsType: FieldsV1
+      fieldsV1:
+        f:data: {}
+  name: crasher-config
+  namespace: lab
+data:
+  REPORT_FORMAT: pdf
+---
+apiVersion: events.k8s.io/v1
+kind: Event
+action: BackOff
+deprecatedCount: 48
+deprecatedFirstTimestamp: now-12m
+deprecatedLastTimestamp: now-1m
+metadata:
+  name: crasher-back-off
+  namespace: lab
+note: Back-off restarting failed container crasher
+reason: BackOff
+regarding:
+  apiVersion: v1
+  kind: Pod
+  name: crasher-6949b848bd-mv6fd
+  namespace: lab
+reportingController: kubelet
+reportingInstance: vps-3
 type: Warning

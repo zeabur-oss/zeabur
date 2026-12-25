@@ -1081,6 +1081,24 @@ export const en = {
   "overview.domainsFailed": "The domains could not be read",
   "overview.restarted": (n: number) => (n === 1 ? "Restarted once." : `Restarted ${n} times.`),
   "overview.why": "Why and what to do",
+  "overview.causeUnknown": "No cause found yet.",
+  "overview.seeDiagnosis": "See the diagnosis",
+  "failure.title": "Diagnosis",
+  "failure.justBefore": (change: string, minutes: number) =>
+    minutes < 1
+      ? `${change} less than a minute before this started`
+      : `${change} ${plural(minutes, "minute", "minutes")} before this started`,
+  "failure.nothingBefore": "No change on record in the hour before this started.",
+  "failure.changes": "Changes before this started",
+  "failure.checks": "What was checked",
+  "failure.topic.logs": "Logs",
+  "failure.topic.config": "Image, variables and secrets",
+  "failure.topic.memory": "Memory",
+  "failure.topic.node": "Server",
+  "failure.topic.history": "Earlier logs",
+  "failure.historyOff": "Not kept: log history is not turned on.",
+  "failure.fixNoLogs":
+    "Have the app write its error to the log before it stops. If a change above could explain this, undo it.",
   "overview.managed": (tool: string) => `Managed by ${tool}`,
   "overview.seeAll": "See all",
   "overview.updateImage": "Update image",
@@ -5820,6 +5838,22 @@ export const en = {
   "sentence.timeline.changed.replicas": () => "Number of replicas changed",
   "sentence.timeline.changed.deployed": () => "New version deployed",
   "sentence.timeline.changed.settings": () => "Settings changed",
+  "sentence.timeline.changed.configMap": (p: P) => `Config file ${p.name} changed`,
+  "sentence.timeline.changed.secret": (p: P) => `Secret ${p.name} changed`,
+  "sentence.failure.check.logs.empty": (p: P) =>
+    `Nothing was logged before it stopped${p.exitCode ? ` (exit code ${p.exitCode})` : ""}.`,
+  "sentence.failure.check.logs.written": (p: P) =>
+    `The last lines before it stopped are in the logs${p.exitCode ? ` (exit code ${p.exitCode})` : ""}.`,
+  "sentence.failure.check.logs.notRead": () => "The logs could not be read.",
+  "sentence.failure.check.config.fine": () =>
+    "The image was downloaded, and the settings the app refers to exist.",
+  "sentence.failure.check.memory.fine": (p: P) =>
+    `Nothing shows that it was stopped for its memory use${p.limit ? ` (maximum ${p.limit})` : ""}.`,
+  "sentence.failure.check.node.fine": (p: P) =>
+    `${p.node} is ready, and has memory and disk space available.`,
+  "sentence.failure.check.node.trouble": (p: P) =>
+    `${p.node} is not ready, is low on memory or disk space, or has a network problem.`,
+  "sentence.failure.check.node.notRead": (p: P) => `The state of ${p.node} could not be read.`,
   "sentence.timeline.release": (p: P) =>
     `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
   "sentence.timeline.write.zeabur": (p: P) => `Zeabur last changed ${p.fields || "it"}.`,

@@ -986,6 +986,21 @@ export const zhCN: Messages = {
   "overview.domainsFailed": "读不到域名",
   "overview.restarted": (n) => `已重新启动 ${n} 次。`,
   "overview.why": "原因和处理方式",
+  "overview.causeUnknown": "尚未找到原因。",
+  "overview.seeDiagnosis": "查看诊断",
+  "failure.title": "诊断",
+  "failure.justBefore": (change, minutes) =>
+    minutes < 1 ? `出现异常前不到 1 分钟，${change}` : `出现异常前 ${minutes} 分钟，${change}`,
+  "failure.nothingBefore": "出现异常前 1 小时内没有变更记录。",
+  "failure.changes": "异常前的变更",
+  "failure.checks": "已检查项目",
+  "failure.topic.logs": "日志",
+  "failure.topic.config": "镜像、环境变量与机密变量",
+  "failure.topic.memory": "内存",
+  "failure.topic.node": "服务器",
+  "failure.topic.history": "更早的日志",
+  "failure.historyOff": "无法查询，尚未启用日志历史记录。",
+  "failure.fixNoLogs": "让程序在停止前把错误写进日志。如果上面的变更可能有关，可以先回滚。",
   "overview.managed": (tool) => `设置由 ${tool} 管理`,
   "overview.seeAll": "查看全部",
   "overview.updateImage": "更新镜像",
@@ -5262,6 +5277,20 @@ export const zhCN: Messages = {
   "sentence.timeline.changed.replicas": () => "调整副本数",
   "sentence.timeline.changed.deployed": () => "部署新版本",
   "sentence.timeline.changed.settings": () => "变更设置",
+  "sentence.timeline.changed.configMap": (p) => `变更配置文件 ${p.name}`,
+  "sentence.timeline.changed.secret": (p) => `变更机密变量 ${p.name}`,
+  "sentence.failure.check.logs.empty": (p) =>
+    `停止前没有写入日志${p.exitCode ? `，退出码 ${p.exitCode}` : ""}。`,
+  "sentence.failure.check.logs.written": (p) =>
+    `可以查看停止前的日志${p.exitCode ? `，退出码 ${p.exitCode}` : ""}。`,
+  "sentence.failure.check.logs.notRead": () => "无法读取日志。",
+  "sentence.failure.check.config.fine": () => "镜像已下载，程序引用的配置值都存在。",
+  "sentence.failure.check.memory.fine": (p) =>
+    `没有迹象表明是因内存用量而停止${p.limit ? `，上限 ${p.limit}` : ""}。`,
+  "sentence.failure.check.node.fine": (p) => `${p.node} 已就绪，内存和磁盘还有空间。`,
+  "sentence.failure.check.node.trouble": (p) =>
+    `${p.node} 未就绪，或内存、磁盘空间不足，或网络异常。`,
+  "sentence.failure.check.node.notRead": (p) => `无法读取 ${p.node} 的状态。`,
   "sentence.timeline.release": (p) =>
     `修订版本 #${p.revision}${p.images ? ` 使用 ${p.images}` : ""}${p.changeCause ? `（${p.changeCause}）` : ""}。`,
   "sentence.timeline.write.zeabur": (p) =>

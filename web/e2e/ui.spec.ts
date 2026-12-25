@@ -970,11 +970,11 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   const status = page
     .getByRole("tabpanel", { name: "Overview" })
     .getByRole("region", { name: "Status" })
-  await expect(status).toContainText(`${failing} keeps crashing and restarting.`, {
+  await expect(status).toContainText("No cause found yet.", {
     timeout: 60_000,
   })
-  await status.getByRole("button", { name: "Why and what to do" }).click()
-  const diagnosis = page.getByRole("dialog", { name: `${failing} keeps crashing and restarting.` })
+  await status.getByRole("button", { name: "See the diagnosis" }).click()
+  const diagnosis = page.getByRole("dialog", { name: "Diagnosis" })
   await expect(diagnosis).toContainText(/It has restarted \d+ times/)
   await expect(diagnosis).toContainText("The error is in the logs of the run before the restart.")
   await diagnosis
