@@ -1957,6 +1957,7 @@ export const zhTW: Messages = {
   "apiTokens.shown.copyKubeconfig": "複製 kubeconfig",
   "apiTokens.shown.download": "下載檔案",
   "apiTokens.shown.token": "權杖",
+  "apiTokens.shown.address": "Kubernetes API 位址",
   "apiTokens.shown.copyAddress": "複製位址",
   "apiTokens.shown.addressHint": "Zeabur 不知道這個叢集的公開位址，請填入程式要連線的位址。",
   "apiTokens.shown.addressProblem": "請填入 https 位址，例如 https://203.0.113.10:6443。",
