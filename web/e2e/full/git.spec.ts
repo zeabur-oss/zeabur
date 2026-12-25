@@ -115,7 +115,10 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
         .toBe(true)
       await developer.goto(`${servicePage}?tab=deployments`)
       await expect(developer.getByRole("main")).toContainText("Built")
-      if (whoami) await expect(developer.getByRole("main")).toContainText("whoami.git@master")
+      if (whoami) {
+        await expect(developer.getByText("github.com/traefik/whoami.git")).toBeVisible()
+        await expect(developer.getByText("Branch master")).toBeVisible()
+      }
     })
   } finally {
     for (const service of made) {
