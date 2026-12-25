@@ -1113,11 +1113,11 @@ export const ProbeHandler = {
 } as const
 
 /**
- * A probe as a person asks for it.
+ * The fields of a probe that a person changes. The probe keeps each field left out.
  */
 export type ProbeRequest = {
   /**
-   * The command, for exec.
+   * The command and its arguments, for exec. No shell reads them.
    * @nullable
    */
   command?: string[] | null
@@ -1126,15 +1126,14 @@ export type ProbeRequest = {
    * @nullable
    */
   failureThreshold?: number | null
-  /** How it checks. */
-  handler: ProbeHandler
+  handler?: ProbeHandler | null
   /**
    * Seconds before the first check.
    * @nullable
    */
   initialDelaySeconds?: number | null
   /**
-   * The path, for HTTP.
+   * The path, for HTTP; `/` for a new handler.
    * @nullable
    */
   path?: string | null
@@ -1144,7 +1143,7 @@ export type ProbeRequest = {
    */
   periodSeconds?: number | null
   /**
-   * The port, for HTTP and TCP.
+   * The port, for HTTP, TCP and gRPC. A new handler of these needs it.
    * @nullable
    */
   port?: number | null
@@ -2183,10 +2182,10 @@ export type Change =
        */
       container?: string | null
       /** Limits, the same way. */
-      limits?: { [key: string]: string }
+      limits?: { [key: string]: string | null }
       op: "resources"
       /** Requests, by resource (`cpu`, `memory`, `ephemeral-storage`). */
-      requests?: { [key: string]: string }
+      requests?: { [key: string]: string | null }
       /** The workload. */
       workload: WorkloadRef
     }
@@ -9449,8 +9448,7 @@ export type ResourceValuesLimits = { [key: string]: string }
 export type ResourceValuesRequests = { [key: string]: string }
 
 /**
- * CPU and memory requests and limits: what the container sets, and starting values for what it
- * does not.
+ * Starting values for the CPU and memory requests and limits that a container does not set.
  */
 export type ResourceValues = {
   /** The container. */

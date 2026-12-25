@@ -80,6 +80,8 @@ export interface Setting {
   gap: Listed
   /** The container, when its service has several. */
   container?: string
+  /** The memory request that the container has already. */
+  reserved?: string
 }
 
 type SetType = "setResources" | "addReadinessCheck"
@@ -141,10 +143,12 @@ const cutsPublicPorts = (gap: Gap) =>
 function settingOf(gap: Listed, project?: Project): Setting {
   const container = containerOf(gap)
   const containers = project?.services.find((s) => s.id === gap.service)?.containers
+  const requests = containers?.find((c) => c.name === container)?.resources?.requests
   return {
     key: `${gap.about}/${container}`,
     gap,
     container: (containers?.filter((c) => !c.init).length ?? 0) > 1 ? container : undefined,
+    reserved: requests?.memory,
   }
 }
 
@@ -162,13 +166,13 @@ export function suggestedMib({ fix }: Gap): string {
 export const isMib = (typed: string) => /^\d+$/.test(typed) && Number(typed) > 0
 
 /** The gap with `mib` as its memory limit. What the container reserves is never more than that. */
-function withMemory(gap: Listed, mib: string): Listed {
+function withMemory({ gap, reserved }: Setting, mib: string): Listed {
   if (gap.fix.type !== "setResources") return gap
   const { values } = gap.fix
   const limit = `${mib}Mi`
-  const reserved = parseQuantity(values.requests.memory ?? "") ?? 0
+  const request = parseQuantity(values.requests.memory ?? reserved ?? "") ?? 0
   const requests =
-    reserved > Number(mib) * MIB ? { ...values.requests, memory: limit } : values.requests
+    request > Number(mib) * MIB ? { ...values.requests, memory: limit } : values.requests
   return {
     ...gap,
     fix: {
@@ -189,8 +193,9 @@ export function setAsk(
     title,
     via: "suggestion",
     changes: chosen.flatMap(
-      ({ setting: { gap }, mib }) =>
-        fixPlan(mib === undefined ? gap : withMemory(gap, mib), project, t)?.changes ?? [],
+      ({ setting, mib }) =>
+        fixPlan(mib === undefined ? setting.gap : withMemory(setting, mib), project, t)?.changes ??
+        [],
     ),
   }
 }

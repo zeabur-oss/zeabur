@@ -13,8 +13,8 @@ use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::kernel::quantity;
 use zeabur_model::{
     Citation, Container, Fix, Gap, GapRule, HttpRouteExt, Message, ObjectReference, ParentKey,
-    PodSecurityLevel, Project, ReadinessValues, ResourceValues, Service, Severity, WorkloadKind,
-    WorkloadRef, accepted, starting,
+    PodSecurityLevel, Project, ReadinessValues, ResourceList, ResourceValues, Service, Severity,
+    WorkloadKind, WorkloadRef, accepted, starting,
 };
 
 /// What a rule may look at.
@@ -125,42 +125,56 @@ pub(crate) fn workload_of(service: &Service) -> WorkloadRef {
     }
 }
 
-/// `amount`, or the memory request when that is more: Kubernetes refuses a limit below it.
-fn limit_above(request: Option<&str>, amount: &str) -> String {
-    request
-        .filter(|request| quantity::bytes(request) > quantity::bytes(amount))
+/// The larger of two memory amounts; `amount` when `least` is not set.
+fn at_least(least: Option<&str>, amount: &str) -> String {
+    least
+        .filter(|least| quantity::bytes(least) > quantity::bytes(amount))
         .unwrap_or(amount)
         .to_owned()
 }
 
-/// The container's requests and limits, with [`starting`] values where it sets none. The CPU
-/// limit stays unset when the container sets none. The person sees them in the plan before
-/// anything is written.
+/// `start`, or the limit when that is less: Kubernetes refuses a request above it.
+fn at_most(limit: Option<&str>, start: &str, amount: fn(&str) -> Option<u64>) -> String {
+    limit
+        .filter(|limit| amount(limit) < amount(start))
+        .unwrap_or(start)
+        .to_owned()
+}
+
+/// The [`starting`] values for the requests and limits that the container does not set, except the
+/// CPU limit, which stays unset. The person sees them in the plan before anything is written.
 fn starting_resources(container: &Container) -> ResourceValues {
     let set = container.resources.clone().unwrap_or_default();
-    let or = |value: Option<&str>, start: &str| Some(value.unwrap_or(start).to_owned());
-    let amounts = |entries: [(&str, Option<String>); 2]| -> BTreeMap<String, String> {
-        entries
-            .into_iter()
-            .filter_map(|(name, value)| Some((name.to_owned(), value?)))
+    let missing = |list: &ResourceList, starts: &[(&str, &str)]| -> BTreeMap<String, String> {
+        starts
+            .iter()
+            .filter(|(name, _)| list.get(name).is_none())
+            .map(|(name, start)| ((*name).to_owned(), (*start).to_owned()))
             .collect()
     };
     ResourceValues {
         container: container.name.clone(),
-        requests: amounts([
-            ("cpu", or(set.requests.get("cpu"), starting::CPU)),
-            ("memory", or(set.requests.get("memory"), starting::MEMORY)),
-        ]),
-        limits: amounts([
-            ("cpu", set.limits.get("cpu").map(str::to_owned)),
-            (
-                "memory",
-                or(
-                    set.limits.get("memory"),
-                    &limit_above(set.requests.get("memory"), starting::MEMORY_LIMIT),
+        requests: missing(
+            &set.requests,
+            &[
+                (
+                    "cpu",
+                    &at_most(set.limits.get("cpu"), starting::CPU, quantity::millicores),
                 ),
-            ),
-        ]),
+                (
+                    "memory",
+                    &at_most(set.limits.get("memory"), starting::MEMORY, quantity::bytes),
+                ),
+            ],
+        ),
+        // Kubernetes refuses a limit below the request.
+        limits: missing(
+            &set.limits,
+            &[(
+                "memory",
+                &at_least(set.requests.get("memory"), starting::MEMORY_LIMIT),
+            )],
+        ),
         memory_used_bytes: None,
     }
 }
@@ -171,19 +185,16 @@ const MIB: u64 = 1 << 20;
 const MEMORY_STEP: u64 = 64;
 
 /// Rests the memory that [`ResourceLimits`] suggests on what the containers use: room for twice
-/// that as the limit, and the use as the request.
+/// that as the limit, and the use as the request. The values that were suggested without it are
+/// the least.
 ///
-/// A value the container sets stays, and a [`starting`] value is the least. `used` gives the bytes
-/// a container of a workload uses now, when it is measured.
+/// `used` gives the bytes a container of a workload uses now, when it is measured.
 pub fn suggest_memory_by_use(gaps: &mut [Gap], used: impl Fn(&WorkloadRef, &str) -> Option<u64>) {
-    let suggested = |used: u64, start: &str| {
+    let raise = |amount: &mut String, used: u64| {
         let steps = used.div_ceil(MEMORY_STEP * MIB);
-        let start = quantity::bytes(start).unwrap_or_default() / MIB;
-        format!("{}Mi", (steps * MEMORY_STEP).max(start))
+        *amount = at_least(Some(amount), &format!("{}Mi", steps * MEMORY_STEP));
     };
     for gap in gaps {
-        let missing = gap.message.params.get("missing").cloned();
-        let lacks = |field: &str| missing.iter().any(|m| m.split(',').any(|one| one == field));
         let Fix::SetResources { workload, values } = &mut gap.fix else {
             continue;
         };
@@ -191,17 +202,14 @@ pub fn suggest_memory_by_use(gaps: &mut [Gap], used: impl Fn(&WorkloadRef, &str)
             continue;
         };
         values.memory_used_bytes = Some(most);
-        if !lacks("limits.memory") {
+        // Without a limit to suggest, a request by use can be more than the limit that is set.
+        let Some(limit) = values.limits.get_mut("memory") else {
             continue;
+        };
+        raise(limit, most.saturating_mul(2));
+        if let Some(request) = values.requests.get_mut("memory") {
+            raise(request, most);
         }
-        if lacks("requests.memory") {
-            let request = suggested(most, starting::MEMORY);
-            values.requests.insert("memory".to_owned(), request);
-        }
-        let limit = suggested(most.saturating_mul(2), starting::MEMORY_LIMIT);
-        let request = values.requests.get("memory").map(String::as_str);
-        let limit = limit_above(request, &limit);
-        values.limits.insert("memory".to_owned(), limit);
     }
 }
 
@@ -1173,7 +1181,7 @@ mod tests {
     }
 
     #[test]
-    fn a_resources_fix_keeps_what_the_container_sets_and_starts_the_rest() {
+    fn a_resources_fix_names_only_the_amounts_that_the_container_does_not_set() {
         let amounts = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
             pairs
                 .iter()
@@ -1202,12 +1210,16 @@ mod tests {
             &json!({"resources": {"requests": {"memory": "1Gi"}, "limits": {"cpu": "2"}}}),
             &json!([{"port": 80}]),
         );
+        assert_eq!(own[0].fix, set(&[("cpu", "20m")], &[("memory", "1Gi")]));
+        // Requests stay within small limits.
+        let small = found(
+            &ResourceLimits,
+            &json!({"resources": {"limits": {"cpu": "10m", "memory": "64Mi"}}}),
+            &json!([{"port": 80}]),
+        );
         assert_eq!(
-            own[0].fix,
-            set(
-                &[("cpu", "20m"), ("memory", "1Gi")],
-                &[("cpu", "2"), ("memory", "1Gi")]
-            )
+            small[0].fix,
+            set(&[("cpu", "10m"), ("memory", "64Mi")], &[])
         );
     }
 
@@ -1219,19 +1231,30 @@ mod tests {
             let Fix::SetResources { values, .. } = gaps.remove(0).fix else {
                 panic!("resource limits are set");
             };
-            let memory = |of: &BTreeMap<String, String>| of.get("memory").cloned().unwrap();
+            let memory = |of: &BTreeMap<String, String>| of.get("memory").cloned();
             (
                 memory(&values.requests),
                 memory(&values.limits),
                 values.memory_used_bytes,
             )
         };
-        let amounts = |request: &str, limit: &str, used| (request.into(), limit.into(), used);
+        let amounts = |request: Option<&str>, limit: Option<&str>, used| {
+            (request.map(str::to_owned), limit.map(str::to_owned), used)
+        };
         let used = Some(410 << 20);
-        assert_eq!(suggested(&json!({}), None), amounts("128Mi", "256Mi", None));
-        assert_eq!(suggested(&json!({}), used), amounts("448Mi", "832Mi", used));
+        assert_eq!(
+            suggested(&json!({}), None),
+            amounts(Some("128Mi"), Some("256Mi"), None)
+        );
+        assert_eq!(
+            suggested(&json!({}), used),
+            amounts(Some("448Mi"), Some("832Mi"), used)
+        );
         let set = json!({"resources": {"limits": {"memory": "500Mi"}}});
-        assert_eq!(suggested(&set, used), amounts("128Mi", "500Mi", used));
+        assert_eq!(suggested(&set, used), amounts(Some("128Mi"), None, used));
+        // The limit is never below the request that is set.
+        let set = json!({"resources": {"requests": {"memory": "2Gi"}}});
+        assert_eq!(suggested(&set, used), amounts(None, Some("2Gi"), used));
     }
 
     #[test]

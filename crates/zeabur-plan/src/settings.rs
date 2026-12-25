@@ -36,8 +36,8 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use k8s_openapi::api::core::v1::{
-    Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, Volume, VolumeMount,
-    VolumeResourceRequirements,
+    Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, Probe, ResourceRequirements,
+    Volume, VolumeMount, VolumeResourceRequirements,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -55,7 +55,7 @@ use crate::checks::{
     validate_storage,
 };
 use crate::edit::{edit_operations, rebased};
-use crate::json::{add, list_at, pointer, read_at, remove, replace, test};
+use crate::json::{add, list_at, pointer, read_at, remove, replace, test, value_of};
 use crate::plan::{
     ErrorKind, PlanError, Planner, Words, Working, error, to_json, workload_json, workload_target,
 };
@@ -784,10 +784,6 @@ impl<'a> Planner<'a> {
 
     // ── Probes and compute ───────────────────────────────────────────────────────────────────
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn probe(
         &mut self,
         reference: &WorkloadRef,
@@ -804,31 +800,66 @@ impl<'a> Planner<'a> {
             .flatten()
             .map(|p| p.container_port)
             .collect();
+        let (index, slot) = self.container_slot(found, &target)?;
+        let current: Option<Probe> =
+            read_at(&self.current(index), &format!("{slot}/{}", kind.field()))?;
+        if set.is_none() && current.is_none() {
+            return Err(error(
+                ErrorKind::NotFound,
+                "unknown_probe",
+                format!("Container {} has no {}.", target.name, kind.field()),
+            ));
+        }
         let probe = set
-            .map(|request| probe_config(request, &ports))
+            .map(|request| probe_config(request, current.unwrap_or_default(), &ports))
             .transpose()
             .map_err(|r| bad(r, "The probe is not valid."))?;
-        let (index, container_pointer) = self.container_slot(found, &target)?;
-        let field = format!("{container_pointer}/{}", kind.field());
-        let exists = self.current(index).pointer(&field).is_some();
-        let change = match (probe, exists) {
-            (Some(probe), true) => replace(&field, probe),
-            (Some(probe), false) => add(&field, probe),
-            (None, true) => remove(&field),
-            (None, false) => {
-                return Err(error(
-                    ErrorKind::NotFound,
-                    "unknown_probe",
-                    format!("Container {} has no {}.", target.name, kind.field()),
-                ));
-            }
-        };
+        self.set_in_container(
+            index,
+            &slot,
+            &target.name,
+            kind.field(),
+            probe.as_ref().map(value_of),
+        )
+    }
+
+    /// Writes what `value` changes in `field` of the container at `slot`; without a value, removes
+    /// the field.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn set_in_container(
+        &mut self,
+        index: usize,
+        slot: &str,
+        name: &str,
+        field: &str,
+        value: Option<Value>,
+    ) -> Result<(), PlanError> {
+        let current = self.current(index);
+        let mut edited = current.clone();
+        if let Some(container) = edited.pointer_mut(slot).and_then(Value::as_object_mut) {
+            match value {
+                Some(value) => container.insert(field.to_owned(), value),
+                None => container.remove(field),
+            };
+        }
+        let changes = edit_operations(&current, &edited);
+        if changes.is_empty() {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "no_changes",
+                format!("The {field} of container {name} already has these values."),
+            ));
+        }
+        let named = test(&format!("{slot}/name"), json!(name));
         self.patch(
             index,
-            vec![
-                test(&format!("{container_pointer}/name"), json!(target.name)),
-                change,
-            ],
+            std::iter::once(named)
+                .chain(changes.into_iter().flatten())
+                .collect(),
         )
     }
 
@@ -874,17 +905,12 @@ impl<'a> Planner<'a> {
         self.patch(index, vec![operation])
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn resources(
         &mut self,
         reference: &WorkloadRef,
         container: Option<&str>,
-        requests: &BTreeMap<String, String>,
-        limits: &BTreeMap<String, String>,
+        requests: &BTreeMap<String, Option<String>>,
+        limits: &BTreeMap<String, Option<String>>,
     ) -> Result<(), PlanError> {
         if let Some(name) = requests
             .keys()
@@ -899,54 +925,31 @@ impl<'a> Planner<'a> {
         }
         let found = self.editable_workload(reference)?;
         let target = Self::container(found, reference, container)?;
-        let current = serde_json::to_value(&target.spec.resources)
-            .ok()
-            .filter(Value::is_object)
-            .unwrap_or_else(|| json!({}));
-        let mut desired = current.clone();
-        for (section, given) in [("requests", requests), ("limits", limits)] {
-            let mut map: Map<String, Value> = current
-                .get(section)
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            map.retain(|name, _| !COMPUTE.contains(&name.as_str()));
-            map.extend(
-                given
-                    .iter()
-                    .map(|(name, value)| (name.clone(), json!(value))),
-            );
-            if let Some(object) = desired.as_object_mut() {
-                if map.is_empty() {
-                    object.remove(section);
-                } else {
-                    object.insert(section.to_owned(), Value::Object(map));
-                }
+        let (index, slot) = self.container_slot(found, &target)?;
+        let mut desired: ResourceRequirements =
+            read_at(&self.current(index), &format!("{slot}/resources"))?.unwrap_or_default();
+        for (section, given) in [
+            (&mut desired.requests, requests),
+            (&mut desired.limits, limits),
+        ] {
+            let mut amounts = section.take().unwrap_or_default();
+            for (name, amount) in given {
+                match amount {
+                    Some(amount) => amounts.insert(name.clone(), Quantity(amount.clone())),
+                    None => amounts.remove(name),
+                };
             }
+            *section = (!amounts.is_empty()).then_some(amounts);
         }
+        let any = desired != ResourceRequirements::default();
+        let desired = value_of(&desired);
         validate_resources(&desired).map_err(|r| bad(r, "The resources are not valid."))?;
-        if desired == current {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "no_changes",
-                "The resources already have these values.",
-            ));
-        }
-        let (index, container_pointer) = self.container_slot(found, &target)?;
-        let field = format!("{container_pointer}/resources");
-        let exists = self.current(index).pointer(&field).is_some();
-        let empty = desired.as_object().is_none_or(Map::is_empty);
-        let change = match (exists, empty) {
-            (true, true) => remove(&field),
-            (true, false) => replace(&field, desired),
-            (false, _) => add(&field, desired),
-        };
-        self.patch(
+        self.set_in_container(
             index,
-            vec![
-                test(&format!("{container_pointer}/name"), json!(target.name)),
-                change,
-            ],
+            &slot,
+            &target.name,
+            "resources",
+            any.then_some(desired),
         )
     }
 

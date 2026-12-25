@@ -216,11 +216,10 @@ function useDetail() {
     asksMemory: boolean,
   ) => {
     if (!asksMemory)
-      return t(
-        "gap.reserves",
-        amount(requests.cpu ?? "", "cpu"),
-        amount(requests.memory ?? "", "bytes"),
-      )
+      return t("gap.reserves", [
+        ...(requests.cpu ? [amount(requests.cpu, "cpu")] : []),
+        ...(requests.memory ? [amount(requests.memory, "bytes")] : []),
+      ])
     return memoryUsedBytes == null ? t("gap.notMeasured") : t("gap.uses", memory(memoryUsedBytes))
   }
   return ({ fix }: Schemas.Gap, asksMemory: boolean): string => {

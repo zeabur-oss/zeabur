@@ -408,10 +408,10 @@ mod tests {
             let snapshot = snapshot(&[]);
             let before = project(&snapshot);
             let requests = BTreeMap::from([
-                ("cpu".to_owned(), format!("{cpu}m")),
-                ("memory".to_owned(), format!("{memory}Mi")),
+                ("cpu".to_owned(), Some(format!("{cpu}m"))),
+                ("memory".to_owned(), Some(format!("{memory}Mi"))),
             ]);
-            let limits = BTreeMap::from([("memory".to_owned(), format!("{}Mi", memory + headroom))]);
+            let limits = BTreeMap::from([("memory".to_owned(), Some(format!("{}Mi", memory + headroom)))]);
             let plan = planned(&snapshot, vec![
                 Change::Scale { workload: web(), replicas },
                 Change::Resources { workload: web(), container: None, requests, limits },
