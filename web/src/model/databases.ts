@@ -65,8 +65,8 @@ export const engineLicence: Partial<Record<Engine, string>> = {
   dragonfly: "Apache-2.0 AND BUSL-1.1",
 }
 
-/** The Zeabur Catalog template of each engine. It gives a new database its starting CPU, memory
- * and disk; the engines selected by `fromCatalog` are also created from it. */
+/** The Zeabur Catalog template that creates each engine. It gives a new database its starting CPU,
+ * memory and disk. */
 const TEMPLATES: Record<Engine, string> = {
   postgresql: "postgresql",
   mongodb: "mongodb",
@@ -75,20 +75,9 @@ const TEMPLATES: Record<Engine, string> = {
   dragonfly: "dragonfly",
 }
 
-/** The engines whose new databases the template creates; the others are built here. */
-const fromCatalog = (engine: Engine) => engine !== "mongodb"
-
 /** The template of `engine`, among `templates`. */
 const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
   templates.find((t) => t.id === TEMPLATES[engine])
-
-/** Server versions the form offers for the engines not made from a template, newest first. */
-const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
-  mongodb: [
-    { label: "8.0", image: "percona/percona-server-mongodb:8.0.32-14" },
-    { label: "7.0", image: "percona/percona-server-mongodb:7.0.43-23" },
-  ],
-}
 
 const templateInput = (template: AppTemplate | undefined, name: string) =>
   template?.inputs.find((i) => i.name === name)
@@ -117,11 +106,11 @@ export function storageBad(form: NewDatabase, templates: readonly AppTemplate[])
   return input !== undefined && inputProblem(input, storage) !== undefined
 }
 
-/** The versions the form offers, newest first: the template's choices, or the images here. */
+/** The versions the form offers, newest first. */
 export function versionChoices(engine: Engine, templates: readonly AppTemplate[]): string[] {
-  if (!fromCatalog(engine)) return (versions[engine] ?? []).map((v) => v.label)
   const template = templateOf(engine, templates)
-  // MOCO fixes the image in the manifest. MariaDB's version input is a pinned image.
+  // MOCO fixes the image in the manifest. The version input of MariaDB and MongoDB is a pinned
+  // image.
   if (engine !== "postgresql") return template ? [template.version] : []
   const choices = templateInput(template, "version")?.schema.enum ?? []
   return choices
@@ -130,15 +119,14 @@ export function versionChoices(engine: Engine, templates: readonly AppTemplate[]
     .map(String)
 }
 
-/** The member counts the form offers: the template's range, or the counts here. */
+/** The member counts the form offers: the template's choices or range, or the counts here. */
 export function memberOptions(engine: Engine, templates: readonly AppTemplate[]): number[] {
-  const { minimum, maximum } = templateInput(templateOf(engine, templates), "members")?.schema ?? {}
-  if (!fromCatalog(engine) || minimum == null || maximum == null) return memberChoices[engine]
+  const schema = templateInput(templateOf(engine, templates), "members")?.schema
+  if (schema?.enum) return schema.enum.map(Number)
+  const { minimum, maximum } = schema ?? {}
+  if (minimum == null || maximum == null) return memberChoices[engine]
   return Array.from({ length: maximum - minimum + 1 }, (_, i) => minimum + i)
 }
-
-/** The Percona Backup for MongoDB agent the operator's 1.23 chart ships. */
-const PBM_IMAGE = "percona/percona-backup-mongodb:2.15.0"
 
 export interface Resources {
   requests: { cpu?: string; memory?: string }
@@ -176,12 +164,14 @@ export function dragonflyLeastMemory(limits: Resources["limits"]): string {
 export interface NewDatabase {
   engine: Engine
   name: string
-  /** A `versions` label. */
+  /** One of `versionChoices`. */
   version: string
   members: number
   storage: string
   /** The StorageClass its volumes ask for; none for the cluster's default. */
   storageClass?: string
+  /** Whether the operator updates it on its own; absent for an engine that cannot. */
+  automaticUpdates?: boolean
 }
 
 /** MongoDB 8 or later, from a version label (`8.0`), a version (`8.0.32-14`) or an image. */
@@ -231,6 +221,16 @@ export function rseqNote(database: Database): "set" | "missing" | undefined {
   return replsets.every(hasPerThreadCaches) ? "set" : "missing"
 }
 
+/** The value of the MongoDB template's `updates` that turns automatic updates off. */
+const UPDATES_OFF = "disabled"
+
+/** The template's `updates`: the recommended patch releases of the version's line, as
+ * `8.0-recommended`. */
+function updatesInput({ automaticUpdates, version }: NewDatabase): string | undefined {
+  if (automaticUpdates === undefined) return undefined
+  return automaticUpdates ? `${version.split(".", 2).join(".")}-recommended` : UPDATES_OFF
+}
+
 /** Defaults for the form: one member on a single node, else three. The disk is the template's. */
 const defaults: Record<Engine, { name: string; quorum: boolean }> = {
   postgresql: { name: "postgres", quorum: false },
@@ -248,12 +248,14 @@ export function newDatabase(
   const d = defaults[engine]
   const version =
     engine === "postgresql" ? inputDefault(templateOf(engine, templates), "version") : undefined
+  const updates = inputDefault(templateOf(engine, templates), "updates")
   return {
     engine,
     name: d.name,
     version: version ?? versionChoices(engine, templates)[0] ?? "",
     members: d.quorum && nodes > 1 ? 3 : 1,
     storage: inputDefault(templateOf(engine, templates), "storage") ?? "",
+    ...(updates === undefined ? {} : { automaticUpdates: updates !== UPDATES_OFF }),
   }
 }
 
@@ -288,7 +290,7 @@ const create = (object: Schemas.KubeObject): Change => ({
 
 /** Every object Zeabur makes for a database carries this label with the database's name, so
  * `kubectl delete -l zeabur.com/database=<name>` removes them, and so does deleting it here. */
-export const DATABASE_LABEL = "zeabur.com/database"
+const DATABASE_LABEL = "zeabur.com/database"
 
 /** `changes`, with each object they create labelled as made for `database`. */
 export function madeFor(database: string, changes: Change[]): Change[] {
@@ -305,11 +307,6 @@ const labelled = (database: string, object: Schemas.KubeObject): Schemas.KubeObj
   return { ...object, metadata: { ...object.metadata, labels } }
 }
 
-const imageOf = (engine: Engine, label: string) => {
-  const offered = versions[engine] ?? []
-  return offered.find((v) => v.label === label)?.image ?? offered[0]?.image ?? ""
-}
-
 /** A new Secret `name` whose key `password` Zeabur makes at apply: 24 base64url characters, safe
  * in a URL without escaping. */
 export const passwordSecret = (name: string): Change => ({
@@ -317,46 +314,6 @@ export const passwordSecret = (name: string): Change => ({
   object: { apiVersion: "v1", kind: "Secret", metadata: { name }, type: "Opaque" },
   generate: { password: { bytes: 18, encoding: "base64url" } },
 })
-
-function mongoDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Schemas.KubeObject {
-  const image = imageOf("mongodb", form.version)
-  const resources = startingResources("mongodb", templates)
-  const object = {
-    apiVersion: "psmdb.percona.com/v1",
-    kind: "PerconaServerMongoDB",
-    // The operator deletes the data claims with the cluster, as CloudNativePG does.
-    // https://docs.percona.com/percona-operator-for-mongodb/operator.html#metadata
-    metadata: { name: form.name, finalizers: ["percona.com/delete-psmdb-pvc"] },
-    spec: {
-      image,
-      // Fewer than three members is allowed only when asked for by name: it has no redundancy.
-      // https://docs.percona.com/percona-operator-for-mongodb/operator.html#unsafeflagsreplsetsize
-      ...(form.members < 3 ? { unsafeFlags: { replsetSize: true } } : {}),
-      replsets: [
-        {
-          name: "rs0",
-          size: form.members,
-          resources,
-          volumeSpec: {
-            persistentVolumeClaim: {
-              ...(form.storageClass ? { storageClassName: form.storageClass } : {}),
-              resources: { requests: { storage: form.storage } },
-            },
-          },
-        },
-      ],
-      sharding: { enabled: false },
-      // Without a name the operator uses one shared by every cluster of the namespace.
-      secrets: { users: `${form.name}-secrets` },
-      // The user services connect as; the operator keeps its password in
-      // `<name>-custom-user-secret`, key `app`.
-      users: [{ name: "app", db: "app", roles: [{ name: "readWrite", db: "app" }] }],
-      backup: { enabled: false, image: PBM_IMAGE },
-    },
-  }
-  perThreadCaches(object.spec)
-  return object
-}
 
 /** The template change that creates the database, with the form's values as its inputs. The
  * template's own defaults give its CPU and memory. */
@@ -367,6 +324,7 @@ function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
     members: String(form.members),
     storage: form.storage,
     storageClass: form.storageClass,
+    updates: updatesInput(form),
   }
   const inputs: Record<string, string> = {}
   for (const [name, value] of Object.entries(values)) {
@@ -379,15 +337,11 @@ function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
 export const APP_DATABASE = "zeabur.com/app-database"
 export const APP_SECRET = "zeabur.com/app-secret"
 
-/** The changes that create the database; an engine made from a template needs it in
- * `templates`. */
+/** The changes that create the database, which needs the engine's template in `templates`. */
 export function createDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Change[] {
-  if (fromCatalog(form.engine)) {
-    const template = templateOf(form.engine, templates)
-    if (!template) throw new Error(`Zeabur offers no ${TEMPLATES[form.engine]} template`)
-    return [fromTemplate(form, template)]
-  }
-  return madeFor(form.name, [create(mongoDatabase(form, templates))])
+  const template = templateOf(form.engine, templates)
+  if (!template) throw new Error(`Zeabur offers no ${TEMPLATES[form.engine]} template`)
+  return [fromTemplate(form, template)]
 }
 
 export interface BackupTarget extends S3Target {

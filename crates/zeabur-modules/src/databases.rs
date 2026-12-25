@@ -568,6 +568,10 @@ pub struct Database {
     /// A newer patch release of this line available from the catalog, on request.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch_version: Option<String>,
+    /// Whether its operator moves it to newer patch releases on its own; absent for an operator
+    /// that has no such setting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub automatic_updates: Option<bool>,
     /// The server image.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
@@ -669,6 +673,7 @@ impl Database {
             primary: None,
             version: None,
             patch_version: None,
+            automatic_updates: None,
             image: None,
             storage: None,
             storage_class: None,

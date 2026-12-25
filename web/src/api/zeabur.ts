@@ -2449,6 +2449,14 @@ export type Attribution = {
 }
 
 /**
+ * Whether the operator updates the database on its own.
+ */
+export type AutomaticUpdatesForm = {
+  /** On or off. */
+  enabled: boolean
+}
+
+/**
  * The request kube-apiserver refused with `403`, as Zeabur made it.
  *
  * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
@@ -7337,6 +7345,12 @@ export type Database = {
   /** The object's `apiVersion`. */
   apiVersion: string
   app?: DatabaseAppUser | null
+  /**
+   * Whether its operator moves it to newer patch releases on its own; absent for an operator
+   * that has no such setting.
+   * @nullable
+   */
+  automaticUpdates?: boolean | null
   backupAbilities?: DatabaseBackupAbilities | null
   /** Its backups. */
   backups: DatabaseBackups
@@ -16816,6 +16830,27 @@ export const getProjectDatabases = async (
   return zeaburFetch<ProjectDatabases>(getGetProjectDatabasesUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPlanAutomaticUpdatesUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/automatic-updates/plan`
+}
+
+/**
+ * @summary The edit that turns a MongoDB's automatic updates on or off, read as the person. When on, they
+stay on its release line.
+ */
+export const planAutomaticUpdates = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  automaticUpdatesForm: AutomaticUpdatesForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanAutomaticUpdatesUrl(project, engine, name), {
+    ...options,
+    ...jsonRequestOptions("POST", automaticUpdatesForm, options?.headers),
   })
 }
 

@@ -16,7 +16,6 @@ import {
   connectionUri,
   createDatabase,
   databaseAddress,
-  DATABASE_LABEL,
   deleteDatabase,
   eventsOf,
   nameProblem,
@@ -217,48 +216,29 @@ describe("a new database", () => {
   test("a chosen storage class goes where each operator reads it", () => {
     const pg = { ...newDatabase("postgresql", 1, templates), storageClass: "longhorn" }
     expect(createDatabase(pg, templates)[0]).toMatchObject({ inputs: { storageClass: "longhorn" } })
-    const [mongo] = createDatabase(
-      { ...newDatabase("mongodb", 3, templates), storageClass: "local-path" },
-      templates,
-    )
-    expect(at(created(mongo), "spec", "replsets", 0, "volumeSpec")).toEqual({
-      persistentVolumeClaim: {
-        storageClassName: "local-path",
-        resources: { requests: { storage: "10Gi" } },
+    const mongo = { ...newDatabase("mongodb", 3, templates), storageClass: "local-path" }
+    expect(createDatabase(mongo, templates)[0]).toMatchObject({
+      inputs: { storageClass: "local-path" },
+    })
+  })
+
+  test("MongoDB comes from the template, with automatic updates on its own release line or off", () => {
+    const form = { ...newDatabase("mongodb", 3, templates), name: "shop" }
+    expect(form).toMatchObject({ version: "8.0.32-14", members: 3, automaticUpdates: true })
+    expect(memberOptions("mongodb", templates)).toEqual([1, 3, 5])
+    const inputs = { databaseName: "shop", members: "3", storage: "10Gi" }
+    expect(createDatabase(form, templates)).toEqual([
+      {
+        op: "template",
+        template: "mongodb",
+        revision: "r1",
+        inputs: { ...inputs, updates: "8.0-recommended" },
       },
-    })
-  })
-
-  test("a MongoDB replica set under three members says so, and is never sharded", () => {
-    const [one] = createDatabase(newDatabase("mongodb", 1, templates), templates)
-    const spec = at(created(one), "spec")
-    expect(at(spec, "unsafeFlags")).toEqual({ replsetSize: true })
-    expect(at(spec, "sharding")).toEqual({ enabled: false })
-    expect(at(spec, "users")).toEqual([
-      { name: "app", db: "app", roles: [{ name: "readWrite", db: "app" }] },
     ])
-    const [three] = createDatabase(newDatabase("mongodb", 3, templates), templates)
-    expect(at(created(three), "spec", "unsafeFlags")).toBeUndefined()
-  })
-
-  test("a MongoDB names its users Secret, so it is not the operator's shared default", () => {
-    const [change] = createDatabase(
-      { ...newDatabase("mongodb", 3, templates), name: "mongo" },
-      templates,
-    )
-    expect(at(created(change), "spec", "secrets")).toEqual({ users: "mongo-secrets" })
-  })
-
-  test("a MongoDB takes its data volumes with it when deleted", () => {
-    const [change] = createDatabase(
-      { ...newDatabase("mongodb", 3, templates), name: "mongo" },
-      templates,
-    )
-    expect(at(created(change), "metadata")).toEqual({
-      name: "mongo",
-      finalizers: ["percona.com/delete-psmdb-pvc"],
-      labels: { "zeabur.com/database": "mongo" },
+    expect(createDatabase({ ...form, automaticUpdates: false }, templates)[0]).toMatchObject({
+      inputs: { ...inputs, updates: "disabled" },
     })
+    expect(newDatabase("mysql", 3, templates).automaticUpdates).toBeUndefined()
   })
 
   test("names are DNS labels short enough for what the operators derive", () => {
@@ -293,24 +273,7 @@ describe("a new database", () => {
   })
 })
 
-const mongodEnv = (changes: unknown[]) =>
-  (changes[0] as { object: { spec: { replsets: { env?: unknown }[] } } }).object.spec.replsets[0]
-    ?.env
-
 describe("MongoDB 8 memory setting", () => {
-  test("a new MongoDB 8 keeps rseq in glibc; MongoDB 7 is left alone", () => {
-    const eight = createDatabase(
-      { ...newDatabase("mongodb", 1, templates), version: "8.0" },
-      templates,
-    )
-    expect(mongodEnv(eight)).toEqual([{ name: "GLIBC_TUNABLES", value: "glibc.pthread.rseq=1" }])
-    const seven = createDatabase(
-      { ...newDatabase("mongodb", 1, templates), version: "7.0" },
-      templates,
-    )
-    expect(mongodEnv(seven)).toBeUndefined()
-  })
-
   test("a MongoDB 8 that Zeabur did not create gets no note", () => {
     expect(rseqNote(community)).toBeUndefined()
   })
@@ -526,20 +489,6 @@ describe("reshaping", () => {
         owned: true,
       },
     ])
-  })
-
-  test("everything Zeabur makes for a database carries its name as a label", () => {
-    const labels = (changes: ReturnType<typeof createDatabase>) =>
-      changes.map((c) =>
-        c.op === "create" || c.op === "copyS3Keys"
-          ? at(created(c), "metadata", "labels", DATABASE_LABEL)
-          : "edit",
-      )
-    const mongo = createDatabase(
-      { ...newDatabase("mongodb", 1, templates), name: "shop" },
-      templates,
-    )
-    expect(labels(mongo).every((l) => l === "shop")).toBe(true)
   })
 })
 

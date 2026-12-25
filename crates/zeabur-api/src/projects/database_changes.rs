@@ -757,7 +757,7 @@ pub struct DatabaseUpdateForm {
 #[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/update/plan", tag = "projects",
     operation_id = "planDatabaseUpdate",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
-           ("engine" = String, Path, description = "`mysql` or `mariadb`"),
+           ("engine" = String, Path, description = "`mysql`, `mariadb` or `mongodb`"),
            ("name" = String, Path, description = "The database")),
     request_body = DatabaseUpdateForm,
     responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
@@ -778,7 +778,7 @@ pub(crate) async fn update(
     let patch = catalog
         .database_patches
         .get(&engine)
-        .filter(|p| p.version == form.version && p.applies(database.image.as_deref()))
+        .filter(|p| p.version == form.version && p.updates(&database))
         .ok_or_else(unavailable)?;
     let edit = match engine {
         Engine::Mysql => edit_object(&database, |spec: &mut moco::writes::ClusterEdit| {
@@ -800,10 +800,57 @@ pub(crate) async fn update(
                 Ok(())
             },
         ),
-        Engine::Postgresql | Engine::Mongodb | Engine::Dragonfly => return Err(unavailable()),
+        Engine::Mongodb => edit_object(
+            &database,
+            |spec: &mut percona_mongodb::writes::ClusterEdit| {
+                spec.image = Some(patch.image.clone().into());
+                Ok(())
+            },
+        ),
+        Engine::Postgresql | Engine::Dragonfly => return Err(unavailable()),
     }?
     .ok_or_else(unavailable)?;
     Ok(Json(Draft::of(vec![edit])))
+}
+
+/// Whether the operator updates the database on its own.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AutomaticUpdatesForm {
+    /// On or off.
+    pub enabled: bool,
+}
+
+/// The edit that turns a MongoDB's automatic updates on or off, read as the person. When on, they
+/// stay on its release line.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/automatic-updates/plan", tag = "projects",
+    operation_id = "planAutomaticUpdates",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("engine" = String, Path, description = "`mongodb`"),
+           ("name" = String, Path, description = "The database")),
+    request_body = AutomaticUpdatesForm,
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
+pub(crate) async fn automatic_updates(
+    Person(cluster): Person,
+    Path((project, engine, name)): Path<(String, Engine, String)>,
+    Json(form): Json<AutomaticUpdatesForm>,
+) -> Result<Json<Draft>, ApiError> {
+    let database = find(cluster.as_ref(), &project, engine, &name).await?;
+    if database.automatic_updates.is_none() {
+        return Err(refused(format!(
+            "The operator of database {name} has no automatic updates."
+        )));
+    }
+    let apply = percona_mongodb::writes::updates(form.enabled, database.version.as_deref())
+        .ok_or_else(|| {
+            refused(format!(
+                "The version of database {name} is unknown, so its automatic updates cannot be turned on."
+            ))
+        })?;
+    let edit = edit_object(&database, |spec| {
+        percona_mongodb::writes::automatic_updates(spec, apply);
+        Ok(())
+    })?;
+    Ok(Json(Draft::of(edit.into_iter().collect())))
 }
 
 /// The edit that gives each replica set of a MongoDB 8 per-thread caches, read as the person;

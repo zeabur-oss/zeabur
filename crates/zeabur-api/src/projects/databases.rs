@@ -106,7 +106,7 @@ pub(crate) async fn get(
     for database in &mut result.items {
         if !database.unmanaged
             && let Some(patch) = catalog.database_patches.get(&database.engine)
-            && patch.applies(database.image.as_deref())
+            && patch.updates(database)
         {
             database.patch_version = Some(patch.version.clone());
         }

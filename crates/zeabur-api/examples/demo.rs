@@ -1506,6 +1506,7 @@ fn state() -> State {
                     "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("mongo")},
                 "spec": {"image": "percona/percona-server-mongodb:7.0.43-23",
+                    "upgradeOptions": {"apply": "7.0-recommended", "schedule": "0 2 * * *"},
                     "replsets": [{"name": "rs0", "size": 1}],
                     "users": [{"name": "app", "db": "app", "roles": [{"name": "readWrite", "db": "app"}]}]},
                 "status": {"state": "ready", "mongoVersion": "7.0.43-23",

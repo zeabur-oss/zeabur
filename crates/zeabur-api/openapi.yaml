@@ -2672,6 +2672,60 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/automatic-updates/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The edit that turns a MongoDB's automatic updates on or off, read as the person. When on, they
+        stay on its release line.
+      operationId: planAutomaticUpdates
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`mongodb`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AutomaticUpdatesForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases/{engine}/{name}/backups/now/plan":
     post:
       tags:
@@ -3040,7 +3094,7 @@ paths:
           $ref: "#/components/schemas/ProjectName"
       - name: engine
         in: path
-        description: "`mysql` or `mariadb`"
+        description: "`mysql`, `mariadb` or `mongodb`"
         required: true
         schema:
           type: string
@@ -7563,6 +7617,15 @@ components:
         ownership:
           $ref: "#/components/schemas/Ownership"
           description: Owned, shared or orphan.
+    AutomaticUpdatesForm:
+      type: object
+      description: Whether the operator updates the database on its own.
+      required:
+      - enabled
+      properties:
+        enabled:
+          type: boolean
+          description: On or off.
     BackupCoverage:
       type: object
       description: One target's coverage across providers.
@@ -12535,6 +12598,13 @@ components:
               The user a service connects as; absent when the database has none (a MongoDB without
               `spec.users`).
           - type: "null"
+        automaticUpdates:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Whether its operator moves it to newer patch releases on its own; absent for an operator
+            that has no such setting.
         backupAbilities:
           oneOf:
           - $ref: "#/components/schemas/DatabaseBackupAbilities"

@@ -244,7 +244,7 @@ impl Kept {
         }
         self.components = Arc::new(zeabur_catalog::catalogue(&snapshot));
         self.database_patches = Arc::new(
-            [Engine::Mysql, Engine::Mariadb]
+            [Engine::Mysql, Engine::Mariadb, Engine::Mongodb]
                 .into_iter()
                 .filter_map(|engine| Some((engine, DatabasePatch::latest(&templates, engine)?)))
                 .collect(),

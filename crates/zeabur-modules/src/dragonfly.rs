@@ -127,6 +127,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         primary: None,
         version: image.as_deref().and_then(version),
         patch_version: None,
+        automatic_updates: None,
         image,
         storage,
         storage_class,

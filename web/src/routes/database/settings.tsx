@@ -10,6 +10,7 @@ import { CreatedAt, ObjectYaml } from "@/components/store-detail"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { kindWord, useGrowth } from "@/components/storage-class"
 import { useDraftPlanner } from "@/components/plan/planner"
+import { ReadOnlySettings, SettingSwitch } from "@/components/setting-rows"
 import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
 import { useT, type Translate } from "@/i18n"
 import { claimObjectLink } from "@/lib/place"
@@ -33,6 +34,7 @@ import { nameRoot } from "@/model/rename"
 import type { ServiceMode } from "@/routes/search"
 import { ModeSwitch } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { unreadAsWhole } from "@/lib/status"
@@ -90,6 +92,13 @@ export function DatabaseSettings({
           {database.patchVersion ? (
             <PatchUpdate project={project} database={database} version={database.patchVersion} />
           ) : null}
+          {database.automaticUpdates == null ? null : (
+            <AutomaticUpdates
+              project={project}
+              database={database}
+              checked={database.automaticUpdates}
+            />
+          )}
           <Shape key={shapeKey(database)} project={project} database={database} />
           {name}
           <CreatedAt at={database.createdAt} />
@@ -133,6 +142,39 @@ function PatchUpdate({
       </GateTip>
       {planner.dialog}
     </div>
+  )
+}
+
+/** Whether the operator updates the database on its own. */
+function AutomaticUpdates({
+  project,
+  database,
+  checked,
+}: {
+  project: string
+  database: Database
+  checked: boolean
+}) {
+  const t = useT()
+  const planner = useDraftPlanner(project)
+  const gate = useGate(project, "changeDatabases")
+  const label = t("db.automaticUpdates")
+  const review = (enabled: boolean) =>
+    planner.ask(zeabur.planAutomaticUpdates(project, database.engine, database.name, { enabled }), {
+      title: t(enabled ? "draft.turnOn" : "draft.turnOff", label),
+    })
+  return (
+    <ReadOnlySettings value={!gate.open}>
+      <Card variant="list">
+        <SettingSwitch
+          label={label}
+          hint={t("db.automaticUpdatesHint", database.members === 1)}
+          checked={checked}
+          onChange={review}
+        />
+      </Card>
+      {planner.dialog}
+    </ReadOnlySettings>
   )
 }
 

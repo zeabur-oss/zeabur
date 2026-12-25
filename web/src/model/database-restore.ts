@@ -130,6 +130,22 @@ export function keptSecret(source: Database): { name: string; suffix: string } |
   return undefined
 }
 
+/** A database made from the catalog owns its workload account, so the copy needs its own once the
+ * original is deleted. `runners` name the account; a custom one stays. */
+function ownAccount(runners: Manifest[], source: string, copy: string): Change[] {
+  const owned = runners.filter((r) => r.serviceAccountName === `${source}-workload`)
+  if (owned.length === 0) return []
+  for (const runner of owned) runner.serviceAccountName = `${copy}-workload`
+  return [
+    create({
+      apiVersion: "v1",
+      kind: "ServiceAccount",
+      metadata: { name: `${copy}-workload` },
+      automountServiceAccountToken: false,
+    }),
+  ]
+}
+
 /** Where the original archives: its object store and the server name its backups are under,
  * its own name unless set. */
 function archiveOf(spec: Spec, source: Database, store?: Store) {
@@ -176,6 +192,7 @@ function restoreMongodb({ source, point, name, spec, store, object, copied }: Re
   spec.secrets = { ...(spec.secrets as Manifest | undefined), users }
   perThreadCaches(spec, source.version)
   const own = copied ? [secretOf(`${name}-secrets`, copied)] : []
+  own.push(...ownAccount((spec.replsets as Manifest[] | undefined) ?? [], source.name, name))
   return [
     ...own,
     create(object),
@@ -227,19 +244,7 @@ function restoreMariadb({ source, point, name, spec, store, object, secret, copi
   delete spec.suspend
   const root = (spec.rootPasswordSecretKeyRef as Manifest | undefined) ?? {}
   const kept = copied ? [secretOf(`${name}-root`, copied)] : []
-  // A database made from the catalog owns its workload account. The copy still needs
-  // an account after the original is deleted. Leave custom accounts alone.
-  if (spec.serviceAccountName === `${source.name}-workload`) {
-    spec.serviceAccountName = `${name}-workload`
-    kept.push(
-      create({
-        apiVersion: "v1",
-        kind: "ServiceAccount",
-        metadata: { name: `${name}-workload` },
-        automountServiceAccountToken: false,
-      }),
-    )
-  }
+  kept.push(...ownAccount([spec], source.name, name))
   if (copied) spec.rootPasswordSecretKeyRef = { ...root, name: `${name}-root`, generate: false }
   spec.bootstrapFrom = {
     backupRef: { name: store?.name },

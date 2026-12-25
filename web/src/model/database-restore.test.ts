@@ -320,6 +320,39 @@ describe("restoring into a new database", () => {
     ])
   })
 
+  test("a copy of a MongoDB from the catalog runs with an account of its own", () => {
+    const copyOf = (account: string) =>
+      bodies(
+        restoreChanges(
+          base({
+            name: "shop",
+            engine: "mongodb",
+            apiVersion: "psmdb.percona.com/v1",
+            kind: "PerconaServerMongoDB",
+            object: {
+              metadata: {},
+              spec: { replsets: [{ name: "rs0", size: 1, serviceAccountName: account }] },
+            },
+          }),
+          point,
+          "copy",
+          "demo",
+        ),
+      )
+    const own = copyOf("shop-workload")
+    expect(own.map((o) => o?.kind)).toEqual([
+      "ServiceAccount",
+      "PerconaServerMongoDB",
+      "PerconaServerMongoDBRestore",
+    ])
+    expect(own[0]).toMatchObject({
+      metadata: { name: "copy-workload" },
+      automountServiceAccountToken: false,
+    })
+    expect(at(own[1], "spec", "replsets", 0, "serviceAccountName")).toBe("copy-workload")
+    expect(at(copyOf("custom")[0], "spec", "replsets", 0, "serviceAccountName")).toBe("custom")
+  })
+
   test("MySQL restores to the backup's time, reading the same bucket and the same app Secret", () => {
     const mysql = base({
       engine: "mysql",

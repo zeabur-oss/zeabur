@@ -3627,6 +3627,9 @@ export const zhCN: Messages = {
   "db.name.long": "最多 30 个字符。",
   "db.name.taken": "已经有同名的数据库。",
   "db.updateSingle": "这个数据库只有一个成员。更新时会重启，期间无法连接。",
+  "db.automaticUpdates": "自动更新",
+  "db.automaticUpdatesHint": (single) =>
+    `Percona Operator 每天会向 check.percona.com 查询这个主版本推荐的小版本，再逐个重启副本来更新。${single ? "只有一个副本时，重启期间无法连接。" : ""}查询会发送数据库的 ID、Kubernetes 版本、平台、集群大小和开启了哪些功能。`,
   "db.noRedundancy": (backedUp: boolean) =>
     `只有一个副本：故障时没有其他副本接手，数据也只在一个卷上。${backedUp ? "" : "请设置备份。"}`,
   "db.replicaSetHint": "有三个副本时，即使一个故障也能继续运行。",

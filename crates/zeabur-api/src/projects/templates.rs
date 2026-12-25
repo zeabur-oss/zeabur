@@ -7,6 +7,7 @@
 
 mod database;
 mod mariadb;
+mod mongodb;
 
 use std::collections::{BTreeMap, BTreeSet};
 
