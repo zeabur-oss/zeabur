@@ -171,6 +171,11 @@ mod tests {
         json!({"type": "backup", "name": name})
     }
 
+    /// `managedFields` of an object that was last written at `time`.
+    fn written_at(time: &str) -> Value {
+        json!([{"manager": "zeabur", "operation": "Apply", "time": time}])
+    }
+
     /// `pg` archives as `pg-2025`; `enabled` says whether its backups are on.
     fn postgresql(enabled: bool) -> MemoryCluster {
         let plugin = "barman-cloud.cloudnative-pg.io";
@@ -189,7 +194,8 @@ mod tests {
                      "message": "", "reason": "Reason", "lastTransitionTime": "2026-10-19T00:00:00Z"}]}},
                 {"apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
                  "metadata": {"name": "pg-backups", "namespace": "shop",
-                              "labels": {"zeabur.com/database": "pg"}},
+                              "labels": {"zeabur.com/database": "pg"},
+                              "managedFields": written_at("2026-10-19T00:00:00Z")},
                  "spec": {"configuration": {"destinationPath": "s3://backups/pg"}},
                  "status": {"serverRecoveryWindow": {"pg-2025": {
                      "firstRecoverabilityPoint": "2026-10-20T03:05:00Z",
@@ -256,6 +262,58 @@ mod tests {
                 "{outside}: {body}"
             );
         }
+    }
+
+    /// `postgresql`, whose backups went to `s3://moved/pg` from `2026-10-23` on. `recorded` is what
+    /// the earlier backup `pg-1` says about its location.
+    fn moved(recorded: Option<Value>) -> MemoryCluster {
+        let cluster = postgresql(true);
+        cluster.update(|s| {
+            for o in &mut s.dynamic {
+                match o.metadata.name.as_deref() {
+                    Some("pg-backups") => {
+                        o.data["spec"]["configuration"]["destinationPath"] = json!("s3://moved/pg");
+                        o.metadata.managed_fields =
+                            serde_json::from_value(written_at("2026-10-23T00:00:00Z")).unwrap();
+                    }
+                    Some("pg-1") => {
+                        if let Some(recorded) = &recorded {
+                            o.data["spec"]["pluginConfiguration"]["parameters"] = recorded.clone();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+        cluster
+    }
+
+    #[tokio::test]
+    async fn a_postgresql_backup_is_never_read_from_a_place_it_is_not_in() {
+        let earlier = json!({"destinationPath": "s3://backups/pg"});
+        for (recorded, said) in [
+            (Some(earlier), "s3://backups/pg"),
+            (None, "Can't tell where"),
+        ] {
+            let cluster = moved(recorded);
+            let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "copy").await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+            assert!(body["detail"].as_str().unwrap().contains(said), "{body}");
+            // The times are still those of the place before.
+            let time = json!({"type": "time", "at": "2026-10-21T07:30:05Z"});
+            let (status, body) = draft(&cluster, "postgresql/pg", time, "copy").await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_postgresql_backup_that_says_it_is_in_the_place_of_today_is_restored() {
+        let cluster = moved(Some(json!({"destinationPath": "s3://moved/pg"})));
+        let (bodies, ..) = created(&cluster, "postgresql/pg", backup("pg-1")).await;
+        assert_eq!(
+            of_kind(&bodies, "Cluster")["spec"]["externalClusters"][0]["plugin"]["parameters"]["barmanObjectName"],
+            "pg-backups"
+        );
     }
 
     #[tokio::test]

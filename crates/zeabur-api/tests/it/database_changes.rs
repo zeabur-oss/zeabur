@@ -299,7 +299,14 @@ mod tests {
         );
         let written: Vec<&Value> = writes(&plan).iter().map(|o| &o["target"]["kind"]).collect();
         assert!(!written.contains(&&json!("Secret")), "{plan}");
-        assert!(!written.contains(&&json!("ScheduledBackup")), "{plan}");
+        // Each later backup says where it is.
+        assert_eq!(
+            patched(&plan, "ScheduledBackup", "pg-scheduled"),
+            BTreeMap::from([(
+                "/spec/pluginConfiguration/parameters".to_owned(),
+                json!({"destinationPath": "s3://other/pg", "endpointURL": "https://s3.test"})
+            )])
+        );
     }
 
     #[tokio::test]

@@ -32,7 +32,7 @@ use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
+use crate::backups::{Findings, Location, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::database_standing::{Abilities, Standing};
 use crate::{Module, Read};
 
@@ -407,6 +407,17 @@ pub struct Store {
     pub retention: Option<String>,
     /// The database uses this store for its backups (PostgreSQL: its WAL archive).
     pub in_use: bool,
+}
+
+impl Store {
+    /// Where the backups go; none when that did not read.
+    #[must_use]
+    pub fn location(&self) -> Option<Location> {
+        Some(Location {
+            destination: self.destination.clone()?,
+            endpoint: self.endpoint.clone(),
+        })
+    }
 }
 
 /// A database's backups.
@@ -826,6 +837,7 @@ pub(crate) fn job_runs(
                     .and_then(|c| c.message.clone())
                     .filter(|m| !m.is_empty()),
                 restore_from: finished.map(|t| t.to_string()),
+                location: None,
                 finished_at: finished,
                 object: None,
             }

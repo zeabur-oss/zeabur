@@ -86,6 +86,7 @@ use super::crd::{
     StorageLocationPhase,
 };
 use crate::backups::{CoverageState, Outcome};
+use crate::database_standing::missed;
 use crate::{Read, filled, wire_name};
 
 /// `velero.io/v1` `BackupStorageLocation`, cluster-wide.
@@ -230,6 +231,53 @@ pub enum LocationProblem {
     Other,
 }
 
+/// Whether an active schedule makes its backups at its times.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[schema(as = VeleroScheduleTiming)]
+pub enum Timing {
+    /// It missed at most one time.
+    OnTime,
+    /// It made no backup at two of its times or more.
+    Missed {
+        /// The first of them.
+        since: Timestamp,
+    },
+    /// Zeabur does not work out its times.
+    Unknown,
+}
+
+impl Timing {
+    /// The timing at `now` of `schedule`, which runs next at `next` of another time.
+    ///
+    /// Velero counts from the last backup it made, else from the creation of the schedule, or from
+    /// a later skip [velero-next]. A paused schedule has no time to miss.
+    ///
+    /// [velero-next]: https://github.com/velero-io/velero/blob/v1.18.2/pkg/controller/schedule_controller.go
+    #[must_use]
+    pub fn of(
+        schedule: &Schedule,
+        now: Timestamp,
+        next: impl Fn(Timestamp) -> Option<Timestamp>,
+    ) -> Self {
+        if schedule.spec.paused == Some(true) {
+            return Self::OnTime;
+        }
+        let status = schedule.status.as_ref();
+        let made = status
+            .and_then(|s| s.last_backup.as_ref())
+            .or(schedule.metadata.creation_timestamp.as_ref());
+        let skipped = status.and_then(|s| s.last_skipped.as_ref());
+        let Some(from) = made.max(skipped).map(|t| t.0) else {
+            return Self::Unknown;
+        };
+        if next(from).is_none() {
+            return Self::Unknown;
+        }
+        missed(from, now, next).map_or(Self::OnTime, |since| Self::Missed { since })
+    }
+}
+
 /// When backups run and what they take.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -258,7 +306,7 @@ pub struct ScheduleView {
     /// When it last made a backup, whatever became of it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_backup: Option<Timestamp>,
-    /// When its newest backup that left a copy in the store finished.
+    /// When its newest backup that left nothing out finished.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_success: Option<Timestamp>,
     /// The location its backups go to: the one its template names, else the default one.
@@ -272,8 +320,10 @@ pub struct ScheduleView {
     /// refused or a backup does not match its definition, so it may be that one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history_errors: Vec<Status>,
-    /// Why Velero refused it (`status.validationErrors`).
+    /// Why Velero refused it (`status.validationErrors`). It then makes no backups.
     pub validation_errors: Vec<String>,
+    /// Whether it makes its backups at its times.
+    pub timing: Timing,
     /// It is the schedule Zeabur sets up ([`SCHEDULE`]).
     pub zeabur: bool,
     /// Why the object could not be read: `422 Invalid` when it does not match its definition.
@@ -500,6 +550,7 @@ impl ScheduleView {
             location_errors: Vec::new(),
             history_errors: Vec::new(),
             validation_errors: Vec::new(),
+            timing: Timing::Unknown,
             zeabur: name == SCHEDULE,
             error: Some(error),
             object: super::SCHEDULES.object(namespace, name),
@@ -659,9 +710,14 @@ fn covered(included: Option<Vec<String>>) -> Vec<String> {
 }
 
 /// A schedule as the interface shows it, with the location its backups go to among `locations`
-/// and its newest backup among `backups` that left a copy.
+/// and its newest backup among `backups` that left nothing out.
 #[must_use]
-pub fn schedule(object: &Schedule, locations: &[Location], backups: &[BackupView]) -> ScheduleView {
+pub fn schedule(
+    object: &Schedule,
+    locations: &[Location],
+    backups: &[BackupView],
+    timing: Timing,
+) -> ScheduleView {
     let read = object.clone();
     let status = read.status.unwrap_or_default();
     let template = read.spec.template;
@@ -669,10 +725,7 @@ pub fn schedule(object: &Schedule, locations: &[Location], backups: &[BackupView
     let own = name(&object.metadata);
     let last_success = backups
         .iter()
-        .filter(|b| {
-            b.schedule.as_ref() == Some(&own)
-                && matches!(b.outcome, Outcome::Succeeded | Outcome::PartiallyFailed)
-        })
+        .filter(|b| b.schedule.as_ref() == Some(&own) && b.outcome == Outcome::Succeeded)
         .filter_map(|b| b.finished_at.or(b.started_at))
         .max();
     ScheduleView {
@@ -691,6 +744,7 @@ pub fn schedule(object: &Schedule, locations: &[Location], backups: &[BackupView
         fs_backup: template.default_volumes_to_fs_backup == Some(true),
         last_backup: status.last_backup.map(|t| t.0),
         validation_errors: status.validation_errors.unwrap_or_default(),
+        timing,
         zeabur: object.metadata.name.as_deref() == Some(SCHEDULE),
         error: None,
         object: super::SCHEDULES.object(&namespace(&object.metadata), &name(&object.metadata)),
@@ -1603,7 +1657,7 @@ mod tests {
                    "metadata": {"name": name, "namespace": "velero"}, "spec": spec})
         };
         assert_eq!(
-            schedule(&object(meta("Schedule", "daily")), &[], &[]).object,
+            schedule(&object(meta("Schedule", "daily")), &[], &[], Timing::OnTime).object,
             at("Schedule", "daily")
         );
         assert_eq!(
@@ -1698,14 +1752,25 @@ mod tests {
             &sched("named", json!({"storageLocation": "healthy"})),
             &locations,
             &backups,
+            Timing::OnTime,
         );
         assert_eq!(named.location.as_deref(), Some("healthy"));
         assert_eq!(named.last_success, Some(at("2026-12-02T03:05:00Z")));
-        let implicit = schedule(&sched("implicit", json!({})), &locations, &backups);
+        let implicit = schedule(
+            &sched("implicit", json!({})),
+            &locations,
+            &backups,
+            Timing::OnTime,
+        );
         assert_eq!(implicit.location.as_deref(), Some("default"));
         assert_eq!(implicit.last_backup, Some(at("2026-12-02T03:00:00Z")));
         assert_eq!(implicit.last_success, Some(at("2026-12-01T03:05:00Z")));
-        let nowhere = schedule(&sched("implicit", json!({})), &locations[..1], &[]);
+        let nowhere = schedule(
+            &sched("implicit", json!({})),
+            &locations[..1],
+            &[],
+            Timing::OnTime,
+        );
         assert_eq!(nowhere.location, None);
         assert_eq!(nowhere.last_success, None);
     }
@@ -1872,7 +1937,7 @@ mod tests {
             json!({"includedNamespaces": ["*"], "ttl": "168h0m0s",
                    "defaultVolumesToFsBackup": true})
         );
-        let view = schedule(&object(all), &[], &[]);
+        let view = schedule(&object(all), &[], &[], Timing::OnTime);
         assert_eq!(view.namespaces, Vec::<String>::new());
         assert_eq!(view.keep_days, Some(7));
         assert!(view.fs_backup && view.zeabur);
@@ -2316,7 +2381,12 @@ mod tests {
             &json!({"schedule": "0 3 * * *", "template": {}}),
             &json!({"lastBackup": "last night"}),
         );
-        let view = schedule(&crate::try_parsed(&pending).unwrap(), &[], &[]);
+        let view = schedule(
+            &crate::try_parsed(&pending).unwrap(),
+            &[],
+            &[],
+            Timing::OnTime,
+        );
         assert_eq!(view.last_backup, None);
         assert_eq!(view.error, None);
         assert!(unread::<Schedule>(&odd));

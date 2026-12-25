@@ -72,7 +72,7 @@ use self::crd::{
     Backup, BackupPhase, Cluster, ClusterImageCatalogSpec, ClusterSpec, ConditionStatus,
     ObjectStore, ScheduledBackup,
 };
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Findings, Location, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
@@ -276,6 +276,30 @@ impl StoreRead<'_> {
         self.object.metadata.name.as_deref().unwrap_or_default()
     }
 
+    /// When it was last written, its status aside: it has named one location since. None when its
+    /// `managedFields` do not say.
+    fn written_at(&self) -> Option<Timestamp> {
+        let entries = self.object.metadata.managed_fields.as_deref()?;
+        entries
+            .iter()
+            .filter(|e| e.subresource.as_deref() != Some("status"))
+            .map(|e| e.time.as_ref().map(|t| t.0))
+            .collect::<Option<Vec<_>>>()?
+            .into_iter()
+            .max()
+    }
+
+    /// The recovery window of `server` counts a backup made after the store was last written. An
+    /// older window may be of the location that the store named before.
+    fn window_is_here(&self, server: &str) -> bool {
+        let backed_up = self
+            .window(server)
+            .and_then(|w| w.last_successful_backup_time.as_ref());
+        self.written_at()
+            .zip(backed_up)
+            .is_some_and(|(written, backed_up)| backed_up.0 > written)
+    }
+
     /// The recovery window of `server`, from the plugin's `status.serverRecoveryWindow`.
     fn window(&self, server: &str) -> Option<&crd::RecoveryWindow> {
         self.store
@@ -283,6 +307,27 @@ impl StoreRead<'_> {
             .as_ref()?
             .server_recovery_window
             .get(server)
+    }
+}
+
+/// Sets where the finished backup `run` is, and leaves it nothing to restore from unless that is
+/// `kept_at`, where the database keeps its backups now.
+///
+/// A backup that started after the store was last written, at `written_at`, went to the location
+/// the store names now. An older one is where it says.
+fn locate(run: &mut Run, kept_at: Option<&Location>, written_at: Option<Timestamp>) {
+    if run.outcome != Outcome::Succeeded {
+        return;
+    }
+    let after_the_last_write = run
+        .started_at
+        .zip(written_at)
+        .is_some_and(|(started, written)| started > written);
+    if after_the_last_write {
+        run.location = kept_at.cloned();
+    }
+    if run.location.is_none() || run.location.as_ref() != kept_at {
+        run.restore_from = None;
     }
 }
 
@@ -549,12 +594,25 @@ pub fn database(
     );
     let service = filled(status.write_service.as_ref()).unwrap_or_else(|| format!("{name}-rw"));
     let mut found = all_findings(namespace, scheduled, backups, Some(&name));
+    let kept_at = store.as_ref().and_then(Store::location);
+    let written_at = read_store.as_ref().and_then(StoreRead::written_at);
+    for run in &mut found.runs {
+        locate(run, kept_at.as_ref(), written_at);
+    }
     let server = barman
         .as_ref()
         .and_then(|b| b.server.clone())
         .unwrap_or_else(|| name.clone());
     let has_backup = found.runs.iter().any(Run::stored)
         || in_use_store.is_some_and(|s| store_holds_backup(&server, s));
+    let window_store = in_use_store.filter(|store| {
+        let newest = found
+            .runs
+            .iter()
+            .filter(|r| r.outcome == Outcome::Succeeded)
+            .max_by_key(|r| r.time());
+        store.window_is_here(&server) || newest.is_some_and(|r| r.restore_from.is_some())
+    });
     newest(&mut found.runs, 20);
     let storage = spec.storage.as_ref();
     let state = state(&object.metadata, conditions, members, ready);
@@ -565,7 +623,7 @@ pub fn database(
         spec,
         conditions,
         (&name, &server),
-        in_use_store,
+        window_store,
         &mut backup_errors,
     );
     let archive_failure = archive_failure(conditions, store.as_ref());
@@ -776,6 +834,7 @@ fn all_findings(
                     finished_at: None,
                     message: None,
                     restore_from: None,
+                    location: None,
                     object: link,
                     error: Some(error.status()),
                 });
@@ -801,6 +860,11 @@ fn all_findings(
             restore_from: (outcome == Outcome::Succeeded)
                 .then(|| filled(status.backup_id.as_ref()))
                 .flatten(),
+            location: backup
+                .spec
+                .plugin_configuration
+                .as_ref()
+                .and_then(writes::recorded_location),
             object: link,
             error: None,
         });
@@ -1115,7 +1179,10 @@ mod tests {
         };
         let store = object(serde_json::json!({
             "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
-            "metadata": {"name": "pg-backups", "namespace": "shop"},
+            "metadata": {"name": "pg-backups", "namespace": "shop", "managedFields": [
+                {"manager": "zeabur", "operation": "Apply", "time": "2026-10-01T00:00:00Z"},
+                {"manager": "plugin", "operation": "Update", "subresource": "status",
+                 "time": "2026-10-22T03:05:01Z"}]},
             "spec": {"configuration": {"destinationPath": "s3://b/p"}},
             "status": {"serverRecoveryWindow": {
                 "pg": {"firstRecoverabilityPoint": "2026-10-01T03:00:00Z"},

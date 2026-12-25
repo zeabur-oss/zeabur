@@ -12,7 +12,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use zeabur_model::kernel::names::LABEL_DATABASE;
 
-use crate::backups::Outcome;
+use crate::backups::{Location, Outcome};
 use crate::database_standing::Standing;
 use crate::databases::{Database, Engine, RESTORED_BACKUP, RESTORED_FROM, RESTORED_TIME};
 use crate::merge_patch::{Json, spec_of};
@@ -44,6 +44,10 @@ pub struct Point {
 pub enum NoPoint {
     /// It has no finished backup of this name.
     NoBackup(String),
+    /// The backup is not where the database keeps its backups now.
+    Elsewhere(Location),
+    /// Nothing says where the backup is.
+    LocationUnknown,
     /// Its operator does not restore to this time.
     OutsideRange(Timestamp),
 }
@@ -59,20 +63,25 @@ impl Point {
         standing: &Standing,
         name: &str,
     ) -> Result<Self, NoPoint> {
-        database
+        let missing = || NoPoint::NoBackup(name.to_owned());
+        let run = database
             .backups
             .runs
             .iter()
-            .filter(|run| standing.restorable_to.is_some() && run.outcome == Outcome::Succeeded)
-            .find(|run| run.name == name)
-            .and_then(|run| {
-                Some(Self {
-                    name: name.to_owned(),
-                    taken_at: run.started_at,
-                    start: Start::Backup(run.restore_from.clone()?),
-                })
-            })
-            .ok_or_else(|| NoPoint::NoBackup(name.to_owned()))
+            .find(|run| run.outcome == Outcome::Succeeded && run.name == name)
+            .ok_or_else(missing)?;
+        match &run.restore_from {
+            Some(from) if standing.restorable_to.is_some() => Ok(Self {
+                name: name.to_owned(),
+                taken_at: run.started_at,
+                start: Start::Backup(from.clone()),
+            }),
+            None if database.engine == Engine::Postgresql => Err(run
+                .location
+                .clone()
+                .map_or(NoPoint::LocationUnknown, NoPoint::Elsewhere)),
+            _ => Err(missing()),
+        }
     }
 
     /// The point `time`, to the second, of a database whose backups stand as `standing`.

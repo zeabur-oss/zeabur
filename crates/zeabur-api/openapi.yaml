@@ -8451,6 +8451,20 @@ components:
       - database
       - volume
       - project
+    BackupLocation:
+      type: object
+      description: Where a backup is stored.
+      required:
+      - destination
+      properties:
+        destination:
+          type: string
+          description: The bucket and folder, such as `s3://backups/shop`.
+        endpoint:
+          type:
+          - string
+          - "null"
+          description: The S3 endpoint; absent for the default one of the provider.
     BackupOutcome:
       type: string
       description: How a backup run went.
@@ -8557,6 +8571,13 @@ components:
           - "null"
           format: date-time
           description: When it finished.
+        location:
+          oneOf:
+          - $ref: "#/components/schemas/BackupLocation"
+            description: |-
+              Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
+              not where the database keeps its backups now. Absent when that is not known.
+          - type: "null"
         message:
           type:
           - string
@@ -8790,6 +8811,16 @@ components:
         health:
           $ref: "#/components/schemas/Health"
           description: How it shows.
+        reason:
+          type:
+          - string
+          - "null"
+          description: Velero's own words, for `scheduleRefused`.
+        schedule:
+          type:
+          - string
+          - "null"
+          description: The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
         since:
           type:
           - string
@@ -8797,7 +8828,8 @@ components:
           format: date-time
           description: |-
             For `failed` and `locationUnavailable`: when the first backup of the current run of
-            failures started. Absent when none has failed yet.
+            failures started. Absent when none has failed yet. For `missed`: the first time without a
+            backup.
         state:
           $ref: "#/components/schemas/VerdictState"
           description: The state.
@@ -29907,6 +29939,7 @@ components:
       - excluded
       - fsBackup
       - validationErrors
+      - timing
       - zeabur
       - object
       properties:
@@ -29953,7 +29986,7 @@ components:
           - string
           - "null"
           format: date-time
-          description: When its newest backup that left a copy in the store finished.
+          description: When its newest backup that left nothing out finished.
         location:
           type:
           - string
@@ -29983,6 +30016,9 @@ components:
         paused:
           type: boolean
           description: No backups run while paused.
+        timing:
+          $ref: "#/components/schemas/VeleroScheduleTiming"
+          description: Whether it makes its backups at its times.
         ttl:
           type:
           - string
@@ -29992,10 +30028,45 @@ components:
           type: array
           items:
             type: string
-          description: Why Velero refused it (`status.validationErrors`).
+          description: Why Velero refused it (`status.validationErrors`). It then makes no backups.
         zeabur:
           type: boolean
           description: It is the schedule Zeabur sets up ([`SCHEDULE`]).
+    VeleroScheduleTiming:
+      oneOf:
+      - type: object
+        description: It missed at most one time.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - onTime
+      - type: object
+        description: It made no backup at two of its times or more.
+        required:
+        - since
+        - type
+        properties:
+          since:
+            type: string
+            format: date-time
+            description: The first of them.
+          type:
+            type: string
+            enum:
+            - missed
+      - type: object
+        description: Zeabur does not work out its times.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - unknown
+      description: Whether an active schedule makes its backups at its times.
     VerdictState:
       type: string
       description: The cluster's backups in one state. An open set.
@@ -30006,6 +30077,8 @@ components:
       - locationUnavailable
       - noSchedule
       - paused
+      - scheduleRefused
+      - missed
       - waiting
       - failed
       - running

@@ -413,6 +413,7 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
         finished_at: None,
         message: None,
         restore_from: None,
+        location: None,
         error: None,
     };
     let backup = match try_parsed::<Backup>(object) {

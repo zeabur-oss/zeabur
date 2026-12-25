@@ -63,6 +63,18 @@ pub enum Outcome {
     Unknown,
 }
 
+/// Where a backup is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = BackupLocation)]
+pub struct Location {
+    /// The bucket and folder, such as `s3://backups/shop`.
+    pub destination: String,
+    /// The S3 endpoint; absent for the default one of the provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+}
+
 /// One backup run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +101,10 @@ pub struct Run {
     /// the time MOCO and mariadb-operator restore to. Absent when it cannot be restored yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore_from: Option<String>,
+    /// Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
+    /// not where the database keeps its backups now. Absent when that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectReference>,
@@ -605,6 +621,7 @@ mod tests {
             finished_at: None,
             message: None,
             restore_from: None,
+            location: None,
             object: None,
             error: unreadable.then(|| bad(name)),
         };
@@ -639,6 +656,7 @@ mod tests {
             finished_at: None,
             message: None,
             restore_from: None,
+            location: None,
             object: None,
             error: None,
         }

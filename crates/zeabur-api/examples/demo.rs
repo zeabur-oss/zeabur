@@ -2415,7 +2415,9 @@ fn pg_backups() -> Vec<DynamicObject> {
     let store = from(json!({
         "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
         "metadata": {"name": "pg-backups", "namespace": "lab", "labels": labels,
-            "creationTimestamp": minutes_ago(nights_ago(7))},
+            "creationTimestamp": minutes_ago(nights_ago(7)),
+            "managedFields": [{"manager": "zeabur", "operation": "Apply",
+                "time": minutes_ago(nights_ago(7))}]},
         "spec": {"retentionPolicy": "7d", "configuration": {
             "destinationPath": "s3://acme-backups/lab/pg",
             "endpointURL": "https://4f1c.r2.cloudflarestorage.com",

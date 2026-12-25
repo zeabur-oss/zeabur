@@ -147,22 +147,29 @@ fn any_time(window: &RecoveryWindow, now: Timestamp) -> Option<(Timestamp, Times
     (to > window.earliest_at).then_some((window.earliest_at, to))
 }
 
-/// When backups stopped, for a schedule that took none at the two times after its newest backup.
-/// One missed time is not enough: the schedule may just have moved to an earlier hour.
-fn missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
+/// When backups stopped, for a schedule that took none at the two times after `newest`; `next` is
+/// the first time it runs after another. One missed time is not enough: the schedule may just have
+/// moved to an earlier hour.
+pub fn missed(
+    newest: Timestamp,
+    now: Timestamp,
+    next: impl Fn(Timestamp) -> Option<Timestamp>,
+) -> Option<Timestamp> {
+    let first = next(newest)?;
+    let second = next(first)?;
+    (now.duration_since(second) > LATE_AFTER).then_some(first)
+}
+
+/// When every schedule in `times` stopped, from the newest of `runs`.
+fn all_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
     let newest = runs
         .iter()
         .filter(|r| r.error.is_none())
         .filter_map(Run::time)
         .max()?;
-    let missed = |time: &Time| {
-        let first = time.next_after(newest)?;
-        let second = time.next_after(first)?;
-        (now.duration_since(second) > LATE_AFTER).then_some(first)
-    };
     times
         .iter()
-        .map(missed)
+        .map(|time| missed(newest, now, |after| time.next_after(after)))
         .collect::<Option<Vec<_>>>()?
         .into_iter()
         .min()
@@ -225,7 +232,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     let times: Option<Vec<Time>> = active.iter().map(|s| Time::of_cron(&s.cron)).collect();
     let missed = times
         .as_deref()
-        .and_then(|times| missed(&backups.runs, times, now));
+        .and_then(|times| all_missed(&backups.runs, times, now));
     let in_use = backups.store.as_ref().is_some_and(|s| s.in_use);
     let archive = backups.archive_failure.as_ref().filter(|_| in_use);
     let broken = finished.filter(|r| failed(r));
@@ -294,6 +301,7 @@ mod tests {
             finished_at: None,
             message: (outcome == Outcome::Failed).then(|| "403 Forbidden".to_owned()),
             restore_from: (outcome == Outcome::Succeeded).then(|| name.to_owned()),
+            location: None,
             object: None,
             error: None,
         }
