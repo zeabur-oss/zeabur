@@ -7,7 +7,6 @@ import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import { toProblem, type Schemas } from "@/api/client"
 import { capabilitiesQuery, refresh, requestLogQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
-import { useOpenComponent } from "@/components/component-installs"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { useI18n, useT } from "@/i18n"
@@ -26,6 +25,7 @@ import {
 } from "@/model/request-log"
 import type { Service } from "@/model/service"
 import { ranges, type Range } from "@/model/usage"
+import { ComponentAction } from "@/routes/service/component-action"
 import { useDuration, useRequestTimes } from "@/routes/service/request-format"
 import { RequestHead, RequestRow } from "@/routes/service/request-row"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -458,12 +458,7 @@ function NoRequests({
 
 function ViewTraefik() {
   const t = useT()
-  const open = useOpenComponent()
-  return (
-    <Button variant="outline" size="sm" onClick={() => open("traefik")}>
-      {t("usage.viewComponent")}
-    </Button>
-  )
+  return <ComponentAction id="traefik">{t("usage.viewComponent")}</ComponentAction>
 }
 
 function Unread({
@@ -476,13 +471,10 @@ function Unread({
   onRetry: () => void
 }) {
   const t = useT()
-  const open = useOpenComponent()
   if (isNotInstalled(error))
     return (
       <Message title={t("requests.needsStore")} text={t("requests.needsStoreWhat")}>
-        <Button variant="outline" size="sm" onClick={() => open("victoria-logs")}>
-          {t("requests.installStore")}
-        </Button>
+        <ComponentAction id="victoria-logs">{t("requests.installStore")}</ComponentAction>
       </Message>
     )
   if (isRefused(error))

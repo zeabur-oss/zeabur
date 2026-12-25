@@ -3,6 +3,7 @@ import type { Page, Response } from "@playwright/test"
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 import { drawn } from "./charts"
+import { refusePath } from "./refuse"
 
 const web = "/projects/shop/services/Deployment/web"
 const list = (page: Page) => page.getByRole("list", { name: "Requests" })
@@ -134,4 +135,12 @@ test("what keeps the list empty is said, with what to do", async ({ page }) => {
   await answer(page, { requests: { items: [] } })
   await page.reload()
   await expect(frame(page)).toContainText("Requests are not recorded on this cluster")
+})
+
+test("who may not see the components reads whom to ask for the log store", async ({ page }) => {
+  await refusePath(page, "cluster/capabilities")
+  await answer(page, { requests: { error: { code: 404, reason: "NotInstalled", message: "" } } })
+  await page.goto(`${web}?tab=logs&source=requests`)
+  await expect(frame(page)).toContainText("Ask a cluster administrator")
+  await expect(frame(page).getByRole("button", { name: "Install VictoriaLogs" })).toHaveCount(0)
 })

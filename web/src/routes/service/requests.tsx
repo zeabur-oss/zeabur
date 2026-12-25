@@ -6,7 +6,7 @@ import type { ReactNode } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import { capabilitiesQuery, requestsQuery } from "@/api/queries"
-import { OpenComponentButton, useOpenComponent } from "@/components/component-installs"
+import { usePages } from "@/components/gate"
 import { useI18n, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { unreadError } from "@/lib/status"
@@ -20,10 +20,11 @@ import {
 } from "@/model/requests"
 import type { Service } from "@/model/service"
 import type { Range, ServiceMetrics } from "@/model/usage"
+import { ComponentAction } from "@/routes/service/component-action"
 import { useDuration } from "@/routes/service/request-format"
 import { Trend, TrendCard } from "@/routes/service/trend"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
@@ -32,7 +33,6 @@ const COMPONENT = "request-metrics"
 interface RequestHistory {
   state: RequestState
   data?: ServiceRequests
-  range: Range
 }
 
 export function useRequests(
@@ -45,13 +45,13 @@ export function useRequests(
     ...requestsQuery(project, service.kind, service.name, range),
     enabled,
   })
-  return { state: requestState(data, isError, service), data, range }
+  return { state: requestState(data, isError, service), data }
 }
 
 export function Requests({
   project,
   service,
-  requests: { state, data, range },
+  requests: { state, data },
   restarts,
   sayUnreadable,
 }: {
@@ -100,14 +100,7 @@ export function Requests({
     case "missing":
       return <NotCounted />
     case "idle":
-      return stopped ? (
-        <Stopped at={stopped} />
-      ) : (
-        <Missing
-          title={t("usage.noRequests", t(`usage.rangeLong.${range}`))}
-          text={range === "7d" ? undefined : t("usage.noRequestsWhat")}
-        />
-      )
+      return data ? <Idle data={data} /> : null
   }
 }
 
@@ -309,32 +302,43 @@ function Unreadable({ data }: { data?: ServiceRequests }) {
 /** Nothing was counted yet: the component is not installed, or was a moment ago. */
 function NotCounted() {
   const t = useT()
-  const open = useOpenComponent()
   const { data } = useQuery(capabilitiesQuery)
+  const components = usePages(["components"])
+  // Only who sees the components can tell a missing one from one that has not counted yet.
+  if (!components.open && !components.pending)
+    return <Missing title={t("usage.requestsSoon")} text={t("usage.requestsAsk")} />
   const installed = data?.items
     .flatMap((c) => c.installations)
     .some((i) => i.component === COMPONENT)
   if (installed)
     return (
       <Missing title={t("usage.requestsSoon")} text={t("usage.requestsSoonWhat")}>
-        <Button variant="outline" size="sm" onClick={() => open(COMPONENT)}>
-          {t("usage.viewComponent")}
-        </Button>
+        <ComponentAction id={COMPONENT}>{t("usage.viewComponent")}</ComponentAction>
       </Missing>
     )
   return (
     <Missing title={t("usage.needsRequestMetrics")} text={t("usage.needsRequestMetricsWhat")}>
-      <Button variant="outline" size="sm" onClick={() => open(COMPONENT)}>
-        {t("usage.installRequestMetrics")}
-      </Button>
+      <ComponentAction id={COMPONENT}>{t("usage.installRequestMetrics")}</ComponentAction>
     </Missing>
   )
 }
 
-function useStopped(at: string) {
+/** Counted, without a request in the range. */
+function Idle({ data }: { data: ServiceRequests }) {
   const t = useT()
+  const stopped = stoppedAt(data)
+  if (stopped) return <Stopped at={stopped} />
+  return (
+    <Missing
+      title={t("usage.noRequests", t(`usage.rangeLong.${data.range}`))}
+      text={data.range === "7d" ? <RangeEnds at={data.end} /> : t("usage.noRequestsWhat")}
+    />
+  )
+}
+
+function useMoment(at: string) {
   const { locale, timeZone } = useI18n()
-  const time = new Intl.DateTimeFormat(locale, {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -342,17 +346,19 @@ function useStopped(at: string) {
     hour12: false,
     timeZone,
   }).format(new Date(at))
-  return t("usage.requestsStopped", time)
+}
+
+/** The 7-day range ends up to half an hour ago, so it may miss what a shorter one shows. */
+export function RangeEnds({ at }: { at: string }) {
+  return useT()("usage.rangeEnds", useMoment(at))
 }
 
 function Stopped({ at }: { at: string }) {
   const t = useT()
-  const open = useOpenComponent()
+  const title = t("usage.requestsStopped", useMoment(at))
   return (
-    <Missing title={useStopped(at)} text={t("usage.requestsStoppedWhat")}>
-      <Button variant="outline" size="sm" onClick={() => open(COMPONENT)}>
-        {t("usage.viewComponent")}
-      </Button>
+    <Missing title={title} text={t("usage.requestsStoppedWhat")}>
+      <ComponentAction id={COMPONENT}>{t("usage.viewComponent")}</ComponentAction>
     </Missing>
   )
 }
@@ -364,10 +370,10 @@ function StoppedAlert({ at }: { at: string }) {
     <Alert variant="warn">
       <WarningIcon aria-hidden="true" />
       <AlertDescription>
-        {useStopped(at)} {t("usage.requestsStoppedWhat")}{" "}
-        <OpenComponentButton id={COMPONENT} className="underline underline-offset-2">
+        {t("usage.requestsStopped", useMoment(at))} {t("usage.requestsStoppedWhat")}{" "}
+        <ComponentAction id={COMPONENT} link>
           {t("usage.viewComponent")}
-        </OpenComponentButton>
+        </ComponentAction>
       </AlertDescription>
     </Alert>
   )
