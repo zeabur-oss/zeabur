@@ -34,6 +34,8 @@ const MAINTENANCE_KEYS = ["maintenance"] as const
 /** A setting by the change that sets it. */
 type Setting = keyof typeof drawers
 
+type ChangeOf<S extends Setting> = Extract<Schemas.Change, { op: S }>
+
 interface Props {
   project: string
   service: Service
@@ -91,7 +93,7 @@ type RowProps = Props & { onOpen: (setting: Setting) => void }
 /** Whether Traefik serves the route as an Ingress, whose password and allow list it can set. */
 const onTraefik = (route: Schemas.Route) => !isGateway(route) && servedByTraefik(route)
 
-function SettingRow({
+function SettingRow<S extends Setting>({
   project,
   service,
   route,
@@ -100,36 +102,27 @@ function SettingRow({
   setting,
   title,
   value,
+  next,
   button,
   unsupported = false,
   pages,
 }: RowProps & {
-  setting: Setting
+  setting: S
   title: string
   /** What it is now, or why it can't be set here. */
   value?: ReactNode
+  /** What it becomes once the staged change applies. */
+  next: (change: ChangeOf<S>) => string
   button?: string
   unsupported?: boolean
   /** The pages the setting also edits. */
   pages?: readonly PageKey[]
 }) {
-  const t = useT()
   const gate = useGate(project, "changeDomains")
   const staged = useStaged(route, host, setting, pages)
+  const [change] = staged.own
   if (staged.changes.length > 0)
-    return (
-      <GroupRow
-        title={title}
-        sub={
-          <>
-            {value}
-            <span className="ml-3 text-warn-strong">{t("vars.state.changed")}</span>
-          </>
-        }
-      >
-        <UndoButton onUndo={staged.undo} of={title} />
-      </GroupRow>
-    )
+    return <ChangedRow title={title} next={change && next(change)} onUndo={staged.undo} />
   return (
     <GroupRow title={title} sub={value}>
       {unsupported || service.provenance.tool ? null : (
@@ -140,12 +133,7 @@ function SettingRow({
             data-testid={`domain-${setting}`}
             onClick={() => onOpen(setting)}
           >
-            {button ?? (
-              <>
-                {t("common.edit")}
-                <span className="sr-only"> {title}</span>
-              </>
-            )}
+            {button ?? <EditWord of={title} />}
           </Button>
         </GateTip>
       )}
@@ -153,19 +141,49 @@ function SettingRow({
   )
 }
 
+function EditWord({ of }: { of: string }) {
+  const t = useT()
+  return (
+    <>
+      {t("common.edit")}
+      <span className="sr-only"> {of}</span>
+    </>
+  )
+}
+
+function ChangedRow({ title, next, onUndo }: { title: string; next?: string; onUndo: () => void }) {
+  const t = useT()
+  return (
+    <GroupRow
+      title={title}
+      sub={
+        <span className="flex flex-wrap gap-x-3">
+          {next ? <span>{next}</span> : null}
+          <span className="text-warn-strong">{t("vars.state.changed")}</span>
+        </span>
+      }
+    >
+      <UndoButton onUndo={onUndo} of={title} />
+    </GroupRow>
+  )
+}
+
 /** The staged changes of one setting, and taking them back without the edits of another. */
-function useStaged(
+function useStaged<S extends Setting>(
   route: Schemas.Route,
   host: string | undefined,
-  setting: Setting,
+  setting: S,
   pages?: readonly PageKey[],
 ) {
   const draft = useDraft()
   const all = draft?.changes ?? []
-  const own = stagedSettings(all, route.name, host).filter((change) => change.op === setting)
+  const own = stagedSettings(all, route.name, host).filter(
+    (change): change is ChangeOf<S> => change.op === setting,
+  )
   const { dropped, left } = pages ? pagesUndo(all, own, pages) : {}
   const changes = dropped ? [...own, dropped] : own
   return {
+    own,
     changes,
     undo: () => {
       draft?.unstage(changes)
@@ -189,6 +207,7 @@ function Certificate(props: RowProps & { host: string }) {
       setting="certificate"
       title={t("domainPage.certificate")}
       value={isGateway(route) ? t("domainCert.gateway") : values[now.as]}
+      next={({ certificate }) => (certificate.type === "own" ? values.secret : values.issuer)}
       unsupported={isGateway(route)}
     />
   )
@@ -199,11 +218,12 @@ function Redirect(props: RowProps & { host: string }) {
   const t = useT()
   const readable = withAccess(route) !== undefined
   const redirect = useRedirect(project, readable ? route : undefined, host)
+  const sends = (to: string, permanent?: boolean) =>
+    t(permanent ? "domainPage.movedTo" : "domainPage.sentTo", to)
   const words = () => {
     if (!readable) return t("domainPage.onlyTraefik")
     if (!redirect) return t("domainPage.noRedirect")
-    if (!redirect.to) return t("domainAccess.redirects")
-    return t(redirect.permanent ? "domainPage.movedTo" : "domainPage.sentTo", redirect.to)
+    return redirect.to ? sends(redirect.to, redirect.permanent) : t("domainAccess.redirects")
   }
   return (
     <SettingRow
@@ -211,6 +231,7 @@ function Redirect(props: RowProps & { host: string }) {
       setting="redirect"
       title={t("domainPage.redirect")}
       value={words()}
+      next={({ to, permanent }) => (to ? sends(to, permanent) : t("domainPage.noRedirect"))}
       unsupported={!readable}
     />
   )
@@ -220,18 +241,14 @@ function Password(props: RowProps) {
   const { route } = props
   const t = useT()
   const settable = onTraefik(route)
+  const words = (on: boolean) => t(on ? "domainPage.needsPassword" : "domainPage.noPassword")
   return (
     <SettingRow
       {...props}
       setting="basicAuth"
       title={t("domainPage.password")}
-      value={
-        settable
-          ? route.basicAuth
-            ? t("domainPage.needsPassword")
-            : t("domainPage.noPassword")
-          : t("domainPage.onlyTraefik")
-      }
+      value={settable ? words(route.basicAuth != null) : t("domainPage.onlyTraefik")}
+      next={({ user }) => words(user != null)}
       unsupported={!settable}
     />
   )
@@ -253,6 +270,9 @@ function AllowedIps(props: RowProps) {
       setting="ipAllow"
       title={t("domainPage.allowed")}
       value={words()}
+      next={({ enabled, cidrs = [] }) =>
+        enabled ? t("common.list", cidrs) : t("domainPage.everyone")
+      }
       unsupported={!settable}
     />
   )
@@ -263,9 +283,8 @@ function ErrorPage(props: RowProps) {
   const t = useT()
   const settable = onTraefik(route)
   const text = errorTextOf(usePages(project))
-  const words = () => {
-    if (!settable) return t("domainPage.onlyTraefik")
-    if (!route.errorPages) return t("domainPage.noErrorPage")
+  const words = (on: boolean) => {
+    if (!on) return t("domainPage.noErrorPage")
     return text ? t("domainPage.showsError", text.heading) : t("domainPage.showsOwn")
   }
   return (
@@ -273,7 +292,8 @@ function ErrorPage(props: RowProps) {
       {...props}
       setting="errorPages"
       title={t("domainPage.errorPage")}
-      value={words()}
+      value={settable ? words(route.errorPages != null) : t("domainPage.onlyTraefik")}
+      next={({ enabled }) => words(enabled)}
       unsupported={!settable}
       pages={ERROR_KEYS}
     />
@@ -289,6 +309,7 @@ function Maintenance(props: RowProps & { host: string }) {
       setting="maintenance"
       title={t("domainPage.maintenance")}
       value={on ? t("domainPage.seesMaintenance") : t("domainPage.maintenanceFor")}
+      next={({ enabled }) => t(enabled ? "domainPage.toMaintenance" : "domainPage.toSite")}
       button={on ? t("domainPage.endMaintenance") : t("domainPage.startMaintenance")}
       pages={MAINTENANCE_KEYS}
     />

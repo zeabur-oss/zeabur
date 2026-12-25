@@ -5166,6 +5166,8 @@ export const zhTW: Messages = {
   "domainPage.maintenance": "維護模式",
   "domainPage.maintenanceFor": "更新網站時，讓訪客看到維護頁",
   "domainPage.seesMaintenance": "訪客現在看到維護頁",
+  "domainPage.toMaintenance": "訪客會看到維護頁",
+  "domainPage.toSite": "訪客會看到網站",
   "domainPage.startMaintenance": "開始維護",
   "domainPage.endMaintenance": "結束維護",
   "domainPage.onlyTraefik": "只有 Traefik 處理的 Ingress 可以設定",

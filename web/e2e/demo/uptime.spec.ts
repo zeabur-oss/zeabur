@@ -19,7 +19,7 @@ test("a checked domain shows its response times and each outage", async ({ page 
   await expect(outages).toContainText("Timed out")
   await check.getByRole("button", { name: "24 hours" }).click()
   await expect(outages).not.toContainText("Timed out")
-  await check.getByRole("button", { name: "Turn off" }).click()
+  await check.getByRole("button", { name: "Stop checking" }).click()
   await expect(page.getByRole("dialog", { name: "Stop checking shop.example.com" })).toContainText(
     "shop.example.com",
   )
@@ -51,11 +51,11 @@ test("an outage that lasts is the state of the domain", async ({ page }) => {
 test("a check starts after one review, then waits for its first result", async ({ page }) => {
   const host = "www.shop.example.com"
   const check = await openDomain(page, host)
-  await check.getByRole("button", { name: "Turn on" }).click()
+  await check.getByRole("button", { name: "Start checking" }).click()
   const plan = page.getByRole("dialog", { name: `Check whether ${host} answers` })
   await plan.getByRole("button", { name: /^Create/ }).click()
   await expect(check).toContainText("Waiting for the first check")
-  await expect(check.getByRole("button", { name: "Turn off" })).toBeVisible()
+  await expect(check.getByRole("button", { name: "Stop checking" })).toBeVisible()
 })
 
 test("without the component the page offers to install it", async ({ page }) => {
@@ -68,5 +68,5 @@ test("without the component the page offers to install it", async ({ page }) => 
   await expect(
     check.getByRole("button", { name: "Install Prometheus Blackbox Exporter" }),
   ).toBeVisible()
-  await expect(check.getByRole("button", { name: "Turn on" })).toHaveCount(0)
+  await expect(check.getByRole("button", { name: "Start checking" })).toHaveCount(0)
 })

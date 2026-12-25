@@ -71,7 +71,7 @@ export function DomainStatus(props: Props) {
     address: {
       health,
       word: said?.text ?? t("domain.checking"),
-      since: <Since {...props} health={health} />,
+      since: <Since {...props} health={health} setup={setup} />,
       actions: setup ? null : <Action {...props} health={health} />,
     },
   } as const
@@ -116,20 +116,19 @@ function DownFor({ project, url }: { project: string; url: string }) {
 }
 
 /** Why the domain stands as it does, or until when its certificate is valid. */
-function Since({ project, service, state, health }: Props & { health: string }) {
-  const write = useSentence()
-  const { route, problem, unreached, waiting } = state
+function Since({
+  project,
+  service,
+  state,
+  health,
+  setup,
+}: Props & { health: string; setup: boolean }) {
+  const { route, problem, unreached } = state
   if (!route) return null
-  const hop = waiting
-    ? undefined
-    : route.hops.find((h) => h.status === "failed" && h.step !== "certificate")
-  const cause = problem ? write(problem.cause) : hop ? write(hop.message) : undefined
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-      {cause ? <span>{cause}</span> : null}
-      {health === "ok" && !cause ? (
-        <CertificateNote certificate={route.domain?.certificate} />
-      ) : null}
+      {/* The DNS records below the card say what is missing. */}
+      {setup ? null : <Cause route={route} state={state} health={health} />}
       <DomainWhy
         project={project}
         service={service}
@@ -139,6 +138,24 @@ function Since({ project, service, state, health }: Props & { health: string }) 
       />
     </span>
   )
+}
+
+function Cause({
+  route,
+  state: { problem, waiting },
+  health,
+}: {
+  route: Schemas.RouteTraceView
+  state: DomainState
+  health: string
+}) {
+  const write = useSentence()
+  const hop = waiting
+    ? undefined
+    : route.hops.find((h) => h.status === "failed" && h.step !== "certificate")
+  const cause = problem?.cause ?? hop?.message
+  if (cause) return <span>{write(cause)}</span>
+  return health === "ok" ? <CertificateNote certificate={route.domain?.certificate} /> : null
 }
 
 /** Whether the fix is somewhere else than on this page. */

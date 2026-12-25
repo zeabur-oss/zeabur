@@ -92,6 +92,7 @@ test("a setting waits in the draft and is taken back on its row", async ({ page 
   await drawer.getByRole("button", { name: "Generate" }).click()
   await expect(drawer.getByRole("textbox", { name: "Password" })).not.toHaveValue("")
   await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(access).toContainText("Visitors enter a password")
   await expect(access).toContainText("Changed")
   await access.getByRole("button", { name: "Undo Password" }).click()
   await expect(access).not.toContainText("Changed")

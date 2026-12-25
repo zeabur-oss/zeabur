@@ -204,7 +204,7 @@ Redirects run before password checks. If the source domain also has a redirect, 
 
 ## Check that a domain keeps answering
 
-On the domain's page, under **Regular check**, click **Turn on**, review the change, and apply it. The check needs Prometheus Blackbox Exporter, which in turn needs VictoriaMetrics to keep the results. If it isn't installed, a cluster administrator can install it from the same section.
+On the domain's page, under **Regular check**, click **Start checking**, review the change, and apply it. The check needs Prometheus Blackbox Exporter, which in turn needs VictoriaMetrics to keep the results. If it isn't installed, a cluster administrator can install it from the same section.
 
 The cluster opens the domain every minute and follows redirects. A 2xx response counts as an answer. The top of the page shows whether the domain answers now, its response time, and the share of checks it answered in the last 7 days. When the check fails, **Open logs** takes you to the service's logs. The **Regular check** section has:
 
@@ -212,7 +212,7 @@ The cluster opens the domain every minute and follows redirects. A 2xx response 
 - Each outage, with its start, how long it lasted, and the reason, such as **Responded with 502** or **Timed out**, as well as the times without checks.
 - The notification channels that get a message, with a **Set notifications** link to the project settings.
 
-The check has no password, so a domain that asks for one can't be checked. To stop checking, click **Turn off**, then review and apply.
+The check has no password, so a domain that asks for one can't be checked. To stop checking, click **Stop checking**, then review and apply.
 
 The check runs inside the cluster. It finds a stopped service, a broken route, or an expired certificate, but not a network problem between your visitors and the cluster. If the whole server is down, no check runs and no message is sent.
 

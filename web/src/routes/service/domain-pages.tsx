@@ -106,8 +106,7 @@ export function ErrorPageDrawer(props: DomainDrawerProps) {
       ) : (
         <p className="type-body text-secondary">{t("domainPages.errorPagesHint")}</p>
       )}
-      {on ? <PageFields form={plan} keys={ERROR_KEYS} /> : null}
-      <AlsoFor hosts={otherHosts(props)} />
+      {on ? <PageFields form={plan} keys={ERROR_KEYS} /> : <AlsoFor hosts={otherHosts(props)} />}
     </PagesDrawer>
   )
 }
