@@ -280,7 +280,16 @@ export function ConnectionVariables({
 }
 
 /** The services that will use a database or store the form creates, picked in a row. */
-export function UsedBy({ database, targets, choice, onChange }: ConnectionProps) {
+export function UsedBy({
+  database,
+  targets,
+  choice,
+  onChange,
+  unread,
+}: ConnectionProps & {
+  /** The services could not be read, so there may be some to pick. */
+  unread: boolean
+}) {
   const t = useT()
   const id = useId()
   const { fresh: picked, name } = namingOf(database, targets, choice)
@@ -316,7 +325,7 @@ export function UsedBy({ database, targets, choice, onChange }: ConnectionProps)
       ) : null}
       <p className="type-meta text-secondary">
         {targets.length === 0
-          ? t("connect.noTargets")
+          ? t(unread ? "clusterUsage.servicesUnreadable" : "connect.noTargets")
           : picked.length > 0
             ? t("connect.usedByPicked", names, name)
             : t("connect.usedByHint")}
@@ -462,10 +471,11 @@ export function ConnectDrawer({
 export function useNewConnections(project: string, pending: Connectable) {
   const t = useT()
   const targets = useTargets(project)
+  const unread = reading(useQuery(projectQuery(project))).state === "failed"
   const [choice, setChoice] = useState<Choice>(() => newChoice())
   const { fresh: picked, name, problem } = namingOf(pending, targets, choice)
   return {
-    fieldProps: { database: pending, targets, choice, onChange: setChoice },
+    fieldProps: { database: pending, targets, unread, choice, onChange: setChoice },
     problem: picked.length > 0 ? problem : undefined,
     any: picked.length > 0,
     changes: () =>

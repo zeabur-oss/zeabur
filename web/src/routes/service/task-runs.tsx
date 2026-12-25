@@ -319,11 +319,12 @@ function RunNowButton({
   const going = runs.state === "known" ? runs.data.runs.filter((r) => r.status === "running") : []
   const skipped = concurrency === "forbid" && going.length > 0
   const stops = concurrency === "replace" && going.length > 0
-  const unread = concurrency !== "allow" && runs.state === "failed"
+  const matters = concurrency !== "allow"
+  const unread = matters && runs.state === "failed"
   const button = (
     <Button
       variant="secondary"
-      disabled={!gate.open || skipped || runs.state === "loading"}
+      disabled={!gate.open || skipped || (matters && runs.state === "loading")}
       onClick={() =>
         planner.plan({
           title: t("tasks.runTitle", service.name),
