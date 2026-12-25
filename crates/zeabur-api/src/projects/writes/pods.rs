@@ -34,7 +34,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, WriteRequest};
 use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, Target, Write};
 
-use super::creations::without_secret_values;
+use super::creations::secret_values;
 use crate::cluster::capacity::{Amount, bytes, millicores, pod_amounts};
 use crate::error::ApiError;
 
@@ -240,12 +240,13 @@ async fn admitted(
             Ok((pod, written.warnings))
         }
         Err(error) => {
-            let mut problem = refused(cluster, &super::shown(&target), &write, error).await;
+            let what = super::shown(&target);
+            let mut problem = refused(cluster, &what, &write, error, &secret_values(plan)).await;
             if !matches!(problem.kind, Kind::QuotaExceeded | Kind::PolicyDenied) {
                 return Ok((None, Vec::new()));
             }
             problem.at = at(workload);
-            Err(ApiError::from(without_secret_values(problem, plan)))
+            Err(ApiError::from(problem))
         }
     }
 }

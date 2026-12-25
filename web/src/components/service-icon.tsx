@@ -35,7 +35,9 @@ const glyphs: Record<string, Icon> = {
   ...Object.fromEntries(Object.entries(roleIcons).map(([k, v]) => [`role:${k}`, v])),
 }
 
-function glyphKey(service: Service): string {
+type Iconed = Pick<Service, "dataStore" | "role">
+
+function glyphKey(service: Iconed): string {
   return service.dataStore ? `flavour:${service.dataStore}` : `role:${service.role}`
 }
 
@@ -44,7 +46,7 @@ export function ServiceIcon({
   size = "md",
   className,
 }: {
-  service: Service
+  service: Iconed
   size?: "sm" | "md" | "lg"
   className?: string
 }) {

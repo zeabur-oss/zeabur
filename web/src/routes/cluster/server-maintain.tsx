@@ -37,7 +37,8 @@ export function useMoveBlocker(node: string): { pending: boolean; reason?: strin
   const tools = useQuery({ ...clusterToolsQuery, enabled: admin })
   const nodes = useQuery(nodesQuery)
   if (nodes.isPending || (admin && tools.isPending)) return { pending: true }
-  const elsewhere = nodes.data?.items.some(
+  if (!nodes.data) return { pending: false, reason: t("maint.move.notRead") }
+  const elsewhere = nodes.data.items.some(
     (other) =>
       other.name !== node &&
       !other.cordoned &&
@@ -150,15 +151,19 @@ export function MaintainDrawer({
 /** What stops with the machine, whichever way it is prepared. */
 function WhileOff({ node, warnings }: { node: string; warnings: Schemas.MaintenanceWarning[] }) {
   const t = useT()
+  const unread = warnings.some(({ type }) => type === "serversNotChecked")
   const [text] = warnings.flatMap(({ type }) =>
-    type === "onlyNode" || type === "lastControlPlane" || type === "noMajority"
+    type === "onlyNode" ||
+    type === "lastControlPlane" ||
+    type === "noMajority" ||
+    type === "serversNotChecked"
       ? [t(`maint.off.${type}`, node)]
       : [],
   )
   if (!text) return null
   return (
     <Sheet>
-      <Entry health="warn" title={t("maint.off")}>
+      <Entry health="warn" title={t(unread ? "maint.warn.serversNotChecked" : "maint.off")}>
         <p className="text-pretty text-secondary">{text}</p>
       </Entry>
     </Sheet>
@@ -216,6 +221,7 @@ function Affected({ node }: { node: string }) {
               </Entry>
             ) : null}
             <Touched node={node} services={waiting} />
+            <ScratchFiles services={services} />
             {others.length > 0 ? (
               <Others names={others.map(nameOf)} known={preview.data.podScan === "complete"} />
             ) : null}
@@ -228,6 +234,20 @@ function Affected({ node }: { node: string }) {
         </>
       )}
     </DrawerSection>
+  )
+}
+
+function ScratchFiles({ services }: { services: Schemas.DrainedService[] }) {
+  const t = useT()
+  const pods = services.flatMap(({ workload, scratchPods }) =>
+    scratchPods.map((pod) => `${workload.namespace}/${pod}`),
+  )
+  if (pods.length === 0) return null
+  return (
+    <Entry health="warn" title={t("maint.scratch", pods.length)}>
+      <p className="text-pretty text-secondary">{t("maint.scratch.why")}</p>
+      <FoldedNames names={pods} />
+    </Entry>
   )
 }
 
@@ -284,6 +304,8 @@ function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): st
       return t("maint.effect.noOtherNode")
     case "refused":
       return t("maint.effect.refused", effect.budgets)
+    case "notChecked":
+      return t("maint.effect.notChecked")
     case "held":
       if (effect.disruptionsAllowed > 0) return t("maint.effect.turns", effect.disruptionsAllowed)
       return t(effect.onlyHere ? "maint.effect.heldAlone" : "maint.effect.held")

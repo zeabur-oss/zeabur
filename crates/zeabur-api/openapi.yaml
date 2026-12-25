@@ -383,25 +383,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/claims:
-    get:
-      tags:
-      - cluster
-      summary: |-
-        The PersistentVolumeClaims of every namespace you may read them in. Read as you: in one list of
-        all namespaces, else namespace by namespace; what is refused is named in `errors`.
-      operationId: listClusterClaims
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClusterClaimList"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/components/crowdsec/allow:
     post:
       tags:
@@ -622,6 +603,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/ConfigReloadView"
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/disks:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        Every disk of the cluster, read as you. The answer has no rows when you may not list the claims
+        of every namespace, and names in `errors` what else could not be read.
+      operationId: listClusterDisks
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterDisks"
+        "403":
           content:
             application/problem+json:
               schema:
@@ -1140,7 +1140,7 @@ paths:
       - cluster
       summary: |-
         What draining the node would do to each service on it: which one stops, waits or cannot start
-        elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
+        elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
       operationId: previewNodeDrain
       parameters:
       - name: node
@@ -11579,8 +11579,8 @@ components:
           - boolean
           - "null"
           description: |-
-            A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
-            person may not list the project's Pods.
+            A Pod that has not finished mounts it, also a Pod that no service runs; absent when none is
+            known to and not every Pod could be read.
         node:
           type:
           - string
@@ -11836,39 +11836,6 @@ components:
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
           description: What the Backups tab says first.
-    ClusterClaimList:
-      type: object
-      description: The claims of the cluster.
-      required:
-      - id
-      - items
-      - components
-      - partial
-      - errors
-      properties:
-        components:
-          type: array
-          items:
-            type: string
-          description: |-
-            Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
-            catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: What could not be read.
-        id:
-          type: string
-          description: "`cluster/claims`."
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ObjectReference"
-          description: Each claim, by namespace and name.
-        partial:
-          type: boolean
-          description: "The list stopped at 5,000 claims: there are more."
     ClusterCoverage:
       oneOf:
       - type: object
@@ -11918,6 +11885,97 @@ components:
             enum:
             - last
       description: What the cluster's Velero backups do for one project.
+    ClusterDisk:
+      type: object
+      description: One disk.
+      required:
+      - namespace
+      - project
+      - usedBy
+      - claims
+      - storage
+      - usage
+      properties:
+        claims:
+          type: array
+          items:
+            type: string
+          description: "The names of its claims: one, or one for each replica of a StatefulSet."
+        namespace:
+          type: string
+          description: Its namespace.
+        node:
+          type:
+          - string
+          - "null"
+          description: A node one of the replicas that share it runs on.
+        project:
+          type: boolean
+          description: Its namespace is a project. Without `list` on namespaces, each one may be.
+        size:
+          type:
+          - string
+          - "null"
+          description: Its size, a Kubernetes quantity.
+        storage:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimStorage"
+          description: Where the data of each claim that exists is.
+        storageClass:
+          type:
+          - string
+          - "null"
+          description: The class it asks for; absent for the default.
+        title:
+          type:
+          - string
+          - "null"
+          description: |-
+            The project or namespace as people know it; absent for one that holds cluster components:
+            Kubernetes' own and the ones Zeabur's catalogue installs into.
+        usage:
+          type: array
+          items:
+            $ref: "#/components/schemas/VolumeUsage"
+          description: How full each claim is that the metrics store has values for.
+        usedBy:
+          $ref: "#/components/schemas/DiskUse"
+          description: What uses it.
+    ClusterDisks:
+      type: object
+      description: The disks of the cluster.
+      required:
+      - id
+      - disks
+      - classes
+      - partial
+      - errors
+      properties:
+        classes:
+          type: array
+          items:
+            $ref: "#/components/schemas/StorageClassView"
+          description: The cluster's `StorageClasses`, the default first.
+        disks:
+          $ref: "#/components/schemas/Listed_ClusterDisk"
+          description: "Each disk, by namespace. Not read: the refusal of `list` on the claims of every namespace."
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The other lists that were refused, or cut at 5,000.
+        id:
+          type: string
+          description: "`cluster/disks`."
+        partial:
+          type: boolean
+          description: "The list of claims stopped at 5,000: there are more."
+        usageError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: "Why how full the disks are was not read: `404` when there is no metrics store."
+          - type: "null"
     ClusterEventList:
       type: object
       description: Events of the whole cluster, the newest `limit` of them.
@@ -14831,6 +14889,90 @@ components:
           format: int64
           description: In use.
           minimum: 0
+    DiskUse:
+      oneOf:
+      - type: object
+        description: Services of a project.
+        required:
+        - users
+        - mountPath
+        - type
+        properties:
+          mountPath:
+            type: string
+            description: The folder the first of them keeps on it.
+          type:
+            type: string
+            enum:
+            - service
+          users:
+            type: array
+            items:
+              $ref: "#/components/schemas/DiskUser"
+            description: The services, by kind and name.
+      - type: object
+        description: A database.
+        required:
+        - name
+        - engine
+        - provider
+        - unmanaged
+        - type
+        properties:
+          engine:
+            $ref: "#/components/schemas/DatabaseEngine"
+            description: Its engine.
+          name:
+            type: string
+            description: Its name.
+          provider:
+            type: string
+            description: The provider (module id).
+          type:
+            type: string
+            enum:
+            - database
+          unmanaged:
+            type: boolean
+            description: Zeabur shows it and cannot create or change it.
+      - type: object
+        description: No service or database that is known.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - other
+      description: What uses a disk.
+    DiskUser:
+      type: object
+      description: A service that uses a disk, with the fields of `Service`.
+      required:
+      - kind
+      - name
+      properties:
+        appName:
+          type:
+          - string
+          - "null"
+          description: The app it says it is.
+        dataStore:
+          oneOf:
+          - $ref: "#/components/schemas/DataStore"
+            description: The kind of data store it is, if it is one.
+          - type: "null"
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show instead.
+        kind:
+          $ref: "#/components/schemas/WorkloadKind"
+          description: Its kind.
+        name:
+          type: string
+          description: Its name.
     DnsRecord:
       type: object
       description: A DNS record a domain should have, for the name the page shows it with.
@@ -15110,8 +15252,9 @@ components:
             description: The PersistentVolume.
       - type: object
         description: |-
-          No other node that takes new pods matches its required node selector or node affinity, or
-          there is no such node.
+          No other node takes it now: each is not ready, takes no new pods, has a taint the pod does
+          not tolerate, or does not match the pod's required node selector or node affinity or that
+          of its volume.
         required:
         - type
         properties:
@@ -15119,6 +15262,17 @@ components:
             type: string
             enum:
             - noOtherNode
+      - type: object
+        description: |-
+          The nodes or the PersistentVolumes were not read, so whether another node takes it is not
+          known.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - notChecked
       - type: object
         description: |-
           Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
@@ -15200,6 +15354,7 @@ components:
       - workload
       - pods
       - effects
+      - scratchPods
       properties:
         effects:
           type: array
@@ -15213,6 +15368,11 @@ components:
           items:
             type: string
           description: Its pods on the node.
+        scratchPods:
+          type: array
+          items:
+            type: string
+          description: Those of `pods` with an `emptyDir` on disk, whose files the drain deletes.
         workload:
           $ref: "#/components/schemas/NodeWorkload"
           description: What the pods run for.
@@ -18144,6 +18304,23 @@ components:
           error:
             $ref: "#/components/schemas/Status"
       description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ClusterDisk:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ClusterDisk"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     Listed_GatewayView:
       oneOf:
       - type: object
@@ -18691,6 +18868,7 @@ components:
       - cordoned
       - warnings
       - leave
+      - errors
       properties:
         action:
           $ref: "#/components/schemas/NodeAction"
@@ -18698,6 +18876,11 @@ components:
         cordoned:
           type: boolean
           description: Whether the node is cordoned now.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The reads that failed, which leave `warnings` incomplete.
         leave:
           type: array
           items:
@@ -18805,6 +18988,28 @@ components:
             items:
               $ref: "#/components/schemas/NodeWorkload"
             description: What they run for.
+      - type: object
+        description: |-
+          The cluster's nodes were not read, so it may be the only one or the last control-plane
+          node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - serversNotChecked
+      - type: object
+        description: >-
+          The pods or the PersistentVolumes were not read, so data may be only on this
+          node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - dataNotChecked
       description: >-
         Why stopping or removing a node may hurt. The plan shows each one; apply goes
         on anyway.
@@ -25343,6 +25548,7 @@ components:
       - lost
       - stillAllowed
       - staying
+      - stuck
       - system
       - zeabur
       properties:
@@ -25376,6 +25582,14 @@ components:
           description: >-
             The services not chosen that may still use the node, because of their own
             tolerations.
+        stuck:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: |-
+            The services that lose the node while a replica on it cannot start on another one: its
+            volume is only here, or no other node takes it now. The write can end that replica, and a
+            service without a replica on another node stops with it. In none of the lists above.
         system:
           type: array
           items:

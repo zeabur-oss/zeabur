@@ -305,6 +305,7 @@ export const en = {
   "cluster.showMembers": (n: number) => `Show all ${n}`,
   "cluster.notChecked":
     "Nothing found in what could be read, but part of the cluster could not be checked.",
+  "cluster.partlyChecked": "Part of the cluster couldn't be checked, so there may be more.",
   "cluster.cannotCheck": "Cannot check: the cluster cannot be reached.",
   "cluster.notRead": "Not read: the cluster cannot be reached.",
   "cluster.apiServer": "Kubernetes API",
@@ -326,6 +327,8 @@ export const en = {
     n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
   "node.cordoned.why": "No new replicas are placed there. The running ones stay.",
   "node.cordoned.fix": "When the work is done, end the maintenance on the server's page.",
+  "node.wrong": (n: number, node: string) =>
+    n === 1 ? `${node} needs attention` : `${n} servers need attention`,
   "node.noRoom": (n: number, node: string) =>
     n === 1
       ? `${node} may have no room for new replicas`
@@ -461,6 +464,13 @@ export const en = {
   "reserve.lost": (n: number) =>
     n === 1 ? "1 replica is removed for good" : `${n} replicas are removed for good`,
   "reserve.lost.why": "Without a service behind it, a replica does not start again.",
+  "reserve.stuck": (n: number) =>
+    n === 1
+      ? "1 service has replicas that can't move to other servers"
+      : `${n} services have replicas that can't move to other servers`,
+  "reserve.stuck.why": (node: string) =>
+    `The disk is only on ${node}, or no other server can run these replicas now. They can stop when you apply this, and then they can't start again. A service with no other replicas stops working.`,
+  "reserve.stuck.confirm": "I understand that what stops here may not start again.",
   "reserve.stops": (n: number) =>
     n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
   "reserve.stops.why": "No other replica takes over until a new one is ready.",
@@ -652,6 +662,7 @@ export const en = {
   "maint.move": "Move the replicas to other servers",
   "maint.move.hint": "For a longer stop, or before you remove the server.",
   "maint.move.noServer": "No other server takes new replicas now.",
+  "maint.move.notRead": "Couldn't read the other servers, so the replicas can't move yet.",
   "maint.move.noTerminal":
     "The move runs in the kubectl terminal, which you cannot use in this cluster.",
   "maint.move.run": "Move replicas",
@@ -670,13 +681,16 @@ export const en = {
     `Only ${node} manages the cluster. You may not be able to open Zeabur either.`,
   "maint.off.noMajority": (node: string) =>
     `More than half of the servers that manage the cluster must be running. Without ${node}, too few are left, and you may not be able to open Zeabur either.`,
+  "maint.off.serversNotChecked": (node: string) =>
+    `If it is, you can't open Zeabur or deploy while ${node} is off.`,
   "maint.affects": "Effects on your services",
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",
   "maint.effect.localVolume": (claim: string, node: string) =>
     `Its disk ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
-  "maint.effect.noOtherNode":
-    "No other server meets the server labels it needs. It stays stopped until one does.",
+  "maint.effect.noOtherNode": "No other server can take it now. It stays stopped until one can.",
+  "maint.effect.notChecked":
+    "Couldn't check whether another server can take it, so it may stay stopped.",
   "maint.effect.held":
     "It cannot lose another replica now. The move waits until its other replicas are back.",
   "maint.effect.heldAlone":
@@ -691,6 +705,9 @@ export const en = {
     "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
   "maint.effect.interrupted":
     "No other server has a ready replica of it, so it stops for a short time.",
+  "maint.scratch": (n: number) =>
+    n === 1 ? "1 replica loses its scratch space" : `${n} replicas lose their scratch space`,
+  "maint.scratch.why": "Files there are deleted when a replica moves. Files on disks are kept.",
   "maint.brief": (n: number) =>
     n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
   "maint.brief.why":
@@ -728,6 +745,10 @@ export const en = {
     "This is the last control-plane server. Without it, the cluster stops.",
   "maint.warn.fewControlPlanes": (n: number) =>
     `${n === 1 ? "1 control-plane server is" : `${n} control-plane servers are`} left after this. With fewer than three, one more failure stops the control plane.`,
+  "maint.warn.serversNotChecked":
+    "Couldn't read the cluster's servers. This may be the only one, or the last control-plane server.",
+  "maint.warn.dataNotChecked":
+    "Couldn't check whether some data is only on this machine. Removing the server may lose it.",
   "maint.warn.podsLeft": (n: number) =>
     n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
   "maint.warn.localVolumes": (services: string[]) =>
@@ -1810,8 +1831,12 @@ export const en = {
   "disk.cluster.left": (size: string) => `${size} left`,
   "disk.cluster.view": (server: string) => `View disks on ${server}`,
   "disk.cluster.search": "Search disks",
-  "disk.cluster.unused": (n: number) => `Unused ${n}`,
+  "disk.withoutPod": "No Pod using it",
+  "disk.cluster.withoutPod": (n: number) => `No Pod using it ${n}`,
   "disk.cluster.partial": "There are too many disks to list, so this is not all of them.",
+  "disk.cluster.refused": "You don't have permission to list every disk in the cluster.",
+  "disk.cluster.byProject": "Disks by project",
+  "disk.gone": "This disk no longer exists.",
   "disk.cluster.filter": "Show",
   "disk.cluster.server": "Server",
   "disk.fact.room": "Space",
@@ -1848,6 +1873,8 @@ export const en = {
   "disk.delete": "Delete disk",
   "disk.delete.hint": "Deletes the disk and the files on it.",
   "disk.delete.title": (disk: string) => `Delete ${disk}`,
+  "disk.delete.withoutPod":
+    "A stopped service or a scheduled job has no Pod, but may still need this disk.",
   "disk.delete.unused": (service: string, path: string) =>
     `${service} no longer has the files in ${path}.`,
   "disk.delete.restorable": (at: string) =>
@@ -3405,7 +3432,6 @@ export const en = {
   "dataBackups.unsupported": "Zeabur can't back this up",
   "dataBackups.failing": "New backups are failing",
   "dataBackups.inProject": "Copied by the whole-project backup",
-  "dataBackups.unused": "Unused disk",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
   "dataBackups.noMatch": "No databases or disks match",
