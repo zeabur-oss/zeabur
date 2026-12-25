@@ -78,8 +78,9 @@ interface Engine {
   read: string
 }
 const sql = {
+  // MOCO's `mysql` starts with `autocommit=0`.
   write: (text: string) =>
-    `CREATE TABLE notes (body varchar(80)); INSERT INTO notes VALUES ('${text}');`,
+    `CREATE TABLE notes (body varchar(80)); BEGIN; INSERT INTO notes VALUES ('${text}'); COMMIT;`,
   read: "SELECT body FROM notes;",
 }
 const engines: Engine[] = [
@@ -347,8 +348,10 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     })
 
     const row = `written before the backup of ${db.name}`
-    await test.step(`a row is written to ${db.name}`, () =>
-      run(developer, db, db.name, db.write(row)))
+    await test.step(`a row is written to ${db.name}`, async () => {
+      await run(developer, db, db.name, db.write(row))
+      expect(await run(developer, db, db.name, db.read)).toBe(row)
+    })
 
     await test.step(`the Developer backs ${db.name} up to S3`, async () => {
       await developer.getByRole("tab", { name: "Backups" }).click()
