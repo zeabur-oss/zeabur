@@ -3,7 +3,7 @@ import { getRouteApi, Link } from "@tanstack/react-router"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import CheckCircleIcon from "~icons/ph/check-circle"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { isUnread, toProblem, type Schemas } from "@/api/client"
 import { projectGapsQuery, projectQuery } from "@/api/queries"
 import { Refusal } from "@/components/add/create-form"
 import { EmptyPage } from "@/components/empty-page"
@@ -38,10 +38,10 @@ export function SuggestionsPage() {
         </Link>
         <PageHeader title={t("suggestions.title")} />
       </div>
-      {gaps.data ? (
-        <Suggestions list={gaps.data} />
-      ) : gaps.error ? (
+      {isUnread(gaps) ? (
         <Problem problem={toProblem(gaps.error)} />
+      ) : gaps.data ? (
+        <Suggestions list={gaps.data} />
       ) : (
         <LoadingRows label={t("common.loading")} rows={4} />
       )}
