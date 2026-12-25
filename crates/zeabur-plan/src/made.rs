@@ -5,8 +5,8 @@
 //!   creates for an object store has `zeabur.com/object-storage: <name>`.
 //! - **Not in this list.** An object with an owner reference goes with its owner through the
 //!   garbage collector, and the deletion lists it already.
-//! - **Used by nothing else.** A Secret that another database, or what Zeabur made for one, names
-//!   stays, with the reason.
+//! - **Used by nothing else.** A Secret that another database or object store, or what Zeabur made
+//!   for one, names stays, with the reason.
 //! - **Not listed.** The resources that could not be listed are named in a warning, with the label
 //!   that finds what they hold.
 
@@ -40,8 +40,8 @@ fn label_of(resource: &ResourceRef) -> &'static str {
 pub struct MadeReads {
     /// The objects with one of [`LABELS`], of the kinds Zeabur makes for a database or a store.
     pub objects: Vec<Fetched>,
-    /// The project's database objects.
-    pub databases: Vec<Fetched>,
+    /// The project's databases and object stores.
+    pub roots: Vec<Fetched>,
     /// The resources that could not be listed.
     pub unlisted: Vec<ResourceRef>,
 }
@@ -110,7 +110,7 @@ pub(crate) fn made(
         .collect::<Result<_, ReadError>>()?;
     let user = |secret: &str| -> Option<String> {
         let named_by_other = reads
-            .databases
+            .roots
             .iter()
             .filter(|d| !(d.resource == *resource && d.name == name))
             .find(|d| mentions(&d.object, secret))

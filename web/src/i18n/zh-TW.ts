@@ -2240,7 +2240,7 @@ export const zhTW: Messages = {
     `保留 ${object}：${route} 會保留，且仍在使用此物件。`,
   "warn.staysNotSelected": (object: string) => `保留 ${object}：沒有勾選。`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `保留 ${object}：資料庫 ${database} 仍在使用。`,
+    `保留 ${object}：${database} 仍在使用。`,
   "warn.madeUnlisted":
     "你沒有權限列出 Zeabur 為此資料庫建立的所有物件，部分物件可能留下。請叢集管理員刪除剩下的物件。",
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 會啟動新的副本取代 ${pod}。`,

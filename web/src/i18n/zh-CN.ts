@@ -2235,7 +2235,7 @@ export const zhCN: Messages = {
     `保留 ${object}：${route} 会保留，并且仍在使用此对象。`,
   "warn.staysNotSelected": (object: string) => `保留 ${object}：没有勾选。`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `保留 ${object}：数据库 ${database} 仍在使用。`,
+    `保留 ${object}：${database} 仍在使用。`,
   "warn.madeUnlisted":
     "你没有权限列出 Zeabur 为此数据库创建的所有对象，部分对象可能留下。请集群管理员删除剩下的对象。",
   "warn.podReplaced": (pod: string, owner: string) => `${owner} 会启动新的副本替代 ${pod}。`,

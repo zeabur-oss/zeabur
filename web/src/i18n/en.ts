@@ -2463,7 +2463,7 @@ export const en = {
     `${object} stays: ${route} stays and uses it.`,
   "warn.staysNotSelected": (object: string) => `${object} stays: not selected.`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `${object} stays: database ${database} uses it.`,
+    `${object} stays: ${database} uses it.`,
   "warn.madeUnlisted":
     "You can't list everything Zeabur made for this database, so some objects may stay. Ask a cluster administrator to delete what is left.",
   "warn.podReplaced": (pod: string, owner: string) =>

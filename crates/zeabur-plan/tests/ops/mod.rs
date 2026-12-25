@@ -461,7 +461,7 @@ fn made_reads(objects: &[Fetched], unlisted: Vec<ResourceRef>) -> MadeReads {
     };
     MadeReads {
         objects: objects.iter().filter(labelled).cloned().collect(),
-        databases: objects.iter().filter(database).cloned().collect(),
+        roots: objects.iter().filter(database).cloned().collect(),
         unlisted,
     }
 }

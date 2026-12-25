@@ -1,8 +1,9 @@
 //! What a plan reads before it deletes a database with what Zeabur made for it (`Delete { owned:
 //! true }` on an object that is not a workload): the objects of the kinds Zeabur makes for a
 //! database (`zeabur_modules::databases::MADE`) that carry
-//! one of [`LABELS`], and the project's databases, which may still name one of them. A refused
-//! list is named in the plan; a resource the cluster does not serve has nothing to list.
+//! one of [`LABELS`], and the project's databases and object stores, which may still name one of
+//! them. A refused list is named in the plan; a resource the cluster does not serve has nothing to
+//! list.
 //!
 //! Before it restarts a database (`RestartRoot`), the plan checks that its operator restarts on
 //! the restart annotation (`zeabur_modules::databases::DatabaseProvider::restart`). Before it
@@ -42,11 +43,9 @@ pub(super) async fn made_reads(
             }
         }
     }
-    for provider in &PROVIDERS {
-        if let Some(objects) =
-            listed(cluster, project, &provider.clusters, &mut reads.unlisted).await?
-        {
-            reads.databases.extend(objects);
+    for read in PROVIDERS.iter().map(|p| &p.clusters).chain([&SEAWEEDS]) {
+        if let Some(objects) = listed(cluster, project, read, &mut reads.unlisted).await? {
+            reads.roots.extend(objects);
         }
     }
     Ok(Some(reads))

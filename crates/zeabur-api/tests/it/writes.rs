@@ -1376,6 +1376,34 @@ mod tests {
             ["files", "files-seaweedfs", "files-secrets"],
             "{planned}"
         );
+
+        // Another store starts its gateway with the same key.
+        cluster.update(|s| {
+            let other = json!({"apiVersion": "seaweed.seaweedfs.com/v1", "kind": "Seaweed",
+                "metadata": {"name": "photos", "namespace": "shop", "uid": "u-photos",
+                             "resourceVersion": "9"},
+                "spec": {"s3": {"env": [{"name": "AWS_ACCESS_KEY_ID", "valueFrom": {
+                    "secretKeyRef": {"name": "files-secrets", "key": "accessKey"}}}]}}});
+            s.dynamic.push(serde_json::from_value(other).unwrap());
+        });
+        let planned = plan(&app(&cluster), &request).await;
+        assert!(
+            planned["warnings"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"type": "stays",
+                "object": {"kind": "Secret", "name": "files-secrets"},
+                "reason": "usedByDatabase", "database": "photos"})),
+            "{planned}"
+        );
+        assert!(
+            planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|o| o["target"]["name"] != "files-secrets"),
+            "{planned}"
+        );
     }
 
     /// Given a PostgreSQL database, when it is restarted, then the plan sets the restart
