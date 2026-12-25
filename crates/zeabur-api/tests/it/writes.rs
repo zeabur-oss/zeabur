@@ -82,7 +82,7 @@ mod tests {
         assert!(initial.get("displayName").is_none());
 
         let changes = json!([rename("service-123", "  Session cache  ")]);
-        let planned = crate::common::planned_and_applied(&app, "shop", changes).await;
+        let planned = crate::support::planned_and_applied(&app, "shop", changes).await;
         let object = &planned["objects"][0];
         assert_eq!(object["target"]["name"], "service-123");
         assert_eq!(object["changes"].as_array().unwrap().len(), 1);
@@ -104,7 +104,8 @@ mod tests {
             assert_eq!(view["appName"], "cache");
         }
 
-        crate::common::planned_and_applied(&app, "shop", json!([rename("service-123", " ")])).await;
+        crate::support::planned_and_applied(&app, "shop", json!([rename("service-123", " ")]))
+            .await;
         let (_, document) = send(&app, "GET", read, None).await;
         let reset = &document["services"][0];
         assert!(reset.get("displayName").is_none());
@@ -1461,7 +1462,7 @@ mod tests {
             pg.unwrap()["displayName"].clone()
         };
         let planned =
-            crate::common::planned_and_applied(&app, "shop", rename(clusters(), "pg", " Orders "))
+            crate::support::planned_and_applied(&app, "shop", rename(clusters(), "pg", " Orders "))
                 .await;
         let changes = &planned["objects"][0]["changes"];
         assert_eq!(changes.as_array().unwrap().len(), 1, "{planned}");
@@ -1470,7 +1471,7 @@ mod tests {
             "metadata.annotations.zeabur.com/display-name"
         );
         assert_eq!(named().await, "Orders");
-        crate::common::planned_and_applied(&app, "shop", rename(clusters(), "pg", "")).await;
+        crate::support::planned_and_applied(&app, "shop", rename(clusters(), "pg", "")).await;
         assert_eq!(named().await, Value::Null);
 
         let refused = async |resource: Value, name: &str| {
@@ -2022,7 +2023,7 @@ mod tests {
         });
         let app = app(&cluster);
         let route = json!({"kind": "Ingress", "name": "site"});
-        crate::common::planned_and_applied(
+        crate::support::planned_and_applied(
             &app,
             "shop",
             json!([{"op": "maintenance", "route": route, "hostname": "old.example.com",
@@ -2099,7 +2100,7 @@ mod tests {
             ["first", "second"],
             "nothing of the name first is there"
         );
-        crate::common::planned_and_applied(
+        crate::support::planned_and_applied(
             &app,
             "shop",
             config_maps(&["first"])["changes"].clone(),
@@ -2116,7 +2117,7 @@ mod tests {
         let app = app(&cluster);
         let request = config_maps(&["first", "second"]);
         let planned = plan(&app, &request).await;
-        crate::common::planned_and_applied(
+        crate::support::planned_and_applied(
             &app,
             "shop",
             config_maps(&["first"])["changes"].clone(),

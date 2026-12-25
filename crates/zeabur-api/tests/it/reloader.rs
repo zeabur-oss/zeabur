@@ -13,7 +13,8 @@ mod tests {
     use zeabur_kube::{DynamicObject, NamespaceObjects, WriteBody};
     use zeabur_model::readiness::Condition;
 
-    use crate::common::{app, planned_and_applied, send};
+    use crate::common::{app, send};
+    use crate::support::planned_and_applied;
 
     fn reader(name: &str, annotations: &Value) -> Deployment {
         serde_json::from_value(json!({
