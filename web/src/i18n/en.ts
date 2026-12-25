@@ -4738,6 +4738,7 @@ export const en = {
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
   "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
   "db.restored.noReaders": (name: string) => `No service reads ${name}.`,
+  "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 
   // Usage and history

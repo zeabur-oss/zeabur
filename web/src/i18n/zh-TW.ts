@@ -4317,6 +4317,7 @@ export const zhTW: Messages = {
   "db.restored.keep": (name) => `${name} 不會停止，會繼續保留，不需要時請刪除。`,
   "db.restored.readers": (name, services) => `${services} 正在讀取 ${name}。`,
   "db.restored.noReaders": (name) => `沒有服務讀取 ${name}。`,
+  "db.restored.readersUnknown": (name) => `無法得知哪些服務在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就緒後，才能將服務指向此資料庫。`,
 
   // 用量與歷史

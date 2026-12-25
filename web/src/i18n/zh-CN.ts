@@ -4301,6 +4301,7 @@ export const zhCN: Messages = {
   "db.restored.keep": (name) => `${name} 不会停止，会继续保留，不需要时请删除。`,
   "db.restored.readers": (name, services) => `${services} 正在读取 ${name}。`,
   "db.restored.noReaders": (name) => `没有服务读取 ${name}。`,
+  "db.restored.readersUnknown": (name) => `无法得知哪些服务在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就绪后，才能将服务指向此数据库。`,
 
   // 用量与历史

@@ -1,11 +1,10 @@
 // Restoring a database into a new one, and moving services between the two.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery } from "@/api/queries"
+import { databaseReadersQuery, databasesQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { useTargets } from "@/components/connect"
 import { GateTip, useGate } from "@/components/gate"
@@ -192,6 +191,16 @@ function OpenDatabase({ project, copy }: CopyProps) {
   )
 }
 
+/** The services that read `database`. The names say it all only when it is `known`. */
+function useReaders(project: string, database: Database) {
+  const { data, isPending, isError } = useQuery(databaseReadersQuery(project, database))
+  const known = !isError && data?.errors.length === 0
+  return {
+    names: (data?.items ?? []).map((service) => service.name),
+    state: isPending ? "loading" : known ? "known" : "unknown",
+  }
+}
+
 /** The copy is there: the services move over, and can move back. */
 function FinishedCopy(props: CopyProps) {
   const t = useT()
@@ -200,31 +209,39 @@ function FinishedCopy(props: CopyProps) {
   const from = useDataFrom(copy)
   const over = pointServices(database, copy, targets)
   const back = pointServices(copy, database, targets)
-  const readers = servicesOf(over)
-  if (readers.length > 0)
+  const readers = useReaders(project, database)
+  if (readers.names.length > 0)
     return (
       <RestoreRow
         tone="ok"
         title={t("restore.db.done", copy.name)}
-        sub={[from, t("restore.stillOriginal", t("common.list", readers))]}
+        sub={[from, t("restore.stillOriginal", t("common.list", readers.names))]}
       >
         <OpenDatabase {...props} />
-        <MoveServices
-          project={project}
-          from={database}
-          to={copy}
-          changes={over}
-          label={t("restore.move", readers)}
-          primary
-        />
+        {over.length > 0 ? (
+          <MoveServices
+            project={project}
+            from={database}
+            to={copy}
+            changes={over}
+            label={t("restore.move", servicesOf(over))}
+            primary
+          />
+        ) : (
+          <HideButton onHide={onHide} />
+        )}
       </RestoreRow>
     )
-  if (back.length > 0)
+  if (back.length > 0 && readers.state !== "loading")
     return (
       <RestoreRow
         tone="ok"
         title={t("restore.moved", t("common.list", servicesOf(back)), copy.name)}
-        sub={[t("restore.originalKept", database.name)]}
+        sub={[
+          readers.state === "unknown"
+            ? t("db.restored.readersUnknown", database.name)
+            : t("restore.originalKept", database.name),
+        ]}
       >
         <HideButton onHide={onHide} />
         <MoveServices
@@ -288,121 +305,79 @@ function MoveServices({
   )
 }
 
-/** On a restored database's own page: where it came from, and what is left to do. */
+/** On a restored database's own page: where it came from, and what is left to do, in order: point
+ * the services, check them, delete the original. */
 export function Restored({ project, database }: { project: string; database: Database }) {
+  const { t, locale } = useI18n()
   const all = useQuery(databasesQuery(project)).data?.items ?? []
   const { source } = restoreKin(database, all)
   if (!database.restored) return null
-  return (
-    <Kin
-      project={project}
-      here={database}
-      other={source}
-      otherName={database.restored.from}
-      time={database.restored.takenAt}
-    />
-  )
-}
-
-function Kin({
-  project,
-  here,
-  other,
-  otherName,
-  time,
-}: {
-  project: string
-  here: Database
-  other?: Database
-  otherName: string
-  time?: string | null
-}) {
-  const t = useT()
-  const { locale } = useI18n()
-  const planner = usePlanner(project)
-  const gate = useGate(project, "changeServices")
-  const targets = useTargets(project)
-  const changes = other ? pointServices(other, here, targets) : []
-  const when = time ? formatTime(time, locale) : "—"
-  const services = servicesOf(changes)
-  const plan = () =>
-    planner.plan({
-      title: t("db.restored.pointTitle", here.name),
-      changes,
-      notes: [t("db.restored.keep", otherName)],
-    })
-  const status = readerStatus(t, here, otherName, changes.length, services)
-  const point =
-    here.status.word === "ready" && changes.length > 0 ? (
-      <GateTip gate={gate}>
-        <Button variant="secondary" size="sm" onClick={plan}>
-          {t("db.restored.point")}
-        </Button>
-      </GateTip>
-    ) : null
+  const { from, takenAt } = database.restored
   return (
     <Alert variant="info" role="note">
       <ArrowCounterClockwiseIcon aria-hidden="true" />
-      <AlertTitle>{t("db.restored.from", otherName, when)}</AlertTitle>
+      <AlertTitle>
+        {t("db.restored.from", from, takenAt ? formatTime(takenAt, locale) : "—")}
+      </AlertTitle>
       <AlertDescription>
-        <NextSteps
-          project={project}
-          here={here.name}
-          other={other}
-          otherName={otherName}
-          status={status}
-          point={point}
-        />
+        <ol className="flex list-decimal flex-col gap-1.5 pl-5">
+          {source ? <PointStep project={project} here={database} original={source} /> : null}
+          <li>{t("db.restored.check", database.name)}</li>
+          {source ? (
+            <li>
+              {t("db.restored.remove", from)}{" "}
+              <Link {...databaseLink(project, source)} className="underline">
+                {t("db.restored.open", from)}
+              </Link>
+            </li>
+          ) : null}
+        </ol>
       </AlertDescription>
-      {planner.dialog}
     </Alert>
   )
 }
 
-function readerStatus(
-  t: ReturnType<typeof useT>,
-  here: Database,
-  otherName: string,
-  readers: number,
-  services: string[],
-) {
-  if (here.status.word !== "ready") return t("db.restored.waiting", here.name)
-  if (readers === 0) return t("db.restored.noReaders", otherName)
-  return t("db.restored.readers", otherName, t("common.list", services))
-}
-
-/** What to do after a restore, in order: point the services, check them, delete the original. */
-function NextSteps({
+/** Who still reads the original, and the change that points them here. */
+function PointStep({
   project,
   here,
-  other,
-  otherName,
-  status,
-  point,
+  original,
 }: {
   project: string
-  here: string
-  other?: Database
-  otherName: string
-  status: string
-  point: ReactNode
+  here: Database
+  original: Database
 }) {
   const t = useT()
+  const planner = usePlanner(project)
+  const gate = useGate(project, "changeServices")
+  const changes = pointServices(original, here, useTargets(project))
+  const { names, state } = useReaders(project, original)
+  const ready = here.status.word === "ready"
+  if (ready && state === "loading") return null
+  const status = !ready
+    ? t("db.restored.waiting", here.name)
+    : names.length > 0
+      ? t("db.restored.readers", original.name, t("common.list", names))
+      : t(state === "known" ? "db.restored.noReaders" : "db.restored.readersUnknown", original.name)
+  const plan = () =>
+    planner.plan({
+      title: t("db.restored.pointTitle", here.name),
+      changes,
+      notes: [t("db.restored.keep", original.name)],
+    })
   return (
-    <ol className="flex list-decimal flex-col gap-1.5 pl-5">
-      <li>
-        {status}
-        {point ? <div className="mt-1.5">{point}</div> : null}
-      </li>
-      <li>{t("db.restored.check", here)}</li>
-      {other ? (
-        <li>
-          {t("db.restored.remove", otherName)}{" "}
-          <Link {...databaseLink(project, other)} className="underline">
-            {t("db.restored.open", otherName)}
-          </Link>
-        </li>
+    <li>
+      {status}
+      {ready && changes.length > 0 ? (
+        <div className="mt-1.5">
+          <GateTip gate={gate}>
+            <Button variant="secondary" size="sm" onClick={plan}>
+              {t("db.restored.point")}
+            </Button>
+          </GateTip>
+        </div>
       ) : null}
-    </ol>
+      {planner.dialog}
+    </li>
   )
 }
