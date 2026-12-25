@@ -1347,6 +1347,7 @@ export const en = {
   "dock.emptyTitle": "No project is open",
   "dock.emptyBody":
     "Open a project to choose a service and a replica. You can also open a terminal from search.",
+  "dock.places": "Where to open a terminal",
   "dock.new": "New terminal",
   "dock.closeNew": "Close new terminal",
   "dock.connect": "Connect",
@@ -1400,6 +1401,11 @@ export const en = {
   "nodeShell.action": "Server terminal",
   "nodeShell.terminal": "Terminal",
   "nodeShell.actionOn": (node: string) => `Server terminal on ${node}`,
+  "nodeShell.tab": "Server",
+  "nodeShell.notice": (node: string, minutes: number) =>
+    `You are root on ${node}. This terminal stays open for ${minutes} minutes at most, and a cluster event records who opened it.`,
+  "nodeShell.noAnswer": (node: string) =>
+    `${node} is not responding. The terminal opens when it is back.`,
   "nodeShell.what": "Opening a server terminal",
   "nodeShell.pods": (node: string) => `Terminal replicas on ${node}`,
   "nodeShell.byYou": "opened by you",

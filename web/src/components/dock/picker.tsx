@@ -1,18 +1,20 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import DatabaseIcon from "~icons/ph/database"
+import HardDrivesIcon from "~icons/ph/hard-drives"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
-import { databasesQuery, projectQuery, toolsQuery } from "@/api/queries"
+import { databasesQuery, nodesQuery, projectQuery, toolsQuery } from "@/api/queries"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods } from "@/components/dock/tabs"
-import { GateNote, useGate } from "@/components/gate"
+import { GateNote, useClusterAdmin, useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { nodeReady, serverState } from "@/components/server-state"
 import { ServiceIcon } from "@/components/service-icon"
 import { plainReason, StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
-import { openDatabaseShell, openKubectl, openShell } from "@/lib/dock"
+import { openDatabaseShell, openKubectl, openNodeShell, openShell } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { usePlace } from "@/lib/place"
 import { podRuns, shortPodName, type Pod } from "@/model/service"
@@ -25,11 +27,14 @@ import {
 } from "@zeabur-oss/design-system/components/empty"
 
 const KUBECTL = "kubectl"
+const SERVERS = "servers"
 
-/** What a terminal can open in: a service of the project on screen, then one of its replicas. */
+/** What a terminal can open in: a service of the project on screen, then one of its replicas; for a
+ * cluster administrator, a server too. */
 export function TerminalPicker({ autoFocus = false }: { autoFocus?: boolean }) {
   const t = useT()
   const { project } = usePlace()
+  const admin = useClusterAdmin()
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (autoFocus) root.current?.focus()
@@ -43,7 +48,16 @@ export function TerminalPicker({ autoFocus = false }: { autoFocus?: boolean }) {
       className="@container flex min-h-0 flex-1 outline-none"
     >
       {project ? (
-        <ProjectPicker key={project} project={project} />
+        <ProjectPicker key={project} project={project} servers={admin} />
+      ) : admin ? (
+        <>
+          <PlaceList>
+            <ServersItem current />
+          </PlaceList>
+          <PlacePanel>
+            <Servers />
+          </PlacePanel>
+        </>
       ) : (
         <Empty className="flex-1">
           <EmptyHeader>
@@ -67,28 +81,42 @@ function useTools(project: string) {
   return data?.available ? data : undefined
 }
 
-type Choice = { kind: "place"; place: TerminalPlace } | { kind: "kubectl" } | undefined
+type Choice =
+  | { kind: "place"; place: TerminalPlace }
+  | { kind: "kubectl" }
+  | { kind: "servers" }
+  | undefined
 
 /** What is chosen: what the person clicked, until they move to another service; before that, the
  * service on screen. */
-function useChoice(places: TerminalPlace[], kubectl: boolean) {
+function useChoice(places: TerminalPlace[], kubectl: boolean, servers: boolean) {
   const here = usePlace()
   const page = `${here.service} ${here.database}`
   const [clicked, setClicked] = useState({ page, id: "" })
   const id = clicked.page === page ? clicked.id : undefined
   const place = places.find((p) => p.id === id) ?? firstPlace(places, here)
-  const choice: Choice =
-    kubectl && (id === KUBECTL || !place) ? { kind: "kubectl" } : place && { kind: "place", place }
+  const choice = chosen(place, id, kubectl, servers)
   return { choice, choose: (next: string) => setClicked({ page, id: next }) }
 }
 
-function ProjectPicker({ project }: { project: string }) {
+function chosen(
+  place: TerminalPlace | undefined,
+  id: string | undefined,
+  kubectl: boolean,
+  servers: boolean,
+): Choice {
+  if (servers && (id === SERVERS || (!place && !kubectl))) return { kind: "servers" }
+  if (kubectl && (id === KUBECTL || !place)) return { kind: "kubectl" }
+  return place && { kind: "place", place }
+}
+
+function ProjectPicker({ project, servers }: { project: string; servers: boolean }) {
   const t = useT()
   const view = useQuery(projectQuery(project))
   const databases = useQuery(databasesQuery(project))
   const tools = useTools(project)
   const places = terminalPlaces(view.data, databases.data?.items ?? [])
-  const { choice, choose } = useChoice(places, !!tools)
+  const { choice, choose } = useChoice(places, !!tools, servers)
   if (view.isPending)
     return (
       <div className="flex-1 p-4">
@@ -98,16 +126,22 @@ function ProjectPicker({ project }: { project: string }) {
   return (
     <>
       {choice ? (
-        <Places places={places} kubectl={!!tools} choice={choice} onChoose={choose} />
+        <Places
+          places={places}
+          kubectl={!!tools}
+          servers={servers}
+          choice={choice}
+          onChoose={choose}
+        />
       ) : null}
-      <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-2">
+      <PlacePanel>
         {[view.error, databases.error].map((error, i) =>
           error ? <Problem key={i} error={error} /> : null,
         )}
         {choice || view.data ? (
           <Chosen project={project} choice={choice} tools={tools?.pods ?? []} />
         ) : null}
-      </div>
+      </PlacePanel>
     </>
   )
 }
@@ -132,6 +166,7 @@ function Chosen({
         </EmptyHeader>
       </Empty>
     )
+  if (choice.kind === "servers") return <Servers />
   if (choice.kind === "kubectl") return <Kubectl project={project} pods={tools} />
   return <Replicas project={project} place={choice.place} />
 }
@@ -139,44 +174,101 @@ function Chosen({
 function Places({
   places,
   kubectl,
+  servers,
   choice,
   onChoose,
 }: {
   places: TerminalPlace[]
   /** The project offers a kubectl terminal. */
   kubectl: boolean
+  servers: boolean
   choice: NonNullable<Choice>
   onChoose: (id: string) => void
 }) {
-  const t = useT()
-  const chosen = choice.kind === "kubectl" ? KUBECTL : choice.place.id
+  const current = choice.kind === "place" ? choice.place.id : choice.kind
   return (
-    <nav
-      aria-label={t("project.services")}
-      className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-main p-2 @xl:w-60"
-    >
+    <PlaceList>
       {places.map((place) => (
         <PlaceItem
           key={place.id}
           place={place}
-          current={place.id === chosen}
+          current={place.id === current}
           onChoose={() => onChoose(place.id)}
         />
       ))}
-      {kubectl ? (
-        <div className="border-main not-first:mt-1.5 not-first:border-t not-first:pt-2">
-          <Item
-            icon={
-              <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0 text-secondary" />
-            }
-            current={chosen === KUBECTL}
-            onChoose={() => onChoose(KUBECTL)}
-          >
-            {KUBECTL}
-          </Item>
+      {kubectl || servers ? (
+        <div className="flex flex-col gap-0.5 border-main not-first:mt-1.5 not-first:border-t not-first:pt-2">
+          {servers ? (
+            <ServersItem current={current === SERVERS} onChoose={() => onChoose(SERVERS)} />
+          ) : null}
+          {kubectl ? (
+            <Item
+              icon={
+                <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0 text-secondary" />
+              }
+              current={current === KUBECTL}
+              onChoose={() => onChoose(KUBECTL)}
+            >
+              {KUBECTL}
+            </Item>
+          ) : null}
         </div>
       ) : null}
+    </PlaceList>
+  )
+}
+
+function PlaceList({ children }: { children: ReactNode }) {
+  const t = useT()
+  return (
+    <nav
+      aria-label={t("dock.places")}
+      className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-main p-2 @xl:w-60"
+    >
+      {children}
     </nav>
+  )
+}
+
+const PlacePanel = ({ children }: { children: ReactNode }) => (
+  <div className="flex min-w-0 flex-1 flex-col gap-2 overflow-y-auto p-2">{children}</div>
+)
+
+function ServersItem({ current, onChoose }: { current: boolean; onChoose?: () => void }) {
+  return (
+    <Item
+      icon={<HardDrivesIcon aria-hidden="true" className="size-4 shrink-0 text-secondary" />}
+      current={current}
+      onChoose={onChoose}
+    >
+      {useT()("cluster.nodes")}
+    </Item>
+  )
+}
+
+/** A root shell needs the server to answer. */
+function Servers() {
+  const t = useT()
+  const nodes = useQuery(nodesQuery)
+  if (nodes.isPending) return <LoadingRows label={t("common.loading")} rows={3} />
+  if (nodes.isError) return <Problem error={nodes.error} />
+  return (
+    <ul className="flex flex-col gap-0.5">
+      {nodes.data.items.map((node) => {
+        const { health, words } = serverState(t, node)
+        return (
+          <li key={node.name}>
+            <ConnectRow onConnect={nodeReady(node) ? () => openNodeShell(node.name) : undefined}>
+              <StatusDot health={health} />
+              <RowText name={<span translate="no">{node.name}</span>}>
+                <span className={health === "ok" ? "sr-only" : "text-main"}>{words}</span>
+                {node.internalIp ? <span translate="no">{node.internalIp}</span> : null}
+              </RowText>
+            </ConnectRow>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -190,7 +282,7 @@ function Item({
   icon: ReactNode
   current: boolean
   trailing?: ReactNode
-  onChoose: () => void
+  onChoose?: () => void
   children: ReactNode
 }) {
   const button = useRef<HTMLButtonElement>(null)

@@ -1216,6 +1216,7 @@ export const zhCN: Messages = {
   "dock.count": (count) => `${count} 个终端`,
   "dock.emptyTitle": "没有打开项目",
   "dock.emptyBody": "打开项目后，就能选择服务和副本。也可以用搜索打开终端。",
+  "dock.places": "选择在哪里打开终端",
   "dock.new": "新终端",
   "dock.closeNew": "关闭新终端",
   "dock.connect": "连接",
@@ -1267,6 +1268,10 @@ export const zhCN: Messages = {
   "nodeShell.action": "服务器终端",
   "nodeShell.terminal": "终端",
   "nodeShell.actionOn": (node) => `${node} 的服务器终端`,
+  "nodeShell.tab": "服务器",
+  "nodeShell.notice": (node, minutes) =>
+    `你正以 root 操作 ${node}，终端最多开 ${minutes} 分钟，集群事件会记录是谁打开的。`,
+  "nodeShell.noAnswer": (node) => `${node} 没有响应，恢复后就会打开终端。`,
   "nodeShell.what": "打开服务器终端",
   "nodeShell.pods": (node) => `${node} 上的终端副本`,
   "nodeShell.byYou": "你打开的",

@@ -1219,6 +1219,7 @@ export const zhTW: Messages = {
   "dock.count": (count) => `${count} 個終端機`,
   "dock.emptyTitle": "沒有開啟專案",
   "dock.emptyBody": "開啟專案後，就能選擇服務和副本。也可以用搜尋開啟終端機。",
+  "dock.places": "選擇在哪裡開啟終端機",
   "dock.new": "新終端機",
   "dock.closeNew": "關閉新終端機",
   "dock.connect": "連線",
@@ -1270,6 +1271,10 @@ export const zhTW: Messages = {
   "nodeShell.action": "伺服器終端機",
   "nodeShell.terminal": "終端機",
   "nodeShell.actionOn": (node) => `${node} 的伺服器終端機`,
+  "nodeShell.tab": "伺服器",
+  "nodeShell.notice": (node, minutes) =>
+    `你正以 root 操作 ${node}，終端機最多開 ${minutes} 分鐘，叢集事件會記錄是誰開啟的。`,
+  "nodeShell.noAnswer": (node) => `${node} 沒有回應，恢復後就會開啟終端機。`,
   "nodeShell.what": "開啟伺服器終端機",
   "nodeShell.pods": (node) => `${node} 上的終端機副本`,
   "nodeShell.byYou": "你開啟的",
