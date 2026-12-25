@@ -49,3 +49,18 @@ kind: ClusterRole
 metadata: {name: zeabur-broken, annotations: {helm.sh/resource-policy: keep}}
 rules: []
 """)
+
+if variant == "record":
+    sub("xtask/src/e2e.rs", ("    let memory = memory::idle(dev)?;", """    let start = std::time::Instant::now();
+    while start.elapsed() < Duration::from_mins(5) {
+        let pods = dev.kubectl().args(["-n", "zeabur", "get", "pods", "-o"]).arg(r"jsonpath={range .items[*]}{.metadata.name} {.status.containerStatuses[0].state.running.startedAt} {end}").read()?;
+        let raw = dev.kubectl().args(["get", "--raw", "/api/v1/nodes/k3d-zeabur-dev-server-0/proxy/stats/summary"]).read()?;
+        let all: serde_json::Value = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+        for pod in all["pods"].as_array().into_iter().flatten() {
+            if pod["podRef"]["namespace"] == "zeabur" {
+                output::error(&format!("RECORD {:?} {} {} {} | {pods}", start.elapsed(), pod["podRef"]["name"], pod["memory"]["time"], pod["memory"]["rssBytes"]));
+            }
+        }
+        std::thread::sleep(Duration::from_secs(8));
+    }
+    let memory = memory::idle(dev)?;"""))

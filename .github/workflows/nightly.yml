@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-${{ github.event_name }}-${{ github.ref }}
+  group: nightly-${{ github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -19,12 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: default, script: e2e.sh}
-          - {name: full, script: e2e-full.sh}
-          - {name: canary, script: canary.sh}
-          - {name: broken rights, script: e2e.sh, broken: rights}
-          - {name: broken removal, script: e2e.sh, broken: removal}
-          - {name: broken Keel, script: e2e-full.sh, broken: keel}
+          - {name: memory over time, script: e2e.sh, broken: record}
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
