@@ -4,7 +4,6 @@ import { useEffect, useState } from "react"
 
 import { isStatus, type Schemas } from "@/api/client"
 import {
-  CLUSTER_POLL,
   clusterProblemsQuery,
   clusterQuery,
   nodesQuery,
@@ -37,7 +36,7 @@ import {
   servicesIn,
 } from "@/model/project"
 import { healthRank, type Health } from "@/model/service"
-import { ProjectCells } from "@/components/project-card"
+import { ProjectCards } from "@/components/project-card"
 import { AttentionEntry, useAttention, type ClusterItem } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
@@ -58,7 +57,7 @@ const OFFERED = 5
 export function HomePage() {
   const t = useT()
   const reach = useReachability()
-  const projects = useQuery({ ...projectsQuery, refetchInterval: CLUSTER_POLL })
+  const projects = useQuery({ ...projectsQuery, refetchOnWindowFocus: "always" })
   const items = readable(projects.data?.items ?? [])
   const adopted = items.filter((p) => p.adopted)
   const problems = useProblems(adopted)
@@ -145,7 +144,7 @@ function Body({ items, adopted, problems }: BodyProps) {
       ) : (
         <section aria-labelledby="home-projects" className="flex flex-col gap-3">
           <ProjectsHeader total={adopted.length} />
-          <ProjectCells projects={shown} label={t("shell.projects")} brief />
+          <ProjectCards projects={shown} label={t("shell.projects")} />
         </section>
       )}
       <ClusterSection notices={problems.notices} />
@@ -205,7 +204,7 @@ function LastKnown() {
         </span>
       </div>
       <div className="opacity-60 grayscale">
-        <ProjectCells projects={projects} label={t("shell.projects")} offline />
+        <ProjectCards projects={projects} label={t("shell.projects")} />
       </div>
     </section>
   )
