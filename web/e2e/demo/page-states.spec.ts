@@ -193,6 +193,8 @@ test("a project's page where nothing moves reads again when the person comes bac
   await page.goto("/projects/internal-tools")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   await expect.poll(() => reads.problems).toBe(1)
+  // It loads apart from the page and reads the project too: it would read it again once stale.
+  await expect(page.getByRole("navigation", { name: "Project sections" })).toBeVisible()
   await page.clock.runFor("02:00")
   expect(reads).toEqual({ project: 1, problems: 1 })
 
