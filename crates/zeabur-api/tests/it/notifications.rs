@@ -292,6 +292,17 @@ mod tests {
         assert_eq!(planned["writes"][0]["write"]["type"], "create");
         assert_eq!(planned["writes"][0]["beforeYaml"], Value::Null);
         assert_eq!(rules(&app).await, "current");
+        // The next version applies the rules again, so an apply has to own their fields.
+        cluster.update(|s| {
+            let made = s
+                .dynamic
+                .iter()
+                .find(|o| o.metadata.name.as_deref() == Some("zeabur-notifications"));
+            let managers = made.unwrap().metadata.managed_fields.as_deref().unwrap();
+            assert_eq!(managers.len(), 1, "{managers:?}");
+            assert_eq!(managers[0].manager.as_deref(), Some("zeabur"));
+            assert_eq!(managers[0].operation.as_deref(), Some("Apply"));
+        });
 
         cluster.update(|s| {
             for object in &mut s.dynamic {

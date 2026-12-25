@@ -243,13 +243,32 @@ pub(crate) fn uid_in(body: &WriteBody) -> Option<&str> {
     }
 }
 
-/// What `write` sends. A new object of a Zeabur Catalog template, which carries the template's
-/// label, is created as the field manager `zeabur-catalog`.
+/// Whether a later Zeabur version applies `object` again as a whole: it carries the digest of the
+/// file it comes from.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn of_zeabur_version(object: &Value) -> bool {
+    object
+        .pointer("/metadata/annotations")
+        .and_then(|annotations| annotations.get(zeabur_catalog::zeabur::SOURCE_DIGEST))
+        .is_some()
+}
+
+/// What `write` sends. A new object that a later version applies again is created with an apply,
+/// so that the manager that applies it later owns its fields: `zeabur-catalog` for an object of a
+/// Zeabur Catalog template, `zeabur` for one that Zeabur brings itself.
 #[must_use]
 pub fn body(write: &Write) -> WriteBody {
     match write {
         Write::Create { body } if of_template(body) => WriteBody::CreateAs {
             field_manager: FieldManager::Catalog.name(),
+            object: body.clone(),
+        },
+        Write::Create { body } if of_zeabur_version(body) => WriteBody::CreateAs {
+            field_manager: FieldManager::Zeabur.name(),
             object: body.clone(),
         },
         Write::Create { body } => WriteBody::Create(body.clone()),
