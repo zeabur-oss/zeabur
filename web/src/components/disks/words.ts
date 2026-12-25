@@ -76,15 +76,20 @@ export function useRoom() {
 
 const runsOut = (health: Health) => health === "warn" || health === "fail"
 
-/** A place a new disk can go, as a choice. */
-export function optionWords(t: Translate, { kind, storageClass }: PlaceOption) {
-  const grows = storageClass.allowExpansion
+/** A place a new disk can go, as a choice; `engine` keeps its own copy of the data in each of
+ * several replicas. */
+export function optionWords(t: Translate, { kind, storageClass }: PlaceOption, engine?: string) {
+  const copies = storageClass.copies ?? undefined
   if (kind === "copies")
     return {
-      label: t("disk.option.copies", storageClass.copies ?? undefined),
-      description: t("disk.option.copiesHint", grows),
+      label: t("disk.option.copies", copies),
+      description: t(engine ? "disk.option.copiesAgain" : "disk.option.copiesHint", copies),
     }
-  if (kind === "one") return { label: t("disk.option.one"), description: t("disk.option.oneHint") }
+  if (kind === "one")
+    return {
+      label: t(engine ? "disk.option.each" : "disk.option.one"),
+      description: engine ? t("disk.option.eachHint", engine) : t("disk.option.oneHint"),
+    }
   return {
     label: t("disk.option.other", storageClass.provisioner),
     description: t("disk.option.otherHint"),
