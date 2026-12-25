@@ -77,6 +77,7 @@ mod tests {
         let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
         assert_eq!(project["services"][0]["name"], "web", "{project}");
         assert!(project["services"][0].get("podSecurity").is_none());
+        assert_eq!(project["services"][0]["reachesHost"], true, "{project}");
 
         let web = json!({"kind": "Deployment", "name": "web"});
         let change = json!([{"op": "securityProfile", "workload": web, "profile": "baseline"}]);

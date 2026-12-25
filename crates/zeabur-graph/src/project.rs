@@ -695,6 +695,7 @@ fn service<'a>(
         image_updates: None,
         run_as: workload.pod_spec().and_then(run_as),
         pod_security: workload.pod_spec().and_then(security_profile),
+        reaches_host: workload.pod_spec().is_some_and(reaches_host),
         selector: workload.selector().map(|selector| WorkloadSelector {
             match_labels: selector.match_labels.clone().unwrap_or_default(),
             expressions: selector

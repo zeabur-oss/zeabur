@@ -12969,6 +12969,11 @@ export type Service = WorkloadSummary & {
   podSecurity?: PodSecurityLevel | null
   /** Its pods, sorted by name. */
   pods: PodSummary[]
+  /**
+   * Its pods can access the node they run on: a host namespace or path, a privileged
+   * container, or a capability the `baseline` level refuses.
+   */
+  reachesHost?: boolean
   /** What it does for the project; see [`Service::role_now`]. */
   role: ServiceRole
   /**

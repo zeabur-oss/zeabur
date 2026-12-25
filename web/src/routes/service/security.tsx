@@ -45,7 +45,7 @@ export function SecurityRow({ project, service }: { project: string; service: Se
         profile ? (
           <About project={project} service={service} profile={profile} />
         ) : (
-          t("security.about.mixed")
+          t(service.reachesHost ? "security.about.reachesHost" : "security.about.mixed")
         )
       }
       value={profile ? t(`security.profile.${profile}`) : mixed.label}
@@ -53,6 +53,8 @@ export function SecurityRow({ project, service }: { project: string; service: Se
       <Select<Profile | "mixed">
         size="sm"
         aria-label={t("security.label")}
+        // A profile leaves these settings in the YAML, so the plan refuses one.
+        disabled={service.reachesHost}
         value={profile ?? "mixed"}
         onValueChange={(next) => set(next === "mixed" ? undefined : next)}
         items={before ? items : [mixed, ...items]}

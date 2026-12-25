@@ -27046,13 +27046,18 @@ components:
             - $ref: "#/components/schemas/PodSecurityLevel"
               description: |-
                 The security profile its template has the settings of, `restricted` or `baseline`; absent
-                when it has a mix of the two.
+                when it has a mix of the two, or `reachesHost`.
             - type: "null"
           pods:
             type: array
             items:
               $ref: "#/components/schemas/PodSummary"
             description: Its pods, sorted by name.
+          reachesHost:
+            type: boolean
+            description: |-
+              Its pods can access the node they run on: a host namespace or path, a privileged
+              container, or a capability the `baseline` level refuses.
           role:
             $ref: "#/components/schemas/ServiceRole"
             description: What it does for the project; see [`Service::role_now`].
