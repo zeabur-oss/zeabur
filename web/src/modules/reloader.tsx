@@ -30,7 +30,7 @@ function ConfigReloadSetting({ service }: ServiceSettingsProps) {
   const readOnly = useReadOnly()
   const cluster = useQuery(configReloadQuery)
   const reload = service.configReload
-  const { before, value: on, set } = useEdit(reload?.auto ?? false)
+  const { before, value: on, set, applied } = useEdit(reload?.auto ?? false)
   const workload = { kind: service.kind, name: service.name }
   useHold(
     "config-reload",
@@ -39,6 +39,7 @@ function ConfigReloadSetting({ service }: ServiceSettingsProps) {
           changes: [{ op: "configReload", workload, enabled: on }],
           said: [t(on ? "draft.turnOn" : "draft.turnOff", t("reload.switch"))],
           scope: { ops: ["configReload"], workload },
+          applied,
         }
       : undefined,
   )

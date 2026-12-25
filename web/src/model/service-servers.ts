@@ -157,6 +157,9 @@ export function concludes({ servers, dataOn }: Servers, form: ServersForm): Conc
   return { type: wait ? "only" : "prefer", names, stuck }
 }
 
+/** Where the data is did not read, so it may keep the service on one server. */
+export const isDataUnknown = ({ dataOn, errors }: Servers) => !dataOn && errors.length > 0
+
 /** The choice of the form, when it is one and differs from what the cluster has. */
 export function changedChoice({ servers, choice }: Servers, form: ServersForm): Choice | undefined {
   if (isEmpty(form)) return undefined

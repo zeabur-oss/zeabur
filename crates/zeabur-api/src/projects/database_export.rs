@@ -84,8 +84,9 @@ fn sql_dump(
     let script = format!(
         "set -o pipefail\n{read}\
          options() {{ local p=\"${variable}\"; {ESCAPE_QUOTED} printf '[client]\\nuser=%s\\npassword=\"%s\"\\nhost=127.0.0.1\\n' '{user}' \"$p\"; }}\n\
-         mapfile -t schemas < <({client} --defaults-extra-file=<(options) -N -B -e \"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ({SYSTEM_SCHEMAS})\")\n\
-         if [ \"${{#schemas[@]}}\" -eq 0 ]; then printf -- '-- No databases\\n' | gzip; exit 0; fi\n\
+         names=$({client} --defaults-extra-file=<(options) -N -B -e \"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ({SYSTEM_SCHEMAS})\") || exit\n\
+         if [ -z \"$names\" ]; then printf -- '-- No databases\\n' | gzip; exit 0; fi\n\
+         mapfile -t schemas <<< \"$names\"\n\
          {dump} --defaults-extra-file=<(options) --single-transaction --quick --routines --triggers --events{extra} --databases -- \"${{schemas[@]}}\" | gzip\n"
     );
     vec!["bash".to_owned(), "-c".to_owned(), script]
@@ -335,19 +336,27 @@ mod tests {
 
     use super::*;
 
-    const STUBS: &str = "client() { printf '%s\\n' '-x y*' 'plain'; }\n\
-                         dump() { for a; do printf '[%s]\\n' \"$a\"; done; cat \"${1#--defaults-extra-file=}\"; }\n";
+    const SCHEMAS: &str = "printf '%s\\n' '-x y*' 'plain'";
 
-    fn run(source: PasswordSource) -> String {
-        let script = sql_dump("client", "dump", "root", source, "")
+    /// Runs the dump's script with `client` as the body of the client.
+    fn output(client: &str) -> std::process::Output {
+        let script = sql_dump("client", "dump", "root", PasswordSource::Env("PW"), "")
             .pop()
             .unwrap();
-        let output = Command::new("bash")
+        Command::new("bash")
             .arg("-c")
-            .arg(format!("{STUBS}{script}"))
+            .arg(format!(
+                "client() {{ {client}; }}\n\
+                 dump() {{ for a; do printf '[%s]\\n' \"$a\"; done; cat \"${{1#--defaults-extra-file=}}\"; }}\n\
+                 {script}"
+            ))
             .env("PW", "a\"b\\c")
             .output()
-            .unwrap();
+            .unwrap()
+    }
+
+    fn run(client: &str) -> String {
+        let output = output(client);
         assert!(output.status.success(), "{output:?}");
         let mut text = String::new();
         flate2::read::GzDecoder::new(output.stdout.as_slice())
@@ -357,8 +366,22 @@ mod tests {
     }
 
     #[test]
+    fn a_dump_fails_when_the_names_of_the_databases_could_not_be_read() {
+        for client in ["return 1", "echo shop; return 1"] {
+            let output = output(client);
+            assert!(!output.status.success(), "{client}");
+            assert!(output.stdout.is_empty(), "{client}");
+        }
+    }
+
+    #[test]
+    fn a_server_without_databases_gives_an_empty_dump() {
+        assert_eq!(run("true"), "-- No databases\n");
+    }
+
+    #[test]
     fn a_dump_names_each_database_whole_after_the_end_of_options() {
-        let text = run(PasswordSource::Env("PW"));
+        let text = run(SCHEMAS);
         let lines: Vec<&str> = text.lines().collect();
         let at = lines.iter().position(|l| *l == "[--]").unwrap();
         assert_eq!(&lines[at + 1..at + 3], ["[-x y*]", "[plain]"], "{text}");
@@ -366,7 +389,7 @@ mod tests {
 
     #[test]
     fn a_password_with_a_quote_or_backslash_is_written_escaped() {
-        let text = run(PasswordSource::Env("PW"));
+        let text = run(SCHEMAS);
         assert!(text.contains("password=\"a\\\"b\\\\c\"\n"), "{text}");
     }
 }

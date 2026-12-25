@@ -5,7 +5,7 @@ import { toast } from "sonner"
 
 import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useDraft } from "@/components/plan/draft"
-import { fallback, next, type Open } from "@/components/plan/shell"
+import { afterOf, fallback, next, type After, type Open } from "@/components/plan/shell"
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
 import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
@@ -57,8 +57,9 @@ export interface PlanHooks {
   onFailed?: () => void
 }
 
-/** The plan on screen, and how to show one again: here while mounted, else in the shell's. */
-function useOpenPlan(project: string) {
+/** The plan on screen, and how to show one again: here while mounted, else in the shell's. What
+ * follows it is what the page asked for then, also when the page has changed or gone since. */
+function useOpenPlan(project: string, after: After) {
   const [open, setOpen] = useState<Open | null>(null)
   const [refusal, setRefusal] = useState<Problem | undefined>(undefined)
   const mounted = useRef(false)
@@ -68,13 +69,16 @@ function useOpenPlan(project: string) {
       mounted.current = false
     }
   }, [])
-  const show = (ask: PlanAsk, reviewed?: Reviewed) => {
+  const show = (ask: PlanAsk, reviewed?: Reviewed, follows = after) => {
     setRefusal(undefined)
-    setOpen(next(project, ask, reviewed))
+    setOpen(next(project, ask, reviewed, follows))
   }
-  const reopen = (ask: PlanAsk, reviewed?: Reviewed) =>
-    mounted.current ? show(ask, reviewed) : fallback.open(project, ask, reviewed)
-  return { open, setOpen, refusal, setRefusal, show, reopen }
+  const again = (ask: PlanAsk, reviewed?: Reviewed) => {
+    const follows = open ? afterOf(open) : after
+    if (mounted.current) show(ask, reviewed, follows)
+    else fallback.open(project, ask, reviewed, follows)
+  }
+  return { open, setOpen, refusal, setRefusal, show, again }
 }
 
 /** Inside a service's Configure page, an edit waits in its draft instead; `direct` plans at once. */
@@ -86,7 +90,10 @@ export function usePlanner(
 ) {
   const draft = useDraft()
   usePreloadPlan()
-  const { open, setOpen, refusal, setRefusal, show, reopen } = useOpenPlan(project)
+  const { open, setOpen, refusal, setRefusal, show, again } = useOpenPlan(project, {
+    onApplied,
+    hooks,
+  })
   /** True when the ask waits in the draft instead of opening the dialog. */
   const plan = (ask: PlanAsk): boolean => {
     if (!direct && draft?.stage(ask)) return true
@@ -97,19 +104,15 @@ export function usePlanner(
     <Suspense fallback={<PlanDialogPending title={open.ask.title} onClose={() => setOpen(null)} />}>
       <PlanDialog
         key={open.attempt}
-        project={project}
-        ask={open.ask}
-        reviewed={open.reviewed}
+        open={open}
         onClose={() => setOpen(null)}
-        onApplied={onApplied}
-        reopen={reopen}
+        reopen={again}
         onRefused={setRefusal}
-        hooks={hooks}
       />
     </Suspense>
   ) : null
   const close = () => setOpen(null)
-  return { plan, reopen, close, dialog, fields: refusal?.fields ?? [], refusal }
+  return { plan, reopen: again, close, dialog, fields: refusal?.fields ?? [], refusal }
 }
 
 /** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */
@@ -136,7 +139,10 @@ export function usePlanStep(
   onApplied?: () => void,
   onFailed?: () => void,
 ) {
-  const { open, setOpen, refusal, setRefusal, show, reopen } = useOpenPlan(project)
+  const { open, setOpen, refusal, setRefusal, show, again } = useOpenPlan(project, {
+    onApplied,
+    hooks: { onFailed },
+  })
   usePreloadPlan()
   const [footer, setFooter] = useState<HTMLElement | null>(null)
   const plan = (ask: PlanAsk) => show(ask)
@@ -144,19 +150,15 @@ export function usePlanStep(
     <Suspense fallback={<PlanStepPending />}>
       <PlanStep
         key={open.attempt}
-        project={project}
-        ask={open.ask}
-        reviewed={open.reviewed}
+        open={open}
         footer={footer}
         onClose={() => setOpen(null)}
         onConfirmed={() => {
           setOpen(null)
           onDone()
         }}
-        onApplied={onApplied}
-        reopen={reopen}
+        reopen={again}
         onRefused={setRefusal}
-        hooks={{ onFailed }}
       />
     </Suspense>
   ) : null

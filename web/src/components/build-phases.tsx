@@ -8,6 +8,7 @@ import CircleDashedIcon from "~icons/ph/circle-dashed"
 import MinusCircleIcon from "~icons/ph/minus-circle"
 import XCircleIcon from "~icons/ph/x-circle"
 
+import { isUnread } from "@/api/client"
 import { buildPhasesQuery } from "@/api/queries"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
@@ -453,7 +454,7 @@ function PhaseList({
   finished: boolean
 }) {
   if (detail.isPending) return <Skeleton variant="card" className="h-24 w-full" />
-  if (detail.isError) return <Problem error={detail.error} />
+  if (isUnread(detail)) return <Problem error={detail.error} />
   const { phases } = detail.data
   return (
     <ol className="flex min-w-0 flex-col">

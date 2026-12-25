@@ -8,11 +8,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
-use zeabur_graph::controller_of;
+use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_graph::{controller_of, created_by_claim_template};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::CronJob;
-use zeabur_kube::k8s_openapi::api::core::v1::{Node, PodSpec};
+use zeabur_kube::k8s_openapi::api::core::v1::{
+    Node, PersistentVolume, PersistentVolumeClaim, Pod, PodSpec,
+};
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, ResourceRef};
 use zeabur_model::WorkloadKind;
 use zeabur_model::node_match::usable_on;
@@ -23,9 +25,10 @@ use zeabur_plan::servers::{Server, ServerChoice, choice_of, goes_everywhere};
 use super::storage::persistent_volume;
 use crate::cluster::capacity::{Amount, bytes, pod_amounts};
 use crate::cluster::{WIDE_LIMIT, node_view};
-use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
+use crate::views::{NodeView, unread};
 
 /// The nodes a service may use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -41,12 +44,14 @@ pub struct ServiceServers {
     pub choice: Option<ServerChoice>,
     /// Its replicas tolerate every taint, so it may use every reserved node whatever the choice.
     pub everywhere: bool,
-    /// The one node that has its data, so it cannot run on another. Absent when the data can move,
-    /// is on several nodes, or could not be read.
+    /// The one node that has its data, so it cannot run on another. Absent when the data can move
+    /// or is on several nodes, and when `errors` says that it is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_on: Option<String>,
     /// The nodes, by name.
     pub servers: Vec<ServiceServer>,
+    /// What could not be read: its replicas, or the volumes that tell where its data is.
+    pub errors: Vec<Status>,
 }
 
 /// A node a service may use.
@@ -157,13 +162,29 @@ pub(crate) async fn get(
     };
     let api_version = kind.api_version();
     let runs = Runs::read(cluster, &project, &kind, &name).await?;
-    let own: Vec<&ClusterPod> = pods.iter().flatten().filter(|p| runs.pod(p)).collect();
+    let mut errors = Vec::new();
+    let listed = match &pods {
+        Some(_) => Vec::new(),
+        None => project_pods(cluster, &project, &mut errors).await,
+    };
+    let own: Vec<&ClusterPod> = pods
+        .iter()
+        .flatten()
+        .chain(&listed)
+        .filter(|p| runs.pod(p))
+        .collect();
     let need = own.iter().map(|p| pod_amounts(p).0.memory).max();
-    let mut claims: Vec<Vec<String>> = own.iter().map(|p| p.claims.clone()).collect();
-    if claims.is_empty() {
-        claims.push(claims_of(&object, &kind.kind));
-    }
-    let data_on = data_on(cluster, &project, &claims, &nodes).await?;
+    let claims = if own.is_empty() {
+        Claims::Declared(declared_claims(&object, &kind.kind))
+    } else {
+        Claims::Mounted(own.iter().map(|p| p.claims.clone()).collect())
+    };
+    let data_on = data_on(cluster, &project, &name, claims, &nodes)
+        .await
+        .unwrap_or_else(|error| {
+            errors.push(error);
+            None
+        });
 
     let known: Vec<Server> = nodes.iter().map(server).collect();
     let choice = choice_of(&object, &api_version, &kind.kind, &known);
@@ -176,14 +197,7 @@ pub(crate) async fn get(
         .zip(&known)
         .map(|(node, server)| {
             let view = node_view(node);
-            let free = pods.as_ref().map(|pods| {
-                let here = pods
-                    .iter()
-                    .filter(|p| p.node_name.as_deref() == Some(server.name.as_str()));
-                let reserved: Amount = here.map(|p| pod_amounts(p).0).sum();
-                let all = view.allocatable.0.get("memory").and_then(|q| bytes(q));
-                all.unwrap_or_default().saturating_sub(reserved.memory)
-            });
+            let free = pods.as_ref().map(|pods| free_memory(&view, pods));
             ServiceServer {
                 name: view.name,
                 labels: server
@@ -218,6 +232,7 @@ pub(crate) async fn get(
         },
         data_on,
         servers,
+        errors,
     }))
 }
 
@@ -269,55 +284,138 @@ impl Runs {
     }
 }
 
-/// The claims the pod template of `object` mounts by name.
+/// The memory of the node of `view` that `pods`, those of the whole cluster, leave free.
+fn free_memory(view: &NodeView, pods: &[ClusterPod]) -> u64 {
+    let here = pods
+        .iter()
+        .filter(|p| p.node_name.as_deref() == Some(view.name.as_str()));
+    let reserved: Amount = here.map(|p| pod_amounts(p).0).sum();
+    let all = view.allocatable.0.get("memory").and_then(|q| bytes(q));
+    all.unwrap_or_default().saturating_sub(reserved.memory)
+}
+
+/// The pods of `project`; `errors` gets why they could not be read.
+async fn project_pods(
+    cluster: &dyn Cluster,
+    project: &str,
+    errors: &mut Vec<Status>,
+) -> Vec<ClusterPod> {
+    let pods = cluster.list::<Pod>(Some(project)).await;
+    pods.and_then(|pods| pods.iter().map(ClusterPod::of).collect())
+        .unwrap_or_else(|error| {
+            errors.push(unread(list_of::<Pod>(Some(project)), error));
+            Vec::new()
+        })
+}
+
+/// The claims of a service.
+enum Claims {
+    /// Those each of its replicas mounts.
+    Mounted(Vec<Vec<String>>),
+    /// Those it declares, when it has no replica to read them from.
+    Declared(Declared),
+}
+
+/// The claims a workload declares.
+struct Declared {
+    /// Those its pod template mounts by name.
+    named: Vec<String>,
+    /// A StatefulSet's claim templates.
+    templates: Vec<String>,
+}
+
+impl Declared {
+    /// The claims of each replica the workload `name` had: a claim template leaves
+    /// `<template>-<name>-<ordinal>` for each.
+    fn of_replicas(self, name: &str, claims: &[PersistentVolumeClaim]) -> Vec<Vec<String>> {
+        let mut replicas: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+        for claim in claims.iter().filter_map(|c| c.metadata.name.as_deref()) {
+            if self
+                .templates
+                .iter()
+                .any(|template| created_by_claim_template(claim, template, name))
+                && let Some((_, ordinal)) = claim.rsplit_once('-')
+            {
+                replicas
+                    .entry(ordinal)
+                    .or_insert_with(|| self.named.clone())
+                    .push(claim.to_owned());
+            }
+        }
+        if replicas.is_empty() {
+            return vec![self.named];
+        }
+        replicas.into_values().collect()
+    }
+}
+
 #[expect(
     clippy::disallowed_types,
     reason = "a workload of any kind, as kube-apiserver answered it"
 )]
-fn claims_of(object: &serde_json::Value, kind: &str) -> Vec<String> {
+fn declared_claims(object: &serde_json::Value, kind: &str) -> Declared {
     let spec: Option<PodSpec> = WorkloadKind::parse(kind).and_then(|kind| {
         let template = kind.pod_template_path().join("/");
         read_at(object, &format!("/{template}/spec")).ok()?
     });
-    spec.into_iter()
-        .flat_map(|s| s.volumes.unwrap_or_default())
-        .filter_map(|v| Some(v.persistent_volume_claim?.claim_name))
-        .collect()
+    let templates: Option<Vec<PersistentVolumeClaim>> = (kind == "StatefulSet")
+        .then(|| read_at(object, "/spec/volumeClaimTemplates").ok()?)
+        .flatten();
+    Declared {
+        named: spec
+            .into_iter()
+            .flat_map(|s| s.volumes.unwrap_or_default())
+            .filter_map(|v| Some(v.persistent_volume_claim?.claim_name))
+            .collect(),
+        templates: templates
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.metadata.name)
+            .collect(),
+    }
 }
 
 /// The only node that every volume of one of the replicas can be used on, when there is one.
+///
+/// # Errors
+///
+/// Why the claims or a volume could not be read.
 async fn data_on(
     cluster: &dyn Cluster,
     project: &str,
-    replicas: &[Vec<String>],
+    name: &str,
+    claims: Claims,
     nodes: &[Node],
-) -> Result<Option<String>, ApiError> {
-    use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim};
-
-    let wanted: BTreeSet<&String> = replicas.iter().flatten().collect();
-    if wanted.is_empty() {
+) -> Result<Option<String>, Status> {
+    let none = match &claims {
+        Claims::Mounted(replicas) => replicas.iter().all(Vec::is_empty),
+        Claims::Declared(declared) => declared.named.is_empty() && declared.templates.is_empty(),
+    };
+    if none {
         return Ok(None);
     }
-    let claims = match cluster.list::<PersistentVolumeClaim>(Some(project)).await {
-        Ok(claims) => claims,
-        Err(error) if error.is_refused() => return Ok(None),
-        Err(error) => return Err(ApiError::from(error.into_problem("the project's claims"))),
+    let found = cluster
+        .list::<PersistentVolumeClaim>(Some(project))
+        .await
+        .map_err(|error| unread(list_of::<PersistentVolumeClaim>(Some(project)), error))?;
+    let replicas = match claims {
+        Claims::Mounted(replicas) => replicas,
+        Claims::Declared(declared) => declared.of_replicas(name, &found),
     };
+    let wanted: BTreeSet<&String> = replicas.iter().flatten().collect();
     let mut volumes: BTreeMap<String, PersistentVolume> = BTreeMap::new();
-    for claim in claims {
+    for claim in found {
         let Some(name) = claim.metadata.name.filter(|name| wanted.contains(name)) else {
             continue;
         };
         let Some(volume) = claim.spec.and_then(|s| s.volume_name) else {
             continue;
         };
-        match persistent_volume(cluster, &volume).await {
-            Ok(Some(volume)) => {
-                volumes.insert(name, volume);
-            }
-            Ok(None) => {}
-            Err(error) if error.is_refused() => return Ok(None),
-            Err(error) => return Err(ApiError::from(error.into_problem("a PersistentVolume"))),
+        let read = persistent_volume(cluster, &volume)
+            .await
+            .map_err(|error| unread(get_read("", "persistentvolumes", None, &volume), error))?;
+        if let Some(volume) = read {
+            volumes.insert(name, volume);
         }
     }
     let mut with_data = nodes.iter().filter(|node| {

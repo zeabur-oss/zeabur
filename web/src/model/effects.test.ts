@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, test } from "bun:test"
 
+import { applyPlan } from "@/model/apply"
 import type { Problem, Schemas } from "@/api/client"
 import { accepted, effectsOf, existsNow, leftOf, resumeOf, verdictOf } from "@/model/effects"
-import { kubeObject, plannedObject } from "@/test/fixtures"
+import { fetching, kubeObject, plannedObject } from "@/test/fixtures"
 
 const written = (name: string, verb = "patch"): Schemas.AppliedObject => ({
   apiVersion: "apps/v1",
@@ -34,6 +35,55 @@ const object = (name: string, over: Partial<Schemas.PlannedObject> = {}) =>
   })
 
 const plan = (...objects: Schemas.PlannedObject[]) => ({ objects })
+
+describe("how an apply ended", () => {
+  const sent = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = sent
+  })
+  const endOf = async (answer: () => Response) => {
+    globalThis.fetch = fetching(answer)
+    return (await applyPlan("shop", [], plan(object("web")))).end
+  }
+  const refusal = (over: Partial<Problem>) => () => {
+    const body = problem({ status: 409, ...over })
+    return Response.json(body, { status: body.status })
+  }
+  const refused = { step: 0, dryRun: false, object: written("web") }
+
+  test.each([
+    ["every write is confirmed", "done", () => Response.json({ applied: [] })],
+    ["the project moved on", "changed", refusal({ kind: "changed" })],
+    [
+      "the project moved on after a write",
+      "stopped",
+      refusal({ kind: "changed", applied: [written("a")] }),
+    ],
+    ["the answer of one write is lost", "stopped", refusal({ unknown: written("web") })],
+    ["a tool owns the object", "refused", refusal({ kind: "managed", managedBy: "Helm" })],
+    ["a name is taken", "refused", refusal({ kind: "already-exists" })],
+    [
+      "the cluster fails at a write",
+      "refused",
+      refusal({ kind: "internal", status: 500, failed: refused }),
+    ],
+    ["Zeabur fails and names no write", "unknown", refusal({ kind: "internal", status: 500 })],
+    [
+      "a proxy answers for Zeabur",
+      "unknown",
+      () => new Response("<h1>Gateway Time-out</h1>", { status: 504 }),
+    ],
+    [
+      "the connection drops",
+      "unknown",
+      () => {
+        throw new TypeError("Failed to fetch")
+      },
+    ],
+  ] as const)("%s: %s", async (_, end, answer) => {
+    expect(await endOf(answer)).toBe(end)
+  })
+})
 
 describe("what an apply that stopped had done", () => {
   test("a refused write is told apart from one whose answer was lost", () => {
@@ -104,6 +154,19 @@ describe("what a new plan is told of the one that stopped", () => {
       ["a", undefined, false, true],
       ["b", undefined, false, false],
     ])
+  })
+
+  test("what the person edited in an object taken as created is still to write", () => {
+    const edited = object("a", {
+      write: { type: "apply", body: kubeObject({ kind: "Deployment" }) },
+      changes: [],
+    })
+    const stopped = resumeOf(
+      plan(creation("a"), edited),
+      problem({ unknown: written("a", "create") }),
+    )
+    expect(accepted(stopped, written("a", "create")).map(({ done }) => done)).toEqual([true, false])
+    expect(leftOf(plan(edited))).toEqual([edited])
   })
 
   test("an object that already is as asked is not left to write", () => {

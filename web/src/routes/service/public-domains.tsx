@@ -1,7 +1,7 @@
 import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { EmptyLine } from "@/components/empty-page"
 import { DnsHint } from "@/components/domain-setup"
 import { FilterField } from "@/components/filter-field"
@@ -57,7 +57,7 @@ export function PublicDomains(props: Props) {
         title={t("net.publicTitle")}
         action={listed > 0 ? <AddButton {...props} inHeader /> : undefined}
       >
-        {trace.isError ? (
+        {isUnread(trace) ? (
           <div className="px-4 py-2.5">
             <Problem error={trace.error} />
           </div>

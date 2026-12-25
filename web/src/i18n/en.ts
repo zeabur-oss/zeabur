@@ -110,7 +110,6 @@ export const en = {
   "problem.title.expired": "What was asked for has expired",
   "problem.title.changed": "It changed after you reviewed it",
   "problem.title.managed": "Another tool manages it",
-  "problem.title.plan-expired": "These changes expired",
   "problem.title.system-namespace": "This name is reserved",
   "problem.title.invalid": "The cluster rejected the change",
   "problem.title.refused": "Zeabur cannot make this change",
@@ -153,8 +152,6 @@ export const en = {
     "Zeabur writes a change only onto the version you reviewed. When someone or something (a deploy tool, an autoscaler) changed the object after that, nothing is written, so no one's change is lost.",
   "problemPage.rule.managed":
     "Another tool (Helm, Argo CD, Flux) owns this object and puts its own version back at its next sync or upgrade. A change made here would be undone, so Zeabur refuses it.",
-  "problemPage.rule.plan-expired":
-    "Zeabur writes the changes exactly as you reviewed them. They expire after a few minutes, so what is applied still matches the cluster.",
   "problemPage.rule.system-namespace":
     "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components, and Zeabur keeps its own namespaces such as zeabur-s3-destinations. They cannot become projects.",
   "problemPage.rule.invalid":
@@ -766,6 +763,7 @@ export const en = {
     `You do not have permission to view ${plural(n, "more project", "more projects")}.`,
   "projects.notRead": "Could not read",
   "projects.partlyRead": "Could not read all",
+  "projects.domainsNotRead": "Couldn't read its domains",
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
   "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
@@ -1082,7 +1080,6 @@ export const en = {
   "builds.deploy": "Deploy newest",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
-  "builds.stale": "Build history could not be refreshed. Showing the last successful read.",
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -2398,11 +2395,12 @@ export const en = {
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
   "pauseAll.keeps": "Data and settings stay",
   "pauseAll.keepsHint": "Resume each service on its own page later",
-  "pauseAll.scheduled": (s: string) => `${s} still runs on schedule`,
+  "pauseAll.scheduled": (s: string, n: number) =>
+    `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
   "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings",
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again`,
-  "pauseAll.others": (s: string) => `${s} keeps running`,
+  "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here",
   "unadopt.runs": "Services keep running, and their domains still open.",
   "unadopt.others": "Other members won't see this project either",
@@ -2496,6 +2494,8 @@ export const en = {
   "plan.replan": "Review again",
   // What an apply that stopped part way had done
   "effects.title": (title: string) => `Not finished: ${title}`,
+  "effects.unknownTitle": (title: string) => `Can't tell if applied: ${title}`,
+  "effects.unknown": "Zeabur didn't respond, so this change may or may not be applied.",
   "effects.list": "What was done",
   "effects.done.create": "Created",
   "effects.done.patch": "Changed",
@@ -2670,6 +2670,8 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Unable to read the nodes: the build limits were not checked against the largest node.",
+  "warn.networkPolicyUnknown":
+    "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} reads config files or secrets: a rollback leaves their contents as they are.`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -3081,7 +3083,8 @@ export const en = {
   "form.probePath": "Path",
   "form.probePort": "Port",
   "form.probeCommand": "Command",
-  "form.probeCommandMissing": "Enter a command.",
+  "form.probeCommand.missing": "Enter a command.",
+  "form.probeCommand.unclosed": "A quotation mark is missing.",
   "form.probePeriod": "Every (s)",
   "form.probeFailures": "Failures",
   "form.probePreset": (port: string) => `HTTP on ${port}`,
@@ -5432,7 +5435,6 @@ export const en = {
   "sentence.problem.summary.expired": () => "What was asked for has expired.",
   "sentence.problem.summary.managed": (p: P) =>
     p.name ? `Another tool manages ${p.name}.` : "Another tool manages this.",
-  "sentence.problem.summary.plan-expired": () => "These changes expired.",
   "sentence.problem.summary.system-namespace": (p: P) =>
     `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur.`,
   "sentence.problem.summary.invalid": (p: P) =>
@@ -5486,6 +5488,8 @@ export const en = {
   "fixer.clusterAdmin": "This needs a cluster administrator.",
   "fixer.clusterAdmin.lead": "This needs a cluster administrator: ",
   "diagnosis.copy": "Copy diagnosis",
+  "diagnosis.copied":
+    "Diagnosis copied. Logs are copied as they are, so check them before you paste.",
   "diagnosis.copyFailed": "Couldn't copy the diagnosis. Try again.",
   "wrongPort.use": (port: number) => `Use port ${port}`,
   "wrongPort.plan": (service: string, port: number) => `Use port ${port} for ${service}`,
@@ -5708,6 +5712,7 @@ export const en = {
   "runsOn.prefer.why": "Otherwise, it uses another server with room",
   "runsOn.data": (server: string) => `Can run only on ${server}`,
   "runsOn.data.why": (server: string) => `Its data is only on ${server}'s disk`,
+  "runsOn.data.unknown": "Couldn't read which server has its data",
   "runsOn.unmatched": "No server matches now",
   "runsOn.unmatched.wait": "New replicas cannot start until a server matches",
   "runsOn.unmatched.other": "Until one does, it uses another server with room",
@@ -6417,6 +6422,7 @@ export const en = {
   "preview.pendingRestart": (name: string) => `${name} keeps the old value until it restarts.`,
   "preview.downtime": "Nothing serves for a moment.",
   "preview.interrupts": "It may be down briefly.",
+  "plan.loss.understood": "I understand that this data is lost",
   "preview.dataLoss": "Data this loses",
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
@@ -6424,8 +6430,10 @@ export const en = {
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
   "preview.loss.container": (name: string, paths: string) =>
     `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
-  "preview.loss.statefulSet": (name: string, claim: string) =>
-    `${name} deletes the disks it made from ${claim}, with their data.`,
+  "preview.loss.statefulSet": (name: string) =>
+    `The disks of ${name} are deleted with all their data.`,
+  "preview.loss.removedReplicas": (name: string) =>
+    `The disks of the removed replicas of ${name} are deleted with all their data.`,
   "preview.removals": "Settings this removes",
   "preview.removal": (path: string, name: string) => `Removes ${path} from ${name}, now`,
   "preview.leftOut": "(left out of your edit)",

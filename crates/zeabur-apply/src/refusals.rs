@@ -15,7 +15,7 @@ use crate::redact::SecretValues;
 /// [k8s-patch-handler], and its message is not an interface. So on a `422` to a patch, its `test`
 /// operations are checked against the object read again: one that no longer holds is a `409`,
 /// otherwise the `422` passes through. Only when the object cannot be read is the message consulted
-/// (`write_problem`). A `403` or a webhook's `400` from admission becomes `quota-exceeded` or
+/// (`write_problem`). A refusal from admission, a policy's `422` too, becomes `quota-exceeded` or
 /// `policy-denied` ([`crate::admission`]).
 ///
 /// What the refusal is about is read from the answer as it came; each of `values` is hidden in what
@@ -44,6 +44,7 @@ pub async fn refused(
         WriteBody::JsonPatch(operations) | WriteBody::EphemeralContainers(operations),
     ) = (&error, &write.body)
         && status.code == 422
+        && !admission::denies(&answered)
     {
         let target = &write.target;
         let resource = target.resource();
@@ -141,7 +142,8 @@ fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Probl
                         write.body,
                         WriteBody::JsonPatch(_) | WriteBody::EphemeralContainers(_)
                     )
-                    && !status.names_invalid_field())
+                    && !status.names_invalid_field()
+                    && !admission::denies(&status.message))
         }
         ClusterError::Transport(_) | ClusterError::Decode(_) | ClusterError::InvalidName(_) => {
             false

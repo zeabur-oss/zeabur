@@ -113,7 +113,6 @@ export const zhCN: Messages = {
   "problem.title.expired": "请求的内容已过期",
   "problem.title.changed": "你检查之后又有更改",
   "problem.title.managed": "由其他工具管理",
-  "problem.title.plan-expired": "这份变更已过期",
   "problem.title.system-namespace": "此名称是保留名称",
   "problem.title.invalid": "集群拒绝了这项更改",
   "problem.title.refused": "Zeabur 无法进行这项更改",
@@ -135,7 +134,6 @@ export const zhCN: Messages = {
   "problem.fix.expired": "刷新页面，再请求一次。",
   "problem.fix.changed": "重新检查，以对象当前的状态为准。",
   "problem.fix.managed": "到管理此对象的工具中修改，例如 Helm values 或 Git 仓库。仍可在此重启。",
-  "problem.fix.plan-expired": "重新检查变更。",
   "problem.fix.system-namespace":
     "换一个名称。以 kube- 开头的名称和 Zeabur 自用的 Namespace 都是保留的。",
   "problem.fix.invalid": "修正详细信息中集群指出的字段，然后重试。",
@@ -175,8 +173,6 @@ export const zhCN: Messages = {
     "对象和你检查时的版本相同，Zeabur 才会写入更改。如果之后有人或其他程序（例如部署工具、自动扩缩）修改过此对象，Zeabur 就不会写入，以免覆盖别人的更改。",
   "problemPage.rule.managed":
     "此对象由其他工具（Helm、Argo CD、Flux）管理。该工具下次同步或升级时，会换回自己的版本，覆盖在此做的更改，所以 Zeabur 不接受。",
-  "problemPage.rule.plan-expired":
-    "Zeabur 会按你检查过的样子写入变更。这份变更几分钟后就会过期，应用的内容才会和集群现状一致。",
   "problemPage.rule.system-namespace":
     "以 kube- 开头的名称是 Kubernetes 组件专用的（kube-system、kube-public、kube-node-lease），Zeabur 也有自用的 Namespace，例如 zeabur-s3-destinations。它们都不能成为项目。",
   "problemPage.rule.invalid":
@@ -706,6 +702,7 @@ export const zhCN: Messages = {
   "projects.hidden": (n) => `你没有权限查看另外 ${n} 个项目。`,
   "projects.notRead": "无法读取",
   "projects.partlyRead": "部分内容无法读取",
+  "projects.domainsNotRead": "无法读取域名",
   "projects.filterOther": "筛选 Namespace",
   "projects.noOtherMatch": (query) => `没有匹配“${query}”的 Namespace。`,
   "projects.noneDenied": "请管理员新建项目，或授予你已有项目的访问权限。",
@@ -994,7 +991,6 @@ export const zhCN: Messages = {
     "每次构建都会请模型重写 Dockerfile，并消耗 token。关闭时沿用已保存的 Dockerfile。",
   "builds.deploy": "部署最新版",
   "builds.incomplete": "构建记录不完整，服务状态可能未反映最新的构建结果。",
-  "builds.stale": "无法更新构建记录，当前显示上次成功读取的数据。",
   "builds.rebuild": "重新构建",
   "builds.word.waitingUpload": "等待上传",
   "builds.waitingUpload": (service) => `上传文件夹或压缩包后，${service} 就会开始构建。`,
@@ -2264,6 +2260,8 @@ export const zhCN: Messages = {
   "plan.replan": "重新检查",
   // What an apply that stopped part way had done
   "effects.title": (title) => `没有全部完成：${title}`,
+  "effects.unknownTitle": (title) => `不确定是否已应用：${title}`,
+  "effects.unknown": "Zeabur 没有响应，这个更改可能已经应用，也可能还没有。",
   "effects.list": "已经做了什么",
   "effects.done.create": "已创建",
   "effects.done.patch": "已修改",
@@ -2419,6 +2417,8 @@ export const zhCN: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取节点：构建上限没有和最大的节点比对。",
+  "warn.networkPolicyUnknown":
+    "无法读取 Namespace，所以这个项目不会有网络隔离，其他项目可以连接它的服务。",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 读取配置文件或机密变量：回滚不会改动这些内容。`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -2782,7 +2782,8 @@ export const zhCN: Messages = {
   "form.probePath": "路径",
   "form.probePort": "端口",
   "form.probeCommand": "命令",
-  "form.probeCommandMissing": "输入要运行的命令。",
+  "form.probeCommand.missing": "输入要运行的命令。",
+  "form.probeCommand.unclosed": "少了一个引号。",
   "form.probePeriod": "间隔（秒）",
   "form.probeFailures": "失败次数",
   "form.probePreset": (port: string) => `HTTP，端口 ${port}`,
@@ -4921,7 +4922,6 @@ export const zhCN: Messages = {
   "sentence.problem.summary.expired": () => "请求的内容已过期。",
   "sentence.problem.summary.managed": (p) =>
     p.name ? `${p.name} 由其他工具管理。` : "此对象由其他工具管理。",
-  "sentence.problem.summary.plan-expired": () => "这份变更已过期。",
   "sentence.problem.summary.system-namespace": (p) =>
     p.name
       ? `${p.name} 是 Kubernetes 或 Zeabur 自用的名称。`
@@ -4967,6 +4967,7 @@ export const zhCN: Messages = {
   "fixer.clusterAdmin": "这需要集群管理员处理。",
   "fixer.clusterAdmin.lead": "这需要集群管理员处理：",
   "diagnosis.copy": "复制诊断",
+  "diagnosis.copied": "已复制诊断，内含原始日志，粘贴前先看一遍。",
   "diagnosis.copyFailed": "无法复制诊断，请重试。",
   "wrongPort.use": (port) => `改用端口 ${port}`,
   "wrongPort.plan": (service, port) => `${service} 改用端口 ${port}`,
@@ -5176,6 +5177,7 @@ export const zhCN: Messages = {
   "runsOn.prefer.why": "不能用时，改到其他有空间的服务器",
   "runsOn.data": (server) => `只能在 ${server} 运行`,
   "runsOn.data.why": (server) => `数据只存在 ${server} 的磁盘上`,
+  "runsOn.data.unknown": "无法读取数据在哪台服务器",
   "runsOn.unmatched": "目前没有符合的服务器",
   "runsOn.unmatched.wait": "新的副本无法启动，要等到有符合的服务器",
   "runsOn.unmatched.other": "会先使用其他有空间的服务器",
@@ -5791,6 +5793,7 @@ export const zhCN: Messages = {
   "preview.pendingRestart": (name) => `${name} 重新启动前会继续使用旧的值。`,
   "preview.downtime": "会有短暂的时间没有副本提供服务。",
   "preview.interrupts": "可能短暂中断。",
+  "plan.loss.understood": "我了解这些数据会丢失",
   "preview.dataLoss": "会丢失的数据",
   "preview.loss.claimDeleted": (claim, paths) =>
     `会删除磁盘 ${claim}${paths ? `，以及 ${paths} 里的数据` : ""}。`,
@@ -5798,8 +5801,8 @@ export const zhCN: Messages = {
     `${name} 把 ${paths || volume} 放在临时空间，替换副本时会清空。`,
   "preview.loss.container": (name, paths) =>
     `${name} 的 ${paths} 里的数据，因为没有存在磁盘上。请先导出。`,
-  "preview.loss.statefulSet": (name, claim) =>
-    `${name} 会一并删除从 ${claim} 创建的磁盘和里面的数据。`,
+  "preview.loss.statefulSet": (name) => `${name} 的磁盘会删除，里面的数据也会丢失。`,
+  "preview.loss.removedReplicas": (name) => `${name} 移除的副本，磁盘会删除，里面的数据也会丢失。`,
   "preview.removals": "会移除的设置",
   "preview.removal": (path, name) => `会从 ${name} 移除 ${path}，当前是`,
   "preview.leftOut": "（你编辑时没有保留）",

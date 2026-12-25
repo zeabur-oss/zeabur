@@ -16,9 +16,9 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import CopyIcon from "~icons/ph/copy"
 import TrashIcon from "~icons/ph/trash"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { isStatus, type Schemas, isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
+import { projectQuery } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
 import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
@@ -26,7 +26,13 @@ import { RefreshItem } from "@/components/freshness"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
+import {
+  BuildWarning,
+  refusedAmong,
+  refusedElsewhere,
+  RefusedSome,
+  UnreadKinds,
+} from "@/components/refused"
 import type { Renaming } from "@/components/rename"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
@@ -42,13 +48,13 @@ import {
   MenuTrigger,
 } from "@zeabur-oss/design-system/components/menu"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useT, writeSentence } from "@/i18n"
+import { useT } from "@/i18n"
+import { diagnosisCopy } from "@/components/diagnoses"
 import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import { buildDeletions } from "@/model/builds"
-import { writeBundle } from "@/model/bundle"
 import type { RequestSearch } from "@/model/request-log"
 import {
   serviceTitle,
@@ -141,7 +147,7 @@ export function ServicePage() {
         <LoadingRows label={t("common.loading")} rows={6} />
       </Column>
     )
-  if (view.isError)
+  if (isUnread(view))
     return (
       <Column>
         {isStatus(view.error, 404) ? (
@@ -151,12 +157,19 @@ export function ServicePage() {
         )}
       </Column>
     )
-  if (!service)
+  if (!service) {
+    const plural = workloadResource[kind as Service["kind"]]?.resource
+    const unread = view.data.errors.filter((e) => e.details?.kind === plural)
     return (
       <Column>
-        <MissingIn project={project} title={t("service.notFound")} />
+        {unread.length > 0 ? (
+          <UnreadKinds errors={unread} />
+        ) : (
+          <MissingIn project={project} title={t("service.notFound")} />
+        )}
       </Column>
     )
+  }
   return <ServiceView project={project} service={service} data={view.data} />
 }
 
@@ -295,15 +308,11 @@ function ServiceView({
   const id = `${service.kind}/${service.name}`
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
-  const say = () => toast.success(t("common.copied"))
-  const copyName = () => copyText(id.toLowerCase(), say)
+  const copyName = () => copyText(id.toLowerCase(), () => toast.success(t("common.copied")))
   const copyDiagnosis = async () => {
     try {
-      const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
-      await copyText(
-        writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence)),
-        say,
-      )
+      const { text, onCopied } = await diagnosisCopy(t, project, service)
+      await copyText(text, onCopied)
     } catch {
       toast.error(t("diagnosis.copyFailed"))
     }
@@ -400,8 +409,6 @@ function ServiceView({
         renaming={renamingOf(service)}
         kind={kindOf(service)}
         state={<ServiceStatus status={statusOf(service)} swap />}
-        updatedAt={fresh.dataUpdatedAt}
-        failed={fresh.isRefetchError}
         actions={
           <>
             <ReplicasMenu project={project} service={service} onTab={go} />
@@ -418,10 +425,7 @@ function ServiceView({
         }
         banner={
           <>
-            <BuildWarning
-              stale={serviceBuilds.builds.stale}
-              errors={[...unreadable, ...serviceBuilds.builds.errors]}
-            />
+            <BuildWarning errors={[...unreadable, ...serviceBuilds.builds.errors]} />
             <RefusedSome errors={refusedElsewhere(unreadable, inServiceTabs)} />
           </>
         }

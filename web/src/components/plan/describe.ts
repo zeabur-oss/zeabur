@@ -15,7 +15,7 @@ import { actionOfChange, rolling, sentenceOf } from "@/components/plan/ops"
 import { kindName } from "@/i18n/kind-name"
 import { editCount, partOf } from "@/model/draft"
 import { problemText } from "@/model/problem"
-import { undoOf, type PodsOf } from "@/model/undo"
+import { replicasBefore, undoOf, type PodsOf } from "@/model/undo"
 
 type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
@@ -39,7 +39,10 @@ export function replaced(plan: Plan): WorkloadRef[] {
         !created(o) &&
         o.changes.some((c) => c.path === "spec.template" || c.path.startsWith("spec.template.")),
     )
-    .map((o) => ({ kind: o.target.kind as WorkloadRef["kind"], name: o.target.name }))
+    .map((o) => ({
+      kind: o.target.kind as WorkloadRef["kind"],
+      name: o.target.name,
+    }))
 }
 
 const same = (a: WorkloadRef, b: WorkloadRef) => a.kind === b.kind && a.name === b.name
@@ -158,30 +161,86 @@ export function describe(
     if (rest.length > 0) more[line] = names
     return line
   }
-  const many = editCount(ask.changes) > FEW
-  const outcomes =
-    many && isBulk(ask.changes) ? outcomeGroups(t, ask.changes, plan, podsOf, mountsOf) : undefined
-  const fields = many && !outcomes ? editGroups(t, plan) : []
-  const edits = fields.length > 0 ? fields : undefined
-  const lines = sentencesOf(t, ask, plan, podsOf, !!outcomes, !!edits)
-  const said = ask.changes.flatMap((c) =>
+  const groups = groupsOf(t, ask, plan, podsOf, mountsOf)
+  const { edits, outcomes } = groups
+  const spoken = spokenByChanges(ask, plan, !!edits)
+  const rolled = rolledUnsaid(plan, spoken)
+  const reach = reached(t, ask, plan, named)
+  const lines = [
+    ...sentencesOf(t, ask, plan, !!outcomes, !!edits),
+    ...terminalLines(t, plan),
+    ...rollbackLines(t, ask, plan),
+    ...rolled.map((workload) => rolling(t, workload, plan)),
+    ...reach.lines,
+  ]
+  return {
+    consequence: consequenceOf(t, plan.risk, ask),
+    risk: riskOf(t, plan.risk, ask, named),
+    lines,
+    more,
+    action: actionOf(t, ask, plan.risk),
+    said: [...spoken, ...rolled, ...scaled(ask, plan), ...reach.workloads],
+    cost: costOf(t, ask, plan, mountsOf),
+    facts: factsOf(t, groups, ask, plan),
+    edits,
+    outcomes,
+    listsRemovals: !edits && ask.changes.some((c) => replacesWhole.has(c.op)),
+  }
+}
+
+type Groups = Pick<Description, "edits" | "outcomes">
+
+/** Many changes are read in groups: a bulk action's by outcome, any other's by field. */
+function groupsOf(
+  t: Translate,
+  ask: Asked,
+  plan: Plan,
+  podsOf: PodsOf,
+  mountsOf: MountsOf,
+): Groups {
+  if (editCount(ask.changes) <= FEW) return {}
+  if (isBulk(ask.changes))
+    return { outcomes: outcomeGroups(t, ask.changes, plan, podsOf, mountsOf) }
+  const fields = editGroups(t, plan)
+  return fields.length > 0 ? { edits: fields } : {}
+}
+
+/** The workloads whose replicas a change's own sentence or its group speaks of. */
+function spokenByChanges(ask: Asked, plan: Plan, grouped: boolean): WorkloadRef[] {
+  const spoken = ask.changes.flatMap((c) =>
     c.op === "restart" || c.op === "swapClaim" ? [c.workload] : [],
   )
-  if (edits && ask.service && !stopsFirst(plan, ask.service)) said.push(ask.service)
-  lines.push(...terminalLines(t, plan))
-  if (ask.changes.some((c) => c.op === "rollback") && hasWarning(plan, "configNotRolledBack"))
-    lines.push(t("confirm.notRolledBack"))
-  // Where all replicas stop first, the preview says so, highlighted.
+  if (grouped && ask.service && !stopsFirst(plan, ask.service)) spoken.push(ask.service)
+  return spoken
+}
+
+/** The workloads that roll and are not spoken of yet. Where all replicas stop first, the preview
+ * says so, highlighted. */
+function rolledUnsaid(plan: Plan, spoken: readonly WorkloadRef[]): WorkloadRef[] {
+  const rolled: WorkloadRef[] = []
   for (const workload of replaced(plan))
-    if (!said.some((w) => same(w, workload)) && !stopsFirst(plan, workload)) {
-      lines.push(rolling(t, workload, plan))
-      said.push(workload)
-    }
-  said.push(...scaled(ask, plan))
-  const waiting = plan.warnings.flatMap((w) => (w.type === "restartNeeded" ? w.workloads : []))
-  said.push(...waiting)
+    if (![...spoken, ...rolled].some((w) => same(w, workload)) && !stopsFirst(plan, workload))
+      rolled.push(workload)
+  return rolled
+}
+
+function rollbackLines(t: Translate, ask: Asked, plan: Plan): string[] {
+  const rollsBack = ask.changes.some((c) => c.op === "rollback")
+  return rollsBack && hasWarning(plan, "configNotRolledBack") ? [t("confirm.notRolledBack")] : []
+}
+
+/** What the plan does to workloads that no change names: the sentences, and the workloads whose
+ * replicas they speak of. */
+function reached(
+  t: Translate,
+  ask: Asked,
+  plan: Plan,
+  named: Named,
+): { lines: string[]; workloads: WorkloadRef[] } {
   const data = ask.changes.find((c) => c.op === "data")
   const dataName = data?.op === "data" ? data.name : undefined
+  const lines: string[] = []
+  const waiting = plan.warnings.flatMap((w) => (w.type === "restartNeeded" ? w.workloads : []))
   if (waiting.length > 0)
     lines.push(
       named(
@@ -194,7 +253,6 @@ export function describe(
     )
   const reloader = plan.warnings.find((w) => w.type === "reloaderRestarts")
   const reloaded = reloader?.workloads ?? []
-  said.push(...reloaded)
   if (reloader) lines.push(reloaderSentence(t, reloader, named))
   const others = alsoAffected(ask, plan, [...waiting, ...reloaded])
   if (others.length > 0)
@@ -207,23 +265,7 @@ export function describe(
             : t("confirm.alsoAffects", names),
       ),
     )
-  return {
-    consequence: consequenceOf(t, plan.risk, ask),
-    risk: riskOf(t, plan.risk, ask, named),
-    lines,
-    more,
-    action: actionOf(t, ask, plan.risk),
-    said,
-    cost: costOf(t, ask, plan, podsOf, mountsOf),
-    facts: outcomes
-      ? outcomeFacts(t, outcomes)
-      : edits
-        ? editFacts(t, edits, ask, plan, podsOf)
-        : undefined,
-    edits,
-    outcomes,
-    listsRemovals: !edits && ask.changes.some((c) => replacesWhole.has(c.op)),
-  }
+  return { lines, workloads: [...waiting, ...reloaded] }
 }
 
 function reloaderSentence(
@@ -273,7 +315,6 @@ function sentencesOf(
   t: Translate,
   ask: Asked,
   plan: Plan,
-  podsOf: PodsOf,
   outcomes: boolean,
   edits: boolean,
 ): string[] {
@@ -282,7 +323,8 @@ function sentencesOf(
   // Grouped, the rows say what variables, compute and health checks change.
   return ask.changes
     .filter((change) => !(edits && grouped.has(partOf(change))))
-    .map((change) => sentenceOf(t, change, podsOf, plan))
+    .map((change) => sentenceOf(t, change, plan))
+    .filter(Boolean)
 }
 
 /** Whether the changes create objects a person wrote as YAML. */
@@ -355,13 +397,7 @@ function riskOf(
 }
 
 /** Whether data stays and whether it can be undone, where that is not obvious. */
-function costOf(
-  t: Translate,
-  ask: Asked,
-  plan: Plan,
-  podsOf: PodsOf,
-  mountsOf: MountsOf,
-): string | undefined {
+function costOf(t: Translate, ask: Asked, plan: Plan, mountsOf: MountsOf): string | undefined {
   const parts: string[] = []
   const touched = ask.changes.flatMap((c) =>
     c.op === "restart" || c.op === "scale" ? [c.workload] : [],
@@ -374,7 +410,7 @@ function costOf(
         ? t("plan.cost.dataStaysOne", one.name, t("common.list", mountsOf(one)))
         : t("plan.cost.dataStays", keeping.length),
     )
-  if (undoOf(ask.changes, podsOf)) parts.push(t("plan.cost.undo"))
+  if (undoOf(ask.changes, plan)) parts.push(t("plan.cost.undo"))
   return parts.length > 0 ? t("common.sentences", parts) : undefined
 }
 
@@ -388,31 +424,52 @@ function outcomeFacts(t: Translate, groups: readonly OutcomeGroup[]): Fact[] {
 function rolloutFact(t: Translate, rollout: Schemas.Rollout): Fact {
   if (rollout.downtime) return { text: t("plan.fact.downBriefly"), tone: "warn" }
   if (rollout.replicas === 0) return { text: t("plan.fact.stops"), tone: "warn" }
-  return { text: t(rollout.actions.includes("roll") ? "plan.fact.rolls" : "plan.fact.staysUp") }
+  return {
+    text: t(rollout.actions.includes("roll") ? "plan.fact.rolls" : "plan.fact.staysUp"),
+  }
 }
 
-function editFacts(
+/** The conclusion of many changes; a few are read line by line. */
+function factsOf(
   t: Translate,
-  groups: readonly EditGroup[],
+  { edits, outcomes }: Groups,
   ask: Asked,
   plan: Plan,
-  podsOf: PodsOf,
-): Fact[] {
-  const counts = countRows(groups)
+): Fact[] | undefined {
+  if (outcomes) return outcomeFacts(t, outcomes)
+  return edits ? editFacts(t, edits, ask, plan) : undefined
+}
+
+function editFacts(t: Translate, groups: readonly EditGroup[], ask: Asked, plan: Plan): Fact[] {
+  return [
+    ...countFacts(t, groups),
+    ...replicaFacts(t, ask, plan),
+    ...serviceRolloutFacts(t, ask, plan),
+  ]
+}
+
+function countFacts(t: Translate, groups: readonly EditGroup[]): Fact[] {
+  const { removed, changed, added } = countRows(groups)
   const facts: Fact[] = []
-  if (counts.removed > 0) facts.push({ text: t("plan.fact.removed", counts.removed), tone: "warn" })
-  if (counts.changed > 0) facts.push({ text: t("plan.fact.changed", counts.changed) })
-  if (counts.added > 0) facts.push({ text: t("plan.fact.added", counts.added) })
-  const scale = ask.changes.find((c) => c.op === "scale")
-  if (scale?.op === "scale") {
-    const from = podsOf(scale.workload)?.desired
-    if (from !== undefined && from !== scale.replicas)
-      facts.push({ text: t("plan.fact.replicas", from, scale.replicas) })
-  }
-  const rollout = plan.preview?.rollouts.find((r) => ask.service && same(r.workload, ask.service))
-  if (rollout?.actions.some((a) => a === "roll" || a === "scale"))
-    facts.push(rolloutFact(t, rollout))
+  if (removed > 0) facts.push({ text: t("plan.fact.removed", removed), tone: "warn" })
+  if (changed > 0) facts.push({ text: t("plan.fact.changed", changed) })
+  if (added > 0) facts.push({ text: t("plan.fact.added", added) })
   return facts
+}
+
+function replicaFacts(t: Translate, ask: Asked, plan: Plan): Fact[] {
+  const scale = ask.changes.find((c) => c.op === "scale")
+  if (scale?.op !== "scale") return []
+  const from = replicasBefore(plan, scale.workload)
+  if (from === undefined || from === scale.replicas) return []
+  return [{ text: t("plan.fact.replicas", from, scale.replicas) }]
+}
+
+function serviceRolloutFacts(t: Translate, ask: Asked, plan: Plan): Fact[] {
+  const rollout = plan.preview?.rollouts.find((r) => ask.service && same(r.workload, ask.service))
+  return rollout?.actions.some((a) => a === "roll" || a === "scale")
+    ? [rolloutFact(t, rollout)]
+    : []
 }
 
 const minutes = (seconds: number) => Math.max(1, Math.ceil(seconds / 60))
@@ -450,7 +507,7 @@ function hasWarning(plan: Plan, code: Schemas.PlanWarning["type"]): boolean {
 /** The undo toast's title: the one change's sentence, or what the many do, counted. */
 export function undoTitle(t: Translate, undo: readonly Change[], asked: readonly Change[]): string {
   const [one] = undo
-  if (one && undo.length === 1) return sentenceOf(t, one, () => undefined)
+  if (one && undo.length === 1) return sentenceOf(t, one)
   if (undo.every((c) => c.op === "scale"))
     return asked.every((c) => c.op === "scale" && c.replicas === 0)
       ? t("undo.scaleUp", undo.length)
@@ -517,7 +574,7 @@ export function failureOf(t: Translate, locale: Locale, problem: Schemas.Problem
   return {
     title: text.headline,
     description: t("common.sentences", [text.why, text.fix]),
-    review: problem.kind === "changed" || problem.kind === "plan-expired",
+    review: problem.kind === "changed",
   }
 }
 
@@ -530,10 +587,19 @@ export function claimDataSaid(
 ): { text: string; kept: boolean } {
   switch (warning.reclaimPolicy) {
     case "Retain":
-      return { text: t("warn.claimDataRetained", warning.claim, warning.volume ?? ""), kept: true }
+      return {
+        text: t("warn.claimDataRetained", warning.claim, warning.volume ?? ""),
+        kept: true,
+      }
     case "Delete":
-      return { text: t("warn.claimDataDeleted", warning.claim, warning.volume ?? ""), kept: false }
+      return {
+        text: t("warn.claimDataDeleted", warning.claim, warning.volume ?? ""),
+        kept: false,
+      }
     default:
-      return { text: t("warn.claimDataUnlessRetained", warning.claim), kept: false }
+      return {
+        text: t("warn.claimDataUnlessRetained", warning.claim),
+        kept: false,
+      }
   }
 }

@@ -5,7 +5,7 @@ import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ClusterProblem } from "@/components/cluster-problem"
 import { NodeShellPods } from "@/components/node-shell"
@@ -76,7 +76,7 @@ export function ServerPage() {
       <UnreachableBanner />
       {nodes.isPending ? (
         <LoadingRows label={t("common.loading")} rows={3} />
-      ) : nodes.isError ? (
+      ) : isUnread(nodes) ? (
         <NotListed error={nodes.error} what={t("cluster.whatNodes")} resource="nodes" />
       ) : node ? (
         <Server node={node} data={nodes.data} />

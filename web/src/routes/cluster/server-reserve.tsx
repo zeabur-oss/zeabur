@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { nodesQuery, refresh } from "@/api/queries"
 import { applyReservation, reservationPlanQuery, reservationQuery } from "@/api/reservation"
 import { PlanDiffs } from "@/components/cluster-plan"
@@ -33,7 +33,7 @@ export function ReserveDrawer({ node, onClose }: { node: string; onClose: () => 
       onClose={onClose}
       footer={<ReviewFooter onCancel={onClose} onReview={() => undefined} disabled />}
     >
-      {read.isError ? (
+      {isUnread(read) ? (
         <Problem error={read.error} />
       ) : (
         <LoadingRows label={t("common.loading")} rows={4} />

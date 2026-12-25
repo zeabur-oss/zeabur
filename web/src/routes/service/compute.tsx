@@ -62,6 +62,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
     before,
     value: values,
     set: change,
+    applied,
   } = useEdit(rule ? { ...now, replicas: String(lowest(rule)) } : now)
   // With hours, the number is part of the rule that keeps them.
   const fixed = (compute: ComputeValues) => (rule ? { ...compute, replicas: undefined } : compute)
@@ -74,6 +75,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
           said: computeSaid(t, amount, fixed(before), fixed(values)),
           blocked: computeValid(values) ? undefined : t("form.computeBlocked"),
           scope: { ops: ["scale", "resources"], workload },
+          applied,
         }
       : undefined,
   )
@@ -522,7 +524,7 @@ function LargestNode() {
 export function DisplayNameRow({ service }: { service: Service }) {
   const t = useT()
   const readOnly = useReadOnly()
-  const { before, value, set } = useEdit(service.displayName ?? "")
+  const { before, value, set, applied } = useEdit(service.displayName ?? "")
   const fallback = service.appName ?? service.name
   const workload = { kind: service.kind, name: service.name }
   useHold(
@@ -536,6 +538,7 @@ export function DisplayNameRow({ service }: { service: Service }) {
             t("draft.fromTo", t("part.display-name"), before || fallback, value.trim() || fallback),
           ],
           scope: { ops: ["setServiceDisplayName"], workload },
+          applied,
         }
       : undefined,
   )

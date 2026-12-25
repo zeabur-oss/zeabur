@@ -4,6 +4,7 @@ import { getRouteApi, Link, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
+import { unreadWhy } from "@/api/client"
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import { EntryTile, useChoose } from "@/components/add/entry-tile"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
@@ -198,7 +199,7 @@ function useFoundTemplates(query: string) {
   return {
     items: found.length === 0 && all ? items : found,
     waiting: read.isPending,
-    error: read.data ? null : read.error,
+    error: unreadWhy(read),
   }
 }
 

@@ -113,7 +113,6 @@ export const zhTW: Messages = {
   "problem.title.expired": "要求的內容已過期",
   "problem.title.changed": "你檢查之後又有變更",
   "problem.title.managed": "由其他工具管理",
-  "problem.title.plan-expired": "這份變更已過期",
   "problem.title.system-namespace": "此名稱是保留名稱",
   "problem.title.invalid": "叢集拒絕了這項變更",
   "problem.title.refused": "Zeabur 無法進行這項變更",
@@ -136,7 +135,6 @@ export const zhTW: Messages = {
   "problem.fix.changed": "重新檢查，以物件目前的狀態為準。",
   "problem.fix.managed":
     "到管理此物件的工具中修改，例如 Helm values 或 Git 儲存庫。仍可在此重新啟動。",
-  "problem.fix.plan-expired": "重新檢查變更。",
   "problem.fix.system-namespace":
     "換一個名稱。kube- 開頭的名稱和 Zeabur 自用的 Namespace 都是保留的。",
   "problem.fix.invalid": "修正詳細資訊中叢集指出的欄位，再試一次。",
@@ -176,8 +174,6 @@ export const zhTW: Messages = {
     "物件和你檢查時的版本相同，Zeabur 才會寫入變更。如果之後有人或其他程式（例如部署工具、自動擴縮）修改過此物件，Zeabur 就不會寫入，以免覆寫別人的變更。",
   "problemPage.rule.managed":
     "此物件由其他工具（Helm、Argo CD、Flux）管理。該工具下次同步或升級時，會換回自己的版本，覆寫在此做的變更，所以 Zeabur 不接受。",
-  "problemPage.rule.plan-expired":
-    "Zeabur 會照你檢查過的樣子寫入變更。這份變更幾分鐘後就會過期，套用的內容才會和叢集現況一致。",
   "problemPage.rule.system-namespace":
     "kube- 開頭的名稱是 Kubernetes 元件專用的（kube-system、kube-public、kube-node-lease），Zeabur 也有自用的 Namespace，例如 zeabur-s3-destinations。它們都不能成為專案。",
   "problemPage.rule.invalid":
@@ -707,6 +703,7 @@ export const zhTW: Messages = {
   "projects.hidden": (n) => `你沒有權限檢視另外 ${n} 個專案。`,
   "projects.notRead": "無法讀取",
   "projects.partlyRead": "部分內容無法讀取",
+  "projects.domainsNotRead": "無法讀取網域",
   "projects.filterOther": "篩選 Namespace",
   "projects.noOtherMatch": (query) => `沒有符合「${query}」的 Namespace。`,
   "projects.noneDenied": "請管理員新增專案，或授予你現有專案的存取權。",
@@ -995,7 +992,6 @@ export const zhTW: Messages = {
     "每次建置都會請模型重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
   "builds.deploy": "部署最新版",
   "builds.incomplete": "建置紀錄不完整，服務狀態可能未反映最新的建置結果。",
-  "builds.stale": "無法更新建置紀錄，目前顯示上次成功讀取的資料。",
   "builds.rebuild": "重新建置",
   "builds.word.waitingUpload": "等待上傳",
   "builds.waitingUpload": (service) => `上傳資料夾或壓縮檔後，${service} 就會開始建置。`,
@@ -2269,6 +2265,8 @@ export const zhTW: Messages = {
   "plan.replan": "重新檢查",
   // What an apply that stopped part way had done
   "effects.title": (title) => `沒有全部完成：${title}`,
+  "effects.unknownTitle": (title) => `不確定是否已套用：${title}`,
+  "effects.unknown": "Zeabur 沒有回應，這個變更可能已經套用，也可能還沒有。",
   "effects.list": "已經做了什麼",
   "effects.done.create": "已建立",
   "effects.done.patch": "已修改",
@@ -2424,6 +2422,8 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取節點：建置上限沒有和最大的節點比對。",
+  "warn.networkPolicyUnknown":
+    "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} 讀取設定檔或機密變數：回滾不會改動這些內容。`,
   "warn.storageClassUnknown": (claim: string) =>
@@ -2790,7 +2790,8 @@ export const zhTW: Messages = {
   "form.probePath": "路徑",
   "form.probePort": "連接埠",
   "form.probeCommand": "指令",
-  "form.probeCommandMissing": "輸入要執行的指令。",
+  "form.probeCommand.missing": "輸入要執行的指令。",
+  "form.probeCommand.unclosed": "少了一個引號。",
   "form.probePeriod": "間隔（秒）",
   "form.probeFailures": "失敗次數",
   "form.probePreset": (port: string) => `HTTP，連接埠 ${port}`,
@@ -4940,7 +4941,6 @@ export const zhTW: Messages = {
   "sentence.problem.summary.expired": () => "要求的內容已過期。",
   "sentence.problem.summary.managed": (p) =>
     p.name ? `${p.name} 由其他工具管理。` : "此物件由其他工具管理。",
-  "sentence.problem.summary.plan-expired": () => "這份變更已過期。",
   "sentence.problem.summary.system-namespace": (p) =>
     p.name
       ? `${p.name} 是 Kubernetes 或 Zeabur 自用的名稱。`
@@ -4986,6 +4986,7 @@ export const zhTW: Messages = {
   "fixer.clusterAdmin": "這需要叢集管理員處理。",
   "fixer.clusterAdmin.lead": "這需要叢集管理員處理：",
   "diagnosis.copy": "複製診斷",
+  "diagnosis.copied": "已複製診斷，內含原始日誌，貼上前先看一遍。",
   "diagnosis.copyFailed": "無法複製診斷，請再試一次。",
   "wrongPort.use": (port) => `改用連接埠 ${port}`,
   "wrongPort.plan": (service, port) => `${service} 改用連接埠 ${port}`,
@@ -5195,6 +5196,7 @@ export const zhTW: Messages = {
   "runsOn.prefer.why": "不能用時，改到其他有空間的伺服器",
   "runsOn.data": (server) => `只能在 ${server} 執行`,
   "runsOn.data.why": (server) => `資料只存在 ${server} 的磁碟`,
+  "runsOn.data.unknown": "無法讀取資料在哪台伺服器",
   "runsOn.unmatched": "目前沒有符合的伺服器",
   "runsOn.unmatched.wait": "新的副本無法啟動，要等到有符合的伺服器",
   "runsOn.unmatched.other": "會先使用其他有空間的伺服器",
@@ -5814,6 +5816,7 @@ export const zhTW: Messages = {
   "preview.pendingRestart": (name) => `${name} 重新啟動前會繼續使用舊的值。`,
   "preview.downtime": "會有短暫的時間沒有副本提供服務。",
   "preview.interrupts": "可能短暫中斷。",
+  "plan.loss.understood": "我了解這些資料會遺失",
   "preview.dataLoss": "會遺失的資料",
   "preview.loss.claimDeleted": (claim, paths) =>
     `會刪除磁碟 ${claim}${paths ? `，以及 ${paths} 裡的資料` : ""}。`,
@@ -5821,8 +5824,8 @@ export const zhTW: Messages = {
     `${name} 把 ${paths || volume} 放在暫存空間，替換副本時會清空。`,
   "preview.loss.container": (name, paths) =>
     `${name} 的 ${paths} 裡的資料，因為沒有存在磁碟上。請先匯出。`,
-  "preview.loss.statefulSet": (name, claim) =>
-    `${name} 會刪除從 ${claim} 建立的磁碟，資料也會一起刪除。`,
+  "preview.loss.statefulSet": (name) => `${name} 的磁碟會刪除，裡面的資料也會遺失。`,
+  "preview.loss.removedReplicas": (name) => `${name} 移除的副本，磁碟會刪除，裡面的資料也會遺失。`,
   "preview.removals": "會移除的設定",
   "preview.removal": (path, name) => `會從 ${name} 移除 ${path}，目前是`,
   "preview.leftOut": "（你編輯時沒有保留）",

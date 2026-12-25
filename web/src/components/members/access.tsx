@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 
+import { isUnread } from "@/api/client"
 import { membersQuery, type MemberChange } from "@/api/members"
 import { projectsQuery } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
@@ -182,7 +183,7 @@ export function ProjectPicker({
   const [first] = useState(() => new Set(chosen.keys()))
   const [others, setOthers] = useState(false)
   if (projects.isPending) return <Skeleton variant="card" className="h-24" />
-  if (projects.isError) return <Problem error={projects.error} />
+  if (isUnread(projects)) return <Problem error={projects.error} />
   const names = grantableProjects(projects.data.items, held, others)
   const title = (name: string) =>
     projectTitle(
