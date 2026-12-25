@@ -13,7 +13,7 @@ import type { DraftPart } from "@/routes/search"
 type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
 type Plan = Pick<Schemas.PlanResponse, "objects"> & {
-  preview?: Pick<Schemas.Preview, "rollouts">
+  preview?: Pick<Schemas.Preview, "rollouts" | "dataLoss">
 }
 
 /** Up to this many edits, or changes, read as sentences. */
@@ -351,6 +351,25 @@ export const isBulk = (changes: readonly Change[]) =>
 /** A workload's persistent mounts, as the project document reports them. */
 export type MountsOf = (workload: WorkloadRef) => string[]
 
+/** How the pods are replaced, and whether the data stays. */
+function effectOf(
+  t: Translate,
+  plan: Plan,
+  workload: WorkloadRef,
+  strategy: string | null | undefined,
+  mountsOf: MountsOf,
+): string | undefined {
+  const effects: string[] = []
+  if (strategy === "Recreate") effects.push(t("plan.effect.recreate"))
+  if (strategy === "OnDelete") effects.push(t("plan.effect.onDelete"))
+  const losesDisks = plan.preview?.dataLoss.some(
+    ({ kind, workload: of }) =>
+      kind === "claimsOfStatefulSet" && of?.kind === workload.kind && of.name === workload.name,
+  )
+  if (mountsOf(workload).length > 0 && !losesDisks) effects.push(t("plan.effect.dataStays"))
+  return effects.length > 0 ? effects.join(t("common.sep")) : undefined
+}
+
 export function outcomeGroups(
   t: Translate,
   changes: readonly Change[],
@@ -368,13 +387,9 @@ export function outcomeGroups(
       (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
     )
     const pods = podsOf(workload)
-    const effects: string[] = []
-    if (rollout?.strategy === "Recreate") effects.push(t("plan.effect.recreate"))
-    if (rollout?.strategy === "OnDelete") effects.push(t("plan.effect.onDelete"))
-    if (mountsOf(workload).length > 0) effects.push(t("plan.effect.dataStays"))
-    const effect = effects.length > 0 ? effects.join(t("common.sep")) : undefined
+    const effect = effectOf(t, plan, workload, rollout?.strategy, mountsOf)
     if (change.op === "scale") {
-      const from = pods?.desired ?? rollout?.fromReplicas ?? undefined
+      const from = rollout?.fromReplicas ?? undefined
       const replicas = from === undefined ? String(change.replicas) : `${from} → ${change.replicas}`
       const outcome: Outcome =
         change.replicas === 0 ? "stops" : from === 0 ? "starts" : rollout?.downtime ? "down" : "up"

@@ -249,7 +249,7 @@ function useSaid(database: Database, before: Values, value: Values): string[] {
     ...said(t("form.replicas"), String(before.members), String(value.members)),
     ...amounts,
     ...said(t("disk.title"), size(before.storage), size(value.storage)),
-    ...(value.servers ? [sentenceOf(t, value.servers.change, () => undefined)] : []),
+    ...(value.servers ? [sentenceOf(t, value.servers.change)] : []),
     ...said(
       t("part.display-name"),
       before.name || database.name,

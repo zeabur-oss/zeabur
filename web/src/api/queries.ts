@@ -184,6 +184,7 @@ const followers = [
   "alerts",
   "backups",
   "builds",
+  "database-readers",
   "events",
   "problems",
   "rollout",
@@ -924,6 +925,17 @@ export const databasesQuery = (project: string) =>
     queryFn: async ({ signal }) => await zeabur.getProjectDatabases(project, { signal }),
     refetchInterval: ({ state }) => soon(state, starting(state.data?.items), state.data?.errors),
     refetchIntervalInBackground: false,
+  })
+
+/** The services that read one database. */
+export const databaseReadersQuery = (
+  project: string,
+  { engine, name }: Pick<Schemas.Database, "engine" | "name">,
+) =>
+  queryOptions({
+    queryKey: ["project", project, "database-readers", engine, name],
+    queryFn: async ({ signal }) =>
+      await zeabur.getDatabaseReaders(project, engine, name, { signal }),
   })
 
 export const networkPresetsQuery = (project: string, service: string) =>

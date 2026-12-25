@@ -17,7 +17,7 @@ export function SecurityRow({ project, service }: { project: string; service: Se
   const t = useT()
   const readOnly = useReadOnly()
   const current = profiles.find((p) => p === service.podSecurity)
-  const { before, value: profile, set } = useEdit(current)
+  const { before, value: profile, set, applied } = useEdit(current)
   const workload = { kind: service.kind, name: service.name }
   useHold(
     "security",
@@ -33,6 +33,7 @@ export function SecurityRow({ project, service }: { project: string; service: Se
             ),
           ],
           scope: { ops: ["securityProfile"], workload },
+          applied,
         }
       : undefined,
   )

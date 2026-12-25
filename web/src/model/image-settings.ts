@@ -105,6 +105,12 @@ function freeName(base: string, taken: ReadonlySet<string>): string {
   return name
 }
 
+/** The images `typed`, by container, that are still to save once `applied` runs. */
+export const typedAfter = (
+  typed: Readonly<Record<string, string>>,
+  applied: Readonly<Record<string, string>>,
+) => Object.fromEntries(Object.entries(typed).filter(([name, image]) => applied[name] !== image))
+
 /** The changes that run `images` (by container) pulled with `logins`. A typed login becomes a new
  * Secret; one no longer listed stays in the project. */
 export function imageChanges(

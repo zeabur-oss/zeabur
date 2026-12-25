@@ -24,10 +24,11 @@ import { ChangedFields } from "@/components/plan/changed-fields"
 import { PlanGroups } from "@/components/plan/groups-view"
 import { KubeWarnings, warnedObject } from "@/components/plan/kube-warnings"
 import { carryOut } from "@/components/plan/outcome"
-import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
+import type { PlanAsk } from "@/components/plan/planner"
+import type { Open } from "@/components/plan/shell"
 import { DescribeYaml } from "@/components/describe-yaml"
 import { plannedObjects } from "@/components/plan/planned-objects"
-import { PlanPreview } from "@/components/plan/preview"
+import { DataLosses, PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
@@ -73,19 +74,12 @@ interface Said {
 }
 
 interface PlanProps {
-  project: string
-  ask: PlanAsk
-  /** The plan an apply refused because the project moved on since: this one is made afresh. */
-  reviewed?: Reviewed
-  /** The write of `reviewed` whose answer was lost. */
-  uncertain?: Schemas.AppliedObject
+  open: Open
   onClose: () => void
   /** After the apply starts; `onClose` when left out. */
   onConfirmed?: () => void
-  onApplied?: () => void
   reopen: (ask: PlanAsk, reviewed?: Reviewed) => void
   onRefused?: (problem: ProblemBody) => void
-  hooks?: PlanHooks
 }
 
 /** What the review says. A form that says it in rows, and a project's deletion, have a sentence
@@ -135,6 +129,10 @@ function RefusedPlan({
   )
 }
 
+/** The deleted claims whose data a warning speaks of. */
+const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
+  warnings.flatMap((w) => (w.type === "claimDataMayBeLost" ? [w.claim] : []))
+
 function PlanSays({
   project,
   ask,
@@ -147,7 +145,7 @@ function PlanSays({
   ask: PlanAsk
   plan: Schemas.PlanResponse
   description: Description
-  /** The rows and the warnings say it all. */
+  /** The rows, the data it loses and the warnings say it all. */
   brief: boolean
   grouped: boolean
 }) {
@@ -173,6 +171,7 @@ function PlanSays({
           ))}
         </Card>
       ) : null}
+      <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )
@@ -202,29 +201,16 @@ function useAskedPlan(project: string, given: PlanAsk) {
 function undoAsk(
   t: Translate,
   ask: PlanAsk,
-  podsOf: PodsOf,
-  applied: Parameters<typeof undoOf>[2],
+  plan: Schemas.PlanResponse,
+  applied: Schemas.Applied[],
 ) {
-  const changes = ask.resume ? undefined : undoOf(ask.changes, podsOf, applied)
+  const changes = ask.resume ? undefined : undoOf(ask.changes, plan, applied)
   return changes ? { changes, title: undoTitle(t, changes, ask.changes) } : undefined
 }
 
 /** The plan of an ask: what it says, and its buttons. */
-function usePlan(
-  {
-    project,
-    ask: given,
-    reviewed,
-    uncertain,
-    onClose,
-    onConfirmed,
-    onApplied,
-    reopen,
-    onRefused,
-    hooks,
-  }: PlanProps,
-  bare = false,
-) {
+function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, bare = false) {
+  const { project, ask: given, reviewed, uncertain, onApplied, hooks } = open
   const t = useT()
   const { locale } = useI18n()
   const navigate = useNavigate()
@@ -249,7 +235,8 @@ function usePlan(
   const confirmation = useConfirmation(project, ask)
 
   const confirm = () => {
-    if (!plan.data) return
+    const reviewed = plan.data
+    if (!reviewed) return
     if (finished) {
       onApplied?.()
       onClose()
@@ -257,15 +244,14 @@ function usePlan(
     }
     void carryOut({
       project,
-      plan: plan.data,
+      plan: reviewed,
       ask,
       t,
       locale,
-      view: ask.view ?? destinationOf(project, ask.changes, plan.data, ask.service),
-      undo: (applied) => undoAsk(t, ask, podsOf, applied),
+      view: ask.view ?? destinationOf(project, ask.changes, reviewed, ask.service),
+      undo: (applied) => undoAsk(t, ask, reviewed, applied),
       navigate: (href) => void navigate({ href }),
       reopen,
-      reviewed: plan.data,
       onApplied,
       hooks,
     })
@@ -438,6 +424,7 @@ function ApplyButton({
 export function PlanDialog(props: PlanProps) {
   const t = useT()
   const { compact, title, intro, cancel, conclusion, content, action } = usePlan(props)
+  const { first } = props.open.ask
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>
       <DialogContent variant={compact ? "compact" : "wide"}>
@@ -459,9 +446,9 @@ export function PlanDialog(props: PlanProps) {
             <Button variant="ghost" size="sm" onClick={cancel}>
               {t("plan.cancel")}
             </Button>
-            {props.ask.first ? (
-              <Button variant="outline" size="sm" onClick={props.ask.first.onClick}>
-                {props.ask.first.label}
+            {first ? (
+              <Button variant="outline" size="sm" onClick={first.onClick}>
+                {first.label}
               </Button>
             ) : null}
             {action}
@@ -762,9 +749,7 @@ function PlanBody({
       ) : null}
       <PlanPreview
         preview={plan.preview}
-        warnedClaims={plan.warnings.flatMap((w) =>
-          w.type === "claimDataMayBeLost" ? [w.claim] : [],
-        )}
+        warnedClaims={warnedClaims(plan)}
         said={description.said}
         rollouts={!description.outcomes}
         removals={description.listsRemovals}

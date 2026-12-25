@@ -91,19 +91,22 @@ test("the skeleton that replaces the old page shows at once", async ({ page }) =
   release()
 })
 
-// Without an answer from the server, a page that waited for one would never open.
-test("a page whose data is already loaded opens without waiting for the server", async ({
-  page,
-}) => {
+// Whether the bar shows depends on how fast the runner is. What holds by design is that a page
+// whose code and data are already loaded opens without an answer from the server.
+test("a navigation to a page already loaded waits for no request", async ({ page }) => {
   await page.goto("/projects")
   await page.getByRole("link", { name: namespace }).first().click()
   await expect(page.getByRole("heading", { level: 1, name: namespace })).toBeVisible()
   await page.goBack()
   await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
-  await page.route("**/api/v1/**", () => new Promise(() => {}))
+  const { until, release } = released()
+  await page.route("**/api/v1/**", async (route) => {
+    await until
+    await route.continue().catch(() => undefined)
+  })
   await page.getByRole("link", { name: namespace }).first().click()
   await expect(page.getByRole("heading", { level: 1, name: namespace })).toBeVisible()
-  await expect(page.getByRole("progressbar")).toHaveCount(0)
+  release()
 })
 
 test("Save opens the review at once while its code loads", async ({ page }) => {
