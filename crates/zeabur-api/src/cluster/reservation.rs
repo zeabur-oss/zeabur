@@ -544,11 +544,22 @@ pub(crate) async fn plan(
     let taints = with_reservation(&now.taints, &now.own, Some(effect));
     let changes = changes(&now, &chosen, &taints)?;
 
-    let keeps = |service: &NodeWorkload| {
-        chosen.contains(service) || changes.still_allowed.contains(service)
+    let edited = edit(cluster, changes.edits).await?;
+    let restarted: BTreeSet<&NodeWorkload> = edited
+        .iter()
+        .filter(|(.., stops)| stops.is_some())
+        .map(|(workload, ..)| workload)
+        .collect();
+    let taint = NodeTaint {
+        effect: effect.to_owned(),
+        ..now.own.clone()
+    };
+    let keeps = |service: &NodeWorkload, pod: &Pod| {
+        chosen.contains(service)
+            || changes.still_allowed.contains(service)
+            || evict && !restarted.contains(service) && pod_tolerates(pod, &taint)
     };
     let stuck = stuck(cluster, &now, keeps).await?;
-    let edited = edit(cluster, changes.edits).await?;
     let mut edits = Vec::new();
     let mut replaced = Vec::new();
     for (workload, write, stops) in edited {
@@ -722,17 +733,17 @@ fn stops_when_replaced(kind: &str, object: &Value) -> Result<Option<bool>, ApiEr
 }
 
 /// The services of projects with a pod on the node that cannot start on another one, but for those
-/// that keep the node. A DaemonSet runs a pod for each node, so none of its pods moves.
+/// `keeps` leaves on the node. A DaemonSet runs a pod for each node, so none of its pods moves.
 async fn stuck(
     cluster: &dyn Cluster,
     now: &Now,
-    keeps: impl Fn(&NodeWorkload) -> bool,
+    keeps: impl Fn(&NodeWorkload, &Pod) -> bool,
 ) -> Result<BTreeSet<NodeWorkload>, ApiError> {
     let mut leaving = Vec::new();
     for pod in &now.pods {
         let service = now.service_of(pod)?;
         let moves = !matches!(service.kind.as_str(), "Pod" | "DaemonSet");
-        if moves && now.projects.contains(&service.namespace) && !keeps(&service) {
+        if moves && now.projects.contains(&service.namespace) && !keeps(&service, pod) {
             leaving.push((service, pod.clone()));
         }
     }
@@ -754,6 +765,11 @@ async fn stuck(
         .filter(|(_, pod)| places.stuck(pod).is_some())
         .map(|(service, _)| service)
         .collect())
+}
+
+fn pod_tolerates(pod: &Pod, taint: &NodeTaint) -> bool {
+    let tolerations = pod.spec.as_ref().and_then(|s| s.tolerations.as_deref());
+    tolerated(tolerations.unwrap_or_default(), taint)
 }
 
 /// What the taint does to the pods on the node.
@@ -789,8 +805,7 @@ impl On {
         let mut system = BTreeSet::new();
         let mut zeabur = false;
         for pod in &now.pods {
-            let tolerations = pod.spec.as_ref().and_then(|s| s.tolerations.as_deref());
-            let stays = tolerated(tolerations.unwrap_or_default(), target);
+            let stays = pod_tolerates(pod, target);
             let service = now.service_of(pod)?;
             if stays {
                 let ours = now.projects.contains(&service.namespace);

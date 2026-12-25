@@ -408,7 +408,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_rollout_strategy_says_what_a_change_stops_or_leaves_here() {
-        let app = app(&cluster_with(|shop| {
+        let cluster = cluster_with(|shop| {
             shop.deployments.push(read(deployment(
                 "in-place",
                 &json!({"spec": {"strategy": {"type": "RollingUpdate",
@@ -423,7 +423,8 @@ mod tests {
             })));
             shop.pods
                 .push(read(pod("shop", ("StatefulSet", "by-hand"), "vps-3")));
-        }));
+        });
+        let app = app(&cluster);
         let (in_place, by_hand) = (
             service("Deployment", "in-place"),
             service("StatefulSet", "by-hand"),
@@ -436,6 +437,14 @@ mod tests {
         );
         let left = reserve(&app, json!({"type": "chosen", "services": [], "now": true})).await;
         assert_eq!(left["staying"], json!([by_hand]));
+        // With no other node to take them, the running pod still stays.
+        cluster.update(|s| {
+            s.nodes[0].status = read(json!({"conditions": [{"type": "Ready", "status": "False"}]}));
+        });
+        let again = plan(&app, json!({"type": "chosen", "services": [], "now": true})).await;
+        assert_eq!(again["staying"], json!([by_hand]));
+        let stuck = again["stuck"].as_array().unwrap();
+        assert!(!stuck.is_empty() && !stuck.contains(&by_hand), "{again}");
     }
 
     #[tokio::test]
