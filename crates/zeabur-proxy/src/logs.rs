@@ -83,6 +83,33 @@ impl Default for LogsLimits {
     }
 }
 
+impl LogsLimits {
+    /// The range to read: to `now` at most, and as long as the default when it has no start.
+    pub(crate) fn range(
+        &self,
+        start: Option<Timestamp>,
+        end: Option<Timestamp>,
+        now: Timestamp,
+    ) -> Result<(Timestamp, Timestamp), Reject> {
+        let end = end.unwrap_or(now).min(now);
+        let start = match start {
+            Some(start) => start,
+            None => end
+                .checked_sub(self.default_span)
+                .map_err(|_invalid| Reject::InvalidTime)?,
+        };
+        if start >= end {
+            return Err(Reject::InvalidTime);
+        }
+        Ok((start, end))
+    }
+
+    /// How many lines to read, the most allowed at most.
+    pub(crate) fn limit(&self, asked: Option<u32>) -> u32 {
+        asked.unwrap_or(self.default_limit).min(self.max_limit)
+    }
+}
+
 impl Backend for Logs {
     const PREFIX: &'static str = "/logs/";
     const RESOURCE: &'static str = "logs";
@@ -153,16 +180,7 @@ impl Backend for Logs {
         now: Timestamp,
     ) -> Result<Upstream, Reject> {
         let query = authorized.query();
-        let end = query.end.unwrap_or(now).min(now);
-        let start = match query.start {
-            Some(start) => start,
-            None => end
-                .checked_sub(limits.default_span)
-                .map_err(|_invalid| Reject::InvalidTime)?,
-        };
-        if start >= end {
-            return Err(Reject::InvalidTime);
-        }
+        let (start, end) = limits.range(query.start, query.end, now)?;
         let mut params = vec![
             ("query", query.query.clone()),
             ("start", start.to_string()),
@@ -174,8 +192,7 @@ impl Backend for Logs {
         ];
         let path = match query.endpoint {
             Endpoint::Query => {
-                let limit = query.limit.unwrap_or(limits.default_limit);
-                params.push(("limit", limit.min(limits.max_limit).to_string()));
+                params.push(("limit", limits.limit(query.limit).to_string()));
                 QUERY_PATH
             }
             Endpoint::Hits => {

@@ -30,6 +30,20 @@ When a replica is replaced, its logs disappear from the cluster. To read logs fr
 
 A time range lists logs from all replicas, including those that have been replaced. It reads from a log storage service and requires a cluster administrator to enable `proxy.enabled` in Zeabur OSS's Helm chart. By default, it reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
 
+## View requests
+
+When someone says the site is down or slow, open the **Logs** tab and click **Requests**. It lists every request that reached the service through a domain, newest first, with its time, status code, method, URL, and response time.
+
+- Click **5xx** to see only failed requests, or use the **Any response time** menu to see only those that took longer than, say, 1 second.
+- Enter `/api/checkout` or `POST /api` in **Search method or path** to keep only matching requests.
+- Click a request to see when it started and ended, the visitor's address, and its size. Then click **See the logs from then** to read what every replica wrote from 10 seconds before the request to 10 seconds after it. Lines written during the request are highlighted.
+
+![The request list in the Logs tab, filtered to 5xx, with one 504 request open](../images/shots/service-requests.avif)
+
+A request appears once it ends, and a WebSocket connection once it closes. The URL leaves out everything after `?`. Requests that other services in the cluster send directly don't go through a domain, so they aren't listed.
+
+The list needs VictoriaLogs and the Traefik that Zeabur installs. Requests are kept from the moment both are installed, and earlier ones are not added. Anyone who can read the project's log history can read the list. Viewers can't.
+
 ## View events
 
 Open the service's **Deployments** tab and switch to **Events**. It lists Kubernetes events, such as which node a replica was scheduled on, image downloads, failed health checks, and memory limit violations (OOMKilled), with the newest events first. Click **Warnings** to show only warnings.
@@ -40,7 +54,7 @@ Kubernetes keeps events for about an hour. For older problems, choose a time ran
 
 Open the service's **Usage** tab:
 
-- **Requests**, **Error rate** and **Response time** show the requests that reach the service through its domains: how many, the share answered with a 5xx, and the time within which 95% and half of them were answered. Dots on **Error rate** mark restarts.
+- **Requests**, **Error rate** and **Response time** show the requests that reach the service through its domains: how many, the share answered with a 5xx, and the time within which 95% and half of them were answered. Dots on **Error rate** mark restarts. Click a point on a chart to list the [requests](#view-requests) from that time.
 - **CPU** and **Memory** each show the current usage of all replicas and its share of the maximum, then a chart over time. The long-dashed line is the maximum, the dotted line is what is reserved, dots mark restarts, and triangles mark a replica that ran out of memory (`OOMKilled`). Point at one chart to see the same time in the others.
 - At the top, choose the time range, up to 7 days, and above **CPU** and **Memory**, whether they show each replica or the total.
 - **Volumes** shows how full each mounted volume is. For a database that an operator runs, see **Storage** in its **Overview**.
@@ -206,6 +220,8 @@ The first command lists each replica and its debug containers. Replicas where yo
 | --- | --- |
 | **No replica is running** | The service's replica count is 0, or the replicas haven't started. Check **Overview** for the cause. |
 | **No previous run: the container hasn't restarted yet.** | The container hasn't crashed. Check the logs for the current run instead. |
+| **The request list needs VictoriaLogs** | Click **Install VictoriaLogs**, or ask an administrator to install it. |
+| **Requests are not recorded on this cluster** | Something other than the Traefik that Zeabur installs serves the cluster's domains, so there is no list. |
 | **Log history isn't turned on** | Ask an administrator to enable `proxy.enabled` in the Helm chart. |
 | **History** of logs or usage stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
 | **Live usage requires metrics-server.** | Click **Install**, or ask an administrator to install metrics-server. |

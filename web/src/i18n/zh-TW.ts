@@ -110,7 +110,7 @@ export const zhTW: Messages = {
   "problem.title.changed": "你檢查之後又有變更",
   "problem.title.managed": "由其他工具管理",
   "problem.title.plan-expired": "這份變更已過期",
-  "problem.title.system-namespace": "此名稱保留給 Kubernetes 使用",
+  "problem.title.system-namespace": "此名稱是保留名稱",
   "problem.title.invalid": "叢集拒絕了這項變更",
   "problem.title.refused": "Zeabur 無法進行這項變更",
   "problem.title.too-many-requests": "叢集忙碌中",
@@ -133,7 +133,8 @@ export const zhTW: Messages = {
   "problem.fix.managed":
     "到管理此物件的工具中修改，例如 Helm values 或 Git 儲存庫。仍可在此重新啟動。",
   "problem.fix.plan-expired": "重新檢查變更。",
-  "problem.fix.system-namespace": "改用不是 kube- 開頭的名稱。",
+  "problem.fix.system-namespace":
+    "換一個名稱。kube- 開頭的名稱和 Zeabur 自用的 Namespace 都是保留的。",
   "problem.fix.invalid": "修正詳細資訊中叢集指出的欄位，再試一次。",
   "problem.fix.refused": "依詳細資訊調整後，再試一次。",
   "problem.fix.too-many-requests": "稍候再試一次。",
@@ -174,7 +175,7 @@ export const zhTW: Messages = {
   "problemPage.rule.plan-expired":
     "Zeabur 會照你檢查過的樣子寫入變更。這份變更幾分鐘後就會過期，套用的內容才會和叢集現況一致。",
   "problemPage.rule.system-namespace":
-    "kube- 開頭的名稱是 Kubernetes 元件專用的（kube-system、kube-public、kube-node-lease），不能成為專案。",
+    "kube- 開頭的名稱是 Kubernetes 元件專用的（kube-system、kube-public、kube-node-lease），Zeabur 也有自用的 Namespace，例如 zeabur-s3-destinations。它們都不能成為專案。",
   "problemPage.rule.invalid":
     "叢集儲存物件之前，會依照物件的 schema 和規則檢查。叢集拒絕了這個物件，並指出哪些欄位無效。",
   "problemPage.rule.refused":
@@ -1327,6 +1328,46 @@ export const zhTW: Messages = {
   "logs.historyProxyHint":
     "Zeabur 以你的身分透過 Kubernetes API 讀取日誌儲存服務。能這樣讀取的人可以看到所有專案的日誌，所以通常只有管理員有這項權限。",
   "logs.historyUnavailable": "日誌儲存服務沒有回應。",
+  "logs.source": "顯示內容",
+  "logs.source.app": "應用程式",
+  "logs.around": (time) => `${time} 前後`,
+  "logs.duringRequest": (start, end) => `${start} 開始，${end} 結束。底色標出這段時間寫的日誌。`,
+  "logs.backToRequests": "回到請求",
+  "requests.time": "時間",
+  "requests.between": (from, to) => `${from} 到 ${to}`,
+  "requests.search": "搜尋方法或路徑",
+  "requests.anyDuration": "不限回應時間",
+  "requests.slowerThan": (duration) => `超過 ${duration}`,
+  "requests.status": "狀態碼",
+  "requests.all": "全部",
+  "requests.method": "方法",
+  "requests.url": "網址",
+  "requests.earlier": "載入更早的請求",
+  "requests.most": (n) => `最多列出 ${n} 筆。要看更早的請求，可以縮短時間範圍或加上篩選。`,
+  "requests.latest": (n) => `最新 ${n} 筆`,
+  "requests.count": (n) => `${n} 筆`,
+  "requests.onlyDomains": "只列出經過網域的請求",
+  "requests.started": "開始",
+  "requests.ended": "結束",
+  "requests.connected": "連線時長",
+  "requests.client": "訪客位址",
+  "requests.received": "請求大小",
+  "requests.sent": "回應大小",
+  "requests.protocol": "通訊協定",
+  "requests.seeLogs": "檢視當時的日誌",
+  "requests.noMatch": "沒有符合的請求",
+  "requests.clear": "清除篩選",
+  "requests.none": (range) => `最近 ${range}沒有請求`,
+  "requests.noneThen": "這段時間沒有請求",
+  "requests.noDomain": "這個服務沒有網域",
+  "requests.noDomainWhat": "這裡只列出經過網域的請求，叢集內其他服務的連線不算。",
+  "requests.outdated": "如果確實有人造訪過，請更新 Traefik。更新後，新的請求會列在這裡。",
+  "requests.elsewhere": "這個叢集沒有記錄請求",
+  "requests.elsewhereWhat": "請求清單來自 Zeabur 安裝的 Traefik，而這個叢集的網域由其他程式處理。",
+  "requests.needsStore": "請求清單需要 VictoriaLogs",
+  "requests.needsStoreWhat": "安裝後才開始保存，之前的請求不會補上。",
+  "requests.installStore": "安裝 VictoriaLogs",
+  "requests.whatRead": "讀取此專案的請求紀錄",
   "logs.count": (n) => `${n} 行`,
   "logs.of": (n) => `共 ${n} 行`,
   "dock.label": "終端機",
@@ -2025,7 +2066,7 @@ export const zhTW: Messages = {
   "projectSettings.tooLong": (max) => `縮短到 ${max} 個字元以內。`,
   "projectSettings.readOnly": "可以檢視，但無法變更。",
   "projectSettings.getAccess": "如何取得權限",
-  "projectSettings.system": "這是 Kubernetes 留給自身元件的 Namespace，不能當作專案。",
+  "projectSettings.system": "這是 Kubernetes 或 Zeabur 自用的 Namespace，不能當作專案。",
   "apiTokens.title": "API 權杖",
   "apiTokens.about":
     "腳本和 CI 可以用 API 權杖呼叫 Kubernetes API，與成員一樣在各專案有角色。每個權杖都會到期。",
@@ -4381,6 +4422,7 @@ export const zhTW: Messages = {
   "usage.rangeEnds": (time) =>
     `7 天的圖每 30 分鐘更新一次，目前到 ${time} 為止。要看較新的資料，請選較短的範圍。`,
   "usage.viewComponent": "檢視元件",
+  "usage.openRequests": "按一下看這些請求",
   "usage.noDomain": "這個服務沒有網域，沒有請求可以統計。",
   "usage.noDomainWhat": "只統計經過網域的請求，叢集內其他服務的連線不算。",
   "usage.setDomain": "設定網域",
@@ -4821,7 +4863,9 @@ export const zhTW: Messages = {
     p.name ? `${p.name} 由其他工具管理。` : "此物件由其他工具管理。",
   "sentence.problem.summary.plan-expired": () => "這份變更已過期。",
   "sentence.problem.summary.system-namespace": (p) =>
-    p.name ? `${p.name} 是 Kubernetes 自用的名稱。` : "這是 Kubernetes 自用的名稱。",
+    p.name
+      ? `${p.name} 是 Kubernetes 或 Zeabur 自用的名稱。`
+      : "這是 Kubernetes 或 Zeabur 自用的名稱。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `叢集拒絕了對 ${p.name} 的變更。` : "叢集拒絕了這項變更。",
   "sentence.problem.summary.refused": () => "Zeabur 沒有把這項變更送到叢集。",

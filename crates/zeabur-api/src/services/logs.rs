@@ -21,15 +21,17 @@ use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::Listed;
 use zeabur_modules::prometheus_api::{PrometheusRange, pod_pattern};
 
+use crate::access::Handoff;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
 use crate::services::metrics::{HistorySource, HistoryVia};
-use crate::services::store::{LOGS, Source, fetch, read};
+use crate::services::store::{Backend, LOGS, Source, fetch, read};
 use crate::settings::StoreRead;
 
 /// The most lines one history holds.
@@ -57,8 +59,9 @@ pub struct LogHistory {
     pub id: String,
     /// The log store.
     pub source: HistorySource,
-    /// The range.
-    pub range: PrometheusRange,
+    /// The range; absent when `from` and `to` were given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<PrometheusRange>,
     /// The lines, oldest first: the newest ones when there were more than `limit`. Not read:
     /// `404` when there is no log store, a refusal when the person may not read it (`get` on
     /// `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
@@ -80,38 +83,105 @@ pub struct LogHistory {
 pub(crate) struct LogHistoryParams {
     /// `1h` (the default), `6h`, `24h` or `7d`.
     range: Option<String>,
+    /// Lines from this time, with `to`, instead of `range`.
+    from: Option<Timestamp>,
+    /// Lines before this time.
+    to: Option<Timestamp>,
     /// Only this container's lines.
     container: Option<String>,
     /// The most lines, 1,000 at most (the default).
     limit: Option<u32>,
 }
 
+/// Which time is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Span {
+    /// The last hour, 6 hours, day or week.
+    Last(PrometheusRange),
+    /// From the first time, up to but without the second.
+    Between(Timestamp, Timestamp),
+}
+
+impl Span {
+    /// Reads `range`, or `from` and `to`; the last hour without any.
+    pub(crate) fn parse(
+        range: Option<&str>,
+        from: Option<&str>,
+        to: Option<&str>,
+    ) -> Result<Self, ApiError> {
+        let time = |text: &str| {
+            text.parse::<Timestamp>().map_err(|_invalid| {
+                bad(format!(
+                    "`from` and `to` must be times such as 2026-12-25T08:39:51Z, not {text:?}."
+                ))
+            })
+        };
+        match (range, from, to) {
+            (None, None, None) => Ok(Self::Last(PrometheusRange::Hour)),
+            (Some(range), None, None) => {
+                PrometheusRange::parse(range)
+                    .map(Self::Last)
+                    .ok_or_else(|| {
+                        bad(format!(
+                            "`range` must be `1h`, `6h`, `24h` or `7d`, not {range:?}."
+                        ))
+                    })
+            }
+            (None, Some(from), Some(to)) => {
+                let (from, to) = (time(from)?, time(to)?);
+                if from >= to {
+                    return Err(bad("`from` must be before `to`.".to_owned()));
+                }
+                Ok(Self::Between(from, to))
+            }
+            _ => Err(bad("Give `range`, or both `from` and `to`.".to_owned())),
+        }
+    }
+
+    /// Its start and end, for a request at `now`.
+    pub(crate) fn times(self, now: Timestamp) -> (Timestamp, Timestamp) {
+        match self {
+            Self::Last(range) => (
+                Timestamp::from_second(now.as_second().saturating_sub(range.seconds()))
+                    .unwrap_or_default(),
+                now,
+            ),
+            Self::Between(from, to) => (from, to),
+        }
+    }
+
+    /// The range, when it is one.
+    const fn range(self) -> Option<PrometheusRange> {
+        match self {
+            Self::Last(range) => Some(range),
+            Self::Between(..) => None,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct Params {
-    range: PrometheusRange,
+    span: Span,
     container: Option<String>,
     limit: u32,
 }
 
-fn bad(detail: String) -> ApiError {
+pub(crate) fn bad(detail: String) -> ApiError {
     ApiError::from(Problem::new(Kind::BadRequest, detail))
 }
 
 fn params(raw: Option<&str>) -> Result<Params, ApiError> {
     let mut params = Params {
-        range: PrometheusRange::Hour,
+        span: Span::Last(PrometheusRange::Hour),
         container: None,
         limit: MAX_LINES,
     };
+    let (mut range, mut from, mut to) = (None, None, None);
     for (key, value) in form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
         match key.as_ref() {
-            "range" => {
-                params.range = PrometheusRange::parse(&value).ok_or_else(|| {
-                    bad(format!(
-                        "`range` must be `1h`, `6h`, `24h` or `7d`, not {value:?}."
-                    ))
-                })?;
-            }
+            "range" => range = Some(value.into_owned()),
+            "from" => from = Some(value.into_owned()),
+            "to" => to = Some(value.into_owned()),
             "container" => {
                 if !zeabur_core::dns::is_dns_label(&value) {
                     return Err(bad(format!("{value:?} is not a container's name.")));
@@ -119,20 +189,51 @@ fn params(raw: Option<&str>) -> Result<Params, ApiError> {
                 params.container = Some(value.into_owned());
             }
             "limit" => {
-                params.limit = value
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|limit| (1..=MAX_LINES).contains(limit))
-                    .ok_or_else(|| {
-                        bad(format!(
-                            "`limit` must be a whole number from 1 to {MAX_LINES}, not {value:?}."
-                        ))
-                    })?;
+                params.limit = limit(&value)?;
             }
             _ => {}
         }
     }
+    params.span = Span::parse(range.as_deref(), from.as_deref(), to.as_deref())?;
     Ok(params)
+}
+
+/// How many lines or requests to read, [`MAX_LINES`] at most.
+pub(crate) fn limit(text: &str) -> Result<u32, ApiError> {
+    text.parse::<u32>()
+        .ok()
+        .filter(|limit| (1..=MAX_LINES).contains(limit))
+        .ok_or_else(|| {
+            bad(format!(
+                "`limit` must be a whole number from 1 to {MAX_LINES}, not {text:?}."
+            ))
+        })
+}
+
+/// The log store, through Zeabur Proxy when Zeabur has one and as the person. It is the chart's
+/// setting, never one chosen in Settings.
+pub(crate) fn sources<'a>(
+    state: &'a AppState,
+    cluster: &'a dyn Cluster,
+    handoff: Option<&'a Handoff>,
+    project: &'a str,
+    backend: Backend,
+) -> (Option<Source<'a>>, Source<'a>) {
+    let direct = Source::Store(StoreRead {
+        cluster,
+        service: &state.settings.logs_store,
+        direct: state.store_http.as_deref(),
+    });
+    let through_proxy = match (&state.zeabur_proxy, handoff) {
+        (Some(proxy), Some(handoff)) => Some(Source::Proxy(
+            proxy.as_ref(),
+            &handoff.token,
+            project,
+            backend,
+        )),
+        _ => None,
+    };
+    (through_proxy, direct)
 }
 
 /// The LogsQL for the lines of the pods `pods` matches (from [`pod_pattern`]) in `project`, in
@@ -149,10 +250,11 @@ fn logsql(project: &str, pods: &str, container: Option<&str>) -> String {
 }
 
 /// The query string of the store's request.
-fn request(query: &str, start: i64, limit: u32) -> String {
+fn request(query: &str, (start, end): (Timestamp, Timestamp), limit: u32) -> String {
     form_urlencoded::Serializer::new(String::new())
         .append_pair("query", query)
         .append_pair("start", &start.to_string())
+        .append_pair("end", &end.to_string())
         .append_pair("limit", &limit.to_string())
         .finish()
 }
@@ -193,12 +295,12 @@ fn lines(body: &[u8]) -> Vec<LogHistoryLine> {
     lines
 }
 
-/// What a service's pods logged over the last hour, 6 hours, day or week, also pods replaced
-/// since, as you, from the cluster's VictoriaLogs. Always `200` once the parameters are valid:
-/// `state` says when there is no log store, you may not read the history (`unreadable` names the
-/// right), or it did not answer. With Zeabur Proxy, the right is `get` on `logs.proxy.zeabur.com`
-/// in the project's namespace, which project developers have; otherwise it is `get` on the log
-/// store's `services/proxy`, which is reading every project's logs.
+/// What a service's pods logged over the last hour, 6 hours, day or week, or between two times,
+/// also pods replaced since, as you, from the cluster's VictoriaLogs. Always `200` once the
+/// parameters are valid: `state` says when there is no log store, you may not read the history
+/// (`unreadable` names the right), or it did not answer. With Zeabur Proxy, the right is `get` on
+/// `logs.proxy.zeabur.com` in the project's namespace, which project developers have; otherwise it
+/// is `get` on the log store's `services/proxy`, which is reading every project's logs.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/services/{kind}/{name}/logs/history",
     tag = "services", operation_id = "getServiceLogHistory",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -234,34 +336,18 @@ pub(crate) async fn history(
             service: store.to_string(),
             via: HistoryVia::ServiceProxy,
         },
-        range: params.range,
+        range: params.span.range(),
         lines: Listed::Items(Vec::new()),
         limit: params.limit,
         truncated: false,
     };
-    let start = (state.clock)()
-        .as_second()
-        .saturating_sub(params.range.seconds());
     let encoded = request(
         &logsql(&project, &pods, params.container.as_deref()),
-        start,
+        params.span.times((state.clock)()),
         params.limit,
     );
-    // The log store is the chart's setting, never one chosen in Settings.
-    let direct = Source::Store(StoreRead {
-        cluster: cluster.as_ref(),
-        service: store,
-        direct: state.store_http.as_deref(),
-    });
-    let through_proxy = match (&state.zeabur_proxy, &handoff) {
-        (Some(proxy), Some(handoff)) => Some(Source::Proxy(
-            proxy.as_ref(),
-            &handoff.token,
-            project.as_str(),
-            LOGS,
-        )),
-        _ => None,
-    };
+    let (through_proxy, direct) =
+        sources(&state, cluster.as_ref(), handoff.as_ref(), &project, LOGS);
     let (body, proxied) = read(through_proxy, direct, |source| {
         Box::pin(fetch(source, QUERY_PATH, &encoded))
     })
@@ -286,6 +372,10 @@ mod tests {
 
     use super::*;
 
+    fn between(from: &str, to: &str) -> (Timestamp, Timestamp) {
+        (from.parse().unwrap(), to.parse().unwrap())
+    }
+
     #[test]
     fn the_query_names_the_services_pods_and_the_container() {
         let pods = pod_pattern("Deployment", "web.v2").unwrap();
@@ -298,8 +388,12 @@ mod tests {
             r#"{kubernetes.pod_namespace="shop"} kubernetes.pod_name:~"^db-[0-9]+$" kubernetes.container_name:="postgres""#
         );
         assert_eq!(
-            request("*", 1_700_000_000, 50),
-            "query=*&start=1700000000&limit=50"
+            request(
+                "*",
+                between("2026-12-25T08:39:41Z", "2026-12-25T08:40:01.5Z"),
+                50
+            ),
+            "query=*&start=2026-12-25T08%3A39%3A41Z&end=2026-12-25T08%3A40%3A01.5Z&limit=50"
         );
     }
 
@@ -308,14 +402,25 @@ mod tests {
         assert_eq!(
             params(Some("range=24h&container=app&limit=10")).unwrap(),
             Params {
-                range: PrometheusRange::Day,
+                span: Span::Last(PrometheusRange::Day),
                 container: Some("app".to_owned()),
                 limit: 10
             }
         );
         assert_eq!(params(None).unwrap().limit, MAX_LINES);
+        let (from, to) = between("2026-12-25T08:39:41Z", "2026-12-25T08:40:01Z");
+        assert_eq!(
+            params(Some("from=2026-12-25T08:39:41Z&to=2026-12-25T08:40:01Z"))
+                .unwrap()
+                .span,
+            Span::Between(from, to)
+        );
         for bad in [
             "range=2h",
+            "from=2026-12-25T08:39:41Z",
+            "from=2026-12-25T08:39:41Z&to=2026-12-25T08:39:41Z",
+            "from=yesterday&to=today",
+            "range=1h&from=2026-12-25T08:39:41Z&to=2026-12-25T08:40:01Z",
             "container=a%22b",
             "container=App",
             "limit=0",

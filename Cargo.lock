@@ -3896,6 +3896,7 @@ dependencies = [
  "zeabur-model",
  "zeabur-modules",
  "zeabur-plan",
+ "zeabur-proxy",
  "zeabur-registry",
  "zeabur-release",
  "zeabur-telemetry",

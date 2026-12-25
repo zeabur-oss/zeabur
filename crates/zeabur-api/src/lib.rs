@@ -351,6 +351,7 @@ macro_rules! handlers {
             services::metrics::get,
             services::requests::get,
             services::logs::history,
+            services::request_log::list,
             settings::store::get_setting,
             settings::store::set,
             settings::cluster_name::get_setting,

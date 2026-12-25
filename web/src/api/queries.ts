@@ -1028,21 +1028,37 @@ export const requestsQuery = (
     refetchIntervalInBackground: false,
   })
 
+/** The requests Traefik sent to a service, one by one. Read again only when asked, so the list does
+ * not move while someone reads it. */
+export const requestLogQuery = (
+  project: string,
+  kind: string,
+  name: string,
+  params: Schemas.GetServiceRequestLogParams,
+) =>
+  queryOptions({
+    queryKey: ["project", project, "request-log", kind, name, params],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceRequestLog(project, kind.toLowerCase(), name, params, { signal }),
+    staleTime: 10_000,
+    refetchOnWindowFocus: false,
+  })
+
 export const logHistoryQuery = (
   project: string,
   kind: string,
   name: string,
-  range: Schemas.PrometheusRange,
+  time: { range: Schemas.PrometheusRange } | { from: string; to: string },
   container: string | undefined,
 ) =>
   queryOptions({
-    queryKey: ["project", project, "log-history", kind, name, range, container],
+    queryKey: ["project", project, "log-history", kind, name, time, container],
     queryFn: async ({ signal }) =>
       await zeabur.getServiceLogHistory(
         project,
         kind.toLowerCase(),
         name,
-        { range, container },
+        { ...time, container },
         { signal },
       ),
     staleTime: 10_000,

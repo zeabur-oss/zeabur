@@ -19,6 +19,7 @@ use crate::audit::Audit;
 use crate::logs::{Logs, LogsLimits};
 use crate::metrics::{Metrics, MetricsLimits};
 use crate::reject::Reject;
+use crate::requests::Requests;
 use crate::rules::{Authorized, Backend, Scoped as _};
 use crate::upstream::{self, Answer, Capped, Client};
 
@@ -82,6 +83,16 @@ impl<R: Reviewer> Proxy<R> {
                 match &self.settings.logs {
                     Some(config) => {
                         self.serve::<Logs>(config, &method, &uri, &token, &mut audit)
+                            .await
+                    }
+                    None => Err(Reject::UnknownBackend),
+                }
+            }
+            Ok(token) if uri.path().starts_with(Requests::PREFIX) => {
+                audit.backend("requests");
+                match &self.settings.logs {
+                    Some(config) => {
+                        self.serve::<Requests>(config, &method, &uri, &token, &mut audit)
                             .await
                     }
                     None => Err(Reject::UnknownBackend),
@@ -517,6 +528,25 @@ mod tests {
             *proxy.reviewer.asked.lock().unwrap(),
             ["b"],
             "only well-formed requests are reviewed"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_request_list_needs_the_right_to_read_the_projects_logs() {
+        let (url, seen) = backend(200, "").await;
+        let proxy = proxy(url, allowing(&["a"]), 1 << 20);
+        for (namespace, status) in [("a", 200), ("b", 403)] {
+            let target = format!("/requests/list?namespace={namespace}&services=web&search=x");
+            let response = Arc::clone(&proxy).handle(get(&target, Some("good"))).await;
+            assert_eq!(response.status().as_u16(), status, "{target}");
+        }
+        let seen = seen.lock().unwrap().clone();
+        let [(target, _)] = seen.as_slice() else {
+            panic!("{seen:?}")
+        };
+        assert!(
+            target.contains("KubernetesServiceNamespace%3A%3D%22a%22"),
+            "{target}"
         );
     }
 

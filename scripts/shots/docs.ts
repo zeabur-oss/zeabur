@@ -671,6 +671,13 @@ test("service-logs", async ({ page, shot }) => {
   await expect(page.locator("main h1")).toBeVisible()
   await shot({ clip: "main" })
 })
+test("service-requests", async ({ page, shot }) => {
+  await page.goto("/projects/shop/services/Deployment/web?tab=logs&source=requests&status=5xx", {
+    waitUntil: "networkidle",
+  })
+  await page.locator("main li > button").first().click()
+  await shot({ clip: "main" })
+})
 test("service-usage", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=usage", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()

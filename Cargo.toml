@@ -70,6 +70,7 @@ zeabur-core = { path = "crates/zeabur-core" }
 zeabur-http = { path = "crates/zeabur-http" }
 zeabur-model = { path = "crates/zeabur-model" }
 zeabur-kube = { path = "crates/zeabur-kube" }
+zeabur-proxy = { path = "crates/zeabur-proxy" }
 zeabur-registry = { path = "crates/zeabur-registry" }
 zeabur-graph = { path = "crates/zeabur-graph" }
 zeabur-gaps = { path = "crates/zeabur-gaps" }
