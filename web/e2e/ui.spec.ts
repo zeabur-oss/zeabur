@@ -659,7 +659,7 @@ test("variables are edited, added by pasting lines, and saved as one plan", asyn
 })
 
 test("variables are removed with an undo and rewritten as .env, in one plan", async ({ page }) => {
-  await setVariables(page, { E2E_KEPT: "kept", E2E_REMOVED: "removed" })
+  await setVariables(page, { E2E_REMOVED: "removed", E2E_KEPT: "kept" })
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
   await panel.getByRole("button", { name: "Remove E2E_REMOVED" }).click()
