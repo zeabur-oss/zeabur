@@ -18,6 +18,7 @@
 //! [pod-update]: https://kubernetes.io/docs/concepts/workloads/pods/#pod-update-and-replacement
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::slice;
 
 use axum::extract::State;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -563,7 +564,7 @@ pub(crate) async fn plan(
 struct Edit {
     workload: NodeWorkload,
     resource: ResourceRef,
-    drop: Option<NodeTaint>,
+    drop: Vec<NodeTaint>,
     add: Vec<NodeTaint>,
 }
 
@@ -587,7 +588,11 @@ fn changes(
     };
     for (workload, found) in &now.services {
         let chosen = chosen.contains(workload);
-        let drop = (!chosen).then_some(&now.own);
+        let drop = if chosen {
+            &[][..]
+        } else {
+            slice::from_ref(&now.own)
+        };
         let add = if chosen { taints } else { &[] };
         let after: Vec<Vec<Toleration>> = found
             .tolerations
@@ -610,7 +615,7 @@ fn changes(
             out.edits.push(Edit {
                 workload: workload.clone(),
                 resource: found.resource.clone(),
-                drop: drop.cloned(),
+                drop: drop.to_vec(),
                 add: add.to_vec(),
             });
         }
@@ -655,8 +660,7 @@ async fn edit(cluster: &dyn Cluster, edits: Vec<Edit>) -> Result<Vec<Edited>, Ap
             };
             let object: Value = json!(read);
             let api_version = edit.resource.api_version();
-            let after =
-                with_tolerations(&object, &api_version, kind, edit.drop.as_ref(), &edit.add);
+            let after = with_tolerations(&object, &api_version, kind, &edit.drop, &edit.add);
             let write = guarded_edit(&object, &after).map(|operations| {
                 ClusterWrite::new(
                     WriteTarget::of(&edit.resource, namespace, name),

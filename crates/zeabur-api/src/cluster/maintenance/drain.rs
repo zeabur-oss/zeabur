@@ -16,12 +16,11 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_graph::controller_of;
-use zeabur_kube::k8s_openapi::api::core::v1::{
-    Node, NodeSelectorRequirement, NodeSelectorTerm, PersistentVolume, Pod, PodSpec,
-};
+use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume, Pod, PodSpec};
 use zeabur_kube::k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use zeabur_kube::{ClusterError, ClusterExt as _, ClusterPod};
 use zeabur_model::adapters::selector;
+use zeabur_model::node_match::selector_matches;
 
 use super::{bound_volumes, hostname, is_cordoned, kept_on, read_node};
 use crate::cluster::node_services::{NodeWorkload, elsewhere};
@@ -277,21 +276,7 @@ fn refusing(pod: &Pod, budgets: &[PodDisruptionBudget]) -> Option<(String, i32)>
     })
 }
 
-fn required_terms(spec: &PodSpec) -> Option<&[NodeSelectorTerm]> {
-    let required = spec
-        .affinity
-        .as_ref()?
-        .node_affinity
-        .as_ref()?
-        .required_during_scheduling_ignored_during_execution
-        .as_ref()?;
-    Some(&required.node_selector_terms)
-}
-
-/// Whether `node` matches the pod's `nodeSelector` and required node affinity: every selector
-/// label, and any one of the terms [k8s-affinity].
-///
-/// [k8s-affinity]: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity
+/// Whether `node` matches the pod's `nodeSelector` and required node affinity.
 fn fits(spec: &PodSpec, node: &Node) -> bool {
     let empty = BTreeMap::new();
     let labels = node.metadata.labels.as_ref().unwrap_or(&empty);
@@ -301,41 +286,15 @@ fn fits(spec: &PodSpec, node: &Node) -> bool {
         .iter()
         .flatten()
         .all(|(k, v)| labels.get(k) == Some(v));
-    let affine = required_terms(spec)
-        .is_none_or(|terms| terms.iter().any(|term| term_matches(term, labels, name)));
-    selected && affine
-}
-
-/// A term matches when it has a requirement and meets every one; an empty term matches no node.
-fn term_matches(term: &NodeSelectorTerm, labels: &BTreeMap<String, String>, name: &str) -> bool {
-    let expressions = term.match_expressions.as_deref().unwrap_or_default();
-    let fields = term.match_fields.as_deref().unwrap_or_default();
-    if expressions.is_empty() && fields.is_empty() {
-        return false;
-    }
-    expressions
-        .iter()
-        .all(|r| requirement_matches(r, labels.get(&r.key).map(String::as_str)))
-        && fields
-            .iter()
-            .all(|r| r.key == "metadata.name" && requirement_matches(r, Some(name)))
-}
-
-fn requirement_matches(requirement: &NodeSelectorRequirement, value: Option<&str>) -> bool {
-    let values = requirement.values.as_deref().unwrap_or_default();
-    let number = |v: Option<&str>| v.and_then(|v| v.parse::<i64>().ok());
-    match requirement.operator.as_str() {
-        "In" => value.is_some_and(|v| values.iter().any(|x| x == v)),
-        "NotIn" => value.is_none_or(|v| values.iter().all(|x| x != v)),
-        "Exists" => value.is_some(),
-        "DoesNotExist" => value.is_none(),
-        "Gt" | "Lt" => match (number(value), number(values.first().map(String::as_str))) {
-            (Some(v), Some(bound)) if requirement.operator == "Gt" => v > bound,
-            (Some(v), Some(bound)) => v < bound,
-            _ => false,
-        },
-        _ => false,
-    }
+    let required = spec
+        .affinity
+        .as_ref()
+        .and_then(|a| a.node_affinity.as_ref())
+        .and_then(|a| {
+            a.required_during_scheduling_ignored_during_execution
+                .as_ref()
+        });
+    selected && required.is_none_or(|selector| selector_matches(selector, labels, name))
 }
 
 #[cfg(test)]
@@ -558,28 +517,5 @@ mod tests {
             effects_on(&[owned(ssd, "ssd")], &Around::default()),
             [("ssd".to_owned(), vec![])]
         );
-    }
-
-    #[test]
-    fn requirements_compare_numbers_for_gt_and_lt_and_names_for_fields() {
-        let req = |op: &str, values: &[&str]| NodeSelectorRequirement {
-            key: "k".to_owned(),
-            operator: op.to_owned(),
-            values: Some(values.iter().map(|v| (*v).to_owned()).collect()),
-        };
-        assert!(requirement_matches(&req("Gt", &["5"]), Some("10")));
-        assert!(!requirement_matches(&req("Lt", &["5"]), Some("10")));
-        assert!(!requirement_matches(&req("Gt", &["5"]), None));
-        assert!(requirement_matches(&req("NotIn", &["a"]), None));
-        let term: NodeSelectorTerm = serde_json::from_value(json!({"matchFields": [
-            {"key": "metadata.name", "operator": "In", "values": ["vps-1"]}]}))
-        .unwrap();
-        assert!(term_matches(&term, &BTreeMap::new(), "vps-1"));
-        assert!(!term_matches(&term, &BTreeMap::new(), "vps-3"));
-        assert!(!term_matches(
-            &NodeSelectorTerm::default(),
-            &BTreeMap::new(),
-            "vps-1"
-        ));
     }
 }

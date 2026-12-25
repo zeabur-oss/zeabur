@@ -1234,6 +1234,52 @@ export type Update =
     }
 
 /**
+ * What a pod does when none of the chosen nodes can take it.
+ */
+export type Otherwise = (typeof Otherwise)[keyof typeof Otherwise]
+
+export const Otherwise = {
+  wait: "wait",
+  useAnother: "useAnother",
+} as const
+
+/**
+ * The nodes a service may use.
+ */
+export type ServerChoice =
+  | {
+      /** The nodes with a taint of someone's choice that it may use too. */
+      reserved?: string[]
+      type: "all"
+    }
+  | {
+      /** What happens when none of them can take a pod. */
+      otherwise: Otherwise
+      /** The nodes. One the cluster no longer has keeps its host name. */
+      servers: string[]
+      type: "servers"
+    }
+  | {
+      /** The labels. */
+      labels: { [key: string]: string }
+      /** What happens when none of them can take a pod. */
+      otherwise: Otherwise
+      type: "labels"
+    }
+
+/**
+ * The nodes of a service that chooses them.
+ */
+export type ServersChange = {
+  /** The nodes it may use. */
+  choice: ServerChoice
+  /** Its name. */
+  name: string
+  /** The kind of the service: a workload, or a database of an operator. */
+  resource: ResourceRef
+}
+
+/**
  * A Pod Security Standards level, from the least to the most restrictive.
  */
 export type PodSecurityLevel = (typeof PodSecurityLevel)[keyof typeof PodSecurityLevel]
@@ -2028,6 +2074,9 @@ export type Change =
       /** The workload. */
       workload: WorkloadRef
     }
+  | (ServersChange & {
+      op: "servers"
+    })
   | {
       op: "securityProfile"
       /** `restricted` or `baseline`. */
@@ -14076,6 +14125,60 @@ export type ServiceRequests = {
 }
 
 /**
+ * The labels people gave it, and those the service's choice names.
+ */
+export type ServiceServerLabels = { [key: string]: string }
+
+/**
+ * A node a service may use.
+ */
+export type ServiceServer = {
+  /** It takes no new pods (`spec.unschedulable`). */
+  cordoned: boolean
+  /**
+   * The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+   * @minimum 0
+   * @nullable
+   */
+  freeMemory?: number | null
+  /** The labels people gave it, and those the service's choice names. */
+  labels: ServiceServerLabels
+  /** Its name. */
+  name: string
+  /** Its kubelet reports that it can run pods. */
+  ready: boolean
+  /** It takes only services that tolerate a taint someone set. */
+  reserved: boolean
+  /**
+   * Whether a replica runs here already, or fits in what no pod reserves; absent when
+   * `freeMemory` is.
+   * @nullable
+   */
+  room?: boolean | null
+}
+
+/**
+ * The nodes a service may use.
+ */
+export type ServiceServers = {
+  choice?: ServerChoice | null
+  /**
+   * The one node that has its data, so it cannot run on another. Absent when the data can move,
+   * is on several nodes, or could not be read.
+   * @nullable
+   */
+  dataOn?: string | null
+  /** Its replicas tolerate every taint, so it may use every reserved node whatever the choice. */
+  everywhere: boolean
+  /** `projects/{project}/servers/{resource}/{name}`. */
+  id: string
+  /** The kind of the service, for the plan's `servers`. */
+  resource: ResourceRef
+  /** The nodes, by name. */
+  servers: ServiceServer[]
+}
+
+/**
  * Every way to a service, and the diagnoses where they stop.
  */
 export type ServiceTrace = {
@@ -18758,6 +18861,25 @@ export const revealSecret = async (
   return zeaburFetch<RevealedSecret>(getRevealSecretUrl(project, name), {
     ...options,
     method: "POST",
+  })
+}
+
+export const getGetServiceServersUrl = (project: ProjectName, resource: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/servers/${encodeURIComponent(String(resource))}/${encodeURIComponent(String(name))}`
+}
+
+/**
+ * @summary The nodes a service may use, with the free memory of each and where its data is.
+ */
+export const getServiceServers = async (
+  project: ProjectName,
+  resource: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ServiceServers> => {
+  return zeaburFetch<ServiceServers>(getGetServiceServersUrl(project, resource, name), {
+    ...options,
+    method: "GET",
   })
 }
 

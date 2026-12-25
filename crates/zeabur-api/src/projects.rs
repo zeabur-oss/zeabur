@@ -67,6 +67,7 @@ pub mod project_isolation;
 mod public_domains;
 pub mod recommendations;
 pub mod scaling;
+pub mod servers;
 pub mod source_upload;
 pub mod storage;
 pub(crate) mod templates;

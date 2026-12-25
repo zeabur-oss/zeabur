@@ -5859,6 +5859,47 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/servers/{resource}/{name}":
+    get:
+      tags:
+      - projects
+      summary: The nodes a service may use, with the free memory of each and where its data is.
+      operationId: getServiceServers
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: resource
+        in: path
+        description: The kind, as `deployments.apps`
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The service's name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceServers"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/services/{kind}/{name}/evidence":
     get:
       tags:
@@ -10121,6 +10162,18 @@ components:
           workload:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
+      - allOf:
+        - $ref: "#/components/schemas/ServersChange"
+          description: Choose the nodes a service may use. Its pods are replaced.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - servers
+        description: Choose the nodes a service may use. Its pods are replaced.
       - type: object
         description: |-
           Set the Pod Security level a workload's pods meet (see the `pod_security` module):
@@ -19949,6 +20002,12 @@ components:
           - $ref: "#/components/schemas/ObjectReadiness"
             description: Its readiness; `None` when Zeabur cannot judge it.
           - type: "null"
+    Otherwise:
+      type: string
+      description: What a pod does when none of the chosen nodes can take it.
+      enum:
+      - wait
+      - useAnother
     Owner:
       type: object
       description: An object that controls other objects of the project, of any kind.
@@ -25431,6 +25490,65 @@ components:
         scenario:
           type: string
           description: The scenario it matched.
+    ServerChoice:
+      oneOf:
+      - type: object
+        description: Every node, those that join later too.
+        required:
+        - type
+        properties:
+          reserved:
+            type: array
+            items:
+              type: string
+            description: The nodes with a taint of someone's choice that it may use too.
+            uniqueItems: true
+          type:
+            type: string
+            enum:
+            - all
+      - type: object
+        description: The named nodes.
+        required:
+        - servers
+        - otherwise
+        - type
+        properties:
+          otherwise:
+            $ref: "#/components/schemas/Otherwise"
+            description: What happens when none of them can take a pod.
+          servers:
+            type: array
+            items:
+              type: string
+            description: The nodes. One the cluster no longer has keeps its host name.
+            uniqueItems: true
+          type:
+            type: string
+            enum:
+            - servers
+      - type: object
+        description: The nodes with every one of the labels.
+        required:
+        - labels
+        - otherwise
+        - type
+        properties:
+          labels:
+            type: object
+            description: The labels.
+            additionalProperties:
+              type: string
+            propertyNames:
+              type: string
+          otherwise:
+            $ref: "#/components/schemas/Otherwise"
+            description: What happens when none of them can take a pod.
+          type:
+            type: string
+            enum:
+            - labels
+      description: The nodes a service may use.
     ServerFrame:
       oneOf:
       - type: object
@@ -25485,6 +25603,23 @@ components:
             enum:
             - error
       description: A control frame to the browser.
+    ServersChange:
+      type: object
+      description: The nodes of a service that chooses them.
+      required:
+      - resource
+      - name
+      - choice
+      properties:
+        choice:
+          $ref: "#/components/schemas/ServerChoice"
+          description: The nodes it may use.
+        name:
+          type: string
+          description: Its name.
+        resource:
+          $ref: "#/components/schemas/ResourceRef"
+          description: "The kind of the service: a workload, or a database of an operator."
     Service:
       allOf:
       - $ref: "#/components/schemas/WorkloadSummary"
@@ -25754,6 +25889,88 @@ components:
       - worker
       - job
       - data
+    ServiceServer:
+      type: object
+      description: A node a service may use.
+      required:
+      - name
+      - labels
+      - reserved
+      - ready
+      - cordoned
+      properties:
+        cordoned:
+          type: boolean
+          description: It takes no new pods (`spec.unschedulable`).
+        freeMemory:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+          minimum: 0
+        labels:
+          type: object
+          description: The labels people gave it, and those the service's choice names.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        name:
+          type: string
+          description: Its name.
+        ready:
+          type: boolean
+          description: Its kubelet reports that it can run pods.
+        reserved:
+          type: boolean
+          description: It takes only services that tolerate a taint someone set.
+        room:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Whether a replica runs here already, or fits in what no pod reserves; absent when
+            `freeMemory` is.
+    ServiceServers:
+      type: object
+      description: The nodes a service may use.
+      required:
+      - id
+      - resource
+      - everywhere
+      - servers
+      properties:
+        choice:
+          oneOf:
+          - $ref: "#/components/schemas/ServerChoice"
+            description: |-
+              The choice it makes now. Absent when its rules say more than a choice can: they are changed
+              in its YAML.
+          - type: "null"
+        dataOn:
+          type:
+          - string
+          - "null"
+          description: |-
+            The one node that has its data, so it cannot run on another. Absent when the data can move,
+            is on several nodes, or could not be read.
+        everywhere:
+          type: boolean
+          description: >-
+            Its replicas tolerate every taint, so it may use every reserved node whatever
+            the choice.
+        id:
+          type: string
+          description: "`projects/{project}/servers/{resource}/{name}`."
+        resource:
+          $ref: "#/components/schemas/ResourceRef"
+          description: The kind of the service, for the plan's `servers`.
+        servers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceServer"
+          description: The nodes, by name.
     ServiceStatus:
       type: object
       description: A service's health, the word for it, and why when a pod keeps failing.

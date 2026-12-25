@@ -349,7 +349,7 @@ pub(crate) fn roles(labels: Option<&BTreeMap<String, String>>) -> Vec<String> {
 }
 
 /// A node, without the pods' sums.
-fn node_view(node: &Node) -> NodeView {
+pub(crate) fn node_view(node: &Node) -> NodeView {
     let name = node.metadata.name.clone().unwrap_or_default();
     let status = node.status.as_ref();
     let conditions = status.and_then(|s| s.conditions.as_ref());

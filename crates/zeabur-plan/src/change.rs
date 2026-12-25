@@ -25,6 +25,7 @@ use crate::built_service::{BuiltServiceChange, SetBuildChange};
 use crate::checks::{ProbeRequest, ResourceRef, VolumeRequest};
 use crate::image_service::ImageServiceChange;
 use crate::rules::{EnvEdit, FieldChange};
+use crate::servers::ServersChange;
 
 #[expect(
     clippy::disallowed_types,
@@ -379,6 +380,8 @@ pub enum Change {
         #[serde(default)]
         limits: BTreeMap<String, String>,
     },
+    /// Choose the nodes a service may use. Its pods are replaced.
+    Servers(ServersChange),
     /// Set the Pod Security level a workload's pods meet (see the `pod_security` module):
     /// `restricted` writes the settings the restricted standard asks for into its pod template;
     /// `baseline` removes the ones that keep an image running as root from starting. The pods
@@ -686,6 +689,8 @@ pub struct ChangeReads {
     pub builds: bool,
     /// The largest node's allocatable memory and CPU.
     pub node_capacity: bool,
+    /// The labels and taints of the nodes.
+    pub servers: bool,
     /// What Zeabur made for a deleted database (see the `made` module).
     pub made: bool,
 }
@@ -707,6 +712,7 @@ impl ChangeReads {
             config_reload: self.config_reload || other.config_reload,
             builds: self.builds || other.builds,
             node_capacity: self.node_capacity || other.node_capacity,
+            servers: self.servers || other.servers,
             made: self.made || other.made,
         }
     }
@@ -758,6 +764,7 @@ impl Change {
             | Self::Scale { .. }
             | Self::Resources { .. }
             | Self::SecurityProfile { .. }
+            | Self::Servers(_)
             | Self::Edit { .. }
             | Self::Create { .. }
             | Self::CreateBuiltService(_)
@@ -811,6 +818,10 @@ impl Change {
             },
             Self::BuildLimits { .. } => ChangeReads {
                 node_capacity: true,
+                ..none
+            },
+            Self::Servers(_) => ChangeReads {
+                servers: true,
                 ..none
             },
             Self::Delete {

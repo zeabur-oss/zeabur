@@ -106,7 +106,7 @@ pub fn admitted(lists: &[Vec<Toleration>], taints: &[Taint]) -> bool {
 /// `list` without the tolerations made for `drop`, and first in it one for each of `taints` that
 /// restricts and that it does not match yet.
 #[must_use]
-pub fn adjusted(list: &[Toleration], drop: Option<&Taint>, taints: &[Taint]) -> Vec<Toleration> {
+pub fn adjusted(list: &[Toleration], drop: &[Taint], taints: &[Taint]) -> Vec<Toleration> {
     let made_for = |t: &Toleration, taint: &Taint| {
         t.key.as_deref() == Some(taint.key.as_str())
             && (t.operator.as_deref() == Some("Exists")
@@ -115,7 +115,7 @@ pub fn adjusted(list: &[Toleration], drop: Option<&Taint>, taints: &[Taint]) -> 
     };
     let kept: Vec<Toleration> = list
         .iter()
-        .filter(|t| drop.is_none_or(|taint| !made_for(t, taint)))
+        .filter(|t| !drop.iter().any(|taint| made_for(t, taint)))
         .cloned()
         .collect();
     taints
@@ -136,7 +136,7 @@ pub fn with_tolerations(
     object: &Value,
     api_version: &str,
     kind: &str,
-    drop: Option<&Taint>,
+    drop: &[Taint],
     taints: &[Taint],
 ) -> Value {
     let mut out = object.clone();
@@ -150,16 +150,28 @@ pub fn with_tolerations(
     out
 }
 
-/// Sets the field at `pointer`, making the objects on the way; an empty list removes it.
+/// Sets the field at `pointer`, making the objects on the way; an empty value removes it.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn set(object: &mut Value, pointer: &str, value: Value) {
+pub(crate) fn set(object: &mut Value, pointer: &str, value: Value) {
     let Some((parent, field)) = pointer.rsplit_once('/') else {
         return;
     };
+    let empty = match &value {
+        Value::Null => true,
+        Value::Array(items) => items.is_empty(),
+        Value::Object(map) => map.is_empty(),
+        Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
+    };
+    if empty {
+        if let Some(map) = object.pointer_mut(parent).and_then(Value::as_object_mut) {
+            map.remove(field);
+        }
+        return;
+    }
     let mut at = object;
     for token in parent.split('/').skip(1) {
         let next = match at {
@@ -170,12 +182,7 @@ fn set(object: &mut Value, pointer: &str, value: Value) {
         let Some(next) = next else { return };
         at = next;
     }
-    let Some(map) = at.as_object_mut() else {
-        return;
-    };
-    if value.as_array().is_some_and(Vec::is_empty) {
-        map.remove(field);
-    } else {
+    if let Some(map) = at.as_object_mut() {
         map.insert(field.to_owned(), value);
     }
 }
@@ -231,6 +238,8 @@ pub fn database_stops(object: &Value) -> Option<bool> {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use super::*;
     use crate::json::apply_patch;
 
@@ -313,13 +322,13 @@ mod tests {
         let gpu = taint("nvidia.com/gpu", "present", "NoSchedule");
         let taints = [own.clone(), gpu];
         let service = json!({"spec": {"template": {"spec": {"containers": []}}}});
-        let chosen = with_tolerations(&service, "apps/v1", "Deployment", None, &taints);
+        let chosen = with_tolerations(&service, "apps/v1", "Deployment", &[], &taints);
         assert_eq!(
             chosen["spec"]["template"]["spec"]["tolerations"],
             json!([{"key": "dedicated", "operator": "Equal", "value": "vps-3"},
                    {"key": "nvidia.com/gpu", "operator": "Equal", "value": "present"}])
         );
-        let left = with_tolerations(&chosen, "apps/v1", "Deployment", Some(&own), &[]);
+        let left = with_tolerations(&chosen, "apps/v1", "Deployment", slice::from_ref(&own), &[]);
         assert_eq!(
             left["spec"]["template"]["spec"]["tolerations"],
             json!([{"key": "nvidia.com/gpu", "operator": "Equal", "value": "present"}]),
@@ -331,7 +340,7 @@ mod tests {
     fn a_database_gets_them_where_its_operator_reads_them() {
         let own = [own_taint("vps-3", "u")];
         let cluster = json!({"spec": {"instances": 1}});
-        let out = with_tolerations(&cluster, "postgresql.cnpg.io/v1", "Cluster", None, &own);
+        let out = with_tolerations(&cluster, "postgresql.cnpg.io/v1", "Cluster", &[], &own);
         assert_eq!(out["spec"]["affinity"]["tolerations"][0]["value"], "vps-3");
 
         let mongo = json!({"spec": {"replsets": [{"name": "rs0"}, {"name": "rs1"}]}});
@@ -339,7 +348,7 @@ mod tests {
             &mongo,
             "psmdb.percona.com/v1",
             "PerconaServerMongoDB",
-            None,
+            &[],
             &own,
         );
         for set in ["/spec/replsets/0", "/spec/replsets/1"] {
@@ -352,7 +361,7 @@ mod tests {
             &out,
             "psmdb.percona.com/v1",
             "PerconaServerMongoDB",
-            Some(&own[0]),
+            &own,
             &[],
         );
         assert_eq!(back, mongo);

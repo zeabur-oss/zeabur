@@ -44,6 +44,7 @@ mod route;
 mod route_backend;
 pub mod rules;
 mod s3_keys;
+pub mod servers;
 mod settings;
 mod shared;
 mod tasks;
