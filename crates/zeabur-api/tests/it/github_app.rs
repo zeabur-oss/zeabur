@@ -527,7 +527,7 @@ mod tests {
             .into_owned();
         cluster.update(|s| {
             s.namespaces
-                .retain(|n| n.metadata.name.as_deref() == Some("shop"))
+                .retain(|n| n.metadata.name.as_deref() == Some("shop"));
         });
         let request = json!({"name": "Zeabur shop", "redirectUrl":
             "https://zeabur.example.com/settings/github-app"});
