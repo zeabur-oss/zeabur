@@ -121,9 +121,11 @@ function PatchUpdate({
   const planner = useDraftPlanner(project)
   const gate = useGate(project, "changeDatabases")
   const label = t("components.updateTo", version)
+  const restarts = t(database.members === 1 ? "db.updateSingle" : "db.updateRolling")
   const review = () =>
     planner.ask(zeabur.planDatabaseUpdate(project, database.engine, database.name, { version }), {
       title: label,
+      summary: { lines: [restarts], action: label },
     })
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card p-5">
@@ -131,9 +133,7 @@ function PatchUpdate({
         <p>
           {engineName(database.engine)} {database.version}
         </p>
-        {database.members === 1 ? (
-          <p className="text-muted-foreground">{t("db.updateSingle")}</p>
-        ) : null}
+        <p className="text-muted-foreground">{restarts}</p>
       </div>
       <GateTip gate={gate}>
         <Button size="sm" type="button" onClick={review}>
@@ -159,19 +159,19 @@ function AutomaticUpdates({
   const planner = useDraftPlanner(project)
   const gate = useGate(project, "changeDatabases")
   const label = t("db.automaticUpdates")
+  const hint = t("db.automaticUpdatesHint", database.members === 1)
   const review = (enabled: boolean) =>
     planner.ask(zeabur.planAutomaticUpdates(project, database.engine, database.name, { enabled }), {
       title: t(enabled ? "draft.turnOn" : "draft.turnOff", label),
+      summary: {
+        lines: [enabled ? hint : t("db.automaticUpdatesOff")],
+        action: t(enabled ? "action.turnOn" : "action.turnOff"),
+      },
     })
   return (
     <ReadOnlySettings value={!gate.open}>
       <Card variant="list">
-        <SettingSwitch
-          label={label}
-          hint={t("db.automaticUpdatesHint", database.members === 1)}
-          checked={checked}
-          onChange={review}
-        />
+        <SettingSwitch label={label} hint={hint} checked={checked} onChange={review} />
       </Card>
       {planner.dialog}
     </ReadOnlySettings>

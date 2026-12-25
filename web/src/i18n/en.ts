@@ -4144,8 +4144,11 @@ export const en = {
   "db.name.long": "At most 30 characters.",
   "db.name.taken": "A database of this name exists.",
   "db.updateSingle":
-    "This database has one member. It will be unavailable while the update restarts it.",
+    "This database has one replica. It is unavailable while the update restarts it.",
+  "db.updateRolling": "The update restarts one replica at a time.",
   "db.automaticUpdates": "Automatic updates",
+  "db.automaticUpdatesOff":
+    "Patch releases no longer install on their own. When one is available, update here.",
   "db.automaticUpdatesHint": (single: boolean) =>
     `Checks for a patch release every day and installs it, ${single ? "with a short interruption" : "replacing one replica at a time"}. Each check sends Percona the database's ID, the Kubernetes version, the platform, the number of replicas and which features are on.`,
   "db.noRedundancy": (backedUp: boolean) =>

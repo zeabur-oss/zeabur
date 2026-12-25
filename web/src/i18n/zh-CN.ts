@@ -3760,8 +3760,10 @@ export const zhCN: Messages = {
   "db.name.invalid": "只能用小写字母、数字和连字符，并以字母开头。",
   "db.name.long": "最多 30 个字符。",
   "db.name.taken": "已经有同名的数据库。",
-  "db.updateSingle": "这个数据库只有一个成员。更新时会重启，期间无法连接。",
+  "db.updateSingle": "这个数据库只有一个副本。更新时会重启，期间无法连接。",
+  "db.updateRolling": "更新时会逐个重启副本。",
   "db.automaticUpdates": "自动更新",
+  "db.automaticUpdatesOff": "之后不会自动安装小版本更新，有新版本时请在这里更新。",
   "db.automaticUpdatesHint": (single) =>
     `每天检查小版本更新，自动安装时${single ? "会短暂中断" : "会逐个更换副本"}。检查时会把数据库 ID、Kubernetes 版本、平台、副本数和启用的功能发送给 Percona。`,
   "db.noRedundancy": (backedUp: boolean) =>

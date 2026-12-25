@@ -74,7 +74,10 @@ function PatchUpdate({
   const gate = useGate(project, "changeObjectStorage")
   const label = t("components.updateTo", version)
   const review = () =>
-    planner.ask(zeabur.planStoreUpdate(project, store.name, { version }), { title: label })
+    planner.ask(zeabur.planStoreUpdate(project, store.name, { version }), {
+      title: label,
+      summary: { lines: [t("s3.updateRestarts")], action: label },
+    })
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card p-5">
       <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">

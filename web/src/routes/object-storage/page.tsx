@@ -761,7 +761,7 @@ function KeyAccess({ project, accessKey }: { project: string; accessKey: AccessK
         <Link
           to="/projects/$project/objects"
           params={{ project }}
-          search={{ object: objectKey(keyAddress(name)) }}
+          search={{ object: objectKey(keyAddress(name)), view: "yaml" }}
           className="self-start type-meta text-muted-foreground underline underline-offset-2 hover:text-main"
         >
           {t("s3.keyYaml")}
