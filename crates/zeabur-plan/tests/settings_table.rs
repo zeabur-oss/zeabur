@@ -429,7 +429,7 @@ mod tests {
             .iter()
             .filter(|o| o.target.kind == kind)
             .find_map(|o| {
-                if let Write::Patch { operations } = &o.write {
+                if let Write::Patch { operations, .. } = &o.write {
                     Some(operations)
                 } else {
                     None
