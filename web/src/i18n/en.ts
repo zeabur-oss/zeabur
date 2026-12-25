@@ -381,7 +381,11 @@ export const en = {
   "addServer.near.why": "Servers that are far apart make the cluster slow.",
   "addServer.ports": "Open these ports between the servers",
   "addServer.ports.toServers": (server: string, ports: string) => `To ${server}: ${ports}`,
+  "addServer.ports.toManagers": (ports: string) =>
+    `To each server that manages the cluster, the new one included: ${ports}`,
   "addServer.ports.everyNode": (ports: string) => `Between all servers: ${ports}`,
+  "addServer.ports.managers": (ports: string) =>
+    `Between the servers that manage the cluster: ${ports}`,
   "addServer.ports.overlay": (port: string) => `Don't open ${port} to the internet`,
   "addServer.existing": (server: string) => `SSH address of ${server}`,
   "addServer.addressUse": "Only fills in the text below. Zeabur doesn't store it.",

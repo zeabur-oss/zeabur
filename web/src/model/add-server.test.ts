@@ -11,11 +11,14 @@ describe("joining a server", () => {
     )
   })
 
-  test("a server that also manages the cluster asks for that role and for etcd's ports", () => {
+  test("a server that also manages the cluster asks for that role, and for etcd's ports in both directions", () => {
     expect(joinCommands({ ...join, role: "server" }).send).toContain("node add --role server |")
     expect(joinPrompt({ ...join, role: "server" })).toContain("Role: server")
-    expect(joinPorts("k3s", "server").toServers).toContain("2379")
-    expect(joinPorts("k3s", "worker").toServers).not.toContain("2379")
+    expect(joinPorts("k3s", "server")).toMatchObject({
+      toServers: "TCP 6443",
+      managers: "TCP 2379, 2380",
+    })
+    expect(joinPorts("k3s", "worker").managers).toBeUndefined()
   })
 
   test.each(["root@203.0.113.10", "vps-1", "deploy@host.example.com", "root@2001:db8::1"])(
