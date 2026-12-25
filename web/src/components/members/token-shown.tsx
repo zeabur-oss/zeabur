@@ -80,7 +80,7 @@ function Address({ value, onValue }: { value: string; onValue: (value: string) =
   const t = useT()
   return (
     <FormField
-      label={t("publicAddresses.apiServer")}
+      label={t("apiTokens.shown.address")}
       hint={t("apiTokens.shown.addressHint")}
       errors={value && !validAddress(value) ? [t("apiTokens.shown.addressProblem")] : []}
     >
@@ -154,7 +154,7 @@ function RequestShown({
   return (
     <div className="flex flex-col gap-5">
       {address ? (
-        <Part label={t("publicAddresses.apiServer")}>
+        <Part label={t("apiTokens.shown.address")}>
           <CopyField value={address} label={t("apiTokens.shown.copyAddress")} />
         </Part>
       ) : null}

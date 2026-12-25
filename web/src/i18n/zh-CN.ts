@@ -1904,6 +1904,7 @@ export const zhCN: Messages = {
   "apiTokens.shown.copyKubeconfig": "复制 kubeconfig",
   "apiTokens.shown.download": "下载文件",
   "apiTokens.shown.token": "令牌",
+  "apiTokens.shown.address": "Kubernetes API 地址",
   "apiTokens.shown.copyAddress": "复制地址",
   "apiTokens.shown.addressHint": "Zeabur 不知道这个集群的公开地址，请填入程序要连接的地址。",
   "apiTokens.shown.addressProblem": "请填入 https 地址，例如 https://203.0.113.10:6443。",

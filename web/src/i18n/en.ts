@@ -2107,6 +2107,7 @@ export const en = {
   "apiTokens.shown.copyKubeconfig": "Copy kubeconfig",
   "apiTokens.shown.download": "Download file",
   "apiTokens.shown.token": "Token",
+  "apiTokens.shown.address": "Kubernetes API address",
   "apiTokens.shown.copyAddress": "Copy address",
   "apiTokens.shown.addressHint":
     "Zeabur doesn't know this cluster's public address. Enter the one the program connects to.",
