@@ -33,16 +33,17 @@ Without this step, admins can also sign in with any passkey, or with a password 
 
 Only if you back up disks. The password `RESTIC_PASSWORD` in the Secret `<disk>-backup` opens the backups of that disk. In v0.3, setting up a disk's backups again after you stopped them replaced it, and the earlier backups could no longer be opened. v0.4.0 keeps the password.
 
-List the disks that are backed up. Each schedule has the name of its Secret:
+List the schedules, each with the Secret that holds its password:
 
 ```sh
-kubectl get schedules.k8up.io -A
+kubectl get schedules.k8up.io -A \
+  -o custom-columns=PROJECT:.metadata.namespace,SCHEDULE:.metadata.name,SECRET:.spec.backend.repoPasswordSecretRef.name
 ```
 
 Print each password and store it outside the cluster, for example in a password manager:
 
 ```sh
-kubectl -n <project> get secret <disk>-backup -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
+kubectl -n <project> get secret <secret> -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
 ```
 
 ### Upgrade Zeabur OSS
@@ -51,6 +52,17 @@ Upgrade Zeabur OSS first, as [Upgrade Zeabur OSS](steps.mdx) shows. Then do the 
 
 ### After you upgrade
 
+#### Take user names and passwords out of repository addresses
+
+Only for a cluster that builds from Git. Zeabur Builder 0.4.0 refuses an address with a user name or password in it, such as `https://name:token@git.example.com/team/web.git`. Check the addresses before you update Zeabur Builder:
+
+```sh
+kubectl get builds.builder.zeabur.com -A \
+  -o custom-columns=PROJECT:.metadata.namespace,BUILD:.metadata.name,URL:.spec.source.git.url
+```
+
+If you find one, put the user name and password in a Secret, as [Build private repositories](https://github.com/zeabur-oss/builder/blob/main/docs/builds/private-repos.mdx#use-credentialsref) shows. The user of an SSH address, such as `git@`, can stay.
+
 #### Save the projects of each GitHub account once
 
 Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step.
@@ -58,11 +70,9 @@ Only for a cluster that deploys private repositories with a GitHub App. Access t
 1. Update Zeabur Builder to 0.4.0. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
 2. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**.
 
-If you write `Build` objects yourself, check their repository addresses before you update Zeabur Builder. Version 0.4.0 refuses an address with a user name or password in it. Put them in a Secret, as [Build private repositories](https://github.com/zeabur-oss/builder/blob/main/docs/builds/private-repos.mdx#use-credentialsref) shows.
-
 #### Save the backup settings of each PostgreSQL database once
 
-Only for PostgreSQL databases with backups. A backup now records where it is stored, so you can still find it after you move the backups to another place. Schedules from v0.3 don't record this yet.
+Only for PostgreSQL databases whose backups you turned on in Zeabur OSS. A backup now records where it is stored, so you can still find it after you move the backups to another place. Schedules from v0.3 don't record this yet.
 
 In each database, open **Backups** and select **Backup settings** in the header of **Backup history**. Leave everything as it is, select **Change backups**, then check the changes and apply them.
 
@@ -82,7 +92,7 @@ If it's listed, delete it:
 kubectl -n observability delete networkpolicy zeabur-log-store
 ```
 
-Then open **Cluster** → **Overview** and select **Limit connections** under **Suggestions**. Until you do, every replica in the cluster can connect to the log store.
+Then open **Cluster** → **Overview** and select **Limit connections** under **Suggestions**, check the change, and select **Apply**. Until you do, every replica in the cluster can connect to the log store.
 
 #### Check the sessions of members whose sign-in you reset
 
@@ -113,10 +123,10 @@ Deleting or stopping something now removes only what Zeabur OSS made for it. Two
 - **The PodConfig of a disk's backups.** After you stop the backups of a disk that you set up in v0.3, delete it before you set them up again:
 
   ```sh
-  kubectl -n <project> delete podconfig <disk>-backup
+  kubectl -n <project> delete podconfig <disk>-backup --ignore-not-found
   ```
 
-- **The Secret of your own certificate**, when you added it together with the service's first domain. After you move that domain to an issuer, delete the Secret that the review says stays:
+- **The Secret of a certificate you added yourself**, when you added it together with the service's first domain. After you move that domain to an issuer, delete the Secret that the review says stays:
 
   ```sh
   kubectl -n <project> delete secret <secret>

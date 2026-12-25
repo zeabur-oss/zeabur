@@ -33,16 +33,17 @@ kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge
 
 只有備份磁碟的叢集要做。磁碟的備份要用 Secret `<磁碟>-backup` 裡的 `RESTIC_PASSWORD` 才能打開。在 v0.3，停止磁碟備份後再重新設定，這個密碼會被換掉，之前的備份就打不開了。v0.4.0 會保留原本的密碼。
 
-先列出有備份的磁碟，排程的名稱就是 Secret 的名稱：
+先列出排程，以及存放密碼的 Secret：
 
 ```sh
-kubectl get schedules.k8up.io -A
+kubectl get schedules.k8up.io -A \
+  -o custom-columns=PROJECT:.metadata.namespace,SCHEDULE:.metadata.name,SECRET:.spec.backend.repoPasswordSecretRef.name
 ```
 
 再逐一印出密碼，存到叢集以外的地方，例如密碼管理工具：
 
 ```sh
-kubectl -n <專案> get secret <磁碟>-backup -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
+kubectl -n <專案> get secret <Secret 名稱> -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
 ```
 
 ### 升級 Zeabur 開源版
@@ -51,6 +52,17 @@ kubectl -n <專案> get secret <磁碟>-backup -o jsonpath='{.data.RESTIC_PASSWO
 
 ### 升級之後
 
+#### 把使用者名稱和密碼移出儲存庫網址
+
+只有從 Git 建置服務的叢集要做。Zeabur Builder 0.4.0 不接受帶有使用者名稱或密碼的網址，例如 `https://name:token@git.example.com/team/web.git`。更新 Zeabur Builder 之前，先檢查網址：
+
+```sh
+kubectl get builds.builder.zeabur.com -A \
+  -o custom-columns=PROJECT:.metadata.namespace,BUILD:.metadata.name,URL:.spec.source.git.url
+```
+
+如果有這樣的網址，把使用者名稱和密碼改放到 Secret，做法見[建置私有儲存庫](https://github.com/zeabur-oss/builder/blob/main/docs/builds/private-repos.mdx#use-credentialsref)。SSH 網址的使用者（例如 `git@`）可以保留。
+
 #### 每個 GitHub 帳號的專案清單都要儲存一次
 
 只有用 GitHub App 部署私有儲存庫的叢集要做。開放 GitHub 儲存庫給專案時，現在認的是專案的 UID，不是名稱。完成下面的步驟之前，私有儲存庫的建置會停下來。開放給所有專案的帳號只要做第一步。
@@ -58,11 +70,9 @@ kubectl -n <專案> get secret <磁碟>-backup -o jsonpath='{.data.RESTIC_PASSWO
 1. 把 Zeabur Builder 更新到 0.4.0。如果是 Zeabur 開源版裝的，到**叢集** → **元件**更新；如果是 Helm、Flux 或 Argo CD 裝的，用那個工具更新。
 2. 打開**叢集** → **設定** → **從 GitHub 部署**。帳號顯示「請確認清單並儲存一次」時，按**選擇專案**，確認清單，再按**檢查變更**和**套用**。
 
-如果你自己寫 `Build` 物件，更新 Zeabur Builder 之前，先檢查裡面的儲存庫網址。0.4.0 不接受帶有使用者名稱或密碼的網址，要改放到 Secret，做法見[建置私有儲存庫](https://github.com/zeabur-oss/builder/blob/main/docs/builds/private-repos.mdx#use-credentialsref)。
-
 #### 每個 PostgreSQL 資料庫的備份設定都要儲存一次
 
-只有開啟備份的 PostgreSQL 資料庫要做。備份現在會記下自己存放在哪裡，之後換了存放位置，還是找得到之前的備份。v0.3 設定的排程還不會記錄。
+只有在 Zeabur 開源版開啟備份的 PostgreSQL 資料庫要做。備份現在會記下自己存放在哪裡，之後換了存放位置，還是找得到之前的備份。v0.3 設定的排程還不會記錄。
 
 到每個資料庫的**備份**，在**備份紀錄**的標題列按**備份設定**。什麼都不用改，直接按**變更備份**，看過列出的變更後套用。
 
@@ -82,7 +92,7 @@ kubectl -n observability get networkpolicy zeabur-log-store --ignore-not-found
 kubectl -n observability delete networkpolicy zeabur-log-store
 ```
 
-接著到**叢集** → **概覽**，在**建議**按**限制連線**。完成之前，叢集裡的任何副本都能連到日誌儲存服務。
+接著到**叢集** → **概覽**，在**建議**按**限制連線**，看過變更後按**套用**。完成之前，叢集裡的任何副本都能連到日誌儲存服務。
 
 #### 檢查重設過登入的成員還有沒有舊的工作階段
 
@@ -113,10 +123,10 @@ kubectl -n zeabur-identity delete grants.identity.zeabur.com <名稱>
 - **磁碟備份的 PodConfig**：停止 v0.3 設定的磁碟備份之後，如果要重新設定，先刪除這個物件：
 
   ```sh
-  kubectl -n <專案> delete podconfig <磁碟>-backup
+  kubectl -n <專案> delete podconfig <磁碟>-backup --ignore-not-found
   ```
 
-- **你自己的憑證的 Secret**：只有和服務的第一個網域一起加入的憑證會這樣。把這個網域改用簽發者的憑證之後，刪除檢查變更時列為保留的 Secret：
+- **存放自備憑證的 Secret**：只有和服務的第一個網域一起加入的憑證會這樣。把這個網域改用簽發者的憑證之後，刪除檢查變更時列為保留的 Secret：
 
   ```sh
   kubectl -n <專案> delete secret <Secret 名稱>
