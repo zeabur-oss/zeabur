@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import { expect, test } from "../fixtures"
+import { expect, filesIdle, test } from "../fixtures"
 
 const web = "/projects/shop/services/Deployment/web"
 
@@ -34,8 +34,7 @@ async function scratch(page: Page, address: string, ...files: string[]) {
 /** Drops files from the desktop on the list. */
 async function drop(page: Page, names: string[], text = "text") {
   if (names.length === 0) return
-  // The list takes no files while an earlier change still runs.
-  await expect(page.getByText(/^(Uploading|Creating)/)).toHaveCount(0)
+  await filesIdle(page)
   const dataTransfer = await page.evaluateHandle(
     ([names, text]) => {
       const data = new DataTransfer()
@@ -175,6 +174,22 @@ test("a name that is taken is asked about before anything is written", async ({ 
   await expect(dialog(page, "report.txt")).toContainText("third")
 })
 
+test("a new folder is renamed from its menu", async ({ page }) => {
+  await scratch(page, `${web}?tab=files&path=/tmp`)
+  await panel(page).getByRole("button", { name: "New", exact: true }).click()
+  await item(page, "New folder").click()
+  const field = page.getByRole("textbox", { name: "New name" })
+  await field.fill("reports")
+  await page.keyboard.press("Enter")
+  await filesIdle(page)
+  await row(page, "reports").click({ button: "right" })
+  await item(page, "Rename").click()
+  await field.fill("reports 2024")
+  await page.keyboard.press("Enter")
+  await expect(row(page, "reports 2024")).toBeVisible()
+  await expect(row(page, "reports")).toHaveCount(0)
+})
+
 test("an entry is dragged into a folder, and the menu cuts and pastes it back", async ({
   page,
 }) => {
@@ -182,6 +197,7 @@ test("an entry is dragged into a folder, and the menu cuts and pastes it back", 
   await panel(page).getByRole("button", { name: "New", exact: true }).click()
   await item(page, "New folder").click()
   await page.getByRole("textbox", { name: "New name" }).press("Enter")
+  await filesIdle(page)
   await row(page, "moved.txt").dragTo(row(page, "new-folder"))
   await expect(row(page, "moved.txt")).toHaveCount(0)
 
@@ -200,6 +216,7 @@ test("a move can be taken back, and a copy keeps what is put in it", async ({ pa
   await panel(page).getByRole("button", { name: "New", exact: true }).click()
   await item(page, "New folder").click()
   await page.getByRole("textbox", { name: "New name" }).press("Enter")
+  await filesIdle(page)
   await row(page, "moved.txt").dragTo(row(page, "new-folder"))
   await expect(row(page, "moved.txt")).toHaveCount(0)
   const undo = page.getByRole("button", { name: "Undo", exact: true })

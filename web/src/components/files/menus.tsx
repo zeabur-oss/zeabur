@@ -1,4 +1,4 @@
-import { Fragment, type ComponentType, type SVGProps } from "react"
+import { Fragment, useRef, type ComponentType, type SVGProps } from "react"
 import { createPortal } from "react-dom"
 
 import {
@@ -29,18 +29,27 @@ export interface Item {
   label: string
   keys?: string
   destructive?: boolean
+  /** It opens a field that takes the keyboard. */
+  takesFocus?: boolean
   run: () => void
 }
 
 /** Groups of items with a line between them; an empty group is left out. */
-export function Items({ groups }: { groups: Item[][] }) {
+export function Items({ groups, onChoose }: { groups: Item[][]; onChoose?: (item: Item) => void }) {
   return groups
     .filter((group) => group.length > 0)
     .map((group, index) => (
       <Fragment key={group[0]?.label}>
         {index > 0 ? <MenuSeparator /> : null}
         {group.map((item) => (
-          <MenuItem key={item.label} aria-label={item.label} onClick={item.run}>
+          <MenuItem
+            key={item.label}
+            aria-label={item.label}
+            onClick={() => {
+              onChoose?.(item)
+              item.run()
+            }}
+          >
             <item.icon
               aria-hidden="true"
               className={item.destructive ? "text-fail-strong" : undefined}
@@ -75,9 +84,11 @@ export function PointMenu({
 }: {
   opened: Opened | undefined
   onClose: () => void
-  /** Where the keyboard goes when it closes; `false` leaves it. */
-  focusAfter: () => HTMLElement | null | false
+  /** Where the keyboard goes when it closes, unless the chosen item takes it. */
+  focusAfter: () => HTMLElement | null
 }) {
+  /** The opening whose chosen item took the keyboard. */
+  const taken = useRef<Opened>(undefined)
   if (!opened) return null
   // In the body: a container query makes its own box the origin of a fixed place.
   return createPortal(
@@ -95,8 +106,16 @@ export function PointMenu({
         aria-hidden="true"
         className="pointer-events-none fixed top-(--y) left-(--x)"
       />
-      <MenuContent align={opened.align} finalFocus={focusAfter}>
-        <Items groups={opened.groups} />
+      <MenuContent
+        align={opened.align}
+        finalFocus={() => (taken.current === opened ? false : focusAfter())}
+      >
+        <Items
+          groups={opened.groups}
+          onChoose={(item) => {
+            if (item.takesFocus) taken.current = opened
+          }}
+        />
       </MenuContent>
     </Menu>,
     document.body,
