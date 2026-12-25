@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { serviceVulnerabilitiesQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { FactValue, LineButton, OverviewFact } from "@/components/overview-card"
@@ -20,13 +20,15 @@ type Found = Schemas.ServiceVulnerabilities
 export function VulnerabilityFact({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const { data, error } = useQuery(serviceVulnerabilitiesQuery(project, service.kind, service.name))
-  if (!data)
-    return error ? (
+  const query = useQuery(serviceVulnerabilitiesQuery(project, service.kind, service.name))
+  if (isUnread(query))
+    return (
       <OverviewFact label={t("vuln.row")}>
         <FactValue>{t("vuln.unread")}</FactValue>
       </OverviewFact>
-    ) : null
+    )
+  const { data } = query
+  if (!data) return null
   if (data.error?.code === 404) return null
   const clean = data.vulnerabilities.length + data.secrets.length + data.errors.length === 0
   return (

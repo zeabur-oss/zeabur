@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
-import { isStatus } from "@/api/client"
+import { isStatus, isUnread } from "@/api/client"
 import { tokenRightsQuery } from "@/api/members"
 import { bounded } from "@/components/plan/groups"
 import { Problem } from "@/components/problem"
@@ -13,10 +13,15 @@ import { rightsLines, type TokenPlace } from "@/model/api-tokens"
 /** Nothing while the rights agree with the roles. */
 export function TokenRights({ name }: { name: string }) {
   const t = useT()
-  const { data, error } = useQuery(tokenRightsQuery(name))
-  if (isStatus(error, 403))
-    return <p className="text-sm text-secondary">{t("tokenRights.unread")}</p>
-  if (!data) return error ? <Problem error={error} /> : null
+  const query = useQuery(tokenRightsQuery(name))
+  if (isUnread(query))
+    return isStatus(query.error, 403) ? (
+      <p className="text-sm text-secondary">{t("tokenRights.unread")}</p>
+    ) : (
+      <Problem error={query.error} />
+    )
+  const { data } = query
+  if (!data) return null
   if (data.places.length === 0 && data.notChecked === 0) return null
   return (
     <section aria-label={t("tokenRights.title")} className="flex flex-col gap-3 text-sm">
