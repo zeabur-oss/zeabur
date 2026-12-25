@@ -111,7 +111,7 @@ If the original project still exists, the backup restores to a new project while
 
 ### Check the project
 
-Once the restore finishes, its row under **Restore** has **Open project**. The rows below it say what the restore left as it was.
+Once the restore finishes, its row under **Restore** has **Open project**. The rows below it say what to do about scheduled jobs and domains.
 
 1. Click **Open project**. Check that the service replicas are ready, volumes are mounted, and data is correct. For data backed up by the database itself, follow [the database's restore steps](../deploy/databases.mdx).
 2. If you restored to a new project, its services may still use addresses in the original project. Change them in each service's [variables](../configure/variables.mdx).

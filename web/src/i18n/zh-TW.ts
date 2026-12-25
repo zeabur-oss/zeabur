@@ -3255,7 +3255,7 @@ export const zhTW: Messages = {
   "clusterBackups.copy.sameName": (source) =>
     `${source} 已經不存在，備份會用原本的名稱還原。如果套用前又有人建立了同名專案，裡面已有的內容會保留，只還原缺少的部分。`,
   "clusterBackups.copy.domainsStay": (source, into) =>
-    `網域會留在 ${source}，${into} 的服務也可能還在用它的位址。還原後，可以到各個服務的頁面修改網域和位址。`,
+    `網域會留在 ${source}，${into} 的服務也可能還在用原專案的位址。還原後，可以到各個服務的頁面修改網域和位址。`,
   "clusterBackups.copy.domainsLast": (routes) =>
     `網域不會跟著還原（${routes}）。確認專案無誤後，再按「接回網域」。`,
   "clusterBackups.copy.domainsLastAny": "網域不會跟著還原。確認專案無誤後，再按「接回網域」。",
