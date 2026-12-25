@@ -9,12 +9,12 @@ description: 了解登入、機密、變更套用、終端機與主機的權限�
 
 ## 登入與認證資訊
 
-叢集內的 Zeabur 開源版透過 Zeabur Identity 登入。面板不存主機的 SSH 金鑰，面板自己的帳號也不能讀寫專案，每個請求都用登入者自己的權限。如果有人控制了面板，就能用當時登入者的身分操作，所以平常請用一般帳號，要管理叢集時再登入管理員帳號。
+叢集內的 Zeabur 開源版透過 Zeabur Identity 登入。面板不存伺服器的 SSH 金鑰，面板自己的帳號也不能讀寫專案，讀寫專案和叢集都用登入者自己的權限。如果有人控制了面板，就能用當時登入者的身分操作，所以平常請用一般帳號，要管理叢集時再登入管理員帳號。
 
-面板自己的帳號是 chart 建立的 ServiceAccount，副本會掛載它的 token。這個帳號有兩個 RoleBinding，都不在專案裡：
+面板自己的帳號是 chart 建立的 ServiceAccount，Zeabur 開源版的副本會掛載它的 token。這個帳號有兩個 RoleBinding，都不在專案裡：
 
-- 在 `zeabur-terminals` Namespace 建立、查看和刪除副本，並在裡面執行指令，用來開 [kubectl 終端機](#kubectl-終端機)。建立前會先確認登入者有權限。
-- 在 Zeabur 開源版的 Namespace 讀取和更新 ConfigMap `zeabur-catalog`。上次讀到的 Zeabur Catalog 內容存在這裡，重新啟動或連不上 Zeabur Catalog 時還能使用。
+- 在 `zeabur-terminals` Namespace 建立、檢視和刪除副本，並在裡面執行指令，用來開啟 [kubectl 終端機](#kubectl-終端機)。建立前會先確認登入者有權限。
+- 在 Zeabur 開源版的 Namespace 讀取和更新 ConfigMap `zeabur-catalog`。上次讀到的 Zeabur Catalog 內容存在這裡，重新啟動後，或連不上 Zeabur Catalog 時，仍能使用。
 
 登入工作階段只存在伺服器程序的記憶體裡，Zeabur 開源版重新啟動後要重新登入。
 

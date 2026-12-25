@@ -215,6 +215,6 @@ sudo zeatend uninstall
 - Zeabur 开源版再次出现：检查 Flux、Argo CD、K3s/RKE2 HelmChart 或自动化中是否仍有安装来源。先移除来源，再用原管理工具卸载。
 - Namespace 卡在 `Terminating`：查看 Namespace 状态和残留对象的 finalizers，先恢复对应的控制器，或让控制器完成清理，不要直接移除存储或数据库 finalizer。
 - 服务网址在移除后失效：对比 Ingress／HTTPRoute、ingress controller、Gateway、证书和后端副本，确认没有一起删除共同依赖的组件。
-- 成员无法操作，但服务正常：chart 的成员角色已移除，保留的 binding 不再授予任何权限，按替代 RBAC 重新授权。
+- 成员无法操作，但服务正常：chart 的成员角色已移除，保留的 binding 不再授予任何权限。请按替代 RBAC 重新授权。
 
 需要重新安装管理界面时，使用[已有集群流程](../install/existing-cluster.mdx)，不要删除现有项目后再重新创建。

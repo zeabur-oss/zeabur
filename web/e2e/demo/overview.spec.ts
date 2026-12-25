@@ -86,7 +86,7 @@ test("the evidence of a cause opens beside the page", async ({ page }) => {
 test("wherever the diagnosis can be copied, the page says that logs come with it", async ({
   page,
 }) => {
-  const note = "logs are copied as they are"
+  const note = "Logs are copied as they are"
   await page.route(
     "**/api/v1/projects/shop",
     change<Schemas.ProjectDocument>((body) => {

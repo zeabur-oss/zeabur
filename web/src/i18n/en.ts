@@ -5427,7 +5427,7 @@ export const en = {
   "fixer.clusterAdmin.lead": "This needs a cluster administrator: ",
   "diagnosis.copy": "Copy diagnosis",
   "diagnosis.copyNote":
-    "Variable values in the settings are hidden, but logs are copied as they are, so read them before you paste.",
+    "Variable values in the settings are hidden. Logs are copied as they are, so check them before you paste.",
   "diagnosis.copyFailed": "Couldn't copy the diagnosis. Try again.",
   "wrongPort.use": (port: number) => `Use port ${port}`,
   "wrongPort.plan": (service: string, port: number) => `Use port ${port} for ${service}`,

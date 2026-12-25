@@ -9,9 +9,9 @@ description: 了解登录、机密、应用变更、终端和主机的权限及�
 
 ## 登录与凭证
 
-集群内的 Zeabur 开源版通过 Zeabur Identity 登录。面板不保存服务器的 SSH 密钥，面板自己的账号也不能读写项目，每个请求都用登录者自己的权限。如果有人控制了面板，就能以当时登录者的身份操作，所以平时请用普通账号，要管理集群时再登录管理员账号。
+集群内的 Zeabur 开源版通过 Zeabur Identity 登录。面板不保存服务器的 SSH 密钥，面板自己的账号也不能读写项目，读写项目和集群都用登录者自己的权限。如果有人控制了面板，就能以当时登录者的身份操作，所以平时请用普通账号，要管理集群时再登录管理员账号。
 
-面板自己的账号是 chart 创建的 ServiceAccount，副本会挂载它的 token。这个账号有两个 RoleBinding，都不在项目里：
+面板自己的账号是 chart 创建的 ServiceAccount，Zeabur 开源版的副本会挂载它的 token。这个账号有两个 RoleBinding，都不在项目里：
 
 - 在 `zeabur-terminals` Namespace 中创建、查看和删除副本，并在其中运行命令，用来打开 [kubectl 终端](#kubectl-终端)。创建前会先确认登录者有权限。
 - 在 Zeabur 开源版的 Namespace 中读取和更新 ConfigMap `zeabur-catalog`。上次读到的 Zeabur Catalog 内容保存在这里，重启后或连不上 Zeabur Catalog 时仍能使用。
