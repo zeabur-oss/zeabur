@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
+import { backupCron, newTime } from "@/lib/backup-time"
 import {
   covers,
   insideCluster,
@@ -128,16 +129,16 @@ describe("the location form", () => {
 })
 
 describe("the schedule form", () => {
-  test("starts daily at 03:00 UTC, kept a week, for the whole cluster", () => {
+  test("starts daily at 02:00 of the browser, kept a week, for the whole cluster", () => {
     expect(scheduleForm(undefined)).toEqual({
-      time: { weekly: false, day: 0, minute: 180 },
+      time: newTime(),
       keepDays: 7,
       scope: "cluster",
       namespaces: [],
     })
     expect(scheduleRequest(scheduleForm(undefined), undefined)).toEqual({
       op: "schedule",
-      cron: "0 3 * * *",
+      cron: backupCron(newTime()),
       keepDays: 7,
       namespaces: [],
     })
