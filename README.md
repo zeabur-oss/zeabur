@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/cover-dark.avif">
-  <img alt="Zeabur OSS: let AI deploy, no DevOps team required. Below, the dashboard lists a service's deployments, each with a button to roll back to it." src="docs/images/cover-light.avif">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/cover-en-dark.avif">
+  <img alt="Zeabur OSS: let AI deploy, no DevOps team required. Below, the dashboard lists a service's deployments, each with a button to roll back to it." src="docs/images/cover-en-light.avif">
 </picture>
 
 **English** · [繁體中文](README.zh-TW.md) · [简体中文](README.zh-CN.md)
