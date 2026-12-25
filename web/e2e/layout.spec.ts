@@ -157,10 +157,10 @@ test.describe("in a project with many services", () => {
       expect(height).toBe(inner)
       expect(await mainOverflows(page)).toBe(false)
 
-      // A table scrolls inside its own frame; a phone lists the first few services, and all of
-      // them in the page, which main scrolls.
+      // A table scrolls inside its own frame; on a phone, once all its rows are listed, main
+      // scrolls.
       let scroller = page.locator("main")
-      if (width < 768) await page.getByRole("button", { name: /^Show all/ }).click()
+      if (width < 768) await page.getByRole("button", { name: /^Show \d+ more services$/ }).click()
       else scroller = services(page).locator("..")
       await scroller.hover()
       await page.mouse.wheel(0, 2000)

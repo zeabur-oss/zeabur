@@ -16,11 +16,12 @@ import { present } from "./present.ts"
 //   ZEABUR_E2E_SECRET_VALUE  one of its values                     (default zeabur-e2e-secret)
 //   ZEABUR_E2E_UNCHECKED     a service with no traffic check, as Kind/name (optional)
 //   ZEABUR_E2E_OTHER         another project with a service        (default zeabur-e2e-second)
+//   ZEABUR_E2E_CROWDED       a project with more than 10 services   (optional)
 //
 // The demo server: ZEABUR_E2E_NAMESPACE=shop ZEABUR_E2E_SERVICE=api
 // ZEABUR_E2E_POD=api-5f6b7-k2m4p ZEABUR_E2E_LOG_LINE="GET /products" ZEABUR_E2E_FAILING=worker
 // ZEABUR_E2E_SECRET=db-credentials ZEABUR_E2E_SECRET_VALUE=correct-horse-battery-staple
-// ZEABUR_E2E_UNCHECKED=StatefulSet/db ZEABUR_E2E_OTHER=analytics
+// ZEABUR_E2E_UNCHECKED=StatefulSet/db ZEABUR_E2E_OTHER=analytics ZEABUR_E2E_CROWDED=analytics
 const env = (name: string, fallback = "") => process.env[name] ?? fallback
 const namespace = env("ZEABUR_E2E_NAMESPACE")
 const pod = env("ZEABUR_E2E_POD")
@@ -31,6 +32,7 @@ const secret = env("ZEABUR_E2E_SECRET", "talker-secret")
 const secretValue = env("ZEABUR_E2E_SECRET_VALUE", "zeabur-e2e-secret")
 const unchecked = env("ZEABUR_E2E_UNCHECKED")
 const otherProject = env("ZEABUR_E2E_OTHER", "zeabur-e2e-second")
+const crowded = env("ZEABUR_E2E_CROWDED")
 const project = `/projects/${encodeURIComponent(namespace)}`
 
 test.beforeAll(() => {
@@ -268,22 +270,9 @@ test("the map draws the services; the quick look opens the service page and Back
   await expect(page.getByRole("complementary", { name: `Quick look: ${healthy}` })).toBeVisible()
 })
 
-test("the services list filters and sorts", async ({ page }) => {
+test("the services list sorts by name", async ({ page }) => {
   await page.goto(`${project}?view=list`)
   const table = page.getByRole("table", { name: "Services" })
-  await expect(table.getByRole("link", { name: new RegExp(`^${healthy}\\b`) })).toBeVisible()
-
-  await page.getByRole("button", { name: /^Needs attention/ }).click()
-  await expect(page).toHaveURL(/status=attention/)
-  await expect(table.getByRole("link", { name: new RegExp(`^${failing}\\b`) })).toBeVisible()
-  await expect(table.getByRole("link", { name: new RegExp(`^${healthy}\\b`) })).toHaveCount(0)
-  await page.getByRole("button", { name: "All", exact: true }).click()
-
-  await page.getByRole("searchbox", { name: "Filter services" }).fill(healthy)
-  await expect(page).toHaveURL(new RegExp(`q=${healthy}`))
-  await expect(table.getByRole("link", { name: new RegExp(`^${failing}\\b`) })).toHaveCount(0)
-  await page.getByRole("searchbox", { name: "Filter services" }).fill("")
-
   await table.getByRole("button", { name: "Name" }).click()
   await expect(page).toHaveURL(/sort=name/)
   await expect(table.getByRole("columnheader", { name: "Name" })).toHaveAttribute(
@@ -450,25 +439,25 @@ test("a Secret's values appear only when revealed; they and the log filter stay 
 })
 
 test("the services search box follows the URL on Back and Forward", async ({ page }) => {
-  await page.goto(`${project}?view=list`)
-  const box = page.getByRole("searchbox", { name: "Filter services" })
+  test.skip(!crowded, "ZEABUR_E2E_CROWDED is not set")
+  const list = `/projects/${encodeURIComponent(crowded)}?view=list`
+  await page.goto(list)
+  const box = page.getByRole("searchbox", { name: "Search by name, image or domain" })
   const table = page.getByRole("table", { name: "Services" })
-  const healthyRow = table.getByRole("link", {
-    name: new RegExp(`^${healthy}\\b`),
-  })
-  await box.fill(failing)
-  await expect(page).toHaveURL(new RegExp(`q=${failing}`))
-  await expect(healthyRow).toHaveCount(0)
+  const rows = table.getByRole("row")
+  await box.fill("no-such-service")
+  await expect(page).toHaveURL(/q=no-such-service/)
+  await expect(table).toHaveCount(0)
 
-  await page.goto(`${project}?view=list`)
+  await page.goto(list)
   await expect(page).not.toHaveURL(/q=/)
   await expect(box).toHaveValue("")
-  await expect(healthyRow).toBeVisible()
+  await expect(rows.nth(1)).toBeVisible()
 
   await page.goBack()
-  await expect(page).toHaveURL(new RegExp(`q=${failing}`))
-  await expect(box).toHaveValue(failing)
-  await expect(healthyRow).toHaveCount(0)
+  await expect(page).toHaveURL(/q=no-such-service/)
+  await expect(box).toHaveValue("no-such-service")
+  await expect(table).toHaveCount(0)
 
   await page.goForward()
   await expect(page).not.toHaveURL(/q=/)

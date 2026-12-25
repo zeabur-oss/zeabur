@@ -1,20 +1,30 @@
 import { expect, test } from "bun:test"
 
 import {
-  compareRows,
+  foldedLength,
   rowHealthy,
   rowKey,
   rowName,
   rowNeedsAttention,
   rowsOf,
+  rowType,
+  rowUsage,
+  sortRows,
 } from "@/model/service-rows"
-import { database, pod, service } from "@/test/fixtures"
+import { database, origin, pod, project, projectUsage, service } from "@/test/fixtures"
+
+const network = project()
 
 test("databases are rows next to the workloads, sorted by status with them", () => {
-  const rows = rowsOf(
-    [service({ name: "web" })],
-    [database({ name: "orders", status: { health: "warn", word: "degraded" } })],
-  ).toSorted((a, b) => compareRows("status", a, b))
+  const rows = sortRows(
+    rowsOf(
+      [service({ name: "web" })],
+      [database({ name: "orders", status: { health: "warn", word: "degraded" } })],
+    ),
+    "status",
+    false,
+    { network },
+  )
   expect(rows.map(rowName)).toEqual(["orders", "web"])
   expect(rowNeedsAttention(rows[0])).toBe(true)
   expect(rowHealthy(rows[1])).toBe(true)
@@ -25,11 +35,82 @@ test("a database and a workload of one name are different rows", () => {
   expect(rowKey(web)).not.toBe(rowKey(db))
 })
 
-test("a database sorts by its own restarts and ready members", () => {
-  const [web, db] = rowsOf(
-    [service({ name: "web", pods: [pod({ restarts: 1 })] })],
-    [database({ name: "pg", members: 2, ready: 1, pods: [pod({ restarts: 4 })] })],
+test("a service has the first type that fits it", () => {
+  const exposed = project({
+    endpoints: [
+      {
+        name: "game",
+        origin: { kind: "Service", name: "game" },
+        provenance: {},
+        type: "LoadBalancer",
+        ports: [
+          { port: 25565, protocol: "TCP", nodePort: 30565, origin: origin("Service", "game") },
+        ],
+      },
+    ],
+  })
+  const [store, job, site, game, worker] = rowsOf(
+    [
+      service({ name: "cache", dataStore: "redis", routeNames: ["cache"] }),
+      service({ name: "report", kind: "CronJob", routeNames: ["report"] }),
+      service({ name: "site", routeNames: ["site"] }),
+      service({ name: "game", endpointNames: ["game"] }),
+      service({ name: "worker" }),
+    ],
+    [],
   )
-  expect(compareRows("restarts", web, db)).toBeLessThan(0)
-  expect(compareRows("ready", db, web)).toBeLessThan(0)
+  expect(rowType(exposed, store)).toBe("data")
+  expect(rowType(exposed, job)).toBe("jobs")
+  expect(rowType(exposed, site)).toBe("domain")
+  expect(rowType(exposed, game)).toBe("domain")
+  expect(rowType(exposed, worker)).toBe("internal")
+  const [db] = rowsOf([], [database({ name: "orders" })])
+  expect(rowType(exposed, db)).toBe("data")
+})
+
+const sample = (name: string, memory: number) => ({
+  pod: name,
+  containers: [],
+  origin: origin("Pod", name),
+  cpuMillicores: 10,
+  memoryBytes: memory,
+})
+
+test("usage is of all the running pods, and is unknown rather than zero without them", () => {
+  const usage = projectUsage({ pods: { items: [sample("a", 100), sample("b", 50)] } })
+  const of = (...names: string[]) =>
+    rowUsage(rowsOf([service({ pods: names.map((name) => pod({ name })) })], [])[0], usage)?.memory
+  expect(of("a", "b")).toBe(150)
+  expect(of("a", "unsampled")).toBe(undefined)
+  expect(of()).toBe(undefined)
+})
+
+test("numbers start from the largest, and unmeasured rows are last in both orders", () => {
+  const usage = projectUsage({ pods: { items: [sample("small", 1), sample("large", 9)] } })
+  const rows = rowsOf(
+    ["none", "small", "large"].map((name) =>
+      service({ name, pods: name === "none" ? [] : [pod({ name })] }),
+    ),
+    [],
+  )
+  const names = (reversed: boolean) =>
+    sortRows(rows, "memory", reversed, { network, usage }).map(rowName)
+  expect(names(false)).toEqual(["large", "small", "none"])
+  expect(names(true)).toEqual(["small", "large", "none"])
+})
+
+test("a database sorts by its own restarts", () => {
+  const rows = rowsOf(
+    [service({ name: "web", pods: [pod({ restarts: 1 })] })],
+    [database({ name: "pg", pods: [pod({ restarts: 4 })] })],
+  )
+  expect(sortRows(rows, "restarts", false, { network }).map(rowName)).toEqual(["pg", "web"])
+})
+
+test("the fold keeps every row that needs attention in the list", () => {
+  const healthy = Array.from({ length: 30 }, (_, i) => service({ name: `s${i}` }))
+  const broken = service({ name: "broken", status: { health: "fail", word: "failed" } })
+  expect(foldedLength(rowsOf(healthy, []))).toBe(20)
+  const rows = rowsOf([...healthy.slice(0, 25), broken, ...healthy.slice(25)], [])
+  expect(rows.slice(0, foldedLength(rows)).map(rowName)).toContain("broken")
 })

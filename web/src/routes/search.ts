@@ -1,5 +1,6 @@
 import * as z from "zod/mini"
 
+import type { RowSort, RowType } from "@/model/service-rows"
 import { ranges, splits, type Range, type Split } from "@/model/usage"
 
 /** A service's tabs, in their order. */
@@ -245,8 +246,15 @@ export const projectsSearch = z.object({
 export type ProjectsSearch = z.output<typeof projectsSearch>
 
 const statusFilters = ["attention", "healthy"] as const
-const sortKeys = ["name", "status", "ready", "restarts", "kind"] as const
-export type SortKey = (typeof sortKeys)[number]
+const typeFilters = ["domain", "internal", "data", "jobs"] as const satisfies readonly RowType[]
+const sortKeys = [
+  "name",
+  "status",
+  "domain",
+  "restarts",
+  "cpu",
+  "memory",
+] as const satisfies readonly RowSort[]
 const projectViews = ["map", "list"] as const
 export type ProjectView = (typeof projectViews)[number]
 
@@ -259,7 +267,7 @@ export const projectSearch = z.object({
   events: choice(["all"]),
   q: text,
   status: choice(statusFilters),
-  kind: text,
+  type: choice(typeFilters),
   sort: choice(sortKeys),
   desc: flag,
 })
