@@ -146,6 +146,31 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/backups/deleted-projects:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The projects that no longer exist and that a backup can still bring back, read as the person,
+        who must be able to create a `DownloadRequest` in Velero's namespace. Searches the ten newest
+        backups that finished.
+      operationId: listDeletedBackupProjects
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeletedProjects"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/backups/plan:
     post:
       tags:
@@ -187,63 +212,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/backups/targets:
-    get:
-      tags:
-      - cluster
-      summary: >-
-        Every adopted project's failing and unreadable backup targets, read as the
-        person.
-      operationId: getClusterBackupTargets
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClusterBackupTargets"
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/cluster/backups/{backup}/deleted-projects":
+  /api/v1/cluster/backups/projects:
     get:
       tags:
       - cluster
       summary: |-
-        The projects in `backup` that no longer exist in the cluster: each comes back under its own
-        name. Read as the person, who must be able to create a `DownloadRequest` in Velero's
-        namespace.
-      operationId: listDeletedBackupProjects
-      parameters:
-      - name: backup
-        in: path
-        description: The backup
-        required: true
-        schema:
-          type: string
+        Every adopted project with how far back it can be restored and how the backups of its data
+        stand, read as the person. What could not be read of one is in its `errors`.
+      operationId: listClusterBackupProjects
       responses:
         "200":
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DeletedProjects"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "503":
+                $ref: "#/components/schemas/ClusterBackupProjects"
+        "401":
           content:
             application/problem+json:
               schema:
@@ -285,6 +268,42 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/backups/{backup}/projects":
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The projects `backup` can bring back, read as the person. `404` for a backup that Velero does
+        not hold, or that left nothing to restore.
+      operationId: listProjectsOfClusterBackup
+      parameters:
+      - name: backup
+        in: path
+        description: The backup
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupHolds"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
           content:
             application/problem+json:
               schema:
@@ -7533,8 +7552,12 @@ components:
       - state
       - scheduledBy
       - points
+      - backedUp
       - errors
       properties:
+        backedUp:
+          type: boolean
+          description: A finished backup of it exists, by any provider, also one older than `points`.
         errors:
           type: array
           items:
@@ -7591,6 +7614,33 @@ components:
       - stays
       - goes
       - unknown
+    BackupHolds:
+      type: object
+      description: What one backup can bring back.
+      required:
+      - point
+      - live
+      - deleted
+      - errors
+      properties:
+        deleted:
+          type: array
+          items:
+            type: string
+          description: The projects that no longer exist, by name. Each comes back under its own name.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Why the projects that no longer exist could not be looked for.
+        live:
+          type: array
+          items:
+            type: string
+          description: The projects that exist, by name. Each comes back as a new project beside it.
+        point:
+          $ref: "#/components/schemas/ProjectRestorePoint"
+          description: The backup as a time to restore to.
     BackupKeys:
       oneOf:
       - type: object
@@ -7640,6 +7690,57 @@ components:
       - failed
       - running
       - unknown
+    BackupProject:
+      type: object
+      description: One project, as the cluster's backups hold it.
+      required:
+      - project
+      - points
+      - scheduled
+      - data
+      - targets
+      - errors
+      properties:
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it was created. An older backup may hold another project of the same name.
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectData"
+          description: Its volumes and databases, with how the backups of each stand.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read of the project's backups.
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectRestorePoint"
+          description: The backups it can be restored from, newest first, partly failed ones too.
+        project:
+          type: string
+          description: The project's namespace.
+        restorableTo:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the newest succeeded Velero backup that holds it ended. Absent without one, and when
+            `errors` say why it is not known.
+        scheduled:
+          type: boolean
+          description: An active Velero schedule covers it.
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackupCoverage"
+          description: What fails or cannot be read, failing ones first.
     BackupProvider:
       type: object
       description: One backup provider of this build.
@@ -7919,6 +8020,14 @@ components:
         health:
           $ref: "#/components/schemas/Health"
           description: How it shows.
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            For `failed` and `locationUnavailable`: when the first backup of the current run of
+            failures started. Absent when none has failed yet.
         state:
           $ref: "#/components/schemas/VerdictState"
           description: The state.
@@ -10525,24 +10634,17 @@ components:
         nameSource:
           $ref: "#/components/schemas/NameSource"
           description: Where `name` comes from.
-    ClusterBackupTargets:
+    ClusterBackupProjects:
       type: object
-      description: The projects whose backups need a look.
+      description: Every project, as the cluster's backups hold it.
       required:
-      - projects
-      - read
+      - items
       properties:
-        projects:
+        items:
           type: array
           items:
-            $ref: "#/components/schemas/ProjectBackupTargets"
-          description: |-
-            Projects with a failing or unknown target, or whose backups could not be read in full, the
-            most failing first.
-        read:
-          type: integer
-          description: How many projects were read.
-          minimum: 0
+            $ref: "#/components/schemas/BackupProject"
+          description: The projects, by name.
     ClusterBackups:
       type: object
       description: The cluster's backups as Velero keeps them.
@@ -10558,6 +10660,7 @@ components:
       - errors
       - providers
       - verdict
+      - notice
       properties:
         backups:
           $ref: "#/components/schemas/Listed_VeleroBackup"
@@ -10595,6 +10698,17 @@ components:
           description: >-
             The namespace Velero's server works in; Velero's default when no server was
             found.
+        nextRun:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the next backup runs; absent when no schedule is active, or when one runs at times
+            Zeabur does not work out.
+        notice:
+          $ref: "#/components/schemas/NoticeReach"
+          description: Whether a channel of the cluster hears of a backup that failed.
         providers:
           type: array
           items:
@@ -13047,17 +13161,50 @@ components:
         more:
           type: boolean
           description: There are more than `blocked` holds.
+    DeletedProject:
+      type: object
+      description: A project that no longer exists. It comes back under its own name.
+      required:
+      - project
+      - points
+      properties:
+        points:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectRestorePoint"
+          description: The times it can be restored to, newest first.
+        project:
+          type: string
+          description: Its name.
     DeletedProjects:
       type: object
-      description: The projects a backup holds that no longer exist.
+      description: The projects only the backups still hold.
       required:
       - items
+      - searched
+      - total
+      - errors
       properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Why some of them could not be searched.
         items:
           type: array
           items:
-            type: string
-          description: Their names, sorted.
+            $ref: "#/components/schemas/DeletedProject"
+          description: The projects, by name.
+        searched:
+          type: integer
+          description: How many backups were searched.
+          minimum: 0
+        total:
+          type: integer
+          description: >-
+            How many backups can be restored; older ones than those searched may hold more
+            projects.
+          minimum: 0
     Denied:
       type: object
       description: |-
@@ -18702,6 +18849,28 @@ components:
         namespace:
           type: string
           description: The namespace.
+    NoticeReach:
+      type: object
+      description: Whether an alert reaches anyone, and through which channels.
+      required:
+      - state
+      - channels
+      properties:
+        channels:
+          type: array
+          items:
+            type: string
+          description: The active channels that receive it.
+        state:
+          $ref: "#/components/schemas/NoticeState"
+          description: Whether it reaches anyone.
+    NoticeState:
+      type: string
+      description: Whether an alert reaches anyone.
+      enum:
+      - told
+      - nobody
+      - unknown
     Notifications:
       type: object
       description: The channels of a project or of the cluster.
@@ -21532,27 +21701,6 @@ components:
           - $ref: "#/components/schemas/AccountRole"
             description: Your role; absent when your rights there could not be read.
           - type: "null"
-    ProjectBackupTargets:
-      type: object
-      description: One project's failing and unreadable targets.
-      required:
-      - project
-      - targets
-      - errors
-      properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: What could not be read of the project's backups.
-        project:
-          type: string
-          description: The project's namespace.
-        targets:
-          type: array
-          items:
-            $ref: "#/components/schemas/BackupCoverage"
-          description: Its targets that fail or cannot be read, failing ones first.
     ProjectBackups:
       type: object
       description: A project's backups across providers.
@@ -21743,6 +21891,23 @@ components:
         runs:
           $ref: "#/components/schemas/Listed_ProjectBuildRun"
           description: Their runs, newest first.
+    ProjectData:
+      type: object
+      description: A volume or a database, and how its backups stand.
+      required:
+      - target
+      - state
+      - backedUp
+      properties:
+        backedUp:
+          type: boolean
+          description: A finished backup of it exists, by any tool.
+        state:
+          $ref: "#/components/schemas/BackupState"
+          description: How its backups stand.
+        target:
+          $ref: "#/components/schemas/BackupTarget"
+          description: What it is.
     ProjectDatabases:
       type: object
       description: A project's databases.
@@ -22266,6 +22431,28 @@ components:
         private:
           type: boolean
           description: Whether it is private.
+    ProjectRestorePoint:
+      type: object
+      description: A time a project can be restored to.
+      required:
+      - backup
+      - at
+      - partial
+      - fsBackup
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When it ended, else when it started.
+        backup:
+          type: string
+          description: The backup.
+        fsBackup:
+          type: boolean
+          description: It copied the files on every volume.
+        partial:
+          type: boolean
+          description: Some items failed, so it may not bring everything back.
     ProjectRole:
       type: string
       description: What a member may do in one project.
@@ -26836,6 +27023,8 @@ components:
       required:
       - name
       - namespaces
+      - excluded
+      - fsBackup
       - outcome
       - errors
       - warnings
@@ -26867,6 +27056,11 @@ components:
           format: int64
           description: Errors Velero counted.
           minimum: 0
+        excluded:
+          type: array
+          items:
+            type: string
+          description: The namespaces it leaves out.
         expiresAt:
           type:
           - string
@@ -26884,6 +27078,9 @@ components:
           - "null"
           format: date-time
           description: When it finished.
+        fsBackup:
+          type: boolean
+          description: It copied the files on every volume (file-system backup).
         items:
           type:
           - integer
