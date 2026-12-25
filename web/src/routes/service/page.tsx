@@ -18,7 +18,7 @@ import TrashIcon from "~icons/ph/trash"
 
 import { isStatus, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
+import { projectQuery } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
 import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
@@ -42,12 +42,14 @@ import {
   MenuTrigger,
 } from "@zeabur-oss/design-system/components/menu"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useT, writeSentence } from "@/i18n"
+import { useT } from "@/i18n"
+import { diagnosisCopy } from "@/components/diagnoses"
 import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import { writeBundle } from "@/model/bundle"
+import { buildDeletions } from "@/model/builds"
 import type { RequestSearch } from "@/model/request-log"
 import {
   serviceTitle,
@@ -293,15 +295,11 @@ function ServiceView({
   const id = `${service.kind}/${service.name}`
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
-  const say = () => toast.success(t("common.copied"))
-  const copyName = () => copyText(id.toLowerCase(), say)
+  const copyName = () => copyText(id.toLowerCase(), () => toast.success(t("common.copied")))
   const copyDiagnosis = async () => {
     try {
-      const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
-      await copyText(
-        writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence)),
-        say,
-      )
+      const { text, onCopied } = await diagnosisCopy(t, project, service)
+      await copyText(text, onCopied)
     } catch {
       toast.error(t("diagnosis.copyFailed"))
     }
