@@ -404,7 +404,7 @@ mod tests {
             dynamic: vec![
                 serde_json::from_value(json!({
                     "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding",
-                    "metadata": {"name": "zeabur-components"},
+                    "metadata": {"name": "zeabur-components", "namespace": ""},
                 }))
                 .unwrap(),
             ],
