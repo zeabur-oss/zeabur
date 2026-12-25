@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useBlocker } from "@tanstack/react-router"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
+import { toast } from "sonner"
 import DownloadIcon from "~icons/ph/download-simple"
 import TrashIcon from "~icons/ph/trash"
 
@@ -152,7 +153,7 @@ export function DocumentText({
 }
 
 /** A file saved in place, unless it is no longer the one that was opened. */
-export function PlainDocument({ source, path, tools, onSaved, onDelete }: DocumentProps) {
+export function PlainDocument({ source, path, tools, onDelete }: DocumentProps) {
   const t = useT()
   const name = nameOf(path)
   const body = useQuery(source.read(path))
@@ -178,7 +179,7 @@ export function PlainDocument({ source, path, tools, onSaved, onDelete }: Docume
       await source.write(now.path, file, { replace: true })
       await source.refresh()
       draft.saved(text, saved)
-      onSaved()
+      toast.success(t("files.saved", name))
     } catch (error) {
       setProblem(toProblem(error))
     } finally {
