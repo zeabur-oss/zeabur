@@ -4833,9 +4833,6 @@ export const en = {
     `Passkeys only, signed out after ${idle} without use`,
   "clusterSettings.admins.any": (idle: string) =>
     `A password alone is enough, signed out after ${idle} without use`,
-  "clusterSettings.admins.unread": "Security keys only is not in effect",
-  "clusterSettings.admins.unread.fix":
-    "It was chosen in an older version. Turn it on again, or save with it off to keep it off.",
   "clusterSettings.byHand.any": "Set by hand: a password alone is enough",
   "clusterSettings.byHand.passkey": "Set by hand: passkeys only",
   "clusterSettings.byHand.stays": "Stays like this unless you turn on security keys only",

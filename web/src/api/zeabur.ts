@@ -197,6 +197,16 @@ export const AdminSignIn = {
 } as const
 
 /**
+ * The ways to sign in that Zeabur sets. The others are set by hand.
+ */
+export type AdminSignInChoice = (typeof AdminSignInChoice)[keyof typeof AdminSignInChoice]
+
+export const AdminSignInChoice = {
+  "two-factor": "two-factor",
+  "device-bound-passkey": "device-bound-passkey",
+} as const
+
+/**
  * A node a problem is on.
  */
 export type AffectedNode = {
@@ -14190,12 +14200,7 @@ export const Teams = {
  * A change of how admin accounts sign in. A field left out stays as it is.
  */
 export type SignInChange = {
-  /**
-   * Admin accounts sign in only with a device-bound passkey. `false` gives the default,
-   * `two-factor`, and leaves `any` and `passkey` as they are.
-   * @nullable
-   */
-  adminAal3?: boolean | null
+  adminSignIn?: AdminSignInChoice | null
   teams?: Teams | null
 }
 
@@ -14203,23 +14208,13 @@ export type SignInChange = {
  * How admin accounts sign in.
  */
 export type SignInSetting = {
-  /**
-   * Admin accounts sign in only with a device-bound passkey: `adminSignIn` is
-   * `device-bound-passkey`.
-   */
-  adminAal3: boolean
-  /**
-   * The ConfigMap asks for device-bound passkeys only with the older key `admin-aal3`, which
-   * Zeabur Identity does not read, so it is not in effect.
-   */
-  adminAal3Unread: boolean
   /** The ways an admin account may sign in. */
   adminSignIn: AdminSignIn
   /** Whether the person may change them, as far as their RBAC rules in that namespace tell. */
   canChange: AccessReview
   /**
-   * Whether the person is an admin account with a device-bound passkey, which turning on
-   * `adminAal3` needs.
+   * Whether the person is an admin account with a device-bound passkey, which
+   * `device-bound-passkey` needs.
    */
   deviceBoundPasskey: boolean
   /** The ConfigMap, when it could not be read. */
@@ -19640,8 +19635,8 @@ export const getSetSignInSettingUrl = () => {
 /**
  * @summary Changes how admin accounts sign in, by writing Zeabur Identity's settings ConfigMap as you
 (created the first time). Who may: whoever may update (and create) the ConfigMap
-`zeabur-identity-settings` in Zeabur Identity's namespace. Turning on `adminAal3` is refused
-unless you are an admin account with a device-bound passkey.
+`zeabur-identity-settings` in Zeabur Identity's namespace. `device-bound-passkey` is refused
+unless you are an admin account with one.
  */
 export const setSignInSetting = async (
   signInChange: SignInChange,

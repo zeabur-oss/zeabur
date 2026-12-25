@@ -6,12 +6,12 @@ export function signInChange(
   setting: Schemas.SignInSetting,
   chose: Schemas.SignInChange,
 ): Schemas.SignInChange {
-  const { teams, adminAal3 } = chose
+  const { teams, adminSignIn } = chose
   const change: Schemas.SignInChange = {}
   if (teams && teams !== setting.teams) change.teams = teams
-  if (adminAal3 != null && (adminAal3 !== setting.adminAal3 || setting.adminAal3Unread))
-    change.adminAal3 = adminAal3
-  // Saved as it is: security keys stay off, and the older choice goes.
-  if (setting.adminAal3Unread && !change.teams) change.adminAal3 ??= false
+  // Off again after on: a way to sign in that was set by hand stays.
+  const keys = adminSignIn === "device-bound-passkey"
+  if (adminSignIn && keys !== (setting.adminSignIn === "device-bound-passkey"))
+    change.adminSignIn = adminSignIn
   return change
 }

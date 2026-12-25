@@ -4396,8 +4396,6 @@ export const zhTW: Messages = {
   "clusterSettings.admins.keys": "只能使用安全金鑰，15 分鐘沒有使用就登出",
   "clusterSettings.admins.passkey": (idle: string) => `只能使用通行密鑰，${idle}沒有使用就登出`,
   "clusterSettings.admins.any": (idle: string) => `只用密碼也能登入，${idle}沒有使用就登出`,
-  "clusterSettings.admins.unread": "「只能使用安全金鑰」沒有生效",
-  "clusterSettings.admins.unread.fix": "這是在舊版本選擇的設定。請重新開啟，或保持關閉並儲存。",
   "clusterSettings.byHand.any": "已手動設定：只用密碼也能登入",
   "clusterSettings.byHand.passkey": "已手動設定：只能使用通行密鑰",
   "clusterSettings.byHand.stays": "除非開啟「只能使用安全金鑰」，否則維持不變",

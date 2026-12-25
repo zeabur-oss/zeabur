@@ -31,7 +31,6 @@ export function SignIn() {
   if (!setting && !unread) return null
   const now = () => {
     if (!setting) return undefined
-    if (setting.adminAal3Unread) return t("clusterSettings.admins.unread")
     const idle = t(`settings.teams.${setting.teams}`)
     switch (setting.adminSignIn) {
       case "device-bound-passkey":
@@ -50,7 +49,6 @@ export function SignIn() {
         id="settings-sign-in"
         title={t("clusterSettings.admins")}
         now={unread ?? now()}
-        health={!unread && setting?.adminAal3Unread ? "warn" : undefined}
         drawer={
           setting && !unread && mayChange(setting)
             ? (close) => <SignInDrawer setting={setting} onClose={close} />
@@ -65,7 +63,7 @@ function SignInDrawer({ setting, onClose }: { setting: Setting; onClose: () => v
   const t = useT()
   const [chose, setChose] = useState<Schemas.SignInChange>({})
   const teams = chose.teams ?? setting.teams
-  const keys = chose.adminAal3 ?? setting.adminAal3
+  const keys = (chose.adminSignIn ?? setting.adminSignIn) === "device-bound-passkey"
   const save = useMutation({
     mutationFn: async (body: Schemas.SignInChange) => await zeabur.setSignInSetting(body),
     onSuccess: (next) => {
@@ -74,7 +72,8 @@ function SignInDrawer({ setting, onClose }: { setting: Setting; onClose: () => v
     },
   })
   // Turning it on needs a passkey of your own that counts, or you could not sign in again.
-  const locksOut = keys && !setting.adminAal3 && !setting.deviceBoundPasskey
+  const locksOut =
+    keys && setting.adminSignIn !== "device-bound-passkey" && !setting.deviceBoundPasskey
   return (
     <SaveDrawer
       title={t("clusterSettings.admins")}
@@ -96,7 +95,9 @@ function SignInDrawer({ setting, onClose }: { setting: Setting; onClose: () => v
           <Switch
             aria-label={t("clusterSettings.keysOnly")}
             checked={keys}
-            onCheckedChange={(adminAal3) => setChose({ ...chose, adminAal3 })}
+            onCheckedChange={(on) =>
+              setChose({ ...chose, adminSignIn: on ? "device-bound-passkey" : "two-factor" })
+            }
           />
         </CardRow>
         {keys ? null : <KeptNote setting={setting} />}
@@ -138,19 +139,6 @@ function IdleTime({
 /** What the ConfigMap holds that the switch does not say. */
 function KeptNote({ setting }: { setting: Setting }) {
   const t = useT()
-  if (setting.adminAal3Unread) {
-    return (
-      <CardRow
-        label={
-          <span className="flex items-center gap-2">
-            <StatusDot health="warn" />
-            {t("clusterSettings.admins.unread")}
-          </span>
-        }
-        description={t("clusterSettings.admins.unread.fix")}
-      />
-    )
-  }
   const kept = setting.adminSignIn
   if (kept !== "any" && kept !== "passkey") return null
   return (

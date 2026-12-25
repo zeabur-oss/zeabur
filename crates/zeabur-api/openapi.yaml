@@ -7049,8 +7049,8 @@ paths:
       summary: |-
         Changes how admin accounts sign in, by writing Zeabur Identity's settings ConfigMap as you
         (created the first time). Who may: whoever may update (and create) the ConfigMap
-        `zeabur-identity-settings` in Zeabur Identity's namespace. Turning on `adminAal3` is refused
-        unless you are an admin account with a device-bound passkey.
+        `zeabur-identity-settings` in Zeabur Identity's namespace. `device-bound-passkey` is refused
+        unless you are an admin account with one.
       operationId: setSignInSetting
       requestBody:
         content:
@@ -7218,6 +7218,12 @@ components:
       - any
       - two-factor
       - passkey
+      - device-bound-passkey
+    AdminSignInChoice:
+      type: string
+      description: The ways to sign in that Zeabur sets. The others are set by hand.
+      enum:
+      - two-factor
       - device-bound-passkey
     AffectedNode:
       type: object
@@ -25927,13 +25933,11 @@ components:
       type: object
       description: A change of how admin accounts sign in. A field left out stays as it is.
       properties:
-        adminAal3:
-          type:
-          - boolean
-          - "null"
-          description: |-
-            Admin accounts sign in only with a device-bound passkey. `false` gives the default,
-            `two-factor`, and leaves `any` and `passkey` as they are.
+        adminSignIn:
+          oneOf:
+          - $ref: "#/components/schemas/AdminSignInChoice"
+            description: The ways an admin account may sign in.
+          - type: "null"
         teams:
           oneOf:
           - $ref: "#/components/schemas/Teams"
@@ -25947,23 +25951,11 @@ components:
       - id
       - teams
       - adminSignIn
-      - adminAal3
-      - adminAal3Unread
       - storedIn
       - canChange
       - deviceBoundPasskey
       - errors
       properties:
-        adminAal3:
-          type: boolean
-          description: |-
-            Admin accounts sign in only with a device-bound passkey: `adminSignIn` is
-            `device-bound-passkey`.
-        adminAal3Unread:
-          type: boolean
-          description: |-
-            The ConfigMap asks for device-bound passkeys only with the older key `admin-aal3`, which
-            Zeabur Identity does not read, so it is not in effect.
         adminSignIn:
           $ref: "#/components/schemas/AdminSignIn"
           description: The ways an admin account may sign in.
@@ -25975,8 +25967,8 @@ components:
         deviceBoundPasskey:
           type: boolean
           description: |-
-            Whether the person is an admin account with a device-bound passkey, which turning on
-            `adminAal3` needs.
+            Whether the person is an admin account with a device-bound passkey, which
+            `device-bound-passkey` needs.
         errors:
           type: array
           items:

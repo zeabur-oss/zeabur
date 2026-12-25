@@ -4380,8 +4380,6 @@ export const zhCN: Messages = {
   "clusterSettings.admins.keys": "只能使用安全密钥，15 分钟没有使用就退出登录",
   "clusterSettings.admins.passkey": (idle: string) => `只能使用通行密钥，${idle}没有使用就退出登录`,
   "clusterSettings.admins.any": (idle: string) => `仅用密码也能登录，${idle}没有使用就退出登录`,
-  "clusterSettings.admins.unread": "“只能使用安全密钥”没有生效",
-  "clusterSettings.admins.unread.fix": "这是在旧版本中选择的设置。请重新打开，或保持关闭并保存。",
   "clusterSettings.byHand.any": "已手动设置：仅用密码也能登录",
   "clusterSettings.byHand.passkey": "已手动设置：只能使用通行密钥",
   "clusterSettings.byHand.stays": "除非打开“只能使用安全密钥”，否则保持不变",
