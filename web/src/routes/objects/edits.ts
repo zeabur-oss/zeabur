@@ -12,9 +12,9 @@ import {
   changesOf,
   errorIn,
   refusedLine,
-  remaining,
   withEdit,
   withoutWritten,
+  writtenOf,
   type ObjectEdit,
   type Edits,
 } from "@/model/object-edits"
@@ -69,11 +69,14 @@ export function useObjectEdits(project: string) {
     setReviewed([])
   }
   const planner = usePlanner(project, undefined, true)
+  const keepUnwritten = (written: ObjectEdit[]) => {
+    setEdits((held) => withoutWritten(held, written))
+    setSettled((held) => withoutWritten(held, written))
+  }
   /** What follows the review of `asked`. */
   const after = (asked: ObjectEdit[]) => ({
     onApplied: () => {
-      setEdits((held) => withoutWritten(held, asked))
-      setSettled((held) => withoutWritten(held, asked))
+      keepUnwritten(asked)
       setReviewed([])
     },
     hooks: {
@@ -81,7 +84,7 @@ export function useObjectEdits(project: string) {
         const edit = asked[at.change]
         return edit ? t("yaml.at", label(edit.ref), refusedLine(edit.text, at)) : ""
       },
-      onFailed: ({ applied }: Problem) => setEdits((held) => remaining(held, applied ?? [])),
+      onFailed: ({ applied }: Problem) => keepUnwritten(writtenOf(asked, applied ?? [])),
     },
   })
 

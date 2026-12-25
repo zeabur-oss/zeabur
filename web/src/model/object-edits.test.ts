@@ -4,9 +4,9 @@ import {
   changesOf,
   errorIn,
   refusedLine,
-  remaining,
   withEdit,
   withoutWritten,
+  writtenOf,
   type ObjectEdit,
 } from "@/model/object-edits"
 
@@ -26,10 +26,17 @@ test("an object typed back to what it was is no change", () => {
 })
 
 test("an apply refused part way leaves the edits it did not write", () => {
-  const edits = withEdit(withEdit({}, edit("one", "a: 2\n")), edit("two", "a: 2\n"))
-  const written = { apiVersion: "v1", kind: "ConfigMap", name: "one" }
-  expect(Object.keys(remaining(edits, [written]))).toEqual(["two"])
-  expect(remaining(edits, [{ ...written, apiVersion: "example.com/v1" }])).toEqual(edits)
+  const asked = [edit("one", "a: 2\n"), edit("two", "a: 2\n")]
+  const one = { apiVersion: "v1", kind: "ConfigMap", name: "one" }
+  expect(writtenOf(asked, [one])).toEqual(asked.slice(0, 1))
+  expect(writtenOf(asked, [{ ...one, apiVersion: "example.com/v1" }])).toEqual([])
+  // "one" was typed on while the apply ran.
+  const edits = withEdit(withEdit({}, edit("one", "a: 3\n")), edit("two", "a: 2\n"))
+  const left = withoutWritten(edits, writtenOf(asked, [one]))
+  expect(left).toEqual({
+    one: { ...edit("one", "a: 3\n"), base: "a: 2\n" },
+    two: edit("two", "a: 2\n"),
+  })
 })
 
 test("what a person types while an apply runs stays, and starts from what was written", () => {

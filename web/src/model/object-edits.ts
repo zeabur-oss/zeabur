@@ -26,18 +26,13 @@ export function withEdit(edits: Edits, edit: ObjectEdit): Edits {
   return edit.text === edit.base ? others : { ...others, [edit.key]: edit }
 }
 
-/** The edits that an apply refused part way did not write. */
-export const remaining = (
-  edits: Edits,
+/** Which of the edits `asked` an apply wrote before it stopped. */
+export const writtenOf = (
+  asked: readonly ObjectEdit[],
   applied: readonly Pick<Schemas.AppliedObject, "apiVersion" | "kind" | "name">[],
-): Edits =>
-  Object.fromEntries(
-    Object.entries(edits).filter(
-      ([, { ref }]) =>
-        !applied.some((a) =>
-          sameRef({ group: groupOf(a.apiVersion), kind: a.kind, name: a.name }, ref),
-        ),
-    ),
+): ObjectEdit[] =>
+  asked.filter(({ ref }) =>
+    applied.some((a) => sameRef({ group: groupOf(a.apiVersion), kind: a.kind, name: a.name }, ref)),
   )
 
 /** The edits after `written` were applied: one that the person went on with meanwhile starts from
