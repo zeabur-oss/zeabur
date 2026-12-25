@@ -10,6 +10,7 @@ use kube::api::{DynamicObject, PostParams};
 use serde_json::{Value, json};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod, Secret};
 use zeabur_test_support::sandbox::{Sandbox, create};
+use zeabur_test_support::wait::until;
 
 use crate::cnpg::{self, GROUP};
 use crate::common::{app, plan_and_apply, send};
@@ -123,15 +124,15 @@ async fn database(sandbox: &Sandbox) -> DynamicObject {
 /// Plans and applies `changes` as the person, until RBAC follows the sandbox's Role.
 async fn applied(sandbox: &Sandbox, changes: &Value) -> Value {
     let app = app(sandbox.user());
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    loop {
+    until("the Role to count", Duration::from_secs(30), async || {
         let (status, body) = plan_and_apply(&app, sandbox.namespace(), changes.clone()).await;
         if status == StatusCode::OK {
-            return body;
+            Ok(body)
+        } else {
+            Err(format!("{status}: {body}"))
         }
-        assert!(tokio::time::Instant::now() < deadline, "{status}: {body}");
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    })
+    .await
 }
 
 #[tokio::test]
@@ -165,13 +166,20 @@ async fn restarting_a_cloudnative_pg_database_sets_the_restart_annotation_on_its
     let first = restarted_at().await;
     assert!(first.is_some(), "the Cluster has no restart annotation");
     // A second restart replaces the annotation it finds; the plan's time moves by the second.
-    tokio::time::sleep(Duration::from_millis(1100)).await;
-    applied(&sandbox, &restart).await;
-    let second = restarted_at().await;
-    assert!(
-        second.is_some() && second != first,
-        "{first:?} then {second:?}"
-    );
+    until(
+        "another restart annotation",
+        Duration::from_secs(30),
+        async || {
+            applied(&sandbox, &restart).await;
+            let second = restarted_at().await;
+            if second.is_some() && second != first {
+                Ok(())
+            } else {
+                Err(format!("{first:?} then {second:?}"))
+            }
+        },
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -245,14 +253,15 @@ async fn deleting_a_cloudnative_pg_database_takes_what_it_owns_and_what_zeabur_m
     assert_eq!(owned, ["db-backups-s3", "db-daily"], "{planned}");
 
     applied(&sandbox, &request["changes"]).await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
-    while pods.get_opt("db-1").await.unwrap().is_some() {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the garbage collector left the Cluster's pod"
-        );
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
+    until(
+        "the Cluster's pod to be collected",
+        Duration::from_secs(120),
+        async || match pods.get_opt("db-1").await.unwrap() {
+            None => Ok(()),
+            Some(pod) => Err(format!("{:?}", pod.metadata)),
+        },
+    )
+    .await;
     let schedules = cnpg::objects(&sandbox, "ScheduledBackup");
     assert!(schedules.get_opt("db-daily").await.unwrap().is_none());
     assert!(secrets.get_opt("db-backups-s3").await.unwrap().is_none());

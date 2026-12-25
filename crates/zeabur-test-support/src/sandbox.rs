@@ -9,6 +9,7 @@
 //! [k8s-token-request]: https://kubernetes.io/docs/reference/kubernetes-api/authentication-resources/token-request-v1/
 
 use std::sync::Mutex;
+use std::time::Duration;
 
 use kube::api::{Api, DeleteParams, PostParams};
 use kube::{Client, Config};
@@ -24,6 +25,8 @@ use zeabur_kube::k8s_openapi::api::rbac::v1::{
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{ClusterEndpoint, UserClient, UserToken};
+
+use crate::wait::until;
 
 /// The name of the person's ServiceAccount, Role and RoleBinding.
 pub const PERSON: &str = "alice";
@@ -50,23 +53,18 @@ impl std::fmt::Debug for Sandbox {
 /// namespace is created, and a `ResourceQuota` made before then never counts it.
 #[expect(
     clippy::expect_used,
-    clippy::panic,
     reason = "a test cannot go on without its sandbox"
 )]
 async fn root_ca(admin: &Client, namespace: &str) {
     let config_maps = Api::<ConfigMap>::namespaced(admin.clone(), namespace);
-    for _ in 0..240 {
-        if config_maps
+    until("kube-root-ca.crt", Duration::from_secs(60), async || {
+        config_maps
             .get_opt("kube-root-ca.crt")
             .await
             .expect("read kube-root-ca.crt")
-            .is_some()
-        {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-    panic!("kube-root-ca.crt never appeared in {namespace}");
+            .ok_or("no such ConfigMap")
+    })
+    .await;
 }
 
 /// Waits until the RBAC authorizer allows the person the first of `rules`. It reads Roles and
@@ -76,7 +74,6 @@ async fn root_ca(admin: &Client, namespace: &str) {
 /// [k8s-rbac]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
 #[expect(
     clippy::expect_used,
-    clippy::panic,
     reason = "a test cannot go on without its sandbox"
 )]
 async fn bound(admin: &Client, namespace: &str, rules: &[PolicyRule]) {
@@ -111,17 +108,24 @@ async fn bound(admin: &Client, namespace: &str, rules: &[PolicyRule]) {
         ..SubjectAccessReview::default()
     };
     let reviews = Api::<SubjectAccessReview>::all(admin.clone());
-    for _ in 0..60 {
-        let answer = reviews
-            .create(&PostParams::default(), &review)
-            .await
-            .expect("subject access review");
-        if answer.status.is_some_and(|s| s.allowed) {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-    }
-    panic!("the person's RoleBinding never took effect");
+    until(
+        "the person's RoleBinding to count",
+        Duration::from_secs(15),
+        async || {
+            let status = reviews
+                .create(&PostParams::default(), &review)
+                .await
+                .expect("subject access review")
+                .status
+                .unwrap_or_default();
+            if status.allowed {
+                Ok(())
+            } else {
+                Err(status.reason.unwrap_or_else(|| "refused".to_owned()))
+            }
+        },
+    )
+    .await;
 }
 
 impl Sandbox {
