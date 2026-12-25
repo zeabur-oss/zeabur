@@ -535,15 +535,15 @@ async fn build_plan(
     // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
     // dry-runs those a step at a time.
     let class = class_of(&opened.changes).map_err(plan_problem)?;
-    if matches!(class, PlanClass::CreateProject) {
-        resume::leave_out_done(cluster.as_ref(), project, resume, &mut plan, &mut ownership)
-            .await?;
-    } else if matches!(
+    let in_namespace = matches!(
         class,
         PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
-    ) {
+    );
+    if in_namespace || matches!(class, PlanClass::CreateProject) {
         resume::leave_out_done(cluster.as_ref(), project, resume, &mut plan, &mut ownership)
             .await?;
+    }
+    if in_namespace {
         let dry_run =
             creations::dry_run(cluster.as_ref(), project, &mut plan, &mut ownership).await;
         if matches!(class, PlanClass::UpgradeTemplate) {
@@ -558,9 +558,7 @@ async fn build_plan(
             object.warnings.extend(warnings);
         }
     }
-    if !ownership.is_empty() {
-        claim_edits(&mut plan, ownership);
-    }
+    claim_edits(&mut plan, ownership);
     plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
     let from_yaml = creations::from_yaml(&opened);
