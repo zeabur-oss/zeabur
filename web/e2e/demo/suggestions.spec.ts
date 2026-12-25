@@ -34,6 +34,10 @@ test("one setting several services lack is one row, and one confirmation sets it
     drawer.getByRole("textbox", { name: "Memory limit of db / backup-agent" }),
   ).toHaveValue("384")
 
+  const effects = drawer.getByRole("region", { name: "What happens when you apply it" })
+  await expect(effects).toContainText("The next run of nightly-report uses it")
+  await expect(effects).toContainText("db may be down for a short time")
+
   const limit = drawer.getByRole("textbox", { name: /^Memory limit of nightly-report/ })
   await limit.fill("half")
   await expect(drawer.getByRole("alert")).toHaveText("Enter a whole number of MiB.")
@@ -41,6 +45,7 @@ test("one setting several services lack is one row, and one confirmation sets it
   await limit.fill("512")
   await schedule.click()
   await expect(drawer.getByRole("button", { name: "Apply to 1 service" })).toBeEnabled()
+  await expect(effects).not.toContainText("nightly-report")
   await schedule.click()
 
   await drawer.getByRole("button", { name: "Apply to 2 services" }).click()

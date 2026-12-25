@@ -2917,7 +2917,6 @@ export const zhTW: Messages = {
   "diagnosis.action.storage": "檢視磁碟",
   "diagnosis.action.yaml": "編輯 YAML",
   "diagnosis.action.security": "調整執行權限",
-  "gap.title": "缺少的設定",
   "gap.who": (names, noun) =>
     names.length > 2
       ? `${names.length} 個${{ service: "服務", project: "專案", object: "物件" }[noun]}`
@@ -2949,7 +2948,8 @@ export const zhTW: Messages = {
   "gap.limitOf": (name) => `${name} 的記憶體上限`,
   "gap.limitInvalid": "請輸入整數。",
   "gap.applyTo": (n) => `套用到 ${n} 個服務`,
-  "gap.restarts": "套用後會重新啟動這些服務。",
+  "gap.happens": "套用時會發生的事",
+  "gap.nextRun": (names) => `${names} 從下次執行開始生效`,
   "gap.byHand": "這些服務要到各自的頁面設定",
   "gap.editYaml": "編輯 YAML",
   "gap.actionsFor": (title) => `「${title}」的更多操作`,

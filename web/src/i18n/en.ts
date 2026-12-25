@@ -3208,7 +3208,6 @@ export const en = {
   "diagnosis.action.storage": "View disks",
   "diagnosis.action.yaml": "Edit YAML",
   "diagnosis.action.security": "Change security settings",
-  "gap.title": "Missing setup",
   "gap.who": (names: string[], noun: "service" | "project" | "object") =>
     names.length > 2
       ? plural(names.length, noun, `${noun}s`)
@@ -3245,7 +3244,8 @@ export const en = {
   "gap.limitOf": (name: string) => `Memory limit of ${name}`,
   "gap.limitInvalid": "Enter a whole number of MiB.",
   "gap.applyTo": (n: number) => `Apply to ${plural(n, "service", "services")}`,
-  "gap.restarts": "Applying restarts these services.",
+  "gap.happens": "What happens when you apply it",
+  "gap.nextRun": (names: string) => `The next run of ${names} uses it`,
   "gap.byHand": "Set these on their own pages",
   "gap.editYaml": "Edit YAML",
   "gap.actionsFor": (title: string) => `More actions for “${title}”`,

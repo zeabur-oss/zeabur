@@ -1,16 +1,20 @@
 // One setting for several services at once: a checkbox and the suggested value for each.
 import { useId, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
 import { useGate } from "@/components/gate"
+import { projectPlanQuery } from "@/api/queries"
 import { Citations } from "@/components/citations"
 import { useDeploy } from "@/components/plan/deploy"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
+import { WhatHappens } from "@/components/plan/what-happens"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { fixLink } from "@/model/fixes"
+import { replaceEffects } from "@/model/replace-effects"
 import { isMib, setAsk, suggestedMib, type Setting, type Step } from "@/model/suggestions"
 import { serviceTitle } from "@/model/service"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -54,6 +58,11 @@ export function SetDrawer({
     return choice?.on ? [{ setting, mib: choice.mib }] : []
   })
   const services = new Set(chosen.map(({ setting }) => setting.gap.about)).size
+  const effects = useEffects(
+    step.settings,
+    new Set(chosen.map(({ setting }) => setting.gap.about)),
+    project,
+  )
   const valid = chosen.every(({ mib }) => mib === undefined || isMib(mib))
   const apply = () => {
     if (chosen.length > 0 && valid && !deploying && gate.open)
@@ -66,7 +75,6 @@ export function SetDrawer({
       onClose={onClose}
       footer={
         <ReviewFooter
-          note={t("gap.restarts")}
           onCancel={onClose}
           onReview={apply}
           disabled={chosen.length === 0 || !valid || deploying}
@@ -91,12 +99,47 @@ export function SetDrawer({
             />
           ))}
         </Card>
+        <WhatHappens title={t("gap.happens")} lines={effects} />
         {step.rest.length > 0 ? <ByHand gaps={step.rest} project={project} /> : null}
         {refusal ? <Problem problem={refusal} /> : null}
       </ReviewForm>
       {dialog}
     </FormDrawer>
   )
+}
+
+const rolled: readonly string[] = ["Deployment", "StatefulSet", "DaemonSet"]
+
+/** What setting it does to the services `chosen`, by the server's plan to restart all of them. */
+function useEffects(settings: Setting[], chosen: Set<string>, project: Schemas.Project) {
+  const t = useT()
+  const workloads = project.services
+    .map(({ kind, name }) => ({ kind, name }))
+    .filter(({ kind, name }) => settings.some(({ gap }) => gap.about === `${kind}/${name}`))
+  const restarted = workloads.filter(({ kind }) => rolled.includes(kind))
+  const plan = useQuery({
+    ...projectPlanQuery(project.namespace, {
+      changes: restarted.map((workload) => ({ op: "restart" as const, workload })),
+    }),
+    enabled: restarted.length > 0,
+  })
+  const isChosen = ({ kind, name }: Schemas.WorkloadRef) => chosen.has(`${kind}/${name}`)
+  const rollouts = plan.data?.preview.rollouts.filter((r) => isChosen(r.workload)) ?? []
+  const scheduled = workloads.filter((w) => w.kind === "CronJob" && isChosen(w))
+  return [
+    ...(scheduled.length > 0
+      ? [
+          t(
+            "gap.nextRun",
+            t(
+              "common.list",
+              scheduled.map(({ name }) => name),
+            ),
+          ),
+        ]
+      : []),
+    ...replaceEffects(t, rollouts),
+  ]
 }
 
 function titleOf(gap: Schemas.ListedGap, project: Schemas.Project) {

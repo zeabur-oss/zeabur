@@ -328,7 +328,7 @@ function Ways({
   return (
     <>
       {yaml ? (
-        <Link {...yaml} className={form || ask ? outline : main}>
+        <Link {...yaml} className={outline}>
           {t("gap.editYaml")}
         </Link>
       ) : null}

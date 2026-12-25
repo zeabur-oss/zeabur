@@ -603,9 +603,9 @@ export const serverEn = {
   "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
     `${p.service ?? ""} has no backups. ${p.operator ?? ""} runs Dragonfly, which can save snapshots to a disk and switch to another replica when one fails. Redis clients can connect to it. The new database starts empty, so copy over the data you need.${p.tool ? ` ${p.tool} manages ${p.service ?? ""}, so make changes to it there.` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
-    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which is on no volume; it's lost whenever the replica is replaced.`,
+    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which is on no disk; it's lost whenever the replica is replaced.`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>
-    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which no lasting volume holds; it's lost whenever the replica is replaced. This service can't get a volume after it's created: export the data, delete the service, then create it again with a volume at ${p.path ?? ""}.`,
+    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which no lasting disk holds; it's lost whenever the replica is replaced. This service can't get a disk after it's created: export the data, delete the service, then create it again with a disk at ${p.path ?? ""}.`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
-    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, on a volume that lasts only as long as the replica; it's lost whenever the replica is replaced.`,
+    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, on a disk that lasts only as long as the replica; it's lost whenever the replica is replaced.`,
 }

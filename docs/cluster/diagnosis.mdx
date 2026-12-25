@@ -90,7 +90,7 @@ In `describe`, `Last State` has the reason and exit code from the previous termi
 
 To leave out a suggestion that doesn't apply, choose **Skip** in its menu. It then stays under **Skipped** for everyone in the project until someone chooses **Restore**. A new service that lacks the same setting is still listed. The Namespace keeps the choice in the annotation `zeabur.com/skipped-suggestions`.
 
-A setting that already breaks something, such as a route to a Service that doesn't exist, is under **Needs attention** and can't be skipped. **Cluster** → **Overview** lists the settings of the whole cluster under **Missing setup**.
+A setting that already breaks something, such as a route to a Service that doesn't exist, is under **Needs attention** and can't be skipped. **Cluster** → **Overview** lists the settings of the whole cluster under **Suggestions**.
 
 These rules are Zeabur OSS's own checks. kubectl has no matching command. You can check individual items yourself, for example which containers have no memory maximum:
 

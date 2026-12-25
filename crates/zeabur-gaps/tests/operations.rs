@@ -181,7 +181,11 @@ mod tests {
         let mut sts = app();
         sts["kind"] = json!("StatefulSet");
         sts["spec"]["serviceName"] = json!("api");
+        sts["spec"]["replicas"] = json!(3);
+        let mut alone = sts.clone();
+        alone["spec"]["replicas"] = json!(1);
         pair("stateful-service", vec![sts.clone()], vec![sts, svc()]);
+        assert_eq!(check("stateful-service", vec![alone], true), []);
     }
     #[test]
     fn config_delivery() {

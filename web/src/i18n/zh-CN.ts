@@ -2909,7 +2909,6 @@ export const zhCN: Messages = {
   "diagnosis.action.storage": "查看磁盘",
   "diagnosis.action.yaml": "编辑 YAML",
   "diagnosis.action.security": "调整运行权限",
-  "gap.title": "缺少的设置",
   "gap.who": (names, noun) =>
     names.length > 2
       ? `${names.length} 个${{ service: "服务", project: "项目", object: "对象" }[noun]}`
@@ -2941,7 +2940,8 @@ export const zhCN: Messages = {
   "gap.limitOf": (name) => `${name} 的内存上限`,
   "gap.limitInvalid": "请输入整数。",
   "gap.applyTo": (n) => `应用到 ${n} 个服务`,
-  "gap.restarts": "应用后会重启这些服务。",
+  "gap.happens": "应用时会发生的事",
+  "gap.nextRun": (names) => `${names} 从下次运行开始生效`,
   "gap.byHand": "这些服务要到各自的页面设置",
   "gap.editYaml": "编辑 YAML",
   "gap.actionsFor": (title) => `“${title}”的更多操作`,
