@@ -296,7 +296,9 @@ fn app_user(users: &[User], name: &str) -> Option<AppUser> {
 
 /// The backup `cluster` was made from. The operator makes the cluster empty and ready first, then
 /// its `PerconaServerMongoDBRestore` fills it, so the restore says how far it is. Once one
-/// succeeded the cluster is filled; until then the newest try counts.
+/// succeeded the cluster is filled; until then the newest try counts. Without one, the apply
+/// stopped before it, it was deleted, or the person may not read it: a cluster that is ready may
+/// be empty.
 #[expect(
     clippy::disallowed_types,
     reason = "takes the generic list (`crate::Reading::Objects`)"
@@ -323,7 +325,8 @@ fn restored(
         return Some(found);
     }
     found.stage = match tries.iter().max_by_key(|(at, _)| *at) {
-        None => return Some(found),
+        None if found.stage == RestoreStage::Restored => RestoreStage::Unknown,
+        None => found.stage,
         Some((_, Some(BackupState::Error | BackupState::Rejected))) => RestoreStage::Failed,
         Some(_) => RestoreStage::Restoring,
     };
@@ -548,10 +551,9 @@ mod tests {
         );
         assert_eq!(stage(&[restore("mongo", "error")]), RestoreStage::Failed);
         assert_eq!(stage(&[restore("mongo", "ready")]), RestoreStage::Restored);
-        assert_eq!(
-            stage(&[restore("other", "running")]),
-            RestoreStage::Restored
-        );
+        // The apply stopped before the restore, or the person may not read the restores.
+        assert_eq!(stage(&[]), RestoreStage::Unknown);
+        assert_eq!(stage(&[restore("other", "ready")]), RestoreStage::Unknown);
         let tried = |hour: u8, state: &str| {
             let mut tried = restore("mongo", state);
             tried.metadata.creation_timestamp = Some(

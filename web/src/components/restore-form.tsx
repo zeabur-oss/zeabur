@@ -32,6 +32,8 @@ interface Places {
   noCurrent?: string
   /** What the person ticks before the current files are cleared. */
   understood: string
+  /** What the current one waits for first; the restore cannot start while it is there. */
+  held?: ReactNode
 }
 
 interface RestoreFormProps {
@@ -64,7 +66,8 @@ export function RestoreForm(props: RestoreFormProps) {
   const [form, setForm] = useState<Form>(() => initialForm(props))
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
   const problem = newName.problem(form.name)
-  const choice = restoreChoice(form, moments, range, problem)
+  const held = form.into === "current" && places?.held
+  const choice = held ? undefined : restoreChoice(form, moments, range, problem)
   const when = useWhen(form, moments)
   const lines = props.steps(when, form.into, form.name)
   const { step, failure, busy, start } = useStart(project, onClose, () =>
@@ -105,7 +108,8 @@ export function RestoreForm(props: RestoreFormProps) {
           />
         ) : null}
         <Steps lines={lines} missing={props.missing?.(form.into)} />
-        {places && form.into === "current" ? (
+        {held}
+        {places && form.into === "current" && !held ? (
           <label className="flex items-start gap-2.5 type-body text-main">
             <Checkbox checked={form.sure} onCheckedChange={(on) => set({ sure: on === true })} />
             {places.understood}
