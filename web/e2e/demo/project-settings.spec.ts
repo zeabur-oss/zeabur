@@ -16,8 +16,17 @@ test("the name and description change in a drawer, without a review", async ({ p
 })
 
 test("pausing says what stops, what stays and what still runs", async ({ page }) => {
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  await page.route("**/api/v1/projects/shop/databases", async (route) => {
+    await answered
+    await route.continue()
+  })
   await page.goto("/projects/shop/settings")
-  await page.getByRole("button", { name: "Pause", exact: true }).click()
+  const pause = page.getByRole("button", { name: "Pause", exact: true })
+  await expect(pause).toBeDisabled()
+  answer()
+  await pause.click()
   const dialog = page.getByRole("dialog", { name: "Pause all services" })
   await expect(dialog).toContainText("their domains won't open")
   await expect(dialog).toContainText("Data and settings stay")
