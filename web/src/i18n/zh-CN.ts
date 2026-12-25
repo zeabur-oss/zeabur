@@ -2330,6 +2330,9 @@ export const zhCN: Messages = {
   "plan.ownedChoice": "与服务一起删除",
   "plan.ownedChoiceHint":
     "只有此服务使用这些对象。Zeabur 已勾选自己创建的对象，其他对象没有勾选：Zeabur 看不到的程序可能仍在使用这些对象，例如通过 Kubernetes API 读取对象的应用。",
+  "plan.namedDisks": "其他名称相符的磁盘",
+  "plan.namedDisksHint":
+    "这里没有用到，可能存有以前同名数据库或对象存储的数据。勾选的磁盘会一并删除。",
   "plan.ownedChoiceData": "存有数据",
   "plan.alsoRestart": () => "一并重启",
   "plan.restartByItself": "下次自动重启",
@@ -3144,8 +3147,8 @@ export const zhCN: Messages = {
   "backups.volume.openSecurity": "打开安全性设置",
   "backups.volume.stop": "停止备份",
   "backups.volume.planStop": (claim) => `停止备份 ${claim}`,
-  "backups.volume.stopSaid": (claim, secret) =>
-    `不再备份 ${claim}。已完成的备份会留在存储桶中，机密变量 ${secret} 也会保留还原所需的密码。`,
+  "backups.volume.stopSaid": (claim) =>
+    `不再备份 ${claim}。已完成的备份会留在存储桶中，存放还原密码的机密变量也会保留。`,
   "backups.volume.long": "此磁盘的名称超过 63 个字符，无法备份。",
   "backups.volume.notInstalled": "此集群还不能备份磁盘，可请管理员安装需要的组件。",
   "backups.volume.openK8up": "打开组件",

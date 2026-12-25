@@ -562,6 +562,7 @@ impl FixtureOp for Plan {
                     reloader: params.reloader,
                     kinds: &kinds,
                     platform_namespaces: Some(false),
+                    users_unread: false,
                     node_capacity: None,
                     servers: None,
                 },

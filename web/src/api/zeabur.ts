@@ -2275,7 +2275,8 @@ export type Change =
        * With `owned`, for a workload: the objects to delete with it, from those the plan
        * offers. When left out, the offered objects Zeabur made for the service, but a
        * PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-       * plan names it.
+       * plan names it. For a MongoDB or an object store: the claims to delete with it, from
+       * those that only have the name of one of its data claims.
        * @nullable
        */
       with?: ObjectName[] | null
@@ -3155,6 +3156,12 @@ export type BackupSchedule = {
    */
   note?: string | null
   object?: ObjectReference | null
+  /**
+   * The one volume it backs up, when it was made for that volume alone: stopping it stops the
+   * backups of no other.
+   * @nullable
+   */
+  onlyVolume?: string | null
   /** The schedule is paused or suspended. */
   paused: boolean
   /** The provider (module id). */
@@ -5563,7 +5570,7 @@ export type PlanWarning =
   | {
       /** The objects, in the order they are deleted. */
       objects: ObjectName[]
-      /** The deleted workload. */
+      /** The deleted workload, database or object store. */
       target: ObjectName
       type: "deletesOwned"
     }
@@ -20657,9 +20664,9 @@ export const getPlanStopVolumeBackupsUrl = (project: ProjectName, claim: string)
 }
 
 /**
- * @summary The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-`Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-backups taken. Nothing is written.
+ * @summary The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
+that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
+uses it. The Secret stays: its password restores the backups taken. Nothing is written.
  */
 export const planStopVolumeBackups = async (
   project: ProjectName,

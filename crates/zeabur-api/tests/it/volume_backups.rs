@@ -45,7 +45,8 @@ mod tests {
         if pod_config {
             objects.push(object(json!({
                 "apiVersion": "k8up.io/v1", "kind": "PodConfig",
-                "metadata": {"name": "data-backup", "namespace": "shop", "resourceVersion": "1"},
+                "metadata": {"name": "data-backup", "namespace": "shop", "resourceVersion": "1",
+                             "labels": {"zeabur.com/backup-volume": "data"}},
                 "spec": {"template": {"spec": {"containers": [{"name": "backup"}]}}}
             })));
         }
@@ -132,6 +133,13 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        for kind in ["Schedule", "PodConfig"] {
+            assert_eq!(
+                created(&body, kind)["metadata"]["labels"],
+                json!({"zeabur.com/backup-volume": "data"}),
+                "{kind}"
+            );
+        }
         let schedule = created(&body, "Schedule");
         assert_eq!(schedule["metadata"]["name"], "data-backup");
         assert_eq!(
@@ -261,6 +269,96 @@ mod tests {
     async fn stopping_a_schedule_without_a_pod_config_deletes_the_schedule_alone() {
         let body = planned(&with(scheduled(false), true), "stop").await;
         assert_eq!(body["changes"], json!([delete("schedules")]));
+    }
+
+    /// `schedule` as `name` that uses the `PodConfig` `pod_config` and backs up claim `claim`.
+    fn using(
+        schedule: &DynamicObject,
+        name: &str,
+        pod_config: &Value,
+        claim: &str,
+    ) -> DynamicObject {
+        let mut value = serde_json::to_value(schedule).unwrap();
+        value["metadata"]["name"] = json!(name);
+        value["spec"]["podConfigRef"] = json!({"name": pod_config});
+        value["spec"]["backup"]["labelSelectors"][0]["matchLabels"]["zeabur.com/backup-volume"] =
+            json!(claim);
+        object(value)
+    }
+
+    #[tokio::test]
+    async fn stopping_keeps_a_pod_config_that_another_schedule_uses_or_may_use() {
+        let own = scheduled(true);
+        let schedule = own.last().unwrap();
+        let another = |pod_config: Value| {
+            let mut objects = own.clone();
+            objects.push(using(schedule, "uploads-backup", &pod_config, "uploads"));
+            objects
+        };
+        let mut pruning = own.clone();
+        let mut prune = serde_json::to_value(using(
+            schedule,
+            "uploads-backup",
+            &json!("uploads-backup"),
+            "uploads",
+        ))
+        .unwrap();
+        prune["spec"]["prune"]["podConfigRef"] = json!({"name": "data-backup"});
+        pruning.push(object(prune));
+        let mut foreign = own.clone();
+        foreign[0].metadata.labels = None;
+        let shared = vec![using(schedule, "data-backup", &json!("restricted"), "data")];
+        for (case, objects, deletes) in [
+            ("a config that is not there", shared, 1),
+            ("a config of that name made by the person", foreign, 1),
+            ("used by another schedule", another(json!("data-backup")), 1),
+            ("used by the prunes of another schedule", pruning, 1),
+            ("another schedule that does not read", another(json!(7)), 1),
+            (
+                "another schedule with its own",
+                another(json!("uploads-backup")),
+                2,
+            ),
+        ] {
+            let body = planned(&with(objects, true), "stop").await;
+            let all = [delete("schedules"), delete("podconfigs")];
+            assert_eq!(body["changes"], json!(all[..deletes]), "{case}");
+        }
+    }
+
+    /// The selector says what a schedule backs up; its name does not.
+    #[tokio::test]
+    async fn stopping_one_claim_keeps_a_schedule_of_its_name_that_backs_up_others() {
+        let own = scheduled(false).remove(0);
+        let selecting = |name: &str, selectors: Value| {
+            let mut value = serde_json::to_value(&own).unwrap();
+            value["metadata"]["name"] = json!(name);
+            value["spec"]["backup"]["labelSelectors"] = selectors;
+            object(value)
+        };
+        let data = json!({"matchLabels": {"zeabur.com/backup-volume": "data"}});
+        let every = json!([]);
+        let two = json!([data, {"matchLabels": {"zeabur.com/backup-volume": "uploads"}}]);
+        let expression = json!([{"matchExpressions": [
+            {"key": "zeabur.com/backup-volume", "operator": "Exists"}]}]);
+        for selectors in [every.clone(), two, expression] {
+            let cluster = with(vec![selecting("data-backup", selectors.clone())], true);
+            let (status, body) = send(
+                &app(&cluster),
+                "POST",
+                "/api/v1/projects/shop/volumes/data/backups/stop/plan",
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{selectors}: {body}");
+        }
+        let objects = vec![
+            selecting("data-backup", every),
+            selecting("nightly", json!([data])),
+        ];
+        let body = planned(&with(objects, true), "stop").await;
+        assert_eq!(body["changes"][0]["name"], "nightly", "{body}");
+        assert_eq!(body["changes"].as_array().unwrap().len(), 1, "{body}");
     }
 
     #[tokio::test]

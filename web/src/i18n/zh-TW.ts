@@ -2335,6 +2335,9 @@ export const zhTW: Messages = {
   "plan.ownedChoice": "與服務一起刪除",
   "plan.ownedChoiceHint":
     "只有此服務使用這些物件。Zeabur 已勾選自己建立的物件，其他物件沒有勾選：Zeabur 看不到的程式可能仍在使用這些物件，例如透過 Kubernetes API 讀取物件的應用程式。",
+  "plan.namedDisks": "其他名稱相符的磁碟",
+  "plan.namedDisksHint":
+    "這裡沒有用到，可能存有以前同名資料庫或物件儲存的資料。勾選的磁碟會一併刪除。",
   "plan.ownedChoiceData": "存有資料",
   "plan.alsoRestart": () => "一併重新啟動",
   "plan.restartByItself": "下次自動重新啟動",
@@ -3153,8 +3156,8 @@ export const zhTW: Messages = {
   "backups.volume.openSecurity": "開啟安全性設定",
   "backups.volume.stop": "停止備份",
   "backups.volume.planStop": (claim) => `停止備份 ${claim}`,
-  "backups.volume.stopSaid": (claim, secret) =>
-    `不再備份 ${claim}。已完成的備份會留在儲存貯體，機密變數 ${secret} 也會保留還原所需的密碼。`,
+  "backups.volume.stopSaid": (claim) =>
+    `不再備份 ${claim}。已完成的備份會留在儲存貯體，存放還原密碼的機密變數也會保留。`,
   "backups.volume.long": "此磁碟的名稱超過 63 個字元，無法備份。",
   "backups.volume.notInstalled": "此叢集還不能備份磁碟，可請管理員安裝需要的元件。",
   "backups.volume.openK8up": "開啟元件",
