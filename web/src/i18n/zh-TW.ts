@@ -2322,9 +2322,9 @@ export const zhTW: Messages = {
   "plan.ownedChoice": "與服務一起刪除",
   "plan.ownedChoiceHint":
     "只有此服務使用這些物件。Zeabur 已勾選自己建立的物件，其他物件沒有勾選：Zeabur 看不到的程式可能仍在使用這些物件，例如透過 Kubernetes API 讀取物件的應用程式。",
-  "plan.namedDisks": "一併刪除這些磁碟",
+  "plan.namedDisks": "其他名稱相符的磁碟",
   "plan.namedDisksHint":
-    "這些磁碟只是名稱相符，目前沒有使用，裡面可能是以前同名資料庫或物件儲存的資料。",
+    "目前沒有使用，裡面可能是以前同名資料庫或物件儲存的資料。勾選的磁碟會一併刪除。",
   "plan.ownedChoiceData": "存有資料",
   "plan.alsoRestart": () => "一併重新啟動",
   "plan.restartByItself": "下次自動重新啟動",

@@ -2547,9 +2547,9 @@ export const en = {
   "plan.ownedChoice": "Delete with the service",
   "plan.ownedChoiceHint":
     "Only this service uses these objects. Zeabur selected the ones it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
-  "plan.namedDisks": "Also delete these disks",
+  "plan.namedDisks": "Other disks with a matching name",
   "plan.namedDisksHint":
-    "Their names fit, but this one does not use them. They may hold the data of an older one with the same name.",
+    "They aren't in use here and may hold the data of an older database or store of the same name. Select a disk to delete it too.",
   "plan.ownedChoiceData": "holds data",
   "plan.alsoRestart": (count: number): string =>
     count === 1 ? "Restart it too" : "Restart them too",

@@ -2317,9 +2317,9 @@ export const zhCN: Messages = {
   "plan.ownedChoice": "与服务一起删除",
   "plan.ownedChoiceHint":
     "只有此服务使用这些对象。Zeabur 已勾选自己创建的对象，其他对象没有勾选：Zeabur 看不到的程序可能仍在使用这些对象，例如通过 Kubernetes API 读取对象的应用。",
-  "plan.namedDisks": "一并删除这些磁盘",
+  "plan.namedDisks": "其他名称相符的磁盘",
   "plan.namedDisksHint":
-    "这些磁盘只是名称相符，目前没有使用，里面可能是以前同名数据库或对象存储的数据。",
+    "目前没有使用，里面可能是以前同名数据库或对象存储的数据。勾选的磁盘会一并删除。",
   "plan.ownedChoiceData": "存有数据",
   "plan.alsoRestart": () => "一并重启",
   "plan.restartByItself": "下次自动重启",
