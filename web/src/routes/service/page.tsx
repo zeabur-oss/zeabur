@@ -55,7 +55,6 @@ import type { Icon } from "@/lib/icon"
 import { workloadRef } from "@/lib/objects"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
-import { buildDeletions } from "@/model/builds"
 import type { RequestSearch } from "@/model/request-log"
 import {
   serviceTitle,
@@ -284,7 +283,6 @@ function ServiceView({
           name: service.name,
           owned: true,
         },
-        ...buildDeletions(service, data.services, serviceBuilds.builds.data?.builds ?? []),
       ],
     })
   const restart = restartable

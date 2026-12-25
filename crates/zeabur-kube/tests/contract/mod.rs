@@ -294,6 +294,52 @@ pub(crate) async fn a_taken_name_is_refused_and_a_missing_object_is_not_found(
     assert_eq!(read(cluster, &missing).await, Ok(None));
 }
 
+/// Given a creation as another field manager, when it is sent, then the object is recorded as
+/// applied by that manager, so a later apply by it changes a value without force;
+/// when an object of that name exists, whoever made it, then `409 Conflict` and it stays as it is.
+pub(crate) async fn a_creation_as_a_manager_is_an_apply_that_never_changes_an_object(
+    cluster: &impl Cluster,
+    namespace: &str,
+) {
+    const MANAGER: &str = "contract-other";
+    let target = config_map(namespace, "created");
+    let body = |mode: &str| {
+        json!({"apiVersion": "v1", "kind": "ConfigMap",
+            "metadata": {"name": "created", "namespace": namespace}, "data": {"mode": mode}})
+    };
+    let create = |mode: &str| WriteBody::CreateAs {
+        field_manager: MANAGER,
+        object: body(mode),
+    };
+    for dry_run in [true, false] {
+        cluster
+            .write(&write(&target, create("fast"), dry_run))
+            .await
+            .expect("the creation");
+    }
+    let before = stored(cluster, &target).await;
+    assert_eq!(text(&before, "/data/mode"), "fast");
+    for dry_run in [true, false] {
+        for mode in ["fast", "slow"] {
+            let request = write(&target, create(mode), dry_run);
+            let refused = status(cluster.write(&request).await);
+            assert_eq!(refused, (409, "Conflict".to_owned()));
+        }
+    }
+    assert_eq!(stored(cluster, &target).await, before);
+
+    let later = WriteBody::ApplyAs {
+        field_manager: MANAGER,
+        object: body("slow"),
+        force: false,
+    };
+    cluster
+        .write(&write(&target, later, false))
+        .await
+        .expect("the manager owns what it created");
+    assert_eq!(text(&stored(cluster, &target).await, "/data/mode"), "slow");
+}
+
 /// Given `fieldValidation=Strict`, which every Zeabur write asks for, when a write names a
 /// field the kind's schema does not know, then it is refused, dry run or not: `400 BadRequest`
 /// for a creation, `422 Invalid` naming the field for a patch. A dry run that passes stores

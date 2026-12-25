@@ -33,7 +33,7 @@ const templated = (name: string) =>
     target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name },
     changes: [{ path: "spec.template.metadata.annotations.restartedAt", after: "now" }],
     after: kubeObject({ metadata: { name } }),
-    write: { type: "patch", operations: [] },
+    write: { type: "patch", uid: "uid", operations: [] },
   })
 
 const plan = (over: Partial<Plan> = {}): Plan => ({
@@ -323,7 +323,7 @@ group("describe", () => {
       plan(),
       pods({}),
     )
-    expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com)"])
+    expect(d.lines).toStrictEqual(["confirm.removeDomain(shop.example.com, shop)"])
     expect(d.consequence).toBe(undefined)
   })
 
@@ -880,7 +880,7 @@ test("a workload whose YAML is edited is not one that the plan also affects", ()
     target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name: "api" },
     changes: [{ path: "spec.replicas", before: "3", after: "2" }],
     after: kubeObject({ metadata: { name: "api" } }),
-    write: { type: "patch", operations: [] },
+    write: { type: "patch", uid: "uid", operations: [] },
     change: 0,
   })
   const changes: Schemas.Change[] = [

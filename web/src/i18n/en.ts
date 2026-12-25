@@ -2909,7 +2909,8 @@ export const en = {
   "confirm.imageUpdates": (service: string, policy: ImagePolicyKey, when?: string) =>
     `${service} will take ${imageTakeEn[policy]}, checked ${when ?? "every hour"}. Each update restarts it.`,
   "confirm.renameDomain": (from: string) => `Links to ${from} stop working.`,
-  "confirm.removeDomain": (host: string) => `Requests to ${host} no longer reach this project.`,
+  "confirm.removeDomain": (host: string, route: string) =>
+    `Requests to ${host} no longer go through the route ${route}.`,
   "confirm.rollback": (revision: number) =>
     `Changes to the image, variables, resources and other settings made after revision ${revision} are undone.`,
   "confirm.notRolledBack": "A rollback leaves config file and secret contents as they are.",
@@ -3866,6 +3867,8 @@ export const en = {
   "clusterBackups.table.searched": (n: number, total: number) =>
     `Deleted projects were looked for in the newest ${n} of ${total} backups.`,
   "clusterBackups.table.empty": "No projects yet.",
+  "clusterBackups.form.backupGone": "This backup is gone. Choose another one.",
+  "clusterBackups.form.chooseBackup": "Choose a backup",
   "clusterBackups.form.noProjects": "This backup holds no project to restore.",
   "clusterBackups.form.aProject": "a project",
   "clusterBackups.form.create": (into: string, source: string) =>
@@ -5585,6 +5588,8 @@ export const en = {
       : "This conflicts with how things are now.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
+  "sentence.problem.summary.replaced": (p: P) =>
+    `${p.name} is another object with the same name. The one you reviewed is gone.`,
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>
@@ -6736,6 +6741,9 @@ export const en = {
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
+  "bucketFiles.gone": (bucket: string) => `The bucket ${bucket} is gone`,
+  "bucketFiles.goneText": "Choose another bucket to see its files.",
+  "bucketFiles.choose": "Choose a bucket",
   "bucketFiles.buckets": "Buckets",
   "files.stoppedContainer": (c: string) => `Container ${c} is not running`,
   "files.replica": "Replica",
@@ -6760,6 +6768,12 @@ export const en = {
   "files.note.claim": (name: string) => `On disk ${name}, kept when the replica is replaced`,
   "files.note.configMap": (name: string) => `From config file ${name}, shared by all replicas`,
   "files.note.secret": (name: string) => `From secret ${name}, shared by all replicas`,
+  "files.gone": "This replica is gone",
+  "files.goneBody": "Choose another replica to see its files.",
+  "files.goneContainer": "This container is gone",
+  "files.goneContainerBody": "Choose another container to see its files.",
+  "files.chooseReplica": "Choose a replica",
+  "files.chooseContainer": "Choose a container",
   "files.notRunningTitle": "No replica is running",
   "files.notRunningBody":
     "Files are read through a running replica. Start one, or wait for the rollout; volumes keep their files meanwhile.",

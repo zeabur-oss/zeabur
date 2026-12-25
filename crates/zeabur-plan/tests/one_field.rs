@@ -82,7 +82,7 @@ mod tests {
             Input::new(&input, "2026-10-23T00:00:00Z"),
             &requested(change),
         )?;
-        let Write::Patch { operations } = &plan.objects[0].write else {
+        let Write::Patch { operations, .. } = &plan.objects[0].write else {
             panic!("the Deployment is patched");
         };
         Ok(patched(operations))

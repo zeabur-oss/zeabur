@@ -818,11 +818,15 @@ pub enum WriteBody {
     /// A new object, `apiVersion`, `kind` and `metadata` included, created with `POST` to its
     /// collection; refused (`409 AlreadyExists`) when one of that name exists.
     Create(WireJson),
-    /// A new object as [`WriteBody::Create`], created as another field manager. The `POST` records
-    /// that manager's `Update` entry in `managedFields`, which a later server-side apply counts as
-    /// another manager's [k8s-ssa-managers].
+    /// A new object, created by a server-side apply as another field manager; refused
+    /// (`409 Conflict`) when one of that name exists.
     ///
-    /// [k8s-ssa-managers]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+    /// A `POST` would be recorded as the manager's `Update`, which a later apply by the same
+    /// manager conflicts with. The apply names [`WriteBody::NO_OBJECT_VERSION`] as its
+    /// `resourceVersion`: kube-apiserver compares that only with an object that exists, so it
+    /// creates a missing one and refuses any other [k8s-store-update].
+    ///
+    /// [k8s-store-update]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go#L662-L737
     CreateAs {
         /// The field manager.
         field_manager: &'static str,
@@ -872,6 +876,14 @@ pub enum WriteBody {
     /// A deletion, `DELETE` of the object with background propagation and these
     /// [`Preconditions`]; refused (`409 Conflict`) when the object no longer meets them.
     Delete(Preconditions),
+}
+
+impl WriteBody {
+    /// A `resourceVersion` that no object has. It is a revision of etcd, which starts at 1
+    /// before the first write [etcd-revision].
+    ///
+    /// [etcd-revision]: https://etcd.io/docs/v3.6/learning/data_model/
+    pub const NO_OBJECT_VERSION: &str = "1";
 }
 
 /// What a deletion requires of the object, as `DeleteOptions.preconditions` names it

@@ -1160,4 +1160,15 @@ mod tests {
         let sandbox = Sandbox::new("zeabur-contract", rules()).await;
         contract::a_kind_is_described_with_every_schema_it_refers_to(sandbox.user()).await;
     }
+
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn contract_a_creation_as_a_manager_is_an_apply_that_never_changes_an_object() {
+        let sandbox = Sandbox::new("zeabur-contract", rules()).await;
+        contract::a_creation_as_a_manager_is_an_apply_that_never_changes_an_object(
+            sandbox.user(),
+            sandbox.namespace(),
+        )
+        .await;
+    }
 }

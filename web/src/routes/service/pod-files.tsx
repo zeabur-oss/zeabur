@@ -13,6 +13,7 @@ import { Problem } from "@/components/problem"
 import { isRefusal } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import { join, nameOf, parentOf } from "@/api/paths"
+import { named } from "@/lib/named"
 import { podRuns, type Pod } from "@/model/service"
 import { ContainerFiles, SourceEditor } from "@/routes/service/container-document"
 import { containerSource } from "@/routes/service/container-source"
@@ -52,20 +53,25 @@ export function PodFiles(props: PodFilesProps) {
   const { project, nameOf: short, containersOf, at, onGo } = props
   const t = useT()
   const pods = [...props.pods.filter(podRuns), ...props.pods.filter((p) => !podRuns(p))]
-  const pod = pods.find((p) => p.name === at.pod) ?? pods[0]
+  const pod = named(pods, at.pod, (p) => p.name)
   const containers = pod ? containersOf(pod) : []
-  const container = containers.find((c) => c === at.container) ?? containers[0]
+  const container = named(containers, at.container, (c) => c)
+  const picker =
+    pods.length > 1 || containers.length > 1 || !pod || !container ? (
+      <ReplicaPicker
+        nameOf={short}
+        pods={pods}
+        pod={pod}
+        containers={containers}
+        container={container}
+        onPod={(name) => onGo({ ...at, pod: name })}
+        onContainer={(name) =>
+          onGo({ pod: pod?.name, container: name, path: undefined, file: undefined })
+        }
+      />
+    ) : undefined
   if (!pod || !container)
-    return (
-      <FilesFrame>
-        <Unread
-          title={t("files.notRunningTitle")}
-          body={t("files.notRunningBody")}
-          mounts={[]}
-          onEdit={() => undefined}
-        />
-      </FilesFrame>
-    )
+    return <NoFiles missing={missingOf(pods, pod, containers)} picker={picker} />
   const running = pods.find((p) => podRuns(p) && p.name !== pod.name)
   return (
     <Container
@@ -74,36 +80,54 @@ export function PodFiles(props: PodFilesProps) {
       project={project}
       pod={pod.name}
       container={container}
-      stopped={
-        containers.length > 1
-          ? t("files.stoppedContainer", container)
-          : pods.length > 1
-            ? t("files.stoppedTitle", short(pod))
-            : t("files.stoppedOnly")
-      }
+      stopped={stoppedText(t, pods, short(pod), containers, container)}
       running={
         running && {
           name: short(running),
           open: () => onGo({ ...at, pod: running.name }),
         }
       }
-      picker={
-        pods.length > 1 || containers.length > 1 ? (
-          <ReplicaPicker
-            nameOf={short}
-            pods={pods}
-            pod={pod}
-            containers={containers}
-            container={container}
-            onPod={(name) => onGo({ ...at, pod: name })}
-            onContainer={(name) =>
-              onGo({ pod: pod.name, container: name, path: undefined, file: undefined })
-            }
-          />
-        ) : undefined
-      }
+      picker={picker}
     />
   )
+}
+
+type Missing = "notRunning" | "replica" | "container"
+
+function missingOf(pods: Pod[], pod: Pod | undefined, containers: string[]): Missing {
+  if (pods.length === 0) return "notRunning"
+  if (!pod) return "replica"
+  return containers.length === 0 ? "notRunning" : "container"
+}
+
+const missingWords = {
+  notRunning: ["files.notRunningTitle", "files.notRunningBody"],
+  replica: ["files.gone", "files.goneBody"],
+  container: ["files.goneContainer", "files.goneContainerBody"],
+} as const
+
+/** No replica runs, or the one in the address is gone and the person chooses again. */
+function NoFiles({ missing, picker }: { missing: Missing; picker: ReactNode }) {
+  const t = useT()
+  const [title, body] = missingWords[missing]
+  return (
+    <FilesFrame>
+      <Unread title={t(title)} body={t(body)} mounts={[]} onEdit={() => undefined}>
+        {missing === "notRunning" ? null : picker}
+      </Unread>
+    </FilesFrame>
+  )
+}
+
+function stoppedText(
+  t: Translate,
+  pods: Pod[],
+  pod: string,
+  containers: string[],
+  container: string,
+): string {
+  if (containers.length > 1) return t("files.stoppedContainer", container)
+  return pods.length > 1 ? t("files.stoppedTitle", pod) : t("files.stoppedOnly")
 }
 
 /** The mounts, the program's folder and all files. */

@@ -522,7 +522,7 @@ mod tests {
                 s.writes
                     .iter()
                     .filter_map(|w| {
-                        let WriteBody::ApplyAs { object, .. } = &w.body else {
+                        let WriteBody::CreateAs { object, .. } = &w.body else {
                             return None;
                         };
                         Some(object["metadata"]["annotations"].to_string())
@@ -672,7 +672,7 @@ mod tests {
                         WriteBody::CreateAs {
                             object,
                             field_manager: "zeabur-catalog",
-                        } if object["kind"] == "Secret" => Some(object.clone()),
+                        } => Some(object.clone()),
                         WriteBody::Create(_)
                         | WriteBody::CreateAs { .. }
                         | WriteBody::JsonPatch(_)
@@ -852,6 +852,40 @@ mod tests {
 
     /// Apply writes what the person reviewed: another replica whose catalogue renders the
     /// template otherwise writes the reviewed objects all the same.
+    /// An install creates: it does not merge into an object made after the review.
+    #[tokio::test]
+    async fn an_install_leaves_an_object_made_after_the_review_as_it_is() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let (status, planned) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&miniflux()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let theirs = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "miniflux", "namespace": "shop", "uid": "theirs"}});
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects
+                .deployments
+                .push(serde_json::from_value(theirs).unwrap());
+        });
+        let (status, refused) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&miniflux()["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(refused["kind"], "already-exists", "{refused}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
     #[tokio::test]
     async fn a_plan_applies_its_reviewed_writes_on_a_replica_with_another_catalogue() {
         let cases = [
@@ -890,7 +924,7 @@ mod tests {
             )
             .await;
             assert_eq!(status, StatusCode::OK, "{name}: {applied}");
-            let written = cluster.inspect(|s| s.writes.len()).unwrap();
+            let written = applied["applied"].as_array().unwrap().len();
             assert_eq!(
                 written,
                 planned["objects"].as_array().unwrap().len(),

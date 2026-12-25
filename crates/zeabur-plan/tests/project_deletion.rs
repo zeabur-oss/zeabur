@@ -501,6 +501,7 @@ mod tests {
             [(
                 "db",
                 &Write::Patch {
+                    uid: "db-uid".to_owned(),
                     operations: vec![
                         json!({"op": "test", "path": "/metadata/generation", "value": 2}),
                         json!({"op": "test", "path": "/metadata/finalizers",
@@ -586,7 +587,7 @@ mod tests {
             .objects
             .iter()
             .filter_map(|o| match &o.write {
-                Write::Patch { operations } => operations
+                Write::Patch { operations, .. } => operations
                     .iter()
                     .find(|op| op["op"] == "test" && op["path"] == "/metadata/finalizers")
                     .map(|op| op["value"].clone()),
