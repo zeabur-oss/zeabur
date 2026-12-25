@@ -185,7 +185,7 @@ pub(crate) async fn project(
     let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
     let projection = zeabur_graph::project(&snapshot);
     let namespace = match namespace {
-        Ok(found) => found.map(|n| n.metadata).unwrap_or_default(),
+        Ok(found) => found.map_or_default(|n| n.metadata),
         Err(error) => {
             let denied = get_read("", "namespaces", None, &project);
             let refusal = error
