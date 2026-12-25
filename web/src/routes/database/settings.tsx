@@ -124,11 +124,12 @@ function useDatabaseEdit(project: string, database: Database) {
   const problems = useProblems(project, database, before, value)
   const said = useSaid(database, before, value)
   const restarts = shapeChanged(before, value) || value.servers
+  const stops = (amountsChanged(before, value) || value.servers) && value.members === 1
   const onReview = () =>
     planner.ask(planOf(project, database, before, value), {
       title: t("draft.title", database.name),
       summary: summaryOf(t, said),
-      notes: value.servers && value.members === 1 ? [t("runsOn.database.single")] : [],
+      notes: stops ? [t("runsOn.database.single")] : [],
     })
   const bar = {
     said,

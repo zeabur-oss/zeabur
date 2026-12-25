@@ -274,6 +274,7 @@ test("several settings of a database are reviewed together", async ({ page }) =>
   const plan = page.getByRole("dialog")
   await expect(plan).toContainText("Maximum memory 512 MiB → 8 GiB")
   await expect(plan).toContainText("Order book")
+  await expect(plan).toContainText("it is unavailable while it restarts")
   await plan.getByRole("button", { name: "Cancel" }).click()
   await main.getByRole("button", { name: "Discard" }).click()
   await expect(review).toHaveCount(0)
