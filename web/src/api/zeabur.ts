@@ -14251,8 +14251,8 @@ export type ReservationPlan = {
   stillAllowed: NodeWorkload[]
   /**
    * The services that lose the node while a replica on it cannot start on another one: its
-   * volume is only here, or no other node takes it now. They stop when that replica does, at
-   * once with `now`, and are in none of the lists above.
+   * volume is only here, or no other node takes it now. That replica goes at once with `now`;
+   * a service without a replica on another node stops with it. In none of the lists above.
    */
   stuck: NodeWorkload[]
   /**

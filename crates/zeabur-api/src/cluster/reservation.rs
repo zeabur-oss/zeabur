@@ -185,8 +185,8 @@ pub struct ReservationPlan {
     /// template replaces none.
     pub staying: Vec<NodeWorkload>,
     /// The services that lose the node while a replica on it cannot start on another one: its
-    /// volume is only here, or no other node takes it now. They stop when that replica does, at
-    /// once with `now`, and are in none of the lists above.
+    /// volume is only here, or no other node takes it now. That replica goes at once with `now`;
+    /// a service without a replica on another node stops with it. In none of the lists above.
     pub stuck: Vec<NodeWorkload>,
     /// What runs on the node outside the projects and does not tolerate the taint: it leaves at
     /// once with `now`, else it does not start here again.

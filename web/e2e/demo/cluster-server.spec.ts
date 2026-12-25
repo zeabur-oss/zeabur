@@ -178,7 +178,7 @@ test("a service that starts nowhere else is named before the server is reserved"
   await page.getByRole("button", { name: "Clear all" }).click()
   await page.getByRole("button", { name: "Review changes" }).click()
   const review = page.getByRole("dialog", { name: "Changes to vps-3" })
-  const stuck = review.getByText(/can't start on another server/).locator("..")
+  const stuck = review.getByText(/can't move to another server/).locator("..")
   await expect(stuck).toContainText("shop/db")
   const apply = review.getByRole("button", { name: "Apply" })
   await expect(apply).toBeDisabled()
