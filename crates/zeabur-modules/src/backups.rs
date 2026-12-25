@@ -172,9 +172,9 @@ pub struct Findings {
     /// Its runs that covered something of the project, all of them: [`coverage`] cuts them per
     /// target.
     pub runs: Vec<Run>,
-    /// The volumes that a restore finds a schedule for, whose storage holds the backups to read.
+    /// The volumes that a restore finds a backup of, and when the newest one ended.
     #[serde(skip)]
-    pub restores: Vec<Target>,
+    pub restorable: Vec<(Target, Timestamp)>,
     /// Its reads that failed: the targets they may hide a schedule or run of are unknown.
     #[serde(skip)]
     pub unread: Vec<Unread>,
@@ -254,7 +254,8 @@ pub struct Coverage {
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
     /// When the newest backup that can restore it on its own ended: for a claim, a succeeded
-    /// K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+    /// K8up backup in the storage its K8up schedule names now, its own one or the one that selects
+    /// its label; for the
     /// namespace, a succeeded Velero backup. Absent without one, and for a database, whose
     /// standing says it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -301,20 +302,23 @@ fn state(scheduled: bool, points: &[Run], unreadable: bool) -> CoverageState {
 }
 
 /// [`Coverage::restorable_to`], from every run of `target`: the last success may be older than
-/// the runs listed. A restore of a claim reads through its K8up schedule.
+/// the runs listed. For a claim its provider says it: a restore reads one storage only.
 fn restorable_to(target: &Target, findings: &[Findings], runs: &[Run]) -> Option<Timestamp> {
-    let provider = match target.kind {
-        TargetKind::Volume => crate::k8up::MODULE.id,
-        TargetKind::Namespace => crate::velero::MODULE.id,
-        TargetKind::Database => return None,
-    };
-    let restores = target.kind == TargetKind::Namespace
-        || findings.iter().any(|f| f.restores.contains(target));
-    runs.iter()
-        .filter(|r| restores && r.provider == provider && r.error.is_none())
-        .filter(|r| r.outcome == Outcome::Succeeded)
-        .filter_map(|r| r.finished_at.or(r.started_at))
-        .max()
+    match target.kind {
+        TargetKind::Volume => findings
+            .iter()
+            .flat_map(|f| &f.restorable)
+            .filter(|(volume, _)| volume == target)
+            .map(|(_, at)| *at)
+            .max(),
+        TargetKind::Namespace => runs
+            .iter()
+            .filter(|r| r.provider == crate::velero::MODULE.id && r.error.is_none())
+            .filter(|r| r.outcome == Outcome::Succeeded)
+            .filter_map(|r| r.finished_at.or(r.started_at))
+            .max(),
+        TargetKind::Database => None,
+    }
 }
 
 /// A project's targets in their documented order: its claims, its databases, then its
@@ -667,32 +671,21 @@ mod tests {
     }
 
     #[test]
-    fn only_a_backup_that_can_restore_the_target_says_how_far_back() {
+    fn a_volume_is_restorable_to_what_its_provider_finds_and_a_run_alone_is_not_enough() {
         let data = volume("data");
-        let ok = |day| run_of(&data, "ok", Outcome::Succeeded, day);
-        let restorable = |restores: Vec<Target>, runs: Vec<Run>| {
+        let ok = run_of(&data, "ok", Outcome::Succeeded, 3);
+        let restorable = |restorable: Vec<(Target, Timestamp)>| {
             let found = Findings {
                 schedules: vec![scheduled(&data)],
-                restores,
-                runs,
+                restorable,
+                runs: vec![ok.clone()],
                 ..Findings::default()
             };
-            coverage(std::slice::from_ref(&data), &[found])[0]
-                .restorable_to
-                .map(|at| at.as_second() / 86_400)
+            coverage(std::slice::from_ref(&data), &[found])[0].restorable_to
         };
-        // Failures push the last success off the listed runs.
-        let mut runs: Vec<Run> = (2..20)
-            .map(|day| run_of(&data, "no", Outcome::Failed, day))
-            .collect();
-        runs.push(ok(1));
-        assert_eq!(restorable(vec![data.clone()], runs), Some(1));
-        assert_eq!(restorable(Vec::new(), vec![ok(3)]), None);
-        let velero = Run {
-            provider: "velero".to_owned(),
-            ..ok(3)
-        };
-        assert_eq!(restorable(vec![data.clone()], vec![velero]), None);
+        assert_eq!(restorable(Vec::new()), None);
+        let at = Timestamp::UNIX_EPOCH;
+        assert_eq!(restorable(vec![(data.clone(), at)]), Some(at));
     }
 
     #[test]
