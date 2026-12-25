@@ -1,6 +1,6 @@
 // The cluster's Velero backups as the Backups tab tells them: one verdict first, then where
 // backups go, when they run, and how each went.
-import { type BackupTime, backupCron, backupTimeOf } from "@/lib/backup-time"
+import { type BackupTime, backupCron, backupTimeOf, newTime } from "@/lib/backup-time"
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { rules } from "@/api/rules"
@@ -195,7 +195,7 @@ const KEEP_DAYS = rules["BackupsPlanRequest.schedule.keepDays"]
 export function scheduleForm(schedule: Schedule | undefined): ScheduleForm {
   if (!schedule)
     return {
-      time: backupTimeOf(DEFAULT_CRON),
+      time: newTime(),
       keepDays: KEEP_DAYS.default,
       scope: "cluster",
       namespaces: [],

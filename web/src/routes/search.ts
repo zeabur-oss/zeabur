@@ -11,6 +11,7 @@ export const serviceTabs = [
   "usage",
   "networking",
   "variables",
+  "files",
   "settings",
 ] as const
 export type ServiceTab = (typeof serviceTabs)[number]
@@ -86,8 +87,18 @@ const flag = z.catch(
 
 const instant = z.iso.datetime()
 
+/** What Files shows of a replica. */
+interface FilesSearch {
+  /** The container whose files or logs show; the replica's first when absent. */
+  container?: string
+  /** The open folder; where the program starts when absent. */
+  path?: string
+  /** The name of the open file in `path`. */
+  file?: string
+}
+
 /** On Logs: the service's requests, or with `request` what the service wrote around one. */
-interface ServiceSearch extends RequestSearch {
+interface ServiceSearch extends FilesSearch, RequestSearch {
   /** Overview when absent. */
   tab?: ServiceTab
   /** The tab's own view when absent. */
@@ -96,13 +107,14 @@ interface ServiceSearch extends RequestSearch {
   /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
    * absent. */
   previous?: boolean
-  /** Whose logs; the pod's first container when absent. */
-  container?: string
   /** `1h` when absent. */
   range?: Range
   /** Per replica when absent. */
   split?: Split
 }
+
+const openFile = ({ container, path, file }: FilesSearch): FilesSearch =>
+  path?.startsWith("/") ? { container, path, file } : { container }
 
 export const serviceSearch = z.pipe(
   z.object({
@@ -110,9 +122,11 @@ export const serviceSearch = z.pipe(
     mode: choice(modes),
     pod: text,
     previous: flag,
-    container: text,
     range: choice(ranges),
     split: choice(splits),
+    container: text,
+    path: text,
+    file: text,
     source: choice(["requests"]),
     status: choice(requestClasses),
     search: text,
@@ -132,16 +146,30 @@ export const serviceSearch = z.pipe(
       undefined,
     ),
   }),
-  z.transform(({ tab, mode, pod, previous, container, range, split, ...list }): ServiceSearch => ({
-    ...(tab === "logs" ? list : undefined),
-    tab: tab === "overview" ? undefined : tab,
-    mode: mode && tab === serviceModes[mode] ? mode : undefined,
-    pod,
-    previous: tab === "logs" ? previous : undefined,
-    container: tab === "logs" ? container : undefined,
-    range,
-    split,
-  })),
+  z.transform(
+    ({
+      tab,
+      mode,
+      pod,
+      previous,
+      container,
+      path,
+      file,
+      range,
+      split,
+      ...list
+    }): ServiceSearch => ({
+      ...(tab === "logs" ? list : undefined),
+      tab: tab === "overview" ? undefined : tab,
+      mode: mode && tab === serviceModes[mode] ? mode : undefined,
+      pod,
+      previous: tab === "logs" ? previous : undefined,
+      container: tab === "logs" ? container : undefined,
+      range,
+      split,
+      ...(tab === "files" ? openFile({ container, path, file }) : undefined),
+    }),
+  ),
 )
 
 /** The search of a project's data page: Disks when `tab` is absent. */
@@ -153,7 +181,7 @@ export const dataSearch = z.pipe(
 )
 
 /** A database's tabs, in their order. */
-export const databaseTabs = ["overview", "logs", "backups", "events", "settings"] as const
+export const databaseTabs = ["overview", "logs", "files", "backups", "events", "settings"] as const
 export type DatabaseTab = (typeof databaseTabs)[number]
 
 /** The search of a database's or an object store's page. */
@@ -168,6 +196,9 @@ interface StoreSearch<Tab> {
   previous?: boolean
 }
 
+/** The tabs that show one replica. */
+const keepsPod = (tab: string | undefined) => tab === "logs" || tab === "events" || tab === "files"
+
 const storeFields = <Tab extends string>(
   tab: Tab | undefined,
   mode: "yaml" | undefined,
@@ -176,17 +207,25 @@ const storeFields = <Tab extends string>(
 ): StoreSearch<Tab> => ({
   tab: tab === "overview" ? undefined : tab,
   mode: tab === "settings" ? mode : undefined,
-  pod: tab === "logs" || tab === "events" ? pod : undefined,
+  pod: keepsPod(tab) ? pod : undefined,
   previous: tab === "logs" ? previous : undefined,
 })
 
-const storeSearch = <const Tabs extends readonly string[]>(tabs: Tabs) =>
-  z.pipe(
-    z.object({ tab: choice(tabs), mode: choice(["yaml"]), pod: text, previous: flag }),
-    z.transform(({ tab, mode, pod, previous }) => storeFields(tab, mode, pod, previous)),
-  )
-
-export const databaseSearch = storeSearch(databaseTabs)
+export const databaseSearch = z.pipe(
+  z.object({
+    tab: choice(databaseTabs),
+    mode: choice(["yaml"]),
+    pod: text,
+    previous: flag,
+    container: text,
+    path: text,
+    file: text,
+  }),
+  z.transform(({ tab, mode, pod, previous, ...files }): StoreSearch<DatabaseTab> & FilesSearch => ({
+    ...storeFields(tab, mode, pod, previous),
+    ...(tab === "files" ? openFile(files) : undefined),
+  })),
+)
 
 export const objectStorageTabs = ["overview", "files", "logs", "events", "settings"] as const
 export type ObjectStorageTab = (typeof objectStorageTabs)[number]
@@ -197,6 +236,8 @@ interface ObjectStorageSearch extends StoreSearch<ObjectStorageTab> {
   bucket?: string
   /** The folder open in it, ending in `/`; the bucket's top when absent. */
   prefix?: string
+  /** The name of the object open in it. */
+  file?: string
 }
 
 export const objectStorageSearch = z.pipe(
@@ -207,11 +248,13 @@ export const objectStorageSearch = z.pipe(
     previous: flag,
     bucket: text,
     prefix: text,
+    file: text,
   }),
-  z.transform(({ tab, mode, pod, previous, bucket, prefix }): ObjectStorageSearch => ({
+  z.transform(({ tab, mode, pod, previous, bucket, prefix, file }): ObjectStorageSearch => ({
     ...storeFields(tab, mode, pod, previous),
     bucket: tab === "files" ? bucket : undefined,
     prefix: tab === "files" && prefix?.endsWith("/") ? prefix : undefined,
+    file: tab === "files" ? file : undefined,
   })),
 )
 
@@ -285,13 +328,13 @@ export const projectSearch = z.object({
 })
 export type ProjectSearch = z.output<typeof projectSearch>
 
-/** The search of a page with a service's tabs once `next` is open: the pod stays on Logs and
- * Events. */
+/** The search of a page with a service's tabs once `next` is open: the pod stays on the tabs that
+ * show one. */
 export const tabSearch =
   <Tab extends string>(next: Tab) =>
   (previous: { pod?: string }) => ({
     tab: next === "overview" ? undefined : next,
-    pod: next === "logs" || next === "events" ? previous.pod : undefined,
+    pod: keepsPod(next) ? previous.pod : undefined,
   })
 
 export const modeSearch =

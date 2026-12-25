@@ -701,10 +701,19 @@ test("service-usage", async ({ page, shot }) => {
   await expect(page.locator("main h1")).toBeVisible()
   await shot({ clip: "main" })
 })
+async function openTerminal(page: Page) {
+  await page.locator("main header button[aria-haspopup=dialog]").first().click()
+  await page
+    .locator("[role=dialog] li")
+    .first()
+    .locator("button:not([aria-haspopup])")
+    .first()
+    .click()
+}
 test("terminal-connected", async ({ page, shot }) => {
   await page.goto("/projects/lab/services/Deployment/talker", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("section[aria-labelledby=replicas] li button").first().click()
+  await openTerminal(page)
   await expect(page.locator("#dock .xterm")).toBeVisible()
   await page.keyboard.press("l")
   await page.keyboard.press("s")
@@ -712,9 +721,9 @@ test("terminal-connected", async ({ page, shot }) => {
   await shot({ clip: "body" })
 })
 test("terminal-no-shell", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web", { waitUntil: "networkidle" })
+  await page.goto("/projects/shop/services/Deployment/error-pages", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("section[aria-labelledby=replicas] li button").first().click()
+  await openTerminal(page)
   await expect(
     page.locator("#dock button[data-slot=button]:not([aria-label])").first(),
   ).toBeVisible()

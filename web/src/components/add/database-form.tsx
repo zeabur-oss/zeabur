@@ -11,6 +11,7 @@ import { SizeDetail } from "@/components/amount-input"
 import { OpenComponentButton } from "@/components/component-installs"
 import { useNewConnections } from "@/components/connect"
 import { useDatabases } from "@/components/databases"
+import { PlaceField } from "@/components/disks/place-field"
 import { FormField } from "@/components/form-field"
 import { useDeployOf } from "@/components/plan/deploy"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
@@ -36,7 +37,8 @@ import {
   type NewDatabase,
 } from "@/model/databases"
 import { nameFromImage } from "@/model/image-service"
-import { chosenClass, databaseClass } from "@/model/storage"
+import { databaseClass } from "@/model/disk"
+import { chosenClass } from "@/model/storage"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -97,7 +99,8 @@ function notesOf({ engine, members }: NewDatabase, t: Translate): string[] {
 
 /** The form of a new database: what the person picked, over what suits the engine and the cluster. */
 function useNewDatabase(project: string, engine: Engine, taken: string[]) {
-  const nodes = useQuery(nodesQuery).data?.items.length || 1
+  const servers = useQuery(nodesQuery).data?.items.length
+  const nodes = servers || 1
   const templates = useQuery(templatesQuery).data?.items ?? []
   const storage = useStorage(project)
   const offered = newDatabase(engine, nodes, templates)
@@ -106,11 +109,12 @@ function useNewDatabase(project: string, engine: Engine, taken: string[]) {
     name: nameFromImage(offered.name, taken),
   })
   const [picked, pickClass] = useTyped<{ name?: string; chosen: boolean }>({ chosen: false })
-  const storageClass = picked.chosen ? picked.name : databaseClass(storage, typed.members)
+  const storageClass = picked.chosen ? picked.name : databaseClass(storage, typed.members, servers)
   return {
     form: { ...typed, storage: typed.storage.trim(), storageClass },
     set,
-    pickClass: (name: string) => pickClass({ name: chosenClass(storage, name), chosen: true }),
+    /** `undefined` for the cluster's default. */
+    pickClass: (name: string | undefined) => pickClass({ name, chosen: true }),
     nodes,
     templates,
     storage,
@@ -165,6 +169,12 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
     >
       <TemplateProblem problem={templateProblem} engine={engine} />
       <VersionAndSize {...database} badSize={check.tried && storageIssue} />
+      <PlaceField
+        storage={database.storage}
+        value={form.storageClass}
+        engine={replicatingEngine(form)}
+        onChange={database.pickClass}
+      />
       <StoreFields
         name={form.name}
         nameError={check.shown(nameIssue, () => t(`db.name.${nameIssue ?? "empty"}`))[0]}
@@ -249,7 +259,7 @@ function MoreFields({
         storage={storage}
         value={form.storageClass}
         engine={replicatingEngine(form)}
-        onChange={pickClass}
+        onChange={(name) => pickClass(chosenClass(storage, name))}
       />
     </>
   )
