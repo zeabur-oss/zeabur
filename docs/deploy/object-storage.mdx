@@ -119,11 +119,13 @@ Deleting a bucket with the `Delete` policy deletes its files. First, use an S3 c
 
 ## Browse and change files
 
-Open the object storage's **Files** tab, or click the folder button in a bucket's row under **Buckets**. With more than one bucket, choose one at the top. Zeabur OSS reads and writes the files through the storage's S3 gateway with the storage's keys. The keys stay on the server.
+Open the object storage's **Files** tab, or click the folder button in a bucket's row under **Buckets**. Choose another bucket at the top of the sidebar. Zeabur OSS reads and writes the files through the storage's S3 gateway with the storage's keys. The keys stay on the server.
 
-- Click a folder to open it, and the path above the list to go back. Click a file to preview it: text up to 1 MB, and PNG, JPEG, GIF, WebP and AVIF images. Other files say to download them.
-- **Upload** sends files to the open folder. A file with the same name is replaced. Files larger than 16 MiB are sent in parts.
-- **New folder** makes an empty folder. **Rename** in a file's menu copies it to the new name in the same folder, then deletes the old one. A name that another file has is refused.
+- Files open, move, copy and rename as in the [Files tab of a service](../configure/logs-terminal.mdx#browse-files), with the same keys and menus. S3 has no folders of its own, so a folder can be created and deleted, but not renamed, moved, copied or downloaded.
+- Text up to 1 MB can be viewed and edited, and PNG, JPEG, GIF, WebP and AVIF images can be viewed. Download other files.
+- Drop files on the list to upload them. Files larger than 16 MiB are sent in parts. When a name is already in use, you choose to skip the file, keep both, or replace the existing one.
+- Renaming or moving a file copies it to the new key, then deletes the old one. A large file takes a while, and the page shows that it's still running until the storage answers.
+- A folder shows 1,000 files at a time. Click **Load more** to read the rest. The search looks only at the files already loaded.
 - **Delete** in a folder's menu first counts the files in it, then deletes all of them.
 
 Browsing needs permission to read secrets, because the keys are in a secret. Changing files also needs permission to change the bucket. Without one of them, the tab says which permission is missing.
