@@ -746,7 +746,14 @@ pub(crate) async fn plan(
     require_admin(cluster.as_ref(), WHAT, WHY).await?;
     let world = World::read(&state, cluster.as_ref()).await?;
     let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
-    if request.action == ComponentAction::Remove && !plan.ours {
+    // Nothing Zeabur wrote is left once a removal ends, so what is still installed counts, read
+    // after the plan: helm-controller deletes the release before the `HelmChart`.
+    if request.action == ComponentAction::Remove
+        && !plan.ours
+        && World::read(&state, cluster.as_ref())
+            .await?
+            .installed_elsewhere(&id)
+    {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
             format!("Zeabur did not install {id}, so it does not remove it."),
@@ -1019,6 +1026,26 @@ struct World {
 }
 
 impl World {
+    /// Whether the cluster has a Helm release of component `id`, or its distribution brings it.
+    fn installed_elsewhere(&self, id: &str) -> bool {
+        let facts = &self.facts.cluster;
+        let releases = self.snapshot.components.get(id).into_iter();
+        releases
+            .flat_map(|file| &file.declaration.releases)
+            .filter_map(Release::helm)
+            .any(|r| {
+                let release = format!("{}/{}", r.namespace, r.helm_name());
+                facts.helm_releases.contains(&release)
+            })
+            || zeabur_catalog::detect(&self.snapshot, &[], facts)
+                .iter()
+                .flat_map(|capability| &capability.installations)
+                .any(|i| {
+                    i.component == id
+                        && matches!(i.source, InstallSource::K3s | InstallSource::Rke2)
+                })
+    }
+
     async fn read(state: &AppState, cluster: &dyn Cluster) -> Result<Self, ApiError> {
         let current = super::catalog::current(state).await;
         let snapshot = current.snapshot.ok_or_else(|| {

@@ -698,6 +698,10 @@ mod tests {
         assert_eq!(applied["plan"]["done"], true, "{applied}");
         assert_eq!(applied["written"][0]["verb"], "delete", "{applied}");
         assert!(dynamic(&cluster, "HelmChart", "cert-manager").is_none());
+        // The page reads the plan until the removal is done, also after the last object is gone.
+        let (status, plan) = call(&app, "plan", "remove", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(plan["done"], true, "{plan}");
         let namespaces = cluster.inspect(|s| s.namespaces.len()).unwrap();
         assert_eq!(namespaces, 1, "the namespace stays");
     }
