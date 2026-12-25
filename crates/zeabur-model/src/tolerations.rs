@@ -29,12 +29,21 @@ fn text(field: Option<&String>) -> &str {
     field.map_or("", String::as_str)
 }
 
-/// Whether `toleration` matches `taint` for as long as the pod runs.
+/// Whether a pod with `tolerations` stays on a node with `taint` for as long as it runs.
 ///
-/// An empty key with `Exists` matches every taint, and an empty effect every effect. One with
-/// `tolerationSeconds` only delays the eviction, so it does not match `NoExecute` here.
+/// Kubernetes uses the first toleration that matches a taint. One with `tolerationSeconds` only
+/// delays the eviction, also when a later one has no limit
+/// (`GetMatchingTolerations` in `pkg/apis/core/v1/helper/helpers.go`, Kubernetes 1.34).
 #[must_use]
-pub fn tolerates(toleration: &Toleration, taint: &Taint) -> bool {
+pub fn tolerated(tolerations: &[Toleration], taint: &Taint) -> bool {
+    tolerations
+        .iter()
+        .find(|toleration| matches(toleration, taint))
+        .is_some_and(|t| taint.effect != "NoExecute" || t.toleration_seconds.is_none())
+}
+
+/// An empty key with `Exists` matches every taint, and an empty effect every effect.
+fn matches(toleration: &Toleration, taint: &Taint) -> bool {
     let effect = text(toleration.effect.as_ref());
     let key = text(toleration.key.as_ref());
     let exists = toleration.operator.as_deref() == Some("Exists");
@@ -42,7 +51,6 @@ pub fn tolerates(toleration: &Toleration, taint: &Taint) -> bool {
     (effect.is_empty() || effect == taint.effect)
         && (key == taint.key || (key.is_empty() && exists))
         && (exists || (equal && text(toleration.value.as_ref()) == text(taint.value.as_ref())))
-        && !(taint.effect == "NoExecute" && toleration.toleration_seconds.is_some())
 }
 
 /// Whether `toleration` matches every taint.
@@ -55,7 +63,7 @@ pub fn tolerates_everything(toleration: &Toleration) -> bool {
 }
 
 /// The toleration that matches `taint` with any effect, so a change of the effect needs no other
-/// one.
+/// one. It goes before the others, because the first match counts ([`tolerated`]).
 #[must_use]
 pub fn toleration_of(taint: &Taint) -> Toleration {
     let value = taint.value.clone().filter(|v| !v.is_empty());
@@ -171,6 +179,8 @@ fn seaweed_parts(object: &Value) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use serde_json::json;
 
     use super::*;
@@ -203,26 +213,29 @@ mod tests {
             (json!({"operator": "Exists"}), true),
             (json!({"operator": "Equal"}), false),
         ] {
-            assert_eq!(
-                tolerates(&toleration(given.clone()), &gpu),
-                matches,
-                "{given}"
-            );
+            let list = [toleration(given.clone())];
+            assert_eq!(tolerated(&list, &gpu), matches, "{given}");
         }
     }
 
     #[test]
-    fn a_toleration_that_ends_does_not_match_an_eviction() {
+    fn a_toleration_that_ends_delays_an_eviction_unless_one_before_it_has_no_limit() {
         let brief = toleration(json!({"key": "a", "operator": "Exists", "tolerationSeconds": 300}));
-        assert!(tolerates(&brief, &taint("a", "", "NoSchedule")));
-        assert!(!tolerates(&brief, &taint("a", "", "NoExecute")));
+        let evicts = taint("a", "", "NoExecute");
+        let always = toleration_of(&evicts);
+        assert!(tolerated(
+            slice::from_ref(&brief),
+            &taint("a", "", "NoSchedule")
+        ));
+        assert!(!tolerated(&[brief.clone(), always.clone()], &evicts));
+        assert!(tolerated(&[always, brief], &evicts));
     }
 
     #[test]
     fn the_toleration_of_a_taint_matches_it_with_either_effect() {
         for (value, effect) in [("", "NoSchedule"), ("x", "NoSchedule"), ("x", "NoExecute")] {
             let taint = taint("a", value, effect);
-            assert!(tolerates(&toleration_of(&taint), &taint), "{taint:?}");
+            assert!(tolerated(&[toleration_of(&taint)], &taint), "{taint:?}");
         }
     }
 

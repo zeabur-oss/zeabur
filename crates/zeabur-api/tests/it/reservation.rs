@@ -268,8 +268,11 @@ mod tests {
                         "name": "nightly", "uid": "c", "controller": true}]},
                 "spec": {"template": {"spec": {"containers": []}}}
             }))];
-            shop.pods
-                .push(read(pod("shop", ("Job", "nightly-1"), "vps-3")));
+            // Its own toleration ends after 30 s.
+            let mut run = pod("shop", ("Job", "nightly-1"), "vps-3");
+            run["spec"]["tolerations"] =
+                json!([{"operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 30}]);
+            shop.pods.push(read(run));
         })
     }
 

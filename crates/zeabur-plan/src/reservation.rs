@@ -9,7 +9,7 @@
 
 use k8s_openapi::api::core::v1::{Taint, Toleration};
 use serde_json::{Value, json};
-use zeabur_model::tolerations::{restricts, tolerates, toleration_lists, toleration_of};
+use zeabur_model::tolerations::{restricts, tolerated, toleration_lists, toleration_of};
 
 use crate::json::{read_at, test};
 
@@ -99,12 +99,12 @@ pub fn admitted(lists: &[Vec<Toleration>], taints: &[Taint]) -> bool {
             taints
                 .iter()
                 .filter(|t| restricts(t))
-                .all(|taint| list.iter().any(|t| tolerates(t, taint)))
+                .all(|taint| tolerated(list, taint))
         })
 }
 
-/// `list` without the tolerations made for `drop`, and with one for each of `taints` that restricts
-/// and that it does not match yet.
+/// `list` without the tolerations made for `drop`, and first in it one for each of `taints` that
+/// restricts and that it does not match yet.
 #[must_use]
 pub fn adjusted(list: &[Toleration], drop: Option<&Taint>, taints: &[Taint]) -> Vec<Toleration> {
     let made_for = |t: &Toleration, taint: &Taint| {
@@ -113,17 +113,17 @@ pub fn adjusted(list: &[Toleration], drop: Option<&Taint>, taints: &[Taint]) -> 
                 || t.value.as_deref().unwrap_or_default()
                     == taint.value.as_deref().unwrap_or_default())
     };
-    let mut out: Vec<Toleration> = list
+    let kept: Vec<Toleration> = list
         .iter()
         .filter(|t| drop.is_none_or(|taint| !made_for(t, taint)))
         .cloned()
         .collect();
-    for taint in taints.iter().filter(|t| restricts(t)) {
-        if !out.iter().any(|t| tolerates(t, taint)) {
-            out.push(toleration_of(taint));
-        }
-    }
-    out
+    taints
+        .iter()
+        .filter(|taint| restricts(taint) && !tolerated(&kept, taint))
+        .map(toleration_of)
+        .chain(kept.iter().cloned())
+        .collect()
 }
 
 /// `object` with every list of its pods' tolerations [`adjusted`].

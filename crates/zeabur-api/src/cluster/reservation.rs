@@ -37,7 +37,7 @@ use zeabur_kube::{
 };
 use zeabur_model::WorkloadKind;
 use zeabur_model::kernel::tool::Tool;
-use zeabur_model::tolerations::{restricts, tolerates, tolerates_everything};
+use zeabur_model::tolerations::{restricts, tolerated, tolerates_everything};
 use zeabur_modules::{
     cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb, seaweedfs,
 };
@@ -727,8 +727,8 @@ impl On {
         let mut staying = BTreeSet::new();
         let mut system = BTreeSet::new();
         for pod in &now.pods {
-            let tolerations = pod.spec.iter().flat_map(|s| s.tolerations.iter().flatten());
-            let stays = tolerations.into_iter().any(|t| tolerates(t, target));
+            let tolerations = pod.spec.as_ref().and_then(|s| s.tolerations.as_deref());
+            let stays = tolerated(tolerations.unwrap_or_default(), target);
             let service = now.service_of(pod)?;
             if stays {
                 let ours = now.projects.contains(&service.namespace);
@@ -778,7 +778,7 @@ impl On {
     }
 }
 
-/// The write that adds the toleration of `taint` to the running pod `pod`.
+/// The write that puts the toleration of `taint` first in those of the running pod `pod`.
 #[expect(
     clippy::disallowed_types,
     reason = "JSON Patch operations are raw JSON"
@@ -787,7 +787,7 @@ fn tolerating(pod: &Pod, taint: &NodeTaint) -> ClusterWrite {
     let toleration = zeabur_model::tolerations::toleration_of(taint);
     let has = pod.spec.as_ref().is_some_and(|s| s.tolerations.is_some());
     let add = if has {
-        json!({"op": "add", "path": "/spec/tolerations/-", "value": toleration})
+        json!({"op": "add", "path": "/spec/tolerations/0", "value": toleration})
     } else {
         json!({"op": "add", "path": "/spec/tolerations", "value": [toleration]})
     };
