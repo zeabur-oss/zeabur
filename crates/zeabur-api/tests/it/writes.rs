@@ -1682,6 +1682,75 @@ mod tests {
         }
     }
 
+    /// Given a service and its Ingress gone and their certificate still there, when what is left is
+    /// planned, then the certificate stays while another Ingress serves it, though that one leads
+    /// to no workload.
+    #[tokio::test]
+    async fn a_certificate_another_ingress_serves_is_not_deleted_with_what_is_left() {
+        let ingress = |name: &str, service: &str| {
+            serde_json::from_value(json!({
+                "metadata": {"name": name, "namespace": "shop", "uid": format!("u-{name}"),
+                    "resourceVersion": "7"},
+                "spec": {"tls": [{"hosts": ["shop.example.com"], "secretName": "shop-tls"}],
+                    "rules": [{"host": "shop.example.com", "http": {"paths": [{"path": "/",
+                        "pathType": "Prefix",
+                        "backend": {"service": {"name": service, "port": {"number": 80}}}}]}}]}
+            }))
+            .unwrap()
+        };
+        for served in [false, true] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                let objects = s.objects.get_mut("shop").unwrap();
+                let web = objects
+                    .deployments
+                    .iter_mut()
+                    .find(|d| d.metadata.name.as_deref() == Some("web"))
+                    .unwrap();
+                web.metadata.uid = Some("u-web".to_owned());
+                objects.services.push(
+                    serde_json::from_value(json!({"metadata": {"name": "web", "namespace": "shop",
+                            "uid": "u-web-service"},
+                        "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}}))
+                    .unwrap(),
+                );
+                objects.ingresses = vec![ingress("site", "web")];
+                objects.secrets.push(zeabur_kube::SecretSummary {
+                    secret: serde_json::from_value(json!({"type": "kubernetes.io/tls",
+                        "metadata": {"name": "shop-tls", "namespace": "shop", "uid": "u-tls", "resourceVersion": "7"}}))
+                    .unwrap(),
+                    key_count: 2,
+                });
+            });
+            let app = app(&cluster);
+            let request = json!({"changes": [{"op": "delete", "resource": deployments(),
+                "name": "web", "owned": true, "with": [
+                    {"kind": "Ingress", "name": "site"}, {"kind": "Secret", "name": "shop-tls"}]}]});
+            let planned = plan(&app, &request).await;
+            assert!(planned_names(&planned).contains(&"shop-tls"), "{planned}");
+            cluster.update(|s| {
+                let objects = s.objects.get_mut("shop").unwrap();
+                objects
+                    .deployments
+                    .retain(|d| d.metadata.name.as_deref() != Some("web"));
+                objects.ingresses.clear();
+                if served {
+                    objects.ingresses.push(ingress("elsewhere", "external"));
+                }
+            });
+            let again = plan(&app, &resumed(&request, &planned, &["web", "site"])).await;
+            assert_eq!(
+                planned_names(&again).contains(&"shop-tls"),
+                !served,
+                "{again}"
+            );
+            if served {
+                assert_eq!(again["warnings"][0]["reason"], "usedByRoute", "{again}");
+                assert_eq!(again["warnings"][0]["owner"]["name"], "elsewhere");
+            }
+        }
+    }
+
     /// Given web gone with a pod of it still there, when what is left is planned, then flags is
     /// deleted while the pod's ReplicaSet leads to web, and stays when that cannot be read.
     #[tokio::test]

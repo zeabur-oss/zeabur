@@ -170,6 +170,7 @@ mod tests {
         let mut ours = serde_json::to_value(ours).unwrap();
         ours["metadata"]["namespace"] = json!("shop");
         ours["metadata"]["resourceVersion"] = json!("3");
+        ours["metadata"]["uid"] = json!("u-shop.example.com");
         let cluster = cluster(vec![ours, probe("mine", &[url])]);
         cluster.update(|s| {
             let shop = NamespaceObjects {
@@ -240,6 +241,48 @@ mod tests {
         assert_eq!(
             body["domains"][0]["check"]["object"]["name"],
             "store.example.com"
+        );
+    }
+
+    /// Given a renamed domain whose check is not moved yet, when what is left is planned, then the
+    /// new check is created before the old one, which says what to check, is deleted.
+    #[tokio::test]
+    async fn a_rename_that_stopped_before_its_check_still_moves_it() {
+        let cluster = checked_shop(vec![ingress("web", &["shop.example.com"])]);
+        let app = TestApi::new(&cluster).with_clock(now).router();
+        let changes = json!([{"op": "renameDomain", "from": "shop.example.com",
+            "to": "store.example.com", "route": {"kind": "Ingress", "name": "web"}}]);
+        let path = "/api/v1/projects/shop/plan";
+        let (_, planned) = send(&app, "POST", path, Some(&json!({"changes": changes}))).await;
+        let resume: Vec<Value> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| {
+                json!({"target": o["target"], "uid": o["uid"],
+                    "deletes": o["write"]["type"] == "delete",
+                    "done": o["target"]["kind"] == "Ingress"})
+            })
+            .collect();
+        cluster.update(|s| {
+            let ingresses = &mut s.objects.get_mut("shop").unwrap().ingresses;
+            *ingresses = vec![ingress("web", &["store.example.com"])];
+        });
+        let request = json!({"changes": changes, "resume": resume});
+        let (status, left) = send(&app, "POST", path, Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{left}");
+        let writes: Vec<(&Value, &Value)> = left["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| (&o["target"]["name"], &o["write"]["type"]))
+            .collect();
+        assert_eq!(
+            writes,
+            [
+                (&json!("store.example.com"), &json!("create")),
+                (&json!("shop.example.com"), &json!("delete"))
+            ]
         );
     }
 

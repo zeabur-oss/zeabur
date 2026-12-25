@@ -254,14 +254,19 @@ async fn compute(
     read_at: Timestamp,
     settings: &Settings,
 ) -> Result<Plan, ApiError> {
-    let plan = compute_changes(cluster, project, request, resume, now, read_at, settings).await?;
-    let follow = uptime_checks::follow(cluster, project, request, &plan).await?;
+    let mut request = request.clone();
+    let left = uptime_checks::left(cluster, project, &request, resume).await?;
+    request.changes.extend(left);
+    let plan = compute_changes(cluster, project, &request, resume, now, read_at, settings).await?;
+    let follow = uptime_checks::follow(cluster, project, &request, &plan).await?;
     if follow.is_empty() {
         return Ok(plan);
     }
-    let mut request = request.clone();
     request.changes.extend(follow);
-    compute_changes(cluster, project, &request, resume, now, read_at, settings).await
+    let mut plan =
+        compute_changes(cluster, project, &request, resume, now, read_at, settings).await?;
+    uptime_checks::delete_last(&mut plan);
+    Ok(plan)
 }
 
 /// Reads what a plan needs and computes it.
@@ -474,6 +479,7 @@ async fn build_plan(
         project,
         state.settings.domains.cluster_issuer.as_deref(),
         &request,
+        resume,
     )
     .await?;
     let templates::Opened {

@@ -170,21 +170,52 @@ impl Planner<'_> {
                 continue;
             }
             let (workloads, pods) = self.other_users(&left.target, gone);
-            if workloads.is_empty() && pods.is_empty() {
+            let route = self.route_served_by(&left.target);
+            if workloads.is_empty() && pods.is_empty() && route.is_none() {
                 self.delete(&resource, name, None)?;
             } else {
                 self.warnings.push(Warning::Stays {
                     object: ObjectName::of(&left.target.kind, name),
-                    reason: KeptReason::Shared,
+                    reason: if route.is_some() {
+                        KeptReason::UsedByRoute
+                    } else {
+                        KeptReason::Shared
+                    },
                     workloads,
                     pods,
-                    owner: None,
+                    owner: route,
                     tool: None,
                     database: None,
                 });
             }
         }
         Ok(())
+    }
+
+    /// The Ingress that stays and has the Secret `target` as its certificate. It can lead to no
+    /// workload, so [`Planner::other_users`] does not tell.
+    fn route_served_by(&self, target: &Target) -> Option<ObjectName> {
+        if target.kind != "Secret" {
+            return None;
+        }
+        let ingresses = self.input.snapshot.ingresses.iter();
+        ingresses
+            .filter(|ingress| {
+                ingress
+                    .spec
+                    .iter()
+                    .flat_map(|s| s.tls.iter().flatten())
+                    .any(|tls| tls.secret_name.as_ref() == Some(&target.name))
+            })
+            .filter(|ingress| {
+                !self.resume.iter().any(|o| {
+                    o.target.kind == "Ingress"
+                        && o.deletion_done(&o.target, ingress.metadata.uid.as_deref())
+                })
+            })
+            .filter_map(|ingress| ingress.metadata.name.as_deref())
+            .find(|name| !self.deletes("Ingress", name))
+            .map(|name| ObjectName::of("Ingress", name))
     }
 
     /// What uses `target` and does not go: the workloads, but those of an object of `gone`,
