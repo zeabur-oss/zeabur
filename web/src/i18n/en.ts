@@ -5142,6 +5142,13 @@ export const en = {
   "clusterSettings.admins.single": "Same as everyone: signed out after 1 hour without use",
   "clusterSettings.admins.multiple": "Signed out after 15 minutes without use",
   "clusterSettings.admins.keys": "Security keys only, signed out after 15 minutes without use",
+  "clusterSettings.admins.passkey": (idle: string) =>
+    `Passkeys only, signed out after ${idle} without use`,
+  "clusterSettings.admins.any": (idle: string) =>
+    `A password alone is enough, signed out after ${idle} without use`,
+  "clusterSettings.byHand.any": "Set by hand: a password alone is enough",
+  "clusterSettings.byHand.passkey": "Set by hand: passkeys only",
+  "clusterSettings.byHand.stays": "Stays like this unless you turn on security keys only",
   "clusterSettings.admins.when": "Applies from the next sign-in",
   "clusterSettings.idle": "Sign out after this long without use",
   "clusterSettings.idle.hint": "15 minutes suits a cluster that several teams share",

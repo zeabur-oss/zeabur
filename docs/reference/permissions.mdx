@@ -120,7 +120,7 @@ Zeabur Identity has two account types. Assigning someone the **Admin** role in *
 
 | | Regular account | Admin account |
 |---|---|---|
-| Sign-in methods | Every method enabled in Zeabur Identity: passkeys, plus GitHub and Google if configured | A passkey, or a password and an authenticator code |
+| Sign-in methods | Every method enabled in Zeabur Identity: passkeys, plus GitHub and Google if configured | A passkey, a password with a code from an authenticator app, or a provider [marked as always asking for a second factor](https://oss.zeabur.com/docs/identity/users/upstream-sign-in#let-admins-sign-in-through-a-provider). [Sign-in settings](#sign-in-settings) can change this |
 | Permissions | Project roles assigned on the Members page, plus any additional RBAC bindings | Full access to the entire cluster: the token includes the `admins` group, which is bound to `cluster-admin` |
 
 Admin accounts can do anything as soon as they sign in, with no additional confirmation. Admins should keep a separate regular account for daily work and sign in with their admin account only to change the cluster or manage members. For stricter controls, enable [AAL3](#require-device-bound-passkeys-aal3) below.
@@ -181,7 +181,7 @@ Terminals stay open while in use and close after 15 minutes of inactivity.
 | Setting | Config file key and values | Default | Effect |
 |---|---|---|---|
 | Admin idle sign-out | `teams`: `single` (1 hour) or `multiple` (15 minutes) | `single`, 1 hour | With 15 minutes, admin sessions end after 15 minutes of inactivity. |
-| AAL3 | `admin-aal3`: `false` or `true` | `false`, off | Admin accounts require device-bound passkeys, and sessions end after 15 minutes of inactivity. |
+| Security keys only (AAL3) | `admin-sign-in`: `two-factor` (off) or `device-bound-passkey` (on) | `two-factor`, off | When on, admin accounts require device-bound passkeys, and sessions end after 15 minutes of inactivity. |
 
 Installation can't determine whether one team or multiple teams will use the cluster, so it always starts with 1 hour. In a single-team cluster, the admin is usually the only user, so the idle timeout matches regular accounts. If multiple teams share the cluster, change the setting to 15 minutes.
 
@@ -193,6 +193,8 @@ kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge
 ```
 
 If the config file or a key is missing, Zeabur Identity uses the default.
+
+With kubectl, `admin-sign-in` also takes `passkey`, which allows any passkey but no password, and `any`, which allows every sign-in method, including a password alone. **Cluster** → **Settings** shows either value and keeps it until you turn on **Security keys only**. See [Choose how admins sign in](https://oss.zeabur.com/docs/identity/users/admin-sessions#choose-how-admins-sign-in) in the Zeabur Identity docs.
 
 ### Require device-bound passkeys (AAL3)
 

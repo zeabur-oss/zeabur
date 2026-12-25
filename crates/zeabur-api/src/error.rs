@@ -24,6 +24,12 @@ impl From<Problem> for ApiError {
     }
 }
 
+impl From<Box<Problem>> for ApiError {
+    fn from(problem: Box<Problem>) -> Self {
+        Self(problem)
+    }
+}
+
 impl From<zeabur_catalog_engine::plan::HoldsError> for ApiError {
     fn from(error: zeabur_catalog_engine::plan::HoldsError) -> Self {
         use zeabur_catalog_engine::plan::HoldsError;

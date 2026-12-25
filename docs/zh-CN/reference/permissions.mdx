@@ -120,7 +120,7 @@ Zeabur Identity 的账号分为两种。在**成员**中将某人设为**管理�
 
 | | 普通账号 | 管理员账号 |
 |---|---|---|
-| 登录方式 | Zeabur Identity 开放的所有方式：通行密钥，以及已配置的 GitHub、Google | 通行密钥，或密码加验证码 |
+| 登录方式 | Zeabur Identity 开放的所有方式：通行密钥，以及已配置的 GitHub、Google | 通行密钥、密码加上身份验证器 App 的验证码，或[标记为始终要求第二项验证](https://oss.zeabur.com/zh-CN/docs/identity/users/upstream-sign-in#让管理员通过提供方登录)的登录服务。可以在[登录设置](#登录设置)中更改 |
 | 权限 | 成员页授予的项目角色，加上额外绑定的 RBAC 规则 | 整个集群的完整权限：令牌带有 `admins` 组，绑定 `cluster-admin` |
 
 管理员账号登录后就能执行任何操作，没有再次确认的步骤。因此，建议管理员另备一个普通账号处理日常工作，只在修改集群、管理成员时使用管理员账号登录。要更严格地限制登录，可以启用下方的 [AAL3](#只接受不会同步的通行密钥aal3)。
@@ -181,7 +181,7 @@ sessionPersistent: false
 | 设置 | ConfigMap 的键和值 | 默认值 | 作用 |
 |---|---|---|---|
 | 管理员闲置多久退出登录 | `teams`：`single`（1 小时）或 `multiple`（15 分钟） | `single`，1 小时 | 选 15 分钟时，管理员账号闲置 15 分钟后会话结束。 |
-| AAL3 | `admin-aal3`：`false` 或 `true` | `false`，关闭 | 管理员账号只接受不会同步的通行密钥，闲置 15 分钟后会话结束。 |
+| 只能使用安全密钥（AAL3） | `admin-sign-in`：`two-factor`（关闭）或 `device-bound-passkey`（开启） | `two-factor`，关闭 | 开启后，管理员账号只接受不会同步的通行密钥，闲置 15 分钟后会话结束。 |
 
 安装时无法确定集群是供一个团队使用，还是由多个团队共用，因此一律默认为 1 小时。只有一个团队使用集群时，管理员通常就是唯一的用户，闲置时间与普通账号相同。多个团队共用集群时，记得改为 15 分钟。
 
@@ -193,6 +193,8 @@ kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge
 ```
 
 如果 ConfigMap 或某个键不存在，则使用默认值。
+
+使用 kubectl 时，`admin-sign-in` 还可以设为 `passkey`（接受任何通行密钥，不接受密码）或 `any`（接受所有登录方式，仅用密码也可以）。**集群** → **设置**会显示这两种值，并一直保留，直到你打开**只能使用安全密钥**。各个值的区别见 Zeabur Identity 的[选择管理员的登录方式](https://oss.zeabur.com/zh-CN/docs/identity/users/admin-sessions)。
 
 ### 只接受不会同步的通行密钥（AAL3）
 

@@ -785,7 +785,7 @@ pub(crate) async fn conversion(
     if (state.clock)().as_second() >= opened.expires_at {
         return Err(flow_problem());
     }
-    let sealer = Sealer::new(&state, cluster.as_ref()).await?;
+    let sealer = writes::sealer(&state, cluster.as_ref()).await?;
     let person = sealer.person();
     if (person.username.as_str(), person.groups.as_slice())
         != (opened.person.as_str(), opened.groups.as_slice())

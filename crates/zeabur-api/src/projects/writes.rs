@@ -25,7 +25,6 @@
 //! after earlier ones succeeded answers with a problem naming the objects already written, and a
 //! write whose answer was lost names that object as unknown.
 
-pub(crate) mod admission;
 mod autoscalers;
 pub(crate) mod certificates;
 mod creations;
@@ -67,6 +66,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use volumes::storage_class;
+use zeabur_apply::{Step, run};
 use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -84,7 +84,6 @@ use crate::handlers::{AppState, Credential, Person};
 use crate::projects::{deploy_keys, snapshot, templates};
 use crate::sealing as token;
 use crate::settings::Settings;
-use crate::writes::{Step, run};
 
 /// What a person asks to change in a project, as one plan.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -572,7 +571,7 @@ fn apply_template_creations(plan: &mut Plan) {
     for object in &mut plan.objects {
         if let Write::Create { body } = &object.write
             && object.fills.is_empty()
-            && crate::writes::of_template(body)
+            && zeabur_apply::of_template(body)
         {
             object.write = Write::Apply {
                 body: body.clone(),
@@ -799,7 +798,7 @@ fn out_of_scope(
     if resource.namespaced == namespace || (namespace && !the_namespace) {
         return Some("it is neither in the project's namespace nor the project's Namespace");
     }
-    let body = crate::writes::body_meta(
+    let body = zeabur_apply::body_meta(
         &write.write,
         &target.api_version,
         &target.kind,
@@ -1038,7 +1037,7 @@ pub(crate) fn write_request(project: &str, target: &Target, write: &Write) -> Wr
             },
             name: target.name.clone(),
         },
-        body: crate::writes::body(write),
+        body: zeabur_apply::body(write),
         dry_run: false,
     }
 }

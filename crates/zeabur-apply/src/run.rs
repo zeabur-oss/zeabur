@@ -33,42 +33,42 @@ use zeabur_model::PodSecurityLevel;
 use zeabur_model::id::ObjectKey;
 
 use super::refusals::{self, refused};
-use crate::error::ApiError;
 
 /// Where a write that names its owner has the owner's `uid`.
 const OWNER: &str = "/metadata/ownerReferences/0";
 
 /// One write of a plan, ready to send.
 #[derive(Debug, Clone)]
-pub(crate) struct Step {
+pub struct Step {
     /// The write. Whether it is a dry run is the executor's to say.
-    pub(crate) request: WriteRequest,
+    pub request: WriteRequest,
     /// The object as a problem names it.
-    pub(crate) shown: String,
+    pub shown: String,
     /// The change of the request that asked for it, when a problem can point at one.
-    pub(crate) change: Option<usize>,
+    pub change: Option<usize>,
     /// The `uid` of the owner the write names is that of an object an earlier step makes.
-    pub(crate) owned: bool,
+    pub owned: bool,
 }
 
 /// Where an apply stopped, and what it had done.
 #[derive(Debug)]
-pub(crate) struct Stopped {
+pub struct Stopped {
     /// The effects kube-apiserver confirmed, in order.
-    pub(crate) applied: Vec<AppliedObject>,
+    pub applied: Vec<AppliedObject>,
     /// The step, by its place in the plan.
-    pub(crate) step: usize,
+    pub step: usize,
     /// Whether it was the step's dry run.
-    pub(crate) dry_run: bool,
+    pub dry_run: bool,
     /// What the write was, once sent.
-    pub(crate) verb: &'static str,
+    pub verb: &'static str,
     /// Why.
-    pub(crate) error: ClusterError,
+    pub error: ClusterError,
 }
 
 impl Stopped {
     /// Whether the write may have been made: it was sent, and its answer was lost.
-    pub(crate) const fn uncertain(&self) -> bool {
+    #[must_use]
+    pub const fn uncertain(&self) -> bool {
         !self.dry_run && self.error.is_lost()
     }
 }
@@ -79,14 +79,14 @@ impl Stopped {
 ///
 /// `400` for a step whose owner no earlier step makes; else the step it stopped at, with the
 /// effects before it ([`problem`]).
-pub(crate) async fn run(
+pub async fn run(
     cluster: &dyn Cluster,
     steps: &[Step],
-) -> Result<Vec<AppliedObject>, ApiError> {
+) -> Result<Vec<AppliedObject>, Box<Problem>> {
     let owners = owners(steps)?;
     match execute(cluster, steps, &owners).await {
         Ok(applied) => Ok(applied),
-        Err(stopped) => Err(ApiError::from(problem(cluster, steps, *stopped).await)),
+        Err(stopped) => Err(Box::new(problem(cluster, steps, *stopped).await)),
     }
 }
 
@@ -148,7 +148,7 @@ async fn execute(
 }
 
 /// The step that makes the owner each step names, for those whose `uid` the executor fills in.
-fn owners(steps: &[Step]) -> Result<Vec<Option<usize>>, ApiError> {
+fn owners(steps: &[Step]) -> Result<Vec<Option<usize>>, Box<Problem>> {
     steps
         .iter()
         .enumerate()
@@ -170,7 +170,7 @@ fn owners(steps: &[Step]) -> Result<Vec<Option<usize>>, ApiError> {
                 })
             });
             made.map(Some).ok_or_else(|| {
-                ApiError::from(Problem::new(
+                Box::new(Problem::new(
                     Kind::BadRequest,
                     format!(
                         "The write of {} waits for an owner that no earlier write makes.",
@@ -335,7 +335,8 @@ async fn write_once(
 
 /// The object `request` writes, with what `written` answers. An object kube-apiserver named, one
 /// whose body has only a `metadata.generateName`, has that name.
-pub(crate) fn effect(request: &WriteRequest, written: Option<Written>) -> AppliedObject {
+#[must_use]
+pub fn effect(request: &WriteRequest, written: Option<Written>) -> AppliedObject {
     let target = &request.target;
     let written = written.unwrap_or_default();
     let named = written
@@ -358,7 +359,7 @@ pub(crate) fn effect(request: &WriteRequest, written: Option<Written>) -> Applie
 /// The one problem for an apply of `steps` that `stopped`: why kube-apiserver refused the step,
 /// the effects before it, and the write that may have been made. It holds no value a Secret of
 /// `steps` holds.
-pub(crate) async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stopped) -> Problem {
+pub async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stopped) -> Problem {
     let uncertain = stopped.uncertain();
     let Stopped {
         applied,
@@ -403,12 +404,6 @@ pub(crate) async fn problem(cluster: &dyn Cluster, steps: &[Step], stopped: Stop
     }
     problem.applied = applied;
     problem
-}
-
-/// `error`, of what an apply does after its writes, with the effects of those writes.
-pub(crate) fn after(mut error: ApiError, applied: Vec<AppliedObject>) -> ApiError {
-    error.0.applied = applied;
-    error
 }
 
 #[cfg(test)]
@@ -516,7 +511,7 @@ mod tests {
             applied[0].uid.as_deref()
         );
         let refused = run(&cluster, &[owned]).await.unwrap_err();
-        assert_eq!(refused.0.kind, Kind::BadRequest);
+        assert_eq!(refused.kind, Kind::BadRequest);
     }
 
     #[tokio::test]
@@ -530,8 +525,7 @@ mod tests {
             &[secret("shop", "first"), secret("shop", "second")],
         )
         .await
-        .unwrap_err()
-        .0;
+        .unwrap_err();
         assert_eq!(written(&cluster), Vec::<String>::new());
         let failed = problem.failed.unwrap();
         assert_eq!((failed.step, failed.dry_run), (1, true));
@@ -552,7 +546,7 @@ mod tests {
             secret("shop", "web"),
             secret("shop", "never"),
         ];
-        let problem = run(&cluster, &steps).await.unwrap_err().0;
+        let problem = run(&cluster, &steps).await.unwrap_err();
         assert_eq!(written(&cluster), ["/shop"]);
         let failed = problem.failed.unwrap();
         assert_eq!((failed.step, failed.dry_run), (1, false));
@@ -571,7 +565,7 @@ mod tests {
             secret("shop", "web"),
             secret("shop", "never"),
         ];
-        let problem = run(&cluster, &steps).await.unwrap_err().0;
+        let problem = run(&cluster, &steps).await.unwrap_err();
         assert_eq!(written(&memory), ["shop/env", "shop/web"]);
         assert_eq!(problem.applied.len(), 1);
         assert_eq!(problem.applied[0].name, "env");

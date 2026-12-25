@@ -14,7 +14,8 @@ use zeabur_core::problem::Problem;
 use zeabur_kube::WriteBody;
 
 /// `problem` with each of `values` in it hidden.
-pub(crate) fn scrubbed(problem: Problem, mut values: Vec<String>) -> Problem {
+#[must_use]
+pub fn scrubbed(problem: Problem, mut values: Vec<String>) -> Problem {
     values.retain(|v| !v.is_empty());
     values.sort_by_key(|v| std::cmp::Reverse(v.len()));
     if values.is_empty() {
@@ -28,13 +29,14 @@ pub(crate) fn scrubbed(problem: Problem, mut values: Vec<String>) -> Problem {
 }
 
 /// Whether an object of `kind` in `api_version` is a Secret.
-pub(crate) fn is_secret(api_version: &str, kind: &str) -> bool {
+#[must_use]
+pub fn is_secret(api_version: &str, kind: &str) -> bool {
     api_version == "v1" && kind == "Secret"
 }
 
 /// The values `body` puts in a Secret: in a body's `data` and `stringData`, and in the value of
 /// an `add`, `replace` or `test` operation on either.
-pub(crate) fn written_values(body: &WriteBody, values: &mut Vec<String>) {
+pub fn written_values(body: &WriteBody, values: &mut Vec<String>) {
     match body {
         WriteBody::Create(object)
         | WriteBody::CreateAs { object, .. }
@@ -75,7 +77,7 @@ pub(crate) fn written_values(body: &WriteBody, values: &mut Vec<String>) {
     clippy::disallowed_types,
     reason = "a body as the plan carries and sends it, any shape"
 )]
-pub(crate) fn body_values(body: &Value, values: &mut Vec<String>) {
+pub fn body_values(body: &Value, values: &mut Vec<String>) {
     /// A Secret's `data` and `stringData` as a body holds them, any shape.
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -164,7 +166,7 @@ fn scrub(value: &mut Value, secrets: &[String]) {
 }
 
 /// `text` with each of `secrets` in it hidden.
-pub(crate) fn scrub_text(text: &mut String, secrets: &[String]) {
+pub fn scrub_text(text: &mut String, secrets: &[String]) {
     for secret in secrets {
         if text.contains(secret.as_str()) {
             *text = text.replace(secret.as_str(), zeabur_graph::manifest::HIDDEN);

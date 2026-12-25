@@ -1069,7 +1069,7 @@ mod tests {
     /// Turning on AAL3 needs a device-bound passkey of your own, so you can still sign in after.
     #[tokio::test]
     async fn aal3_turns_on_only_for_an_admin_with_a_device_bound_passkey() {
-        let aal3 = json!({"adminAal3": true});
+        let aal3 = json!({"adminSignIn": "device-bound-passkey"});
         let uri = "/api/v1/settings/sign-in";
         let (status, problem) = call(&signed_in("zeabur:bob"), "PUT", uri, Some(&aal3)).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
@@ -1092,25 +1092,39 @@ mod tests {
         assert_eq!(
             (
                 &before["teams"],
-                &before["adminAal3"],
+                &before["adminSignIn"],
                 &before["deviceBoundPasskey"]
             ),
-            (&json!("single"), &json!(false), &json!(true))
+            (&json!("single"), &json!("two-factor"), &json!(true))
         );
         let (status, after) = call(
             &bound,
             "PUT",
             "/api/v1/settings/sign-in",
-            Some(&json!({"adminAal3": true, "teams": "multiple"})),
+            Some(&json!({"adminSignIn": "device-bound-passkey", "teams": "multiple"})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{after}");
         assert_eq!(
-            (&after["teams"], &after["adminAal3"]),
-            (&json!("multiple"), &json!(true))
+            (&after["teams"], &after["adminSignIn"]),
+            (&json!("multiple"), &json!("device-bound-passkey"))
         );
         assert_eq!(after["storedIn"]["name"], "zeabur-identity-settings");
         assert_eq!(after["storedIn"]["namespace"], NS);
+        assert_eq!(writes(&bound).len(), 1, "both settings in one write");
+
+        let (status, off) = call(
+            &bound,
+            "PUT",
+            uri,
+            Some(&json!({"adminSignIn": "two-factor"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{off}");
+        assert_eq!(
+            (&off["teams"], &off["adminSignIn"]),
+            (&json!("multiple"), &json!("two-factor"))
+        );
     }
 
     #[tokio::test]
@@ -1122,7 +1136,13 @@ mod tests {
             .with_settings(settings())
             .with_used(used)
             .router();
-        let (status, _) = send(&app, "PUT", uri, Some(&json!({"adminAal3": true}))).await;
+        let (status, _) = send(
+            &app,
+            "PUT",
+            uri,
+            Some(&json!({"adminSignIn": "device-bound-passkey"})),
+        )
+        .await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(taken(&seen), Vec::<Feature>::new());
         let (status, body) = send(&app, "PUT", uri, Some(&json!({"teams": "multiple"}))).await;

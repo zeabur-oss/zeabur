@@ -55,6 +55,31 @@ test("security keys only can't be saved before the administrator has one", async
   await expect(save).toBeDisabled()
 })
 
+test("changing the idle time keeps the way to sign in that was set by hand", async ({ page }) => {
+  const saved = await setting<SignInSetting>(page, "sign-in", () => ({ adminSignIn: "passkey" }))
+  await page.goto("/cluster/settings")
+  await expect(row(page, "Sign-in")).toContainText("Passkeys only")
+  await page.getByRole("button", { name: "Edit: How administrators are protected" }).click()
+  const form = page.getByRole("dialog", { name: "How administrators are protected" })
+  await expect(form).toContainText("Set by hand: passkeys only")
+  await form.getByRole("combobox").click()
+  await page.getByRole("option", { name: "15 minutes" }).click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  expect(saved).toEqual([{ teams: "multiple" }])
+})
+
+test("security keys only is turned on by an administrator who has one", async ({ page }) => {
+  const saved = await setting<SignInSetting>(page, "sign-in", () => ({ deviceBoundPasskey: true }))
+  await page.goto("/cluster/settings")
+  await page.getByRole("button", { name: "Edit: How administrators are protected" }).click()
+  const form = page.getByRole("dialog", { name: "How administrators are protected" })
+  await form.getByRole("switch", { name: "Security keys only" }).click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  expect(saved).toEqual([{ adminSignIn: "device-bound-passkey" }])
+})
+
 test("the address for kubectl leaves the DNS records as they are", async ({ page }) => {
   const records = [{ type: "ALIAS", value: "lb.example.org" }]
   const saved = await setting<PublicAddressesSetting>(page, "public-addresses", () => ({ records }))

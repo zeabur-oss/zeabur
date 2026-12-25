@@ -1,5 +1,5 @@
 //! What the server seals with its plan key: values a person never saw that a plan carries to its
-//! apply (`writes::Sealer`), and the state of the GitHub App manifest flow.
+//! apply ([`crate::Sealer`]), and the state of the GitHub App manifest flow.
 //!
 //! A sealed value is `<prefix><sealed>`: JSON, encrypted and authenticated with AES-256-GCM
 //! [sp800-38d] under a key only the server holds, as an AEAD [rfc5116], then base64url without
@@ -19,8 +19,6 @@ use zeabur_core::crypto::{RandomError, hmac_sha256, open, random, seal};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::{RoundMode, SignedDuration, Timestamp, TimestampRound, Unit};
 
-use crate::error::ApiError;
-
 /// How long a sealed value opens after it was sealed, in seconds.
 pub const LIFETIME_SECONDS: i64 = 600;
 
@@ -30,7 +28,7 @@ pub const LIFETIME_SECONDS: i64 = 600;
 /// # Errors
 ///
 /// When the time rounded is out of range.
-pub(crate) fn whole_second(now: Timestamp) -> Result<Timestamp, ApiError> {
+pub fn whole_second(now: Timestamp) -> Result<Timestamp, Box<Problem>> {
     now.round(
         TimestampRound::new()
             .smallest(Unit::Second)
@@ -44,13 +42,13 @@ pub(crate) fn whole_second(now: Timestamp) -> Result<Timestamp, ApiError> {
 /// # Errors
 ///
 /// When that is past the last time Zeabur can represent.
-pub(crate) fn expiry(now: Timestamp) -> Result<Timestamp, ApiError> {
+pub fn expiry(now: Timestamp) -> Result<Timestamp, Box<Problem>> {
     now.checked_add(SignedDuration::from_secs(LIFETIME_SECONDS))
         .map_err(|_overflow| clock_problem())
 }
 
-fn clock_problem() -> ApiError {
-    ApiError::from(Problem::new(
+fn clock_problem() -> Box<Problem> {
+    Box::new(Problem::new(
         Kind::Internal,
         "The server clock is too far in the future, so Zeabur could not date what it made.",
     ))
@@ -105,7 +103,11 @@ pub enum TokenError {
 
 /// Seals any claims under `prefix`, which is also the associated data: a value sealed under one
 /// prefix never opens under another.
-pub(crate) fn sign_as<T: serde::Serialize>(
+///
+/// # Errors
+///
+/// When the system random number generator fails.
+pub fn sign_as<T: serde::Serialize>(
     key: &PlanKey,
     prefix: &str,
     claims: &T,
@@ -116,7 +118,11 @@ pub(crate) fn sign_as<T: serde::Serialize>(
 }
 
 /// The claims sealed under `prefix` by [`sign_as`]; the caller checks their expiry.
-pub(crate) fn open_as<T: serde::de::DeserializeOwned>(
+///
+/// # Errors
+///
+/// [`TokenError::Malformed`] or [`TokenError::Altered`].
+pub fn open_as<T: serde::de::DeserializeOwned>(
     key: &PlanKey,
     prefix: &str,
     token: &str,

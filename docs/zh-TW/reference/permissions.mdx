@@ -120,7 +120,7 @@ Zeabur Identity 的帳號分成兩種。在**成員**把某人設為**管理員*
 
 | | 一般帳號 | 管理員帳號 |
 |---|---|---|
-| 登入方式 | Zeabur Identity 開放的每一種：通行密鑰，以及有設定的 GitHub、Google | 通行密鑰，或密碼加驗證碼 |
+| 登入方式 | Zeabur Identity 開放的每一種：通行密鑰，以及有設定的 GitHub、Google | 通行密鑰、密碼加上驗證器 App 的驗證碼，或[標記為一定會要求第二項驗證](https://oss.zeabur.com/zh-TW/docs/identity/users/upstream-sign-in#讓管理員透過提供者登入)的登入服務。可以在[登入設定](#登入設定)更改 |
 | 權限 | 成員頁給的專案角色，加上另外綁定的 RBAC 規則 | 整個叢集的完整權限：權杖帶 `admins` 群組，綁定 `cluster-admin` |
 
 管理員帳號登入後就能做任何事，中間沒有再確認的步驟。所以管理員最好另外有一個一般帳號處理日常工作，只有要改叢集、管理成員時才用管理員帳號登入。要更嚴格，可以開啟下方的 [AAL3](#只接受不會同步的通行密鑰aal3)。
@@ -181,7 +181,7 @@ Dashboard 和隨附的 Identity 共用 `global.session` 設定。若使用外部
 | 設定 | ConfigMap 的鍵和值 | 預設 | 作用 |
 |---|---|---|---|
 | 管理員閒置多久登出 | `teams`：`single`（1 小時）或 `multiple`（15 分鐘） | `single`，1 小時 | 選 15 分鐘時，管理員帳號閒置 15 分鐘就結束。 |
-| AAL3 | `admin-aal3`：`false` 或 `true` | `false`，關閉 | 管理員帳號只接受不會同步的通行密鑰，閒置 15 分鐘就結束。 |
+| 只能使用安全金鑰（AAL3） | `admin-sign-in`：`two-factor`（關閉）或 `device-bound-passkey`（開啟） | `two-factor`，關閉 | 開啟後，管理員帳號只接受不會同步的通行密鑰，閒置 15 分鐘就結束。 |
 
 安裝時不知道叢集是一個團隊在用還是多個團隊共用，所以一律從 1 小時開始。只有一個團隊的叢集，管理員通常就是唯一在用的人，閒置時間和一般帳號一樣。多個團隊共用叢集時，記得改成 15 分鐘。
 
@@ -193,6 +193,8 @@ kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge
 ```
 
 沒有這個 ConfigMap 或沒有某個鍵時用預設值。
+
+用 kubectl 時，`admin-sign-in` 還可以設成 `passkey`（接受任何通行密鑰，不接受密碼）或 `any`（接受所有登入方式，只用密碼也可以）。**叢集** → **設定**會顯示這兩種值，並保留到你開啟**只能使用安全金鑰**為止。各個值的差別見 Zeabur Identity 的[選擇管理員的登入方式](https://oss.zeabur.com/zh-TW/docs/identity/users/admin-sessions)。
 
 ### 只接受不會同步的通行密鑰（AAL3）
 
