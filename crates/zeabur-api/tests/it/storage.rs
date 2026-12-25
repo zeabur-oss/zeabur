@@ -153,7 +153,7 @@ mod tests {
         body
     }
 
-    /// KEDA makes a ScaledJob's Jobs on demand, so it uses its disk while it has no Pods.
+    /// KEDA makes a `ScaledJob`'s Jobs on demand, so it uses its disk while it has no Pods.
     #[tokio::test]
     async fn a_claim_an_idle_scaled_job_names_is_mounted_and_not_known_when_those_are_refused() {
         let cluster = cluster();

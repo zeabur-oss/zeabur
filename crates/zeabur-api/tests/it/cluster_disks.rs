@@ -61,12 +61,12 @@ mod tests {
     fn project(cluster: &MemoryCluster, name: &str, claims: &[&str]) {
         namespace(
             cluster,
-            json!({"name": name, "labels": {"zeabur.com/project": name}}),
+            &json!({"name": name, "labels": {"zeabur.com/project": name}}),
             claims,
         );
     }
 
-    fn namespace(cluster: &MemoryCluster, metadata: Value, claims: &[&str]) {
+    fn namespace(cluster: &MemoryCluster, metadata: &Value, claims: &[&str]) {
         let name = metadata["name"].as_str().unwrap().to_owned();
         cluster.update(|s| {
             s.namespaces
@@ -383,13 +383,13 @@ mod tests {
     async fn the_disks_of_cluster_components_have_no_project_and_are_never_unused() {
         let cluster = shop(&[]);
         let named = |name: &str| json!({"name": name});
-        namespace(&cluster, named("kube-system"), &["a"]);
+        namespace(&cluster, &named("kube-system"), &["a"]);
         namespace(
             &cluster,
-            json!({"name": "observability", "labels": {"zeabur.com/platform": "true"}}),
+            &json!({"name": "observability", "labels": {"zeabur.com/platform": "true"}}),
             &["b"],
         );
-        namespace(&cluster, named("legacy"), &["c"]);
+        namespace(&cluster, &named("legacy"), &["c"]);
         let answer = answer(&cluster).await;
         assert_eq!(
             uses(&answer),

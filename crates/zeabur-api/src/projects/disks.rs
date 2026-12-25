@@ -179,13 +179,13 @@ fn claimed(volumes: Vec<Volume>) -> impl Iterator<Item = (String, String)> {
 pub(crate) struct Workload {
     pub key: ObjectKey,
     pub user: DiskUser,
-    owner: Option<ObjectKey>,
+    pub owner: Option<ObjectKey>,
     /// The claims its volumes name, by volume.
-    volumes: BTreeMap<String, String>,
+    pub volumes: BTreeMap<String, String>,
     /// The size and class of its claim templates, by name.
-    templates: BTreeMap<String, (Option<String>, Option<String>)>,
+    pub templates: BTreeMap<String, (Option<String>, Option<String>)>,
     /// The name of the volume and the path of each mount outside its init containers.
-    mounts: Vec<(String, String)>,
+    pub mounts: Vec<(String, String)>,
 }
 
 impl Workload {
@@ -265,7 +265,7 @@ impl Workload {
 pub(crate) struct Claim {
     pub namespace: String,
     pub storage: ClaimStorage,
-    owner: Option<ObjectKey>,
+    pub owner: Option<ObjectKey>,
 }
 
 impl Claim {
@@ -286,9 +286,9 @@ impl Claim {
 /// A database, reduced to what the rules read.
 pub(crate) struct DatabaseDisk {
     pub key: ObjectKey,
-    used_by: DiskUse,
-    size: Option<String>,
-    storage_class: Option<String>,
+    pub used_by: DiskUse,
+    pub size: Option<String>,
+    pub storage_class: Option<String>,
 }
 
 impl DatabaseDisk {
@@ -330,17 +330,17 @@ pub(crate) fn disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
         .iter()
         .flat_map(|disk| disk.claims.iter().map(|claim| claim.name()))
         .collect();
-    let mut owned: BTreeMap<&ObjectKey, Vec<&Claim>> = BTreeMap::new();
+    let mut under: BTreeMap<&ObjectKey, Vec<&Claim>> = BTreeMap::new();
     for claim in namespace.claims {
         let owner = claim.owner.as_ref().or_else(|| namespace.maker(claim));
         if !covered.contains(claim.name())
             && let Some(top) = namespace.top(owner)
         {
-            owned.entry(top).or_default().push(claim);
+            under.entry(top).or_default().push(claim);
         }
     }
     for database in &namespace.databases {
-        let claims = owned.remove(&database.key).unwrap_or_default();
+        let claims = under.remove(&database.key).unwrap_or_default();
         let Some(first) = claims.first() else {
             continue;
         };
@@ -400,23 +400,24 @@ fn service_disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
         let mut seen = BTreeSet::new();
         for (volume, mount_path) in &workload.mounts {
             let template = workload.templates.get(volume);
-            let named = match (workload.volumes.get(volume), template) {
+            let mounted = match (workload.volumes.get(volume), template) {
                 (Some(claim), _) => claim,
                 (None, Some(_)) => volume,
                 (None, None) => continue,
             };
-            if !seen.insert(named) {
+            if !seen.insert(mounted) {
                 continue;
             }
             let claims: Vec<&Claim> = (namespace.claims.iter())
                 .filter(|claim| {
-                    claim.name() == named
-                        || set
-                            .is_some_and(|set| created_by_claim_template(claim.name(), named, set))
+                    claim.name() == mounted
+                        || set.is_some_and(|set| {
+                            created_by_claim_template(claim.name(), mounted, set)
+                        })
                 })
                 .collect();
             let names: Vec<String> = if claims.is_empty() {
-                vec![named.clone()]
+                vec![mounted.clone()]
             } else {
                 claims.iter().map(|claim| claim.name().to_owned()).collect()
             };

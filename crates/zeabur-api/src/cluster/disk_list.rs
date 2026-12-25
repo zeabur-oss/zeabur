@@ -180,10 +180,10 @@ pub(crate) async fn list(
         };
         let place = places.get(name);
         let project = place.map_or(unnamed, |place| place.project);
-        let title = match place {
-            Some(place) => (project || !place.component).then(|| place.title.clone()),
-            None => (project || !is_system_namespace(name)).then(|| name.to_owned()),
-        };
+        let title = place.map_or_else(
+            || (project || !is_system_namespace(name)).then(|| name.to_owned()),
+            |place| (project || !place.component).then(|| place.title.clone()),
+        );
         let found = if project {
             rules::disks(&rules::Namespace {
                 claims,
