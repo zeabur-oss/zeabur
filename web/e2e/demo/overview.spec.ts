@@ -254,12 +254,12 @@ test("Connection has the services that use a database and what a client needs", 
 
 test("events are a view of a database's Logs", async ({ page }) => {
   await page.goto("/projects/shop/databases/postgresql/orders?tab=logs")
-  const views = page.getByRole("group", { name: "Views" })
+  const views = page.getByRole("group", { name: "Show", exact: true })
   await views.getByRole("button", { name: "Events" }).click()
-  await expect(page).toHaveURL(/tab=logs&mode=events/)
+  await expect(page).toHaveURL(/tab=logs&source=events/)
   await expect(page.getByRole("region", { name: "Events" })).toBeVisible()
   await views.getByRole("button", { name: "Logs" }).click()
-  await expect(page).not.toHaveURL(/mode=/)
+  await expect(page).not.toHaveURL(/source=/)
 })
 
 test("several settings of a database are reviewed together", async ({ page }) => {

@@ -4,6 +4,7 @@ import DotsThreeIcon from "~icons/ph/dots-three"
 import PlusIcon from "~icons/ph/plus"
 
 import * as zeabur from "@/api/zeabur"
+import { EmptyLine } from "@/components/empty-page"
 import { NameField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
 import { Group, GroupAction, GroupRow } from "@/components/group"
@@ -52,7 +53,7 @@ export function Buckets({
       }
     >
       {store.buckets.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-secondary">{t("s3.noBuckets")}</p>
+        <EmptyLine>{t("s3.noBuckets")}</EmptyLine>
       ) : (
         <ul className="divide-y divide-main">
           {store.buckets.map((bucket) => (

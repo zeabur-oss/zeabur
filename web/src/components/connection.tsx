@@ -6,7 +6,6 @@ import { useState, type ReactNode } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import EyeIcon from "~icons/ph/eye"
 import EyeSlashIcon from "~icons/ph/eye-slash"
-import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
@@ -14,6 +13,7 @@ import { databasesQuery, projectQuery } from "@/api/queries"
 import { CopyButton, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
 import { DocsLink } from "@/components/docs-link"
+import { EmptyLine } from "@/components/empty-page"
 import { useGate, useGateReason } from "@/components/gate"
 import { Group, GroupAction, GroupRow } from "@/components/group"
 import { usePlanner } from "@/components/plan/planner"
@@ -86,13 +86,7 @@ export function ConnectedServices({
             sub={t(database.engine === "s3" ? "connect.noKey" : "connect.noApp", database.name)}
           />
         )}
-        {database.app && readers.length === 0 ? (
-          <GroupRow
-            title={t("connect.none")}
-            sub={connects ? t("connect.noneHint") : undefined}
-            lead={<PlugsConnectedIcon aria-hidden="true" className="size-4 text-tertiary" />}
-          />
-        ) : null}
+        {database.app && readers.length === 0 ? <EmptyLine>{t("connect.none")}</EmptyLine> : null}
       </div>
       {connecting ? (
         <ConnectDrawer project={project} database={database} onClose={() => setConnecting(false)} />

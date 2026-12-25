@@ -23,15 +23,13 @@ import {
   modeSearch,
   podSearch,
   previousSearch,
+  sourceSearch,
   tabSearch,
   type DatabaseTab,
   type ObjectStorageTab,
   type ServiceMode,
 } from "@/routes/search"
-import type { Event } from "@/model/service"
-import type { LogSource } from "@/routes/service/log-toolbar"
 import { TabRow } from "@/routes/service/tab-row"
-import { Events, MemberLogs, ModeSwitch } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,
@@ -71,7 +69,6 @@ export function StoreShell<Tab extends string>({
   tabs,
   tabsLabel,
   onTab,
-  fill = true,
   children,
 }: {
   project: string
@@ -91,12 +88,10 @@ export function StoreShell<Tab extends string>({
   tabs: ShellTab<Tab>[]
   tabsLabel: string
   onTab: (tab: Tab) => void
-  /** Whether Logs takes the height of the window; not while it shows events. */
-  fill?: boolean
   /** After the panels: what belongs to the page, not to a tab. */
   children?: ReactNode
 }) {
-  const wide = tab === "logs" && fill
+  const wide = tab === "logs"
   const shown = tabs.filter(({ when }) => when !== false)
   return (
     <Tabs
@@ -107,16 +102,22 @@ export function StoreShell<Tab extends string>({
     >
       <header className="shrink-0">
         <PageColumn width="content">
-          <TitleRow
-            project={project}
-            icon={icon}
-            renaming={renaming}
-            kind={kind}
-            state={tab === "overview" ? null : state}
-            updatedAt={updatedAt}
-            failed={failed}
-            actions={actions}
-          />
+          <div className="flex items-center gap-3 py-4 md:py-6">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-main bg-card">
+              {icon}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <PageName project={project} renaming={renaming} />
+                {kind ? (
+                  <span className="min-w-0 truncate text-sm text-secondary">{kind}</span>
+                ) : null}
+                {tab === "overview" ? null : state}
+              </div>
+              {failed ? <Freshness project={project} updatedAt={updatedAt} failed /> : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
+          </div>
           {banner}
           <ShellTabList tabs={shown} label={tabsLabel} />
         </PageColumn>
@@ -125,47 +126,10 @@ export function StoreShell<Tab extends string>({
         width="content"
         className={cn("mt-3 md:mt-5", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}
       >
-        <ShellPanels tab={tab} tabs={shown} fill={wide} />
+        <ShellPanels tab={tab} tabs={shown} />
         {children}
       </PageColumn>
     </Tabs>
-  )
-}
-
-function TitleRow({
-  project,
-  icon,
-  renaming,
-  kind,
-  state,
-  updatedAt,
-  failed,
-  actions,
-}: {
-  project: string
-  icon: ReactNode
-  renaming: Renaming
-  kind?: ReactNode
-  state: ReactNode
-  updatedAt: number
-  failed: boolean
-  actions: ReactNode
-}) {
-  return (
-    <div className="flex items-center gap-3 py-4 md:py-6">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-main bg-card">
-        {icon}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-          <PageName project={project} renaming={renaming} />
-          {kind ? <span className="min-w-0 truncate text-sm text-secondary">{kind}</span> : null}
-          {state}
-        </div>
-        {failed ? <Freshness project={project} updatedAt={updatedAt} failed /> : null}
-      </div>
-      <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
-    </div>
   )
 }
 
@@ -185,8 +149,8 @@ export function useStoreKind(
   )
 }
 
-/** What both store pages read: the tab shown, who may read logs, the person's gates, and a planner
- * that goes back to the project after a delete. */
+/** What both store pages read: the tab shown, who may read logs, the person's gates, unreadable
+ * kinds, and a planner that goes back to the project after a delete. */
 export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   project: string,
   asked: Tab | undefined,
@@ -194,6 +158,7 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
 ) {
   const leave = useNavigate()
   const go = useNavigate()
+  const logs = useLogsReadable(project)
   return {
     setTab: (next: Tab) => void go({ to: ".", search: tabSearch(next), hash: "" }),
     setPod: (pod?: string) => void go({ to: ".", search: podSearch(pod), replace: true }),
@@ -201,10 +166,15 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
       void go({ to: ".", search: previousSearch(previous), replace: true }),
     logsOf: (pod: string) => void go({ to: ".", search: { tab: "logs", pod }, hash: "" }),
     setMode: (mode?: ServiceMode) => void go({ to: ".", search: modeSearch(mode), hash: "" }),
-    onEvents: () => void go({ to: ".", search: { tab: "logs", mode: "events" }, hash: "" }),
     tab: asked !== undefined && all.includes(asked) ? asked : ("overview" as Tab),
-    logs: useLogsReadable(project),
+    /** Without the right to read logs, the Logs tab holds the events alone. */
+    logsLabel: logs ? ("tab.logs" as const) : ("tab.events" as const),
+    openEvents: () =>
+      void go({ to: ".", search: { tab: "logs", source: "events" as const }, hash: "" }),
+    setSource: (source?: "events") =>
+      void go({ to: ".", search: sourceSearch(source), replace: true }),
     gates: useGates(project),
+    unreadable: useQuery(projectQuery(project)).data?.errors ?? [],
     deleter: usePlanner(
       project,
       () =>
@@ -215,47 +185,6 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
         }),
     ),
   }
-}
-
-/** The logs of a store's members and, as their second view, its events, which are all there is for a
- * person who may not read logs. */
-export function LogsAndEvents({
-  project,
-  source,
-  events,
-  logs,
-  search,
-  page,
-}: {
-  project: string
-  source: LogSource
-  events: Event[]
-  logs: boolean
-  search: { mode?: ServiceMode; pod?: string; previous?: boolean }
-  page: Pick<ReturnType<typeof useStorePage>, "setPod" | "setPrevious" | "setMode">
-}) {
-  const unreadable = useQuery(projectQuery(project)).data?.errors ?? []
-  const views = logs ? <ModeSwitch tab="logs" mode={search.mode} onMode={page.setMode} /> : null
-  if (!logs || search.mode === "events")
-    return (
-      <div className="flex flex-col gap-4">
-        {views}
-        <Events events={events} pod={search.pod} unreadable={unreadable} onPod={page.setPod} />
-      </div>
-    )
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      {views}
-      <MemberLogs
-        project={project}
-        source={source}
-        pod={search.pod}
-        onPodChange={page.setPod}
-        previous={search.previous}
-        onPreviousChange={page.setPrevious}
-      />
-    </div>
-  )
 }
 
 /** The ⋯ menu: refresh, copy the object's name, other items, then delete when `onDelete` is given. */
@@ -332,21 +261,13 @@ function ShellTabList<Tab extends string>({
   )
 }
 
-function ShellPanels<Tab extends string>({
-  tab,
-  tabs,
-  fill,
-}: {
-  tab: Tab
-  tabs: ShellTab<Tab>[]
-  fill: boolean
-}) {
+function ShellPanels<Tab extends string>({ tab, tabs }: { tab: Tab; tabs: ShellTab<Tab>[] }) {
   return tabs.map(({ id, keepMounted, render }) => (
     <TabsContent
       key={id}
       value={id}
       keepMounted={keepMounted}
-      className={fill && id === tab ? "flex min-h-0 flex-col" : undefined}
+      className={tab === "logs" && id === "logs" ? "flex min-h-0 flex-col" : undefined}
     >
       {tab === id || keepMounted ? render() : null}
     </TabsContent>

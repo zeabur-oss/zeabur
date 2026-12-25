@@ -5,6 +5,7 @@ import { useState } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import PlusIcon from "~icons/ph/plus"
 
+import { EmptyLine } from "@/components/empty-page"
 import { FormField, NameField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
 import { Group, GroupAction } from "@/components/group"
@@ -79,7 +80,7 @@ export function Keys({ project, store }: { project: string; store: ObjectStorage
       }
     >
       {keys.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-secondary">{t("s3.keysEmpty")}</p>
+        <EmptyLine>{t("s3.keysEmpty")}</EmptyLine>
       ) : (
         <ul className="divide-y divide-main">
           {keys.map((key) => (

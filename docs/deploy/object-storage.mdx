@@ -46,7 +46,7 @@ These changes create the SeaweedFS storage service, an identity and keys for app
 
 ### Wait for the storage service to be ready
 
-From the project, open the object storage's **Overview**, wait for the **Running** status, and check **Buckets**. Connection keys might not be available right after creation. Open **Logs**, and switch to **Events** at the top of the tab, for the operator's progress.
+From the project, open the object storage's **Overview**, wait for the **Running** status, and check **Buckets**. Connection keys might not be available right after creation. Check **Logs** → **Events** for the operator's progress.
 
 </Step>
 </Steps>
@@ -444,7 +444,7 @@ Delete buckets first, then the account, and finally Seaweed. This is the same or
 | Situation | What to do next |
 | --- | --- |
 | The **Create service** page requires a component to be installed first | Ask an administrator to install SeaweedFS Operator. |
-| The status stays **Unknown** or components aren't ready | Check **Logs**, its **Events** view, and the operator's reports to confirm that volumes and related replicas can start. |
+| The status stays **Unknown** or components aren't ready | Check **Logs**, its **Events**, and the operator's reports to confirm that volumes and related replicas can start. |
 | **Access key ID** is blank | Wait for the operator to create the credentials, then refresh. Check the credential objects and replica events. |
 | The secret access key can't be shown | Confirm that you have permission to read secrets in the project. |
 | **Connect to a service** has no services to select | Create an application in the same project first. Confirm that you can modify it and that it isn't managed by another tool. |

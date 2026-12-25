@@ -47,7 +47,7 @@ test("without a log store, history says how it is turned on", async ({ page }) =
   await stub(page, logHistory({ error: missing }))
   const logs = await openHistory(page)
   await expect(logs).toContainText("Log history isn't turned on")
-  await expect(logs).toContainText("install VictoriaLogs")
+  await expect(logs).toContainText("Install VictoriaLogs to keep new logs")
   // History is every replica's: no replica to pick, nothing to follow.
   await expect(logs.getByRole("button", { name: /^Replica / })).toHaveCount(0)
   await expect(logs.getByRole("button", { name: "Live updates" })).toHaveCount(0)
@@ -103,7 +103,7 @@ test("history in each state: not allowed, not answering, cut at the limit", asyn
   await stub(page, logHistory({ error: down }))
   await page.reload()
   await chooseRun(page, "Last hour")
-  await expect(logs).toContainText("The log store did not respond.")
+  await expect(logs).toContainText("The log store did not respond")
   await expect(logs).toContainText("VictoriaLogs did not answer in 30 s")
 
   await stub(

@@ -107,7 +107,16 @@ export function serviceLink(
   return {
     to: "/projects/$project/services/$kind/$name" as const,
     params: { project, kind: service.kind, name: service.name },
-    search: { tab: place.tab, mode: place.mode, pod, previous, container, domain, route },
+    search: {
+      tab: place.tab,
+      source: place.source,
+      mode: place.mode,
+      pod,
+      previous,
+      container,
+      domain,
+      route,
+    },
     hash: place.hash,
   }
 }

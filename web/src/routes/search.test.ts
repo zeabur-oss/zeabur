@@ -1,28 +1,52 @@
 import { describe, expect, test } from "bun:test"
 
-import { clusterEventsSearch, servicePlace, databaseSearch, serviceSearch } from "@/routes/search"
+import {
+  clusterEventsSearch,
+  servicePlace,
+  databaseSearch,
+  objectStorageSearch,
+  serviceSearch,
+} from "@/routes/search"
 
 describe("service places", () => {
   test("a place names its tab, and a part of Settings its anchor", () => {
     expect(servicePlace("variables")).toEqual({ tab: "variables" })
     expect(servicePlace("compute")).toEqual({ tab: "settings", hash: "compute" })
     expect(servicePlace("usage")).toEqual({ tab: "usage" })
-    expect(servicePlace("events")).toEqual({ tab: "deployments", mode: "events" })
+    expect(servicePlace("events")).toEqual({ tab: "logs", source: "events" })
     expect(servicePlace("yaml")).toEqual({ tab: "settings", mode: "yaml" })
     expect(servicePlace("overview")).toEqual({})
   })
 
   test("a tab and its own view are kept; a view of another tab or an unknown tab is dropped", () => {
     expect(serviceSearch.parse({ tab: "usage" })).toEqual({ tab: "usage" })
-    expect(serviceSearch.parse({ tab: "deployments", mode: "events" })).toMatchObject({
-      tab: "deployments",
-      mode: "events",
-    })
-    expect(serviceSearch.parse({ tab: "settings", mode: "events" })).toMatchObject({
+    expect(serviceSearch.parse({ tab: "settings", mode: "yaml" })).toMatchObject({
       tab: "settings",
+      mode: "yaml",
+    })
+    expect(serviceSearch.parse({ tab: "deployments", mode: "yaml" })).toMatchObject({
+      tab: "deployments",
       mode: undefined,
     })
     expect(serviceSearch.parse({ tab: "nonsense" })).toMatchObject({ tab: undefined })
+  })
+})
+
+describe("the events", () => {
+  test("are on Logs, and their old addresses still open them for the same replica", () => {
+    const events = { tab: "logs", source: "events", pod: "web-1" } as const
+    expect(serviceSearch.parse({ tab: "deployments", mode: "events", pod: "web-1" })).toMatchObject(
+      events,
+    )
+    expect(serviceSearch.parse({ tab: "events", pod: "web-1" })).toMatchObject(events)
+    expect(databaseSearch.parse({ tab: "events", pod: "web-1" })).toEqual(events)
+    expect(objectStorageSearch.parse({ tab: "events", pod: "web-1" })).toEqual(events)
+  })
+
+  test("are asked for on Logs only", () => {
+    expect(databaseSearch.parse({ tab: "logs", source: "events" }).source).toBe("events")
+    expect(databaseSearch.parse({ tab: "backups", source: "events" }).source).toBeUndefined()
+    expect(serviceSearch.parse({ tab: "usage", source: "events" }).source).toBeUndefined()
   })
 })
 

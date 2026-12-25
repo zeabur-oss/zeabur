@@ -1,9 +1,11 @@
 // Loads one project and its events for the project pages, with one loading and one error state.
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, type ReactNode } from "react"
+import LockSimpleIcon from "~icons/ph/lock-simple"
 
 import { isStatus, toProblem, type Schemas } from "@/api/client"
 import { eventsQuery, projectQuery, projectsQuery, whoamiQuery } from "@/api/queries"
+import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows, MissingProject } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
@@ -11,14 +13,6 @@ import { withoutDatabases } from "@/model/database-parts"
 import { lacksProjectRole } from "@/model/members"
 import { projectTitle } from "@/model/project"
 import type { Event, Project } from "@/model/service"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 const noEvents: Event[] = []
@@ -61,15 +55,11 @@ function Unread({ project, error }: { project: string; error: unknown }) {
   if (isStatus(error, 404)) return <MissingProject project={project} />
   if (!lacksProjectRole(toProblem(error), whoami)) return <Problem error={error} />
   return (
-    <Empty variant="outline">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="forbidden" />
-        </EmptyMedia>
-        <EmptyTitle>{t("project.noRole", projectTitle(summary, project))}</EmptyTitle>
-        <EmptyDescription>{t("project.noRoleBody")}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <EmptyPage
+      icon={LockSimpleIcon}
+      title={t("project.noRole", projectTitle(summary, project))}
+      text={t("project.noRoleBody")}
+    />
   )
 }
 

@@ -89,7 +89,7 @@ test("a method and part of a path are typed in one field", async ({ page }) => {
   await expect(rows(page).first()).toContainText("/api/checkout")
 
   await search.fill('" or KubernetesServiceNamespace:="lab')
-  await expect(frame(page)).toContainText("No requests match.")
+  await expect(frame(page)).toContainText("No requests match")
   await page.getByRole("button", { name: "Clear filters" }).click()
   await expect(search).toHaveValue("")
   await expect(rows(page).first()).toBeVisible()
@@ -129,7 +129,7 @@ test("what keeps the list empty is said, with what to do", async ({ page }) => {
 
   await error(502, "BadGateway", "connection refused")
   await page.reload()
-  await expect(frame(page)).toContainText("The log store did not respond.")
+  await expect(frame(page)).toContainText("The log store did not respond")
   await expect(frame(page)).toContainText("connection refused")
 
   await answer(page, { requests: { items: [] } })

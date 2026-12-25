@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { eventRows, eventWord } from "@/model/events"
+import { eventRows, eventWord, serviceEventRows } from "@/model/events"
 import { origin } from "@/test/fixtures"
 
 type ClusterEvent = Schemas.ClusterEventView
@@ -86,6 +86,22 @@ describe("the rows of the cluster's events", () => {
       ["f", 1],
       ["g", 1],
       ["h", 1],
+    ])
+  })
+})
+
+describe("the rows of one service's events", () => {
+  test("a cause is one row for all replicas, with the newest event and every replica", () => {
+    const at = (minute: number) => ({ lastSeenAt: `2026-10-02T00:0${minute}:00Z` })
+    const rows = serviceEventRows([
+      event("old", { ...at(1), regarding: container("web-1", "web"), count: 3 }),
+      event("new", { ...at(4), regarding: container("web-2", "web"), count: 2 }),
+      event("again", { ...at(2), regarding: container("web-1", "web") }),
+      event("placed", { ...at(3), reason: "Scheduled", type: "Normal", regarding: pod("web-2") }),
+    ])
+    expect(rows.map(({ event: { id }, count, pods }) => [id, count, pods])).toEqual([
+      ["new", 6, ["web-2", "web-1"]],
+      ["placed", 1, ["web-2"]],
     ])
   })
 })

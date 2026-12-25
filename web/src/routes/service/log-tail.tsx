@@ -5,6 +5,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import { useLogsReadable } from "@/api/logs-access"
 import { logsQuery } from "@/api/queries"
+import { EmptyLine } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
@@ -81,8 +82,7 @@ function Lines({
       </p>
     )
   const lines = logs.data.lines.filter((line) => line.trim() !== "").slice(-LINES)
-  if (lines.length === 0)
-    return <p className="px-4 py-3 type-body text-secondary">{t("overview.lastLinesNone")}</p>
+  if (lines.length === 0) return <EmptyLine>{t("overview.lastLinesNone")}</EmptyLine>
   const clock = new Intl.DateTimeFormat(locale, {
     hour: "2-digit",
     minute: "2-digit",

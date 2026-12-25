@@ -2,6 +2,7 @@ import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
+import { EmptyLine } from "@/components/empty-page"
 import { DnsHint } from "@/components/domain-setup"
 import { FilterField } from "@/components/filter-field"
 import { useGate } from "@/components/gate"
@@ -139,7 +140,9 @@ function DomainList({
       ) : null}
       <ul className="divide-y divide-main" aria-label={t("net.publicTitle")}>
         {shown.length === 0 && entries.length > 0 ? (
-          <li className="px-4 py-3 type-body text-secondary">{t("net.noMatch")}</li>
+          <li>
+            <EmptyLine>{t("net.noMatch")}</EmptyLine>
+          </li>
         ) : null}
         {shown.map((entry) => (
           <DomainRow key={entry.key} entry={entry} {...shared} {...stateOf(entry)} />

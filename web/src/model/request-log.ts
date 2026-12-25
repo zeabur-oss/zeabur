@@ -21,7 +21,7 @@ export type AroundRequest = Pick<ServiceRequest, "startedAt" | "endedAt" | "meth
 }
 
 export interface RequestSearch {
-  source?: "requests"
+  source?: "requests" | "events"
   /** `1h` when absent, and unused with `from` and `to`. */
   range?: Range
   from?: string

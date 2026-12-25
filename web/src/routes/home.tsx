@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
+import FolderIcon from "~icons/ph/folder-simple"
 
 import { isStatus, type Schemas } from "@/api/client"
 import { clusterProblemsQuery, nodesQuery, projectsQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { useVerdicts } from "@/components/browser-check"
+import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { NewProjectButton } from "@/components/new-project"
 import { Problem } from "@/components/problem"
@@ -15,15 +17,6 @@ import { ServiceProblem } from "@/components/problem-row"
 import { StatusDot } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
@@ -160,17 +153,12 @@ function FirstProject({ list: { items, canCreate } }: { list: Schemas.ProjectLis
   const t = useT()
   const denied = canCreate.denied === true
   return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="empty" seed="projects" />
-        </EmptyMedia>
-        <EmptyTitle>{t(denied ? "cluster.noProjects" : "home.firstProject")}</EmptyTitle>
-        <EmptyDescription>
-          {t(denied ? "projects.noneDenied" : "home.firstProject.body")}
-        </EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent className="flex-row flex-wrap justify-center">
+    <EmptyPage
+      icon={FolderIcon}
+      title={t(denied ? "cluster.noProjects" : "home.firstProject")}
+      text={t(denied ? "projects.noneDenied" : "home.firstProject.body")}
+    >
+      <div className="flex flex-wrap justify-center gap-2">
         <NewProjectButton canCreate={canCreate} taken={items.map((p) => p.name)} />
         {otherNamespaces(readable(items), false).length > 0 ? (
           <Link
@@ -181,8 +169,8 @@ function FirstProject({ list: { items, canCreate } }: { list: Schemas.ProjectLis
             {t("home.otherServices")}
           </Link>
         ) : null}
-      </EmptyContent>
-    </Empty>
+      </div>
+    </EmptyPage>
   )
 }
 

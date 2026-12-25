@@ -9,6 +9,7 @@ import { catalogQuery } from "@/api/queries"
 import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { useOpenComponent } from "@/components/component-installs"
 import { LogsLink, NotReady } from "@/components/component-notices"
+import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -30,12 +31,6 @@ import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyHeader,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
 
 const route = getRouteApi("/cluster/components")
 
@@ -61,7 +56,7 @@ export function ComponentsPage() {
   if (error && isStatus(error, 403))
     return (
       <ClusterFrame tab="components">
-        <Forbidden error={error} what={t("cluster.whatComponents")} role="components" />
+        <Forbidden error={error} what={t("cluster.whatComponents")} role="components" page />
       </ClusterFrame>
     )
   return (
@@ -105,7 +100,7 @@ function Components({ entries, unread }: { entries: ComponentEntry[]; unread: bo
       <Offline />
       <InstallableSection entries={installable} />
       {needle && installed.length === 0 && installable.length === 0 ? (
-        <NoMatch onClear={() => search("")} />
+        <NothingFound title={t("components.none")} query={q} onClear={() => search("")} />
       ) : null}
       <CatalogVersion />
     </>
@@ -162,22 +157,6 @@ function InstallableSection({ entries }: { entries: ComponentEntry[] }) {
         </Sheet>
       </div>
     </Section>
-  )
-}
-
-function NoMatch({ onClear }: { onClear: () => void }) {
-  const t = useT()
-  return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyTitle>{t("components.none")}</EmptyTitle>
-      </EmptyHeader>
-      <EmptyContent>
-        <Button variant="outline" size="sm" onClick={onClear}>
-          {t("components.clearSearch")}
-        </Button>
-      </EmptyContent>
-    </Empty>
   )
 }
 

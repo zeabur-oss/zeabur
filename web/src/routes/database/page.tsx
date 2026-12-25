@@ -43,13 +43,13 @@ import { DatabaseOverview } from "@/routes/database/overview"
 import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
 import { databaseTabs, type DatabaseTab } from "@/routes/search"
 import {
-  LogsAndEvents,
   StoreMenu,
   StoreShell,
   useStoreKind,
   useStorePage,
   type ShellTab,
 } from "@/routes/store/shell"
+import { MemberLogs } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { databaseKind } from "@/lib/place"
 
@@ -129,7 +129,7 @@ function Body({
   const go = route.useNavigate()
   const tabs = tabsOf(database)
   const page = useStorePage(project, search.tab, tabs)
-  const { tab, logs, gates, deleter, setTab, setMode, logsOf } = page
+  const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious, setMode, logsOf } = page
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
   const restarter = usePlanner(project)
@@ -150,7 +150,7 @@ function Body({
   const entry = (id: DatabaseTab, render: () => ReactNode): ShellTab<DatabaseTab> => ({
     id,
     icon: tabIcons[id],
-    label: t(id === "logs" && !logs ? "tab.events" : tabLabel[id]),
+    label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
     when: tabs.includes(id),
     render,
   })
@@ -172,11 +172,11 @@ function Body({
             events={events}
             onLogs={logsOf}
             onTab={setTab}
-            onEvents={page.onEvents}
+            onEvents={page.openEvents}
           />
         )),
         entry("logs", () => (
-          <LogsAndEvents
+          <MemberLogs
             project={project}
             source={{
               name: database.name,
@@ -184,10 +184,14 @@ function Body({
               containers: [serverContainer[database.engine]],
               shell,
             }}
+            pod={search.pod}
+            onPodChange={setPod}
+            previous={search.previous}
+            onPreviousChange={setPrevious}
             events={events}
-            logs={logs}
-            search={search}
-            page={page}
+            unreadable={unreadable}
+            showsEvents={search.source === "events"}
+            onSource={page.setSource}
           />
         )),
         entry("connection", () => <DatabaseConnection project={project} database={database} />),
@@ -218,7 +222,6 @@ function Body({
         )),
       ]}
       tabsLabel={t("db.tabs")}
-      fill={logs && search.mode !== "events"}
       onTab={setTab}
       actions={
         <>

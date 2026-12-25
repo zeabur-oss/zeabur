@@ -26,13 +26,13 @@ import { StoreOverview } from "@/routes/object-storage/overview"
 import { ObjectStorageSettings, storeRenaming } from "@/routes/object-storage/settings"
 import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
 import {
-  LogsAndEvents,
   StoreMenu,
   StoreShell,
   useStoreKind,
   useStorePage,
   type ShellTab,
 } from "@/routes/store/shell"
+import { MemberLogs } from "@/routes/service/views"
 
 const route = getRouteApi("/projects/$project/object-storage/$name")
 
@@ -100,13 +100,13 @@ function Body({
   const navigate = route.useNavigate()
   const openFiles = (at: BucketAt) => void navigate({ search: { tab: "files", ...at }, hash: "" })
   const page = useStorePage(project, search.tab, objectStorageTabs)
-  const { tab, logs, gates, deleter, setTab } = page
+  const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
   const kind = useStoreKind(`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`, store)
   const events = storeEvents(useProjectEvents(project), store)
   const entry = (id: ObjectStorageTab, render: () => ReactNode): ShellTab<ObjectStorageTab> => ({
     id,
     icon: tabIcons[id],
-    label: t(id === "logs" && !logs ? "tab.events" : tabLabel[id]),
+    label: t(id === "logs" ? page.logsLabel : tabLabel[id]),
     render,
   })
   const planDelete = () =>
@@ -131,18 +131,22 @@ function Body({
             store={store}
             events={events}
             onTab={setTab}
-            onEvents={page.onEvents}
+            onEvents={page.openEvents}
             onFiles={(bucket) => openFiles({ bucket })}
           />
         )),
         entry("logs", () => (
-          <LogsAndEvents
+          <MemberLogs
             project={project}
             source={{ name: store.name, pods: store.pods, containers: [] }}
+            pod={search.pod}
+            onPodChange={setPod}
+            previous={search.previous}
+            onPreviousChange={setPrevious}
             events={events}
-            logs={logs}
-            search={search}
-            page={page}
+            unreadable={unreadable}
+            showsEvents={search.source === "events"}
+            onSource={page.setSource}
           />
         )),
         entry("connection", () => <StoreConnection project={project} store={store} />),
@@ -167,7 +171,6 @@ function Body({
           />
         )),
       ]}
-      fill={logs && search.mode !== "events"}
       tabsLabel={t("s3.tabs")}
       onTab={setTab}
       actions={

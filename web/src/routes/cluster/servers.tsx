@@ -7,6 +7,7 @@ import SquaresFourIcon from "~icons/ph/squares-four"
 import type { Schemas } from "@/api/client"
 import { nodesQuery, upgradesQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
+import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { LoadingRows } from "@/components/page"
 import { useT, type Translate } from "@/i18n"
@@ -136,7 +137,7 @@ function ManyServers({ data }: { data: Schemas.NodeList }) {
     <>
       <NodeFilters query={query} onQuery={setQuery} sort={sort} onSort={setSort} />
       {found.length === 0 ? (
-        <p className="type-meta text-secondary">{t("cluster.noNodeMatch", query.trim())}</p>
+        <NothingFound title={t("cluster.noNodeMatch", query.trim())} onClear={() => setQuery("")} />
       ) : (
         <Shown nodes={all ? found : found.slice(0, ROWS_SHOWN)} />
       )}
