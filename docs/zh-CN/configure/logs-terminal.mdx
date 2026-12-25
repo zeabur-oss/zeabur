@@ -60,7 +60,7 @@ Kubernetes 只保留大约一小时内的事件。排查更早的问题时，在
 - **卷**显示每个挂载的卷用了多少。由 operator 运行的数据库，请看数据库**概览**中的**存储空间**。
 - **副本**列出每个副本当前的用量，并标出内存不足或内存超过预留量的副本。
 
-当前用量需要集群安装 metrics-server。未安装时页面仍会列出预留量和上限，点击**安装**即可添加。
+当前用量需要集群安装 Metrics Server。未安装时页面仍会列出每个副本的预留量和上限，点击**安装 Metrics Server** 即可添加。
 
 请求、错误率和响应时间这三张图需要 Request metrics 组件。未安装时，点击**安装 Request metrics**。安装后才开始统计，每一分钟的数值约 2 分钟后出现。集群内其他服务的连接和 WebSocket 连接不计入。
 
@@ -224,7 +224,7 @@ kubectl auth can-i create pods/exec -n demo --as=alice@example.com
 | **这个集群没有记录请求** | 集群的域名不是由 Zeabur 安装的 Traefik 处理，所以没有列表。 |
 | **还没有开启日志历史记录** | 请管理员在 Helm chart 中开启 `proxy.enabled`。 |
 | 服务器节点更换后，**历史记录**无法加载 | Zeabur Proxy 只能连接安装或上次升级时的 kube-apiserver 地址。请管理员再运行一次 `helm upgrade`，做法见[常见问题](../cluster/nodes.mdx#常见问题)。 |
-| **实时用量需要 metrics-server。** | 点击**安装**，或请管理员安装 metrics-server。 |
+| **尚未安装 Metrics Server** | 点击**安装 Metrics Server**，或请集群管理员安装。 |
 | **15 分钟没有输入或输出，已关闭。** | 点击**重新打开**。 |
 | 终端没有响应，提示需要权限 | 将页面上的 Role 和 RoleBinding 交给管理员应用。 |
 | **这个镜像没有 tar。** | 点击**加入调试容器**，通过调试容器读取卷。 |

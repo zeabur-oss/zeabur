@@ -60,7 +60,7 @@ Kubernetes 只保留大約一小時內的事件。更早的問題要在**日誌*
 - **磁碟區**顯示每個掛載的磁碟區用了多少。由 operator 執行的資料庫，看資料庫**概覽**的**儲存空間**。
 - **副本**列出每個副本目前的用量，並標出記憶體不足或記憶體超過保留量的副本。
 
-目前用量需要叢集裝 metrics-server。沒裝時頁面仍會列出保留量和上限，按**安裝**就能加上。
+目前用量需要叢集裝 Metrics Server。沒裝時頁面仍會列出每個副本的保留量和上限，按**安裝 Metrics Server** 就能加上。
 
 請求、錯誤率和回應時間這三張圖需要 Request metrics 元件。還沒裝時，按**安裝 Request metrics**。安裝後才開始統計，每一分鐘的數字約 2 分鐘後出現。叢集內其他服務的連線和 WebSocket 連線不算在內。
 
@@ -224,7 +224,7 @@ kubectl auth can-i create pods/exec -n demo --as=alice@example.com
 | **這個叢集沒有記錄請求** | 叢集的網域不是由 Zeabur 安裝的 Traefik 處理，所以沒有清單。 |
 | **還沒有開啟日誌歷史紀錄** | 請管理員在 Helm chart 開啟 `proxy.enabled`。 |
 | 伺服器節點換過之後，**歷史紀錄**讀不出來 | Zeabur Proxy 只連得到安裝或上次升級時的 kube-apiserver 位址。請管理員再執行一次 `helm upgrade`，做法見[常見失敗](../cluster/nodes.mdx#常見失敗)。 |
-| **即時用量需要 metrics-server。** | 按**安裝**，或請管理員安裝 metrics-server。 |
+| **還沒安裝 Metrics Server** | 按**安裝 Metrics Server**，或請叢集管理員安裝。 |
 | **15 分鐘沒有輸入或輸出，已關閉。** | 按**重新開啟**。 |
 | 終端機沒有回應，寫著要權限 | 把畫面上的 Role 和 RoleBinding 交給管理員套用。 |
 | **這個映像檔沒有 tar。** | 按**加入除錯容器**，從除錯容器讀取磁碟區。 |
