@@ -223,8 +223,8 @@ struct BootstrapFrom {
 
 /// The spec of the copy that starts from the backup in `s3` that was made at `point`.
 ///
-/// The dump holds the original's `root` password, which the copy reads from the Secret `root`; the
-/// app user's is in `app`.
+/// The dump holds the original's users with their passwords: the copy reads `root`'s from the
+/// Secret `root` and the app user's from `app`, under the original's keys.
 ///
 /// # Errors
 ///
@@ -236,17 +236,14 @@ pub fn restore(
     point: &str,
 ) -> Result<(), serde_json::Error> {
     spec.rest.remove("suspend");
-    if let Some(password) = &mut spec.root_password_secret_key_ref {
-        password.name = Some(root);
-        password.generate = Some(false);
-    }
-    if let Some(password) = &mut spec.password_secret_key_ref {
-        *password = PasswordEdit {
-            name: Some(app),
-            key: Some("password".to_owned()),
-            generate: Some(false),
-            rest: Object::new(),
-        };
+    for (password, secret) in [
+        (&mut spec.root_password_secret_key_ref, root),
+        (&mut spec.password_secret_key_ref, app),
+    ] {
+        if let Some(password) = password {
+            password.name = Some(secret);
+            password.generate = Some(false);
+        }
     }
     set(
         &mut spec.rest,

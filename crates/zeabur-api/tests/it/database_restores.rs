@@ -66,11 +66,11 @@ mod tests {
         ("batch", "v1", "jobs", "Job"),
     ];
 
-    /// A cluster that serves `kinds` and holds `objects`, with the Secret `secret` of `values`.
+    /// A cluster that serves `kinds` and holds `objects`, with the values of the Secrets `secrets`.
     fn cluster(
         kinds: &[(&str, &str, &str, &str)],
         objects: Value,
-        (secret, values): (&str, &[(&str, &str)]),
+        secrets: &[(&str, &[(&str, &str)])],
     ) -> MemoryCluster {
         let dynamic: Vec<DynamicObject> = serde_json::from_value(objects).unwrap();
         let core = [
@@ -93,13 +93,16 @@ mod tests {
                     ..NamespaceObjects::default()
                 },
             )]),
-            secret_values: BTreeMap::from([(
-                format!("shop/{secret}"),
-                values
-                    .iter()
-                    .map(|(key, value)| ((*key).to_owned(), value.as_bytes().to_vec()))
-                    .collect(),
-            )]),
+            secret_values: secrets
+                .iter()
+                .map(|(secret, values)| {
+                    let values = values
+                        .iter()
+                        .map(|(key, value)| ((*key).to_owned(), value.as_bytes().to_vec()))
+                        .collect();
+                    (format!("shop/{secret}"), values)
+                })
+                .collect(),
             ..State::default()
         })
     }
@@ -213,7 +216,7 @@ mod tests {
                           "pluginConfiguration": {"name": plugin}},
                  "status": {"phase": "failed", "startedAt": "2026-10-21T03:00:00Z"}}
             ]),
-            ("none", &[]),
+            &[],
         )
     }
 
@@ -391,7 +394,7 @@ mod tests {
                  "status": {"state": "ready", "destination": "s3://b/mongo/2026",
                             "start": "2026-10-22T03:01:00Z", "completed": "2026-10-22T03:02:00Z"}}
             ]),
-            ("mongo-users", USERS),
+            &[("mongo-users", USERS)],
         )
     }
 
@@ -576,7 +579,7 @@ mod tests {
                      "envFrom": [{"secretRef": {"name": "mysql-backups-s3"}}]}}},
                 job("moco-backup-mysql-1", ("CronJob", "moco-backup-mysql"))
             ]),
-            ("mysql-app", &[("password", "p4ss")]),
+            &[("mysql-app", &[("password", "p4ss")])],
         );
         let (bodies, ..) = created(&cluster, "mysql/mysql", backup("moco-backup-mysql-1")).await;
         let account = of_kind(&bodies, "ServiceAccount");
@@ -634,14 +637,17 @@ mod tests {
                               "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}}}}},
                 job("maria-scheduled-1", ("CronJob", "maria-scheduled"))
             ]),
-            ("maria-root", &[("password", "p4ss")]),
+            &[
+                ("maria-root", &[("password", "p4ss")]),
+                ("maria-app", &[("pw", "4pp")]),
+            ],
         )
     }
 
     /// It names the bucket: the scheduled `Backup` counts as complete only when its last run
-    /// worked, and the operator waits for that. The dump holds `root`'s password, so the copy keeps
-    /// it; the app user gets a new one. A catalogue database owns its workload account, so the copy
-    /// has its own.
+    /// worked, and the operator waits for that. The dump holds the passwords of `root` and of the
+    /// app user, so the copy keeps both, each under the original's key. A catalogue database owns
+    /// its workload account, so the copy has its own.
     #[tokio::test]
     async fn mariadb_starts_from_the_bucket_with_secrets_of_its_own() {
         let cluster = mariadb("maria-workload");
@@ -661,16 +667,16 @@ mod tests {
         );
         assert_eq!(
             copy["passwordSecretKeyRef"],
-            json!({"name": "copy-app", "key": "password", "generate": false})
+            json!({"name": "copy-app", "key": "pw", "generate": false})
         );
         assert_eq!(copy["serviceAccountName"], "copy-workload");
         let account = of_kind(&bodies, "ServiceAccount");
         assert_eq!(account["metadata"]["name"], "copy-workload");
         assert_eq!(account["automountServiceAccountToken"], false);
-        for secret in ["copy-root", "copy-app"] {
+        for (secret, key) in [("copy-root", "password"), ("copy-app", "pw")] {
             assert_eq!(
                 secret_named(&bodies, secret)["stringData"],
-                json!({"password": FILLED_AT_APPLY})
+                json!({key: FILLED_AT_APPLY})
             );
         }
     }
