@@ -941,7 +941,8 @@ pub async fn list(
     if let Some(filter) = filter.map(str::to_lowercase).filter(|f| !f.is_empty()) {
         names.retain(|name| name.to_lowercase().contains(&filter));
     }
-    names.sort_by(|a, b| by_name(a, b));
+    // The order of `by_name`, with each name made lower case once: a folder can hold very many.
+    names.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
     let total = names.len();
     names.truncate(limit);
     let paths: Vec<FilePath> = names.iter().filter_map(|n| folder.join(n)).collect();

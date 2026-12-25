@@ -252,10 +252,7 @@ pub fn diff(before: Option<&Value>, after: &Value) -> Vec<FieldChange> {
     let mut new = Vec::new();
     flatten("", after, &mut new);
     let (old, new) = (without_filled(&old, &new), without_filled(&new, &old));
-    let paths: BTreeSet<&String> = old.iter().chain(&new).map(|(path, _)| path).collect();
-    let find = |list: &[(String, String)], path: &str| {
-        list.iter().find(|(p, _)| p == path).map(|(_, v)| v.clone())
-    };
+    let paths: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
     let shown = |path: &str, value: Option<String>| {
         if secret && is_secret_value(path) {
             value.map(|_| REDACTED.to_owned())
@@ -266,7 +263,7 @@ pub fn diff(before: Option<&Value>, after: &Value) -> Vec<FieldChange> {
     paths
         .into_iter()
         .filter_map(|path| {
-            let (before, after) = (find(&old, path), find(&new, path));
+            let (before, after) = (old.get(path).cloned(), new.get(path).cloned());
             (before != after).then(|| FieldChange {
                 path: path.clone(),
                 before: shown(path, before),
@@ -277,8 +274,12 @@ pub fn diff(before: Option<&Value>, after: &Value) -> Vec<FieldChange> {
 }
 
 /// `list` without its empty maps, empty lists and nulls that `other` has fields under: filling
-/// `labels: {}` adds the labels, it does not remove `labels`.
-fn without_filled(list: &[(String, String)], other: &[(String, String)]) -> Vec<(String, String)> {
+/// `labels: {}` adds the labels, it does not remove `labels`. Of several values at one path, such
+/// as those of two entries with the same key, the first stays.
+fn without_filled(
+    list: &[(String, String)],
+    other: &[(String, String)],
+) -> BTreeMap<String, String> {
     let filled = |path: &str| {
         other.iter().any(|(child, _)| {
             child.strip_prefix(path).is_some_and(|rest| {
@@ -289,6 +290,7 @@ fn without_filled(list: &[(String, String)], other: &[(String, String)]) -> Vec<
         })
     };
     list.iter()
+        .rev()
         .filter(|(path, value)| !(matches!(value.as_str(), "{}" | "[]" | "null") && filled(path)))
         .cloned()
         .collect()

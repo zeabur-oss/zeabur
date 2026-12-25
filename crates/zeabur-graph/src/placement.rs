@@ -41,8 +41,9 @@ use zeabur_model::placement::{OtherResource, ProjectPlacement, health};
 use zeabur_model::readiness::{self, Readiness};
 use zeabur_model::{LocalObjectRef, RelationKind, WorkloadKind};
 
+use crate::attribution::relations_of;
 use crate::ownership::{ObjectKey, OwnerGraph, read_objects};
-use crate::{Snapshot, relations};
+use crate::{Snapshot, workloads};
 
 /// The kinds of a service root: a workload's.
 const WORKLOADS: [(&str, &str); 5] = [
@@ -328,7 +329,7 @@ impl<'a> Placer<'a> {
     /// owner chain.
     fn core_parents(&self) -> BTreeMap<ObjectKey, Vec<ObjectKey>> {
         let mut out: BTreeMap<ObjectKey, Vec<ObjectKey>> = BTreeMap::new();
-        for relation in relations(self.snapshot) {
+        for relation in relations_of(self.snapshot, &workloads(self.snapshot), &self.graph) {
             let object = &relation.object;
             let config = object.group.is_empty()
                 && (object.kind == ConfigMap::KIND || object.kind == Secret::KIND);

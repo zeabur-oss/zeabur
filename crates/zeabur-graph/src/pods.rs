@@ -9,6 +9,8 @@
 //!
 //! [k8s-owners]: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
 
+use std::collections::BTreeMap;
+
 use k8s_openapi::api::core::v1::{ContainerState, ContainerStateTerminated, ContainerStatus, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::jiff::Timestamp;
@@ -23,14 +25,52 @@ use crate::workload::Workload;
 /// The pods of `workload`, sorted by name.
 #[must_use]
 pub fn pods_of(snapshot: &Snapshot, workload: Workload<'_>) -> Vec<PodSummary> {
-    let mut pods: Vec<PodSummary> = snapshot
-        .pods
+    summaries(snapshot, WorkloadPods::new(snapshot).of(workload))
+}
+
+/// The summaries of `pods`, sorted by name.
+pub(crate) fn summaries(snapshot: &Snapshot, pods: &[&Pod]) -> Vec<PodSummary> {
+    let mut pods: Vec<PodSummary> = pods
         .iter()
-        .filter(|pod| belongs(snapshot, workload, &pod.metadata))
         .map(|pod| summary(&snapshot.namespace, pod, snapshot.now))
         .collect();
     pods.sort_by(|a, b| a.name.cmp(&b.name));
     pods
+}
+
+/// The pods of each workload, by its kind and uid (the module documentation), in the snapshot's
+/// order. A pod of a Job a CronJob made belongs to both: the Job is a service of its own, one run
+/// of the CronJob.
+pub(crate) struct WorkloadPods<'a>(BTreeMap<(WorkloadKind, &'a str), Vec<&'a Pod>>);
+
+impl<'a> WorkloadPods<'a> {
+    pub(crate) fn new(snapshot: &'a Snapshot) -> Self {
+        let controllers = Controllers::new(snapshot);
+        let mut pods: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for pod in &snapshot.pods {
+            let holder = match controllers.chain(&pod.metadata) {
+                Chain::Workload(kind, uid) => Some((kind, uid)),
+                Chain::Other | Chain::Unread => None,
+            };
+            let job = controller(&pod.metadata)
+                .filter(|owner| owner.kind == "Job")
+                .map(|owner| (WorkloadKind::Job, owner.uid.as_str()))
+                .filter(|job| holder != Some(*job));
+            for workload in holder.into_iter().chain(job) {
+                pods.entry(workload).or_default().push(pod);
+            }
+        }
+        Self(pods)
+    }
+
+    pub(crate) fn of<'p>(&'p self, workload: Workload<'p>) -> &'p [&'p Pod] {
+        workload
+            .meta()
+            .uid
+            .as_deref()
+            .and_then(|uid| self.0.get(&(workload.kind(), uid)))
+            .map_or(&[], Vec::as_slice)
+    }
 }
 
 /// The controller `ownerReference` of `meta`.
@@ -41,7 +81,7 @@ fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
         .find(|owner| owner.controller == Some(true))
 }
 
-/// Where the controller `ownerReference` chain of a pod leads ([`chain`]).
+/// Where the controller `ownerReference` chain of a pod leads ([`Controllers::chain`]).
 pub(crate) enum Chain<'a> {
     /// To the workload of this kind and uid.
     Workload(WorkloadKind, &'a str),
@@ -51,57 +91,66 @@ pub(crate) enum Chain<'a> {
     Unread,
 }
 
-/// Where the controller chain of the pod of `meta` leads.
-pub(crate) fn chain<'a>(snapshot: &'a Snapshot, meta: &'a ObjectMeta) -> Chain<'a> {
-    let Some(owner) = controller(meta) else {
-        return Chain::Other;
-    };
-    let uid = owner.uid.as_str();
-    match owner.kind.as_str() {
-        "ReplicaSet" => {
-            let Some(set) = snapshot
-                .replica_sets
-                .iter()
-                .find(|set| set.uid.as_deref() == Some(uid))
-            else {
-                return Chain::Unread;
-            };
-            controller(set)
-                .filter(|o| o.kind == "Deployment")
-                .map_or(Chain::Other, |deployment| {
-                    Chain::Workload(WorkloadKind::Deployment, deployment.uid.as_str())
-                })
-        }
-        "StatefulSet" => Chain::Workload(WorkloadKind::StatefulSet, uid),
-        "DaemonSet" => Chain::Workload(WorkloadKind::DaemonSet, uid),
-        "Job" => {
-            let Some(job) = snapshot
+/// The objects that can stand between a pod and its workload, by uid.
+pub(crate) struct Controllers<'a> {
+    replica_sets: BTreeMap<&'a str, &'a ObjectMeta>,
+    jobs: BTreeMap<&'a str, &'a ObjectMeta>,
+}
+
+impl<'a> Controllers<'a> {
+    pub(crate) fn new(snapshot: &'a Snapshot) -> Self {
+        let by_uid = |meta: &'a ObjectMeta| Some((meta.uid.as_deref()?, meta));
+        Self {
+            replica_sets: snapshot.replica_sets.iter().filter_map(by_uid).collect(),
+            jobs: snapshot
                 .jobs
                 .iter()
-                .find(|job| job.metadata.uid.as_deref() == Some(uid))
-            else {
-                return Chain::Unread;
-            };
-            controller(&job.metadata)
-                .filter(|o| o.kind == "CronJob")
-                .map_or(Chain::Workload(WorkloadKind::Job, uid), |cron_job| {
-                    Chain::Workload(WorkloadKind::CronJob, cron_job.uid.as_str())
-                })
+                .filter_map(|job| by_uid(&job.metadata))
+                .collect(),
         }
-        _ => Chain::Other,
+    }
+
+    /// Where the controller chain of the pod of `meta` leads.
+    pub(crate) fn chain(&self, meta: &'a ObjectMeta) -> Chain<'a> {
+        let Some(owner) = controller(meta) else {
+            return Chain::Other;
+        };
+        let uid = owner.uid.as_str();
+        match owner.kind.as_str() {
+            "ReplicaSet" => {
+                let Some(set) = self.replica_sets.get(uid) else {
+                    return Chain::Unread;
+                };
+                controller(set)
+                    .filter(|o| o.kind == "Deployment")
+                    .map_or(Chain::Other, |deployment| {
+                        Chain::Workload(WorkloadKind::Deployment, deployment.uid.as_str())
+                    })
+            }
+            "StatefulSet" => Chain::Workload(WorkloadKind::StatefulSet, uid),
+            "DaemonSet" => Chain::Workload(WorkloadKind::DaemonSet, uid),
+            "Job" => {
+                let Some(job) = self.jobs.get(uid) else {
+                    return Chain::Unread;
+                };
+                controller(job)
+                    .filter(|o| o.kind == "CronJob")
+                    .map_or(Chain::Workload(WorkloadKind::Job, uid), |cron_job| {
+                        Chain::Workload(WorkloadKind::CronJob, cron_job.uid.as_str())
+                    })
+            }
+            _ => Chain::Other,
+        }
     }
 }
 
-/// Whether the pod of `meta` belongs to `workload` (the module documentation). A pod of a Job a
-/// CronJob made belongs to both: the Job is a service of its own, one run of the CronJob.
-pub(crate) fn belongs(snapshot: &Snapshot, workload: Workload<'_>, meta: &ObjectMeta) -> bool {
-    let uid = workload.meta().uid.as_deref();
-    let job = matches!(workload, Workload::Job(_))
-        && controller(meta).is_some_and(|o| o.kind == "Job" && Some(o.uid.as_str()) == uid);
-    job || matches!(
-        chain(snapshot, meta),
-        Chain::Workload(kind, holder) if kind == workload.kind() && uid == Some(holder)
-    )
+/// Whether `workload` is the controller of the pod of `meta` itself, with nothing between them, as
+/// a StatefulSet or DaemonSet is.
+pub(crate) fn controls(workload: Workload<'_>, meta: &ObjectMeta) -> bool {
+    controller(meta).is_some_and(|owner| {
+        owner.kind == workload.kind().as_str()
+            && Some(owner.uid.as_str()) == workload.meta().uid.as_deref()
+    })
 }
 
 /// A pod as a service shows it, at `now` (its age).
