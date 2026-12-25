@@ -1,5 +1,5 @@
 // Your account (`/api/v1/account`) and the members of Zeabur Identity (`/api/v1/members`).
-import { queryOptions } from "@tanstack/react-query"
+import { queryOptions, skipToken } from "@tanstack/react-query"
 
 import { type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
@@ -24,12 +24,13 @@ export type SetupLink = Schemas.SetupLinkView
 export type MemberChange = Schemas.MemberChange
 type MemberPlan = Schemas.MemberPlan
 
-/** The objects a change to the members writes; writes nothing. */
-export const memberPlanQuery = (change: MemberChange) =>
+/** The objects a change to the members writes; writes nothing. Without a change nothing is read. */
+export const memberPlanQuery = (change: MemberChange | undefined) =>
   queryOptions({
     queryKey: ["member-plan", change],
-    queryFn: async ({ signal }): Promise<MemberPlan> =>
-      await zeabur.planMemberChange(change, { signal }),
+    queryFn: change
+      ? async ({ signal }): Promise<MemberPlan> => await zeabur.planMemberChange(change, { signal })
+      : skipToken,
     ...reviewOnce,
   })
 

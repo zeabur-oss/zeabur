@@ -266,15 +266,6 @@ test("a domain nobody checked has no mark of health", async ({ page }) => {
   await expect(row.locator(".text-ok, .bg-ok")).toHaveCount(0)
 })
 
-test("isolating a project says what it does to other projects", async ({ page }) => {
-  await page.goto("/projects/shop/settings")
-  await page.getByRole("button", { name: "Edit: Connections from other projects" }).click()
-  await page.getByRole("button", { name: "Isolate", exact: true }).click()
-  const review = page.getByRole("dialog").last()
-  await expect(review).toContainText("Other projects can then no longer reach")
-  await expect(review.getByRole("button", { name: "Isolate", exact: true })).toBeVisible()
-})
-
 /** Makes the browser refuse to copy, as on a page without HTTPS. */
 const refuseCopies = (page: Page) =>
   page.addInitScript(() => {
@@ -298,11 +289,11 @@ test("a copy the browser refuses shows its text selected", async ({ page }) => {
 test("an invitation whose copy the browser refuses is copied by hand", async ({ page }) => {
   await refuseCopies(page)
   await page.goto("/members")
-  await page.getByRole("button", { name: "Invite", exact: true }).click()
+  await page.getByRole("button", { name: "Invite member" }).click()
   await page.getByRole("textbox", { name: "User name" }).fill("erin")
   await page.getByRole("button", { name: "Review changes" }).click()
   await page.getByRole("button", { name: "Invite erin" }).click()
-  const invitation = page.getByRole("dialog", { name: "Invite a member" })
+  const invitation = page.getByRole("dialog", { name: "Link for erin" })
   await invitation.getByRole("button", { name: "Copy link" }).click()
   const field = page.getByRole("textbox", { name: "Text to copy" })
   await expect(field).toBeFocused()

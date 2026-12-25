@@ -109,7 +109,7 @@ description: 將網域接到服務，設定 HTTPS 憑證、轉址與訪客密碼
 
 ### 建立萬用字元網域的簽發者
 
-Let's Encrypt 只用 DNS-01 驗證簽發萬用字元憑證。叢集管理員需要用 `kubectl` 建立 DNS-01 簽發者，讓 cert-manager 的 DNS-01 solver 使用 DNS 服務商的 API token 完成驗證。Token 只放在叢集裡的 Secret，也就是叢集存放機密資料的地方，Zeabur 開源版不經手。**叢集** → **設定**的**憑證**只列出簽發者和狀態，不能新增。
+Let's Encrypt 只用 DNS-01 驗證簽發萬用字元憑證。叢集管理員需要用 `kubectl` 建立 DNS-01 簽發者，讓 cert-manager 的 DNS-01 solver 使用 DNS 服務商的 API token 完成驗證。Token 只放在叢集裡的 Secret，也就是叢集存放機密資料的地方，Zeabur 開源版不經手。**叢集** → **設定**的 **HTTPS 憑證**只列出簽發者和狀態，不能新增。
 
 以下以 Cloudflare 為例。先建立 API token，將 DNS 編輯權限限制在要使用的那個 zone，再把下方的佔位符換成你的 token：
 
@@ -149,7 +149,7 @@ EOF
 kubectl get clusterissuer letsencrypt-dns
 ```
 
-等 `READY` 顯示 `True`，回到 Zeabur 開源版的**叢集** → **設定**的**憑證**，就會看到 `letsencrypt-dns` 和就緒狀態。設定萬用字元網域時，在**簽發者**選擇 `letsencrypt-dns`。
+等 `READY` 顯示 `True`，回到 Zeabur 開源版的**叢集** → **設定**，按 **HTTPS 憑證**的**檢視**，就會看到 `letsencrypt-dns` 和就緒狀態。設定萬用字元網域時，在**簽發者**選擇 `letsencrypt-dns`。
 
 使用 Route 53、Cloud DNS、DigitalOcean 或 Azure DNS 等其他供應商時，換成對應的 solver，再依照 [cert-manager 的 DNS-01 文件](https://cert-manager.io/docs/configuration/acme/dns01/)設定憑證與權限。
 

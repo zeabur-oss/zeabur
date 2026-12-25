@@ -5,6 +5,7 @@ import { lazy, Suspense, useState, type PointerEvent, type ReactNode } from "rea
 
 import { historyQuery } from "@/api/queries"
 import { Ago, Hint, Segmented } from "@/components/bits"
+import { LineButton } from "@/components/overview-card"
 import { LoadingRows } from "@/components/page"
 import { Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
@@ -204,7 +205,13 @@ function HappenedList({
               <TimelineItem
                 key={item.id}
                 tone={item.tone}
-                title={item.title}
+                title={
+                  item.onOpen ? (
+                    <LineButton onClick={item.onOpen}>{item.title}</LineButton>
+                  ) : (
+                    item.title
+                  )
+                }
                 time={item.at ? <Ago iso={item.at} /> : undefined}
                 meta={item.meta}
                 actions={item.action}

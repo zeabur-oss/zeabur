@@ -172,6 +172,7 @@ export function SettingDrawer<T>({
   description,
   initial,
   invalid,
+  saveLabel,
   onSave,
   onClose,
   children,
@@ -180,6 +181,8 @@ export function SettingDrawer<T>({
   description?: ReactNode
   initial: T
   invalid: (value: T) => boolean
+  /** The footer button, when the value does not wait in a draft. */
+  saveLabel?: string
   onSave: (value: T) => void
   onClose: () => void
   /** `tried` once the person asked to add fields that have a problem. */
@@ -198,7 +201,9 @@ export function SettingDrawer<T>({
       title={title}
       description={description}
       onClose={onClose}
-      footer={<ReviewFooter onCancel={onClose} onReview={save} label={t("draft.add")} />}
+      footer={
+        <ReviewFooter onCancel={onClose} onReview={save} label={saveLabel ?? t("draft.add")} />
+      }
     >
       <ReviewForm onReview={save}>
         {children(value, (patch) => setValue((v) => ({ ...v, ...patch })), tried)}

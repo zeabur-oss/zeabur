@@ -62,7 +62,7 @@ test("a failing service gives the cause, the next step and its last log lines", 
 }) => {
   await page.goto(service("worker"))
   await expect(status(page).getByRole("heading", { name: "Keeps crashing" })).toBeVisible()
-  await expect(status(page)).toContainText("worker keeps crashing and restarting.")
+  await expect(status(page)).toContainText("No cause found yet.")
   await expect(status(page).getByRole("button", { name: "View logs" })).toBeVisible()
   const lines = page.getByRole("region", { name: "Latest logs" })
   await expect(lines).toContainText("panic: queue unavailable")
@@ -71,13 +71,33 @@ test("a failing service gives the cause, the next step and its last log lines", 
 test("the evidence of a cause opens beside the page", async ({ page }) => {
   await page.goto(service("worker"))
   await expect(status(page)).not.toContainText("Evidence")
-  await status(page).getByRole("button", { name: "Why and what to do" }).click()
-  const drawer = page.getByRole("dialog", { name: /worker keeps crashing and restarting/ })
+  await status(page).getByRole("button", { name: "See the diagnosis" }).click()
+  const drawer = page.getByRole("dialog", { name: "Diagnosis" })
+  await expect(drawer).toContainText("worker keeps crashing and restarting.")
   await expect(drawer).toContainText("What to do")
   await expect(drawer.getByRole("button", { name: /Evidence/ })).toBeVisible()
   await expect(drawer.getByRole("button", { name: "Raw error" })).toBeVisible()
   await expect(drawer.getByRole("button", { name: "Copy diagnosis" })).toBeVisible()
   await expect(drawer.getByRole("button", { name: "Terminal" })).toBeVisible()
+})
+
+test("a failure without a known cause shows the change before it and offers to undo it", async ({
+  page,
+}) => {
+  await page.goto("/projects/lab/services/Deployment/crasher")
+  await expect(status(page)).toContainText("No cause found yet.")
+  await expect(status(page).getByRole("button", { name: "Roll back" })).toBeVisible()
+  await status(page)
+    .getByRole("button", { name: /^Image updated \d+ minutes before this started$/ })
+    .click()
+  const drawer = page.getByRole("dialog", { name: "Diagnosis" })
+  const changes = drawer.getByRole("region", { name: "Changes before this started" })
+  await expect(changes).toContainText("3.1.4 → 3.2.0")
+  await expect(changes).toContainText("Config file crasher-config changed")
+  const checks = drawer.getByRole("region", { name: "What was checked" })
+  await expect(checks).toContainText("Nothing was logged before it stopped (exit code 2).")
+  await expect(checks).toContainText("vps-1 is ready")
+  await expect(drawer.getByRole("button", { name: "Copy diagnosis" })).toBeVisible()
 })
 
 test("Overview says the state on its card only, and other tabs in the header", async ({ page }) => {

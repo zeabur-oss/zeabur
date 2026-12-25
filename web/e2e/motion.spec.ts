@@ -239,7 +239,7 @@ test("a popover and a disclosure move on the popup and collapse timings", async 
   expect(present(closing.at(-1)).present).toBe(false)
 
   await page.goto(`${project}/services/Deployment/${failing}`)
-  await page.getByRole("button", { name: "Why and what to do" }).click()
+  await page.getByRole("button", { name: "See the diagnosis" }).click()
   const trigger = page.locator('[data-slot="collapsible-trigger"]').first()
   await expect(trigger).toBeVisible()
   const panel = '[data-slot="collapsible-content"]'
@@ -377,7 +377,7 @@ test.describe("with reduced motion", () => {
     expect(present(closing.at(-1)).present).toBe(false)
 
     await page.goto(`${project}/services/Deployment/${failing}`)
-    await page.getByRole("button", { name: "Why and what to do" }).click()
+    await page.getByRole("button", { name: "See the diagnosis" }).click()
     const trigger = page.locator('[data-slot="collapsible-trigger"]').first()
     await expect(trigger).toBeVisible()
     const expanding = await frames(page, '[data-slot="collapsible-content"]', () => trigger.click())

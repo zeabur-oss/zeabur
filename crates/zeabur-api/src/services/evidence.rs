@@ -37,6 +37,7 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::{ProjectRead, not_found};
+use crate::services::failure::{self, ServiceFailure};
 use crate::services::trace::{ServiceTrace, of_service};
 
 const LOG_LINES: i64 = 50;
@@ -189,6 +190,43 @@ fn problems(out: &mut Doc, service: &Service) {
         for e in &d.evidence {
             out.line(format!("  - evidence: {}", evidence_line(e)));
         }
+    }
+}
+
+/// What is known of a failure whose cause is not.
+fn before(out: &mut Doc, failure: &ServiceFailure) {
+    out.push_str("\n## Before it failed\n\n");
+    if let Some(since) = failure.since {
+        out.line(format!("The first failure on record: {since}."));
+    }
+    if failure.changes.is_empty() {
+        out.push_str("No change is on record.\n");
+    }
+    for change in &failure.changes {
+        let changed: Vec<String> = change.changed.iter().map(sentence).collect();
+        let images: Vec<String> = change
+            .images
+            .iter()
+            .map(|image| format!(", `{}` to `{}`", image.before, image.after))
+            .collect();
+        out.line(format!(
+            "- {} {}{}{}",
+            change.at,
+            changed.join(", "),
+            images.concat(),
+            change
+                .writer
+                .as_ref()
+                .map_or_else(String::new, |w| format!(", by {}", w.manager)),
+        ));
+    }
+    out.push_str("\nWhat was looked at:\n\n");
+    for check in &failure.checks {
+        out.line(format!(
+            "- {}: {}",
+            word(&check.outcome),
+            sentence(&check.message)
+        ));
     }
 }
 
@@ -353,6 +391,7 @@ pub(crate) async fn bundle(
     read: &ProjectRead,
     service: &Service,
     trace: &ServiceTrace,
+    failure: Option<&ServiceFailure>,
     generated_at: Timestamp,
 ) -> String {
     let project = &read.document.project.namespace;
@@ -373,6 +412,9 @@ pub(crate) async fn bundle(
             )),
     ));
     problems(&mut out, service);
+    if let Some(failure) = failure {
+        before(&mut out, failure);
+    }
     routes(&mut out, trace);
     events(&mut out, read, service);
     logs(&mut out, cluster, project, service).await;
@@ -414,7 +456,20 @@ pub(crate) async fn evidence(
         .ok_or_else(|| not_found(&project, workload_kind.as_str(), &name))?;
     let trace = of_service(&state, cluster, &read, service).await?;
     let generated_at = crate::sealing::whole_second((state.clock)())?;
-    let markdown = bundle(cluster, &read, service, &trace, generated_at).await;
+    let failure = if service.diagnoses.iter().any(|d| d.cause_unknown) {
+        Some(failure::of_service(cluster, &read, service).await?)
+    } else {
+        None
+    };
+    let markdown = bundle(
+        cluster,
+        &read,
+        service,
+        &trace,
+        failure.as_ref(),
+        generated_at,
+    )
+    .await;
     crate::used::tell(&state, zeabur_telemetry::Feature::TraceViewed);
     Ok(Json(EvidenceBundle {
         id: format!("{}/evidence", id::service(&project, workload_kind, &name)),

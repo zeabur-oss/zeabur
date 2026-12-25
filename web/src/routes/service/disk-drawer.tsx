@@ -27,6 +27,8 @@ export interface Shown {
   disk: Disk
   row: VolumeRow
   missing?: MissingReason
+  /** To the service's backups, when the page shown is not the one that has them. */
+  onBackups?: () => void
 }
 
 /** Its claim, or for several replicas the name their claims start with. */
@@ -64,8 +66,10 @@ export function DiskEdit({
   onUnmount,
   onDelete,
   onClose,
+  saveLabel,
   ...shown
 }: Shown & {
+  saveLabel?: string
   storage: ProjectStorage | undefined
   problemOf: (row: VolumeRow) => VolumeProblem | undefined
   onSave: (row: VolumeRow) => void
@@ -82,6 +86,7 @@ export function DiskEdit({
       title={diskName(shown)}
       initial={shown.row}
       invalid={(value) => problemOf(value) !== undefined}
+      saveLabel={saveLabel}
       onSave={onSave}
       onClose={onClose}
     >
@@ -144,7 +149,15 @@ const Leave = ({ hint, children }: { hint: string; children: ReactNode }) => (
   </div>
 )
 
-function Facts({ project, service, disk, row, missing, onLeave }: Shown & { onLeave: () => void }) {
+function Facts({
+  project,
+  service,
+  disk,
+  row,
+  missing,
+  onBackups,
+  onLeave,
+}: Shown & { onLeave: () => void }) {
   const { t, locale } = useI18n()
   const backup = useDiskBackup(project, disk.claims)
   const user = row.container && row.container !== service.name ? row.container : service.name
@@ -161,6 +174,7 @@ function Facts({ project, service, disk, row, missing, onLeave }: Shown & { onLe
             className="text-left underline-offset-2 hover:underline"
             onClick={() => {
               onLeave()
+              if (onBackups) return onBackups()
               document.getElementById("storage-backups")?.scrollIntoView({ block: "start" })
             }}
           >
@@ -210,21 +224,30 @@ function SizeField({
   )
 }
 
-/** The storage class, and what it does with the data of a deleted disk. */
-function Kept({ disk: { storageClass } }: { disk: Disk }) {
+/** The names the cluster knows it by, its storage class, and what that does with the data of a
+ * deleted disk. */
+export function Kept({ disk: { claims, storageClass } }: { disk: Disk }) {
   const t = useT()
-  if (!storageClass) return null
-  const { reclaimPolicy } = storageClass
+  const reclaimPolicy = storageClass?.reclaimPolicy
   return (
     <dl className="type-body">
-      <Fact label={t("storage.class")}>
-        {t("storage.option", kindWord(t, storageClass), storageClass.name, storageClass.default)}
-        {reclaimPolicy === "Delete" || reclaimPolicy === "Retain" ? (
-          <span className="block text-secondary">
-            {t("storage.dataAfterDelete", reclaimPolicy === "Retain")}
+      <Fact label={t("disk.fact.names")}>
+        {claims.map((claim) => (
+          <span key={claim} className="block type-mono" translate="no">
+            {claim}
           </span>
-        ) : null}
+        ))}
       </Fact>
+      {storageClass ? (
+        <Fact label={t("storage.class")}>
+          {t("storage.option", kindWord(t, storageClass), storageClass.name, storageClass.default)}
+          {reclaimPolicy === "Delete" || reclaimPolicy === "Retain" ? (
+            <span className="block text-secondary">
+              {t("storage.dataAfterDelete", reclaimPolicy === "Retain")}
+            </span>
+          ) : null}
+        </Fact>
+      ) : null}
     </dl>
   )
 }

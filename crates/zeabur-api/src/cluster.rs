@@ -14,6 +14,7 @@
 //! | `GET /cluster/upgrades` | `/version`; nodes and Plans when allowed | nothing; nodes and Plans add skew and progress |
 //! | `GET /cluster/nodes` | nodes; pods, node metrics and the metrics store when allowed | `list nodes`; `list pods` (all namespaces) for requests; `list nodes.metrics.k8s.io` for usage; `list pods.metrics.k8s.io` and `list namespaces` for the memory split; `get` on the metrics store's `services/proxy` for disks |
 //! | `GET /cluster/usage` | pods, all namespaces; pod metrics and namespaces when allowed | `list pods` (all namespaces); `list pods.metrics.k8s.io` for usage; `list namespaces` to tell projects apart (see [`usage`]) |
+//! | `GET /cluster/claims` | claims, all namespaces, else namespace by namespace | `list persistentvolumeclaims` (cluster-wide, or per namespace with `list namespaces`); see [`claims`] |
 //! | `GET /cluster/health` | `/readyz?verbose`; the scheduler's and controller manager's leases when allowed | nothing: every signed-in person (`system:public-info-viewer`); `get leases.coordination.k8s.io` in `kube-system` adds the leases |
 //! | `GET /cluster/events` | `events.k8s.io` events, all namespaces; pods when allowed | `list events.events.k8s.io`; `list pods` (all namespaces) to name the service of a pod |
 //! | `GET /cluster/alerts` | Falco's `ClusterPolicyReport`s (`zeabur_modules::falco`) | `list clusterpolicyreports.wgpolicyk8s.io`; refused or not installed is a state, not an error |
@@ -57,6 +58,7 @@ pub mod backup_projects;
 pub mod backups;
 pub mod capacity;
 pub mod catalog;
+pub mod claims;
 pub mod component_health;
 pub mod component_users;
 pub mod components;

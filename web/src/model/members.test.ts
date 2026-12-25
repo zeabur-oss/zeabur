@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test"
 
 import type { Problem } from "@/api/client"
 import {
+  accessChanged,
   accessGains,
   accessLosses,
   accessSummary,
@@ -12,19 +13,22 @@ import {
   inviteTarget,
   isUsername,
   lacksProjectRole,
+  linksOf,
   linkState,
   losses,
   memberName,
-  membersLayout,
-  needsBackup,
+  membersHaveFilter,
+  needLink,
   passkeyKept,
   pendingInvitations,
   pickerHasFilter,
   pickerProjects,
   projectPeople,
-  signInWarning,
+  signInMethods,
   sortMembers,
+  strangers,
   writeCounts,
+  type Invitation,
   type Member,
   type Passkey,
   type ProjectGrant,
@@ -51,13 +55,19 @@ const member = (username: string, patch: Partial<Member> = {}): Member => ({
   ...patch,
 })
 
+const link = (username: string, expiresAt = "2026-10-23T00:00:00Z"): Invitation => ({
+  id: `members/invitations/${username}`,
+  name: `inv-${username}`,
+  username,
+  expiresAt,
+  newMember: true,
+  origin,
+})
+
 describe("members", () => {
-  it("lays out none, a few as lines, and many as a table", () => {
-    expect(membersLayout(0)).toBe("empty")
-    expect(membersLayout(1)).toBe("list")
-    expect(membersLayout(10)).toBe("list")
-    expect(membersLayout(11)).toBe("table")
-    expect(membersLayout(500)).toBe("table")
+  it("has a filter once there are many", () => {
+    expect(membersHaveFilter(10)).toBe(false)
+    expect(membersHaveFilter(11)).toBe(true)
   })
 
   it("puts you first, then admins, then everyone by name", () => {
@@ -81,20 +91,29 @@ describe("members", () => {
     expect(filterMembers(all, "chen ada")).toHaveLength(0)
   })
 
-  it("asks for a backup with exactly one passkey", () => {
-    expect(needsBackup(member("a"))).toBe(true)
-    expect(needsBackup(member("a", { passkeys: [] }))).toBe(false)
-    expect(needsBackup(member("a", { passkeys: [passkey("1"), passkey("2")] }))).toBe(false)
-  })
-
   it("counts a password and linked accounts as ways to sign in", () => {
     const linked = { id: "c-g", provider: "GitHub", origin }
     const password = { id: "c-p", secondFactor: false, origin }
-    expect(signInWarning(member("a", { passkeys: [] }))).toBe("cannot")
-    expect(signInWarning(member("a", { passkeys: [], password }))).toBe("single")
-    expect(signInWarning(member("a", { passkeys: [], linked: [linked] }))).toBe("single")
-    expect(signInWarning(member("a", { linked: [linked] }))).toBe(undefined)
-    expect(signInWarning(member("a", { linked: [linked], password }))).toBe(undefined)
+    expect(signInMethods(member("a", { passkeys: [] }))).toBe(0)
+    expect(signInMethods(member("a", { passkeys: [], password }))).toBe(1)
+    expect(signInMethods(member("a", { linked: [linked], password }))).toBe(3)
+  })
+
+  it("finds who needs a link: no way to sign in, no working link, not disabled", () => {
+    const none = { passkeys: [] }
+    const all = [
+      member("ready"),
+      member("waiting", none),
+      member("lapsed", none),
+      member("off", { ...none, disabled: true }),
+    ]
+    expect(needLink(all, [link("waiting")]).map((m) => m.username)).toStrictEqual(["lapsed"])
+  })
+
+  it("keeps a link for a name that no member has apart from the members' own", () => {
+    const links = [link("ada"), link("ghost")]
+    expect(linksOf(member("ada"), links)).toStrictEqual([link("ada")])
+    expect(strangers([member("ada")], links)).toStrictEqual([link("ghost")])
   })
 
   it("keeps your own last passkey, never someone else's", () => {
@@ -119,7 +138,7 @@ describe("members", () => {
       expect(isUsername(bad)).toBe(false)
   })
 
-  it("tells a new member from one who gets another passkey", () => {
+  it("tells a new user name from one that is taken", () => {
     const all = [member("ada")]
     expect(inviteTarget(all, " ada ")).toBe("existing")
     expect(inviteTarget(all, "cy")).toBe("new")
@@ -130,9 +149,10 @@ describe("members", () => {
     const m = member("ada", {
       passkeys: [passkey("1"), passkey("2")],
       linked: [{ id: "g", provider: "GitHub", origin }],
+      password: { id: "p", secondFactor: false, origin },
       sessions: 3,
     })
-    expect(losses(m)).toStrictEqual({ passkeys: 2, linked: 1, sessions: 3 })
+    expect(losses(m)).toStrictEqual({ passkeys: 2, linked: 1, password: true, sessions: 3 })
   })
 
   it("names a member by display name, else user name", () => {
@@ -142,17 +162,9 @@ describe("members", () => {
   })
 
   it("leaves out expired invitations", () => {
-    const at = (expiresAt: string) => ({
-      id: "i",
-      name: "inv-1",
-      username: "cy",
-      expiresAt,
-      newMember: true,
-      origin,
-    })
     const now = Date.parse("2026-10-22T00:00:00Z")
     expect(
-      pendingInvitations([at("2026-10-21T00:00:00Z"), at("2026-10-23T00:00:00Z")], now).map(
+      pendingInvitations([link("cy", "2026-10-21T00:00:00Z"), link("cy")], now).map(
         (i) => i.expiresAt,
       ),
     ).toStrictEqual(["2026-10-23T00:00:00Z"])
@@ -284,6 +296,16 @@ describe("project roles", () => {
     ])
     expect(accessGains(bob, true, new Map()).admin).toBe(true)
     expect(accessGains(member("ada", { role: "admin" }), true, new Map()).admin).toBe(false)
+  })
+
+  it("sees a change of access in any role, and none in the same roles", () => {
+    const bob = member("bob", { projects: [grant("shop", "developer"), grant("blog", "viewer")] })
+    const held = chosenOf(bob)
+    expect(accessChanged(bob, false, new Map([...held].toReversed()))).toBe(false)
+    expect(accessChanged(bob, false, new Map(held).set("shop", "viewer"))).toBe(true)
+    expect(accessChanged(bob, false, new Map(held).set("lab", "viewer"))).toBe(true)
+    expect(accessChanged(bob, true, held)).toBe(true)
+    expect(accessChanged(member("ada", { role: "admin" }), true, held)).toBe(false)
   })
 
   it("counts a plan's writes", () => {

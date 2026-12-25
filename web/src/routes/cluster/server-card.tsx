@@ -1,3 +1,4 @@
+import { ServerState } from "@/components/server-state"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
@@ -16,7 +17,6 @@ import {
   ServerActions,
   ServerLink,
   ServerMeters,
-  ServerState,
   useFillText,
 } from "@/routes/cluster/server-parts"
 
