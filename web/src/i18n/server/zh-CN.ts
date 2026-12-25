@@ -288,6 +288,8 @@ export const serverZhCn = {
     `项目 ${p.namespace ?? ""} 没有 Pod Security 的 warn 标签，Zeabur 无法指出哪些服务达不到“严格”。`,
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 里的 ${p.service ?? ""} 存有每个项目的历史数据，但没有 NetworkPolicy 限制谁可以连接。`,
+  "sentence.gap.storePolicy": (p: P) =>
+    `${p.namespace ?? ""} 里的 NetworkPolicy ${p.policy ?? ""} 和默认不同，请确认谁可以连接到 ${p.service ?? ""}。要改回默认，先删除这个 NetworkPolicy，再从这份列表重新创建。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止维护。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>

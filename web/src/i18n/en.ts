@@ -3447,6 +3447,10 @@ export const en = {
   "gap.title.store-open": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
   "gap.why.store-open": "The metrics or logs of every project are stored there",
+  "gap.title.store-policy": (who: string, _n: number) =>
+    `The connection rule of ${who} differs from the default`,
+  "gap.why.store-policy":
+    "Check who can connect: the metrics or logs of every project are stored there",
   "gap.title.volume-without-backup": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no backups`,
   "gap.why.volume-without-backup":

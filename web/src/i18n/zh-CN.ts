@@ -3120,6 +3120,8 @@ export const zhCN: Messages = {
   "gap.why.stateful-service": "副本使用的私有地址不存在",
   "gap.title.store-open": (who) => `${who}${latinEnd(who)}没有规则限制谁可以连接`,
   "gap.why.store-open": "里面存有每个项目的指标或日志",
+  "gap.title.store-policy": (who) => `${who}${latinEnd(who)}的连接规则和默认不同`,
+  "gap.why.store-policy": "请确认谁可以连接，里面存有每个项目的指标或日志",
   "gap.title.volume-without-backup": (who) => `${who}${latinEnd(who)}没有备份`,
   "gap.why.volume-without-backup": "磁盘损坏或误删数据时无法恢复",
   "gap.nodeWarnings": (n) => `查看 ${n} 个警告`,

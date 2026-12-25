@@ -76,6 +76,8 @@ pub enum GapRule {
     StatefulService,
     /// A store from Zeabur Catalog that every pod can query.
     StoreOpen,
+    /// A store from Zeabur Catalog whose policy is not the one Zeabur writes.
+    StorePolicy,
     /// A claim that no backup schedule covers.
     VolumeWithoutBackup,
 }
@@ -103,6 +105,7 @@ impl GapRule {
             Self::ServiceSelector => "service-selector",
             Self::StatefulService => "stateful-service",
             Self::StoreOpen => "store-open",
+            Self::StorePolicy => "store-policy",
             Self::VolumeWithoutBackup => "volume-without-backup",
         }
     }
@@ -119,6 +122,7 @@ impl GapRule {
             | Self::PodSecurityWarn
             | Self::NetworkPolicyNotEnforced
             | Self::StoreOpen
+            | Self::StorePolicy
             | Self::RetiredIngressController => GapGroup::Security,
             Self::DanglingRoute
             | Self::ServiceSelector

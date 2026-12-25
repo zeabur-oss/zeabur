@@ -724,7 +724,7 @@ paths:
       summary: |-
         What the cluster itself is missing, apart from any project: an IngressClass served by a
         retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
-        Catalog that every pod can query.
+        Catalog that every pod can query or whose NetworkPolicy is not the one Zeabur writes.
       operationId: listClusterGaps
       responses:
         "200":
@@ -16806,6 +16806,7 @@ components:
       - service-selector
       - stateful-service
       - store-open
+      - store-policy
       - volume-without-backup
     GapSeverity:
       type: string
@@ -30211,9 +30212,9 @@ components:
           type:
           - string
           - "null"
-          description: >-
-            The next minor's build a Plan resolved (upgrade one minor at a time); absent
-            otherwise.
+          description: |-
+            The next minor's build a Plan resolved, or the next minor alone (`v1.35`) when the Plan is
+            further ahead (upgrade one minor at a time); absent otherwise.
         patch:
           type:
           - string
