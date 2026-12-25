@@ -290,8 +290,8 @@ pub struct ProjectSummary {
     /// Whether the namespace carries Zeabur's project label. Any namespace can be opened; adopting
     /// it only adds the label.
     pub adopted: bool,
-    /// The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
-    /// adopted.
+    /// The namespace is one Kubernetes (`kube-` prefix) or Zeabur keeps for itself, which cannot
+    /// be adopted.
     pub system: bool,
     /// The name, description and icon given to it (its namespace's annotations).
     #[serde(flatten)]

@@ -43,7 +43,7 @@ pub(crate) use deleting::held_objects;
 pub use deleting::{HeldObject, ProjectDeleting, RemainingContent, RemainingFinalizer};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, is_system_namespace};
+use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, is_reserved_namespace};
 use zeabur_core::problem::{Denied, Problem};
 use zeabur_kube::{AccessRules, Cluster, ResourceRef};
 use zeabur_model::{
@@ -64,7 +64,7 @@ pub struct ProjectNamespace {
     pub name: String,
     /// It carries Zeabur's project label.
     pub adopted: bool,
-    /// Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted.
+    /// Kubernetes (`kube-` prefix) or Zeabur keeps it for itself; it cannot be adopted.
     pub system: bool,
     /// The name, description and icon given to it.
     #[serde(flatten)]
@@ -152,7 +152,7 @@ pub(crate) async fn get(
             .labels
             .as_ref()
             .is_some_and(|labels| labels.contains_key(LABEL_PROJECT)),
-        system: is_system_namespace(&project),
+        system: is_reserved_namespace(&project),
         details: ProjectDetails::from_annotations(metadata.annotations.as_ref()),
         build_limits: ProjectBuildLimits::from_annotations(metadata.annotations.as_ref()),
         max_build_memory_bytes: capacity.map(|c| c.memory_bytes),

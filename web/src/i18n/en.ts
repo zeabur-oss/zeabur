@@ -106,7 +106,7 @@ export const en = {
   "problem.title.changed": "It changed after you reviewed it",
   "problem.title.managed": "Another tool manages it",
   "problem.title.plan-expired": "These changes expired",
-  "problem.title.system-namespace": "Kubernetes keeps this name for itself",
+  "problem.title.system-namespace": "This name is reserved",
   "problem.title.invalid": "The cluster rejected the change",
   "problem.title.refused": "Zeabur cannot make this change",
   "problem.title.too-many-requests": "The cluster is busy",
@@ -130,7 +130,8 @@ export const en = {
   "problem.fix.managed":
     "Change it where the managing tool reads it, such as Helm values or a Git repository. Restarting still works here.",
   "problem.fix.plan-expired": "Review the changes again.",
-  "problem.fix.system-namespace": "Choose a name that doesn't start with kube-.",
+  "problem.fix.system-namespace":
+    "Choose another name. Names starting with kube- and Zeabur's own namespaces are reserved.",
   "problem.fix.invalid": "Correct the fields the cluster names in the details, then try again.",
   "problem.fix.refused": "Change what the details name, then try again.",
   "problem.fix.too-many-requests": "Wait a moment and try again.",
@@ -175,7 +176,7 @@ export const en = {
   "problemPage.rule.plan-expired":
     "Zeabur writes the changes exactly as you reviewed them. They expire after a few minutes, so what is applied still matches the cluster.",
   "problemPage.rule.system-namespace":
-    "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components. They cannot become projects.",
+    "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components, and Zeabur keeps its own namespaces such as zeabur-s3-destinations. They cannot become projects.",
   "problemPage.rule.invalid":
     "The cluster checks each object against its schema and rules before it stores it. It refused this one, and named the fields that are not valid.",
   "problemPage.rule.refused":
@@ -2143,7 +2144,7 @@ export const en = {
   "projectSettings.readOnly": "You can see these but not change them.",
   "projectSettings.getAccess": "How to get access",
   "projectSettings.system":
-    "Kubernetes keeps this namespace for its own components, so it can't be a project.",
+    "Kubernetes or Zeabur keeps this namespace for its own use, so it can't be a project.",
   "apiTokens.title": "API tokens",
   "apiTokens.about":
     "Scripts and CI use an API token to call the Kubernetes API, with roles in projects like a member's. Every token expires.",
@@ -5161,7 +5162,7 @@ export const en = {
     p.name ? `Another tool manages ${p.name}.` : "Another tool manages this.",
   "sentence.problem.summary.plan-expired": () => "These changes expired.",
   "sentence.problem.summary.system-namespace": (p: P) =>
-    `${p.name ?? "This name"} belongs to Kubernetes itself.`,
+    `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur.`,
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
   "sentence.problem.summary.refused": () => "Zeabur didn't send this change to the cluster.",

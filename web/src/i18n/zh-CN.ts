@@ -109,7 +109,7 @@ export const zhCN: Messages = {
   "problem.title.changed": "你检查之后又有更改",
   "problem.title.managed": "由其他工具管理",
   "problem.title.plan-expired": "这份变更已过期",
-  "problem.title.system-namespace": "此名称保留给 Kubernetes 使用",
+  "problem.title.system-namespace": "此名称是保留名称",
   "problem.title.invalid": "集群拒绝了这项更改",
   "problem.title.refused": "Zeabur 无法进行这项更改",
   "problem.title.too-many-requests": "集群繁忙",
@@ -131,7 +131,8 @@ export const zhCN: Messages = {
   "problem.fix.changed": "重新检查，以对象当前的状态为准。",
   "problem.fix.managed": "到管理此对象的工具中修改，例如 Helm values 或 Git 仓库。仍可在此重启。",
   "problem.fix.plan-expired": "重新检查变更。",
-  "problem.fix.system-namespace": "改用不以 kube- 开头的名称。",
+  "problem.fix.system-namespace":
+    "换一个名称。以 kube- 开头的名称和 Zeabur 自用的 Namespace 都是保留的。",
   "problem.fix.invalid": "修正详细信息中集群指出的字段，然后重试。",
   "problem.fix.refused": "按详细信息调整后，再重试。",
   "problem.fix.too-many-requests": "稍等片刻再重试。",
@@ -172,7 +173,7 @@ export const zhCN: Messages = {
   "problemPage.rule.plan-expired":
     "Zeabur 会按你检查过的样子写入变更。这份变更几分钟后就会过期，应用的内容才会和集群现状一致。",
   "problemPage.rule.system-namespace":
-    "以 kube- 开头的名称是 Kubernetes 组件专用的（kube-system、kube-public、kube-node-lease），不能成为项目。",
+    "以 kube- 开头的名称是 Kubernetes 组件专用的（kube-system、kube-public、kube-node-lease），Zeabur 也有自用的 Namespace，例如 zeabur-s3-destinations。它们都不能成为项目。",
   "problemPage.rule.invalid":
     "集群存储对象之前，会按照对象的 schema 和规则检查。集群拒绝了这个对象，并指出了哪些字段无效。",
   "problemPage.rule.refused":
@@ -1938,7 +1939,7 @@ export const zhCN: Messages = {
   "projectSettings.tooLong": (max) => `缩短到 ${max} 个字符以内。`,
   "projectSettings.readOnly": "可以查看，但无法更改。",
   "projectSettings.getAccess": "如何获得权限",
-  "projectSettings.system": "这是 Kubernetes 留给自身组件的 Namespace，不能作为项目。",
+  "projectSettings.system": "这是 Kubernetes 或 Zeabur 自用的 Namespace，不能作为项目。",
   "apiTokens.title": "API 令牌",
   "apiTokens.about":
     "脚本和 CI 可以用 API 令牌调用 Kubernetes API，和成员一样在各项目有角色。每个令牌都会过期。",
@@ -4679,7 +4680,9 @@ export const zhCN: Messages = {
     p.name ? `${p.name} 由其他工具管理。` : "此对象由其他工具管理。",
   "sentence.problem.summary.plan-expired": () => "这份变更已过期。",
   "sentence.problem.summary.system-namespace": (p) =>
-    p.name ? `${p.name} 是 Kubernetes 自用的名称。` : "这是 Kubernetes 自用的名称。",
+    p.name
+      ? `${p.name} 是 Kubernetes 或 Zeabur 自用的名称。`
+      : "这是 Kubernetes 或 Zeabur 自用的名称。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `集群拒绝了对 ${p.name} 的更改。` : "集群拒绝了这项更改。",
   "sentence.problem.summary.refused": () => "Zeabur 没有把这项更改发送到集群。",

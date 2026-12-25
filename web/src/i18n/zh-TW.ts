@@ -109,7 +109,7 @@ export const zhTW: Messages = {
   "problem.title.changed": "你檢查之後又有變更",
   "problem.title.managed": "由其他工具管理",
   "problem.title.plan-expired": "這份變更已過期",
-  "problem.title.system-namespace": "此名稱保留給 Kubernetes 使用",
+  "problem.title.system-namespace": "此名稱是保留名稱",
   "problem.title.invalid": "叢集拒絕了這項變更",
   "problem.title.refused": "Zeabur 無法進行這項變更",
   "problem.title.too-many-requests": "叢集忙碌中",
@@ -132,7 +132,8 @@ export const zhTW: Messages = {
   "problem.fix.managed":
     "到管理此物件的工具中修改，例如 Helm values 或 Git 儲存庫。仍可在此重新啟動。",
   "problem.fix.plan-expired": "重新檢查變更。",
-  "problem.fix.system-namespace": "改用不是 kube- 開頭的名稱。",
+  "problem.fix.system-namespace":
+    "換一個名稱。kube- 開頭的名稱和 Zeabur 自用的 Namespace 都是保留的。",
   "problem.fix.invalid": "修正詳細資訊中叢集指出的欄位，再試一次。",
   "problem.fix.refused": "依詳細資訊調整後，再試一次。",
   "problem.fix.too-many-requests": "稍候再試一次。",
@@ -173,7 +174,7 @@ export const zhTW: Messages = {
   "problemPage.rule.plan-expired":
     "Zeabur 會照你檢查過的樣子寫入變更。這份變更幾分鐘後就會過期，套用的內容才會和叢集現況一致。",
   "problemPage.rule.system-namespace":
-    "kube- 開頭的名稱是 Kubernetes 元件專用的（kube-system、kube-public、kube-node-lease），不能成為專案。",
+    "kube- 開頭的名稱是 Kubernetes 元件專用的（kube-system、kube-public、kube-node-lease），Zeabur 也有自用的 Namespace，例如 zeabur-s3-destinations。它們都不能成為專案。",
   "problemPage.rule.invalid":
     "叢集儲存物件之前，會依照物件的 schema 和規則檢查。叢集拒絕了這個物件，並指出哪些欄位無效。",
   "problemPage.rule.refused":
@@ -1942,7 +1943,7 @@ export const zhTW: Messages = {
   "projectSettings.tooLong": (max) => `縮短到 ${max} 個字元以內。`,
   "projectSettings.readOnly": "可以檢視，但無法變更。",
   "projectSettings.getAccess": "如何取得權限",
-  "projectSettings.system": "這是 Kubernetes 留給自身元件的 Namespace，不能當作專案。",
+  "projectSettings.system": "這是 Kubernetes 或 Zeabur 自用的 Namespace，不能當作專案。",
   "apiTokens.title": "API 權杖",
   "apiTokens.about":
     "腳本和 CI 可以用 API 權杖呼叫 Kubernetes API，與成員一樣在各專案有角色。每個權杖都會到期。",
@@ -4696,7 +4697,9 @@ export const zhTW: Messages = {
     p.name ? `${p.name} 由其他工具管理。` : "此物件由其他工具管理。",
   "sentence.problem.summary.plan-expired": () => "這份變更已過期。",
   "sentence.problem.summary.system-namespace": (p) =>
-    p.name ? `${p.name} 是 Kubernetes 自用的名稱。` : "這是 Kubernetes 自用的名稱。",
+    p.name
+      ? `${p.name} 是 Kubernetes 或 Zeabur 自用的名稱。`
+      : "這是 Kubernetes 或 Zeabur 自用的名稱。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `叢集拒絕了對 ${p.name} 的變更。` : "叢集拒絕了這項變更。",
   "sentence.problem.summary.refused": () => "Zeabur 沒有把這項變更送到叢集。",
