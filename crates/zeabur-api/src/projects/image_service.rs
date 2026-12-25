@@ -37,6 +37,7 @@ pub(crate) async fn yaml(
                 object,
                 yaml: None,
                 generate: BTreeMap::new(),
+                copy_from: None,
             })
             .collect(),
     )))

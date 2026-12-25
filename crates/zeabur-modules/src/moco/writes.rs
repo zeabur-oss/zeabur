@@ -10,17 +10,63 @@ use super::crd::{
     BackupPolicy, BackupPolicySpec, BucketConfig, ClaimResources, ClaimSpec, EnvFromSource,
     Ephemeral, EphemeralClaim, JobConfig, SecretRef, WorkVolume,
 };
-use crate::database_backups::{Names, Target};
-use crate::merge_patch::{ClaimEdit, Json, Object};
+use crate::database_backups::{Names, Target, split_destination};
+use crate::databases::Database;
+use crate::merge_patch::{ClaimEdit, Json, Object, set};
 
 /// The claim template of the data volume.
 const DATA: &str = "mysql-data";
 
+/// The settings of a backup or restore Job: the bucket, the keys Secret as AWS variables, and a
+/// scratch volume as big as the data, `storage`.
+///
+/// It asks for less than the upstream default, 4 CPUs and 4 GiB, which leaves the Job Pending on a
+/// small node.
+fn job_config(
+    account: String,
+    bucket: &str,
+    endpoint: &str,
+    secret: String,
+    storage: Option<&str>,
+    storage_class: Option<&str>,
+) -> JobConfig {
+    JobConfig {
+        service_account_name: Some(account),
+        bucket_config: BucketConfig {
+            bucket_name: bucket.to_owned(),
+            endpoint_url: (!endpoint.is_empty()).then(|| endpoint.to_owned()),
+            use_path_style: Some(true),
+        },
+        env_from: vec![EnvFromSource {
+            secret_ref: Some(SecretRef { name: Some(secret) }),
+        }],
+        threads: Some(2),
+        cpu: Some("500m".to_owned()),
+        memory: Some("1Gi".to_owned()),
+        work_volume: Some(WorkVolume {
+            ephemeral: Some(Ephemeral {
+                volume_claim_template: Some(EphemeralClaim {
+                    spec: Some(ClaimSpec {
+                        access_modes: vec!["ReadWriteOnce".to_owned()],
+                        storage_class_name: storage_class
+                            .filter(|c| !c.is_empty())
+                            .map(str::to_owned),
+                        resources: Some(ClaimResources {
+                            requests: BTreeMap::from([(
+                                "storage".to_owned(),
+                                IntOrString::String(storage.unwrap_or("10Gi").to_owned()),
+                            )]),
+                        }),
+                    }),
+                }),
+            }),
+        }),
+    }
+}
+
 /// The `BackupPolicy` of the cluster `name`, whose data volume is `storage`.
 ///
-/// It names the bucket, the keys Secret as AWS variables, and a scratch volume as big as the
-/// data. The Jobs run as the ServiceAccount Zeabur makes for them and ask for
-/// less than the upstream default, 4 CPUs and 4 GiB, which leaves them Pending on a small node.
+/// Its Jobs run as the ServiceAccount Zeabur makes for them.
 /// <https://cybozu-go.github.io/moco/backup.html>
 #[must_use]
 pub fn policy(
@@ -30,47 +76,19 @@ pub fn policy(
     target: &Target,
 ) -> BackupPolicy {
     let names = Names::of(name);
-    let endpoint = target.endpoint.trim();
-    let storage = storage.unwrap_or("10Gi");
     BackupPolicy::new(
         &names.store,
         BackupPolicySpec {
             schedule: target.time.cron(false),
             concurrency_policy: Some("Forbid".to_owned()),
-            job_config: JobConfig {
-                service_account_name: Some(names.account),
-                bucket_config: BucketConfig {
-                    bucket_name: target.bucket.trim().to_owned(),
-                    endpoint_url: (!endpoint.is_empty()).then(|| endpoint.to_owned()),
-                    use_path_style: Some(true),
-                },
-                env_from: vec![EnvFromSource {
-                    secret_ref: Some(SecretRef {
-                        name: Some(names.secret),
-                    }),
-                }],
-                threads: Some(2),
-                cpu: Some("500m".to_owned()),
-                memory: Some("1Gi".to_owned()),
-                work_volume: Some(WorkVolume {
-                    ephemeral: Some(Ephemeral {
-                        volume_claim_template: Some(EphemeralClaim {
-                            spec: Some(ClaimSpec {
-                                access_modes: vec!["ReadWriteOnce".to_owned()],
-                                storage_class_name: storage_class
-                                    .filter(|c| !c.is_empty())
-                                    .map(str::to_owned),
-                                resources: Some(ClaimResources {
-                                    requests: BTreeMap::from([(
-                                        "storage".to_owned(),
-                                        IntOrString::String(storage.to_owned()),
-                                    )]),
-                                }),
-                            }),
-                        }),
-                    }),
-                }),
-            },
+            job_config: job_config(
+                names.account,
+                target.bucket.trim(),
+                target.endpoint.trim(),
+                names.secret,
+                storage,
+                storage_class,
+            ),
         },
     )
 }
@@ -158,6 +176,57 @@ pub struct NameEdit {
     /// The other fields.
     #[serde(flatten)]
     pub rest: Object,
+}
+
+/// `spec.restore` of a copy.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Restore {
+    source_name: String,
+    source_namespace: String,
+    #[serde(rename = "restorePoint")]
+    point: String,
+    job_config: JobConfig,
+}
+
+/// The spec of a copy of `source` in `namespace` restored to the backup taken at `point`, by a Job
+/// that runs as `account`, without the original's backups.
+///
+/// # Errors
+///
+/// When a field does not serialize.
+pub fn restore(
+    spec: &mut ClusterEdit,
+    source: &Database,
+    namespace: &str,
+    account: String,
+    point: &str,
+) -> Result<(), serde_json::Error> {
+    let store = source.backups.store.as_ref();
+    let (bucket, _) = split_destination(store.and_then(|s| s.destination.as_deref()));
+    spec.backup_policy_name = None;
+    spec.rest.remove("offline");
+    set(
+        &mut spec.rest,
+        "restore",
+        &Restore {
+            source_name: source.name.clone(),
+            source_namespace: namespace.to_owned(),
+            point: point.to_owned(),
+            job_config: job_config(
+                account,
+                &bucket,
+                store
+                    .and_then(|s| s.endpoint.as_deref())
+                    .unwrap_or_default(),
+                store
+                    .and_then(|s| s.secret_name.clone())
+                    .unwrap_or_else(|| Names::of(&source.name).secret),
+                source.storage.as_deref(),
+                source.storage_class.as_deref(),
+            ),
+        },
+    )
 }
 
 /// The cluster with `members`, `resources` for `mysqld` when given, and a data claim of `storage`.

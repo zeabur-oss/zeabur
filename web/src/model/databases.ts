@@ -30,7 +30,7 @@ import { getExportDatabaseUrl } from "@/api/zeabur"
 import type { AppTemplate } from "@/model/app-templates"
 import { inputProblem } from "@/model/inputs"
 import type { Translate } from "@/i18n"
-import { type BackupTime, backupTimeOf, DEFAULT_TIME, newTime, timeWords } from "@/lib/backup-time"
+import { type BackupTime, newTime, timeWords } from "@/lib/backup-time"
 import { fits, textProblem } from "@/model/rules"
 import { AWS_KEYS, needsKeys, type S3Target } from "@/model/s3-destinations"
 import type { Event } from "@/model/service"
@@ -39,7 +39,6 @@ import { unreadAsWhole } from "@/lib/status"
 export type Database = Schemas.Database
 export type Engine = Schemas.DatabaseEngine
 type Change = Schemas.Change
-type Manifest = Record<string, unknown>
 
 export const engines: Engine[] = ["postgresql", "mongodb", "mysql", "mariadb", "dragonfly"]
 
@@ -193,43 +192,7 @@ function mongo8OrLater(version: string | null | undefined): boolean {
 // Percona's image sets glibc.pthread.rseq=0 for TCMalloc's per-CPU caches. mongod 8 does not
 // start with them on Linux 6.19 and later; with rseq=1 TCMalloc uses per-thread caches.
 // https://jira.mongodb.org/browse/SERVER-121912
-const TUNABLES = "GLIBC_TUNABLES"
-const RSEQ = "glibc.pthread.rseq"
-const PER_THREAD = `${RSEQ}=1`
-
-/** `env` with `GLIBC_TUNABLES` set to keep rseq in glibc; other tunables stay. */
-function withPerThreadCaches(env: Manifest[] = []): Manifest[] {
-  const current = env.find((e) => e.name === TUNABLES)
-  if (!current) return [...env, { name: TUNABLES, value: PER_THREAD }]
-  const others = typeof current.value === "string" ? current.value.split(":") : []
-  const value = [...others.filter((t) => t && !t.startsWith(`${RSEQ}=`)), PER_THREAD].join(":")
-  return env.map((e) => (e === current ? { name: TUNABLES, value } : e))
-}
-
-const hasPerThreadCaches = (replset: Manifest) =>
-  ((replset.env as Manifest[] | undefined) ?? []).some(
-    (e) =>
-      e.name === TUNABLES && typeof e.value === "string" && e.value.split(":").includes(PER_THREAD),
-  )
-
-/** Each replica set of a MongoDB 8 `PerconaServerMongoDB` spec with per-thread caches;
- * `version` counts when the spec names no image. */
-export function perThreadCaches(spec: Manifest, version?: string | null) {
-  if (!mongo8OrLater((spec.image as string | undefined) ?? version)) return
-  const replsets = (spec.replsets as Manifest[] | undefined) ?? []
-  spec.replsets = replsets.map((r) =>
-    hasPerThreadCaches(r) ? r : { ...r, env: withPerThreadCaches(r.env as Manifest[]) },
-  )
-}
-
-/** The note a MongoDB 8 gets: the setting is there, or missing. */
-export function rseqNote(database: Database): "set" | "missing" | undefined {
-  if (database.engine !== "mongodb" || database.unmanaged) return
-  if (!mongo8OrLater(database.version ?? database.image)) return
-  const spec = (database.object as Manifest & { spec?: Manifest }).spec ?? {}
-  const replsets = (spec.replsets as Manifest[] | undefined) ?? []
-  return replsets.every(hasPerThreadCaches) ? "set" : "missing"
-}
+const PER_THREAD_CACHES = { name: "GLIBC_TUNABLES", value: "glibc.pthread.rseq=1" }
 
 /** Defaults for the form: one member on a single node, else three. The disk is the template's. */
 const defaults: Record<Engine, { name: string; quorum: boolean }> = {
@@ -291,7 +254,7 @@ const create = (object: Schemas.KubeObject): Change => ({
 export const DATABASE_LABEL = "zeabur.com/database"
 
 /** `changes`, with each object they create labelled as made for `database`. */
-export function madeFor(database: string, changes: Change[]): Change[] {
+function madeFor(database: string, changes: Change[]): Change[] {
   return changes.map((change) => {
     if (change.op === "create" && change.object)
       return { ...change, object: labelled(database, change.object) }
@@ -321,7 +284,7 @@ export const passwordSecret = (name: string): Change => ({
 function mongoDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Schemas.KubeObject {
   const image = imageOf("mongodb", form.version)
   const resources = startingResources("mongodb", templates)
-  const object = {
+  return {
     apiVersion: "psmdb.percona.com/v1",
     kind: "PerconaServerMongoDB",
     // The operator deletes the data claims with the cluster, as CloudNativePG does.
@@ -337,6 +300,7 @@ function mongoDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Sc
           name: "rs0",
           size: form.members,
           resources,
+          ...(mongo8OrLater(image) ? { env: [PER_THREAD_CACHES] } : {}),
           volumeSpec: {
             persistentVolumeClaim: {
               ...(form.storageClass ? { storageClassName: form.storageClass } : {}),
@@ -354,8 +318,6 @@ function mongoDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Sc
       backup: { enabled: false, image: PBM_IMAGE },
     },
   }
-  perThreadCaches(object.spec)
-  return object
 }
 
 /** The template change that creates the database, with the form's values as its inputs. The
@@ -375,9 +337,6 @@ function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
   }
   return { op: "template", template: template.id, revision: template.revision, inputs }
 }
-
-export const APP_DATABASE = "zeabur.com/app-database"
-export const APP_SECRET = "zeabur.com/app-secret"
 
 /** The changes that create the database; an engine made from a template needs it in
  * `templates`. */
@@ -440,25 +399,6 @@ export const backupNames = (name: string) => ({
 const folder = (target: BackupTarget, name: string) =>
   target.path.trim().replace(/^\/+|\/+$/g, "") || name
 
-/** The bucket and folder of `s3://bucket/folder`. */
-export function splitDestination(destination: string | null | undefined) {
-  const [bucket = "", ...rest] = (destination ?? "").replace(/^s3:\/\//, "").split("/")
-  return { bucket, folder: rest.join("/") }
-}
-
-/** The ServiceAccount of MOCO's backup and restore Jobs. MOCO binds it to a Role of its own and the
- * Jobs read the cluster through it, so its token stays mounted. */
-export const jobAccount = (name: string): Change =>
-  create({
-    apiVersion: "v1",
-    kind: "ServiceAccount",
-    metadata: { name },
-  })
-
-/** What MOCO's backup and restore Jobs ask for. The upstream default, 4 CPUs and 4 GiB, leaves
- * the Jobs Pending on a small node. */
-export const MOCO_JOB_RESOURCES = { threads: 2, cpu: "500m", memory: "1Gi" } as const
-
 /** The engines Zeabur backs up to S3. */
 export type BackupEngine = Exclude<Engine, "dragonfly">
 
@@ -478,7 +418,7 @@ export const creatable = (operators: Schemas.DatabaseOperator[]) =>
   operators.filter((o) => !o.unmanaged)
 
 /** The database's engine, for a database that `backsUp`. */
-export const backupEngine = (database: Database) => database.engine as BackupEngine
+const backupEngine = (database: Database) => database.engine as BackupEngine
 
 /** Whether its operator never deletes a backup: the person sets a lifecycle rule on the bucket. */
 export const keepsEverything = (database: Database) =>
@@ -517,18 +457,6 @@ const storeName = (database: Database) => {
   return name[backupEngine(database)]
 }
 
-/** The schedule Zeabur set up, by its name in `Schedule.name` after the namespace. */
-function ownSchedule(database: Database) {
-  const names = backupNames(database.name)
-  const name: Record<BackupEngine, string> = {
-    postgresql: names.schedule,
-    mongodb: `${database.name}/scheduled`,
-    mysql: names.store,
-    mariadb: names.schedule,
-  }
-  return database.backups.schedules.find((s) => s.name.endsWith(`/${name[backupEngine(database)]}`))
-}
-
 /** The database's backups are the ones Zeabur set up, so its form can change them. */
 export function ownBackups(database: Database) {
   const store = database.backups.store
@@ -545,34 +473,11 @@ export function daysOf(duration: string) {
   return hours % 24 === 0 ? hours / 24 : undefined
 }
 
-/** The days MongoDB's `runs` backups cover. The form's most days, weekly, round up to one more
- * week, which reads back as those days. */
-function mongoDays(runs: number, weekly: boolean) {
-  if (!weekly) return runs
-  const days = runs * 7
-  return days - 7 < MAX_KEEP_DAYS ? Math.min(days, MAX_KEEP_DAYS) : days
-}
-
 /** The form as the database's backups are, with no keys: the keys Secret stays. */
-export function currentTarget(database: Database): BackupTarget {
-  const store = database.backups.store
-  const { bucket, folder } = splitDestination(store?.destination)
-  // MongoDB's schedule and retention are the scheduled task's, which the form writes.
-  const task = database.engine === "mongodb" ? scheduledTask(mongoBackup(database)) : undefined
-  const cron = String(task?.schedule ?? ownSchedule(database)?.cron ?? "")
-  const time = backupTimeOf(cron) ?? DEFAULT_TIME
-  const count = (task?.retention as Manifest | undefined)?.count
-  const days = task ? mongoDays(Number(count), time.weekly) : daysOf(store?.retention ?? "")
-  return {
-    ...newBackupTarget(),
-    endpoint: store?.endpoint ?? "",
-    bucket,
-    path: fixedFolder(database) ? "" : folder,
-    region: store?.region ?? "",
-    time,
-    keepDays: days || 7,
-  }
-}
+export const currentTarget = (database: Database): BackupTarget => ({
+  ...newBackupTarget(),
+  ...database.backups.current,
+})
 
 /** The keys Secret exists and the form names no other keys, so the Secret stays. */
 const keepsKeys = (target: BackupTarget, keysExist: boolean) =>
@@ -603,13 +508,6 @@ export function backupKeys(
   )
   return { keysExist, regionSaved: keysExist }
 }
-
-/** The task Zeabur schedules MongoDB's backups with. */
-const scheduledTask = (backup: Manifest | undefined) =>
-  ((backup?.tasks as Manifest[] | undefined) ?? []).find((t) => t.name === "scheduled")
-
-const mongoBackup = (database: Database) =>
-  (database.object as { spec?: { backup?: Manifest } }).spec?.backup
 
 /** The keys the form sends: a destination's, typed ones, or none to keep the keys Secret's. */
 function formKeys(target: BackupTarget, keysExist: boolean): Schemas.BackupKeys | undefined {

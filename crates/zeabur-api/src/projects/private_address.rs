@@ -244,6 +244,7 @@ pub(crate) async fn get(
             object,
             yaml: None,
             generate: BTreeMap::new(),
+            copy_from: None,
         }],
         notes,
     }))
