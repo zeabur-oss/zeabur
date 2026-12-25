@@ -302,7 +302,7 @@ function WhereField({
   )
 }
 
-function Steps({ lines, missing }: { lines: string[]; missing?: ReactNode }) {
+export function Steps({ lines, missing }: { lines: string[]; missing?: ReactNode }) {
   const t = useT()
   return (
     <section aria-label={t("restore.happens")} className="flex flex-col gap-2">

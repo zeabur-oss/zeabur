@@ -3,7 +3,7 @@ title: Register a shared S3 backup destination
 description: Register S3 storage for database, K8up, and Velero backups, and understand how copying and rotating keys affects backups.
 ---
 
-Open **Cluster** → **Backups**, then click **Add destination** under **S3 destinations**. Register a destination once, then select it in database, volume, and cluster backup forms instead of entering the endpoint and keys each time.
+Open **Cluster** → **Backups**, then click **Add destination** under **Settings**. Register a destination once, then select it in database, volume, and cluster backup forms instead of entering the endpoint and keys each time.
 
 You don't need Velero installed to register a destination. A destination is only an option in backup forms. You set schedules and retention periods in each backup form.
 
@@ -42,7 +42,7 @@ Everyone who's signed in can see destination names and locations, but the Zeabur
 
 ### Enter the location and keys
 
-Under **Cluster** → **Backups** → **S3 destinations**, click **Add destination** and fill in:
+Under **Cluster** → **Backups** → **Settings**, click **Add destination** and fill in:
 
 | Field | What to enter |
 | --- | --- |
@@ -63,7 +63,7 @@ Under **Cluster** → **Backups** → **S3 destinations**, click **Add destinati
 
 Click **Review changes**, check the config file and secret to be written (keys aren't shown), then apply the changes.
 
-After you apply the changes, **S3 destinations** lists the name, bucket, folder, and endpoint. The list doesn't check the connection. To verify the endpoint and keys, select the destination in a backup form and run a backup.
+After you apply the changes, **Settings** lists the name, bucket, folder, and endpoint. The list doesn't check the connection. To verify the endpoint and keys, select the destination in a backup form and run a backup.
 
 </Step>
 </Steps>
@@ -74,7 +74,7 @@ After you apply the changes, **S3 destinations** lists the name, bucket, folder,
 | --- | --- |
 | Database | Open the database in a project → **Backups**. See [Database backups](../deploy/databases.mdx). |
 | A service's volume files | Open the service's **Settings** → **Backups**. Uses K8up. See [Volumes](../configure/volumes.mdx). |
-| Cluster objects and volume files | Open **Cluster** → **Backups** → **Where backups go**. Uses Velero. See [Cluster backups](./backups.mdx). |
+| Cluster objects and volume files | Open **Cluster** → **Backups** → **Settings**. Uses Velero. See [Cluster backups](./backups.mdx). |
 
 New backup forms select the first registered destination in the **S3 destination** menu by default. You can select another destination or **Enter manually**. Selecting a destination fills in the endpoint, bucket, region, and folder, and hides the key fields. Some backups add a subfolder under the destination's folder, so check the final folder before you apply the changes.
 
@@ -162,7 +162,7 @@ kubectl -n zeabur-s3-destinations delete configmap,secret r2-backups
 
 ## Verify the result
 
-- **Cluster** → **Backups** → **S3 destinations** lists the name, bucket, folder, and endpoint.
+- **Cluster** → **Backups** → **Settings** lists the name, bucket, folder, and endpoint.
 - `kubectl -n zeabur-s3-destinations get configmap,secret -l zeabur.com/s3-destination` lists one ConfigMap and one Secret for each destination.
 - After you apply the backup configuration, the `kubectl get secret -A -l zeabur.com/s3-destination=<name>` command above also lists a copy in the backup's namespace.
 
