@@ -73,7 +73,7 @@ test("a stored backup of a disk no service uses restores into a new disk", async
 
   await page.reload()
   await expect(main(page)).toContainText(`Creating ${name}`)
-  await expect(main(page).getByRole("row", { name })).toContainText("Unused disk")
+  await expect(main(page).getByRole("row", { name })).toContainText("No Pod using it")
 })
 
 test("backups that could not be read do not read as no backup", async ({ page }) => {
