@@ -236,6 +236,67 @@ mod tests {
         assert_eq!(body["schedule"], "data-backup");
     }
 
+    /// The claim's row in the project's backups.
+    async fn coverage(cluster: &MemoryCluster) -> Value {
+        let (status, body) =
+            send(&app(cluster), "GET", "/api/v1/projects/shop/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["target"] == json!({"kind": "volume", "name": "data"}))
+            .unwrap_or_else(|| panic!("no row of data in {body}"))
+            .clone()
+    }
+
+    #[tokio::test]
+    async fn a_claim_is_restorable_only_to_a_snapshot_that_is_there() {
+        let endpoint = "http://seaweedfs:8333";
+        let backup = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "Backup",
+            "metadata": {"name": "data-backup-1", "namespace": "shop"},
+            "spec": {"backend": {"s3": {"endpoint": endpoint, "bucket": "backups/shop/data"}}},
+            "status": {"conditions": [{"type": "Completed", "status": "True", "reason": "Succeeded",
+                "message": "", "lastTransitionTime": "2026-10-26T03:01:00Z"}]}
+        }));
+        let snapshot = snapshot(
+            "aaaaaaaa1111",
+            "2026-10-25T03:00:00Z",
+            &format!("s3:{endpoint}/backups/shop/data"),
+            "/data/data",
+        );
+        let cluster = |dynamic: Vec<DynamicObject>| {
+            let cluster = k8up(dynamic);
+            cluster.update(|s| {
+                let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+                claims[0].metadata.annotations =
+                    Some([("k8up.io/backup".to_owned(), "true".to_owned())].into());
+                claims[0].metadata.labels =
+                    Some([("zeabur.com/backup-volume".to_owned(), "data".to_owned())].into());
+            });
+            cluster
+        };
+        let without = coverage(&cluster(vec![schedule(endpoint), backup.clone()])).await;
+        assert_eq!(without["backedUp"], true, "{without}");
+        assert_eq!(without["restorableTo"], Value::Null, "{without}");
+
+        let all = cluster(vec![schedule(endpoint), backup, snapshot]);
+        let found = coverage(&all).await;
+        assert_eq!(found["restorableTo"], "2026-10-25T03:00:00Z", "{found}");
+        assert_eq!(found["state"], "ok", "{found}");
+
+        all.update(|s| {
+            s.forbidden_resources.insert("snapshots.k8up.io".to_owned());
+            s.forbidden_in_namespaces
+                .insert("snapshots.k8up.io".to_owned());
+        });
+        let refused = coverage(&all).await;
+        assert_eq!(refused["restorableTo"], Value::Null, "{refused}");
+        assert_eq!(refused["state"], "unknown", "{refused}");
+        assert_eq!(refused["errors"][0]["reason"], "Forbidden", "{refused}");
+    }
+
     fn with_snapshot() -> MemoryCluster {
         let endpoint = "http://seaweedfs:8333";
         k8up(vec![

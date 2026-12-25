@@ -1,3 +1,4 @@
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 test("the disks of a project are one page, with one action on each", async ({ page }) => {
@@ -20,6 +21,41 @@ test("the disks of a project are one page, with one action on each", async ({ pa
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeDisabled()
   await confirm.getByRole("checkbox").check()
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeEnabled()
+})
+
+test("a disk whose backups can't be restored is deleted with the offer to back up first", async ({
+  page,
+}) => {
+  const succeeded: Schemas.BackupRun = {
+    name: "old-uploads-1",
+    outcome: "succeeded",
+    provider: "k8up",
+    targets: [{ kind: "volume", name: "old-uploads" }],
+    finishedAt: "2026-10-26T02:00:00Z",
+  }
+  const deletionOf = async (backups: Partial<Schemas.BackupCoverage>) => {
+    await page.unroute("**/api/v1/projects/shop/backups")
+    await page.route("**/api/v1/projects/shop/backups", async (route) => {
+      const response = await route.fetch()
+      const found = (await response.json()) as Schemas.ProjectBackups
+      const coverage = found.coverage.map((c) =>
+        c.target.name === "old-uploads" ? { ...c, points: [succeeded], ...backups } : c,
+      )
+      await route.fulfill({ response, json: { ...found, coverage } })
+    })
+    await page.goto("/projects/shop/data")
+    await page.getByRole("button", { name: "Delete old-uploads" }).click()
+    return page.getByRole("dialog", { name: "Delete old-uploads" })
+  }
+  await expect(await deletionOf({ restorableTo: "2026-10-26T02:00:00Z" })).toContainText(
+    "the files can be restored from it",
+  )
+  const none = await deletionOf({})
+  await expect(none).toContainText("This disk has no backup to restore from")
+  await expect(none.getByRole("button", { name: "Back up first" })).toBeVisible()
+  await expect(await deletionOf({ state: "unknown" })).toContainText(
+    "can't tell whether this disk has a backup",
+  )
 })
 
 test("claims that could not be read are not reported as no disks", async ({ page }) => {

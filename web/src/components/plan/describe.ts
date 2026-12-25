@@ -15,7 +15,7 @@ import { actionOfChange, rolling, sentenceOf } from "@/components/plan/ops"
 import { kindName } from "@/i18n/kind-name"
 import { editCount, partOf } from "@/model/draft"
 import { problemText } from "@/model/problem"
-import { undoOf, type PodsOf } from "@/model/undo"
+import { replicasBefore, undoOf, type PodsOf } from "@/model/undo"
 
 type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
@@ -163,7 +163,7 @@ export function describe(
     many && isBulk(ask.changes) ? outcomeGroups(t, ask.changes, plan, podsOf, mountsOf) : undefined
   const fields = many && !outcomes ? editGroups(t, plan) : []
   const edits = fields.length > 0 ? fields : undefined
-  const lines = sentencesOf(t, ask, plan, podsOf, !!outcomes, !!edits)
+  const lines = sentencesOf(t, ask, plan, !!outcomes, !!edits)
   const said = ask.changes.flatMap((c) =>
     c.op === "restart" || c.op === "swapClaim" ? [c.workload] : [],
   )
@@ -214,11 +214,11 @@ export function describe(
     more,
     action: actionOf(t, ask, plan.risk),
     said,
-    cost: costOf(t, ask, plan, podsOf, mountsOf),
+    cost: costOf(t, ask, plan, mountsOf),
     facts: outcomes
       ? outcomeFacts(t, outcomes)
       : edits
-        ? editFacts(t, edits, ask, plan, podsOf)
+        ? editFacts(t, edits, ask, plan)
         : undefined,
     edits,
     outcomes,
@@ -273,7 +273,6 @@ function sentencesOf(
   t: Translate,
   ask: Asked,
   plan: Plan,
-  podsOf: PodsOf,
   outcomes: boolean,
   edits: boolean,
 ): string[] {
@@ -282,7 +281,7 @@ function sentencesOf(
   // Grouped, the rows say what variables, compute and health checks change.
   return ask.changes
     .filter((change) => !(edits && grouped.has(partOf(change))))
-    .map((change) => sentenceOf(t, change, podsOf, plan))
+    .map((change) => sentenceOf(t, change, plan))
 }
 
 /** Whether the changes create objects a person wrote as YAML. */
@@ -355,13 +354,7 @@ function riskOf(
 }
 
 /** Whether data stays and whether it can be undone, where that is not obvious. */
-function costOf(
-  t: Translate,
-  ask: Asked,
-  plan: Plan,
-  podsOf: PodsOf,
-  mountsOf: MountsOf,
-): string | undefined {
+function costOf(t: Translate, ask: Asked, plan: Plan, mountsOf: MountsOf): string | undefined {
   const parts: string[] = []
   const touched = ask.changes.flatMap((c) =>
     c.op === "restart" || c.op === "scale" ? [c.workload] : [],
@@ -374,7 +367,7 @@ function costOf(
         ? t("plan.cost.dataStaysOne", one.name, t("common.list", mountsOf(one)))
         : t("plan.cost.dataStays", keeping.length),
     )
-  if (undoOf(ask.changes, podsOf)) parts.push(t("plan.cost.undo"))
+  if (undoOf(ask.changes, plan)) parts.push(t("plan.cost.undo"))
   return parts.length > 0 ? t("common.sentences", parts) : undefined
 }
 
@@ -391,13 +384,7 @@ function rolloutFact(t: Translate, rollout: Schemas.Rollout): Fact {
   return { text: t(rollout.actions.includes("roll") ? "plan.fact.rolls" : "plan.fact.staysUp") }
 }
 
-function editFacts(
-  t: Translate,
-  groups: readonly EditGroup[],
-  ask: Asked,
-  plan: Plan,
-  podsOf: PodsOf,
-): Fact[] {
+function editFacts(t: Translate, groups: readonly EditGroup[], ask: Asked, plan: Plan): Fact[] {
   const counts = countRows(groups)
   const facts: Fact[] = []
   if (counts.removed > 0) facts.push({ text: t("plan.fact.removed", counts.removed), tone: "warn" })
@@ -405,7 +392,7 @@ function editFacts(
   if (counts.added > 0) facts.push({ text: t("plan.fact.added", counts.added) })
   const scale = ask.changes.find((c) => c.op === "scale")
   if (scale?.op === "scale") {
-    const from = podsOf(scale.workload)?.desired
+    const from = replicasBefore(plan, scale.workload)
     if (from !== undefined && from !== scale.replicas)
       facts.push({ text: t("plan.fact.replicas", from, scale.replicas) })
   }
@@ -450,7 +437,7 @@ function hasWarning(plan: Plan, code: Schemas.PlanWarning["type"]): boolean {
 /** The undo toast's title: the one change's sentence, or what the many do, counted. */
 export function undoTitle(t: Translate, undo: readonly Change[], asked: readonly Change[]): string {
   const [one] = undo
-  if (one && undo.length === 1) return sentenceOf(t, one, () => undefined)
+  if (one && undo.length === 1) return sentenceOf(t, one)
   if (undo.every((c) => c.op === "scale"))
     return asked.every((c) => c.op === "scale" && c.replicas === 0)
       ? t("undo.scaleUp", undo.length)
