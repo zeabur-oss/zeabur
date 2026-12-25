@@ -33,7 +33,11 @@ impl Rule for Check {
         }]
     }
     fn check(&self, input: &Input<'_>) -> Vec<Gap> {
-        (self.inspect)(self, input)
+        let mut gaps = (self.inspect)(self, input);
+        for gap in gaps.iter_mut().filter(|gap| gap.service.is_none()) {
+            gap.service = service_of(input, &gap.subject.kind, &gap.subject.name);
+        }
+        gaps
     }
 }
 
@@ -64,18 +68,21 @@ fn running_containers(spec: &PodSpec) -> impl Iterator<Item = &Container> {
     )
 }
 
-fn workload_gap(check: &Check, w: Workload<'_>, message: Message, input: &Input<'_>) -> Gap {
-    let mut gap = check.finding(
-        ObjectReference::object(w.kind().as_str(), w.name()),
-        message,
-    );
-    gap.service = input
+/// The id of the service whose workload is `kind/name`.
+fn service_of(input: &Input<'_>, kind: &str, name: &str) -> Option<String> {
+    input
         .project
         .services
         .iter()
-        .find(|s| s.workload.kind == w.kind() && s.workload.name == w.name())
-        .map(|s| s.id.clone());
-    gap
+        .find(|s| s.workload.kind.as_str() == kind && s.workload.name == name)
+        .map(|s| s.id.clone())
+}
+
+fn workload_gap(check: &Check, w: Workload<'_>, message: Message) -> Gap {
+    check.finding(
+        ObjectReference::object(w.kind().as_str(), w.name()),
+        message,
+    )
 }
 
 pub(crate) static DENOMINATOR: Check = Check {

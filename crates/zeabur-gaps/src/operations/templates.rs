@@ -39,7 +39,7 @@ pub(super) fn mount(check: &Check, input: &Input<'_>) -> Vec<Gap> {
         if !refs.is_empty() {
             let refs = refs.into_iter().collect::<Vec<_>>().join(", ");
             let message = Message::new("gap.mountConfig").with("refs", refs);
-            out.push(workload_gap(check, w, message, input));
+            out.push(workload_gap(check, w, message));
         }
     }
     out
@@ -83,7 +83,6 @@ pub(super) fn paused(check: &Check, input: &Input<'_>) -> Vec<Gap> {
                 check,
                 zeabur_graph::Workload::Deployment(d),
                 Message::new("gap.paused").with("desired", wanted.to_string()),
-                input,
             ))
         })
         .collect()
@@ -125,7 +124,6 @@ pub(super) fn probe(check: &Check, input: &Input<'_>) -> Vec<Gap> {
                 w,
                 Message::new("gap.probePort")
                     .with("ports", unknown.into_iter().collect::<Vec<_>>().join(", ")),
-                input,
             );
             gap.severity = zeabur_model::Severity::Warning;
             out.push(gap);

@@ -5,21 +5,11 @@ use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 
 use super::{
     BTreeMap, BTreeSet, Check, Gap, Input, Message, ObjectReference, name, running_containers,
-    selector, workloads,
+    selector, service_of, workloads,
 };
 
 fn hpa(h: &Hpa) -> ObjectReference {
     ObjectReference::object("HorizontalPodAutoscaler", name(&h.metadata))
-}
-
-/// The id of the service whose workload is `kind/name`.
-fn service_of(input: &Input<'_>, kind: &str, name: &str) -> Option<String> {
-    input
-        .project
-        .services
-        .iter()
-        .find(|s| s.workload.kind.as_str() == kind && s.workload.name == name)
-        .map(|s| s.id.clone())
 }
 
 /// The id of the service that has a pod for which `matches` is true.
@@ -187,12 +177,10 @@ pub(super) fn conflict(check: &Check, input: &Input<'_>) -> Vec<Gap> {
         .filter(|(_, names)| names.len() > 1)
         .map(|((_, kind, target), mut names)| {
             names.sort_unstable();
-            let mut gap = check.finding(
+            check.finding(
                 ObjectReference::object(kind, target),
                 Message::new("gap.conflict").with("autoscalers", names.join(", ")),
-            );
-            gap.service = service_of(input, kind, target);
-            gap
+            )
         })
         .collect()
 }

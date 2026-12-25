@@ -91,7 +91,6 @@ pub(super) fn rollout(check: &Check, input: &Input<'_>) -> Vec<Gap> {
                 Message::new("gap.rolloutVolume")
                     .with("claim", &source.claim_name)
                     .with("mode", mode),
-                input,
             ));
         }
     }
@@ -133,7 +132,6 @@ pub(super) fn binding(check: &Check, input: &Input<'_>) -> Vec<Gap> {
                     Message::new("gap.binding")
                         .with("node", node)
                         .with("claim", &claim.claim_name),
-                    input,
                 ));
             }
         }
