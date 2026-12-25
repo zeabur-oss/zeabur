@@ -24,7 +24,7 @@ use crate::snapshot::{Snapshot, name_of};
 use crate::workload::{ContainerView, Workload, containers, workloads};
 
 /// The ConfigMap kube-apiserver publishes into every namespace; nobody's configuration.
-const ROOT_CA_CONFIG_MAP: &str = "kube-root-ca.crt";
+pub(crate) const ROOT_CA_CONFIG_MAP: &str = "kube-root-ca.crt";
 
 /// The `type` of a service account token Secret.
 const SERVICE_ACCOUNT_TOKEN_TYPE: &str = "kubernetes.io/service-account-token";

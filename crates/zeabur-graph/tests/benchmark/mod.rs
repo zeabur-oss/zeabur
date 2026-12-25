@@ -77,6 +77,7 @@ impl EdgeKind {
             RelationKind::ScaleTarget => Self::Scale,
             RelationKind::Owner => Self::Owner,
             RelationKind::ThroughOwner => Self::ThroughOwner,
+            RelationKind::Declared => panic!("`relations` reads no declarations"),
         }
     }
 }

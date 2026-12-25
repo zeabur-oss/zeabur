@@ -174,7 +174,8 @@ impl<'a> Planner<'a> {
                     | RelationKind::Route
                     | RelationKind::ScaleTarget
                     | RelationKind::Owner
-                    | RelationKind::ThroughOwner => false,
+                    | RelationKind::ThroughOwner
+                    | RelationKind::Declared => false,
                 }
         })
     }

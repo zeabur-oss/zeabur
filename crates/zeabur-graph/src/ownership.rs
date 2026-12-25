@@ -127,7 +127,8 @@ impl ObjectKey {
         self.group == group && self.kind == kind
     }
 
-    fn owner(namespace: &str, owner: &OwnerReference) -> Self {
+    /// The key of the owner that `owner` names, for an object of `namespace`.
+    pub(crate) fn owner(namespace: &str, owner: &OwnerReference) -> Self {
         Self {
             namespace: namespace.to_owned(),
             group: api_group(&owner.api_version).to_owned(),

@@ -723,7 +723,8 @@ impl Planner<'_> {
                 | RelationKind::Route
                 | RelationKind::ScaleTarget
                 | RelationKind::Owner
-                | RelationKind::ThroughOwner => false,
+                | RelationKind::ThroughOwner
+                | RelationKind::Declared => false,
             })
             .map(|r| &r.workload)
             .collect();
