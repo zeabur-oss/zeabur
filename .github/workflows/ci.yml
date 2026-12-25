@@ -145,6 +145,22 @@ jobs:
       - name: Run cluster tests
         run: nix develop -c scripts/ci/cluster.sh
 
+  cluster-ui:
+    name: Cluster browser tests
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+        with:
+          rust-cache: true
+      - name: Run browser tests on a cluster
+        run: nix develop -c scripts/ci/cluster-ui.sh
+
   e2e:
     name: End-to-end tests
     if: github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -288,6 +304,7 @@ jobs:
       - desktop
       - no-ui
       - cluster
+      - cluster-ui
       - e2e
       - zeaburctl-windows-inputs
       - zeaburctl-windows
