@@ -200,7 +200,7 @@ export function mapOf(placement: Placement, root: Ref): ObjectMap {
     grouped(are("domain")),
     grouped(are("address")),
     own.map((placed): Box => ({ id: refId(placed.object), type: "object", placed })),
-    generatedBox(members),
+    generatedBox(members, root),
   ].filter((column) => column.length > 0)
   const used = [...grouped(rest), ...absent.values()]
   const lines = linesOf([...path.flat(), ...used], relations, root)
@@ -213,11 +213,14 @@ export function mapOf(placement: Placement, root: Ref): ObjectMap {
   return { path, uses, lines }
 }
 
-function generatedBox(members: readonly Placed[]): Box[] {
+/** What the root runs. A CronJob runs Jobs, and its Pods are theirs. The Jobs of another root, such
+ * as the set-up of a database, stand only while it has no Pods. */
+function generatedBox(members: readonly Placed[], root: Ref): Box[] {
   const generated = members.flatMap((m) => m.generated ?? [])
   const count = (kind: string) =>
     generated.filter((g) => g.kind === kind).reduce((sum, g) => sum + g.count, 0)
-  for (const kind of ["Pod", "Job"] as const)
+  const kinds = root.kind === "CronJob" ? (["Job", "Pod"] as const) : (["Pod", "Job"] as const)
+  for (const kind of kinds)
     if (count(kind) > 0) return [{ id: GENERATED, type: "generated", kind, count: count(kind) }]
   return []
 }

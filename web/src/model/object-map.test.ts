@@ -163,6 +163,26 @@ describe("the map of a service", () => {
   })
 })
 
+describe("what a root runs", () => {
+  const generated = [
+    { group: "", kind: "Pod", count: 2 },
+    { group: "batch", kind: "Job", count: 5 },
+  ]
+  const boxOf = (root: Ref) =>
+    mapOf(
+      { ...placement, objects: [placed(root, [rootOf(root)], { generated })], relations: [] },
+      root,
+    ).path.at(-1)
+
+  test("is the runs of a CronJob, not their pods", () => {
+    expect(boxOf(ref("CronJob", "report", "batch"))).toMatchObject([{ kind: "Job", count: 5 }])
+  })
+
+  test("is the pods of a database, not the jobs that set it up", () => {
+    expect(boxOf(db)).toMatchObject([{ kind: "Pod", count: 2 }])
+  })
+})
+
 test("the reasons name the field, the object that holds it and the other end", () => {
   expect(reasonsOf(placement, shared, api)).toEqual([
     {
