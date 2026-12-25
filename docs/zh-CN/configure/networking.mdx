@@ -131,7 +131,7 @@ spec:
 
 ### 对外端口
 
-Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `app.kubernetes.io/name` 的值是服务名称，删除服务时会一并删除这个 Service。开放 `db` 的 5432 端口：
+Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，不是 TCP 时在后面加上 `-udp` 或 `-sctp`。它复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `app.kubernetes.io/name` 的值是服务名称，删除服务时会一并删除这个 Service。开放 `db` 的 5432 端口：
 
 ```yaml
 apiVersion: v1

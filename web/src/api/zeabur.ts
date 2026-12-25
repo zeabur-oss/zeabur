@@ -1003,6 +1003,17 @@ export type EnvImportChange = {
 }
 
 /**
+ * The transport protocol of a port. A Service can have the same port number once for each.
+ */
+export type TransportProtocol = (typeof TransportProtocol)[keyof typeof TransportProtocol]
+
+export const TransportProtocol = {
+  TCP: "TCP",
+  UDP: "UDP",
+  SCTP: "SCTP",
+} as const
+
+/**
  * A [`Change::PublicPort`].
  */
 export type PublicPortChange = {
@@ -1016,6 +1027,8 @@ export type PublicPortChange = {
   external?: number | null
   /** The Service port. */
   port: number
+  /** The protocol of that port: a Service can have the same number on more than one. */
+  protocol: TransportProtocol
   /** Close the port instead: delete the `LoadBalancer` Service that opened it. */
   remove?: boolean
   /** The workload's Service that has the port. */
@@ -3342,20 +3355,11 @@ export type BackupsPlanRequest =
       op: "restore"
     }
   | {
-      /** The project the routes leave. */
-      from: string
-      op: "moveDomains"
-      /** The project they move to. */
-      to: string
-    }
-  | {
       /** The backup. */
       backup: string
-      /** The namespace in the backup. */
+      /** The project, in the backup and in the cluster. */
       namespace: string
       op: "attachDomains"
-      /** The project the routes go to. */
-      to: string
     }
 
 /**
@@ -3414,10 +3418,6 @@ export type VeleroBackupInventory = {
   cronJobs: string[]
   /** The routes, `Kind/name`. */
   routes: string[]
-  /** The Secrets. */
-  secrets: string[]
-  /** The Services, whose in-cluster addresses name the namespace. */
-  services: string[]
 }
 
 /**
@@ -3464,10 +3464,8 @@ export type BackupsPlan = {
    * any, the plan writes nothing and apply refuses it.
    */
   held?: HeldDomain[]
-  /** The hostnames a `moveDomains` or `attachDomains` plan moves or brings back. */
+  /** The hostnames an `attachDomains` plan brings back. */
   hosts?: string[]
-  /** The routes a `moveDomains` plan leaves, because a tool manages them. */
-  managed?: string[]
   /**
    * The restore a `restore` or `attachDomains` plan creates; absent while `held` is not
    * empty.
@@ -5691,6 +5689,8 @@ export type PlanWarning =
       health: Health
       /** The port on the internet. */
       port: number
+      /** Its protocol. */
+      protocol: TransportProtocol
       type: "publicPort"
       /** The workload. */
       workload: WorkloadRef
@@ -5700,6 +5700,8 @@ export type PlanWarning =
       policies: string[]
       /** The port. */
       port: number
+      /** Its protocol. */
+      protocol: TransportProtocol
       type: "publicPortBlocked"
       /** The workload. */
       workload: WorkloadRef
@@ -8975,6 +8977,8 @@ export type DrainPreview = {
 export type OpenedPort = {
   /** Its port. */
   port: number
+  /** The protocol of that port. */
+  protocol: TransportProtocol
   /** The Service. */
   service: string
 }
@@ -9050,6 +9054,8 @@ export type Port = {
    * @nullable
    */
   targetPort?: string | null
+  /** The transport protocol: the Service port's own `protocol`. */
+  transport: TransportProtocol
 }
 
 /**

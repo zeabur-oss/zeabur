@@ -649,12 +649,6 @@ export async function applyNodeMaintenance(node: string, body: Schemas.Maintenan
   return await zeabur.applyNodeMaintenance(node, body)
 }
 
-/** A Secret's values, read as the person; never cached. */
-export async function revealSecret(project: string, name: string): Promise<Record<string, string>> {
-  const answer = await zeabur.revealSecret(project, name, { cache: "no-store" })
-  return Object.fromEntries(Object.entries(answer.values).map(([key, value]) => [key, value.value]))
-}
-
 /** `kinds` are `<group>/<resource>` (`core` for the core group); `all` reads every kind controllers
  * do not generate. */
 export interface ObjectsRead {

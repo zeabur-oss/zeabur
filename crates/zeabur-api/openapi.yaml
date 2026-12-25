@@ -9022,12 +9022,7 @@ components:
           type: array
           items:
             type: string
-          description: The hostnames a `moveDomains` or `attachDomains` plan moves or brings back.
-        managed:
-          type: array
-          items:
-            type: string
-          description: The routes a `moveDomains` plan leaves, because a tool manages them.
+          description: The hostnames an `attachDomains` plan brings back.
         restore:
           type:
           - string
@@ -9164,31 +9159,11 @@ components:
             - restore
       - type: object
         description: |-
-          Move every route of `from` to `to`: delete each from `from` and create it in `to`. A route
-          that Helm, Argo CD or Flux manages stays.
-        required:
-        - from
-        - to
-        - op
-        properties:
-          from:
-            type: string
-            description: The project the routes leave.
-          op:
-            type: string
-            enum:
-            - moveDomains
-          to:
-            type: string
-            description: The project they move to.
-      - type: object
-        description: |-
-          Restore only the routes of one namespace of a backup into the project `to`. Refused while
+          Restore only the routes of one namespace of a backup, under its own name. Refused while
           another project serves one of their hostnames.
         required:
         - backup
         - namespace
-        - to
         - op
         properties:
           backup:
@@ -9196,14 +9171,11 @@ components:
             description: The backup.
           namespace:
             type: string
-            description: The namespace in the backup.
+            description: The project, in the backup and in the cluster.
           op:
             type: string
             enum:
             - attachDomains
-          to:
-            type: string
-            description: The project the routes go to.
       description: What to plan.
     BasicAuthChange:
       type: object
@@ -15260,7 +15232,7 @@ components:
           - $ref: "#/components/schemas/OpenedPort"
             description: |-
               For a `LoadBalancer` Service with the name Zeabur gives a public port
-              (`<service>-public-<port>`): the Service port it opens.
+              (`kernel::names::public_service_name`) and one port: the Service port it opens.
           - type: "null"
         origin:
           $ref: "#/components/schemas/ObjectReference"
@@ -21117,11 +21089,15 @@ components:
       required:
       - service
       - port
+      - protocol
       properties:
         port:
           type: integer
           format: int32
           description: Its port.
+        protocol:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: The protocol of that port.
         service:
           type: string
           description: The Service.
@@ -22285,6 +22261,7 @@ components:
         required:
         - workload
         - port
+        - protocol
         - health
         - type
         properties:
@@ -22300,6 +22277,9 @@ components:
             type: integer
             format: int32
             description: The port on the internet.
+          protocol:
+            $ref: "#/components/schemas/TransportProtocol"
+            description: Its protocol.
           type:
             type: string
             enum:
@@ -22315,6 +22295,7 @@ components:
         required:
         - workload
         - port
+        - protocol
         - policies
         - type
         properties:
@@ -22327,6 +22308,9 @@ components:
             type: integer
             format: int32
             description: The port.
+          protocol:
+            $ref: "#/components/schemas/TransportProtocol"
+            description: Its protocol.
           type:
             type: string
             enum:
@@ -22890,6 +22874,7 @@ components:
       required:
       - port
       - protocol
+      - transport
       - origin
       properties:
         addresses:
@@ -22925,6 +22910,9 @@ components:
           - string
           - "null"
           description: The target port, a number or a container port name.
+        transport:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: "The transport protocol: the Service port's own `protocol`."
     PortAddress:
       type: object
       description: "Where clients connect to a Service port: a host and a port, an IPv6 host in brackets."
@@ -24551,6 +24539,7 @@ components:
       - workload
       - service
       - port
+      - protocol
       properties:
         external:
           type:
@@ -24566,6 +24555,9 @@ components:
           type: integer
           format: int32
           description: The Service port.
+        protocol:
+          $ref: "#/components/schemas/TransportProtocol"
+          description: "The protocol of that port: a Service can have the same number on more than one."
         remove:
           type: boolean
           description: "Close the port instead: delete the `LoadBalancer` Service that opened it."
@@ -29153,6 +29145,15 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
+    TransportProtocol:
+      type: string
+      description: >-
+        The transport protocol of a port. A Service can have the same port number once
+        for each.
+      enum:
+      - TCP
+      - UDP
+      - SCTP
     TriggerAuthenticationRef:
       type: object
       description: The `TriggerAuthentication` or `ClusterTriggerAuthentication` of a trigger.
@@ -29954,8 +29955,6 @@ components:
         What a backup holds of one namespace, from Velero's list of the backup's
         objects.
       required:
-      - services
-      - secrets
       - cronJobs
       - routes
       properties:
@@ -29969,16 +29968,6 @@ components:
           items:
             type: string
           description: The routes, `Kind/name`.
-        secrets:
-          type: array
-          items:
-            type: string
-          description: The Secrets.
-        services:
-          type: array
-          items:
-            type: string
-          description: The Services, whose in-cluster addresses name the namespace.
     VeleroFailure:
       type: string
       description: Why a backup did not finish well, in the words the interface explains.
