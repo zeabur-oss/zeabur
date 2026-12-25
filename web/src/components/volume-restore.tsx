@@ -13,6 +13,7 @@ import { UnreadKinds } from "@/components/refused"
 import { Problem } from "@/components/problem"
 import { RestoreForm } from "@/components/restore-form"
 import { HideButton, RestoreRow, RestoreRows, useShownRestores } from "@/components/restore-rows"
+import { useDiskInUse } from "@/components/volume-users"
 import { type Translate, useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { plainAmount } from "@/lib/quantity"
@@ -141,11 +142,15 @@ function VolumeRestore({
   onClose: () => void
 }) {
   const t = useT()
+  const places = placesOf(t, service)
+  const held = useDiskInUse(project, claim, !places.noCurrent)
+  // Stopping the service here must not lose how many replicas it had.
+  const [replicas] = useState(service?.replicas?.desired)
   const plan = async ({ backup, into }: RestoreChoice) => {
     const target: Schemas.RestoreTarget =
       into.type === "new" || !service
         ? { type: "newClaim", name: into.type === "new" ? into.name : claim }
-        : { type: "claim", workload: workloadOf(service) }
+        : { type: "claim", replicas }
     const { changes } = await zeabur.planVolumeRestore(project, claim, {
       snapshot: backup?.id ?? "",
       into: target,
@@ -164,7 +169,7 @@ function VolumeRestore({
       project={project}
       name={service?.name ?? claim}
       moments={snapshots.map((s) => ({ id: s.id, at: s.takenAt }))}
-      places={placesOf(t, service)}
+      places={{ ...places, held }}
       newName={{
         label: t("volumeRestore.name"),
         initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
@@ -238,14 +243,19 @@ function useDataFrom(takenAt: string | undefined) {
   return takenAt && t("restore.dataFrom", formatDayTime(takenAt, locale))
 }
 
-function RunningRow({ claim, restore, takenAt }: RowProps) {
+function RunningRow({ service, claim, restore, takenAt }: RowProps) {
   const t = useT()
   const into = restore.into ?? restore.name
+  const stopped = into === claim && service?.replicas?.desired === 0
   return (
     <RestoreRow
       tone="progress"
       title={t(into === claim ? "restore.volume.restoring" : "restore.volume.creating", into)}
-      sub={[useDataFrom(takenAt), t("restore.mayLeave")]}
+      sub={[
+        useDataFrom(takenAt),
+        stopped && t("restore.volume.startAfter", service.name),
+        t("restore.mayLeave"),
+      ]}
     />
   )
 }

@@ -4553,7 +4553,20 @@ export const en = {
   "restore.db.done": (name: string) => `${name} is restored. Check its data`,
   "restore.volume.fixed": "This service always uses its own disk and can't switch to a new one",
   "restore.volume.cannotStop": "This kind of service can't be stopped for a restore",
-  "restore.volume.stop": (service: string) => `${service} stops and can't be used meanwhile`,
+  "restore.volume.stop": (service: string) => `${service} stays stopped until you start it`,
+  "restore.volume.checkingUse": "Checking whether the disk is in use",
+  "restore.volume.inUse": (name: string) => `${name} uses this disk. Stop it before you restore.`,
+  "restore.volume.stopTitle": (name: string) => `Stop ${name}`,
+  "restore.volume.stopping": (name: string) =>
+    `${name} is stopping. You can restore once it has stopped.`,
+  "restore.volume.inUseByOther": (name: string) =>
+    `${name} is using this disk. You can restore once it no longer does.`,
+  "restore.volume.useUnread":
+    "Couldn't check whether the disk is in use, so you can't restore to it now.",
+  "restore.volume.startAfter": (service: string) =>
+    `${service} is stopped. Start it when the restore is done`,
+  "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
+  "restore.db.unknownHint": "It may be empty. Check its data before you use it",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}`,
   "restore.volume.checkStart": (service: string) => `You check the files, then start ${service}`,

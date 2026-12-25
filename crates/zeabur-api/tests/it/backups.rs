@@ -1030,7 +1030,7 @@ mod tests {
             .iter()
             .filter_map(|w| w["target"]["kind"].as_str())
             .collect();
-        assert_eq!(kinds, ["Restore"]);
+        assert_eq!(kinds, ["Namespace", "Restore"]);
         let made = stored(&cluster, "Restore", done["restore"].as_str().unwrap()).unwrap();
         assert_eq!(made["spec"]["includedNamespaces"], json!(["blog"]));
         assert!(
@@ -1038,6 +1038,44 @@ mod tests {
         );
         assert_eq!(made["spec"].get("resourceModifier"), None);
         assert_eq!(made["spec"].get("namespaceMapping"), None);
+    }
+
+    #[tokio::test]
+    async fn a_deleted_project_comes_back_with_its_namespace_unless_one_was_made_meanwhile() {
+        let cluster = with_shop();
+        let _velero = backup_store(&cluster).await;
+        let app = app(&cluster);
+        let request = json!({"op": "restore", "backup": "zeabur-1", "namespace": "blog"});
+        let (status, planned) = plan(&app, &request).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        cluster.update(|s| {
+            s.namespaces
+                .push(namespace("blog", &json!({"team": "other"})));
+        });
+        let (status, refused) = apply(&app, &request, &planned).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(
+            stored(&cluster, "Restore", planned["restore"].as_str().unwrap()),
+            None
+        );
+
+        // Velero leaves a namespace that exists as it is, so the plan brings back its labels.
+        cluster.update(|s| {
+            s.namespaces
+                .retain(|n| n.metadata.name.as_deref() != Some("blog"))
+        });
+        applied(&app, &request).await;
+        let made = cluster
+            .inspect(|s| {
+                s.namespaces
+                    .iter()
+                    .find(|n| n.metadata.name.as_deref() == Some("blog"))
+                    .cloned()
+            })
+            .flatten()
+            .unwrap();
+        let labels = made.metadata.labels.unwrap();
+        assert_eq!(labels["zeabur.com/project"], "true");
     }
 
     #[tokio::test]

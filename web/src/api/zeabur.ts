@@ -4315,6 +4315,31 @@ export type ClaimStorage = {
 }
 
 /**
+ * A workload that uses a claim, or a pod of no workload.
+ */
+export type ClaimUser = {
+  /** The kind of the workload, or `Pod`. */
+  kind: string
+  /** Its name. */
+  name: string
+  /**
+   * The replicas it is set to run: 0 while its last pods end. Absent for a kind that has none.
+   * @nullable
+   */
+  replicas?: number | null
+}
+
+/**
+ * What uses a claim.
+ */
+export type ClaimUsers = {
+  /** What could not be read: with one, `items` may miss a user. */
+  errors: Status[]
+  /** The workloads and pods that use the claim, or that can start using it on their own. */
+  items: ClaimUser[]
+}
+
+/**
  * Where a workload is listed.
  */
 export type Classification = {
@@ -7614,6 +7639,7 @@ export const DatabaseRestoreStage = {
   restoring: "restoring",
   restored: "restored",
   failed: "failed",
+  unknown: "unknown",
 } as const
 
 /**
@@ -14192,9 +14218,12 @@ export type RestoreTarget =
       type: "newClaim"
     }
   | {
+      /**
+       * The replicas to start the claim's service again with. The `Restore` notes them.
+       * @nullable
+       */
+      replicas?: number | null
       type: "claim"
-      /** The workload that mounts the claim. */
-      workload: WorkloadRef
     }
 
 /**
@@ -20455,8 +20484,8 @@ export const getPlanVolumeRestoreUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
-which notes the replicas to start it again with. Nothing is written.
+claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
+Nothing is written.
  */
 export const planVolumeRestore = async (
   project: ProjectName,
@@ -20467,6 +20496,24 @@ export const planVolumeRestore = async (
   return zeaburFetch<Draft>(getPlanVolumeRestoreUrl(project, claim), {
     ...options,
     ...jsonRequestOptions("POST", restoreForm, options?.headers),
+  })
+}
+
+export const getGetVolumeUsersUrl = (project: ProjectName, claim: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/users`
+}
+
+/**
+ * @summary What uses `claim`, read as the person. It can be restored into only when nothing does.
+ */
+export const getVolumeUsers = async (
+  project: ProjectName,
+  claim: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClaimUsers> => {
+  return zeaburFetch<ClaimUsers>(getGetVolumeUsersUrl(project, claim), {
+    ...options,
+    method: "GET",
   })
 }
 

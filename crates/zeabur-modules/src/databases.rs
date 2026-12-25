@@ -493,6 +493,8 @@ pub enum RestoreStage {
     Restored,
     /// The restore or the new database failed.
     Failed,
+    /// The database runs, and nothing says whether the data is in it.
+    Unknown,
 }
 
 /// Whether a MongoDB 8 has the per-thread caches it needs to start on Linux 6.19 and later.
