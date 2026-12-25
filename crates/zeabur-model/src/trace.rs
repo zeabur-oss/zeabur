@@ -79,6 +79,19 @@ pub struct Hop {
     pub evidence: Vec<Evidence>,
 }
 
+/// Why an address does not answer when the way to it is fine: the service behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum WaitsFor {
+    /// The service has a problem of its own, which its diagnoses explain.
+    Problem,
+    /// The service is stopped: it wants no replica.
+    Stopped,
+    /// No replica is ready yet.
+    Replica,
+}
+
 /// The way to one address of a service.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -94,6 +107,9 @@ pub struct RouteTrace {
     pub hops: Vec<Hop>,
     /// `failed` when a hop failed, `unknown` when none failed and one is unknown, else `ok`.
     pub status: HopStatus,
+    /// What the address waits for in the service, when nothing else is wrong on the way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_for: Option<WaitsFor>,
     /// For a domain with a host: where its DNS should point, where it points, and its
     /// certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -278,6 +278,7 @@ fn hops_that_could_not_be_checked_make_no_diagnosis() {
             hop(HopStep::Ready, HopStatus::Ok, "ok"),
         ],
         status: HopStatus::Unknown,
+        waits_for: None,
         domain: None,
     };
     assert_eq!(diagnoses(&[unknown], &project.services[0]), []);
@@ -359,6 +360,8 @@ fn a_domain_without_a_record_fails_and_one_that_points_elsewhere_warns() {
     assert_eq!(found[0].cause.key, "diagnosis.domain.cause.missing");
     assert_eq!(found[0].cause.params["address"], "shop.example.test");
     assert_eq!(found[0].fix.params["records"], "A 203.0.113.10");
+    assert_eq!(found[0].address.as_deref(), Some("shop.example.test"));
+    assert!(found[0].settled_by_browser);
 
     let found = told(
         &serving,
@@ -374,6 +377,50 @@ fn a_domain_without_a_record_fails_and_one_that_points_elsewhere_warns() {
     starting.deployments[0].status = None;
     starting.pods.clear();
     assert_eq!(told(&starting, missing()), []);
+}
+
+/// An address whose way is fine waits for the service behind it, and says for what.
+#[test]
+fn an_address_says_what_it_waits_for_in_its_service() {
+    let waits = |snapshot: &Snapshot, explained: bool| {
+        let project = zeabur_graph::project(snapshot);
+        let resolved = BTreeMap::new();
+        let input = input(snapshot, &[], Certificates::NotInstalled, &resolved);
+        let mut service = project.services[0].clone();
+        if explained {
+            service.diagnoses = vec![address_problem(
+                DiagnosisKind::CrashLoop,
+                DiagnosisSeverity::Fail,
+                |part| Message::new(part),
+            )];
+        }
+        trace(&input, &service)
+            .into_iter()
+            .map(|t| t.waits_for)
+            .collect::<BTreeSet<_>>()
+    };
+    let serving = ready(with_status(snapshot(), &json!({"ip": "203.0.113.10"})));
+    assert_eq!(waits(&serving, false), BTreeSet::from([None]));
+
+    let mut starting = serving;
+    starting.deployments[0].spec.as_mut().unwrap().replicas = Some(1);
+    starting.deployments[0].status = None;
+    starting.pods.clear();
+    assert_eq!(
+        waits(&starting, false),
+        BTreeSet::from([Some(WaitsFor::Replica)])
+    );
+
+    let mut stopped = starting;
+    stopped.deployments[0].spec.as_mut().unwrap().replicas = Some(0);
+    assert_eq!(
+        waits(&stopped, false),
+        BTreeSet::from([Some(WaitsFor::Stopped)])
+    );
+    assert_eq!(
+        waits(&stopped, true),
+        BTreeSet::from([Some(WaitsFor::Problem)])
+    );
 }
 
 #[test]

@@ -7,9 +7,9 @@
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_model::Status;
+use zeabur_model::{Health, Status};
 
-use crate::backups::{Outcome, Run};
+use crate::backups::{BackupState, Outcome, Run};
 use crate::database_backups::Time;
 use crate::databases::{Database, Engine, RecoveryWindow};
 
@@ -20,37 +20,15 @@ const STALLED_AFTER: SignedDuration = SignedDuration::from_hours(1);
 /// A scheduled backup may start this long after its time.
 const LATE_AFTER: SignedDuration = SignedDuration::from_hours(1);
 
-/// Whether a database is still being backed up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = DatabaseBackupState)]
-pub enum BackupState {
-    /// A schedule backs it up, and the newest finished backup succeeded.
-    Ok,
-    /// Its log archive or its newest finished backup failed, or its schedule takes no backups.
-    Failing,
-    /// A backup has run for so long that it keeps the next ones from starting.
-    Stalled,
-    /// Backups are set up, and none has finished yet.
-    Waiting,
-    /// Backups are set up, and no active schedule takes them.
-    Unscheduled,
-    /// Backups are not set up, or are turned off.
-    Off,
-    /// The component that takes the engine's backups is not installed.
-    NotInstalled,
-    /// Something that says how it is backed up did not read.
-    #[default]
-    Unknown,
-}
-
 /// How a database's backups stand.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = DatabaseBackupStanding)]
 pub struct Standing {
     /// Whether it is still being backed up.
     pub state: BackupState,
+    /// How `state` shows.
+    pub health: Health,
     /// The newest time its data can be restored to; absent when it cannot be restored, or that is
     /// not known.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -74,6 +52,29 @@ pub struct Standing {
     /// What did not read, while `state` is `unknown`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<Status>,
+}
+
+impl Default for Standing {
+    fn default() -> Self {
+        Self::of(BackupState::default())
+    }
+}
+
+impl Standing {
+    /// `state`, with nothing else known.
+    const fn of(state: BackupState) -> Self {
+        Self {
+            state,
+            health: state.health(),
+            restorable_to: None,
+            any_time_from: None,
+            next_at: None,
+            failing_since: None,
+            message: None,
+            stalled: Vec::new(),
+            errors: Vec::new(),
+        }
+    }
 }
 
 /// How many backups of a database are kept, as its operator counts them.
@@ -178,10 +179,7 @@ const fn failed(run: &Run) -> bool {
 pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) -> Standing {
     let backups = &database.backups;
     if unread.is_some_and(Status::is_not_found) {
-        return Standing {
-            state: BackupState::NotInstalled,
-            ..Standing::default()
-        };
+        return Standing::of(BackupState::NotInstalled);
     }
     let setup: Vec<Status> = database
         .unread()
@@ -258,6 +256,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     };
     Standing {
         state,
+        health: state.health(),
         restorable_to: window.map(|(_, to)| to).max(newest),
         any_time_from: window.map(|(from, _)| from),
         next_at: active
@@ -460,7 +459,7 @@ mod tests {
         );
         db.backups.store.as_mut().unwrap().in_use = false;
         let off = of(&db);
-        assert_eq!(off.state, BackupState::Off);
+        assert_eq!((off.state, off.health), (BackupState::Off, Health::Warn));
         assert_eq!(off.restorable_to, Some(at("2026-10-25T03:00:00Z")));
         assert_eq!(off.next_at, None);
 

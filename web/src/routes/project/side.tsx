@@ -37,7 +37,7 @@ import {
   type Project,
   type Service,
 } from "@/model/service"
-import { serviceOf, type Alert } from "@/model/alerts"
+import { isAbout, type Alert } from "@/model/alerts"
 import { activityTone, warningTone } from "@/model/severity"
 import { refusedPlaces } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
@@ -221,7 +221,7 @@ function TimelineRow({
   const note = warningNote(entry)
   return (
     <TimelineItem
-      tone={activityTone(entry, service && statusOf(service).health)}
+      tone={activityTone(entry)}
       time={<Ago iso={entry.at} />}
       title={
         <span className="wrap-anywhere">
@@ -504,7 +504,7 @@ export function Alerts({ project, services }: { project: string; services: Servi
   const data = useProjectAlerts(project)
   if (!data) return null
   const place = (alert: Alert) => {
-    const service = serviceOf(alert, services)
+    const service = services.find((s) => isAbout(alert, s))
     if (!service) return null
     return (
       <Link

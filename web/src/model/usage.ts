@@ -107,14 +107,14 @@ export type Note =
   | { kind: "memory-over-request" }
   | { kind: "no-sample" }
 
-/** Whether a container of the pod last stopped `OOMKilled`, over its memory limit, as the kubelet
- * reports it, with when the latest such stop was. A container's last stop is its current run's
- * when that has ended, else its previous run's. */
+/** Whether a container of the pod last stopped because it went over its memory limit, with when the
+ * latest such stop was. A container's last stop is its current run's when that has ended, else its
+ * previous run's. */
 export function outOfMemory(pod: Pod): { at?: string } | undefined {
   let found: { at?: string } | undefined
   for (const status of pod.containerStatuses ?? []) {
     const stop = status.terminated ?? status.lastTermination
-    if (stop?.reason !== "OOMKilled") continue
+    if (!stop?.outOfMemory) continue
     const at = stop.finishedAt ?? undefined
     if (!found || (at && (!found.at || at > found.at))) found = { at }
   }
@@ -284,7 +284,7 @@ export function colours(series: Series[], gone: Set<string>): string[] {
   )
 }
 
-/** A service's live total and whether a replica last stopped `OOMKilled`, for the project's
+/** A service's live total and whether a replica last stopped over its memory limit, for the project's
  * services table; nothing when no replica was measured. */
 export function serviceUsage(
   service: Service,

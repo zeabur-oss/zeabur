@@ -24,7 +24,7 @@ use utoipa::ToSchema;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
-use zeabur_model::{ObjectReference, Status};
+use zeabur_model::{ObjectReference, Status, WorkloadRef};
 
 use self::crd::{PolicyResult, Report};
 use crate::{Module, Read};
@@ -106,6 +106,10 @@ pub struct Alert {
     /// The pod it concerns.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pod: Option<String>,
+    /// The service of the project whose pod it is, also when the pod is gone. Absent for an alert
+    /// about the cluster, and when no service runs such a pod.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service: Option<WorkloadRef>,
     /// The container it concerns.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
@@ -231,6 +235,7 @@ fn alert(result: &PolicyResult, origin: ObjectReference) -> Alert {
                 .and_then(|ns| Timestamp::from_nanosecond(ns).ok())
         }),
         pod: property("k8s.pod.name").or(subject),
+        service: None,
         container: property("container.name"),
         command: property("proc.cmdline"),
         user: property("user.name"),

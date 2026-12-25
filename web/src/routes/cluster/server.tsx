@@ -177,7 +177,11 @@ function Room({ node }: { node: NodeView }) {
             key={room}
             label={t(`cluster.${room}`)}
             value={
-              fill ? <span className={fullTone(fill)}>{text.share(fill)}</span> : <NotMeasured />
+              fill ? (
+                <span className={fullTone(node, room, fill)}>{text.share(fill)}</span>
+              ) : (
+                <NotMeasured />
+              )
             }
             hint={fill ? text.amounts(room, fill) : undefined}
           />

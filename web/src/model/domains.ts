@@ -1,6 +1,5 @@
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
-import { stopsAtReady } from "@/model/overview"
 import type { PublicRoute } from "@/model/service"
 
 /** One domain of an Ingress or HTTPRoute, with every path of it that leads to the service. */
@@ -111,11 +110,11 @@ export const middlewareAddress = (name: string) => ({
   name,
 })
 
-type Checked = Pick<Schemas.RouteTraceView, "address" | "via" | "status" | "hops">
+type Checked = Pick<Schemas.RouteTraceView, "address" | "via" | "status" | "waitsFor">
 
 /** The one that tells the most about the domain comes first. */
 const rank = (route: Checked) =>
-  route.status === "failed" ? (stopsAtReady(route) ? 1 : 0) : route.status === "unknown" ? 2 : 3
+  route.status === "failed" ? (route.waitsFor ? 1 : 0) : route.status === "unknown" ? 2 : 3
 
 /** How a domain stands. The server checks each Service a route sends the domain to by itself, so a
  * broken one speaks for the domain, and one that only waits for the replicas comes after it. */

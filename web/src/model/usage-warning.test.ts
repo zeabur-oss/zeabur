@@ -26,25 +26,28 @@ describe("usage above the request", () => {
 })
 
 describe("containers that ran out of memory", () => {
-  const ended = (name: string, reason: string, finished?: string) =>
-    containerStatus({ name, lastTermination: { exitCode: 137, reason, finishedAt: finished } })
+  const ended = (name: string, over: boolean, finished?: string) =>
+    containerStatus({
+      name,
+      lastTermination: { exitCode: 137, outOfMemory: over, finishedAt: finished },
+    })
   const service = serviceOf({
     pods: [
       pod({
         name: "a",
-        containerStatuses: [ended("app", "OOMKilled", "2026-11-28T10:00:00Z")],
+        containerStatuses: [ended("app", true, "2026-11-28T10:00:00Z")],
       }),
       pod({
         name: "b",
         containerStatuses: [
-          ended("app", "OOMKilled", "2026-11-29T08:00:00Z"),
-          ended("sidecar", "Error", "2026-11-29T09:00:00Z"),
+          ended("app", true, "2026-11-29T08:00:00Z"),
+          ended("sidecar", false, "2026-11-29T09:00:00Z"),
         ],
       }),
     ],
   })
 
-  test("names each container whose last run ended OOMKilled, with the latest time", () => {
+  test("names each container whose last run went over its memory limit, with the latest time", () => {
     expect(outOfMemory(service).get("app")).toStrictEqual({ at: "2026-11-29T08:00:00Z" })
   })
 
@@ -53,7 +56,7 @@ describe("containers that ran out of memory", () => {
   })
 
   test("reads the current stop of a run that has ended before the one before it", () => {
-    const run = (terminated: string, last: string) =>
+    const run = (terminated: boolean, last: boolean) =>
       serviceOf({
         pods: [
           pod({
@@ -63,12 +66,12 @@ describe("containers that ran out of memory", () => {
                 name: "task",
                 terminated: {
                   exitCode: 137,
-                  reason: terminated,
+                  outOfMemory: terminated,
                   finishedAt: "2026-11-29T10:00:00Z",
                 },
                 lastTermination: {
                   exitCode: 137,
-                  reason: last,
+                  outOfMemory: last,
                   finishedAt: "2026-11-28T10:00:00Z",
                 },
               }),
@@ -76,10 +79,10 @@ describe("containers that ran out of memory", () => {
           }),
         ],
       })
-    expect(outOfMemory(run("OOMKilled", "Error")).get("task")).toStrictEqual({
+    expect(outOfMemory(run(true, false)).get("task")).toStrictEqual({
       at: "2026-11-29T10:00:00Z",
     })
-    expect(outOfMemory(run("Error", "OOMKilled")).get("task")).toBeUndefined()
+    expect(outOfMemory(run(false, true)).get("task")).toBeUndefined()
   })
 })
 

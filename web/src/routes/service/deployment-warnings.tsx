@@ -136,12 +136,9 @@ function TroubleRow({
   const t = useT()
   const write = useSentence()
   const { replica, note } = entry.message.params ?? {}
-  // Trouble of a service that works again is past.
-  const { health } = statusOf(service)
-  const failing = health !== "ok" && activityTone(entry, health) === "fail"
   return (
     <Row
-      health={failing ? "fail" : "warn"}
+      health={entry.severity ?? "warn"}
       title={write(entry.message).replace(/[.。]$/u, "")}
       facts={[
         <Ago key="at" iso={entry.at} />,

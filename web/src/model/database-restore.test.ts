@@ -51,7 +51,7 @@ describe("restore points", () => {
         schedules: [],
         ready: true,
         runs: [run("a", "id-a"), run("b", undefined), run("c", "id-c", "failed")],
-        standing: { state: "ok", restorableTo: "2026-10-22T03:01:00Z" },
+        standing: { state: "ok", health: "ok", restorableTo: "2026-10-22T03:01:00Z" },
       } as Database["backups"],
     })
     expect(restorePoints(pg).map((p) => p.backup)).toEqual(["a"])
@@ -63,7 +63,7 @@ describe("restore points", () => {
         schedules: [],
         ready: false,
         runs: [run("a", "id-a")],
-        standing: { state: "off" },
+        standing: { state: "off", health: "warn" },
       } as Database["backups"],
     })
     expect(restorePoints(gone)).toEqual([])
@@ -75,6 +75,7 @@ describe("restore points", () => {
         ...base({}).backups,
         standing: {
           state: "ok",
+          health: "ok",
           anyTimeFrom: "2026-10-20T03:00:00Z",
           restorableTo: "2026-10-25T11:55:00Z",
         },

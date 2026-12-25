@@ -2486,7 +2486,9 @@ paths:
     get:
       tags:
       - projects
-      summary: Falco's recent alerts about a project's pods, newest first, read as the person.
+      summary: |-
+        Falco's recent alerts about a project's pods, newest first, each with its service, read as the
+        person.
       operationId: getProjectAlerts
       parameters:
       - name: project
@@ -8295,7 +8297,9 @@ components:
       required:
       - target
       - state
+      - health
       - scheduledBy
+      - inProject
       - points
       - backedUp
       - errors
@@ -8310,6 +8314,12 @@ components:
           description: |-
             Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
             unreadable object may be a schedule or a later run of it.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: How `state` shows.
+        inProject:
+          type: boolean
+          description: The backups of the whole project copy it too.
         points:
           type: array
           items:
@@ -8452,6 +8462,7 @@ components:
       required:
       - project
       - points
+      - health
       - scheduled
       - data
       - targets
@@ -8473,6 +8484,9 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: What could not be read of the project's backups.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: How its backups show, all of them together.
         points:
           type: array
           items:
@@ -8656,14 +8670,17 @@ components:
           description: What it covers in the project.
     BackupState:
       type: string
-      description: >-
-        How a target's backups stand, worked out once so every screen shows the same
-        answer.
+      description: |-
+        How the backups of a volume, a project or a database stand, worked out once so every screen
+        shows the same answer.
       enum:
       - ok
       - failing
+      - stalled
       - waiting
       - unscheduled
+      - "off"
+      - notInstalled
       - unknown
     BackupTarget:
       type: object
@@ -8766,8 +8783,8 @@ components:
           - string
           - "null"
           description: |-
-            The backup it is about: the newest one with a known outcome, for `failed`, `running`
-            and `ok`.
+            The backup it is about: the newest one with a known outcome, for `failed`,
+            `partiallyFailed`, `running` and `ok`.
         error:
           oneOf:
           - $ref: "#/components/schemas/Status"
@@ -8782,8 +8799,8 @@ components:
           - "null"
           format: date-time
           description: |-
-            For `failed` and `locationUnavailable`: when the first backup of the current run of
-            failures started. Absent when none has failed yet.
+            For `failed`, `partiallyFailed` and `locationUnavailable`: when the first backup of the
+            current run of failures started. Absent when none has failed yet.
         state:
           $ref: "#/components/schemas/VerdictState"
           description: The state.
@@ -11523,7 +11540,6 @@ components:
       description: The cluster's backups as Velero keeps them.
       required:
       - namespace
-      - serverAvailable
       - locations
       - schedules
       - backups
@@ -11593,9 +11609,6 @@ components:
         schedules:
           $ref: "#/components/schemas/Listed_VeleroSchedule"
           description: When they run.
-        serverAvailable:
-          type: boolean
-          description: A Deployment of Velero's server is `Available`. Without one, no schedule runs.
         totalBackups:
           type:
           - integer
@@ -13142,6 +13155,9 @@ components:
           - string
           - "null"
           description: The container's termination message, or the runtime's.
+        outOfMemory:
+          type: boolean
+          description: The kernel stopped it because it went over its memory limit.
         reason:
           type:
           - string
@@ -13711,6 +13727,7 @@ components:
       description: How a database's backups stand.
       required:
       - state
+      - health
       properties:
         anyTimeFrom:
           type:
@@ -13731,6 +13748,9 @@ components:
           - "null"
           format: date-time
           description: Since when it is not backed up, while `state` is `failing`.
+        health:
+          $ref: "#/components/schemas/Health"
+          description: How `state` shows.
         message:
           type:
           - string
@@ -13756,20 +13776,8 @@ components:
             type: string
           description: The names of its backups that have stalled.
         state:
-          $ref: "#/components/schemas/DatabaseBackupState"
+          $ref: "#/components/schemas/BackupState"
           description: Whether it is still being backed up.
-    DatabaseBackupState:
-      type: string
-      description: Whether a database is still being backed up.
-      enum:
-      - ok
-      - failing
-      - stalled
-      - waiting
-      - unscheduled
-      - "off"
-      - notInstalled
-      - unknown
     DatabaseBackupStore:
       type: object
       description: "Where backups go: an S3-compatible bucket."
@@ -14420,6 +14428,13 @@ components:
       - fault
       - remedy
       properties:
+        address:
+          type:
+          - string
+          - "null"
+          description: >-
+            The address it is about, as its trace names it; absent for what is about no
+            address.
         cause:
           $ref: "#/components/schemas/Message"
           description: The cause, in one sentence.
@@ -14473,6 +14488,11 @@ components:
         remedy:
           $ref: "#/components/schemas/Remedy"
           description: What to change, or read, to remove the cause.
+        settledByBrowser:
+          type: boolean
+          description: |-
+            A browser that reaches `address` shows that it is no problem: a CDN or a proxy is in front,
+            or only the person's own network knows the name.
         severity:
           $ref: "#/components/schemas/DiagnosisSeverity"
           description: How much it matters.
@@ -15324,6 +15344,13 @@ components:
         rule:
           type: string
           description: The rule that fired (`Terminal shell in container`).
+        service:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: |-
+              The service of the project whose pod it is, also when the pod is gone. Absent for an alert
+              about the cluster, and when no service runs such a pod.
+          - type: "null"
         severity:
           $ref: "#/components/schemas/FalcoSeverity"
           description: How serious Falco's rule says it is.
@@ -25883,6 +25910,13 @@ components:
         via:
           $ref: "#/components/schemas/ObjectReference"
           description: "The object that makes the address: the Ingress, `HTTPRoute` or Service."
+        waitsFor:
+          oneOf:
+          - $ref: "#/components/schemas/WaitsFor"
+            description: >-
+              What the address waits for in the service, when nothing else is wrong on the
+              way.
+          - type: "null"
     RouteTraceView:
       allOf:
       - $ref: "#/components/schemas/RouteTrace"
@@ -28682,6 +28716,13 @@ components:
           - $ref: "#/components/schemas/PlanRequest"
             description: The changes that undo it, to send to `plan`.
           - type: "null"
+        severity:
+          oneOf:
+          - $ref: "#/components/schemas/DiagnosisSeverity"
+            description: |-
+              How bad it is for the service now, for a warning and a stop: `fail` while it keeps the
+              service from working until someone acts. Absent for a change.
+          - type: "null"
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
@@ -29948,12 +29989,14 @@ components:
       enum:
       - notInstalled
       - unknown
+      - serverUnavailable
       - noLocation
       - locationUnavailable
       - noSchedule
       - paused
       - waiting
       - failed
+      - partiallyFailed
       - running
       - ok
     Via:
@@ -30269,6 +30312,13 @@ components:
         image:
           type: string
           description: An image with `sh` and `nc`.
+    WaitsFor:
+      type: string
+      description: "Why an address does not answer when the way to it is fine: the service behind it."
+      enum:
+      - problem
+      - stopped
+      - replica
     WarningKind:
       type: string
       description: What an event says went wrong, from its reason. An open set.

@@ -16,6 +16,7 @@ import { useT } from "@/i18n"
 import { isNotInstalled, isRefused } from "@/lib/status"
 import {
   causeOf,
+  stopsAll,
   projectRows,
   type Cause,
   type ProjectRow,
@@ -226,7 +227,7 @@ function Installed({
   const cause = causeOf(data, projects.rows)
   const step = useStep(data, cause, onPlan, setEditing)
   const unreadable = unreadableObjects(data)
-  const stopped = !["ok", "running", "waiting", "data", "unknown"].includes(cause.kind)
+  const stopped = stopsAll(cause.kind)
   return (
     <>
       <CauseCard cause={cause} data={data} gate={gate} onStep={step}>

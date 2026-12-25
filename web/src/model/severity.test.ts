@@ -6,7 +6,6 @@ import {
   logTone,
   reachHealth,
   severity,
-  timelineVariant,
   warningTone,
   worstOf,
 } from "@/model/severity"
@@ -64,34 +63,29 @@ describe("one mark per row", () => {
 
 describe("Warning events by what they say", () => {
   test("a crash loop or an image that cannot be pulled is red", () => {
-    expect(warningTone(timelineVariant("timeline.warning.crashLoop"))).toBe("fail")
     expect(warningTone("crashLoop")).toBe("fail")
     expect(warningTone("imagePull")).toBe("fail")
   })
 
   test("waiting for a node is red only past the allowance, which the service's health says", () => {
-    const missing = timelineVariant("timeline.warning.unschedulable.claimMissing")
+    const missing = "unschedulable.claimMissing"
     expect(warningTone(missing, "fail")).toBe("fail")
     expect(warningTone(missing, "progress")).toBe("warn")
     expect(warningTone("unschedulable", "fail")).toBe("fail")
   })
 
+  test("a crash loop of a service that works again is amber", () => {
+    expect(warningTone("crashLoop", "ok")).toBe("warn")
+  })
+
   test("other warnings stay amber", () => {
-    expect(warningTone(timelineVariant("timeline.warning.probe"), "fail")).toBe("warn")
+    expect(warningTone("probe", "fail")).toBe("warn")
     expect(warningTone("other")).toBe("warn")
   })
 })
 
-describe("Activity entries", () => {
-  test("a container that ended is red while its service is failing, amber once it runs", () => {
-    const ended = { kind: "termination" as const, message: { key: "timeline.termination.exited" } }
-    expect(activityTone(ended, "fail")).toBe("fail")
-    expect(activityTone(ended, "ok")).toBe("warn")
-  })
-
-  test("a crash loop warning is red", () => {
-    expect(
-      activityTone({ kind: "warning", message: { key: "timeline.warning.crashLoop" } }, "ok"),
-    ).toBe("fail")
-  })
+test("an activity entry shows as bad as the server says, and a change by its kind", () => {
+  expect(activityTone({ kind: "termination", severity: "fail" })).toBe("fail")
+  expect(activityTone({ kind: "warning", severity: "warn" })).toBe("warn")
+  expect(activityTone({ kind: "release" })).toBe("brand")
 })

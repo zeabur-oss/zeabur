@@ -17,7 +17,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_model::{
-    Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
+    Citation, Fix, Gap, GapRule, Health, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
 
 /// What a backup covers.
@@ -224,22 +224,44 @@ pub fn may_cover(provider: &str, target: &Target) -> bool {
     }
 }
 
-/// How a target's backups stand, worked out once so every screen shows the same answer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// How the backups of a volume, a project or a database stand, worked out once so every screen
+/// shows the same answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-#[schema(as = BackupState)]
-pub enum CoverageState {
+pub enum BackupState {
     /// The newest finished backup succeeded, and a schedule covers it.
     Ok,
-    /// The newest finished backup failed or partly failed.
+    /// The newest finished backup failed or partly failed, a database's log archive fails, or its
+    /// schedule takes no backups.
     Failing,
+    /// A backup of a database has run for so long that it keeps the next ones from starting.
+    Stalled,
     /// A schedule covers it, and no backup of it has finished yet.
     Waiting,
     /// No active schedule covers it.
     Unscheduled,
-    /// A schedule or backup that names it does not read as its kind, or the provider's object
-    /// says nothing Zeabur can read.
+    /// The backups of a database are not set up, or are turned off.
+    Off,
+    /// The component that takes a database's backups is not installed.
+    NotInstalled,
+    /// Something that says how it is backed up did not read.
+    #[default]
     Unknown,
+}
+
+impl BackupState {
+    /// How it shows: amber where new data is not backed up, as the data itself still serves.
+    #[must_use]
+    pub const fn health(self) -> Health {
+        match self {
+            Self::Ok => Health::Ok,
+            Self::Waiting => Health::Progress,
+            Self::Failing | Self::Stalled | Self::Unscheduled | Self::Off | Self::NotInstalled => {
+                Health::Warn
+            }
+            Self::Unknown => Health::Idle,
+        }
+    }
 }
 
 /// One target's coverage across providers.
@@ -250,9 +272,13 @@ pub struct Coverage {
     /// The target.
     pub target: Target,
     /// How its backups stand.
-    pub state: CoverageState,
+    pub state: BackupState,
+    /// How `state` shows.
+    pub health: Health,
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
+    /// The backups of the whole project copy it too.
+    pub in_project: bool,
     /// When the newest backup that can restore it on its own ended: for a claim, a succeeded
     /// K8up backup in the storage its K8up schedule names now, its own one or the one that selects
     /// its label; for the
@@ -281,23 +307,31 @@ impl Coverage {
     }
 }
 
+/// Whether a schedule of `scheduled_by` is Velero's, which copies whole namespaces.
+fn in_project(scheduled_by: &[String]) -> bool {
+    scheduled_by.iter().any(|by| {
+        by.split_once(':')
+            .is_some_and(|(provider, _)| provider == crate::velero::MODULE.id)
+    })
+}
+
 /// How a target stands: an unreadable object first, as it may hide a later failure; then a
 /// failed newest finished backup, which matters whether or not a schedule still covers it; then
 /// no schedule; then the newest finished backup.
-fn state(scheduled: bool, points: &[Run], unreadable: bool) -> CoverageState {
+fn state(scheduled: bool, points: &[Run], unreadable: bool) -> BackupState {
     if unreadable {
-        return CoverageState::Unknown;
+        return BackupState::Unknown;
     }
     let finished = points
         .iter()
         .filter(|r| r.error.is_none() && r.outcome != Outcome::Running)
         .max_by(|a, b| a.time().cmp(&b.time()).then_with(|| b.name.cmp(&a.name)));
     match finished.map(|r| r.outcome) {
-        Some(Outcome::Failed | Outcome::PartiallyFailed) => CoverageState::Failing,
-        _ if !scheduled => CoverageState::Unscheduled,
-        Some(Outcome::Succeeded) => CoverageState::Ok,
-        Some(Outcome::Unknown) => CoverageState::Unknown,
-        Some(Outcome::Running) | None => CoverageState::Waiting,
+        Some(Outcome::Failed | Outcome::PartiallyFailed) => BackupState::Failing,
+        _ if !scheduled => BackupState::Unscheduled,
+        Some(Outcome::Succeeded) => BackupState::Ok,
+        Some(Outcome::Unknown) => BackupState::Unknown,
+        Some(Outcome::Running) | None => BackupState::Waiting,
     }
 }
 
@@ -411,6 +445,8 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
             Coverage {
                 target: target.clone(),
                 state,
+                health: state.health(),
+                in_project: target.kind != TargetKind::Namespace && in_project(&scheduled_by),
                 scheduled_by,
                 restorable_to,
                 points,
@@ -651,7 +687,7 @@ mod tests {
         }
     }
 
-    fn state_of(target: &Target, schedules: Vec<Schedule>, runs: Vec<Run>) -> CoverageState {
+    fn state_of(target: &Target, schedules: Vec<Schedule>, runs: Vec<Run>) -> BackupState {
         coverage(
             std::slice::from_ref(target),
             &[Findings {
@@ -690,7 +726,7 @@ mod tests {
         ];
         assert_eq!(
             state_of(&data, vec![scheduled(&data)], runs),
-            CoverageState::Failing
+            BackupState::Failing
         );
     }
 
@@ -701,14 +737,11 @@ mod tests {
             run_of(&data, "done", Outcome::Succeeded, 1),
             run_of(&data, "now", Outcome::Running, 2),
         ];
-        assert_eq!(
-            state_of(&data, vec![scheduled(&data)], ok),
-            CoverageState::Ok
-        );
+        assert_eq!(state_of(&data, vec![scheduled(&data)], ok), BackupState::Ok);
         let first = vec![run_of(&data, "now", Outcome::Running, 2)];
         assert_eq!(
             state_of(&data, vec![scheduled(&data)], first),
-            CoverageState::Waiting
+            BackupState::Waiting
         );
     }
 
@@ -716,10 +749,7 @@ mod tests {
     fn an_old_success_without_a_schedule_is_unscheduled() {
         let data = volume("data");
         let runs = vec![run_of(&data, "old", Outcome::Succeeded, 1)];
-        assert_eq!(
-            state_of(&data, Vec::new(), runs),
-            CoverageState::Unscheduled
-        );
+        assert_eq!(state_of(&data, Vec::new(), runs), BackupState::Unscheduled);
     }
 
     #[test]
@@ -730,7 +760,7 @@ mod tests {
             ..scheduled(&data)
         };
         let runs = vec![run_of(&data, "new", Outcome::Failed, 2)];
-        assert_eq!(state_of(&data, vec![broken], runs), CoverageState::Unknown);
+        assert_eq!(state_of(&data, vec![broken], runs), BackupState::Unknown);
     }
 
     #[test]
@@ -747,7 +777,7 @@ mod tests {
             }],
         );
         assert_eq!(covered[0].points, vec![odd]);
-        assert_eq!(covered[0].state, CoverageState::Unknown);
+        assert_eq!(covered[0].state, BackupState::Unknown);
     }
 
     #[test]
@@ -757,7 +787,7 @@ mod tests {
             .map(|day| run_of(&data, &format!("run-{day}"), Outcome::Running, day))
             .collect();
         runs.push(run_of(&data, "failed", Outcome::Failed, 1));
-        assert_eq!(state_of(&data, Vec::new(), runs), CoverageState::Failing);
+        assert_eq!(state_of(&data, Vec::new(), runs), BackupState::Failing);
     }
 
     #[test]
@@ -784,7 +814,7 @@ mod tests {
         );
         let names: Vec<&str> = found[0].points.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["data-1"]);
-        assert_eq!(found[0].state, CoverageState::Ok);
+        assert_eq!(found[0].state, BackupState::Ok);
     }
 
     #[test]
@@ -818,9 +848,9 @@ mod tests {
         assert_eq!(
             states,
             [
-                (CoverageState::Unknown, vec![refusal]),
-                (CoverageState::Ok, Vec::new()),
-                (CoverageState::Unscheduled, Vec::new()),
+                (BackupState::Unknown, vec![refusal]),
+                (BackupState::Ok, Vec::new()),
+                (BackupState::Unscheduled, Vec::new()),
             ]
         );
         assert_eq!(unscheduled(&rows).len(), 1);
@@ -848,8 +878,8 @@ mod tests {
             &[database(Engine::Postgresql), database(Engine::Mysql)],
             &[findings],
         );
-        assert_eq!(rows[0].state, CoverageState::Unknown);
-        assert_eq!(rows[1].state, CoverageState::Unscheduled);
+        assert_eq!(rows[0].state, BackupState::Unknown);
+        assert_eq!(rows[1].state, BackupState::Unscheduled);
     }
 
     #[test]
@@ -878,7 +908,9 @@ mod tests {
                 name: "data-db-0".to_owned(),
                 engine: None,
             },
-            state: CoverageState::Unscheduled,
+            state: BackupState::Unscheduled,
+            health: Health::Warn,
+            in_project: false,
             scheduled_by: Vec::new(),
             restorable_to: None,
             points: Vec::new(),

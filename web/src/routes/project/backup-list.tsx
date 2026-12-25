@@ -15,8 +15,7 @@ import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { engineName, ownBackups } from "@/model/databases"
-import type { BackupRow, DatabaseRow, DiskRow } from "@/model/project-backups"
-import type { Health } from "@/model/service"
+import type { DatabaseRow, DiskRow } from "@/model/project-backups"
 import { useFirstTarget, useStartBackups } from "@/routes/database/backup-settings"
 import { BackUpNow } from "@/routes/database/backups"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -74,7 +73,7 @@ export function BackupList({ rows, ...props }: ListProps) {
                 </TableCell>
                 <TableCell>
                   <span className="flex items-center gap-2 text-main">
-                    <StatusDot health={healthOf(row)} className="shrink-0" />
+                    <StatusDot health={row.health} className="shrink-0" />
                     <span className="flex flex-col">
                       <At row={row} />
                       <Note {...props} row={row} />
@@ -106,7 +105,7 @@ function Item(props: OneProps) {
   const { row } = props
   return (
     <GroupRow
-      lead={<StatusDot health={healthOf(row)} className="shrink-0" />}
+      lead={<StatusDot health={row.health} className="shrink-0" />}
       title={<Name {...props} />}
       sub={
         <span className="flex flex-col">
@@ -123,12 +122,6 @@ function Item(props: OneProps) {
       <Action {...props} />
     </GroupRow>
   )
-}
-
-function healthOf({ standing, failing }: BackupRow): Health {
-  if (standing === "restorable") return failing ? "warn" : "ok"
-  if (standing === "waiting") return failing ? "warn" : "progress"
-  return standing === "none" ? "warn" : "idle"
 }
 
 function Icon({ row }: { row: Row }) {

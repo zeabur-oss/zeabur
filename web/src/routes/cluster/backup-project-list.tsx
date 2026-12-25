@@ -34,12 +34,9 @@ interface Props {
   onRestore: (row: ProjectRow) => void
 }
 
-const health = (row: ProjectRow, stopped: boolean): Health => {
-  if (row.deleted) return "idle"
-  if (row.unread) return "idle"
-  const failed = row.failed || row.failing.length > 0
-  return stopped || failed || row.missing.length > 0 || !row.restorableTo ? "warn" : "ok"
-}
+/** What stops the backups of every project stops this one's too, and the cause above says it. */
+const health = ({ health: own }: ProjectRow, stopped: boolean): Health =>
+  stopped && own === "ok" ? "warn" : own
 
 function useWords(stopped: boolean) {
   const { t, locale } = useI18n()

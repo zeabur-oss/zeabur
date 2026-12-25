@@ -41,7 +41,7 @@ interface Props {
 type Lead = "maintenance" | "down" | "address"
 
 function leadOf({ host, owner, state }: Props, setup: boolean): Lead {
-  if (setup || state.waiting !== undefined) return "address"
+  if (setup || state.route?.waitsFor) return "address"
   if (host && owner?.maintenance?.includes(host)) return "maintenance"
   return state.uptime === "down" && state.route?.status !== "failed" ? "down" : "address"
 }
@@ -50,7 +50,10 @@ function leadOf({ host, owner, state }: Props, setup: boolean): Lead {
 export function DomainStatus(props: Props) {
   const { project, service, url, state } = props
   const t = useT()
-  const { ref, said } = useAddressState(state.route, waitingWords(t, state.waiting, service.name))
+  const { ref, said } = useAddressState(
+    state.route,
+    waitingWords(t, state.route?.waitsFor, service.name),
+  )
   const check = state.route?.domain ?? undefined
   const setup = check !== undefined && needsDns(check)
   const lead = leadOf(props, setup)
@@ -142,7 +145,7 @@ function Since({
 
 function Cause({
   route,
-  state: { problem, waiting },
+  state: { problem },
   health,
 }: {
   route: Schemas.RouteTraceView
@@ -150,7 +153,7 @@ function Cause({
   health: string
 }) {
   const write = useSentence()
-  const hop = waiting
+  const hop = route.waitsFor
     ? undefined
     : route.hops.find((h) => h.status === "failed" && h.step !== "certificate")
   const cause = problem?.cause ?? hop?.message

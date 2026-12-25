@@ -18,7 +18,7 @@ import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
-import { alertsFor, folded } from "@/model/alerts"
+import { folded, isAbout } from "@/model/alerts"
 import type { Edge } from "@/model/connections"
 import { wentBack } from "@/model/recent"
 import { hasUsage, templateAmounts } from "@/model/usage"
@@ -68,11 +68,7 @@ export function OverviewTab({
   onTab: OnTab
 }) {
   const runsOn = hasUsage(service)
-  const { rollout, trace, said, problems, ofDomains, unreached } = useStanding(
-    project,
-    service,
-    events,
-  )
+  const { rollout, trace, said, problems, ofDomains } = useStanding(project, service, events)
   const task = isTask(service.kind)
   const recent = useRecentHistory(
     project,
@@ -90,7 +86,6 @@ export function OverviewTab({
           rollout={rollout}
           routes={trace.data?.routes ?? []}
           problems={problems}
-          domainTrouble={ofDomains.size + unreached.size > 0}
           onTab={onTab}
         />
         <OverviewFacts>
@@ -99,7 +94,6 @@ export function OverviewTab({
               trace={trace}
               expected={routesOf(network, service).length > 0}
               service={service.name}
-              waiting={said.waiting}
               problems={ofDomains}
               onTab={onTab}
             />
@@ -256,7 +250,7 @@ const ALERTS_SHOWN = 3
 function Alerts({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const data = useQuery(projectAlertsQuery(project)).data
-  const alerts = data && !data.error ? alertsFor(data.items, service) : []
+  const alerts = data && !data.error ? data.items.filter((a) => isAbout(a, service)) : []
   if (alerts.length === 0) return null
   return (
     <Group

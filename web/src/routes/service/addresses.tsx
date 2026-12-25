@@ -11,7 +11,6 @@ import { routeUrl, useAddressState } from "@/components/route-trace"
 import { StatusDot } from "@/components/status"
 import { useSentence, useT } from "@/i18n"
 import { addressesOf } from "@/model/address-reach"
-import type { Overview } from "@/model/overview"
 import type { ServicePlace } from "@/routes/search"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
@@ -24,7 +23,6 @@ const SHOWN = 3
 
 interface Standing {
   service: string
-  waiting: Overview["waiting"]
   /** What is wrong with a domain, by address. */
   problems: ReadonlyMap<string, Schemas.Diagnosis>
   onTab: OnTab
@@ -75,10 +73,10 @@ export function Domains({
   )
 }
 
-function DomainLine({ route, service, waiting, problems }: Standing & { route: Route }) {
+function DomainLine({ route, service, problems }: Standing & { route: Route }) {
   const t = useT()
   const navigate = page.useNavigate()
-  const words = waitingWords(t, waiting.get(route.address), service)
+  const words = waitingWords(t, route.waitsFor, service)
   const { ref, said } = useAddressState(route, words)
   const problem = problems.get(route.address)
   const fine = said?.health === "ok"
@@ -155,10 +153,10 @@ function HostLink({ route }: { route: Route }) {
 
 export function waitingWords(
   t: ReturnType<typeof useT>,
-  waits: ReturnType<Overview["waiting"]["get"]>,
+  waits: Route["waitsFor"],
   name: string,
 ): string | undefined {
-  if (waits === "cause") return t("trace.waiting", name)
+  if (waits === "problem") return t("trace.waiting", name)
   if (waits === "stopped") return t("trace.stopped", name)
-  return waits === "noReplica" ? t("trace.noReplica") : undefined
+  return waits === "replica" ? t("trace.noReplica") : undefined
 }

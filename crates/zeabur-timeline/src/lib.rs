@@ -44,7 +44,9 @@ use zeabur_core::problem::Status;
 use zeabur_graph::fields::{Fields, Step};
 use zeabur_graph::{Snapshot, Workload};
 use zeabur_model::kernel::names::CATALOG_FIELD_MANAGER;
-use zeabur_model::{Message, ObjectReference, WorkloadKind, WorkloadRef};
+use zeabur_model::{
+    DiagnosisSeverity, Health, Message, ObjectReference, WorkloadKind, WorkloadRef,
+};
 use zeabur_plan::json::ReadError;
 use zeabur_plan::releases::{self, History};
 use zeabur_plan::{Change, PlanRequest, Release};
@@ -145,6 +147,10 @@ pub struct TimelineEntry {
     pub at: Timestamp,
     /// What it records.
     pub kind: EntryKind,
+    /// How bad it is for the service now, for a warning and a stop: `fail` while it keeps the
+    /// service from working until someone acts. Absent for a change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<DiagnosisSeverity>,
     /// The workload.
     pub workload: WorkloadRef,
     /// What happened, in one sentence: `timeline.release`, `timeline.write.<tool>`,
@@ -317,6 +323,7 @@ fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineE
             Some(TimelineEntry {
                 at,
                 kind: EntryKind::Write,
+                severity: None,
                 workload: me.clone(),
                 message: Message::new(&format!("timeline.write.{}", tool_key(tool)))
                     .with("manager", manager)
@@ -429,6 +436,7 @@ fn releases(workload: &WorkloadRef, releases: &[Release]) -> Vec<TimelineEntry> 
             Some(TimelineEntry {
                 at: release.created_at?,
                 kind: EntryKind::Release,
+                severity: None,
                 workload: workload.clone(),
                 message,
                 changed: changed_by(releases, release),
@@ -530,8 +538,22 @@ fn waiting(event: &zeabur_gaps::Event, pods: &[&Pod]) -> &'static str {
         .unwrap_or("other")
 }
 
+/// How bad a warning of `variant` is for a service whose health is `health`. One that works again
+/// has its trouble behind it. Kubernetes tries a crash and a pull again on its own, and neither
+/// ends until someone acts; a pod may find a node, so that is bad only once the service fails.
+fn warning_severity(variant: &str, health: Health) -> DiagnosisSeverity {
+    let stays = matches!(variant, "crashLoop" | "imagePull") && health != Health::Ok;
+    let placed = variant.starts_with("unschedulable") && health == Health::Fail;
+    if stays || placed {
+        DiagnosisSeverity::Fail
+    } else {
+        DiagnosisSeverity::Warn
+    }
+}
+
 fn warnings(
     workload: &WorkloadRef,
+    health: Health,
     releases: &[Release],
     events: &[zeabur_gaps::Event],
     pods: &[&Pod],
@@ -568,14 +590,12 @@ fn warnings(
     folded
         .into_values()
         .map(|(at, count, latest, evidence)| {
-            let mut message = Message::new(&format!(
-                "timeline.warning.{}",
-                warning_variant(latest, pods)
-            ))
-            .with("service", workload.name.clone())
-            .with("reason", latest.reason.clone())
-            .with("note", latest.note.clone())
-            .with("count", count.to_string());
+            let variant = warning_variant(latest, pods);
+            let mut message = Message::new(&format!("timeline.warning.{variant}"))
+                .with("service", workload.name.clone())
+                .with("reason", latest.reason.clone())
+                .with("note", latest.note.clone())
+                .with("count", count.to_string());
             if let Some(pod) = latest.regarding.as_ref().filter(|r| r.kind == "Pod") {
                 message = message.with("replica", pod.name.clone());
             }
@@ -585,6 +605,7 @@ fn warnings(
             TimelineEntry {
                 at,
                 kind: EntryKind::Warning,
+                severity: Some(warning_severity(&variant, health)),
                 workload: workload.clone(),
                 message,
                 changed: Vec::new(),
@@ -600,7 +621,7 @@ fn warnings(
         .collect()
 }
 
-fn terminations(workload: &WorkloadRef, pods: &[&Pod]) -> Vec<TimelineEntry> {
+fn terminations(workload: &WorkloadRef, health: Health, pods: &[&Pod]) -> Vec<TimelineEntry> {
     let mut out = Vec::new();
     for pod in pods {
         let name = pod.metadata.name.as_deref().unwrap_or_default();
@@ -640,6 +661,11 @@ fn terminations(workload: &WorkloadRef, pods: &[&Pod]) -> Vec<TimelineEntry> {
                 out.push(TimelineEntry {
                     at: at.0,
                     kind: EntryKind::Termination,
+                    severity: Some(if health == Health::Fail {
+                        DiagnosisSeverity::Fail
+                    } else {
+                        DiagnosisSeverity::Warn
+                    }),
                     workload: workload.clone(),
                     message: Message::new(&format!("timeline.termination.{variant}"))
                         .with("service", workload.name.clone())
@@ -678,7 +704,8 @@ pub struct Sources<'a> {
     pub history: &'a History,
 }
 
-/// The entries of `workload`, unsorted. What does not read goes to `unreadable`.
+/// The entries of `workload`, whose health is `health`, unsorted. What does not read goes to
+/// `unreadable`.
 ///
 /// # Errors
 ///
@@ -686,6 +713,7 @@ pub struct Sources<'a> {
 pub fn of_workload(
     sources: &Sources<'_>,
     workload: Workload<'_>,
+    health: Health,
     unreadable: &mut Vec<Status>,
 ) -> Result<Vec<TimelineEntry>, ReadError> {
     let me = workload.reference();
@@ -708,9 +736,38 @@ pub fn of_workload(
     let mut writes = writes(workload, unreadable);
     join_writes(&mut out, &mut writes);
     out.extend(writes);
-    out.extend(warnings(&me, &held, sources.events, &pods));
-    out.extend(terminations(&me, &pods));
+    out.extend(warnings(&me, health, &held, sources.events, &pods));
+    out.extend(terminations(&me, health, &pods));
     Ok(out)
+}
+
+/// The workload whose pod `pod` is, or was: one whose pods hold it now, else one that would name
+/// a pod so.
+///
+/// # Errors
+///
+/// When a release's template does not read.
+pub fn workload_of_pod(
+    snapshot: &Snapshot,
+    history: &History,
+    pod: &str,
+) -> Result<Option<WorkloadRef>, ReadError> {
+    let workloads = zeabur_graph::workloads(snapshot);
+    let running = workloads.iter().find(|workload| {
+        zeabur_graph::pods_of(snapshot, **workload)
+            .iter()
+            .any(|summary| summary.name == pod)
+    });
+    if let Some(workload) = running {
+        return Ok(Some(workload.reference()));
+    }
+    for workload in workloads {
+        let releases = history.of(workload, &snapshot.pods)?;
+        if names_pod_of(&workload.reference(), &releases, pod) {
+            return Ok(Some(workload.reference()));
+        }
+    }
+    Ok(None)
 }
 
 impl TimelineEntry {
@@ -769,6 +826,21 @@ mod tests {
         };
         assert!(names_pod_of(&db, &[], "db-0"));
         assert!(!names_pod_of(&db, &[], "db-backup-0"));
+    }
+
+    #[test]
+    fn trouble_is_bad_while_the_service_does_not_work_and_past_once_it_does() {
+        use DiagnosisSeverity::{Fail, Warn};
+        for (variant, health, severity) in [
+            ("crashLoop", Health::Warn, Fail),
+            ("imagePull", Health::Progress, Fail),
+            ("crashLoop", Health::Ok, Warn),
+            ("unschedulable.cpu", Health::Progress, Warn),
+            ("unschedulable.cpu", Health::Fail, Fail),
+            ("probe", Health::Fail, Warn),
+        ] {
+            assert_eq!(warning_severity(variant, health), severity, "{variant}");
+        }
     }
 
     #[test]
@@ -1008,6 +1080,7 @@ mod tests {
         .unwrap();
         let entries = warnings(
             &editor,
+            Health::Fail,
             &held,
             &[
                 warning("FailedScheduling", note, 119),
@@ -1020,6 +1093,11 @@ mod tests {
             &[&crashing],
         );
         let messages: Vec<_> = entries.iter().map(|e| &e.message).collect();
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.severity == Some(DiagnosisSeverity::Fail))
+        );
         assert_eq!(messages[0].key, "timeline.warning.crashLoop");
         assert_eq!(messages[0].params["service"], "editor");
         assert_eq!(messages[0].params["replica"], "editor-5c8d9-q2w3e");

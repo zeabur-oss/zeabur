@@ -1,11 +1,10 @@
-// What a service's Overview says beside the server's diagnoses: the addresses that wait on them,
+// What a service's Overview says beside the server's diagnoses:
 // whether a rollout gets a card of its own, and the warnings no diagnosis explains.
 import type { Schemas } from "@/api/client"
 import { isWarning, type Event } from "@/model/service"
 
 type Diagnosis = Schemas.Diagnosis
 type Rollout = Schemas.RolloutProgress
-type Route = Schemas.RouteTraceView
 
 /** The event reasons each kind of diagnosis already explains, on the objects it names. */
 const explains: Partial<Record<Diagnosis["kind"], readonly string[]>> = {
@@ -31,9 +30,6 @@ export function explainedBy(event: Event, diagnoses: Diagnosis[]): boolean {
   })
 }
 
-/** Why an address can't be reached when the hop that fails is only the replicas' readiness. */
-type Waiting = "cause" | "stopped" | "noReplica"
-
 type LineLabel = "waits" | "stuck" | "notReady"
 
 type RolloutShown =
@@ -46,53 +42,19 @@ type RolloutShown =
   | { as: "line"; label: LineLabel }
 
 export interface Overview {
-  /** Addresses whose only failing hop is that no replica is ready, and why that is. */
-  waiting: Map<string, Waiting>
   rollout: RolloutShown
   /** Warnings no diagnosis explains. */
   warnings: Event[]
 }
 
-/** Whether the first hop that fails on the way to `route` is the replicas' readiness. */
-export const stopsAtReady = (route: Pick<Route, "status" | "hops">) =>
-  route.status === "failed" && route.hops.find((h) => h.status === "failed")?.step === "ready"
-
-/** No ready replica answers nothing, whatever a check from outside says. */
-function markNoReplica(
-  waiting: Map<string, Waiting>,
-  routes: Route[],
-  replicas?: { desired: number; ready: number } | null,
-) {
-  if ((replicas?.desired ?? 0) === 0 || replicas?.ready !== 0) return
-  for (const route of routes)
-    if (route.status !== "failed" && !waiting.has(route.address))
-      waiting.set(route.address, "noReplica")
-}
-
-export function overviewOf(
-  service: {
-    diagnoses?: Diagnosis[] | null
-    /** Scaled to zero: no replica is meant to run. */
-    stopped: boolean
-    /** Replicas wanted and ready, when the service has them. */
-    replicas?: { desired: number; ready: number } | null
-  },
+export const overviewOf = (
+  diagnoses: Diagnosis[],
   rollout: Rollout | undefined,
-  routes: Route[],
   events: Event[],
-): Overview {
-  const diagnoses = service.diagnoses ?? []
-  const known: Waiting | undefined =
-    diagnoses.length > 0 ? "cause" : service.stopped ? "stopped" : undefined
-  const waiting = new Map<string, Waiting>()
-  if (known) for (const route of routes) if (stopsAtReady(route)) waiting.set(route.address, known)
-  markNoReplica(waiting, routes, service.replicas)
-  return {
-    waiting,
-    rollout: rolloutShown(rollout, diagnoses),
-    warnings: events.filter((e) => isWarning(e) && !explainedBy(e, diagnoses)),
-  }
-}
+): Overview => ({
+  rollout: rolloutShown(rollout, diagnoses),
+  warnings: events.filter((e) => isWarning(e) && !explainedBy(e, diagnoses)),
+})
 
 const settled = (rollout: Rollout | undefined): rollout is undefined =>
   !rollout || rollout.status === "done" || rollout.desired === 0

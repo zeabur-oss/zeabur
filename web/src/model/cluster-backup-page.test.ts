@@ -14,6 +14,7 @@ const project = (name: string, patch: Partial<Schemas.BackupProject> = {}) =>
     project: name,
     restorableTo: "2026-10-25T03:00:00Z",
     points: [],
+    health: "ok",
     scheduled: true,
     data: [],
     targets: [],
@@ -27,7 +28,6 @@ const data = (
 ): Schemas.ClusterBackups => ({
   verdict: { state, health: "ok" },
   namespace: "velero",
-  serverAvailable: true,
   notice: { state: "nobody", channels: [] },
   locations: { items: [] },
   schedules: { items: [] },
@@ -44,7 +44,9 @@ const data = (
 const failing = {
   target: { kind: "database", name: "orders" },
   state: "failing",
+  health: "warn",
   scheduledBy: [],
+  inProject: false,
   points: [],
   backedUp: false,
   errors: [],
@@ -111,21 +113,30 @@ describe("the first line", () => {
       projectRows([project("shop"), project("tools")], []),
     )
     expect(cause).toMatchObject({
-      kind: "location",
+      kind: "locationUnavailable",
       location: { name: "r2-backups", problem: "accessDenied" },
       affected: 2,
     })
   })
 
   test("good backups of the cluster do not hide a project whose own backups fail", () => {
-    const rows = projectRows([project("shop", { targets: [failing] }), project("tools")], [])
-    expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
+    const rows = projectRows(
+      [project("shop", { targets: [failing], health: "warn" }), project("tools")],
+      [],
+    )
+    expect(causeOf(data("ok"), rows)).toMatchObject({
+      kind: "data",
+      projects: ["shop"],
+    })
   })
 
   test("a newer backup of another project does not hide a project whose last backup failed", () => {
     const whole = { ...failing, target: { kind: "namespace", name: "shop" } } as const
     const rows = projectRows([project("shop", { targets: [whole] }), project("tools")], [])
-    expect(causeOf(data("ok"), rows)).toMatchObject({ kind: "data", projects: ["shop"] })
+    expect(causeOf(data("ok"), rows)).toMatchObject({
+      kind: "data",
+      projects: ["shop"],
+    })
   })
 
   test("a schedule set up elsewhere is neither resumed nor run now from here", () => {

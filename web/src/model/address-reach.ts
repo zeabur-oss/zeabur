@@ -1,7 +1,6 @@
 // How a service's addresses are reached, from each address's trace and the browser's own check.
 import type { Schemas } from "@/api/client"
 import type { BrowserCheck } from "@/model/browser-check"
-import type { Overview } from "@/model/overview"
 import type { reachHealth } from "@/model/severity"
 
 type Diagnosis = Schemas.Diagnosis
@@ -31,25 +30,20 @@ export function reachOf(route: Route, checks: Checks): Reach {
 }
 
 /** The addresses only this browser cannot reach: the server found nothing wrong with them. */
-export const unreachedHere = (
-  routes: Route[],
-  waiting: Overview["waiting"],
-  checks: Checks,
-): Route[] =>
+export const unreachedHere = (routes: Route[], checks: Checks): Route[] =>
   routes.filter((route) => {
     const { as, browser } = reachOf(route, checks)
-    return as === "unreachable" && browser && !waiting.has(route.address)
+    return as === "unreachable" && browser && !route.waitsFor
   })
 
-/** The domain whose DNS record `d` is about. It may bring people to the service all the same, which
- * this browser can tell: a CDN or a proxy is in front, or only their own network knows the name. */
-export const domainIn = (d: Diagnosis): string | undefined =>
-  d.kind === "domain" ? d.cause.params?.address : undefined
+/** The address whose check from this browser settles whether `d` is a problem. */
+export const settledBy = (d: Diagnosis): string | undefined =>
+  d.settledByBrowser ? (d.address ?? undefined) : undefined
 
 /** Whether `d` is a problem, given the browser's check of its domain. Until the first check ends
  * nobody knows. */
 export function verdictOf(d: Diagnosis, checks: Checks): "problem" | "works" | "checking" {
-  const address = domainIn(d)
+  const address = settledBy(d)
   if (address === undefined) return "problem"
   const check = checks(address)
   const said = !check || check.state === "checking" ? check?.last : check.state
@@ -59,9 +53,9 @@ export function verdictOf(d: Diagnosis, checks: Checks): "problem" | "works" | "
 
 /** The address a diagnosis is about, for its checks and the change that fixes it. */
 export function routeOf(d: Diagnosis, routes: Route[]): Route | undefined {
-  const { address, endpoint } = d.cause.params ?? {}
+  const endpoint = d.cause.params?.endpoint
   return (
-    routes.find((r) => r.address === address) ??
+    routes.find((r) => r.address === d.address) ??
     routes.find((r) => r.fix && r.via.kind === "Service" && r.via.name === endpoint)
   )
 }

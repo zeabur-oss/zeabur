@@ -95,7 +95,7 @@ export const lastStops = (pods: Pod[]): Stop[] =>
             container: c.name,
             at: last.finishedAt,
             exitCode: last.exitCode,
-            outOfMemory: last.reason === "OOMKilled",
+            outOfMemory: last.outOfMemory ?? false,
             restarts: c.restarts,
           },
         ]

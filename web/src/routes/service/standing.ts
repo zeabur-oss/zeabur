@@ -5,17 +5,14 @@ import type { Schemas } from "@/api/client"
 import { rolloutQuery, traceQuery } from "@/api/queries"
 import { useBrowserChecks, useVerdicts } from "@/components/browser-check"
 import { problemsByDomain, unreachedHere } from "@/model/address-reach"
-import { overviewOf, type Overview } from "@/model/overview"
+import { overviewOf } from "@/model/overview"
 import { isTask, type Event, type Service } from "@/model/service"
 
 type Trace = Pick<UseQueryResult<Schemas.ServiceTrace>, "data" | "dataUpdatedAt">
 
 /** What is wrong with each domain, less what this browser proves wrong, and the domains only this
  * browser cannot reach. */
-export function useDomainProblems(
-  { data: trace, dataUpdatedAt }: Trace,
-  waiting: Overview["waiting"],
-) {
+export function useDomainProblems({ data: trace, dataUpdatedAt }: Trace) {
   const browser = useBrowserChecks()
   const routes = trace?.routes ?? []
   const diagnoses = trace?.diagnoses ?? []
@@ -29,7 +26,7 @@ export function useDomainProblems(
       diagnoses.filter((d) => verdict(d) === "problem"),
       routes,
     ),
-    unreached: new Set(unreachedHere(routes, waiting, checks).map((r) => r.address)),
+    unreached: new Set(unreachedHere(routes, checks).map((r) => r.address)),
   }
 }
 
@@ -40,18 +37,8 @@ export function useStanding(project: string, service: Service, events: Event[]) 
     enabled: !task,
   })
   const trace = useQuery(traceQuery(project, service.kind, service.name))
-  const routes = trace.data?.routes ?? []
-  const said = overviewOf(
-    {
-      diagnoses: service.diagnoses,
-      stopped: service.replicas?.desired === 0,
-      replicas: service.replicas,
-    },
-    task ? undefined : rollout.data,
-    routes,
-    events,
-  )
-  const { ofDomains, others, unreached } = useDomainProblems(trace, said.waiting)
+  const said = overviewOf(service.diagnoses ?? [], task ? undefined : rollout.data, events)
+  const { ofDomains, others } = useDomainProblems(trace)
   return {
     rollout: rollout.data,
     trace,
@@ -59,7 +46,5 @@ export function useStanding(project: string, service: Service, events: Event[]) 
     /** What is wrong with the service, worst first; a domain's trouble is shown with the domain. */
     problems: [...(service.diagnoses ?? []), ...others],
     ofDomains,
-    /** The addresses only this browser cannot reach. */
-    unreached,
   }
 }

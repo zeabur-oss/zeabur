@@ -13,13 +13,15 @@ import { Card } from "@zeabur-oss/design-system/components/card"
 
 function what(t: Translate, cause: Cause): string {
   switch (cause.kind) {
-    case "location":
+    case "locationUnavailable":
       return t(
         `clusterBackups.cause.${cause.location?.problem ?? "other"}`,
         cause.location?.name ?? "",
       )
     case "data":
       return t("clusterBackups.cause.data", cause.affected)
+    case "notInstalled":
+      return ""
     default:
       return t(`clusterBackups.cause.${cause.kind}`)
   }
@@ -29,7 +31,7 @@ function what(t: Translate, cause: Cause): string {
 function useTitle(cause: Cause): string {
   const { t, locale } = useI18n()
   const said = what(t, cause)
-  const failing = ["location", "failed", "partial"].includes(cause.kind)
+  const failing = ["locationUnavailable", "failed", "partiallyFailed"].includes(cause.kind)
   return failing && cause.since
     ? t("clusterBackups.cause.since", said, formatDayTime(cause.since, locale))
     : said
@@ -75,7 +77,7 @@ export function CauseCard({
   const button = step ? (
     <Button
       size="sm"
-      variant={cause.tone === "ok" || cause.tone === "progress" ? "secondary" : "default"}
+      variant={cause.health === "ok" || cause.health === "progress" ? "secondary" : "default"}
       onClick={() => onStep(step)}
     >
       {t(`clusterBackups.step.${step}`)}
@@ -85,7 +87,7 @@ export function CauseCard({
     <div className="flex flex-col gap-2">
       <Card variant="list" role="status">
         <ul>
-          <ListRow tone={cause.tone} title={title} sub={detail || undefined}>
+          <ListRow tone={cause.health} title={title} sub={detail || undefined}>
             {button && writes ? <GateTip gate={gate}>{button}</GateTip> : button}
           </ListRow>
         </ul>

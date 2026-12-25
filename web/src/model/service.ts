@@ -193,7 +193,9 @@ export const logContainers = (pod: Pod, named: string[]): string[] => [
 /** The latest end of a container's earlier run: what the pod last restarted for. */
 export function lastStop(
   pod: Pod,
-): { container: string; code: number; reason?: string; finished?: string } | undefined {
+):
+  | { container: string; code: number; reason?: string; outOfMemory: boolean; finished?: string }
+  | undefined {
   const last = (pod.containerStatuses ?? [])
     .flatMap((c) => (c.lastTermination ? [{ ...c.lastTermination, container: c.name }] : []))
     .toSorted((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0]
@@ -202,6 +204,7 @@ export function lastStop(
         container: last.container,
         code: last.exitCode,
         reason: last.reason ?? undefined,
+        outOfMemory: last.outOfMemory ?? false,
         finished: last.finishedAt ?? undefined,
       }
     : undefined

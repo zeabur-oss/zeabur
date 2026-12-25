@@ -9,16 +9,19 @@
 //! namespace is the permission. A refusal is `state: refused` with the rule in `unreadable`, an
 //! API that is not served is `state: not-installed`; neither is an error.
 
+use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::Cluster;
 use zeabur_modules::Reading;
 use zeabur_modules::falco::{self, Alert};
+use zeabur_timeline::workload_of_pod;
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
-use crate::handlers::Person;
+use crate::handlers::{AppState, Person};
+use crate::timeline::history;
 
 /// Falco's recent alerts in one place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -71,23 +74,39 @@ async fn read(
     })
 }
 
-/// Falco's recent alerts about a project's pods, newest first, read as the person.
+/// Falco's recent alerts about a project's pods, newest first, each with its service, read as the
+/// person.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/alerts", tag = "projects",
     operation_id = "getProjectAlerts",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     responses((status = 200, body = RuntimeAlerts), Problems<401>))]
 pub(crate) async fn project(
+    State(state): State<AppState>,
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<RuntimeAlerts>, ApiError> {
-    read(
+    let mut found = read(
         cluster.as_ref(),
         &falco::POLICY_REPORTS,
         Some(&project),
         falco::alerts,
     )
-    .await
-    .map(Json)
+    .await?;
+    if found.items.iter().any(|alert| alert.pod.is_some()) {
+        let read = state
+            .project_reads
+            .get(&cluster, &project, state.clock)
+            .await?;
+        // `errors` is about the alerts. Without the releases only the service of a pod that is
+        // gone stays unknown.
+        let history = history(cluster.as_ref(), &project, &mut Vec::new()).await?;
+        for alert in &mut found.items {
+            if let Some(pod) = &alert.pod {
+                alert.service = workload_of_pod(&read.snapshot, &history, pod)?;
+            }
+        }
+    }
+    Ok(Json(found))
 }
 
 /// Falco's recent alerts that concern no namespace (a node's own processes), newest first, read

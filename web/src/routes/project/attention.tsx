@@ -18,7 +18,8 @@ import { PHONE, useMedia } from "@/lib/media"
 import { useOutside } from "@/lib/project-name"
 import { partial } from "@/model/problems"
 import { outages, unlisted, type DatabaseRow, type DiskRow } from "@/model/project-backups"
-import type { Project, Service } from "@/model/service"
+import type { Health, Project, Service } from "@/model/service"
+import { worstOf } from "@/model/severity"
 import { groups, isBroken, open, rowsOf, type SuggestionRow } from "@/model/suggestions"
 import { AttentionRow } from "@/components/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
@@ -32,6 +33,7 @@ const PROBLEMS_SHOWN_PHONE = 3
 
 interface BackupLine {
   key: string
+  health: Health
   title: string
   detail: string
 }
@@ -94,6 +96,7 @@ function useBackupLines(
     .at(-1)
   const lines = stopped.map((outage) => ({
     key: outage.location,
+    health: worstOf(outage.rows.map((row) => row.health)),
     title: t("dataBackups.outage", outage.location),
     detail: [
       outage.since ? t("dataBackups.since", formatDayTime(outage.since, locale)) : "",
@@ -113,6 +116,7 @@ function useBackupLines(
     ...lines,
     {
       key: "others",
+      health: worstOf([...failing, ...others].map((one) => one.health)),
       title: t("project.backupsFailing", names.length),
       detail: [
         t("common.list", names),
@@ -226,7 +230,7 @@ function Rows({
           ),
         )}
         {backups.map((line) => (
-          <AttentionRow key={line.key} health="warn" title={line.title} detail={line.detail}>
+          <AttentionRow key={line.key} health={line.health} title={line.title} detail={line.detail}>
             <Link
               to="/projects/$project/data"
               params={{ project }}

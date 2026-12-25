@@ -158,6 +158,7 @@ describe("a replica's last restart", () => {
       container: "sidecar",
       code: 0,
       reason: "Completed",
+      outOfMemory: false,
       finished: "2026-11-29T09:00:00Z",
     })
     expect(lastStop(pod({ name: "web-1" }))).toBeUndefined()

@@ -49,11 +49,11 @@ export function DomainRow(props: RowProps) {
 }
 
 function SettledRow(props: RowProps) {
-  const { service, route, waiting, loading, dnsOpen, onDns } = props
+  const { service, route, loading, dnsOpen, onDns } = props
   const { host } = props.entry
   const t = useT()
   const id = useId()
-  const { ref, said } = useAddressState(route, waitingWords(t, waiting, service.name))
+  const { ref, said } = useAddressState(route, waitingWords(t, route?.waitsFor, service.name))
   const state = said ?? { health: "idle" as const, text: loading ? t("domain.checking") : null }
   const dns = dnsToShow(props)
   return (

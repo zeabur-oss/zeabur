@@ -199,7 +199,9 @@ function Figure({ node, room }: { node: NodeView; room: (typeof ROOMS)[number] }
       <span className="text-secondary @3xl:sr-only">{t(`cluster.${room}`)}</span>
       {fill ? (
         <>
-          <span className={cn("text-sm", fullTone(fill) ?? "text-main")}>{text.share(fill)}</span>
+          <span className={cn("text-sm", fullTone(node, room, fill) ?? "text-main")}>
+            {text.share(fill)}
+          </span>
           <span className="text-secondary">{text.amounts(room, fill)}</span>
         </>
       ) : (

@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 import { addressesOf, reachOf, unreachedHere, verdictOf } from "@/model/address-reach"
 import type { BrowserCheck } from "@/model/browser-check"
-import type { Overview } from "@/model/overview"
 import { diagnosis } from "@/test/fixtures"
 
 type Route = Schemas.RouteTraceView
@@ -33,7 +32,6 @@ const issuing: DomainCheck = {
 
 const none = () => undefined
 const browser = (state: "reachable" | "unreachable") => (): BrowserCheck => ({ state, at: 0 })
-const nothing: Overview["waiting"] = new Map()
 
 describe("reachOf", () => {
   test("a domain the cluster cannot check takes the browser's answer", () => {
@@ -72,10 +70,10 @@ describe("reachOf", () => {
 test("only this browser's own findings are added to the server's", () => {
   const unchecked = route("shop.example.com", "unknown")
   const failed = route("api.example.com", "failed")
-  const hosts = (waiting: Overview["waiting"]) =>
-    unreachedHere([unchecked, failed], waiting, browser("unreachable")).map((r) => r.address)
-  expect(hosts(nothing)).toEqual(["shop.example.com"])
-  expect(hosts(new Map([["shop.example.com", "noReplica"]]))).toEqual([])
+  const hosts = (...routes: Route[]) =>
+    unreachedHere(routes, browser("unreachable")).map((r) => r.address)
+  expect(hosts(unchecked, failed)).toEqual(["shop.example.com"])
+  expect(hosts({ ...unchecked, waitsFor: "replica" }, failed)).toEqual([])
 })
 
 test("a domain whose DNS record is missing or points elsewhere is a problem unless this browser reaches it", () => {
@@ -83,13 +81,17 @@ test("a domain whose DNS record is missing or points elsewhere is a problem unle
     diagnosis({
       kind: "domain",
       severity,
-      cause: { key: "diagnosis.domain.cause.elsewhere", params: { address: "shop.example.com" } },
+      cause: { key: "diagnosis.domain.cause.elsewhere" },
+      address: "shop.example.com",
+      settledByBrowser: true,
     })
   expect(verdictOf(about("warn"), browser("reachable"))).toBe("works")
   expect(verdictOf(about("warn"), browser("unreachable"))).toBe("problem")
   expect(verdictOf(about("fail"), browser("reachable"))).toBe("works")
   expect(verdictOf(about("fail"), browser("unreachable"))).toBe("problem")
-  expect(verdictOf(diagnosis(), browser("reachable"))).toBe("problem")
+  expect(verdictOf(diagnosis({ address: "shop.example.com" }), browser("reachable"))).toBe(
+    "problem",
+  )
 
   expect(verdictOf(about("warn"), none)).toBe("checking")
   const again = (): BrowserCheck => ({ state: "checking", last: "unreachable" })

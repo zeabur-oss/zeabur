@@ -129,7 +129,7 @@ function Standing({
   const { cause, beside } = problemsOf(database, troubled)
   return (
     <OverviewState
-      health={status.health === "ok" && beside.length > 0 ? "warn" : status.health}
+      health={status.health}
       word={t(dbWord(status))}
       since={
         cause ? (
@@ -303,6 +303,7 @@ function LastBackup({ database, onTab }: Shown) {
   const t = useT()
   const run = lastRun(database)
   if (!backsUp(database.engine)) return null
+  const { health } = database.backups.standing
   const stalled = run && isStalled(database, run)
   const none = backupsRead(database)
     ? t(backupsOn(database) ? "db.backup.noRun" : "db.backup.none")
@@ -312,13 +313,13 @@ function LastBackup({ database, onTab }: Shown) {
       <LineButton onClick={() => onTab("backups")}>
         {run ? (
           <>
-            <StatusDot health={stalled ? "warn" : outcomeHealth[run.outcome]} />
+            <StatusDot health={health} />
             {stalled ? t("db.backup.stalled") : t(`db.backup.ended.${run.outcome}`)}
             <Ago iso={run.finishedAt ?? run.startedAt} className="text-secondary" />
           </>
         ) : (
           <>
-            <StatusDot health="warn" />
+            <StatusDot health={health} />
             {none}
           </>
         )}
@@ -365,7 +366,7 @@ function Replicas({ project, database, onTab, onLogs }: Shown & { onLogs: (pod: 
     <OverviewFact label={t("pod.pods")}>
       <ReplicaCount
         project={project}
-        health={database.ready === database.members ? "ok" : database.status.health}
+        health={database.status.health}
         pods={database.pods}
         ready={database.ready}
         desired={database.members}

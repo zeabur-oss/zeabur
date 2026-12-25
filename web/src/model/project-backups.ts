@@ -3,7 +3,7 @@
 import type { Schemas } from "@/api/client"
 import { backupsOn, type Database } from "@/model/databases"
 import { diskName, type ProjectDisk } from "@/model/project-disks"
-import { serviceTitle } from "@/model/service"
+import { serviceTitle, type Health } from "@/model/service"
 import type { ProviderState } from "@/lib/status"
 import { k8upState, labelable, scheduleOf } from "@/model/volume-backups"
 
@@ -18,6 +18,7 @@ export interface BackupRow {
   restorableTo?: string
   /** `none`: no backup covers it. `waiting`: scheduled, and none has finished. */
   standing: "restorable" | "none" | "waiting" | "unknown" | "unsupported"
+  health: Health
   failing: boolean
   failingSince?: string
   schedules: { cron: string; paused: boolean }[]
@@ -77,6 +78,7 @@ function databaseRow(source: ProjectBackupsSource, database: Database): Database
     name: database.name,
     restorableTo,
     standing: databaseStanding(database),
+    health: supported(database) ? standing.health : "idle",
     failing,
     failingSince: standing.failingSince ?? undefined,
     schedules: schedules.map(({ cron, paused }) => ({ cron, paused })),
@@ -123,13 +125,14 @@ function diskRow(
     name: diskName(disk, serviceTitle),
     restorableTo,
     standing: diskStanding(coverage, schedule),
+    health: coverage?.health ?? "idle",
     failing,
     schedules: scheduleWords(schedule),
     offer: diskOffer(claim, coverage, schedule, tool === "installed"),
     uninstalled: uninstalled(tool, restorableTo),
     location: failing ? diskLocation(data, claim, schedule) : undefined,
-    inProject: copiedByVelero(coverage),
-    projectCopy: copiedByVelero(coverage) && projectRestorable(data),
+    inProject: coverage?.inProject ?? false,
+    projectCopy: (coverage?.inProject ?? false) && projectRestorable(data),
   }
 }
 
@@ -148,9 +151,6 @@ const uninstalled = (tool: ProviderState | undefined, restorableTo: string | und
 const scheduleWords = (schedule: Schemas.BackupSchedule | undefined) =>
   schedule ? [{ cron: schedule.cron, paused: schedule.paused }] : []
 
-const copiedByVelero = (coverage: Schemas.BackupCoverage | undefined) =>
-  coverage?.scheduledBy.some((by) => by.startsWith("velero:")) ?? false
-
 function diskStanding(
   coverage: Schemas.BackupCoverage | undefined,
   schedule: Schemas.BackupSchedule | undefined,
@@ -158,7 +158,7 @@ function diskStanding(
   if (coverage?.restorableTo) return "restorable"
   // Not read is not the same as none.
   if (!coverage || coverage.state === "unknown") return "unknown"
-  return schedule ? "waiting" : "none"
+  return schedule || coverage.state === "waiting" ? "waiting" : "none"
 }
 
 function diskOffer(

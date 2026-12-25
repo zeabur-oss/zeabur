@@ -79,7 +79,7 @@ pub use source::{Evidence, ObjectRef, ObjectReference, Source, SourceKind};
 pub use status::{AccessReview, Listed, Loaded, Status, StatusCause, StatusDetails};
 pub use trace::{
     AddressKind, CertificateCheck, DnsRecord, DnsState, DomainCheck, DomainSetup, Hop, HopStatus,
-    HopStep, RouteTrace, is_sslip, reads_as_address,
+    HopStep, RouteTrace, WaitsFor, is_sslip, reads_as_address,
 };
 pub use workload::{
     Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, POD_TEMPLATES,

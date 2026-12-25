@@ -36,7 +36,9 @@ const data = (coverage: Partial<Schemas.BackupCoverage>[] = []): Schemas.Project
   coverage: coverage.map((c) => ({
     target: { kind: "volume", name: "files" },
     state: "unscheduled",
+    health: "warn",
     scheduledBy: [],
+    inProject: false,
     points: [],
     backedUp: false,
     errors: [],
@@ -68,13 +70,15 @@ describe("backupRows", () => {
     expect(none).toMatchObject({ standing: "none", offer: "setUp" })
     const [done] = rowsOf({ data: data([{ restorableTo: AT }]), disks: [disk("files")] })
     expect(done).toMatchObject({ standing: "restorable", offer: "restore" })
-    const [waiting] = rowsOf({ databases: [database("orders", { state: "waiting" })] })
+    const [waiting] = rowsOf({
+      databases: [database("orders", { state: "waiting", health: "progress" })],
+    })
     expect(waiting).toMatchObject({ standing: "waiting", offer: "now" })
   })
 })
 
 test("backups failing to one place are one cause, and one alone stays on its row", () => {
-  const failing = { state: "failing", failingSince: AT } as const
+  const failing = { state: "failing", health: "warn", failingSince: AT } as const
   const rows = rowsOf({
     databases: [database("orders", failing), database("users", failing)],
   })
@@ -89,7 +93,7 @@ test("a failing target with a row of its own is not named again", () => {
     { target: { kind: "namespace", name: "shop" } },
   ])
   const rows = rowsOf({
-    databases: [database("orders", { state: "failing" })],
+    databases: [database("orders", { state: "failing", health: "warn" })],
     disks: [disk("files")],
   })
   expect(unlisted(coverage, rows).map((c) => c.target.name)).toEqual(["shop"])

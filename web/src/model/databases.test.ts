@@ -78,7 +78,7 @@ const postgres: Database = {
     usernameKey: "username",
     passwordKey: "password",
   },
-  backups: { schedules: [], runs: [], ready: false, standing: { state: "off" } },
+  backups: { schedules: [], runs: [], ready: false, standing: { state: "off", health: "warn" } },
 }
 
 const mongo: Database = {

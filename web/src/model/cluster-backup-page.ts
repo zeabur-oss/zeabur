@@ -2,6 +2,8 @@
 // of backups and restores. The server concludes; this joins it.
 import type { Schemas } from "@/api/client"
 import { listItems } from "@/lib/status"
+import type { Health } from "@/model/service"
+import { worstOf } from "@/model/severity"
 import { covers, mainSchedule, scheduleSetup, takenAt } from "@/model/cluster-backups"
 
 type Data = Schemas.ClusterBackups
@@ -15,6 +17,8 @@ export interface ProjectRow {
   restorableTo?: string
   /** The backups it can be restored from, newest first. */
   points: Point[]
+  /** How its backups show. */
+  health: Health
   /** Its volumes and databases no finished backup holds. */
   missing: string[]
   /** Those whose newest backup failed. */
@@ -33,6 +37,7 @@ function liveRow(p: Schemas.BackupProject): ProjectRow {
     deleted: false,
     restorableTo: p.restorableTo ?? undefined,
     points: p.points,
+    health: p.health,
     missing: uniq(
       p.data.filter((d) => !d.backedUp && d.state !== "unknown").map((d) => d.target.name),
     ),
@@ -53,6 +58,7 @@ function deletedRow(p: Schemas.DeletedProject): ProjectRow {
     deleted: true,
     restorableTo: p.points.find((point) => !point.partial)?.at,
     points: p.points,
+    health: "idle",
     missing: [],
     failing: [],
     failed: false,
@@ -88,23 +94,12 @@ export const rowsOfBackup = (
 /** The backup a restore starts with: the newest one that brings everything back. */
 export const firstPoint = (points: readonly Point[]) => points.find((p) => !p.partial) ?? points[0]
 
-export type CauseKind =
-  | "location"
-  | "serverDown"
-  | "noLocation"
-  | "noSchedule"
-  | "failed"
-  | "partial"
-  | "paused"
-  | "data"
-  | "unknown"
-  | "waiting"
-  | "running"
-  | "ok"
+/** What stops backups or how they go, as the server concludes, or the projects whose data fails. */
+export type CauseKind = Schemas.VerdictState | "data"
 
 export interface Cause {
   kind: CauseKind
-  tone: "ok" | "warn" | "fail" | "progress" | "idle"
+  health: Health
   /** The storage location that is at fault, by the name the person knows it. */
   location?: { name: string; problem?: Schemas.VeleroLocationProblem }
   since?: string
@@ -129,58 +124,28 @@ function brokenLocation(data: Data): Schemas.VeleroLocation | undefined {
   )
 }
 
-const KINDS: Record<Data["verdict"]["state"], CauseKind | undefined> = {
-  notInstalled: "unknown",
-  unknown: "unknown",
-  noLocation: "noLocation",
-  locationUnavailable: "location",
-  noSchedule: "noSchedule",
-  paused: "paused",
-  waiting: "waiting",
-  running: "running",
-  failed: "failed",
-  ok: "ok",
-}
-
-const TONES: Record<CauseKind, Cause["tone"]> = {
-  location: "fail",
-  serverDown: "fail",
-  noLocation: "warn",
-  noSchedule: "warn",
-  failed: "fail",
-  partial: "warn",
-  paused: "warn",
-  data: "warn",
-  unknown: "idle",
-  waiting: "progress",
-  running: "progress",
-  ok: "ok",
-}
-
-/** The kinds that stop every project the schedule covers. */
+/** The states that stop every project the schedule covers. */
 const STOPS: readonly CauseKind[] = [
-  "location",
-  "serverDown",
+  "locationUnavailable",
+  "serverUnavailable",
   "noLocation",
   "noSchedule",
   "failed",
-  "partial",
+  "partiallyFailed",
   "paused",
 ]
 
-function ofVerdict(data: Data): CauseKind {
-  const kind = KINDS[data.verdict.state] ?? "unknown"
-  if (kind !== "failed") return kind
-  const failed = listItems(data.backups)?.find((b) => b.name === data.verdict.backup)
-  return failed?.outcome === "partiallyFailed" ? "partial" : kind
-}
+/** Whether `kind` stops the backups of every project the schedule covers. */
+export const stopsAll = (kind: CauseKind) => STOPS.includes(kind)
 
-function kindOf(data: Data, failing: ProjectRow[], unread: boolean): CauseKind {
-  if (!data.serverAvailable) return "serverDown"
-  const kind = ofVerdict(data)
-  if (kind !== "ok" && kind !== "running") return kind
-  if (failing.length > 0) return "data"
-  return unread ? "unknown" : kind
+function saidFirst(
+  { state, health }: Data["verdict"],
+  failing: ProjectRow[],
+  unread: boolean,
+): Pick<Cause, "kind" | "health"> {
+  if (state !== "ok" && state !== "running") return { kind: state, health }
+  if (failing.length > 0) return { kind: "data", health: worstOf(failing.map((r) => r.health)) }
+  return unread ? { kind: "unknown", health: "idle" } : { kind: state, health }
 }
 
 /** The one thing to say first: what stops backups, else whose data fails, else how it goes. */
@@ -188,19 +153,19 @@ export function causeOf(data: Data, rows: readonly ProjectRow[]): Cause {
   const live = rows.filter((r) => !r.deleted)
   const failing = live.filter((r) => r.failed || r.failing.length > 0)
   const unread = live.some((r) => r.unread)
-  const kind = kindOf(data, failing, unread)
+  const { kind, health } = saidFirst(data.verdict, failing, unread)
   const schedule = mainSchedule(data)
   const stopped = live.filter((r) => !schedule || covers(schedule, r.project))
   const location = brokenLocation(data)
   return {
-    kind: location && kind === "failed" ? "location" : kind,
-    tone: TONES[kind],
+    kind: location && kind === "failed" ? "locationUnavailable" : kind,
+    health,
     location: location && {
       name: locationName(data, location),
       problem: location.problem ?? undefined,
     },
     since: data.verdict.since ?? undefined,
-    affected: kind === "data" ? failing.length : STOPS.includes(kind) ? stopped.length : 0,
+    affected: kind === "data" ? failing.length : stopsAll(kind) ? stopped.length : 0,
     projects: failing.map((r) => r.project),
   }
 }
@@ -217,12 +182,12 @@ export type NextStep =
   | "openProject"
 
 const STEPS: Partial<Record<Cause["kind"], NextStep>> = {
-  serverDown: "openVelero",
+  serverUnavailable: "openVelero",
   noLocation: "addLocation",
   noSchedule: "addSchedule",
   paused: "resume",
   failed: "details",
-  partial: "details",
+  partiallyFailed: "details",
   data: "openProject",
   waiting: "backupNow",
   ok: "backupNow",
@@ -233,7 +198,7 @@ export function nextStep(data: Data, cause: Cause): NextStep | undefined {
   const step = STEPS[cause.kind]
   if ((step === "resume" || step === "backupNow") && !mainSchedule(data))
     return step === "resume" && scheduleSetup(data) === "none" ? "addSchedule" : undefined
-  if (cause.kind !== "location") return step
+  if (cause.kind !== "locationUnavailable") return step
   return cause.location?.problem === "accessDenied" ? "updateKeys" : "checkLocation"
 }
 

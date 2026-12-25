@@ -9,7 +9,7 @@ const words = (standing: Schemas.DatabaseBackupStanding, ready = true) =>
 
 describe("how backups stand", () => {
   test("backups that could not be read never read as no backup", () => {
-    expect(words({ state: "unknown" })).toEqual({
+    expect(words({ state: "unknown", health: "idle" })).toEqual({
       tone: "idle",
       headline: "dbBackups.unknown",
       outlook: "dbBackups.unread",
@@ -17,7 +17,7 @@ describe("how backups stand", () => {
   })
 
   test("backups that fail still say how far back the data can come", () => {
-    expect(words({ state: "failing", restorableTo: "monday" })).toEqual({
+    expect(words({ state: "failing", health: "warn", restorableTo: "monday" })).toEqual({
       tone: "warn",
       headline: "dbBackups.restorableTo(monday)",
       outlook: "dbBackups.failing",
@@ -25,11 +25,11 @@ describe("how backups stand", () => {
   })
 
   test("backups turned off keep what they had, and without any the data is not recoverable", () => {
-    expect(words({ state: "off", restorableTo: "monday" })).toMatchObject({
+    expect(words({ state: "off", health: "warn", restorableTo: "monday" })).toMatchObject({
       headline: "dbBackups.restorableTo(monday)",
       outlook: "dbBackups.off",
     })
-    expect(words({ state: "off" })).toMatchObject({
+    expect(words({ state: "off", health: "warn" })).toMatchObject({
       headline: "backups.none",
       outlook: "dbBackups.offNone",
     })

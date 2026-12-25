@@ -15,32 +15,30 @@ export type StateBadge =
 
 /** How a target's state shows: taken from the server's state only, never from its kept history. */
 export function stateBadge(t: Translate, coverage: Coverage): StateBadge {
-  const pill = (health: Health, label: string, dot = true): StateBadge => ({
+  const pill = (label: string, dot = true): StateBadge => ({
     pill: true,
-    health,
+    health: coverage.health,
     label,
     dot,
   })
   switch (coverage.state) {
     case "ok":
-      return pill("ok", t("backups.succeeded"))
+      return pill(t("backups.succeeded"))
     case "failing":
+    case "stalled":
       return pill(
-        "fail",
         finishedOf(coverage)?.outcome === "partiallyFailed"
           ? t("backups.partiallyFailed")
           : t("backups.failed"),
       )
     case "unknown":
-      return pill("idle", t("backups.unknown"))
+      return pill(t("backups.unknown"))
     case "unscheduled":
+    case "off":
+    case "notInstalled":
       if (coverage.target.kind === "namespace")
         return { pill: false, label: t("backups.unscheduled") }
-      return pill(
-        "warn",
-        finishedOf(coverage) ? t("backups.unscheduled") : t("backups.none"),
-        false,
-      )
+      return pill(finishedOf(coverage) ? t("backups.unscheduled") : t("backups.none"), false)
     case "waiting":
       return {
         pill: false,

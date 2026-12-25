@@ -1404,7 +1404,7 @@ mod tests {
         assert_eq!(covered[0].scheduled_by, Vec::<String>::new());
         let points: Vec<_> = covered[0].points.iter().map(|r| r.name.as_str()).collect();
         assert_eq!(points, ["odd"]);
-        assert_eq!(covered[0].state, crate::backups::CoverageState::Unknown);
+        assert_eq!(covered[0].state, crate::backups::BackupState::Unknown);
         assert_eq!(
             unread(&covered[0].errors),
             [("ScheduledBackup", "nightly"), ("Backup", "odd")]

@@ -82,6 +82,8 @@ pub(super) fn build_failed(
         remedy: Remedy::ReadBuild,
         caused_by: None,
         port_fix: None,
+        address: None,
+        settled_by_browser: false,
         cause_unknown: false,
     }
 }

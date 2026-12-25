@@ -1043,7 +1043,7 @@ mod tests {
             engine: None,
         };
         let covered = crate::backups::coverage(&[cache], &[found]);
-        assert_eq!(covered[0].state, crate::backups::CoverageState::Failing);
+        assert_eq!(covered[0].state, crate::backups::BackupState::Failing);
     }
 
     #[test]

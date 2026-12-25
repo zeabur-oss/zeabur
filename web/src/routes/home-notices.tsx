@@ -30,7 +30,7 @@ export function useNotices(): Notices {
   return {
     items: [
       ...versions.items.map((item) => ({ ...item, link: item.link ?? <ClusterLink /> })),
-      ...(verdict?.health === "fail" ? [backupItem(t, verdict)] : []),
+      ...(verdict && broken.has(verdict.state) ? [backupItem(t, verdict)] : []),
       ...(access ? accessItems(t, access) : []),
     ],
     pending: versions.pending || backups.isPending || members.isPending,
@@ -55,9 +55,17 @@ function ClusterLink() {
   )
 }
 
+/** Backups that were set up and no longer work. */
+const broken = new Set<Schemas.VerdictState>([
+  "serverUnavailable",
+  "locationUnavailable",
+  "failed",
+  "partiallyFailed",
+])
+
 const backupItem = (t: Translate, verdict: Schemas.BackupVerdict): ClusterItem => ({
   key: "backups",
-  health: "warn",
+  health: verdict.health,
   text: t(`clusterBackups.verdict.${verdict.state as "failed"}`),
   detail: verdict.backup ?? undefined,
   link: (

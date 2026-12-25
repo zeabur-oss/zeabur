@@ -26,7 +26,7 @@ import { useReleaseWords } from "@/routes/service/release-words"
 import { Group } from "@/components/group"
 import { Comparison } from "@/routes/service/release-comparison"
 import { SourceSection, useServiceBuilds } from "@/routes/service/builds"
-import { imageParts, isTask, type Event, type Health, type Service } from "@/model/service"
+import { imageParts, isTask, statusOf, type Event, type Service } from "@/model/service"
 
 type Release = Schemas.WorkloadRelease
 type ReleaseEntry = Extract<HistoryRow, { kind: "release" }>
@@ -98,6 +98,7 @@ export function DeploymentsTab({
             ) : (
               <ReleaseItem
                 project={project}
+                service={service}
                 entry={entry}
                 current={current}
                 managed={service.provenance.tool}
@@ -190,12 +191,14 @@ function BuildRow({ project, made, newest }: { project: string; made: BuildOf; n
 
 function ReleaseItem({
   project,
+  service,
   entry,
   current,
   managed,
   onRollback,
 }: {
   project: string
+  service: Service
   entry: ReleaseEntry
   /** The running release to compare with. Unknown while a rollback moves its number. */
   current?: Release
@@ -207,7 +210,7 @@ function ReleaseItem({
   const { release } = entry.row
   return (
     <Row
-      health={release.current ? podsHealth(release) : "idle"}
+      health={release.current ? statusOf(service).health : "idle"}
       title={<ReleaseTitle release={release} />}
       facts={useReleaseFacts(entry)}
       aside={<Versions release={release} />}
@@ -276,8 +279,6 @@ function ReleaseBuild({ project, run, build }: BuildOf & { project: string }) {
     </div>
   )
 }
-
-const podsHealth = ({ pods }: Release): Health => (pods.ready === pods.total ? "ok" : "warn")
 
 function ReleaseTitle({ release }: { release: Release }) {
   const t = useT()

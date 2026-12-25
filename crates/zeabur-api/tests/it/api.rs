@@ -1167,7 +1167,7 @@ mod tests {
                         "severity": "low", "policy": "syscall",
                         "message": "Notice A shell was spawned in a container",
                         "timestamp": {"seconds": 1_792_679_654_i64, "nanos": 0},
-                        "properties": {"k8s.pod.name": "web-7c9d8-abcde", "container.name": "web"}
+                        "properties": {"k8s.pod.name": "web-5d8f-abcde", "container.name": "web"}
                     }]
                 }))
                 .unwrap(),
@@ -1176,7 +1176,11 @@ mod tests {
         let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
         assert_eq!(crate::read_error(&alerts), "");
         assert_eq!(alerts["items"][0]["rule"], "Terminal shell in container");
-        assert_eq!(alerts["items"][0]["pod"], "web-7c9d8-abcde");
+        assert_eq!(alerts["items"][0]["pod"], "web-5d8f-abcde");
+        assert_eq!(
+            alerts["items"][0]["service"],
+            json!({"kind": "Deployment", "name": "web"})
+        );
         assert_eq!(alerts["items"][0]["origin"]["kind"], "PolicyReport");
         let cluster_alerts = get(&cluster, "/api/v1/cluster/alerts").await;
         assert_eq!(crate::read_error(&cluster_alerts), "");

@@ -63,9 +63,6 @@ export function memoryParts(node: NodeView): number[] | undefined {
 export const memoryPressure = (node: NodeView) =>
   node.conditions.some((c) => c.type === "MemoryPressure" && c.status === "True")
 
-/** From these shares on, a bar of a node takes the warning colour, then the severe one. */
-export const BAR_LIMITS = { warning: 0.8, severe: 0.9 } as const
-
 export interface Fill {
   /** `reserved` is what pods reserve, which stands in for use that was not measured. */
   basis: "used" | "reserved"
@@ -93,6 +90,26 @@ export function nodeFill(node: NodeView, of: "cpu" | "memory" | "disk"): Fill | 
     fill("used", read(node.usage), read(of === "cpu" ? node.allocatable : node.capacity)) ??
     nodeReserved(node, of)
   )
+}
+
+/** The issues that are about how full each room of a node is, by what its bar shows. */
+const FULL = {
+  cpu: { used: [], reserved: ["reservedCpu"] },
+  memory: { used: ["memoryFull", "memoryPressure"], reserved: ["reservedMemory"] },
+  disk: { used: ["diskFull", "diskPressure"], reserved: [] },
+} as const satisfies Record<
+  "cpu" | "memory" | "disk",
+  Record<Fill["basis"], readonly Schemas.NodeIssueKind[]>
+>
+
+/** How a node's fill shows: as the server's issue about it does, else as fine. */
+export function fillShows(
+  node: Pick<NodeView, "issues">,
+  of: keyof typeof FULL,
+  { basis }: Fill,
+): Health {
+  const about: readonly Schemas.NodeIssueKind[] = FULL[of][basis]
+  return node.issues.find((issue) => about.includes(issue.kind))?.health ?? "ok"
 }
 
 /** What pods reserve of what is allocatable on a node. */

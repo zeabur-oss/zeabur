@@ -79,8 +79,6 @@ pub struct ClusterBackups {
     pub error: Option<Status>,
     /// The namespace Velero's server works in; Velero's default when no server was found.
     pub namespace: String,
-    /// A Deployment of Velero's server is `Available`. Without one, no schedule runs.
-    pub server_available: bool,
     /// Where backups go.
     pub locations: Listed<v::Location>,
     /// When they run.
@@ -123,6 +121,8 @@ pub enum VerdictState {
     /// A location, schedule or backup list could not be read, or an object in it does not match
     /// its definition, so what the others say may not be the whole truth. `error` says why.
     Unknown,
+    /// No replica of Velero's server is ready, so no backup runs.
+    ServerUnavailable,
     /// There is no main location: none is the default and none is named `default`.
     NoLocation,
     /// Velero's last check could not reach the main location.
@@ -133,8 +133,10 @@ pub enum VerdictState {
     Paused,
     /// A schedule runs, and no backup has finished yet.
     Waiting,
-    /// The newest backup failed, or failed for some items.
+    /// The newest backup failed.
     Failed,
+    /// The newest backup failed for some items.
+    PartiallyFailed,
     /// A backup is running.
     Running,
     /// The newest backup succeeded.
@@ -150,12 +152,12 @@ pub struct Verdict {
     pub state: VerdictState,
     /// How it shows.
     pub health: Health,
-    /// The backup it is about: the newest one with a known outcome, for `failed`, `running`
-    /// and `ok`.
+    /// The backup it is about: the newest one with a known outcome, for `failed`,
+    /// `partiallyFailed`, `running` and `ok`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
-    /// For `failed` and `locationUnavailable`: when the first backup of the current run of
-    /// failures started. Absent when none has failed yet.
+    /// For `failed`, `partiallyFailed` and `locationUnavailable`: when the first backup of the
+    /// current run of failures started. Absent when none has failed yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<Timestamp>,
     /// Why the state is `unknown`: the read that failed.
@@ -166,11 +168,14 @@ pub struct Verdict {
 impl Verdict {
     const fn of(state: VerdictState) -> Self {
         let health = match state {
-            VerdictState::NotInstalled | VerdictState::Paused => Health::Idle,
-            VerdictState::NoLocation | VerdictState::NoSchedule | VerdictState::Unknown => {
-                Health::Warn
-            }
-            VerdictState::LocationUnavailable | VerdictState::Failed => Health::Fail,
+            VerdictState::NotInstalled | VerdictState::Unknown => Health::Idle,
+            VerdictState::NoLocation
+            | VerdictState::NoSchedule
+            | VerdictState::Paused
+            | VerdictState::PartiallyFailed => Health::Warn,
+            VerdictState::ServerUnavailable
+            | VerdictState::LocationUnavailable
+            | VerdictState::Failed => Health::Fail,
             VerdictState::Waiting | VerdictState::Running => Health::Progress,
             VerdictState::Ok => Health::Ok,
         };
@@ -219,9 +224,13 @@ impl Verdict {
             Some(Outcome::Running) => about(VerdictState::Running),
             _ if schedules.iter().all(|s| s.paused) => Self::of(VerdictState::Paused),
             None => Self::of(VerdictState::Waiting),
-            Some(Outcome::Failed | Outcome::PartiallyFailed) => Self {
+            Some(outcome @ (Outcome::Failed | Outcome::PartiallyFailed)) => Self {
                 since: failing_since(backups),
-                ..about(VerdictState::Failed)
+                ..about(if outcome == Outcome::Failed {
+                    VerdictState::Failed
+                } else {
+                    VerdictState::PartiallyFailed
+                })
             },
             Some(_) => about(VerdictState::Ok),
         }
@@ -777,7 +786,6 @@ fn unread(
         restores: Listed::Error(error.clone()),
         error: Some(error),
         namespace: namespace.unwrap_or(velero::server::DEFAULT).to_owned(),
-        server_available: false,
         total_backups: None,
         can_change: AccessReview::default(),
         can_restore: AccessReview::default(),
@@ -959,15 +967,16 @@ async fn read_velero(
     let can_change = may_create(cluster, "schedules", namespace).await;
     let can_restore = may_create(cluster, "restores", namespace).await;
     // What cannot be read may be the main location, a schedule or the newest backup, so no
-    // verdict about them is certain.
+    // verdict about them is certain. Nothing runs without Velero's server, whatever they say.
     let missing = locations
         .error()
         .or_else(|| schedules.error())
         .or_else(|| backups.error());
-    let verdict = missing.map_or_else(
-        || Verdict::read(&readable_locations, &readable_schedules, &listed),
-        |error| Verdict::unknown(error.clone()),
-    );
+    let verdict = match missing {
+        _ if !server_available => Verdict::of(VerdictState::ServerUnavailable),
+        Some(error) => Verdict::unknown(error.clone()),
+        None => Verdict::read(&readable_locations, &readable_schedules, &listed),
+    };
     Ok(ClusterBackups {
         verdict,
         next_run: schedules
@@ -978,7 +987,6 @@ async fn read_velero(
         notice: Notice::default(),
         error: None,
         namespace: namespace.to_owned(),
-        server_available,
         locations: locations.listed(readable_locations, v::Location::unreadable),
         schedules: schedules.listed(readable_schedules, v::ScheduleView::unreadable),
         total_backups: backups.refusal.is_none().then_some(total_backups),

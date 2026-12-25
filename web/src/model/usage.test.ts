@@ -97,20 +97,20 @@ describe("live usage", () => {
     ).toStrictEqual(["no-sample"])
   })
 
-  const stopped = (name: string, at: string, reason = "OOMKilled") =>
+  const stopped = (name: string, at: string, over = true) =>
     containerStatus({
       name,
       ready: true,
       restarts: 1,
-      lastTermination: { exitCode: 137, reason, finishedAt: at },
+      lastTermination: { exitCode: 137, outOfMemory: over, finishedAt: at },
     })
 
-  test("a replica whose container last stopped OOMKilled says so, with the latest stop", () => {
+  test("a replica whose container last stopped over its memory limit says so, with the latest stop", () => {
     const p = pod("w", {
       containerStatuses: [
         stopped("app", "2026-11-29T08:00:00Z"),
         stopped("sidecar", "2026-11-29T09:00:00Z"),
-        stopped("cache", "2026-11-29T10:00:00Z", "Error"),
+        stopped("cache", "2026-11-29T10:00:00Z", false),
       ],
     })
     expect(outOfMemory(p)).toStrictEqual({ at: "2026-11-29T09:00:00Z" })
@@ -119,14 +119,14 @@ describe("live usage", () => {
     ])
   })
 
-  test("a container stopped OOMKilled now counts, and a clean restart does not", () => {
+  test("a container stopped over its limit now counts, and a clean restart does not", () => {
     const now = pod("w", {
       containerStatuses: [
         containerStatus({
           name: "app",
           ready: false,
           restarts: 2,
-          terminated: { exitCode: 137, reason: "OOMKilled" },
+          terminated: { exitCode: 137, outOfMemory: true },
         }),
       ],
     })
@@ -134,14 +134,14 @@ describe("live usage", () => {
     expect(
       outOfMemory(
         pod("w", {
-          containerStatuses: [stopped("app", "2026-11-29T08:00:00Z", "Completed")],
+          containerStatuses: [stopped("app", "2026-11-29T08:00:00Z", false)],
         }),
       ),
     ).toBe(undefined)
     expect(outOfMemory(pod("w"))).toBe(undefined)
   })
 
-  test("a current run that ended another way hides an older OOMKilled", () => {
+  test("a current run that ended another way hides an older stop over the limit", () => {
     const p = pod("w", {
       containerStatuses: [
         {
@@ -154,7 +154,7 @@ describe("live usage", () => {
     expect(outOfMemory(p)).toBe(undefined)
   })
 
-  test("use close to the limit is no note: only the kubelet's OOMKilled is", () => {
+  test("use close to the limit is no note: only a stop over it is", () => {
     const limits = { cpu: 100, memory: 256 * MiB }
     expect(notesFor({ pod: pod("w"), cpu: 99, memory: 255 * MiB }, {}, limits)).toStrictEqual([])
     // Above the request matters only without a limit: with one, the limit is the wall.

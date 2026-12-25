@@ -45,7 +45,16 @@ function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): C
     (c) => c.target.kind === target.kind && c.target.name === target.name,
   )
   return (
-    found ?? { target, state: "unknown", scheduledBy: [], points: [], backedUp: false, errors: [] }
+    found ?? {
+      target,
+      state: "unknown",
+      health: "idle",
+      scheduledBy: [],
+      inProject: false,
+      points: [],
+      backedUp: false,
+      errors: [],
+    }
   )
 }
 

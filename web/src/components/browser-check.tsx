@@ -3,7 +3,7 @@ import { useEffect } from "react"
 import type { Schemas } from "@/api/client"
 import { useSeen } from "@/lib/in-view"
 import { store } from "@/lib/stores"
-import { domainIn, verdictOf } from "@/model/address-reach"
+import { settledBy, verdictOf } from "@/model/address-reach"
 import { severity } from "@/model/severity"
 import { CHECK_EVERY, check, checkUrl, due, type BrowserCheck } from "@/model/browser-check"
 
@@ -43,7 +43,7 @@ const httpsUrl = (address?: string) => (address ? checkUrl(address, true) : unde
  * checked again when the diagnoses were read again (`readAt`), at most once a minute. */
 export function useVerdicts(diagnoses: Diagnosis[], readAt: number) {
   const results = checks.useValue()
-  const urls = diagnoses.flatMap((d) => httpsUrl(domainIn(d)) ?? []).join(" ")
+  const urls = diagnoses.flatMap((d) => httpsUrl(settledBy(d)) ?? []).join(" ")
   useEffect(() => {
     for (const url of urls.split(" ").filter(Boolean))
       if (due(checks.get().get(url), Date.now())) start(url)

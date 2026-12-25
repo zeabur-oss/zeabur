@@ -4,10 +4,12 @@ import type { Schemas } from "@/api/client"
 import {
   diskShare,
   fillHealth,
+  fillShows,
   memoryParts,
   memoryPressure,
   memoryReserved,
   memoryUsed,
+  type Fill,
 } from "@/model/node-health"
 import { databaseFill, missingReason, volumeFill } from "@/model/volume-use"
 
@@ -157,4 +159,17 @@ describe("a node with a system reserve (#1854)", () => {
   test("without pods listed there is nothing reserved to show", () => {
     expect(memoryReserved({ ...node(0, "False"), requests: undefined })).toBeUndefined()
   })
+})
+
+test("a bar of a server shows what the server says about that room", () => {
+  const issues: Schemas.NodeIssue[] = [
+    { kind: "memoryFull", health: "warn" },
+    { kind: "reservedCpu", health: "warn" },
+  ]
+  const full = { issues }
+  const fill = (basis: Fill["basis"]): Fill => ({ basis, amount: 1, whole: 1, share: 1 })
+  expect(fillShows(full, "memory", fill("used"))).toBe("warn")
+  expect(fillShows(full, "disk", fill("used"))).toBe("ok")
+  expect(fillShows(full, "cpu", fill("used"))).toBe("ok")
+  expect(fillShows(full, "cpu", fill("reserved"))).toBe("warn")
 })

@@ -177,6 +177,7 @@ fn container_status(status: &ContainerStatus, init: bool) -> ContainerStatusSumm
 
 fn termination(terminated: &ContainerStateTerminated) -> ContainerTermination {
     ContainerTermination {
+        out_of_memory: terminated.reason.as_deref() == Some("OOMKilled"),
         reason: terminated.reason.clone(),
         exit_code: terminated.exit_code,
         started_at: terminated.started_at.as_ref().map(|time| time.0),

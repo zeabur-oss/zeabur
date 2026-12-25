@@ -116,6 +116,13 @@ pub struct Diagnosis {
     pub container: String,
     /// The pods it was seen in, sorted.
     pub pods: Vec<String>,
+    /// The address it is about, as its trace names it; absent for what is about no address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// A browser that reaches `address` shows that it is no problem: a CDN or a proxy is in front,
+    /// or only the person's own network knows the name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub settled_by_browser: bool,
     /// The cause, in one sentence.
     pub cause: Message,
     /// Why: the rule that applies, with this occurrence's numbers where Zeabur knows them.

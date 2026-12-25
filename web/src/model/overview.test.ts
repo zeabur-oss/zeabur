@@ -6,7 +6,6 @@ import type { Event } from "@/model/service"
 
 type Diagnosis = Schemas.Diagnosis
 type Rollout = Schemas.RolloutProgress
-type Route = Schemas.RouteTraceView
 
 const diagnosis = (
   kind: Diagnosis["kind"],
@@ -29,29 +28,6 @@ const imagePull = diagnosis("imagePull", "notFound", {
   pods: ["web-1"],
   evidence: [{ kind: "Event", name: "b1" }],
 })
-
-const hop = (step: Schemas.HopStep, status: Schemas.HopStatus): Schemas.Hop => ({
-  step,
-  status,
-  message: { key: `trace.${step}` },
-})
-
-const route = (
-  kind: Route["kind"],
-  address: string,
-  hops: Schemas.Hop[],
-  status: Route["status"] = hops.some((h) => h.status === "failed") ? "failed" : "ok",
-): Route => ({ kind, address, hops, status, via: { kind: "Service", name: "web" } })
-
-const blogDomain = route("domain", "blog.example.com", [
-  hop("dns", "unknown"),
-  hop("service", "ok"),
-  hop("ready", "failed"),
-])
-const privateAddress = route("private", "web.blog.svc.cluster.local", [
-  hop("service", "ok"),
-  hop("ready", "failed"),
-])
 
 const event = (name: string, reason: string, pod: string, type = "Warning"): Event => ({
   id: `projects/blog/events/${name}`,
@@ -78,59 +54,9 @@ const rollout = (more: Partial<Rollout>): Rollout => ({
   ...more,
 })
 
-describe("a service's overview", () => {
-  test("an address waits on the problem that leaves the service without a ready replica", () => {
-    const o = overviewOf(
-      { diagnoses: [imagePull], stopped: false },
-      undefined,
-      [blogDomain, privateAddress],
-      [],
-    )
-    expect(o.waiting.get("blog.example.com")).toBe("cause")
-    expect(o.waiting.get("web.blog.svc.cluster.local")).toBe("cause")
-  })
-
-  test("leaves an address red when its own hop fails", () => {
-    const wrongPort = route("domain", "shop.example.com", [
-      hop("targetPort", "failed"),
-      hop("ready", "failed"),
-    ])
-    const o = overviewOf({ diagnoses: [imagePull], stopped: false }, undefined, [wrongPort], [])
-    expect(o.waiting.size).toBe(0)
-  })
-
-  test("says an address of a service scaled to zero waits for it, without a cause", () => {
-    const o = overviewOf({ diagnoses: [], stopped: true }, undefined, [privateAddress], [])
-    expect(o.waiting.get("web.blog.svc.cluster.local")).toBe("stopped")
-  })
-
-  test("an address the cluster could not check waits while no replica is ready", () => {
-    const unverified = route("domain", "blog.example.com", [hop("dns", "unknown")], "unknown")
-    const o = overviewOf(
-      { diagnoses: [], stopped: false, replicas: { desired: 1, ready: 0 } },
-      undefined,
-      [unverified],
-      [],
-    )
-    expect(o.waiting.get("blog.example.com")).toBe("noReplica")
-    const some = overviewOf(
-      { diagnoses: [], stopped: false, replicas: { desired: 2, ready: 1 } },
-      undefined,
-      [unverified],
-      [],
-    )
-    expect(some.waiting.size).toBe(0)
-  })
-
-  test("without a diagnosis or a known reason, an address stays not reachable", () => {
-    const o = overviewOf({ diagnoses: [], stopped: false }, undefined, [privateAddress], [])
-    expect(o.waiting.size).toBe(0)
-  })
-})
-
 describe("a rollout on the overview", () => {
   const shown = (r: Rollout | undefined, diagnoses: Diagnosis[] = []) =>
-    overviewOf({ diagnoses, stopped: false }, r, [], []).rollout
+    overviewOf(diagnoses, r, []).rollout
 
   test("gets a card only while it moves by itself", () => {
     expect(shown(rollout({}))).toStrictEqual({ as: "card" })
@@ -170,12 +96,7 @@ describe("warnings on the overview", () => {
     const failed = event("b1", "Failed", "web-1")
     const other = event("x", "BackOff", "web-2")
     const normal = event("n", "Pulled", "web-1", "Normal")
-    const o = overviewOf(
-      { diagnoses: [imagePull], stopped: false },
-      undefined,
-      [],
-      [backOff, failed, other, normal],
-    )
+    const o = overviewOf([imagePull], undefined, [backOff, failed, other, normal])
     expect(o.warnings).toStrictEqual([other])
   })
 

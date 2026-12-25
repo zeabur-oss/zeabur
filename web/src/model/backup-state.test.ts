@@ -14,6 +14,8 @@ const run = (outcome: Schemas.BackupOutcome, over: Partial<Schemas.BackupRun> = 
     ...over,
   }) as Schemas.BackupRun
 
+const HEALTH: Partial<Record<Schemas.BackupState, Schemas.Health>> = { unknown: "idle" }
+
 const coverage = (
   state: Schemas.BackupState,
   points: Schemas.BackupRun[],
@@ -21,7 +23,9 @@ const coverage = (
 ): Schemas.BackupCoverage => ({
   target: { kind, name: "data" },
   state,
+  health: HEALTH[state] ?? "warn",
   scheduledBy: [],
+  inProject: false,
   points,
   backedUp: false,
   errors: [],
@@ -31,7 +35,7 @@ describe("a target's state badge", () => {
   test("failing stays failing when only running backups are kept", () => {
     expect(stateBadge(echoT, coverage("failing", [run("running")]))).toEqual({
       pill: true,
-      health: "fail",
+      health: "warn",
       label: "backups.failed",
       dot: true,
     })

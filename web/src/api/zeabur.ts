@@ -2829,15 +2829,19 @@ export type BackupRun = {
 }
 
 /**
- * How a target's backups stand, worked out once so every screen shows the same answer.
+ * How the backups of a volume, a project or a database stand, worked out once so every screen
+ * shows the same answer.
  */
 export type BackupState = (typeof BackupState)[keyof typeof BackupState]
 
 export const BackupState = {
   ok: "ok",
   failing: "failing",
+  stalled: "stalled",
   waiting: "waiting",
   unscheduled: "unscheduled",
+  off: "off",
+  notInstalled: "notInstalled",
   unknown: "unknown",
 } as const
 
@@ -2852,6 +2856,10 @@ export type BackupCoverage = {
    * unreadable object may be a schedule or a later run of it.
    */
   errors: Status[]
+  /** How `state` shows. */
+  health: Health
+  /** The backups of the whole project copy it too. */
+  inProject: boolean
   /**
    * Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
    * every unreadable one that names it.
@@ -2984,6 +2992,8 @@ export type BackupProject = {
   data: ProjectData[]
   /** What could not be read of the project's backups. */
   errors: Status[]
+  /** How its backups show, all of them together. */
+  health: Health
   /** The backups it can be restored from, newest first, partly failed ones too. */
   points: ProjectRestorePoint[]
   /** The project's namespace. */
@@ -3121,12 +3131,14 @@ export type VerdictState = (typeof VerdictState)[keyof typeof VerdictState]
 export const VerdictState = {
   notInstalled: "notInstalled",
   unknown: "unknown",
+  serverUnavailable: "serverUnavailable",
   noLocation: "noLocation",
   locationUnavailable: "locationUnavailable",
   noSchedule: "noSchedule",
   paused: "paused",
   waiting: "waiting",
   failed: "failed",
+  partiallyFailed: "partiallyFailed",
   running: "running",
   ok: "ok",
 } as const
@@ -3136,8 +3148,8 @@ export const VerdictState = {
  */
 export type BackupVerdict = {
   /**
-   * The backup it is about: the newest one with a known outcome, for `failed`, `running`
-   * and `ok`.
+   * The backup it is about: the newest one with a known outcome, for `failed`,
+   * `partiallyFailed`, `running` and `ok`.
    * @nullable
    */
   backup?: string | null
@@ -3145,8 +3157,8 @@ export type BackupVerdict = {
   /** How it shows. */
   health: Health
   /**
-   * For `failed` and `locationUnavailable`: when the first backup of the current run of
-   * failures started. Absent when none has failed yet.
+   * For `failed`, `partiallyFailed` and `locationUnavailable`: when the first backup of the
+   * current run of failures started. Absent when none has failed yet.
    * @nullable
    */
   since?: string | null
@@ -4856,8 +4868,6 @@ export type ClusterBackups = {
   restores: ListedVeleroRestore
   /** When they run. */
   schedules: ListedVeleroSchedule
-  /** A Deployment of Velero's server is `Available`. Without one, no schedule runs. */
-  serverAvailable: boolean
   /**
    * How many backups there are; absent when `backups` was not read.
    * @minimum 0
@@ -7090,6 +7100,8 @@ export type ContainerTermination = {
    * @nullable
    */
   message?: string | null
+  /** The kernel stopped it because it went over its memory limit. */
+  outOfMemory?: boolean
   /**
    * `Error`, `Completed`, `OOMKilled`, `ContainerCannotRun`, …
    * @nullable
@@ -7389,22 +7401,6 @@ export type DatabaseArchiveFailure = {
 }
 
 /**
- * Whether a database is still being backed up.
- */
-export type DatabaseBackupState = (typeof DatabaseBackupState)[keyof typeof DatabaseBackupState]
-
-export const DatabaseBackupState = {
-  ok: "ok",
-  failing: "failing",
-  stalled: "stalled",
-  waiting: "waiting",
-  unscheduled: "unscheduled",
-  off: "off",
-  notInstalled: "notInstalled",
-  unknown: "unknown",
-} as const
-
-/**
  * How a database's backups stand.
  */
 export type DatabaseBackupStanding = {
@@ -7421,6 +7417,8 @@ export type DatabaseBackupStanding = {
    * @nullable
    */
   failingSince?: string | null
+  /** How `state` shows. */
+  health: Health
   /**
    * Why, in the provider's words.
    * @nullable
@@ -7440,7 +7438,7 @@ export type DatabaseBackupStanding = {
   /** The names of its backups that have stalled. */
   stalled?: string[]
   /** Whether it is still being backed up. */
-  state: DatabaseBackupState
+  state: BackupState
 }
 
 /**
@@ -8427,6 +8425,11 @@ export const DiagnosisSeverity = {
  * One explained failure: of a service's container, or of the cluster under it.
  */
 export type Diagnosis = {
+  /**
+   * The address it is about, as its trace names it; absent for what is about no address.
+   * @nullable
+   */
+  address?: string | null
   /** The cause, in one sentence. */
   cause: Message
   /** `cause` says only what is seen: nothing the cluster records tells why. */
@@ -8460,6 +8463,11 @@ export type Diagnosis = {
   portFix?: PortFix | null
   /** What to change, or read, to remove the cause. */
   remedy: Remedy
+  /**
+   * A browser that reaches `address` shows that it is no problem: a CDN or a proxy is in front,
+   * or only the person's own network knows the name.
+   */
+  settledByBrowser?: boolean
   /** How much it matters. */
   severity: DiagnosisSeverity
   /** Why: the rule that applies, with this occurrence's numbers where Zeabur knows them. */
@@ -8988,6 +8996,7 @@ export type FalcoAlert = {
   pod?: string | null
   /** The rule that fired (`Terminal shell in container`). */
   rule: string
+  service?: WorkloadRef | null
   /** How serious Falco's rule says it is. */
   severity: FalcoSeverity
   /** Falco's event source (`syscall`, `k8s_audit`). */
@@ -14371,6 +14380,17 @@ export type RolloutProgress = {
 }
 
 /**
+ * Why an address does not answer when the way to it is fine: the service behind it.
+ */
+export type WaitsFor = (typeof WaitsFor)[keyof typeof WaitsFor]
+
+export const WaitsFor = {
+  problem: "problem",
+  stopped: "stopped",
+  replica: "replica",
+} as const
+
+/**
  * The way to one address of a service.
  */
 export type RouteTrace = {
@@ -14385,6 +14405,7 @@ export type RouteTrace = {
   status: HopStatus
   /** The object that makes the address: the Ingress, `HTTPRoute` or Service. */
   via: ObjectReference
+  waitsFor?: WaitsFor | null
 }
 
 /**
@@ -15209,6 +15230,7 @@ export type TimelineEntry = {
   message: Message
   release?: ReleaseRef | null
   revert?: PlanRequest | null
+  severity?: DiagnosisSeverity | null
   /** The workload. */
   workload: WorkloadRef
   writer?: Writer | null
@@ -17825,7 +17847,8 @@ export const getGetProjectAlertsUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary Falco's recent alerts about a project's pods, newest first, read as the person.
+ * @summary Falco's recent alerts about a project's pods, newest first, each with its service, read as the
+person.
  */
 export const getProjectAlerts = async (
   project: ProjectName,

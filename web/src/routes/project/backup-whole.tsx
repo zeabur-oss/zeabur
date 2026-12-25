@@ -9,7 +9,6 @@ import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import type { DatabaseRow, DiskRow } from "@/model/project-backups"
-import type { Health } from "@/model/service"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
@@ -43,33 +42,24 @@ function useWhole(project: string, data: Data | undefined, rows: (DatabaseRow | 
   const { t, locale } = useI18n()
   const cluster = data?.cluster
   const own = data?.coverage.find((c) => c.target.kind === "namespace" && c.target.name === project)
-  if (!cluster)
+  if (!cluster || !own)
     return { title: t("dataBackups.wholeUnknown"), health: "idle" as const, sub: undefined }
+  const { health } = own
   if (cluster.type === "noVelero" || cluster.type === "notCovered")
+    return { title: t("dataBackups.notBackedUp"), health, sub: t("dataBackups.wholeNone") }
+  const held = holds(t, rows)
+  const failed = own.state === "failing"
+  if (!own.restorableTo)
     return {
-      title: t("dataBackups.notBackedUp"),
-      health: "warn" as const,
-      sub: t("dataBackups.wholeNone"),
+      title: t(failed ? "dataBackups.wholeFailed" : "dataBackups.waiting"),
+      health,
+      sub: held,
     }
-  const failed = cluster.type === "last" && cluster.outcome !== "succeeded"
-  return standingWords(t, locale, own?.restorableTo ?? undefined, failed, holds(t, rows))
-}
-
-function standingWords(
-  t: Translate,
-  locale: string,
-  to: string | undefined,
-  failed: boolean,
-  held: string,
-): { title: string; health: Health; sub: string } {
-  if (!to)
-    return failed
-      ? { title: t("dataBackups.wholeFailed"), health: "warn", sub: held }
-      : { title: t("dataBackups.waiting"), health: "progress", sub: held }
-  const title = t("dataBackups.canRestoreTo", formatDayTime(to, locale))
-  return failed
-    ? { title, health: "warn", sub: [t("dataBackups.wholeFailed"), held].join(t("common.gap")) }
-    : { title, health: "ok", sub: held }
+  return {
+    title: t("dataBackups.canRestoreTo", formatDayTime(own.restorableTo, locale)),
+    health,
+    sub: failed ? [t("dataBackups.wholeFailed"), held].join(t("common.gap")) : held,
+  }
 }
 
 /** What the whole-project backup copies: the files of a disk only where the server says so. */

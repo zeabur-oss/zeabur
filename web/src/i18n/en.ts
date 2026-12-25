@@ -3588,7 +3588,10 @@ export const en = {
     "A backup location is set, but no schedule runs backups yet.",
   "clusterBackups.verdict.paused": "Backups are paused.",
   "clusterBackups.verdict.waiting": "Backups are set up. None has run yet.",
+  "clusterBackups.verdict.serverUnavailable":
+    "Velero isn't running, so scheduled backups don't run.",
   "clusterBackups.verdict.failed": "The last backup didn't finish.",
+  "clusterBackups.verdict.partiallyFailed": "The last backup left some items out.",
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
   "clusterBackups.verdict.unknown":
@@ -3778,11 +3781,11 @@ export const en = {
   "clusterBackups.cause.other": (name: string) => `${name} can't be used`,
   "clusterBackups.cause.since": (what: string, since: string) =>
     `${what}. No new backup since ${since}`,
-  "clusterBackups.cause.serverDown": "Velero isn't running, so scheduled backups don't run",
+  "clusterBackups.cause.serverUnavailable": "Velero isn't running, so scheduled backups don't run",
   "clusterBackups.cause.noLocation": "Nowhere to keep backups yet, so projects have none",
   "clusterBackups.cause.noSchedule": "No schedule, so nothing is backed up on its own",
   "clusterBackups.cause.failed": "The last backup failed",
-  "clusterBackups.cause.partial": "The last backup left some items out",
+  "clusterBackups.cause.partiallyFailed": "The last backup left some items out",
   "clusterBackups.cause.paused": "The schedule is paused",
   "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
   "clusterBackups.cause.unknown": "Some backups couldn't be read, so what is safe isn't known",

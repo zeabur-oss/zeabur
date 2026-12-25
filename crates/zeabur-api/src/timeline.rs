@@ -5,7 +5,7 @@ use axum::extract::{RawQuery, State};
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::{WorkloadKind, WorkloadRef, id};
+use zeabur_model::{Health, WorkloadKind, WorkloadRef, id};
 use zeabur_plan::releases::History;
 use zeabur_timeline::{Sources, Timeline, TimelineEntry, newest, of_workload};
 
@@ -13,7 +13,7 @@ use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::problems::allowed;
-use crate::projects::not_found;
+use crate::projects::{ProjectRead, not_found};
 
 pub(crate) async fn history(
     cluster: &dyn Cluster,
@@ -36,6 +36,16 @@ pub(crate) async fn history(
             unreadable,
         )?,
     ))
+}
+
+/// The health of `workload`, as every page of the project shows it. A Job that its CronJob made
+/// has none of its own, which reads as `idle`.
+pub(crate) fn health_of(read: &ProjectRead, workload: &WorkloadRef) -> Health {
+    let services = &read.document.project.services;
+    services
+        .iter()
+        .find(|s| s.workload.kind == workload.kind && s.workload.name == workload.name)
+        .map_or(Health::Idle, |s| s.status.health)
 }
 
 /// The query of [`project`] (for the description; parsed by [`Shown`]).
@@ -109,7 +119,8 @@ pub(crate) async fn project(
     let mut items = Vec::new();
     for workload in zeabur_graph::workloads(&read.snapshot) {
         if shown.holds(&workload.reference()) {
-            items.extend(of_workload(&sources, workload, &mut unreadable)?);
+            let health = health_of(&read, &workload.reference());
+            items.extend(of_workload(&sources, workload, health, &mut unreadable)?);
         }
     }
     if shown.changes {
@@ -156,7 +167,12 @@ pub(crate) async fn service(
         events: &read.events,
         history: &history,
     };
-    let (items, truncated) = newest(of_workload(&sources, workload, &mut unreadable)?);
+    let (items, truncated) = newest(of_workload(
+        &sources,
+        workload,
+        health_of(&read, &workload.reference()),
+        &mut unreadable,
+    )?);
     Ok(Json(Timeline {
         id: format!("{}/timeline", id::service(&project, workload_kind, &name)),
         items,

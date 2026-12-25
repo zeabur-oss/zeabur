@@ -94,9 +94,7 @@ function actionOf(d: Diagnosis): DiagnosisAction {
   // A service's own diagnosis is never done on the cluster's pages.
   const remedy = d.remedy === "seeComponents" || d.remedy === "seeNodes" ? "readEvents" : d.remedy
   const action = remedyAction[remedy]
-  const address = d.cause.params?.address
-  if (action.tab === "networking" && typeof address === "string")
-    return { ...action, domain: address }
+  if (action.tab === "networking" && d.address) return { ...action, domain: d.address }
   return action.tab === "logs" || action.tab === "events" ? { ...action, pod: d.pods[0] } : action
 }
 
@@ -151,7 +149,7 @@ function diagnosisText(
 }
 
 export const diagnosisKey = (d: Diagnosis) =>
-  [d.kind, d.container, d.cause.key, d.cause.params?.address].join("/")
+  [d.kind, d.container, d.cause.key, d.address].join("/")
 
 interface AboutDiagnosis {
   d: Diagnosis

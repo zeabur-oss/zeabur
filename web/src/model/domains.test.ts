@@ -184,12 +184,12 @@ test("a domain with a broken path shows that path, whichever Service is checked 
   const checked = (
     backend: string,
     status: Schemas.HopStatus,
-    { ingress = "web", step = "targetPort" as Schemas.HopStep } = {},
+    { ingress = "web", waitsFor }: { ingress?: string; waitsFor?: Schemas.WaitsFor } = {},
   ) => ({
     address: "a.example.com",
     via: { kind: "Ingress", name: ingress },
     status,
-    hops: [{ step, status, message: { key: "trace.step.ready" as const } }],
+    waitsFor,
     backend,
   })
   const of = (...routes: ReturnType<typeof checked>[]) =>
@@ -197,7 +197,9 @@ test("a domain with a broken path shows that path, whichever Service is checked 
   expect(of(checked("web", "ok"), checked("api", "failed"))).toBe("api")
   expect(of(checked("web", "ok"), checked("api", "unknown"))).toBe("api")
   expect(of(checked("web", "ok"), checked("docs", "failed", { ingress: "docs" }))).toBe("web")
-  expect(of(checked("web", "failed", { step: "ready" }), checked("api", "failed"))).toBe("api")
+  expect(of(checked("web", "failed", { waitsFor: "problem" }), checked("api", "failed"))).toBe(
+    "api",
+  )
   expect(of()).toBeUndefined()
 })
 

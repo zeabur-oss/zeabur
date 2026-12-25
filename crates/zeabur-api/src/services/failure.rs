@@ -473,7 +473,7 @@ pub(crate) async fn of_service(
         events: &read.events,
         history: &history,
     };
-    let entries = of_workload(&sources, workload, &mut errors)?;
+    let entries = of_workload(&sources, workload, service.status.health, &mut errors)?;
     let configuration = last_writes(&read_by(service), &read.snapshot);
     let complete = errors.len() == refused && configuration.iter().all(Option::is_some);
     let pods = failing(service);

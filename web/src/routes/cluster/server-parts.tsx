@@ -14,7 +14,7 @@ import { useT } from "@/i18n"
 import { useCopied } from "@/lib/copy"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import { BAR_LIMITS, nodeFill, type Fill } from "@/model/node-health"
+import { fillShows, nodeFill, type Fill } from "@/model/node-health"
 import {
   MaintainButton,
   NodeDialog,
@@ -139,12 +139,35 @@ export function useFillText() {
 }
 
 /** The colour of a share in text. */
-export const fullTone = ({ share }: Fill) =>
-  share >= BAR_LIMITS.severe
-    ? "text-fail-strong"
-    : share >= BAR_LIMITS.warning
-      ? "text-warn-strong"
-      : undefined
+export function fullTone(node: NodeView, room: Room, fill: Fill) {
+  const health = fillShows(node, room, fill)
+  if (health === "fail") return "text-fail-strong"
+  return health === "warn" ? "text-warn-strong" : undefined
+}
+
+/** How full a room of a node is. The bar colours itself by share, so its limits stand for what the
+ * server says. */
+export function FillBar({
+  node,
+  room,
+  fill,
+  segments,
+}: {
+  node: NodeView
+  room: Room
+  fill?: Fill
+  segments: number
+}) {
+  const health = fill && fillShows(node, room, fill)
+  return (
+    <SegmentedBar
+      value={fill?.share ?? 0}
+      segments={segments}
+      warning={health === "warn" ? 0 : Infinity}
+      severe={health === "fail" ? 0 : Infinity}
+    />
+  )
+}
 
 /** CPU, memory and disk as bars. A figure nobody measured is a dash, never zero. */
 export function ServerMeters({ node }: { node: NodeView }) {
@@ -158,12 +181,7 @@ export function ServerMeters({ node }: { node: NodeView }) {
           <div key={room} className="contents">
             <dt className="text-secondary">{t(`cluster.${room}`)}</dt>
             <dd>
-              <SegmentedBar
-                value={fill?.share ?? 0}
-                segments={32}
-                warning={BAR_LIMITS.warning}
-                severe={BAR_LIMITS.severe}
-              />
+              <FillBar node={node} room={room} fill={fill} segments={32} />
             </dd>
             <dd className="text-right text-main tabular-nums">
               {fill ? (

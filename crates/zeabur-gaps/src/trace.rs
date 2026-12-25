@@ -50,7 +50,7 @@ use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{
     AddressKind, CertificateCheck, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord,
     DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt,
-    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
+    Message, ObjectReference, RouteTrace, Service, WaitsFor, is_sslip, reads_as_address,
 };
 
 use crate::diagnose::fault::{fault, remedy, variant};
@@ -529,7 +529,28 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
             hops,
         ));
     }
+    for trace in &mut out {
+        trace.waits_for = waits_for(trace, service);
+    }
     out
+}
+
+/// What the address of `trace` waits for in `service`. Without a ready replica nothing answers
+/// there, also where a hop before it could not be checked. A hop that failed before the replicas
+/// is the address's own problem.
+fn waits_for(trace: &RouteTrace, service: &Service) -> Option<WaitsFor> {
+    let failed = trace.first_failure().map(|hop| hop.step);
+    if failed.is_some_and(|step| step != HopStep::Ready) {
+        return None;
+    }
+    if failed.is_some() && !service.diagnoses.is_empty() {
+        return Some(WaitsFor::Problem);
+    }
+    match service.workload.replicas? {
+        replicas if replicas.desired == 0 => Some(WaitsFor::Stopped),
+        replicas if replicas.ready == 0 => Some(WaitsFor::Replica),
+        _ => None,
+    }
 }
 
 fn finish(kind: AddressKind, address: String, via: ObjectReference, hops: Vec<Hop>) -> RouteTrace {
@@ -546,6 +567,7 @@ fn finish(kind: AddressKind, address: String, via: ObjectReference, hops: Vec<Ho
         via,
         hops,
         status,
+        waits_for: None,
         domain: None,
     }
 }
@@ -1192,6 +1214,7 @@ fn failed_hop(trace: &RouteTrace, hop: &Hop, service: &Service) -> Option<Diagno
             })
     };
     let mut found = address_problem(kind, DiagnosisSeverity::Fail, sentence);
+    found.address = Some(trace.address.clone());
     found.evidence.clone_from(&hop.evidence);
     found.caused_by =
         (variant == Some("controllerDown")).then(|| ComponentKind::IngressController.problem());
@@ -1246,6 +1269,8 @@ fn domain_problem(trace: &RouteTrace, service: &Service) -> Option<Diagnosis> {
         .with("records", records.join(", "))
     };
     let mut found = address_problem(DiagnosisKind::Domain, severity, sentence);
+    found.address = Some(trace.address.clone());
+    found.settled_by_browser = true;
     found.evidence = vec![trace.via.clone().into()];
     Some(found)
 }
@@ -1277,6 +1302,8 @@ fn address_problem(
         last_seen_at: None,
         caused_by: None,
         port_fix: None,
+        address: None,
+        settled_by_browser: false,
         cause_unknown: false,
     }
 }
