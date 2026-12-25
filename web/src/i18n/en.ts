@@ -4764,7 +4764,6 @@ export const en = {
   "db.hide": "Hide",
   "db.inSecret": (secret: string) => `In secret ${secret}`,
   "db.revealFailed": "Couldn't read the secret.",
-  "db.commands": "Commands",
   "db.command.describe": "The database object",
   "db.command.shell": "A shell in the database",
   "dbBackups.restorableTo": (at: string) => `Restorable to ${at}`,

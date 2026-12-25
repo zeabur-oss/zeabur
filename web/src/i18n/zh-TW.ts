@@ -4325,7 +4325,6 @@ export const zhTW: Messages = {
   "db.hide": "隱藏",
   "db.inSecret": (secret) => `存放在機密變數 ${secret}`,
   "db.revealFailed": "無法讀取此機密變數。",
-  "db.commands": "指令",
   "db.command.describe": "資料庫物件",
   "db.command.shell": "進入資料庫的 Shell",
   "dbBackups.restorableTo": (at) => `可還原到${latinStart(at)}${at}`,

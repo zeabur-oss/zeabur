@@ -78,36 +78,38 @@ export function ObjectStorageSettings({
   const planner = useDraftPlanner(project, reset)
   return (
     <ReadOnlySettings value={!!renaming.tool || !gate.open}>
-      <WhyFixed tool={renaming.tool} gate={gate} />
-      <Version project={project} store={store} />
-      <DiskGroup
-        project={project}
-        owned={store}
-        label={t("disk.size")}
-        value={value.storage}
-        onChange={(storage) => change({ storage })}
-      />
-      <SettingsGroup title={t("settings.group.advanced")}>
-        <YamlRow project={project} root={storeRef(store)} />
-      </SettingsGroup>
-      <NameAndDeletion
-        renaming={renaming}
-        createdAt={store.createdAt}
-        name={value.name}
-        onName={(name) => change({ name })}
-        remove={{ label: t("s3.delete"), hint: t("settings.deleteHint"), onDelete }}
-      />
-      <EditBar
-        said={said}
-        onDiscard={reset}
-        onReview={() =>
-          planner.ask(plan(), {
-            title: t("draft.title", store.name),
-            summary: summaryOf(t, said),
-          })
-        }
-      />
-      {planner.dialog}
+      <div className="flex min-w-0 flex-col gap-8">
+        <WhyFixed tool={renaming.tool} gate={gate} />
+        <Version project={project} store={store} />
+        <DiskGroup
+          project={project}
+          owned={store}
+          label={t("disk.size")}
+          value={value.storage}
+          onChange={(storage) => change({ storage })}
+        />
+        <SettingsGroup title={t("settings.group.advanced")}>
+          <YamlRow project={project} root={storeRef(store)} />
+        </SettingsGroup>
+        <NameAndDeletion
+          renaming={renaming}
+          createdAt={store.createdAt}
+          name={value.name}
+          onName={(name) => change({ name })}
+          remove={{ label: t("s3.delete"), hint: t("settings.deleteHint"), onDelete }}
+        />
+        <EditBar
+          said={said}
+          onDiscard={reset}
+          onReview={() =>
+            planner.ask(plan(), {
+              title: t("draft.title", store.name),
+              summary: summaryOf(t, said),
+            })
+          }
+        />
+        {planner.dialog}
+      </div>
     </ReadOnlySettings>
   )
 }

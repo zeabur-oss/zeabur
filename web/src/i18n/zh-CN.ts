@@ -4311,7 +4311,6 @@ export const zhCN: Messages = {
   "db.hide": "隐藏",
   "db.inSecret": (secret) => `存放在机密变量 ${secret}`,
   "db.revealFailed": "无法读取此机密变量。",
-  "db.commands": "命令",
   "db.command.describe": "数据库对象",
   "db.command.shell": "进入数据库的 Shell",
   "dbBackups.restorableTo": (at) => `可还原到${latinStart(at)}${at}`,

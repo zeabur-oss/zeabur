@@ -88,5 +88,7 @@ test("a suggestion Zeabur can't apply says what to change, and links to the YAML
     .getByRole("button", { name: "View" })
     .click()
   const drawer = page.getByRole("dialog")
-  await expect(drawer.getByRole("link", { name: "Edit YAML" })).toBeVisible()
+  await drawer.getByRole("link", { name: "Edit YAML" }).click()
+  await expect(page.getByRole("textbox", { name: "YAML of StatefulSet/db" })).toBeVisible()
+  await expect(page.getByRole("navigation", { name: "Objects of db" })).toBeVisible()
 })

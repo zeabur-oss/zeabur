@@ -282,6 +282,23 @@ test("several settings of a database are reviewed together", async ({ page }) =>
   await expect(main.getByRole("textbox", { name: "Display name" })).toHaveValue("")
 })
 
+test("a database's settings lead to its objects, and ask before edits are lost", async ({
+  page,
+}) => {
+  await page.goto("/projects/shop/databases/postgresql/orders?tab=settings")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("kubectl")
+  await main.getByRole("textbox", { name: "Display name" }).fill("Order book")
+  await main.getByRole("link", { name: "Open YAML" }).click()
+  const leaving = page.getByRole("dialog", { name: "Leave without saving?" })
+  await leaving.getByRole("button", { name: "Stay" }).click()
+  await expect(main.getByRole("textbox", { name: "Display name" })).toHaveValue("Order book")
+  await main.getByRole("link", { name: "Open YAML" }).click()
+  await leaving.getByRole("button", { name: "Discard and leave" }).click()
+  await expect(page.getByRole("heading", { level: 1, name: "Kubernetes objects" })).toBeVisible()
+  await expect(main.getByRole("link", { name: /\bCluster\b/ }).first()).toBeVisible()
+})
+
 interface Listed {
   services: {
     kind: string

@@ -254,12 +254,6 @@ export function EditBar({
   })
   const [first] = said
   if (first === undefined) return null
-  if (leaving.status === "blocked")
-    return (
-      <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
-        {t("draft.leaveBody", said.length)}
-      </LeaveDialog>
-    )
   const alone = said.length === 1
   return (
     <div className="sticky bottom-3 z-10">
@@ -283,6 +277,11 @@ export function EditBar({
           </>
         }
       />
+      {leaving.status === "blocked" ? (
+        <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
+          {t("draft.leaveBody", said.length)}
+        </LeaveDialog>
+      ) : null}
     </div>
   )
 }
