@@ -41,6 +41,29 @@ test("backups that could not be read do not read as no backup", async ({ page })
   await expect(backups(page).getByRole("button", { name: /Start backups|Set up/ })).toHaveCount(0)
 })
 
+test("a backup that is not in the storage location of today is not offered to restore", async ({
+  page,
+}) => {
+  const places = [{ location: { destination: "s3://old-bucket/pg" } }, {}]
+  await page.route("**/api/v1/projects/lab/databases", async (route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as Schemas.ProjectDatabases
+    for (const run of list.items.find((db) => db.name === "pg")?.backups.runs.slice(1, 3) ?? []) {
+      delete run.restoreFrom
+      delete run.location
+      Object.assign(run, places.shift())
+    }
+    await route.fulfill({ response, json: list })
+  })
+  await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
+  const main = page.getByRole("main")
+  const row = (text: string) => main.getByRole("listitem").filter({ hasText: text })
+  await expect(row("s3://old-bucket/pg")).toContainText("earlier storage location")
+  await expect(row("s3://old-bucket/pg").getByRole("button")).toHaveCount(0)
+  await expect(row("Can't tell where this backup is stored").getByRole("button")).toHaveCount(0)
+  await expect(row("Oct 23").getByRole("button", { name: /^Restore the backup of/ })).toBeVisible()
+})
+
 test("each engine offers only what its operator can do", async ({ page }) => {
   await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
   await expect(backups(page)).toContainText("Restorable to")

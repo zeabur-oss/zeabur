@@ -2711,6 +2711,19 @@ export type Status = {
 }
 
 /**
+ * Where a backup is stored.
+ */
+export type BackupLocation = {
+  /** The bucket and folder, such as `s3://backups/shop`. */
+  destination: string
+  /**
+   * The S3 endpoint; absent for the default one of the provider.
+   * @nullable
+   */
+  endpoint?: string | null
+}
+
+/**
  * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
  *
  * Every value the API returns carries one, so a client can always show which object to open,
@@ -2819,6 +2832,7 @@ export type BackupRun = {
    * @nullable
    */
   finishedAt?: string | null
+  location?: BackupLocation | null
   /**
    * The provider's message, for a failure.
    * @nullable
@@ -3143,6 +3157,8 @@ export const VerdictState = {
   locationUnavailable: "locationUnavailable",
   noSchedule: "noSchedule",
   paused: "paused",
+  scheduleRefused: "scheduleRefused",
+  missed: "missed",
   waiting: "waiting",
   failed: "failed",
   running: "running",
@@ -3163,8 +3179,19 @@ export type BackupVerdict = {
   /** How it shows. */
   health: Health
   /**
+   * Velero's own words, for `scheduleRefused`.
+   * @nullable
+   */
+  reason?: string | null
+  /**
+   * The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+   * @nullable
+   */
+  schedule?: string | null
+  /**
    * For `failed` and `locationUnavailable`: when the first backup of the current run of
-   * failures started. Absent when none has failed yet.
+   * failures started. Absent when none has failed yet. For `missed`: the first time without a
+   * backup.
    * @nullable
    */
   since?: string | null
@@ -4762,6 +4789,22 @@ export type ListedVeleroRestore =
     }
 
 /**
+ * Whether an active schedule makes its backups at its times.
+ */
+export type VeleroScheduleTiming =
+  | {
+      type: "onTime"
+    }
+  | {
+      /** The first of them. */
+      since: string
+      type: "missed"
+    }
+  | {
+      type: "unknown"
+    }
+
+/**
  * When backups run and what they take.
  */
 export type VeleroSchedule = {
@@ -4789,7 +4832,7 @@ export type VeleroSchedule = {
    */
   lastBackup?: string | null
   /**
-   * When its newest backup that left a copy in the store finished.
+   * When its newest backup that left nothing out finished.
    * @nullable
    */
   lastSuccess?: string | null
@@ -4813,12 +4856,14 @@ export type VeleroSchedule = {
   object: ObjectReference
   /** No backups run while paused. */
   paused: boolean
+  /** Whether it makes its backups at its times. */
+  timing: VeleroScheduleTiming
   /**
    * How long each backup is kept, as Velero writes it (`168h0m0s`).
    * @nullable
    */
   ttl?: string | null
-  /** Why Velero refused it (`status.validationErrors`). */
+  /** Why Velero refused it (`status.validationErrors`). It then makes no backups. */
   validationErrors: string[]
   /** It is the schedule Zeabur sets up ([`SCHEDULE`]). */
   zeabur: boolean

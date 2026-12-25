@@ -1745,6 +1745,12 @@ mod tests {
                 "FailedValidation",
                 "2026-12-02T03:00:01Z",
             ),
+            run(
+                "named-3",
+                "named",
+                "PartiallyFailed",
+                "2026-12-03T03:05:00Z",
+            ),
         ];
         assert_eq!(backups[2].failure, Some(Failure::LocationUnavailable));
         assert_eq!(locations[1].problem, Some(LocationProblem::AccessDenied));

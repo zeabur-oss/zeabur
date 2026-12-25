@@ -3435,12 +3435,13 @@ export const en = {
   "clusterBackups.verdict.noSchedule":
     "A backup location is set, but no schedule runs backups yet.",
   "clusterBackups.verdict.paused": "Backups are paused.",
+  "clusterBackups.verdict.scheduleRefused": "The backup schedule isn't valid, so no backups run.",
+  "clusterBackups.verdict.missed": "Scheduled backups have stopped.",
   "clusterBackups.verdict.waiting": "Backups are set up. None has run yet.",
   "clusterBackups.verdict.failed": "The last backup didn't finish.",
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
-  "clusterBackups.verdict.unknown":
-    "Some Velero objects could not be read, so Zeabur can't tell how backups are doing.",
+  "clusterBackups.verdict.unknown": "Can't tell whether backups are running.",
   "clusterBackups.sizeUnknown": "Can't tell the size: a volume backup couldn't be read",
   "clusterBackups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
   "clusterBackups.lastGood": "Last complete backup",
@@ -3632,6 +3633,10 @@ export const en = {
   "clusterBackups.cause.failed": "The last backup failed",
   "clusterBackups.cause.partial": "The last backup left some items out",
   "clusterBackups.cause.paused": "The schedule is paused",
+  "clusterBackups.cause.scheduleRefused": "The schedule isn't valid, so no backups run",
+  "clusterBackups.cause.missed": "Scheduled backups have stopped",
+  "clusterBackups.cause.timesUnknown": (schedule: string) =>
+    `Can't tell whether ${schedule} runs on time`,
   "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
   "clusterBackups.cause.unknown": "Some backups couldn't be read, so what is safe isn't known",
   "clusterBackups.cause.waiting": "No backup has finished yet",
@@ -3715,6 +3720,8 @@ export const en = {
   "clusterBackups.history.allProjects": "all projects",
   "clusterBackups.history.backedUp": (what: string) => `Backed up ${what}`,
   "clusterBackups.history.partial": "Some items weren't backed up",
+  "clusterBackups.history.restoredPartly": (backup: string, into: string) =>
+    `Restored part of ${into} from the backup of ${backup}`,
   "clusterBackups.history.unreadable": "Couldn't read this backup",
   "clusterBackups.history.unknown": "Can't tell whether it worked",
   "clusterBackups.history.restored": (backup: string, into: string) =>
@@ -4517,6 +4524,9 @@ export const en = {
   "dbBackups.logFailedSince": (at: string) => `Changes aren't recorded since ${at}`,
   "dbBackups.logFailed": "Changes aren't recorded",
   "dbBackups.runUnread": "This backup couldn't be read, so whether it succeeded isn't known.",
+  "dbBackups.elsewhere":
+    "This backup is in an earlier storage location. Switch back to it to restore the backup.",
+  "dbBackups.placeUnknown": "Can't tell where this backup is stored, so it can't be restored here.",
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",
