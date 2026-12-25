@@ -9,7 +9,7 @@ import { GateTip, useGate, type Gate } from "@/components/gate"
 import type { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { addressRows, isOutside, outside, type AddressRow } from "@/model/port-addresses"
-import { isOpened } from "@/model/public-ports"
+import { isOpened, portName } from "@/model/public-ports"
 import type { Endpoint, OpenedPort, Service } from "@/model/service"
 import { Group, GroupAction, GroupRow } from "@/components/group"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
@@ -45,11 +45,11 @@ export function ServiceAddresses({
   const openable = endpoints.filter((e) => !outside(e) && e.clusterIP !== "None")
   const workload = { kind: service.kind, name: service.name }
   const managed = !!service.provenance.tool
-  const close = ({ service: from, port }: OpenedPort) =>
+  const close = ({ service: from, port, protocol }: OpenedPort) =>
     plan({
-      title: t("ports.closeTitle", port, service.name),
+      title: t("ports.closeTitle", portName(port, protocol), service.name),
       service: workload,
-      changes: [{ op: "publicPort", workload, service: from, port, remove: true }],
+      changes: [{ op: "publicPort", workload, service: from, port, protocol, remove: true }],
     })
   return (
     <>
@@ -78,7 +78,7 @@ export function ServiceAddresses({
                 {inside.flatMap((e) =>
                   e.ports.map((p) => (
                     <PortRows
-                      key={`${e.name}/${p.port}/${p.protocol}`}
+                      key={`${e.name}/${p.port}/${p.transport}`}
                       endpoint={e}
                       port={p}
                       outside={false}
@@ -148,7 +148,7 @@ function OpenService({
           ) : null}
           {e.opens ? (
             <span className="type-body text-secondary" translate="no">
-              {t("addr.opens", `${e.opens.service}:${e.opens.port}`)}
+              {t("addr.opens", `${e.opens.service}:${portName(e.opens.port, e.opens.protocol)}`)}
             </span>
           ) : null}
         </div>
@@ -156,7 +156,7 @@ function OpenService({
       </div>
       <ul>
         {e.ports.map((p) => (
-          <PortRows key={`${p.port}/${p.protocol}`} endpoint={e} port={p} outside />
+          <PortRows key={`${p.port}/${p.transport}`} endpoint={e} port={p} outside />
         ))}
       </ul>
       {e.ports.some((p) => p.nodePort) ? (
@@ -184,7 +184,7 @@ function CloseButton({
         variant="ghost"
         size="xs"
         onClick={() => onClose(opens)}
-        aria-label={t("ports.close", e.ports[0]?.port ?? opens.port)}
+        aria-label={t("ports.close", portName(e.ports[0]?.port ?? opens.port, opens.protocol))}
       >
         <XIcon aria-hidden="true" data-icon="inline-start" />
         {t("ports.closeShort")}
@@ -204,7 +204,7 @@ function PortRows({
   outside: boolean
 }) {
   // The address already ends in the port, so only another protocol than TCP is worth a word.
-  const protocol = /^(UDP|SCTP)$/.test(p.protocol) ? p.protocol : undefined
+  const protocol = p.transport === "TCP" ? undefined : p.transport
   return addressRows(e, p)
     .filter((row) => isOutside(row.kind) === wanted)
     .map((row) => <AddressLines key={row.kind} row={row} protocol={protocol} />)

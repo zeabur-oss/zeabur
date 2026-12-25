@@ -1,13 +1,15 @@
 import type { Translate } from "@/i18n"
 import { limitSentence } from "@/model/ip-limits"
+import { portName } from "@/model/public-ports"
 import type { ChangeOf, OpsOf } from "@/components/plan/ops/op"
 
 /** What a `publicPort` change does, with the external port when it is another one. */
 function publicPortSentence(t: Translate, change: ChangeOf<"publicPort">): string {
-  if (change.remove) return t("confirm.publicPortOff", change.port, change.workload.name)
+  const port = portName(change.port, change.protocol)
+  if (change.remove) return t("confirm.publicPortOff", port, change.workload.name)
   if (change.external === undefined || change.external === null)
-    return t("confirm.publicPort", change.port, change.workload.name)
-  return t("confirm.publicPortExternal", change.port, change.workload.name, change.external)
+    return t("confirm.publicPort", port, change.workload.name)
+  return t("confirm.publicPortExternal", port, change.workload.name, change.external)
 }
 
 const limitAction = (t: Translate, change: ChangeOf<"ipAllow" | "egressLimit">) =>

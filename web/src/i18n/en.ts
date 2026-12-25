@@ -2842,11 +2842,11 @@ export const en = {
   "confirm.redirectOff": (host: string) => `Stop redirecting ${host}.`,
   "confirm.envImport": (kind: string, name: string, service: string) =>
     `${service} reads every key of ${kindInSentence(kind)} ${name} as variables. Its replicas restart.`,
-  "confirm.publicPort": (port: number, name: string) =>
+  "confirm.publicPort": (port: string, name: string) =>
     `Open port ${port} of ${name} to the internet.`,
-  "confirm.publicPortExternal": (port: number, name: string, external: number) =>
+  "confirm.publicPortExternal": (port: string, name: string, external: number) =>
     `Open port ${port} of ${name} to the internet through external port ${external}.`,
-  "confirm.publicPortOff": (port: number, name: string) =>
+  "confirm.publicPortOff": (port: string, name: string) =>
     `Close port ${port} of ${name}. Clients outside the cluster can no longer connect to it.`,
   "confirm.envImportOff": (kind: string, name: string, service: string) =>
     `${service} stops reading the keys of ${kindInSentence(kind)} ${name}. Its replicas restart.`,
@@ -6039,10 +6039,10 @@ export const en = {
   "ports.waitingNodePort": (port: number) =>
     `Port ${port} waits for an address from the load balancer. Until then, clients connect to the node addresses on a port the cluster chose. A load balancer gives port ${port}.`,
   "ports.databaseOpen": "Database open to the internet",
-  "ports.close": (port: number) => `Close port ${port}`,
+  "ports.close": (port: string) => `Close port ${port}`,
   "ports.closeShort": "Close",
-  "ports.closeTitle": (port: number, name: string) => `Close port ${port} of ${name}`,
-  "ports.openTitle": (port: number, name: string) => `Open port ${port} of ${name} to the internet`,
+  "ports.closeTitle": (port: string, name: string) => `Close port ${port} of ${name}`,
+  "ports.openTitle": (port: string, name: string) => `Open port ${port} of ${name} to the internet`,
   "ports.openTitleShort": (name: string) => `Open a port of ${name}`,
   "ports.databaseTitle": (name: string) =>
     `${name} is a database. Anyone on the internet can connect to it.`,
@@ -6112,9 +6112,9 @@ export const en = {
     `Browsers remember a permanent redirect: if you remove it later, earlier visitors of ${host} still go to the old target until they clear their cache.`,
   "warn.publicDatabase": (name: string) =>
     `${name} is a database: its own password is all that protects its data from the internet.`,
-  "warn.publicPortBlocked": (port: number, policies: string) =>
+  "warn.publicPortBlocked": (port: string, policies: string) =>
     `Port ${port} will not answer: connection rule ${policies} lets nothing from the internet in. Add an ingress rule with ipBlock 0.0.0.0/0 on port ${port} to it.`,
-  "warn.publicPort": (port: number) =>
+  "warn.publicPort": (port: string) =>
     `Port ${port} opens on the nodes' addresses. If another program on a node already uses it, the port stays closed.`,
   "warn.passwordOverHttp": (hosts: string) =>
     `${hosts} has no HTTPS, so the password crosses the network in plain text.`,

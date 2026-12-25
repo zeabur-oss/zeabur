@@ -1,16 +1,17 @@
 //! A port of a workload open to the internet, without a domain: a `LoadBalancer` Service
 //! [k8s-lb].
 //!
-//! - **One Service per port**, named `<service>-public-<port>`, with the selector and the port of
-//!   the workload's Service. Its `port` is the external port, the Service port unless the change
-//!   names another; its `targetPort` is the one of the workload's Service. On k3s and RKE2,
-//!   `ServiceLB` gives it the nodes' addresses and listens on the external port on each node
-//!   [k3s-servicelb]. Another load balancer controller gives it its own address. When the port is
-//!   already in use on the nodes, the Service waits without an address.
+//! - **One Service per port and protocol**, named `<service>-public-<port>`, with `-udp` or `-sctp`
+//!   after it when the port is not TCP, with the selector and the port of the workload's Service.
+//!   Its `port` is the external port, the Service port unless the change names another; its
+//!   `targetPort` is the one of the workload's Service. On k3s and RKE2, `ServiceLB` gives it the
+//!   nodes' addresses and listens on the external port on each node [k3s-servicelb]. Another load
+//!   balancer controller gives it its own address. When the port is already in use on the nodes,
+//!   the Service waits without an address.
 //! - **It goes with the service.** It selects only the service's pods, so deleting the service
 //!   offers it too.
-//! - **Closing** deletes the Service, and only one this module would have made: a `LoadBalancer`
-//!   Service with that name.
+//! - **Closing** deletes the Service that opens the port on the protocol asked for, and only one
+//!   this module would have made ([`zeabur_graph::opened_port`]).
 //!
 //! [k8s-lb]: https://kubernetes.io/docs/concepts/services-networking/service/#loadbalancer
 //! [k3s-servicelb]: https://docs.k3s.io/networking/networking-services#service-load-balancer
@@ -22,7 +23,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::kernel::dns::is_dns_label;
 pub use zeabur_model::kernel::names::public_service_name;
-use zeabur_model::{Health, Message};
+use zeabur_model::{Health, Message, TransportProtocol};
 
 use crate::change::{PublicPortChange, Target, Warning};
 use crate::image_service::refused;
@@ -60,9 +61,8 @@ fn is_load_balancer(object: &KubeService) -> bool {
         .is_some_and(|t| t == "LoadBalancer")
 }
 
-/// The port's protocol; Kubernetes defaults it to `TCP`.
-fn protocol(port: &ServicePort) -> &str {
-    port.protocol.as_deref().unwrap_or("TCP")
+fn protocol(port: &ServicePort) -> TransportProtocol {
+    TransportProtocol::of(port.protocol.as_deref())
 }
 
 /// A copy of `port` on `external`, without its node port, which Kubernetes assigns again.
@@ -120,20 +120,21 @@ impl<'a> Planner<'a> {
         let reference = &change.workload;
         let found = self.workload(reference)?;
         Self::refuse_managed(found.meta(), reference.kind.as_str(), &reference.name)?;
-        let name = public_service_name(&change.service, change.port);
-        let existing = self.kube_service(&name);
+        let opened = self.opened(change);
         if change.remove {
-            return self.close_public_port(change, &name, existing);
+            return self.close_public_port(change, opened);
         }
+        let name = public_service_name(&change.service, change.port, change.protocol);
         if change.external.is_some_and(|p| !(1..=65535).contains(&p)) {
             return Err(refused("invalid_port", "A port is 1 to 65535.", "external"));
         }
-        if existing.is_some() {
+        if let Some(existing) = opened.or_else(|| self.kube_service(&name)) {
+            let existing = existing.metadata.name.clone().unwrap_or_default();
             return Err(refusal(
                 ErrorKind::Conflict,
                 "already_public",
-                format!("A Service named {name} already exists."),
-                Message::new("problem.summary.publicPort.alreadyPublic").with("name", name),
+                format!("A Service named {existing} already exists."),
+                Message::new("problem.summary.publicPort.alreadyPublic").with("name", existing),
                 Message::new("problem.publicPort.fix.alreadyPublic"),
             ));
         }
@@ -147,12 +148,12 @@ impl<'a> Planner<'a> {
             ));
         }
         let unknown = || {
+            let port = change.protocol.label(change.port);
             refusal(
                 ErrorKind::NotFound,
                 "unknown_port",
-                format!("Service {} has no port {}.", change.service, change.port),
-                Message::new("problem.summary.publicPort.unknownPort")
-                    .with("port", change.port.to_string()),
+                format!("Service {} has no port {port}.", change.service),
+                Message::new("problem.summary.publicPort.unknownPort").with("port", port),
                 Message::new("problem.publicPort.fix.unknownPort"),
             )
         };
@@ -162,7 +163,7 @@ impl<'a> Planner<'a> {
             .ports
             .iter()
             .flatten()
-            .find(|p| p.port == change.port)
+            .find(|p| p.port == change.port && protocol(p) == change.protocol)
             .ok_or_else(unknown)?;
         let Some(selector) = spec.selector.as_ref().filter(|s| !s.is_empty()) else {
             return Err(refusal(
@@ -204,6 +205,7 @@ impl<'a> Planner<'a> {
         self.warnings.push(Warning::PublicPort {
             workload: reference.clone(),
             port: external,
+            protocol: change.protocol,
             data_store,
             health: if data_store.is_some() {
                 Health::Fail
@@ -226,41 +228,49 @@ impl<'a> Planner<'a> {
         if !taken {
             return Ok(());
         }
+        let port = protocol(port).label(port.port);
         Err(refusal(
             ErrorKind::Conflict,
             "port_taken",
-            format!(
-                "Another Service of this project is already open on port {}.",
-                port.port
-            ),
-            Message::new("problem.summary.publicPort.portTaken")
-                .with("port", port.port.to_string()),
+            format!("Another Service of this project is already open on port {port}."),
+            Message::new("problem.summary.publicPort.portTaken").with("port", port),
             Message::new("problem.publicPort.fix.portTaken"),
         ))
+    }
+
+    /// The Service that opens the port of `change` on its protocol.
+    fn opened(&self, change: &PublicPortChange) -> Option<&'a KubeService> {
+        self.input.snapshot.services.iter().find(|object| {
+            zeabur_graph::opened_port(object).is_some_and(|opened| {
+                opened.service == change.service
+                    && opened.port == change.port
+                    && opened.protocol == change.protocol
+            })
+        })
     }
 
     fn close_public_port(
         &mut self,
         change: &PublicPortChange,
-        name: &str,
-        existing: Option<&KubeService>,
+        opened: Option<&KubeService>,
     ) -> Result<(), PlanError> {
-        let Some(object) = existing.filter(|o| is_load_balancer(o)) else {
+        let Some(object) = opened else {
+            let port = change.protocol.label(change.port);
             return Err(refusal(
                 ErrorKind::NotFound,
                 "not_public",
                 format!(
-                    "Port {} of {} is not open to the internet.",
-                    change.port, change.service
+                    "Port {port} of {} is not open to the internet.",
+                    change.service
                 ),
-                Message::new("problem.summary.publicPort.notPublic")
-                    .with("port", change.port.to_string()),
+                Message::new("problem.summary.publicPort.notPublic").with("port", port),
                 Message::new("problem.publicPort.fix.notPublic"),
             ));
         };
+        let name = object.metadata.name.clone().unwrap_or_default();
         let object = to_json(object)?;
         self.objects.push(Working {
-            target: service_target(name),
+            target: service_target(&name),
             original: Some(object.clone()),
             current: object,
             operations: Vec::new(),

@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::id::ObjectKey;
 use zeabur_model::{
-    ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
+    ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, TransportProtocol, UpdateWindow,
+    WorkloadRef,
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
@@ -1126,6 +1127,8 @@ pub struct PublicPortChange {
     pub service: String,
     /// The Service port.
     pub port: i32,
+    /// The protocol of that port: a Service can have the same number on more than one.
+    pub protocol: TransportProtocol,
     /// The port on the internet: the `port` of the `LoadBalancer` Service. Without it, the
     /// Service port. A close ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2307,6 +2310,8 @@ pub enum Warning {
         workload: WorkloadRef,
         /// The port on the internet.
         port: i32,
+        /// Its protocol.
+        protocol: TransportProtocol,
         /// What kind of data store the workload is, when it is one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         data_store: Option<zeabur_model::DataStore>,
@@ -2322,6 +2327,8 @@ pub enum Warning {
         workload: WorkloadRef,
         /// The port.
         port: i32,
+        /// Its protocol.
+        protocol: TransportProtocol,
         /// The policies that isolate its pods, by name.
         policies: Vec<String>,
     },
