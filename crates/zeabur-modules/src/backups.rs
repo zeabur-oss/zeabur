@@ -262,6 +262,8 @@ pub struct Coverage {
     /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
     /// every unreadable one that names it.
     pub points: Vec<Run>,
+    /// A finished backup of it exists, by any provider, also one older than `points`.
+    pub backed_up: bool,
     /// Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
     /// unreadable object may be a schedule or a later run of it.
     pub errors: Vec<Status>,
@@ -397,6 +399,10 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                 .collect::<Vec<_>>();
             let state = state(!scheduled_by.is_empty(), &points, !errors.is_empty());
             let restorable_to = restorable_to(target, findings, &points);
+            let backed_up = points.iter().any(|run| {
+                run.error.is_none()
+                    && matches!(run.outcome, Outcome::Succeeded | Outcome::PartiallyFailed)
+            });
             newest(&mut points, POINTS);
             Coverage {
                 target: target.clone(),
@@ -404,6 +410,7 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                 scheduled_by,
                 restorable_to,
                 points,
+                backed_up,
                 errors,
             }
         })
@@ -860,6 +867,25 @@ mod tests {
     }
 
     #[test]
+    fn a_good_backup_older_than_the_runs_listed_still_counts() {
+        let data = volume("data");
+        let mut runs: Vec<Run> = (2..40)
+            .map(|day| run_of(&data, "no", Outcome::Failed, day))
+            .collect();
+        let of = |runs: Vec<Run>| {
+            let findings = Findings {
+                schedules: Vec::new(),
+                runs,
+                unread: Vec::new(),
+            };
+            coverage(std::slice::from_ref(&data), &[findings])[0].backed_up
+        };
+        assert!(!of(runs.clone()));
+        runs.push(run_of(&data, "ok", Outcome::Succeeded, 1));
+        assert!(of(runs));
+    }
+
+    #[test]
     fn a_claims_k8up_fix_names_the_workload_that_mounts_it() {
         let coverage = [Coverage {
             target: Target {
@@ -871,6 +897,7 @@ mod tests {
             scheduled_by: Vec::new(),
             restorable_to: None,
             points: Vec::new(),
+            backed_up: false,
             errors: Vec::new(),
         }];
         let db = WorkloadRef {

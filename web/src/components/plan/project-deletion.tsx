@@ -44,7 +44,9 @@ function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): C
   const found = data?.coverage.find(
     (c) => c.target.kind === target.kind && c.target.name === target.name,
   )
-  return found ?? { target, state: "unknown", scheduledBy: [], points: [], errors: [] }
+  return (
+    found ?? { target, state: "unknown", scheduledBy: [], points: [], backedUp: false, errors: [] }
+  )
 }
 
 /** What happens to the data of the volumes: one sentence when all of it is deleted, else which is
