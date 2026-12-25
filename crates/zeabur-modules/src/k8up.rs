@@ -283,7 +283,7 @@ fn unreadable_schedule(
     namespace: &str,
     object: &DynamicObject,
     volumes: &[Volume],
-    error: zeabur_model::Status,
+    error: Status,
 ) -> Schedule {
     let name = object.metadata.name.as_deref().unwrap_or_default();
     Schedule {

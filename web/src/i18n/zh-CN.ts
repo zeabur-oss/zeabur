@@ -1664,7 +1664,7 @@ export const zhCN: Messages = {
   "disk.delete.title": (disk) => `删除 ${disk}`,
   "disk.delete.unused": (service, path) => `${service} 会读不到 ${path} 里的文件。`,
   "disk.delete.restorable": (at) => `最近的备份在${latinStart(at)}${at}，之后可以从备份还原文件。`,
-  "disk.delete.noBackup": "这个磁盘没有备份。",
+  "disk.delete.noBackup": "这个磁盘没有可以还原的备份。",
   "disk.delete.backupUnknown": "无法得知这个磁盘有没有备份。",
   "disk.delete.understood": (disk, kept) =>
     kept ? `我了解服务会读不到 ${disk} 里的文件` : `我了解 ${disk} 里的文件会删除`,

@@ -1833,7 +1833,7 @@ export const en = {
     `${service} no longer has the files in ${path}.`,
   "disk.delete.restorable": (at: string) =>
     `Its latest backup is from ${at}, and the files can be restored from it.`,
-  "disk.delete.noBackup": "This disk has no backup.",
+  "disk.delete.noBackup": "This disk has no backup to restore from.",
   "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept

@@ -1667,7 +1667,7 @@ export const zhTW: Messages = {
   "disk.delete.title": (disk) => `刪除 ${disk}`,
   "disk.delete.unused": (service, path) => `${service} 會讀不到 ${path} 裡的檔案。`,
   "disk.delete.restorable": (at) => `最近的備份在${latinStart(at)}${at}，之後可以從備份還原檔案。`,
-  "disk.delete.noBackup": "這個磁碟沒有備份。",
+  "disk.delete.noBackup": "這個磁碟沒有可以還原的備份。",
   "disk.delete.backupUnknown": "無法得知這個磁碟有沒有備份。",
   "disk.delete.understood": (disk, kept) =>
     kept ? `我了解服務會讀不到 ${disk} 裡的檔案` : `我了解 ${disk} 裡的檔案會刪除`,
