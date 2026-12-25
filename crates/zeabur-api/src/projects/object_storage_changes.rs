@@ -5,7 +5,9 @@
 //! - `POST …/object-storage/{store}/buckets/{bucket}/delete/plan`: the delete of a bucket, with its
 //!   contents.
 //! - `POST …/object-storage/{store}/storage/plan`: the volume servers' disks grown.
+//! - `POST …/object-storage/{store}/update/plan`: the image of the catalog's newer release.
 
+use axum::extract::State;
 use serde::Deserialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
@@ -20,7 +22,7 @@ use super::backups::read_all;
 use super::volume_backups::{created, internal, missing, refused};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
-use crate::handlers::Person;
+use crate::handlers::{AppState, Person};
 
 /// A new bucket of a store.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
@@ -148,29 +150,83 @@ pub(crate) async fn storage(
     Path((project, store)): Path<(String, String)>,
     Json(form): Json<StoreStorageForm>,
 ) -> Result<Json<Draft>, ApiError> {
+    let storage = form.storage.trim();
+    edit_store(cluster.as_ref(), &project, &store, |spec| {
+        let current = spec
+            .volume
+            .as_ref()
+            .and_then(|v| v.requests.as_ref())
+            .and_then(|r| r.get("storage"))
+            .and_then(|s| s.as_str());
+        check_storage(current, storage).map_err(refused)?;
+        writes::grow(spec, storage);
+        Ok(())
+    })
+    .await
+}
+
+/// The version the person saw in settings.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct StoreUpdateForm {
+    /// The requested release.
+    pub version: String,
+}
+
+/// The edit that gives the store `store` the image of the catalog's newer release, read as the
+/// person. Nothing is written.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/object-storage/{store}/update/plan", tag = "projects",
+    operation_id = "planStoreUpdate",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("store" = String, Path, description = "The store")),
+    request_body = StoreUpdateForm,
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
+pub(crate) async fn update(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+    Path((project, store)): Path<(String, String)>,
+    Json(form): Json<StoreUpdateForm>,
+) -> Result<Json<Draft>, ApiError> {
+    let catalog = crate::cluster::catalog::current(&state).await;
+    edit_store(cluster.as_ref(), &project, &store, |spec| {
+        let patch = catalog
+            .store_patch
+            .as_ref()
+            .filter(|p| p.version == form.version && p.applies_to_store(spec.image.as_deref()))
+            .ok_or_else(|| {
+                refused(format!(
+                    "Version {} is not available for {store}. Reload the settings.",
+                    form.version
+                ))
+            })?;
+        spec.image = Some(patch.image.clone());
+        Ok(())
+    })
+    .await
+}
+
+/// The spec of the store `store`, read as the person, edited by `change`; no change when it
+/// stays as it is.
+async fn edit_store(
+    cluster: &dyn Cluster,
+    project: &str,
+    store: &str,
+    change: impl FnOnce(&mut writes::StoreEdit) -> Result<(), ApiError>,
+) -> Result<Json<Draft>, ApiError> {
     let read = &seaweedfs::SEAWEEDS;
     let live = cluster
-        .find_object(&read.resource(), Some(&project), &store)
+        .find_object(&read.resource(), Some(project), store)
         .await
         .map_err(|e| {
             read_problem(
                 e,
                 &format!("object storage {store}"),
-                get_read(read.group, read.resource, Some(&project), &store),
+                get_read(read.group, read.resource, Some(project), store),
             )
         })?
-        .ok_or_else(|| missing(&project, &format!("object storage {store}")))?;
+        .ok_or_else(|| missing(project, &format!("object storage {store}")))?;
     let before: writes::StoreEdit = spec_of(&live.data).map_err(|e| internal(read.kind, &e))?;
-    let current = before
-        .volume
-        .as_ref()
-        .and_then(|v| v.requests.as_ref())
-        .and_then(|r| r.get("storage"))
-        .and_then(|s| s.as_str());
-    let storage = form.storage.trim();
-    check_storage(current, storage).map_err(refused)?;
     let mut after = before.clone();
-    writes::grow(&mut after, storage);
+    change(&mut after)?;
     let patch = diff(
         &object(&after).map_err(|e| internal(read.kind, &e))?,
         &object(&before).map_err(|e| internal(read.kind, &e))?,
@@ -187,7 +243,7 @@ pub(crate) async fn storage(
     .map_err(|e| internal(read.kind, &e))?;
     Ok(Json(Draft::of(vec![Change::Edit {
         resource: resource(read.resource),
-        name: store,
+        name: store.to_owned(),
         yaml,
         base: None,
         spec_only: true,

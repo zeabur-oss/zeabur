@@ -144,7 +144,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.goto(databasePage(db.path, db.name))
       await expect(developer.getByRole("heading", { level: 1, name: db.name })).toBeVisible()
       // The first run pulls the database image.
-      await expect(developer.getByRole("region", { name: "Status" })).toContainText("Ready", {
+      await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
         timeout: 600_000,
       })
     })
@@ -236,17 +236,18 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await test.step(`the Developer restores ${db.name} into a new database`, async () => {
         await developer.goto(databasePage(db.path, db.name))
         await developer.getByRole("tab", { name: "Backups" }).click()
+        // From the backup itself: the form offers other times only once the archived log covers
+        // some, `archive_timeout` (5 minutes) after the first backup.
         await developer
-          .getByRole("region", { name: "Backups" })
-          .getByRole("button", { name: "Restore", exact: true })
+          .getByRole("button", { name: /^Restore the backup of / })
+          .first()
           .click()
         const drawer = developer.getByRole("dialog", { name: `Restore ${db.name}` })
-        await drawer.getByRole("button", { name: "A backup" }).click()
         restored = await drawer.getByRole("textbox", { name: "New database name" }).inputValue()
         await drawer.getByRole("button", { name: "Start restore" }).click()
         await apply(developer, `Restore ${db.name} into ${restored}`)
         await developer.goto(databasePage(db.path, restored))
-        await expect(developer.getByRole("region", { name: "Status" })).toContainText("Ready", {
+        await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
           timeout: 600_000,
         })
       })
@@ -257,7 +258,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     const viewer = await member(browser, viewerLink, "e2e-db-viewer", zeabur)
     for (const db of engines) {
       await viewer.goto(databasePage(db.path, db.name))
-      await expect(viewer.getByRole("region", { name: "Status" })).toContainText("Ready", {
+      await expect(viewer.getByRole("region", { name: "Status" })).toContainText("Running", {
         timeout: 60_000,
       })
       const connect = viewer.getByRole("tabpanel", { name: "Overview" })
@@ -269,7 +270,10 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       // Viewers do not read logs or open terminals.
       await expect(viewer.getByRole("tab", { name: "Logs" })).toHaveCount(0)
       await viewer.locator("main header").first().getByRole("button", { name: "More" }).click()
-      await expect(viewer.getByRole("menuitem", { name: "Terminal", exact: true })).toBeDisabled()
+      // A closed item has the reason in its name.
+      await expect(
+        viewer.getByRole("menuitem", { name: /^Terminal.*don't have permission/ }),
+      ).toBeDisabled()
       await viewer.keyboard.press("Escape")
       await viewer.getByRole("tab", { name: "Backups" }).click()
       const backups = viewer.getByRole("region", { name: "Backups" })

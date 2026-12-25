@@ -46,7 +46,7 @@ use zeabur_graph::{ObjectKey, OwnerGraph, Workload, workloads};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
 use zeabur_model::kernel::quantity;
-use zeabur_model::{RelationKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{Message, RelationKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{DataKind, ProbeKind, Target, Warning};
 use crate::checks::{
@@ -57,7 +57,7 @@ use crate::checks::{
 use crate::edit::{edit_operations, rebased};
 use crate::json::{add, list_at, pointer, read_at, remove, replace, test};
 use crate::plan::{
-    ErrorKind, PlanError, Planner, Working, error, to_json, workload_json, workload_target,
+    ErrorKind, PlanError, Planner, Words, Working, error, to_json, workload_json, workload_target,
 };
 use crate::project::set_key;
 use crate::rules::Refusal;
@@ -1061,6 +1061,11 @@ impl<'a> Planner<'a> {
         let edited = match base {
             Some(base) => rebased(&base, &edited, &object).map_err(|field| PlanError {
                 field: Some(field.clone()),
+                words: Some(Box::new(Words {
+                    summary: Message::new("problem.summary.edit.changedSince")
+                        .with("field", field.clone()),
+                    fix: Message::new("problem.edit.fix.changedSince"),
+                })),
                 ..error(
                     ErrorKind::Conflict,
                     "changed_since",

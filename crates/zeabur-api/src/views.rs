@@ -290,8 +290,8 @@ pub struct ProjectSummary {
     /// Whether the namespace carries Zeabur's project label. Any namespace can be opened; adopting
     /// it only adds the label.
     pub adopted: bool,
-    /// The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
-    /// adopted.
+    /// It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+    /// platform component's (label `zeabur.com/platform`).
     pub system: bool,
     /// The name, description and icon given to it (its namespace's annotations).
     #[serde(flatten)]
@@ -303,10 +303,10 @@ pub struct ProjectSummary {
     /// Its namespace is being deleted (`Terminating`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleting: bool,
-    /// Whether the person may adopt it, as `canAdopt` of the namespace. Only for namespaces that
-    /// are not projects yet, not deleted and not kept by Kubernetes.
+    /// Whether the person may list its pods, so that its page has something to show. Only for
+    /// namespaces that are not projects: those say in `workloads` what could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub can_adopt: Option<AccessReview>,
+    pub can_read: Option<AccessReview>,
 }
 
 /// One service of a project in the list: which it is, how healthy and why, without its
@@ -568,6 +568,16 @@ pub struct Taint {
     pub effect: String,
 }
 
+impl From<&zeabur_kube::k8s_openapi::api::core::v1::Taint> for Taint {
+    fn from(taint: &zeabur_kube::k8s_openapi::api::core::v1::Taint) -> Self {
+        Self {
+            key: taint.key.clone(),
+            value: taint.value.clone().filter(|v| !v.is_empty()),
+            effect: taint.effect.clone(),
+        }
+    }
+}
+
 /// A node: its roles, health, versions and capacity.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -589,6 +599,8 @@ pub struct NodeView {
     pub cordoned: bool,
     /// Its taints.
     pub taints: Vec<Taint>,
+    /// The labels people gave it. Those of Kubernetes and its distribution are left out.
+    pub labels: BTreeMap<String, String>,
     /// It takes only pods that tolerate a taint someone set (`NoSchedule` or `NoExecute`), not one
     /// Kubernetes sets for a condition or a cordon.
     pub restricted: bool,

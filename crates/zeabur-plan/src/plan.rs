@@ -35,7 +35,9 @@ use crate::checks::ResourceRef;
 use crate::create::ServedKind;
 use crate::json::{add, apply_patch, meta_of, pointer, remove, replace, test};
 use crate::releases::Release;
-use crate::rules::{diff, managed_code, tool_name};
+use crate::resume::ResumedObject;
+use crate::rules::{diff, managed_code};
+use crate::servers::Server;
 
 #[expect(
     clippy::disallowed_types,
@@ -139,7 +141,9 @@ pub struct ClusterInputs<'a> {
     pub platform_namespaces: bool,
     /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
     /// `None` when the nodes could not be read.
-    pub node_capacity: Option<NodeCapacity>,
+    pub node_capacity: Option<&'a NodeCapacity>,
+    /// The nodes a service can be placed on; `None` when they were not read.
+    pub servers: Option<&'a [Server]>,
 }
 
 impl Default for ClusterInputs<'_> {
@@ -152,6 +156,7 @@ impl Default for ClusterInputs<'_> {
             kinds: &[],
             platform_namespaces: false,
             node_capacity: None,
+            servers: None,
         }
     }
 }
@@ -336,6 +341,8 @@ pub(crate) struct Working {
 )]
 pub(crate) struct Planner<'a> {
     pub(crate) input: Input<'a>,
+    /// The objects of the plan an earlier apply of the changes stopped in; empty for a first plan.
+    pub(crate) resume: &'a [ResumedObject],
     pub(crate) conventions: &'a Conventions,
     pub(crate) project: Project,
     /// What ties the snapshot's objects to its workloads and pods.
@@ -526,16 +533,71 @@ pub fn plan_with(
     request: &PlanRequest,
     conventions: &Conventions,
 ) -> Result<Plan, PlanError> {
+    plan_of(input, request, &[], &BTreeSet::new(), conventions)
+}
+
+/// The [`plan`] of what is left of `request` after an apply of it stopped: `resume` holds the
+/// objects of the plan that stopped (the `resume` module).
+///
+/// # Errors
+///
+/// As [`plan`].
+pub fn plan_left(
+    input: Input<'_>,
+    request: &PlanRequest,
+    resume: &[ResumedObject],
+) -> Result<Plan, PlanError> {
+    let mut made = BTreeSet::new();
+    let mut refused = None;
+    let mut assumed = false;
+    loop {
+        let refusal = match plan_of(input, request, resume, &made, &Conventions::ZEABUR) {
+            Ok(plan) if !assumed || crate::resume::all_planned(&plan, resume) => {
+                return Ok(plan);
+            }
+            Ok(_) => return Err(refused.unwrap_or_else(no_changes)),
+            Err(refusal) => refusal,
+        };
+        let change = refusal
+            .change
+            .and_then(|index| Some((index, request.changes.get(index)?)));
+        match change {
+            Some((index, _)) if crate::resume::as_asked(resume, &refusal) && made.insert(index) => {
+            }
+            Some((index, change))
+                if crate::resume::made_before(resume, change, &refusal) && made.insert(index) =>
+            {
+                assumed = true;
+                refused.get_or_insert(refusal);
+            }
+            _ => return Err(refused.unwrap_or(refusal)),
+        }
+    }
+}
+
+fn no_changes() -> PlanError {
+    error(
+        ErrorKind::BadRequest,
+        "no_changes",
+        "The plan has no changes.",
+    )
+}
+
+/// Plans the changes of `request`, but those of `made` (by index), which are done.
+fn plan_of(
+    input: Input<'_>,
+    request: &PlanRequest,
+    resume: &[ResumedObject],
+    made: &BTreeSet<usize>,
+    conventions: &Conventions,
+) -> Result<Plan, PlanError> {
     if request.changes.is_empty() {
-        return Err(error(
-            ErrorKind::BadRequest,
-            "no_changes",
-            "The plan has no changes.",
-        ));
+        return Err(no_changes());
     }
     class_of(&request.changes)?;
     let mut planner = Planner {
         input,
+        resume,
         conventions,
         project: zeabur_graph::project_with(input.snapshot, conventions),
         evidence: zeabur_graph::evidence(input.snapshot),
@@ -554,16 +616,29 @@ pub fn plan_with(
         keys: BTreeMap::new(),
         fills: BTreeMap::new(),
     };
+    let mut gone = Vec::new();
     for index in crate::create::order(&request.changes) {
         let Some(change) = request.changes.get(index) else {
             continue;
         };
+        if made.contains(&index) {
+            continue;
+        }
+        if let Some(uid) = planner.deleted_before(change)? {
+            gone.push(uid);
+            continue;
+        }
         planner.change(change, index).map_err(|e| PlanError {
             change: Some(index),
             ..e
         })?;
     }
-    planner.finish()
+    if !gone.is_empty() || !made.is_empty() {
+        planner.delete_left(&gone)?;
+    }
+    let mut plan = planner.finish()?;
+    crate::resume::leave_out_deleted(&mut plan, resume);
+    Ok(plan)
 }
 
 impl<'a> Planner<'a> {
@@ -673,6 +748,7 @@ impl<'a> Planner<'a> {
             Change::Group { workload, group } => self.group(workload, group.as_deref()),
             Change::Scale { workload, replicas } => self.scale(workload, *replicas),
             Change::ConfigReload { workload, enabled } => self.config_reload(workload, *enabled),
+            Change::Servers(change) => self.servers(change),
             Change::SecurityProfile { workload, profile } => {
                 self.security_profile(workload, *profile)
             }
@@ -916,7 +992,7 @@ impl<'a> Planner<'a> {
                     format!(
                         "{kind} {name} is managed by {}, which would undo this edit on its next \
                          sync; change it in {place} instead.",
-                        tool_name(tool),
+                        tool.name(),
                     ),
                 )
             })
@@ -971,10 +1047,12 @@ impl<'a> Planner<'a> {
                     ),
                 ));
             }
-            let resource_version = match &working.original {
-                Some(original) => meta_of(original)?.resource_version,
-                None => None,
-            };
+            let read = working.original.as_ref().map(meta_of).transpose()?;
+            let ObjectMeta {
+                resource_version,
+                uid,
+                ..
+            } = read.unwrap_or_default();
             if working.deleted {
                 objects.push(crate::delete::deletion(working)?);
                 continue;
@@ -1013,6 +1091,7 @@ impl<'a> Planner<'a> {
                 changes,
                 owners: Vec::new(),
                 resource_version,
+                uid,
                 write,
                 fills: self.fills.remove(&index).unwrap_or_default(),
                 conflicts: Vec::new(),
@@ -1045,7 +1124,7 @@ impl<'a> Planner<'a> {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn precondition(original: Option<&Value>) -> Option<Value> {
+pub(crate) fn precondition(original: Option<&Value>) -> Option<Value> {
     let original = original?;
     if let Some(generation) = original
         .pointer("/metadata/generation")

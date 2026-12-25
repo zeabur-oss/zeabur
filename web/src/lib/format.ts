@@ -75,6 +75,26 @@ export function formatAgo(iso: string, locale: string, now = Date.now()): string
   return format.format(seconds, "second")
 }
 
+/** "4 minutes", "1 小時 5 分鐘": how long something lasted, in its two largest units. */
+export function formatDuration(ms: number, locale: string): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000))
+  const units = [
+    ["day", Math.floor(minutes / 1440)],
+    ["hour", Math.floor(minutes / 60) % 24],
+    ["minute", minutes % 60],
+  ] as const
+  const first = units.findIndex(([, count]) => count > 0)
+  return units
+    .slice(first, first + 2)
+    .filter(([, count]) => count > 0)
+    .map(([unit, count]) =>
+      new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" })
+        .format(count)
+        .replace(/(\d)(?=\p{Script=Han})/gu, "$1 "),
+    )
+    .join(" ")
+}
+
 export function formatDate(iso: string, locale: string, timeZone = shownZone()): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso

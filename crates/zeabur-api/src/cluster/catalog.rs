@@ -211,6 +211,7 @@ struct Kept {
     components: Arc<Vec<Component>>,
     templates: Arc<Templates>,
     database_patches: Arc<BTreeMap<Engine, DatabasePatch>>,
+    store_patch: Option<Arc<DatabasePatch>>,
     etag: Option<String>,
     next: Option<Instant>,
     error: Option<String>,
@@ -229,6 +230,8 @@ pub struct Current {
     pub templates: Arc<Templates>,
     /// The pinned database images available for manual patch updates.
     pub database_patches: Arc<BTreeMap<Engine, DatabasePatch>>,
+    /// The pinned object storage image available for manual updates.
+    pub store_patch: Option<Arc<DatabasePatch>>,
     /// Why the last read failed.
     pub error: Option<String>,
     /// Why the last snapshot read is not kept in the cluster, only in memory.
@@ -244,11 +247,12 @@ impl Kept {
         }
         self.components = Arc::new(zeabur_catalog::catalogue(&snapshot));
         self.database_patches = Arc::new(
-            [Engine::Mysql, Engine::Mariadb]
+            [Engine::Mysql, Engine::Mariadb, Engine::Mongodb]
                 .into_iter()
                 .filter_map(|engine| Some((engine, DatabasePatch::latest(&templates, engine)?)))
                 .collect(),
         );
+        self.store_patch = DatabasePatch::latest_store(&templates).map(Arc::new);
         self.templates = Arc::new(templates);
         self.snapshot = Some(Arc::new(snapshot));
     }
@@ -457,6 +461,7 @@ impl Catalog {
             components: Arc::clone(&kept.components),
             templates: Arc::clone(&kept.templates),
             database_patches: Arc::clone(&kept.database_patches),
+            store_patch: kept.store_patch.clone(),
             error: kept.error.clone(),
             cache_error: kept.cache_error.clone(),
         }

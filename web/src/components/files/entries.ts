@@ -44,6 +44,34 @@ export async function freeName(
   return free
 }
 
+/** What to do with a name that is taken. */
+export type Answer = "skip" | "both" | "replace"
+
+/** What a folder has at a name. */
+export type Names = (name: string) => Promise<"file" | "folder" | undefined>
+
+/** Where each thing goes in a folder once its taken names are answered for; `replace` when it takes
+ * the place of a file that is there. A name given to one thing is never given to another. */
+export async function* placed<T>(
+  things: readonly T[],
+  folder: string,
+  names: Names,
+  answer: Answer,
+  of: (thing: T) => { name: string; folder: boolean; own: boolean },
+): AsyncGenerator<{ thing: T; to: string; replace: boolean }> {
+  const given = new Set<string>()
+  const taken = async (name: string) => given.has(name) || (await names(name)) !== undefined
+  for (const thing of things) {
+    const { name, folder: isFolder, own } = of(thing)
+    const there = own ? undefined : await names(name)
+    if (there && answer === "skip") continue
+    const replace = there === "file" && answer === "replace" && !given.has(name)
+    const free = replace ? name : await freeName(name, isFolder, taken)
+    given.add(free)
+    yield { thing, to: join(folder, free), replace }
+  }
+}
+
 /** What a name is wrong for; one path segment is right. */
 export function badName(name: string): "slash" | "reserved" | undefined {
   if (name.includes("/")) return "slash"

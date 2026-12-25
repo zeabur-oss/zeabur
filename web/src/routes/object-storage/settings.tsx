@@ -38,10 +38,53 @@ export function ObjectStorageSettings({
   return (
     <div className="flex flex-col gap-6">
       <ManagedNote tool={renaming.tool} />
+      {store.patchVersion ? (
+        <PatchUpdate project={project} store={store} version={store.patchVersion} />
+      ) : null}
       <Storage key={store.storage} project={project} store={store} />
       <NameGroup project={project} renaming={renaming} />
       <YamlRow project={project} root={storeRef(store)} />
       <CreatedAt at={store.createdAt} />
+    </div>
+  )
+}
+
+function PatchUpdate({
+  project,
+  store,
+  version,
+}: {
+  project: string
+  store: ObjectStorage
+  version: string
+}) {
+  const t = useT()
+  const planner = useDraftPlanner(project)
+  const gate = useGate(project, "changeObjectStorage")
+  const label = t("components.updateTo", version)
+  const review = () =>
+    planner.ask(zeabur.planStoreUpdate(project, store.name, { version }), {
+      title: label,
+      summary: {
+        lines: [
+          t("s3.updateRestarts"),
+          ...(store.version ? [t("s3.updateNoReturn", store.version)] : []),
+        ],
+        action: label,
+      },
+    })
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card p-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+        <p>SeaweedFS {store.version}</p>
+        <p className="text-muted-foreground">{t("s3.updateRestarts")}</p>
+      </div>
+      <GateTip gate={gate}>
+        <Button size="sm" type="button" onClick={review}>
+          {label}
+        </Button>
+      </GateTip>
+      {planner.dialog}
     </div>
   )
 }

@@ -4,13 +4,19 @@ import type { Schemas } from "@/api/client"
 import { buildsQuery, queryClient, templatesQuery } from "@/api/queries"
 import { componentPlan, projectBuilds } from "@/test/fixtures"
 
-const applied: Schemas.ComponentRequest[] = []
+const applied: Schemas.ComponentStepRequest[] = []
+const read: Schemas.ComponentRequest[] = []
 let answer: () => Promise<{ plan: Schemas.ComponentPlan }>
+let now: () => Promise<Schemas.ComponentPlan>
 
 void mock.module("@/api/zeabur", () => ({
-  applyComponent: (_id: string, request: Schemas.ComponentRequest) => {
+  applyComponent: (_id: string, request: Schemas.ComponentStepRequest) => {
     applied.push(request)
     return answer()
+  },
+  planComponent: (_id: string, request: Schemas.ComponentRequest) => {
+    read.push(request)
+    return now()
   },
 }))
 
@@ -19,8 +25,24 @@ const { dismissInstall, installOf, installs, startInstall } = await import("@/li
 const plan = (done: boolean, state: Schemas.ComponentStep["state"] = "ready") =>
   componentPlan({
     done,
-    steps: [{ component: "velero", release: "velero", state, writes: [] }],
+    steps: [{ id: "velero/velero", component: "velero", release: "velero", state, writes: [] }],
   })
+
+const chart = { op: "apply", kind: "HelmChart", name: "velero", namespace: "kube-system" } as const
+
+/** What the person reviewed: one step, which writes a chart. */
+const reviewed = componentPlan({
+  next: "velero/velero",
+  steps: [
+    {
+      id: "velero/velero",
+      component: "velero",
+      release: "velero",
+      state: "pending",
+      writes: [{ ...chart, yaml: "kind: HelmChart", takeOver: false }],
+    },
+  ],
+})
 
 const settled = () =>
   new Promise<void>((resolve) => {
@@ -44,17 +66,20 @@ const job = {
 describe("installs", () => {
   beforeEach(() => {
     applied.length = 0
+    read.length = 0
+    now = () => Promise.resolve(plan(false, "failed"))
     installs.set([])
   })
 
   test("an install runs with no dialog and keeps its last plan when it is done", async () => {
     answer = () => Promise.resolve({ plan: plan(true) })
-    startInstall(job, "v1")
+    startInstall(job, reviewed)
     await settled()
     expect(applied).toEqual([
       {
         action: "install",
         catalogVersion: "v1",
+        step: { id: "velero/velero", writes: [chart] },
         values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
         takeOver: job.takeOver,
       },
@@ -68,7 +93,7 @@ describe("installs", () => {
     queryClient.setQueryData(buildsQuery("shop").queryKey, projectBuilds())
     queryClient.setQueryData(history, { available: false })
     answer = () => Promise.resolve({ plan: plan(true) })
-    startInstall(job, "v1")
+    startInstall(job, reviewed)
     await settled()
     for (const key of [templatesQuery.queryKey, buildsQuery("shop").queryKey, history])
       expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
@@ -76,24 +101,36 @@ describe("installs", () => {
 
   test("a failed step stops the install, and the person can dismiss it", async () => {
     answer = () => Promise.resolve({ plan: plan(false, "failed") })
-    startInstall(job, "v1")
+    startInstall(job, reviewed)
     await settled()
     expect(applied).toHaveLength(1)
     dismissInstall("velero")
     expect(installs.get()).toEqual([])
   })
 
-  test("a refused apply stops the install with the problem", async () => {
+  test("a refused apply stops the install with the problem and the plan as it is now", async () => {
     answer = () => Promise.reject(new Error("forbidden"))
-    startInstall(job, "v1")
+    now = () => Promise.resolve(plan(false, "waiting"))
+    startInstall(job, reviewed)
     await settled()
-    expect(installOf(installs.get(), "velero")?.error?.message).toBe("forbidden")
+    const install = installOf(installs.get(), "velero")
+    expect(install?.error?.message).toBe("forbidden")
+    expect(install?.plan).toEqual(plan(false, "waiting"))
+  })
+
+  test("a plan with no step due is only read", async () => {
+    now = () => Promise.resolve(plan(true))
+    startInstall(job, plan(false, "waiting"))
+    await settled()
+    expect(applied).toEqual([])
+    expect(read).toEqual([{ action: "install", values: job.values, takeOver: job.takeOver }])
+    expect(installOf(installs.get(), "velero")?.plan?.done).toBe(true)
   })
 
   test("a running install is not dismissed or started twice", () => {
     answer = () => new Promise(() => undefined)
-    startInstall(job, "v1")
-    startInstall(job, "v1")
+    startInstall(job, reviewed)
+    startInstall(job, reviewed)
     dismissInstall("velero")
     expect(applied).toHaveLength(1)
     expect(installOf(installs.get(), "velero")?.running).toBe(true)

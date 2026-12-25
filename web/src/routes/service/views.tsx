@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
+import { Segmented } from "@/components/bits"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -8,9 +9,13 @@ import { useT } from "@/i18n"
 import { openShell } from "@/lib/dock"
 import { isTask, type Event, type Service } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
+import type { RequestSearch } from "@/model/request-log"
 import { EventsTab } from "@/routes/service/events"
 import type { LogSource } from "@/routes/service/log-toolbar"
 
+const RequestLog = lazy(() =>
+  import("@/routes/service/request-log").then((m) => ({ default: m.RequestLog })),
+)
 const LogsTab = lazy(() => import("@/routes/service/logs").then((m) => ({ default: m.LogsTab })))
 
 const frame = (child: ReactNode) => (
@@ -18,6 +23,28 @@ const frame = (child: ReactNode) => (
     {child}
   </Suspense>
 )
+
+/** What the Logs tab lists: what the service wrote, or the requests to it. */
+function SourcePicker({
+  source,
+  onChange,
+}: {
+  source: "app" | "requests"
+  onChange: (source: "app" | "requests") => void
+}) {
+  const t = useT()
+  return (
+    <Segmented
+      label={t("logs.source")}
+      value={source}
+      onChange={onChange}
+      options={[
+        { value: "app", label: t("logs.source.app") },
+        { value: "requests", label: t("usage.requests") },
+      ]}
+    />
+  )
+}
 
 export function Logs({
   project,
@@ -27,6 +54,8 @@ export function Logs({
   container,
   previous,
   onPreviousChange,
+  search,
+  onSearch,
 }: {
   project: string
   service: Service
@@ -35,25 +64,51 @@ export function Logs({
   onPodChange: (pod?: string) => void
   previous?: boolean
   onPreviousChange: (previous?: boolean) => void
+  /** The filters of the requests, and the request to show the logs around. */
+  search: RequestSearch
+  onSearch: (change: RequestSearch) => void
 }) {
+  // Requests reach a service through a Kubernetes Service.
+  const reachable = service.endpointNames.length > 0
+  const source = reachable && search.source && !search.request ? "requests" : "app"
+  const picker = reachable ? (
+    <SourcePicker
+      source={source}
+      onChange={(next) =>
+        onSearch({ source: next === "requests" ? next : undefined, request: undefined })
+      }
+    />
+  ) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {frame(
-        <LogsTab
-          project={project}
-          source={{
-            name: service.name,
-            pods: service.pods,
-            containers: service.containers.map((c) => c.name),
-            history: service,
-            shell: isTask(service.kind) ? undefined : (name) => openShell(project, service, name),
-          }}
-          pod={pod}
-          onPodChange={onPodChange}
-          container={container}
-          previous={previous}
-          onPreviousChange={onPreviousChange}
-        />,
+        source === "requests" ? (
+          <RequestLog
+            project={project}
+            service={service}
+            picker={picker}
+            search={search}
+            onSearch={onSearch}
+          />
+        ) : (
+          <LogsTab
+            project={project}
+            source={{
+              name: service.name,
+              pods: service.pods,
+              containers: service.containers.map((c) => c.name),
+              history: service,
+              shell: isTask(service.kind) ? undefined : (name) => openShell(project, service, name),
+            }}
+            pod={pod}
+            onPodChange={onPodChange}
+            container={container}
+            previous={previous}
+            onPreviousChange={onPreviousChange}
+            picker={picker}
+            request={search.request}
+          />
+        ),
       )}
     </div>
   )

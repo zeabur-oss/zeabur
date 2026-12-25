@@ -20,6 +20,8 @@ serde_json.workspace = true
 serde-saphyr = { workspace = true, features = ["serialize"] }
 sha2.workspace = true
 tempfile.workspace = true
+# Runs commands with a limit.
+tokio = { workspace = true, features = ["process"] }
 
 [lints]
 workspace = true

@@ -6,7 +6,7 @@ import { useMemo, useState } from "react"
 import type { Schemas } from "@/api/client"
 import { kindSchemaQuery, objectsQuery } from "@/api/queries"
 import { usePlanner } from "@/components/plan/planner"
-import { useT } from "@/i18n"
+import { useT, writeSentence, type Translate } from "@/i18n"
 import type { KindSchema } from "@/model/kind-schema"
 import {
   changesOf,
@@ -78,7 +78,7 @@ export function useObjectEdits(project: string) {
       const edit = reviewed[at.change]
       return edit ? t("yaml.at", label(edit.ref), refusedLine(edit.text, at)) : ""
     },
-    onPartial: ({ applied }) => setEdits((held) => remaining(held, applied ?? [])),
+    onFailed: ({ applied }) => setEdits((held) => remaining(held, applied ?? [])),
   })
 
   const list = Object.values(edits)
@@ -114,7 +114,7 @@ export function useObjectEdits(project: string) {
       setGeneration((n) => n + 1)
     },
     review,
-    refused: refusedEdit(planner.refusal, reviewed, edits),
+    refused: refusedEdit(t, planner.refusal, reviewed, edits),
     dialog: planner.dialog,
   }
 }
@@ -123,6 +123,7 @@ export type ObjectEdits = ReturnType<typeof useObjectEdits>
 
 /** The refused edit, until its text changes. */
 function refusedEdit(
+  t: Translate,
   refusal: Schemas.Problem | undefined,
   reviewed: readonly ObjectEdit[],
   edits: Edits,
@@ -133,6 +134,6 @@ function refusedEdit(
   return {
     key: edit.key,
     line: refusedLine(edit.text, at),
-    message: refusal.detail ?? refusal.title,
+    message: writeSentence(t, refusal.summary) ?? refusal.detail ?? refusal.title,
   }
 }

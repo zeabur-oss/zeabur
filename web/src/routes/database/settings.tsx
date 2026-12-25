@@ -9,7 +9,9 @@ import { FormField } from "@/components/form-field"
 import { CreatedAt } from "@/components/store-detail"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { kindWord, useGrowth } from "@/components/storage-class"
-import { useDraftPlanner } from "@/components/plan/planner"
+import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
+import { serversChange, ServersRow } from "@/components/server-choice"
+import { ReadOnlySettings, SettingSwitch } from "@/components/setting-rows"
 import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
 import { useT, type Translate } from "@/i18n"
 import { claimObjectLink } from "@/lib/place"
@@ -33,6 +35,7 @@ import {
 import { nameRoot } from "@/model/rename"
 import { YamlRow } from "@/components/yaml-row"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { unreadAsWhole } from "@/lib/status"
@@ -70,7 +73,15 @@ export function DatabaseSettings({ project, database }: { project: string; datab
       {database.patchVersion ? (
         <PatchUpdate project={project} database={database} version={database.patchVersion} />
       ) : null}
+      {database.automaticUpdates == null ? null : (
+        <AutomaticUpdates
+          project={project}
+          database={database}
+          checked={database.automaticUpdates}
+        />
+      )}
       <Shape key={shapeKey(database)} project={project} database={database} />
+      <DatabaseServers project={project} database={database} />
       {name}
       {yaml}
       <Commands project={project} database={database} />
@@ -92,9 +103,11 @@ function PatchUpdate({
   const planner = useDraftPlanner(project)
   const gate = useGate(project, "changeDatabases")
   const label = t("components.updateTo", version)
+  const restarts = t(database.members === 1 ? "db.updateSingle" : "db.updateRolling")
   const review = () =>
     planner.ask(zeabur.planDatabaseUpdate(project, database.engine, database.name, { version }), {
       title: label,
+      summary: { lines: [restarts], action: label },
     })
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card p-5">
@@ -102,9 +115,7 @@ function PatchUpdate({
         <p>
           {engineName(database.engine)} {database.version}
         </p>
-        {database.members === 1 ? (
-          <p className="text-muted-foreground">{t("db.updateSingle")}</p>
-        ) : null}
+        <p className="text-muted-foreground">{restarts}</p>
       </div>
       <GateTip gate={gate}>
         <Button size="sm" type="button" onClick={review}>
@@ -113,6 +124,39 @@ function PatchUpdate({
       </GateTip>
       {planner.dialog}
     </div>
+  )
+}
+
+/** Whether the operator updates the database on its own. */
+function AutomaticUpdates({
+  project,
+  database,
+  checked,
+}: {
+  project: string
+  database: Database
+  checked: boolean
+}) {
+  const t = useT()
+  const planner = useDraftPlanner(project)
+  const gate = useGate(project, "changeDatabases")
+  const label = t("db.automaticUpdates")
+  const hint = t("db.automaticUpdatesHint", database.members === 1)
+  const review = (enabled: boolean) =>
+    planner.ask(zeabur.planAutomaticUpdates(project, database.engine, database.name, { enabled }), {
+      title: t(enabled ? "draft.turnOn" : "draft.turnOff", label),
+      summary: {
+        lines: [enabled ? hint : t("db.automaticUpdatesOff")],
+        action: t(enabled ? "action.turnOn" : "action.turnOff"),
+      },
+    })
+  return (
+    <ReadOnlySettings value={!gate.open}>
+      <Card variant="list">
+        <SettingSwitch label={label} hint={hint} checked={checked} onChange={review} />
+      </Card>
+      {planner.dialog}
+    </ReadOnlySettings>
   )
 }
 
@@ -277,6 +321,34 @@ function Shape({ project, database }: { project: string; database: Database }) {
       {footer}
       {planner.dialog}
     </form>
+  )
+}
+
+/** The Percona Operator takes node affinity only in place of the rule that keeps the members apart. */
+function DatabaseServers({ project, database }: { project: string; database: Database }) {
+  const t = useT()
+  const gate = useGate(project, "changeDatabases")
+  const planner = usePlanner(project)
+  if (database.engine === "mongodb") return null
+  const { name } = database
+  return (
+    <ReadOnlySettings value={!gate.open}>
+      <Card variant="list" className="empty:hidden">
+        <ServersRow
+          placed={{ project, resource: databaseAddress(database), name }}
+          saveLabel={t("edit.review")}
+          onChoose={(servers, choice) =>
+            choice &&
+            planner.plan({
+              title: t("runsOn.of", name),
+              changes: [serversChange(servers, name, choice)],
+              notes: database.members === 1 ? [t("runsOn.database.single")] : [],
+            })
+          }
+        />
+      </Card>
+      {planner.dialog}
+    </ReadOnlySettings>
   )
 }
 

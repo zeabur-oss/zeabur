@@ -45,6 +45,12 @@ pub enum Reject {
     /// `query` is too long or holds control characters.
     #[error("query is too long or holds control characters")]
     InvalidQuery,
+    /// A filter of the request list is not valid.
+    #[error(
+        "services must be Service names, status 1xx to 5xx, search at most 512 printable bytes \
+         and slowerThan whole milliseconds"
+    )]
+    InvalidFilter,
     /// The person may not read this resource in this namespace, or may not read the namespace.
     #[error("you may not read this in this namespace")]
     Forbidden,
@@ -72,7 +78,8 @@ impl Reject {
             | Self::InvalidTime
             | Self::InvalidLimit
             | Self::InvalidStep
-            | Self::InvalidQuery => StatusCode::BAD_REQUEST,
+            | Self::InvalidQuery
+            | Self::InvalidFilter => StatusCode::BAD_REQUEST,
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Self::Backend => StatusCode::BAD_GATEWAY,
@@ -96,6 +103,7 @@ impl Reject {
             Self::InvalidLimit => "invalid_limit",
             Self::InvalidStep => "invalid_step",
             Self::InvalidQuery => "invalid_query",
+            Self::InvalidFilter => "invalid_filter",
             Self::Forbidden => "forbidden",
             Self::Unavailable => "unavailable",
             Self::Backend => "backend",

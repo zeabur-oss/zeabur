@@ -8,7 +8,7 @@ use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeSpec;
 use zeabur_model::WorkloadRef;
 use zeabur_plan::json::read_at;
-use zeabur_plan::{Change, Fetched, PlanRequest, Write};
+use zeabur_plan::{Change, Fetched, PlanRequest, ResumedObject, Write, left_deletions};
 
 use super::ReviewedWrite;
 use crate::error::ApiError;
@@ -153,7 +153,8 @@ pub(super) fn deleted(
 }
 
 /// The reclaim policy of the PersistentVolume of each claim `request` deletes, a deleted MongoDB's
-/// data claims and a deleted service's claims included (`objects` holds the MongoDB as read), as
+/// data claims, a deleted service's claims and those the apply of `resume` was still to delete
+/// included (`objects` holds the MongoDB as read), as
 /// the person may read it [k8s-reclaim]; a volume they may not read is left out, and the plan says
 /// the policy is unknown.
 ///
@@ -161,12 +162,16 @@ pub(super) fn deleted(
 pub(super) async fn reclaim_policies(
     cluster: &dyn Cluster,
     request: &PlanRequest,
+    resume: &[ResumedObject],
     snapshot: &zeabur_graph::Snapshot,
     http_routes: &[zeabur_model::http_route::HttpRoute],
     objects: &[Fetched],
 ) -> Result<BTreeMap<String, String>, ApiError> {
     let volumes = zeabur_kube::ResourceRef::new("", "v1", "persistentvolumes", "PersistentVolume");
-    let mut claims: Vec<String> = Vec::new();
+    let mut claims: Vec<String> = left_deletions(resume)
+        .filter(|o| o.target.kind == "PersistentVolumeClaim")
+        .map(|o| o.target.name.clone())
+        .collect();
     let mut evidence = None;
     for change in &request.changes {
         if let Change::Delete {

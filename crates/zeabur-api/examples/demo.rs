@@ -123,13 +123,13 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
-use zeabur_core::problem::Problem;
+use zeabur_core::problem::{Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::memory::{MemoryCluster, MemoryFiles, PrinterColumn, State};
+use zeabur_kube::memory::{MemoryCluster, MemoryFiles, PrinterColumn, ProxyTextAnswer, State};
 use zeabur_kube::{
     Cluster, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
@@ -314,7 +314,46 @@ fn member_roles() -> Vec<DynamicObject> {
         binding.metadata.namespace = Some(String::new());
         from_typed(binding)
     }));
+    objects.extend(chart_roles());
+    // Made with kubectl: the token reads what its roles in Zeabur do not give.
+    objects.push(from(json!({
+        "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+        "metadata": {"name": "read-secrets", "namespace": "", "resourceVersion": "1"},
+        "rules": [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get"]}],
+    })));
+    objects.push(from(json!({
+        "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+        "metadata": {"name": "grafana-secrets", "namespace": "payments", "resourceVersion": "1"},
+        "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "read-secrets"},
+        "subjects": [{"kind": "ServiceAccount", "name": "grafana", "namespace": "zeabur-api-tokens"}],
+    })));
     objects
+}
+
+/// The chart's member roles, with the rules Kubernetes gathers for the project roles.
+fn chart_roles() -> Vec<DynamicObject> {
+    let rules: BTreeMap<String, Vec<Value>> = serde_saphyr::from_str(include_str!(
+        "../../../deploy/chart/zeabur/files/member-roles.yaml"
+    ))
+    .expect("the chart's rules");
+    let sets: BTreeMap<String, Vec<String>> = serde_saphyr::from_str(include_str!(
+        "../../../deploy/chart/zeabur/files/member-role-sets.yaml"
+    ))
+    .expect("the chart's rule sets");
+    sets.into_iter()
+        .map(|(role, names)| {
+            let gathered: Vec<&Value> = names
+                .iter()
+                .filter_map(|name| rules.get(name))
+                .flatten()
+                .collect();
+            from(json!({
+                "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole",
+                "metadata": {"name": role, "namespace": "", "resourceVersion": "1"},
+                "rules": gathered,
+            }))
+        })
+        .collect()
 }
 
 /// The address Traefik writes into every Ingress's status.
@@ -676,21 +715,24 @@ fn docs_build_pod(s: &mut State) {
         .insert(format!("blog/{name}/build"), docs_build_log(failed));
 }
 
-/// The `agent` builder, ready, signing in with the key in each project's Secret `model`.
 /// A key of the object storage `files` that can only read `uploads`.
 fn cdn_key() -> Vec<DynamicObject> {
     let store = json!({"name": "files"});
-    let meta = json!({"name": "files-cdn", "namespace": "lab",
-        "labels": {"zeabur.com/access-key": "files-cdn"}});
+    let meta = json!({"name": "files-cdn", "namespace": "lab", "resourceVersion": "1",
+        "generation": 1});
     [
-        json!({"kind": "S3Identity", "spec": {"seaweedRef": store}}),
+        json!({"kind": "S3Identity", "spec": {"seaweedRef": store},
+            "status": {"observedGeneration": 1, "phase": "Ready", "identityName": "files-cdn"}}),
         json!({"kind": "S3Policy", "spec": {"seaweedRef": store, "statements": [
             {"effect": "Allow", "actions": ["s3:ListBucket", "s3:GetBucketLocation"],
                 "resources": ["uploads"]},
-            {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]}}),
+            {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]},
+            "status": {"observedGeneration": 1, "phase": "Ready", "policyName": "files-cdn"}}),
         json!({"kind": "S3PolicyBinding", "spec": {"seaweedRef": store,
             "policyRef": {"name": "files-cdn"},
-            "subjects": [{"kind": "S3Identity", "name": "files-cdn"}]}}),
+            "subjects": [{"kind": "S3Identity", "name": "files-cdn"}]},
+            "status": {"observedGeneration": 1, "phase": "Ready", "policyName": "files-cdn",
+                "attachedSubjects": ["files-cdn"]}}),
         json!({"kind": "S3Credentials", "spec": {"seaweedRef": store,
                 "identityRef": {"name": "files-cdn"}},
             "status": {"phase": "Ready", "accessKey": "ZK7P3D9V5HTC",
@@ -707,6 +749,70 @@ fn cdn_key() -> Vec<DynamicObject> {
     .collect()
 }
 
+/// Two keys of `files` made by hand: `partner`, whose policy has an IAM name of its own, and
+/// `archive`, which `SeaweedFS` keeps when its object goes.
+fn outside_keys() -> Vec<DynamicObject> {
+    let object = |kind: &str, name: &str, mut spec: Value, status: Value| {
+        if let Some(fields) = spec.as_object_mut() {
+            fields.insert("seaweedRef".into(), json!({"name": "files"}));
+        }
+        from(
+            json!({"apiVersion": "seaweed.seaweedfs.com/v1", "kind": kind,
+            "metadata": {"name": name, "namespace": "lab", "resourceVersion": "1"}, "spec": spec, "status": status}),
+        )
+    };
+    let document = json!({"Version": "2012-10-17", "Statement": [
+        {"Effect": "Allow", "Action": "s3:*", "Resource": "arn:aws:s3:::uploads/archive/*"}]});
+    vec![
+        object(
+            "S3Identity",
+            "partner",
+            json!({"name": "partner-app"}),
+            json!({}),
+        ),
+        object(
+            "S3Policy",
+            "uploads-readers",
+            json!({"name": "reader", "statements": [
+                {"effect": "Allow", "actions": ["s3:ListBucket", "s3:GetBucketLocation"],
+                    "resources": ["uploads"]},
+                {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]}),
+            json!({"policyName": "reader"}),
+        ),
+        object(
+            "S3PolicyBinding",
+            "partner-reads",
+            json!({"policyRef": {"name": "reader"}, "subjects": [{"name": "partner"}]}),
+            json!({"policyName": "reader", "attachedSubjects": ["partner-app"]}),
+        ),
+        object(
+            "S3Credentials",
+            "partner",
+            json!({"identityRef": {"name": "partner"}}),
+            json!({"phase": "Ready", "accessKey": "4QH8XW2MJR6T", "identityName": "partner-app"}),
+        ),
+        object(
+            "S3Policy",
+            "archive",
+            json!({"policyDocument": document.to_string()}),
+            json!({}),
+        ),
+        object(
+            "S3PolicyBinding",
+            "archive",
+            json!({"policyRef": {"name": "archive"}, "subjects": [{"name": "archive"}]}),
+            json!({"policyName": "archive", "attachedSubjects": ["archive"]}),
+        ),
+        object(
+            "S3Credentials",
+            "archive",
+            json!({"identityRef": {"name": "archive"}, "reclaimPolicy": "Retain"}),
+            json!({"phase": "Ready", "accessKey": "9NC5TB7KQV3Z", "identityName": "archive"}),
+        ),
+    ]
+}
+
+/// The `agent` builder, ready, signing in with the key in each project's Secret `model`.
 fn agent_builder() -> DynamicObject {
     serde_json::from_value(json!({
         "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
@@ -809,7 +915,7 @@ fn checkout_build() -> Vec<DynamicObject> {
 /// by `---`. A string `now`, `now-2d4h` or `now+30m` (units `d`, `h`, `m`, `s`) is a time
 /// relative to the demo clock. A Secret lists its keys under `data` with empty values; only the
 /// count is read.
-const DEMO_DATA: [(&str, &str); 11] = [
+const DEMO_DATA: [(&str, &str); 12] = [
     ("analytics", include_str!("demo-data/analytics.yaml")),
     ("billing", include_str!("demo-data/billing.yaml")),
     ("blog", include_str!("demo-data/blog.yaml")),
@@ -819,6 +925,7 @@ const DEMO_DATA: [(&str, &str); 11] = [
         "internal-tools",
         include_str!("demo-data/internal-tools.yaml"),
     ),
+    ("intranet", include_str!("demo-data/intranet.yaml")),
     ("kube-system", include_str!("demo-data/kube-system.yaml")),
     ("lab", include_str!("demo-data/lab.yaml")),
     ("payments", include_str!("demo-data/payments.yaml")),
@@ -1042,6 +1149,7 @@ fn state() -> State {
     let live = pod_metrics(&pods);
     PODS.get_or_init(|| pods);
     let answer: zeabur_kube::memory::ProxyAnswer = store;
+    let log_store: ProxyTextAnswer = log_store;
     let log = (1..=40)
         .map(|i| {
             format!(
@@ -1067,6 +1175,7 @@ fn state() -> State {
             namespace("internal-tools", true),
             namespace("edge", true),
             namespace("default", false),
+            namespace("intranet", false),
             namespace("kube-system", false),
             platform("observability"),
             namespace("zeabur-api-tokens", false),
@@ -1527,6 +1636,7 @@ fn state() -> State {
                     "uid": "00000000-0000-0000-0000-000000000001",
                     "creationTimestamp": created("mongo")},
                 "spec": {"image": "percona/percona-server-mongodb:7.0.43-23",
+                    "upgradeOptions": {"apply": "7.0-recommended", "schedule": "0 2 * * *"},
                     "replsets": [{"name": "rs0", "size": 1}],
                     "users": [{"name": "app", "db": "app", "roles": [{"name": "readWrite", "db": "app"}]}]},
                 "status": {"state": "ready", "mongoVersion": "7.0.43-23",
@@ -1710,6 +1820,7 @@ fn state() -> State {
         .chain(live)
         .chain(docs_build())
         .chain(cdn_key())
+        .chain(outside_keys())
         .chain([storefront_build(), agent_builder()])
         .chain([mongodb_community()])
         .chain(checkout_build())
@@ -1728,6 +1839,11 @@ fn state() -> State {
         proxied: BTreeMap::from([(
             zeabur_api::settings::default_metrics_store().to_string(),
             answer,
+        )]),
+        // The log store, at the chart's default address.
+        proxied_text: BTreeMap::from([(
+            zeabur_api::settings::default_logs_store().to_string(),
+            log_store,
         )]),
         forbidden_resources: std::env::var("ZEABUR_DEMO_FORBID")
             .map_or_default(|list| list.split(',').map(str::to_owned).collect()),
@@ -2131,12 +2247,33 @@ fn uptime(state: &mut State) {
 /// The domain whose check has a history in the sample store.
 const CHECKED: &str = "shop.example.com";
 
-/// What the sample store has of [`CHECKED`]: it answers now, and failed for an hour 9 hours ago.
+/// The seconds a check of [`CHECKED`] takes at minute `time`.
+fn response_time(time: i64) -> f64 {
+    let mut noise = Noise::new(&format!("uptime:{}", time.div_euclid(60)));
+    let spike = if noise.next() < 0.004 { 1.2 } else { 0.0 };
+    noise.next().mul_add(0.05, 0.155) + spike
+}
+
+/// A failed check: its `probe_http_status_code` and `probe_duration_seconds`.
+type Failed = (&'static str, &'static str);
+
+/// What the sample store has of [`CHECKED`]. It answers now; about 9 hours ago it answered 502 for
+/// 4 minutes, and about 3 days ago it did not answer in time for 11 minutes.
 fn uptime_samples(namespace: &str, promql: &str, start: i64, end: i64, step: i64) -> Value {
-    let metric = json!({"instance": format!("https://{CHECKED}")});
-    let outage = end - 9 * 3600;
+    let url = format!("https://{CHECKED}");
+    let hour = end.div_euclid(3600) * 3600;
+    let failed = |time: i64| -> Option<Failed> {
+        if (0..4 * 60).contains(&(time - hour + 9 * 3600 - 420)) {
+            Some(("502", "0.041"))
+        } else if (0..11 * 60).contains(&(time - hour + 72 * 3600 - 420)) {
+            Some(("0", "5.0004"))
+        } else {
+            None
+        }
+    };
+    let asked = !promql.contains("instance=") || promql.contains(&url.replace('.', "[.]"));
     let answer = |kind: &str, series: Value| {
-        let result = if namespace == "shop" {
+        let result = if namespace == "shop" && asked {
             vec![series]
         } else {
             Vec::new()
@@ -2144,22 +2281,58 @@ fn uptime_samples(namespace: &str, promql: &str, start: i64, end: i64, step: i64
         json!({"status": "success", "data": {"resultType": kind, "result": result}})
     };
     if start > 0 {
+        let average = |time: i64| {
+            let answered: Vec<f64> = (0..step / 60)
+                .map(|minute| time - minute * 60)
+                .filter(|&time| failed(time).is_none())
+                .map(response_time)
+                .collect();
+            let count = u32::try_from(answered.len()).ok().filter(|&n| n > 0)?;
+            Some((answered.iter().sum::<f64>() / f64::from(count)).to_string())
+        };
+        let value = |time: i64| {
+            if promql.contains("probe_http_status_code") {
+                failed(time).map(|(status, _)| status.to_owned())
+            } else if promql.contains("avg_over_time") {
+                average(time)
+            } else if promql.contains("probe_duration_seconds") {
+                failed(time).map(|(_, seconds)| seconds.to_owned())
+            } else {
+                Some(u8::from(failed(time).is_none()).to_string())
+            }
+        };
         let values: Vec<Value> = (start..=end)
             .step_by(usize::try_from(step).unwrap_or(1))
-            .map(|t| json!([t, if (t - outage).abs() < 1800 { "0" } else { "1" }]))
+            .filter_map(|time| Some(json!([time, value(time)?])))
             .collect();
-        return answer("matrix", json!({"metric": metric, "values": values}));
+        return answer(
+            "matrix",
+            json!({"metric": {"namespace": namespace}, "values": values}),
+        );
     }
-    let value = if promql.contains("timestamp") {
-        outage.to_string()
-    } else if promql.contains("probe_duration_seconds") {
-        "0.182".to_owned()
+    let value = if promql.contains("probe_duration_seconds") {
+        response_time(end).to_string()
     } else if promql.contains("avg_over_time") {
-        "0.9942".to_owned()
+        "0.9985".to_owned()
     } else {
         "1".to_owned()
     };
-    answer("vector", json!({"metric": metric, "value": [end, value]}))
+    answer(
+        "vector",
+        json!({"metric": {"instance": url}, "value": [end, value]}),
+    )
+}
+
+/// Adds the `X-Forwarded-For` an ingress would, so the address a person comes from is known.
+async fn through_ingress(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    request.headers_mut().append(
+        "x-forwarded-for",
+        axum::http::HeaderValue::from_static("203.0.113.24"),
+    );
+    next.run(request).await
 }
 
 /// A project `archive` whose Namespace is being deleted, held by a database's finalizer.
@@ -2992,11 +3165,11 @@ struct Run {
     clippy::cast_possible_truncation,
     reason = "sample restart times, rounded to a second"
 )]
-fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
+fn store(path: &str) -> Result<Value, Status> {
     if std::env::var("ZEABUR_DEMO_FORBID")
         .is_ok_and(|list| list.split(',').any(|r| r == "services/proxy"))
     {
-        return Err(zeabur_core::problem::Status::new(
+        return Err(Status::new(
             403,
             "Forbidden",
             "services \"vmsingle-vm-victoria-metrics-k8s-stack:8428\" is forbidden: User \
@@ -3210,6 +3383,253 @@ fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
         ])
     };
     json!({"status": "success", "data": {"resultType": "matrix", "result": result}})
+}
+
+/// One request of the sample store: `ended` is when Traefik wrote its line.
+struct SampleRequest {
+    ended: Timestamp,
+    seconds: f64,
+    method: &'static str,
+    path: &'static str,
+    status: u16,
+    client: &'static str,
+    response_bytes: u64,
+}
+
+/// Method, path, status code, usual seconds.
+const PAGES: [(&str, &str, u16, f64); 10] = [
+    ("GET", "/", 200, 0.03),
+    ("GET", "/products", 200, 0.05),
+    ("GET", "/products/ceramic-mug-350ml", 200, 0.06),
+    ("GET", "/api/cart", 200, 0.02),
+    ("POST", "/api/cart/items", 201, 0.05),
+    ("GET", "/assets/app-4f1c.js", 304, 0.004),
+    ("GET", "/api/orders/10482", 200, 0.08),
+    ("GET", "/favicon.ico", 404, 0.003),
+    ("POST", "/api/checkout", 200, 0.4),
+    (
+        "GET",
+        "/collections/summer-2026/table-and-kitchen/handmade-ceramics",
+        200,
+        0.09,
+    ),
+];
+const VISITORS: [&str; 5] = [
+    "203.0.113.24",
+    "198.51.100.7",
+    "203.0.113.180",
+    "192.0.2.61",
+    "2001:db8:41::9f",
+];
+
+/// The requests to `service` that ended from `start` to `end`, oldest first, in step with the
+/// charts of [`requests`]. The sample store keeps the last 6 hours.
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "sample numbers are small and not negative"
+)]
+fn sample_requests(service: &str, start: Timestamp, end: Timestamp) -> Vec<SampleRequest> {
+    let now = clock().as_second();
+    let per_minute = (hash(service) % 240 + 30) as f64;
+    let first = start.as_second().max(now - 6 * 3_600).div_euclid(60);
+    let last = end.as_second().min(now).div_euclid(60);
+    (first..=last)
+        .flat_map(|minute| {
+            let at = minute * 60;
+            let mut noise = Noise::new(&format!("request:{service}:{minute}"));
+            let daily = 0.4_f64.mul_add(
+                ((at % 86_400) as f64 / 86_400.0)
+                    .mul_add(std::f64::consts::TAU, -1.2)
+                    .sin(),
+                1.0,
+            );
+            let burst = (now - 36 * 60..now - 28 * 60).contains(&at);
+            let count = (per_minute * daily * noise.next().mul_add(0.3, 0.85)) as usize;
+            let mut requests: Vec<SampleRequest> = (0..count)
+                .filter_map(|_| {
+                    let page = noise.next() * PAGES.len() as f64;
+                    let &(method, path, status, usual) = PAGES.get(page as usize)?;
+                    let visitor = noise.next() * VISITORS.len() as f64;
+                    let ended = at * 1000 + (noise.next() * 60_000.0) as i64;
+                    let mut request = SampleRequest {
+                        ended: Timestamp::from_millisecond(ended).unwrap_or_default(),
+                        seconds: usual * noise.next().mul_add(1.6, 0.5),
+                        method,
+                        path,
+                        status,
+                        client: VISITORS.get(visitor as usize)?,
+                        response_bytes: noise.next().mul_add(48_000.0, 300.0) as u64,
+                    };
+                    if burst && noise.next() < 0.12 {
+                        request.method = "POST";
+                        request.path = "/api/checkout";
+                        request.status = 504;
+                        request.seconds = noise.next().mul_add(0.09, 30.0);
+                        request.response_bytes = 162;
+                    }
+                    Some(request)
+                })
+                .collect();
+            requests.sort_by_key(|request| request.ended);
+            requests
+        })
+        .filter(|request| request.ended >= start && request.ended < end)
+        .collect()
+}
+
+/// The sample log store: Traefik's lines about requests, and what services wrote while they
+/// answered them. It knows only the queries Zeabur writes.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "a `ProxyTextAnswer`, which may fail"
+)]
+fn log_store(path_and_query: &str) -> Result<String, Status> {
+    let query = path_and_query
+        .split_once('?')
+        .map_or("", |(_, query)| query);
+    let asked: BTreeMap<String, String> = form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect();
+    let text = |key: &str| asked.get(key).map_or("", String::as_str);
+    let time = |key: &str| text(key).parse().unwrap_or_else(|_| clock());
+    let (start, end) = (time("start"), time("end"));
+    let limit = text("limit").parse().unwrap_or(usize::MAX);
+    let logsql = text("query");
+    let lines = if logsql.contains("KubernetesServiceName") {
+        request_lines(logsql, start, end, limit)
+    } else {
+        service_lines(logsql, start, end, limit)
+    };
+    Ok(lines
+        .iter()
+        .flat_map(|line| [line.to_string(), "\n".to_owned()])
+        .collect())
+}
+
+/// What follows `before` in `logsql`, up to the first character that is no digit.
+fn number(logsql: &str, before: &str) -> Option<u64> {
+    let (_, rest) = logsql.split_once(before)?;
+    rest.split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn request_lines(logsql: &str, start: Timestamp, end: Timestamp, limit: usize) -> Vec<Value> {
+    let service = label(logsql, "KubernetesServiceName:in(\"");
+    let host = format!(
+        "{}.example.com",
+        label(logsql, "KubernetesServiceNamespace:=\"")
+    );
+    let class = number(logsql, "DownstreamStatus:>=").map(|code| code / 100);
+    let slower = number(logsql, "Duration:>").map(std::time::Duration::from_nanos);
+    let search = label(logsql, "request:*\"");
+    let found = sample_requests(service, start, end)
+        .into_iter()
+        .rev()
+        .filter(|request| {
+            class.is_none_or(|class| u64::from(request.status) / 100 == class)
+                && slower.is_none_or(|slower| request.seconds > slower.as_secs_f64())
+                && format!("{} {}", request.method, request.path)
+                    .to_lowercase()
+                    .contains(search)
+        });
+    if logsql.contains("stats by") {
+        let mut counts: BTreeMap<u16, u64> = BTreeMap::new();
+        for request in found {
+            *counts.entry(request.status).or_default() += 1;
+        }
+        return counts
+            .iter()
+            .map(|(status, requests)| {
+                json!({"DownstreamStatus": status.to_string(), "requests": requests.to_string()})
+            })
+            .collect();
+    }
+    found
+        .take(limit)
+        .map(|request| {
+            let duration = SignedDuration::from_secs_f64(request.seconds);
+            json!({
+                "_time": request.ended,
+                "StartUTC": request.ended - duration,
+                "Duration": duration.as_nanos().to_string(),
+                "DownstreamStatus": request.status.to_string(),
+                "RequestMethod": request.method,
+                "RequestHost": host,
+                "RequestPath": request.path,
+                "RequestProtocol": "HTTP/2.0",
+                "ClientHost": request.client,
+                "RequestContentSize": if request.method == "POST" { "218" } else { "0" },
+                "DownstreamContentSize": request.response_bytes.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// A service's own lines: one per request, and for one that failed, why. `worker` answers no
+/// requests and writes a line per receipt.
+fn service_lines(logsql: &str, start: Timestamp, end: Timestamp, limit: usize) -> Vec<Value> {
+    let service = label(logsql, "kubernetes.pod_name:~\"^")
+        .split("-[")
+        .next()
+        .unwrap_or_default();
+    let line = |at: Timestamp, message: String| {
+        let replica = if hash(&message) % 2 == 0 {
+            "abcde"
+        } else {
+            "fghij"
+        };
+        json!({
+            "_time": at,
+            "_msg": message,
+            "kubernetes.pod_name": format!("{service}-7c9d8-{replica}"),
+            "kubernetes.container_name": "app",
+        })
+    };
+    let until = end + SignedDuration::from_secs(60);
+    let mut lines: Vec<(Timestamp, Value)> = sample_requests(service, start, until)
+        .into_iter()
+        .enumerate()
+        .flat_map(|(i, request)| {
+            let began = request.ended - SignedDuration::from_secs_f64(request.seconds);
+            let milliseconds = (request.seconds * 1000.0).ceil();
+            if service == "worker" {
+                let message = format!("level=info msg=\"receipt sent\" order={} ms={milliseconds}", 10_400 + i);
+                return vec![(request.ended, line(request.ended, message))];
+            }
+            if request.status < 500 {
+                let message = format!(
+                    "level=info msg=\"{} {}\" status={} ms={milliseconds}",
+                    request.method, request.path, request.status
+                );
+                return vec![(request.ended, line(request.ended, message))];
+            }
+            let order = 10_400 + i;
+            let failed = "checkout failed: dial tcp 10.43.88.12:8080: i/o timeout";
+            [
+                (0, format!("level=info msg=\"checkout started\" order={order}")),
+                (10, format!("level=warn msg=\"payments did not answer, retrying\" order={order} attempt=1")),
+                (20, format!("level=warn msg=\"payments did not answer, retrying\" order={order} attempt=2")),
+                (30, format!("level=error msg=\"{failed}\" order={order}")),
+            ]
+            .into_iter()
+            .map(|(after, message)| {
+                let at = began + SignedDuration::from_secs(after);
+                (at, line(at, message))
+            })
+            .collect()
+        })
+        .filter(|(at, _)| *at >= start && *at < end)
+        .collect();
+    lines.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+    lines
+        .into_iter()
+        .take(limit)
+        .map(|(_, line)| line)
+        .collect()
 }
 
 const GIB: u64 = 1 << 30;
@@ -4167,10 +4587,17 @@ const UPLOAD_TOKEN_REQUEST: &str = "builder.zeabur.com/upload-token-request";
 /// Zeabur Builder's controller as far as uploaded folders go: it answers a token request with the
 /// upload Secret, then runs a build for the digest the `Build` names.
 fn upload_controller(cluster: MemoryCluster, registry: String) {
+    controller(cluster, 400, move |s| answer_uploads(s, &registry));
+}
+
+/// Runs `pass` before it returns, so that the first page already shows what it does, then every
+/// `millis` milliseconds.
+fn controller(cluster: MemoryCluster, millis: u64, pass: impl Fn(&mut State) + Send + 'static) {
+    cluster.update(&pass);
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-            cluster.update(|s| answer_uploads(s, &registry));
+            tokio::time::sleep(std::time::Duration::from_millis(millis)).await;
+            cluster.update(&pass);
         }
     });
 }
@@ -4345,17 +4772,12 @@ fn finish_builds(s: &mut State, now: Timestamp) {
 }
 
 fn kubelet(cluster: MemoryCluster) {
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-            let now = clock().to_string();
-            cluster.update(|s| {
-                for objects in s.objects.values_mut() {
-                    for pod in &mut objects.pods {
-                        start(pod, &now);
-                    }
-                }
-            });
+    controller(cluster, 700, |s| {
+        let now = clock().to_string();
+        for objects in s.objects.values_mut() {
+            for pod in &mut objects.pods {
+                start(pod, &now);
+            }
         }
     });
 }
@@ -4853,6 +5275,7 @@ async fn main() -> std::io::Result<()> {
             origin.as_deref(),
         ),
     );
+    let app = app.layer(axum::middleware::from_fn(through_ingress));
     // Another port when 8080 is taken: ZEABUR_DEMO_ADDR=127.0.0.1:8090, or port 0 for any free one.
     let addr = std::env::var("ZEABUR_DEMO_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
     let listener = tokio::net::TcpListener::bind(addr).await?;

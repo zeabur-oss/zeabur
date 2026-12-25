@@ -116,6 +116,23 @@ export interface Summary {
   rows?: SummaryRow[] | ((preview: Schemas.Preview) => SummaryRow[])
 }
 
+/** What a plan of what is left does, object by object: its changes also name what is done. */
+export function sayLeft(t: Translate, left: readonly Schemas.PlannedObject[]): Summary {
+  if (left.length === 0) return { lines: [t("effects.nothingLeft")], action: t("effects.finish") }
+  const named = (type: "create" | "delete" | "change") =>
+    left
+      .filter(
+        ({ write }) =>
+          (write.type === "create" || write.type === "delete" ? write.type : "change") === type,
+      )
+      .map(({ target }) => `${kindName(t, target.kind)} ${target.name}`)
+  const lines = (["create", "change", "delete"] as const).flatMap((type) => {
+    const names = named(type)
+    return names.length > 0 ? [t(`effects.left.${type}`, t("common.list", names))] : []
+  })
+  return { lines, action: t("effects.apply") }
+}
+
 export interface Asked {
   changes: readonly Change[]
   service?: WorkloadRef
@@ -124,6 +141,8 @@ export interface Asked {
   summary?: Summary
 }
 
+const saysItsYaml = (ask: Asked) => !ask.summary && writtenCreates(ask.changes)
+
 export function describe(
   t: Translate,
   ask: Asked,
@@ -131,7 +150,7 @@ export function describe(
   podsOf: PodsOf,
   mountsOf: MountsOf = () => [],
 ): Description {
-  if (writtenCreates(ask.changes)) return describeWritten(t, ask, plan)
+  if (saysItsYaml(ask)) return describeWritten(t, ask, plan)
   const more: Record<string, string[]> = {}
   const named: Named = (names, sentence) => {
     const { text, rest } = bounded(t, names)

@@ -27,7 +27,7 @@ export function DomainWhy({ project, service, route, problem, unreached }: Domai
     <>
       <button
         type="button"
-        className="ml-3 inline-flex items-center gap-0.5 rounded-sm font-medium text-main hover:underline"
+        className="inline-flex items-center gap-0.5 rounded-sm font-medium text-main hover:underline"
         onClick={() => setOpen(true)}
       >
         {t("overview.why")}

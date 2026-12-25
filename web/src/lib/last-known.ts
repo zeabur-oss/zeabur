@@ -12,6 +12,7 @@ const stored = z.object({
   at: z.optional(z.number()),
   cluster: z.optional(z.string()),
   projects: z.optional(z.array(z.custom<Schemas.ProjectSummary>())),
+  servers: z.optional(z.array(z.custom<Schemas.NodeView>())),
 })
 
 export type LastKnown = z.output<typeof stored>

@@ -4,6 +4,7 @@ use std::fs;
 use std::time::Duration;
 
 use super::DevCluster;
+use crate::process::{BUILD, QUICK};
 
 /// Zeabur Catalog's API, which `ZEABUR_CATALOG_URL` replaces.
 const API: &str = "https://oss-catalog.zeabur.com/v3/";
@@ -39,14 +40,14 @@ pub(crate) fn prepare(
     let work = tempfile::tempdir().map_err(|e| context(format!("a work directory: {e}")))?;
     let file = work.path().join("component.json");
     let api = std::env::var("ZEABUR_CATALOG_URL").unwrap_or_else(|_| API.to_owned());
-    dev.cmd("curl")
+    dev.cmd("curl", QUICK)
         .args(["-fsSL", "-o"])
         .arg(&file)
         .arg(format!("{api}components/{component}.json"))
         .read()
         .map_err(context)?;
     let script = dev
-        .cmd("cargo")
+        .cmd("cargo", BUILD)
         .current_dir(&dev.root)
         .args(["run", "-q", "--locked", "-p", "zeabur-catalog", "--example"])
         .args(["install", "--"])
@@ -84,7 +85,7 @@ pub(crate) fn install(dev: &DevCluster, script: &Script) -> Result<(), String> {
         work,
     } = script;
     let context = |e: String| format!("installing {component}: {e}");
-    dev.cmd("bash")
+    dev.cmd("bash", BUILD)
         .args(["-euo", "pipefail", "install.sh"])
         .current_dir(work.path())
         .run()

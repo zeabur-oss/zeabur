@@ -1,8 +1,7 @@
 import { describe, expect, it } from "bun:test"
 
 import {
-  accessCounts,
-  accessLayout,
+  accessHasFilter,
   accessRows,
   filterAccess,
   projectName,
@@ -16,19 +15,8 @@ const project = (
 ): ProjectAccess => ({ name, role, displayName })
 
 describe("account", () => {
-  it("counts each role, and projects whose access could not be read apart", () => {
-    const counts = accessCounts([
-      project("web", "admin"),
-      project("api", "developer"),
-      project("docs", "developer"),
-      project("billing"),
-      project("legacy", "none"),
-    ])
-    expect(counts).toEqual({ admin: 1, developer: 2, viewer: 0, none: 1, unreadable: 1 })
-  })
-
-  it("lists unreadable projects first, then by role and name, and says the rest once", () => {
-    const { rows, without } = accessRows([
+  it("lists unreadable projects first, then by role and name, without those with no role", () => {
+    const rows = accessRows([
       project("web", "viewer"),
       project("api", "admin"),
       project("legacy", "none", "Old site"),
@@ -36,19 +24,11 @@ describe("account", () => {
       project("docs", "admin"),
     ])
     expect(rows.map((p) => p.name)).toEqual(["billing", "api", "docs", "web"])
-    expect(without).toEqual({ named: ["Old site"], count: 1 })
   })
 
-  it("only counts projects without a role once there are many", () => {
-    const many = Array.from({ length: 8 }, (_, i) => project(`p${i}`, "none"))
-    expect(accessRows(many)).toEqual({ rows: [], without: { named: [], count: 8 } })
-  })
-
-  it("is a list for a few projects and a filterable table for many", () => {
-    expect(accessLayout(0)).toBe("empty")
-    expect(accessLayout(1)).toBe("list")
-    expect(accessLayout(10)).toBe("list")
-    expect(accessLayout(11)).toBe("table")
+  it("has a filter once there are many projects", () => {
+    expect(accessHasFilter(10)).toBe(false)
+    expect(accessHasFilter(11)).toBe(true)
   })
 
   it("filters by name and shown name", () => {

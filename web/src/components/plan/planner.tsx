@@ -5,11 +5,12 @@ import { toast } from "sonner"
 
 import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useDraft } from "@/components/plan/draft"
-import { fallback, next, type Open } from "@/components/plan/fallback"
+import { fallback, next, type Open } from "@/components/plan/shell"
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
 import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
 import { useI18n, useT } from "@/i18n"
+import type { Resume } from "@/model/effects"
 import type { Skipped } from "@/model/managed"
 import { problemText } from "@/model/problem"
 
@@ -23,6 +24,8 @@ const PlanStep = lazy(() =>
 export interface PlanAsk {
   title: string
   changes: Schemas.Change[]
+  /** The objects of the plan an earlier apply of the changes stopped in. */
+  resume?: Resume
   /** When the changes do not name it (a ConfigMap, a route, a policy). */
   service?: Schemas.WorkloadRef
   /** Services the changes leave out because another tool manages them. */
@@ -48,12 +51,10 @@ export interface PlanAsk {
 export interface PlanHooks {
   /** Where in the YAML a refusal points, in words. */
   where?: (at: Schemas.ProblemAt) => string
-  /** An apply refused after it created some of the objects. */
-  onPartial?: (problem: Problem, targets: Schemas.PlanTarget[]) => void
   /** The person confirmed the plan, and its apply starts. */
   onConfirmed?: () => void
   /** An apply that did not write everything it was asked to. */
-  onFailed?: () => void
+  onFailed?: (problem: Problem) => void
 }
 
 /** The plan on screen, and how to show one again: here while mounted, else in the shell's. */

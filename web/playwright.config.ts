@@ -18,6 +18,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
+  globalTimeout: 15 * 60_000,
   reporter: process.env.CI ? "list" : "line",
   use: {
     baseURL: new URL(launch).origin,

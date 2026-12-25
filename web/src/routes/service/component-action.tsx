@@ -10,20 +10,25 @@ export function ComponentAction({
   id,
   link = false,
   beside,
+  ask,
   children,
 }: {
   id: string
   /** A link in a sentence instead of a button. */
   link?: boolean
   beside?: ReactNode
+  /** What a person who may not see the components reads. */
+  ask?: string
   children: string
 }) {
   const t = useT()
   const open = useOpenComponent()
   const { open: may, pending } = usePages(["components"])
   if (pending) return null
-  if (!may)
-    return link ? t("refused.ask") : <p className="type-body text-secondary">{t("refused.ask")}</p>
+  if (!may) {
+    const whom = ask ?? t("refused.ask")
+    return link ? whom : <p className="type-body text-secondary">{whom}</p>
+  }
   if (link)
     return (
       <OpenComponentButton id={id} className="underline underline-offset-2">

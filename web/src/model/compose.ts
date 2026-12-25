@@ -109,7 +109,13 @@ function managedForm(
 ): NewDatabase {
   const form = newDatabase(engine, nodes, templates)
   const version = versionOf(engine, service.image ?? "", templates)
-  return { ...form, name: service.name, ...(version ? { version } : {}) }
+  return {
+    ...form,
+    name: service.name,
+    ...(version ? { version } : {}),
+    // The Compose page does not say what automatic updates send to the operator's maker.
+    ...(form.automaticUpdates === undefined ? {} : { automaticUpdates: false }),
+  }
 }
 
 type Variable = Schemas.ComposeVariable
@@ -275,7 +281,7 @@ export function composeChanges(
     if (engine === "objectStorage") {
       const form = storeForm(conversion, service, context.templates)
       databases.set(service.name, {
-        changes: createObjectStorage(form),
+        changes: createObjectStorage(form, context.templates),
         connection: pendingObjectStorage(form, context.project),
       })
       continue

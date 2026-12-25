@@ -24,6 +24,7 @@ mod image_updates;
 /// Names, quantities, JSON Patch and the values every layer shares.
 pub mod kernel;
 mod network;
+pub mod node_match;
 #[cfg(feature = "openapi")]
 pub mod object_schema;
 pub mod placement;
@@ -37,6 +38,7 @@ mod source;
 pub mod starting;
 pub mod status;
 pub mod table;
+pub mod tolerations;
 mod trace;
 mod workload;
 
@@ -51,7 +53,7 @@ pub use diagnosis::{
     AffectedNode, AffectedService, Diagnosis, DiagnosisKind, DiagnosisSeverity, Fault, FaultLayer,
     Fixer, ListedProblem, Message, PortFix, Remedy,
 };
-pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
+pub use gap::{Citation, Fix, Gap, ReadinessValues, ResourceValues, Severity, VolumeValues};
 pub use health::{Health, PodCause, ProjectHealth, ServiceStatus, StatusWord};
 pub use http_route::{GATEWAY_GROUP, HttpRouteExt, ParentKey, accepted, forwards};
 pub use image_updates::{

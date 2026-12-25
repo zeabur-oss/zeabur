@@ -4,6 +4,7 @@ import {
   allowChange,
   allowOf,
   type Allowed,
+  includesAddress,
   egressChange,
   isAddress,
   isUnchanged,
@@ -108,5 +109,29 @@ describe("allowOf", () => {
     expect(allowOf(listed, known, { text: "198.51.100.7/32" }).changes).toEqual([
       allowChange("api", true, ["198.51.100.7/32"]),
     ])
+  })
+})
+
+describe("includesAddress", () => {
+  test("an IPv4 range covers the addresses under its prefix", () => {
+    expect(includesAddress("203.0.113.0/24", "203.0.113.9")).toBe(true)
+    expect(includesAddress("203.0.113.0/25", "203.0.113.200")).toBe(false)
+    expect(includesAddress("0.0.0.0/0", "198.51.100.7")).toBe(true)
+  })
+
+  test("a single address covers only itself", () => {
+    expect(includesAddress("203.0.113.9", "203.0.113.9")).toBe(true)
+    expect(includesAddress("203.0.113.9", "203.0.113.90")).toBe(false)
+  })
+
+  test("IPv6 is compared however it is written", () => {
+    expect(includesAddress("2001:DB8::/32", "2001:0db8:0:0:1::1")).toBe(true)
+    expect(includesAddress("2001:db8:1::/48", "2001:db8:2::1")).toBe(false)
+    expect(includesAddress("::1", "0:0:0:0:0:0:0:1")).toBe(true)
+  })
+
+  test("the families do not cover each other, but a mapped address is IPv4", () => {
+    expect(includesAddress("0.0.0.0/0", "2001:db8::1")).toBe(false)
+    expect(includesAddress("203.0.113.0/24", "::ffff:203.0.113.9")).toBe(true)
   })
 })

@@ -118,7 +118,9 @@ Click **Review changes**, check the objects to create, and click **Create 3 obje
 </Step>
 </Steps>
 
-Kubernetes can't undo changes to multiple objects at once. If the cluster rejects an object, any objects already created remain. The screen shows **Created 1/3** and lists the objects **not attempted**. Choose **Delete the 1 object just created** to return to the previous state, or choose **Keep them**, fix the YAML, and create only the remaining objects.
+Kubernetes can't undo changes to multiple objects at once. If the cluster rejects an object, any objects already created remain. A window titled **Not finished** lists what was created, what was rejected, and what was not started. Choose **Delete the 1 just created** to return to the previous state. To go on, close the window, fix the YAML, remove the objects already created from it, and review it again.
+
+If the connection drops before the cluster answers, the object is marked **May have been created**. Choose **Review what is left**: Zeabur OSS reads the cluster again, says what it finds, and applies nothing until you confirm.
 
 ## View objects
 
@@ -148,6 +150,8 @@ A mistake is marked on its line, with the reason below the editor: a field that 
 ![The api Deployment with minReadySeconds missing its last letter: the line is red, and a button below corrects it](../images/shots/objects-edit.avif)
 
 You can go on to edit other objects in the project. Changed objects are marked **Edited**, and you review them together.
+
+If someone else changes the object while you edit it, their changes stay and yours are added. If you both changed the same field, the review names it and nothing is applied. Copy what you want to keep, click **Discard**, and edit the object again.
 
 In a secret, values under `data` are base64-encoded. `stringData` is not supported, so enter each value under `data` in base64. A key you delete from `data` is removed from the secret, and deleting the whole `data` block removes all its keys. To edit a secret's YAML, you need permission to read it.
 
@@ -205,7 +209,7 @@ The first two commands confirm that the objects exist. The `-o yaml` output matc
 | **Namespace … is cluster-wide. Zeabur OSS only creates objects within a project.** | Create it with kubectl, or ask an administrator to do it. |
 | **This cluster doesn't provide Certificate (cert-manager.io/v1).** | Install the component that provides this kind of object, or check `apiVersion` for typos. |
 | **A Deployment named hello already exists. Creating objects doesn't modify existing ones.** | Edit that object's YAML, or choose a different name. |
-| **Created 1/3** | Check why the object was rejected. Choose **Delete the 1 object just created** or **Keep them**, then fix the remaining objects. |
+| **Not finished** | Check why the object was rejected. Choose **Delete the 1 just created**, or close the window and fix the remaining objects. |
 | Editing or deleting says the object is managed by Helm, Argo CD, or Flux | Make the change in that tool's values or Git repository. |
 | **Created by hello, which overwrites direct changes.** | Another object generated this object, such as a replica. Select **Go to hello** and edit that object. |
 | **This kind's fields can't be read, so typos aren't marked while you type.** | The cluster doesn't publish the fields of this custom resource, or you don't have permission to read them. The cluster still checks your changes before they apply. |

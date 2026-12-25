@@ -139,7 +139,7 @@ export function DeleteDialog({
 
 const SHOWN = 5
 
-export function TakenDialog({ question: { names, answer } }: { question: Question }) {
+export function TakenDialog({ question: { names, folder, answer } }: { question: Question }) {
   const t = useT()
   const [only] = names
   const shown = names.slice(0, SHOWN)
@@ -157,9 +157,11 @@ export function TakenDialog({ question: { names, answer } }: { question: Questio
           <Button variant="secondary" size="sm" onClick={() => answer("both")}>
             {t("files.keepBoth")}
           </Button>
-          <Button variant="destructive" size="sm" onClick={() => answer("replace")}>
-            {t("files.replace")}
-          </Button>
+          {folder ? null : (
+            <Button variant="destructive" size="sm" onClick={() => answer("replace")}>
+              {t("files.replace")}
+            </Button>
+          )}
         </>
       }
     >
@@ -168,7 +170,7 @@ export function TakenDialog({ question: { names, answer } }: { question: Questio
           {t("files.takenNames", shown, names.length - shown.length)}
         </span>
       ) : null}
-      {t("files.replaceForever")}
+      {t(folder ? "files.replaceFolder" : "files.replaceForever")}
     </Ask>
   )
 }

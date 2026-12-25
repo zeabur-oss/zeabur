@@ -20,6 +20,7 @@ const own: Partial<Record<Place["route"], Parts>> = {
   ],
   "/projects/$project/create/yaml": (t, project) => [t("create.title", project)],
   "/projects/$project/settings": (t, project) => [t("project.entry.settings"), project],
+  "/projects/$project/settings/members": (t, project) => [t("members.title"), project],
   "/cluster": (t) => [t("shell.cluster")],
   "/cluster/backups": (t) => cluster(t, t("cluster.backups")),
   "/cluster/components": (t) => cluster(t, t("settings.components")),
@@ -29,6 +30,7 @@ const own: Partial<Record<Place["route"], Parts>> = {
   "/settings": (t) => [t("shell.settings")],
   "/account": (t) => [t("shell.account")],
   "/members": (t) => [t("shell.members")],
+  "/members/tokens": (t) => [t("apiTokens.title"), t("shell.members")],
 }
 
 /** The words that name the page, most specific first. */

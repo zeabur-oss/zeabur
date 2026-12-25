@@ -18,7 +18,6 @@ import {
   mayAdopt,
   newProjectProblem,
   mayChange,
-  mayAdoptNone,
   otherNamespaces,
   projectRank,
   projectState,
@@ -53,36 +52,28 @@ const answer = (code: number): Schemas.Status => ({ code, reason: "", message: "
 
 const empty = { objects: [], impact: [], warnings: [] }
 
-describe("the list of namespaces to adopt", () => {
-  const items = [
-    summary("shop", { adopted: true }),
-    summary("blog"),
-    summary("kube-system", { system: true }),
-  ]
-
-  test("lists only namespaces that are not projects, system ones on request and never adoptable", () => {
-    expect(otherNamespaces(items, false)).toStrictEqual([
-      { name: "blog", icon: undefined, adoptable: true },
-    ])
-    expect(otherNamespaces(items, true).map((n) => [n.name, n.adoptable])).toStrictEqual([
-      ["blog", true],
-      ["kube-system", false],
-    ])
-  })
-
-  test("leaves out the namespaces the person may not adopt", () => {
-    const refused = [
+describe("the namespaces that are not projects", () => {
+  test("are listed without the system ones until asked for", () => {
+    const items = [
       summary("shop", { adopted: true }),
-      summary("blog", { canAdopt: { allowed: false, denied: true } }),
+      summary("blog"),
+      summary("kube-system", { system: true }),
     ]
-    expect(otherNamespaces(refused, false)).toStrictEqual([])
-    expect(mayAdoptNone(refused)).toBe(true)
-    expect(mayAdoptNone([...refused, summary("legacy", { canAdopt: { allowed: false } })])).toBe(
-      false,
-    )
-    expect(mayAdoptNone([summary("shop", { adopted: true })])).toBe(false)
+    expect(otherNamespaces(items, false).map((p) => p.name)).toStrictEqual(["blog"])
+    expect(otherNamespaces(items, true).map((p) => p.name)).toStrictEqual(["blog", "kube-system"])
   })
 
+  test("leave out only those that kube-apiserver says the person may not read", () => {
+    const items = [
+      summary("blog", { canRead: { allowed: true } }),
+      summary("hr", { canRead: { allowed: false, denied: true } }),
+      summary("legacy", { canRead: { allowed: false } }),
+    ]
+    expect(otherNamespaces(items, true).map((p) => p.name)).toStrictEqual(["blog", "legacy"])
+  })
+})
+
+describe("the list of projects", () => {
   test("leaves out the projects the person may not read", () => {
     const listed = [
       summary("shop", { adopted: true }),
@@ -117,14 +108,14 @@ describe("adopting and letting go, as a plan", () => {
   test("a system namespace's refusal is told by its type, and reviewing again cannot help", () => {
     const f = failureOf(english, "en", {
       type: "/problems/system-namespace",
-      title: "Kubernetes keeps this namespace for itself",
+      title: "This namespace is reserved",
       status: 422,
       detail: "kube-system is a namespace Kubernetes keeps for its own components.",
       fix: en["problem.fix.system-namespace"],
       kind: "system-namespace",
       summary: { key: "problem.summary.system-namespace", params: { name: "kube-system" } },
     })
-    expect(f.title).toBe("kube-system belongs to Kubernetes itself.")
+    expect(f.title).toBe("kube-system is reserved for Kubernetes or Zeabur.")
     expect(f.review).toBe(false)
   })
 })

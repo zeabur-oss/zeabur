@@ -1,5 +1,15 @@
 import { describe, expect, test } from "bun:test"
-import { pageChanges, pagesOf, type Pages } from "@/model/error-pages"
+import {
+  defaultPage,
+  ERROR_KEYS,
+  pageChanges,
+  pagesOf,
+  pagesUndo,
+  sharedText,
+  textOf,
+  withStaged,
+  type Pages,
+} from "@/model/error-pages"
 
 const route = { kind: "Ingress", name: "web" } as const
 const defaults: Pages = {
@@ -63,5 +73,59 @@ describe("pageChanges", () => {
     expect(changes).toEqual([
       { op: "maintenance", route, hostname: "www.example.com", enabled: true },
     ])
+  })
+})
+
+describe("textOf", () => {
+  const text = { heading: `Tom & "Jerry's" <shop>`, line: "Back at 5 & 6" }
+  const page = defaultPage("en", "Shop", text.heading, text.line)
+
+  test("reads back the title and text of a page Zeabur wrote", () => {
+    expect(textOf(page)).toEqual(text)
+  })
+
+  test("a page changed by hand has no title and text of its own", () => {
+    expect(textOf(page.replace("</main>", "<img></main>"))).toBeUndefined()
+  })
+
+  test("several pages share a text only when it is the same in all", () => {
+    expect(sharedText([page, defaultPage("en", "Shop", text.heading, text.line)])).toEqual(text)
+    expect(sharedText([page, defaultPage("en", "Shop", "Other", text.line)])).toBeUndefined()
+  })
+})
+
+describe("taking back a staged page setting", () => {
+  const maintenance = {
+    op: "maintenance",
+    route,
+    hostname: "www.example.com",
+    enabled: true,
+  } as const
+  const errorPages = { op: "errorPages", route, enabled: true } as const
+
+  test("keeps the text typed for the other setting", () => {
+    const html = { op: "errorPageHtml", maintenance: "mine", badGateway: "ours" } as const
+    expect(pagesUndo([html, maintenance], [maintenance], ["maintenance"])).toEqual({
+      dropped: html,
+      left: { op: "errorPageHtml", badGateway: "ours" },
+    })
+    expect(pagesUndo([html], [], ["gatewayTimeout"])).toEqual({})
+  })
+
+  test("a new page server stays while another setting needs it", () => {
+    const server = { op: "pageServer", ...defaults } as const
+    expect(pagesUndo([server, errorPages, maintenance], [errorPages], ERROR_KEYS)).toEqual({})
+    expect(pagesUndo([server, errorPages], [errorPages], ERROR_KEYS)).toEqual({ dropped: server })
+  })
+
+  test("a second drawer starts from the pages the first one staged", () => {
+    const server = { op: "pageServer", ...defaults, maintenance: "mine" } as const
+    const changes = pageChanges(
+      route,
+      "www.example.com",
+      { ...off, server: false, defaults: withStaged(defaults, [server]) },
+      { maintenance: false, errorPages: true, edited: {} },
+    )
+    expect(changes).toContainEqual({ op: "pageServer", ...defaults, maintenance: "mine" })
   })
 })

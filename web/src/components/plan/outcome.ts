@@ -1,7 +1,8 @@
 // Carrying out a confirmed plan, after its dialog has closed: one toast follows it from "Applying…"
 // to the outcome. Success names what changed and offers View (where to see it) or Undo (where the
 // change can be taken back, model/undo.ts). When the project moved on since the review and nothing
-// was written, the change is planned again and shown with what is new (replan.ts). Other failures
+// was written, the change is planned again and shown with what is new (replan.ts). An apply that
+// stopped part way shows what it wrote in a dialog (stopped.tsx). Other failures
 // give the reason in plain words; when Helm would undo it, the kubectl terminal with `helm list`
 // typed in.
 import { toast } from "sonner"
@@ -12,18 +13,15 @@ import * as zeabur from "@/api/zeabur"
 import { projectChanged, refreshProjects } from "@/api/queries"
 import { failureOf } from "@/components/plan/describe"
 import { markCreated } from "@/lib/created"
+import { fallback } from "@/components/plan/shell"
 import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
 import { replansOn, type Reviewed } from "@/components/plan/replan"
 import type { Locale, Translate } from "@/i18n"
+import { effectsOf } from "@/model/effects"
 import { namespaceOps } from "@/model/project"
 
 /** Toasts with an action stay long enough to reach it. */
 const WITH_ACTION_MS = 10_000
-
-async function planAndApply(project: string, changes: Schemas.Change[]) {
-  const plan = await zeabur.planProject(project, { changes })
-  return applyPlan(project, changes, plan)
-}
 
 export interface Confirmed {
   project: string
@@ -52,7 +50,7 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
   const { project, plan, ask, t, locale, view, navigate } = confirmed
   const id = toast.loading(t("plan.applying"), { description: ask.title })
   try {
-    const { applied } = await applyPlan(project, ask.changes, plan, ask.via)
+    const { applied } = await applyPlan(project, ask.changes, plan, ask)
     const undo = confirmed.undo?.(applied)
     markCreated(ask.changes)
     void projectChanged(project)
@@ -77,16 +75,12 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
           : undefined,
     })
   } catch (error) {
-    confirmed.hooks?.onFailed?.()
     const problem = toProblem(error)
-    const onPartial = confirmed.hooks?.onPartial
-    if (problem.applied?.length && onPartial) {
+    confirmed.hooks?.onFailed?.(problem)
+    if (effectsOf(problem)) {
       toast.dismiss(id)
       void projectChanged(project)
-      onPartial(
-        problem,
-        plan.objects.map((o) => o.target),
-      )
+      fallback.stopped({ project, ask, plan, problem, onApplied: confirmed.onApplied })
       return
     }
     if (replansOn(problem)) {
@@ -107,12 +101,18 @@ async function takeBack(
   title: string,
 ) {
   const id = toast.loading(t("plan.applying"), { description: title })
+  let plan: Schemas.PlanResponse | undefined
   try {
-    await planAndApply(project, undo)
+    plan = await zeabur.planProject(project, { changes: undo })
+    await applyPlan(project, undo, plan)
     void projectChanged(project)
     toast.success(t("toast.undone"), { id, description: title })
   } catch (error) {
-    fail(id, t, locale, error)
+    const problem = toProblem(error)
+    if (!plan || !effectsOf(problem)) return fail(id, t, locale, error)
+    toast.dismiss(id)
+    void projectChanged(project)
+    fallback.stopped({ project, ask: { title, changes: undo }, plan, problem })
   }
 }
 

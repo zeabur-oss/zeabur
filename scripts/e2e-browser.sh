@@ -44,9 +44,9 @@ has_crd() {
 # --- The e2e users, from scratch ------------------------------------------------------------------
 # A User owns its credentials, sessions and links: a foreground deletion waits for them too.
 selector="zeabur.com/member in ($(IFS=,; echo "${users[*]}"))"
-kubectl delete rolebindings,clusterrolebindings -A -l "$selector" --wait >/dev/null
+kubectl delete rolebindings,clusterrolebindings -A -l "$selector" --timeout=60s >/dev/null
 kubectl -n zeabur-identity delete users.identity.zeabur.com "${users[@]}" \
-  --ignore-not-found --cascade=foreground --wait >/dev/null
+  --ignore-not-found --cascade=foreground --timeout=60s >/dev/null
 setup_link=$("$zeabur_identityctl" setup-link --username admin)
 admin_link=$("$zeabur_identityctl" invite --username e2e-admin --admin)
 member_link=$("$zeabur_identityctl" invite --username e2e-member)

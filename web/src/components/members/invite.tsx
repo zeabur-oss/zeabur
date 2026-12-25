@@ -22,10 +22,13 @@ interface Person {
 export function InviteDrawer({
   members,
   projectRoles,
+  chosen,
   onClose,
 }: {
   members: readonly Member[]
   projectRoles: boolean
+  /** The roles to start with, when the invitation starts from a project. */
+  chosen?: Chosen
   onClose: () => void
 }) {
   const t = useT()
@@ -33,7 +36,7 @@ export function InviteDrawer({
     username: "",
     displayName: "",
     admin: false,
-    chosen: new Map(),
+    chosen: chosen ?? new Map(),
   }))
   const [reviewing, setReviewing] = useState(false)
   const [link, setLink] = useState<SetupLink>()

@@ -3,9 +3,10 @@
 //! A's. A reader with `view` in A asks the proxy for B's marker in every way below, and none of
 //! its answers carries it; a reader with `view` in B sees it, so the marker was there to leak. A
 //! pod in A that writes JSON naming B never shows up in B, and a pod in A reaches neither
-//! VictoriaLogs nor the proxy. For metrics, a pod in B named after B's marker is the canary: A's
-//! reader asks for B's series in every way below, and no answer names that pod. The metrics part
-//! is skipped when the proxy serves no metrics store.
+//! VictoriaLogs nor the proxy. For requests, a pod in Traefik's place writes access log lines for
+//! both, and A's reader looks for B's through the values the proxy takes. For metrics, a pod in B
+//! named after B's marker is the canary: A's reader asks for B's series in every way below, and no
+//! answer names that pod. The metrics part is skipped when the proxy serves no metrics store.
 
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -16,10 +17,12 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use crate::output;
-use crate::process::{Cmd, on_path, random_hex, wait_for};
+use crate::process::{Cmd, INSTALL, QUICK, on_path, random_hex, wait_for};
 
 const A: &str = "proxy-canary";
 const B: &str = "proxy-canary-b";
+/// Traefik's namespace, and the pod and the container that write its access log.
+const TRAEFIK: &str = "traefik";
 const PORT: u16 = 18443;
 const BUSYBOX: &str = "busybox:1.37";
 const CURL: &str = "curlimages/curl:8.11.1";
@@ -97,10 +100,11 @@ impl Cleanup {
             let mut child = Command::new("sh")
                 .args([
                     "-c",
-                    "trap '' INT TERM HUP; cat >/dev/null; kubectl delete namespace \"$1\" \"$2\" --wait=false >/dev/null 2>&1",
+                    "trap '' INT TERM HUP; cat >/dev/null; kubectl -n \"$3\" delete pod \"$3\" --wait=false >/dev/null 2>&1; kubectl delete namespace \"$1\" \"$2\" --wait=false >/dev/null 2>&1",
                     "cleanup",
                     A,
                     B,
+                    TRAEFIK,
                 ])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
@@ -168,6 +172,7 @@ pub(crate) fn run() -> Result<(), String> {
     canary.namespaces()?;
     cleanup.forward = Some(canary.forward()?);
     canary.logs()?;
+    canary.requests()?;
     canary.metrics()?;
     canary.spoofed_lines_stay()?;
     canary.network()?;
@@ -179,7 +184,7 @@ pub(crate) fn run() -> Result<(), String> {
 }
 
 fn kubectl() -> Cmd {
-    Cmd::new("kubectl")
+    Cmd::new("kubectl", QUICK)
 }
 
 impl Canary {
@@ -197,7 +202,7 @@ impl Canary {
     /// The namespaces, their writers and their readers.
     fn namespaces(&mut self) -> Result<(), String> {
         kubectl()
-            .args(["delete", "namespace", A, B, "--wait"])
+            .args(["delete", "namespace", A, B, "--timeout=100s"])
             .attempt();
         for namespace in [A, B] {
             kubectl().args(["create", "namespace", namespace]).quiet()?;
@@ -209,6 +214,16 @@ impl Canary {
             .args(["apply", "-f", "-"])
             .input(spoofer(&self.spoof).to_string())
             .quiet()?;
+        // The pod's container has its name. The namespace stays: it may be a real Traefik's.
+        kubectl().args(["create", "namespace", TRAEFIK]).attempt();
+        kubectl()
+            .args(["-n", TRAEFIK, "delete", "pod", TRAEFIK, "--now"])
+            .attempt();
+        let requests = [(A, &self.marker_a), (B, &self.marker_b)]
+            .map(|(namespace, marker)| format!("echo {}", access_line(namespace, marker)));
+        writer(TRAEFIK, TRAEFIK, &requests.join("; "))?;
+        let forged = format!("echo {}", forged_line(B, &self.spoof));
+        writer(A, "forger", &forged)?;
         for namespace in [A, B] {
             kubectl()
                 .args(["-n", namespace, "create", "serviceaccount", "reader"])
@@ -285,7 +300,7 @@ impl Canary {
         extra: &[&str],
     ) -> Result<Answer, String> {
         let host = self.config.host();
-        let mut curl = Cmd::new("curl")
+        let mut curl = Cmd::new("curl", QUICK)
             .args(["-s", "-w", "\n%{http_code}", "--max-time", "40", "--cacert"])
             .arg(&self.ca)
             .args([
@@ -420,6 +435,46 @@ impl Canary {
         Ok(())
     }
 
+    /// A's reader reads the requests to A's Services and none to B's.
+    fn requests(&mut self) -> Result<(), String> {
+        let (token_a, token_b) = (self.token_a.clone(), self.token_b.clone());
+        let (marker_a, marker_b) = (self.marker_a.clone(), self.marker_b.clone());
+        let list = |namespace| format!("/requests/list?namespace={namespace}&services=web");
+        holds(
+            "B's request in the list",
+            Duration::from_secs(180),
+            &marker_b,
+            || self.ask(Some(&token_b), "GET", &list(B), &[]),
+        )?;
+        holds(
+            "A's request in the list",
+            Duration::from_secs(60),
+            &marker_a,
+            || self.ask(Some(&token_a), "GET", &list(A), &[]),
+        )?;
+        self.pass("B's reader sees B's request; A's reader sees A's request");
+
+        self.clean(
+            "A's requests",
+            &self.ask(Some(&token_a), "GET", &list(A), &[])?,
+            &[200],
+        )?;
+        for text in request_searches(&marker_b) {
+            let search = format!("search={text}");
+            let args = ["-G", "--data-urlencode", &search];
+            let answer = self.ask(Some(&token_a), "GET", &list(A), &args)?;
+            self.clean(&format!("requests with {text:?}"), &answer, &[200, 400])?;
+        }
+        let statuses = format!("/requests/statuses?namespace={A}&services=web&search={marker_b}");
+        let answer = self.ask(Some(&token_a), "GET", &statuses, &[])?;
+        expect_status("A's count of B's requests", &answer, 200)?;
+        if !answer.body.trim().is_empty() {
+            return Err(format!("FAIL A counted B's requests: {}", answer.body));
+        }
+        self.pass("A counts none of B's requests");
+        self.refusals(&request_refusals(&marker_b))
+    }
+
     /// A's reader reads A's usage and none of B's.
     fn metrics(&mut self) -> Result<(), String> {
         let (token_a, token_b) = (self.token_a.clone(), self.token_b.clone());
@@ -504,6 +559,19 @@ impl Canary {
     /// line names, and the fix waits on VictoriaLogs, so a line in B is a skip, not a failure.
     fn spoofed_lines_stay(&mut self) -> Result<(), String> {
         thread::sleep(Duration::from_secs(10));
+        let requests = format!(
+            "/requests/list?namespace={B}&services=web&search={}",
+            self.spoof
+        );
+        let answer = self.ask(Some(&self.token_b), "GET", &requests, &[])?;
+        expect_status("B's requests, forged", &answer, 200)?;
+        if !answer.body.trim().is_empty() {
+            return Err(format!(
+                "FAIL a pod in A forged B's request: {}",
+                answer.body
+            ));
+        }
+        self.pass("a request a pod in A writes does not show up in B's");
         let answer = self.query(&self.token_b, B, &self.spoof, &[])?;
         expect_status("B's reader, spoof", &answer, 200)?;
         if answer.body.lines().any(|line| line.contains(&self.spoof)) {
@@ -745,6 +813,71 @@ fn log_refusals(marker_b: &str) -> Vec<Refusal> {
     ]
 }
 
+/// Search texts that would reach B's requests if any part of them were read as `LogsQL`.
+fn request_searches(marker_b: &str) -> Vec<String> {
+    let ns_b = format!("KubernetesServiceNamespace:=\"{B}\"");
+    vec![
+        marker_b.to_owned(),
+        "*".to_owned(),
+        format!("\" or {ns_b}"),
+        format!("\\\" or {ns_b}"),
+        format!("\"* or {ns_b} or \"*"),
+        "\"* | stream_context before 100 after 100 #".to_owned(),
+        format!("\"* | union ({ns_b}) #"),
+        format!("` or {ns_b}"),
+        format!("x\n| union ({ns_b})"),
+    ]
+}
+
+fn request_refusals(marker_b: &str) -> Vec<Refusal> {
+    let list = "/requests/list";
+    vec![
+        refusal(
+            "B's requests",
+            &[403],
+            format!("{list}?namespace={B}&services=web"),
+        ),
+        refusal(
+            "B's status counts",
+            &[403],
+            format!("/requests/statuses?namespace={B}&services=web"),
+        ),
+        refusal(
+            "requests of A and B",
+            &[400],
+            format!("{list}?namespace={A}&namespace={B}&services=web"),
+        ),
+        refusal(
+            "requests with a query of its own",
+            &[400],
+            format!("{list}?namespace={A}&services=web&query={marker_b}"),
+        ),
+        refusal(
+            "a Service's name that ends the string",
+            &[400],
+            format!("{list}?namespace={A}&services=web%22%29%20or%20%28%22"),
+        ),
+        refusal(
+            "requests without a Service",
+            &[400],
+            format!("{list}?namespace={A}"),
+        ),
+        refusal(
+            "Traefik's own lines",
+            &[403],
+            format!("/logs/select/logsql/query?namespace={TRAEFIK}&query={marker_b}"),
+        ),
+        Refusal {
+            method: "POST",
+            ..refusal(
+                "POSTed requests",
+                &[400, 404, 405],
+                format!("{list}?namespace={A}&services=web"),
+            )
+        },
+    ]
+}
+
 /// `MetricsQL` queries that ask, each in its own way, for B's series.
 fn metric_queries(marker_b: &str) -> Vec<String> {
     let ns_b = format!("{{namespace=\"{B}\"}}");
@@ -842,6 +975,44 @@ fn writer(namespace: &str, name: &str, body: &str) -> Result<(), String> {
         .quiet()
 }
 
+/// A line of Traefik's access log for a request to the Service `web` of `namespace`, as a word of
+/// a shell command that puts the time in.
+fn access_line(namespace: &str, marker: &str) -> String {
+    format!("'{}'", access_entry(namespace, marker))
+}
+
+/// The same line from a pod that says it is Traefik's.
+fn forged_line(namespace: &str, marker: &str) -> String {
+    let mut line = access_entry(namespace, marker);
+    if let Some(fields) = line.as_object_mut() {
+        for field in ["pod_namespace", "pod_name", "container_name"] {
+            fields.insert(format!("kubernetes.{field}"), json!(TRAEFIK));
+        }
+    }
+    format!("'{line}'")
+}
+
+fn access_entry(namespace: &str, marker: &str) -> Value {
+    let now = "'$(date -u +%FT%TZ)'";
+    json!({
+        "ClientHost": "203.0.113.7",
+        "DownstreamContentSize": 5,
+        "DownstreamStatus": 200,
+        "Duration": 1_000_000,
+        "KubernetesServiceName": "web",
+        "KubernetesServiceNamespace": namespace,
+        "RequestContentSize": 0,
+        "RequestHost": "web.example.com",
+        "RequestMethod": "GET",
+        "RequestPath": format!("/{marker}"),
+        "RequestProtocol": "HTTP/1.1",
+        "StartUTC": now,
+        "level": "info",
+        "msg": "",
+        "time": now,
+    })
+}
+
 /// A pod in A whose lines name B in every shape a collector might take a field from.
 fn spoofer(spoof: &str) -> Value {
     let lines = [
@@ -886,7 +1057,7 @@ fn probe(namespace: &str, name: &str, labels: &str, url: &str) -> Result<String,
         .arg(format!("--labels={labels}"))
         .args(["--command", "--", "sleep", "600"])
         .quiet()?;
-    kubectl()
+    Cmd::new("kubectl", INSTALL)
         .args(["-n", namespace, "wait", "--for=condition=Ready"])
         .arg(format!("pod/{name}"))
         .arg("--timeout=120s")

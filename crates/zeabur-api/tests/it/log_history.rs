@@ -158,7 +158,8 @@ mod tests {
                     r#"{kubernetes.pod_namespace="shop"} kubernetes.pod_name:~"^web-[a-z0-9]{1,10}-[a-z0-9]{5}$" kubernetes.container_name:="app""#
                         .to_owned()
                 ),
-                ("start".to_owned(), (NOW - 21_600).to_string()),
+                ("start".to_owned(), "2027-01-15T02:00:00Z".to_owned()),
+                ("end".to_owned(), "2027-01-15T08:00:00Z".to_owned()),
                 ("limit".to_owned(), "2".to_owned()),
             ]
         );

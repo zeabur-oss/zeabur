@@ -1,0 +1,225 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  creationTimestamp: now-30d
+  generation: 3
+  labels:
+    app.kubernetes.io/name: handbook
+    app.kubernetes.io/part-of: intranet
+  name: handbook
+  uid: deployment-intranet-handbook
+  namespace: intranet
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: handbook
+  template:
+    metadata:
+      labels:
+        app: handbook
+    spec:
+      containers:
+        - env: []
+          image: ghcr.io/example/handbook:1.9.2
+          name: handbook
+          ports:
+            - containerPort: 3000
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+status:
+  availableReplicas: 1
+  conditions:
+    - lastTransitionTime: now-2d
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    - lastTransitionTime: now-2d
+      message: ReplicaSet has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+  observedGeneration: 3
+  readyReplicas: 1
+  replicas: 1
+  updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: handbook-5c6d7
+  namespace: intranet
+  uid: replicaset-intranet-handbook-5c6d7
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: handbook
+      uid: deployment-intranet-handbook
+      controller: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  creationTimestamp: now-70d
+  generation: 3
+  labels:
+    app.kubernetes.io/name: forum
+    app.kubernetes.io/part-of: intranet
+  name: forum
+  uid: deployment-intranet-forum
+  namespace: intranet
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: forum
+  template:
+    metadata:
+      labels:
+        app: forum
+    spec:
+      containers:
+        - env: []
+          image: ghcr.io/example/forum:3.4.0
+          name: forum
+          ports:
+            - containerPort: 3000
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            limits:
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+status:
+  availableReplicas: 1
+  conditions:
+    - lastTransitionTime: now-2d
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+    - lastTransitionTime: now-2d
+      message: ReplicaSet has successfully progressed.
+      reason: NewReplicaSetAvailable
+      status: "True"
+      type: Progressing
+  observedGeneration: 3
+  readyReplicas: 1
+  replicas: 1
+  updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: forum-5c6d7
+  namespace: intranet
+  uid: replicaset-intranet-forum-5c6d7
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: forum
+      uid: deployment-intranet-forum
+      controller: true
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: now-22h44m
+  labels:
+    app: handbook
+    pod-template-hash: 5c6d7
+  name: handbook-5c6d7-r2s4t
+  namespace: intranet
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: handbook-5c6d7
+      uid: replicaset-intranet-handbook-5c6d7
+      controller: true
+spec:
+  containers:
+    - image: example
+      name: handbook
+  nodeName: vps-1
+status:
+  containerStatuses:
+    - image: example
+      imageID: ""
+      name: handbook
+      ready: true
+      restartCount: 0
+      state:
+        running: {}
+  phase: Running
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: now-22h24m
+  labels:
+    app: forum
+    pod-template-hash: 5c6d7
+  name: forum-5c6d7-r2s4t
+  namespace: intranet
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: forum-5c6d7
+      uid: replicaset-intranet-forum-5c6d7
+      controller: true
+spec:
+  containers:
+    - image: example
+      name: forum
+  nodeName: vps-1
+status:
+  containerStatuses:
+    - image: example
+      imageID: ""
+      name: forum
+      ready: true
+      restartCount: 0
+      state:
+        running: {}
+  phase: Running
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: handbook
+  namespace: intranet
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+  selector:
+    app: handbook
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forum
+  namespace: intranet
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+  selector:
+    app: forum

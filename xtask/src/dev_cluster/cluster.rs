@@ -8,7 +8,7 @@ use k8s_openapi::api::core::v1::ConfigMap;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
 use super::{DevCluster, IDENTITY_HOST, ZEABUR_HOST, images, registries};
-use crate::process::wait_for;
+use crate::process::{INSTALL, QUICK, wait_for};
 
 pub(crate) const NAME: &str = "zeabur-dev";
 pub(crate) const NODE: &str = "k3d-zeabur-dev-server-0";
@@ -30,19 +30,23 @@ jwt: []
 
 /// Creates the cluster unless it runs, and writes its kubeconfig.
 pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
-    if !dev.cmd("k3d").args(["cluster", "get", NAME]).attempt() {
+    if !dev
+        .cmd("k3d", QUICK)
+        .args(["cluster", "get", NAME])
+        .attempt()
+    {
         let mirrors =
             registries::parse_mirrors(&env::var("ZEABUR_REGISTRY_MIRRORS").unwrap_or_default())?;
         let registries = dev.write("registries.yaml", &registries::render(&mirrors))?;
         // kube-apiserver re-reads the file by path. It lives in a Docker volume, so this also
         // works where xtask runs in a container.
-        dev.cmd("docker")
+        dev.cmd("docker", QUICK)
             .args(["volume", "rm", "-f", AUTHN_VOLUME])
             .quiet()?;
-        dev.cmd("docker")
+        dev.cmd("docker", QUICK)
             .args(["volume", "create", AUTHN_VOLUME])
             .quiet()?;
-        dev.cmd("docker")
+        dev.cmd("docker", INSTALL)
             .args(["run", "--rm", "-i", "-v"])
             .arg(format!("{AUTHN_VOLUME}:/authn"))
             .args([images::BUSYBOX, "sh", "-c", "cat >/authn/authn.yaml"])
@@ -55,7 +59,7 @@ pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
         // No k3d load balancer: port 443 maps straight onto the server node, on loopback only.
         // Every client is on this machine (`*.localhost`, or an SSH tunnel to a VM), and a
         // socket another process holds on port 443 of another address does not stop the bind.
-        dev.cmd("k3d")
+        dev.cmd("k3d", INSTALL)
             .args(["cluster", "create", NAME, "--image", &k3s_image, "--no-lb"])
             .args(["--wait", "--timeout", "300s"])
             .args([
@@ -76,7 +80,10 @@ pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
             .inspect_err(|_| report_port_443(dev))
             .map_err(|e| format!("creating the cluster: {e}"))?;
     }
-    let kubeconfig = dev.cmd("k3d").args(["kubeconfig", "get", NAME]).read()?;
+    let kubeconfig = dev
+        .cmd("k3d", QUICK)
+        .args(["kubeconfig", "get", NAME])
+        .read()?;
     dev.write("kubeconfig", &kubeconfig).map(drop)
 }
 
@@ -84,12 +91,12 @@ pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
 /// port is in use. The processes show where `sudo` needs no password.
 fn report_port_443(dev: &DevCluster) {
     let ss = ["ss", "-tanpe", "( sport = :443 )"];
-    if dev.cmd("sudo").args(["-n", "true"]).attempt() {
-        dev.cmd("sudo").arg("-n").args(ss).report();
+    if dev.cmd("sudo", QUICK).args(["-n", "true"]).attempt() {
+        dev.cmd("sudo", QUICK).arg("-n").args(ss).report();
     } else {
-        dev.cmd(ss[0]).args(&ss[1..]).report();
+        dev.cmd(ss[0], QUICK).args(&ss[1..]).report();
     }
-    dev.cmd("docker").args(["ps", "-a"]).report();
+    dev.cmd("docker", QUICK).args(["ps", "-a"]).report();
 }
 
 pub(crate) fn traefik(dev: &DevCluster) -> Result<(), String> {
@@ -146,7 +153,7 @@ pub(crate) fn resolve_hosts(dev: &DevCluster) -> Result<(), String> {
     )
     .inspect_err(|_| dev.diagnose("default"))?;
     dev.kubectl()
-        .args(["delete", "pod", "dns-check", "--wait"])
+        .args(["delete", "pod", "dns-check", "--timeout=60s"])
         .quiet()
 }
 
@@ -154,7 +161,13 @@ pub(crate) fn resolve_hosts(dev: &DevCluster) -> Result<(), String> {
 /// has already ended and then leaves it behind.
 fn resolves(dev: &DevCluster) -> Result<(), String> {
     dev.kubectl()
-        .args(["delete", "pod", "dns-check", "--ignore-not-found", "--wait"])
+        .args([
+            "delete",
+            "pod",
+            "dns-check",
+            "--ignore-not-found",
+            "--timeout=60s",
+        ])
         .probe()?;
     dev.kubectl()
         .args(["run", "dns-check", "--restart=Never"])

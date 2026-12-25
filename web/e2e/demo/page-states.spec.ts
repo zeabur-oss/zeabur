@@ -42,6 +42,11 @@ test("Home reads the problems again when the person comes back to it, not on a t
     reads += 1
     await route.fulfill({ json: none })
   })
+  // Nothing else to act on either.
+  for (const path of ["cluster/backups", "members"])
+    await page.route(`**/api/v1/${path}`, (route) =>
+      route.fulfill({ status: 403, json: { title: "Forbidden", status: 403 } }),
+    )
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")
@@ -58,6 +63,14 @@ test("Home reads the problems again when the person comes back to it, not on a t
     await expect(state).toContainText("couldn't check everything", { timeout: 500 })
   }).toPass()
 })
+
+/** Opens a project and waits until all of its page is there: a part that arrives after the clock
+ * moved reads what is by then old again. */
+async function openWhole(page: Page, project: string) {
+  await page.goto(`/projects/${project}`)
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await page.waitForLoadState("networkidle")
+}
 
 /** Counts the reads of a project and of its problems, and serves the project with `change`. */
 async function countReads(
@@ -175,8 +188,7 @@ test("a database restorable to any time does not keep an idle page reading", asy
     }))
     await route.fulfill({ json: { ...list, items } })
   })
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
   await expect.poll(() => asked).toBeGreaterThan(0)
   await comeBack(page)
   await expect.poll(() => reads.project).toBe(2)
@@ -190,8 +202,7 @@ test("a project's page where nothing moves reads again when the person comes bac
 }) => {
   await page.clock.install()
   const reads = await countReads(page, "internal-tools", () => ({}))
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
   await expect.poll(() => reads.problems).toBe(1)
   // A part that mounts later would read again by itself.
   await page.waitForLoadState("networkidle")

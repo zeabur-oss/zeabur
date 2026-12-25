@@ -1,10 +1,12 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
+import { membersQuery } from "@/api/members"
 import {
-  capabilitiesQuery,
+  clusterBackupsQuery,
   clusterProblemsQuery,
   clusterQuery,
   nodesQuery,
   projectsQuery,
+  projectsUsageQuery,
   queryClient,
   upgradesQuery,
 } from "@/api/queries"
@@ -25,7 +27,9 @@ export const route = createRoute({
     start(queryClient.query(clusterQuery))
     start(queryClient.query(nodesQuery))
     start(queryClient.query(upgradesQuery))
-    start(queryClient.query(capabilitiesQuery))
+    start(queryClient.query(projectsUsageQuery))
+    start(queryClient.query(clusterBackupsQuery))
+    start(queryClient.query(membersQuery))
     return load(ensure(projectsQuery))
   },
   component: lazyRouteComponent(() => import("@/routes/home"), "HomePage"),
