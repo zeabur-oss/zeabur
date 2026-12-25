@@ -547,7 +547,7 @@ impl Planner<'_> {
             self.input.http_routes,
             workload,
         );
-        crate::ip_limits::offer_policy(self, workload, &mut owned)?;
+        crate::ip_limits::offer_policy(self, name, &mut owned)?;
         let (chosen, stays) = owned.choose(with);
         let at = self.warnings.len();
         let mut objects = Vec::new();
@@ -822,9 +822,6 @@ impl Planner<'_> {
         let route_api_version = format!("{GATEWAY_GROUP}/v1");
         for route in self.input.http_routes {
             graph.insert_object(&route_api_version, "HTTPRoute", &route.metadata);
-        }
-        if let Some(policy) = crate::ip_limits::policy_of(self, &target.name) {
-            graph.insert_object("networking.k8s.io/v1", "NetworkPolicy", &policy);
         }
         let key = ObjectKey::of_meta(api_version, &target.kind, meta);
         let mut out: Vec<ObjectName> = graph
