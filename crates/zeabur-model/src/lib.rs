@@ -55,7 +55,7 @@ pub use diagnosis::{
 };
 pub use gap::{
     Citation, Fix, Gap, GapGroup, GapRule, ReadinessValues, ResourceValues, Severity,
-    SkippedSuggestions, VolumeValues,
+    SkippedSuggestions,
 };
 pub use health::{Health, PodCause, ProjectHealth, ServiceStatus, StatusWord};
 pub use http_route::{GATEWAY_GROUP, HttpRouteExt, ParentKey, accepted, forwards};
