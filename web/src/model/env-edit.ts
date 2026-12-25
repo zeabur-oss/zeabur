@@ -72,6 +72,26 @@ export function problemsOf(
   return problems
 }
 
+/** `rows` once `applied`, the rows as they were reviewed, is in the cluster: only what was changed
+ * since is an edit of them. */
+export function rowsAfter(rows: readonly EnvRow[], applied: readonly EnvRow[]): EnvRow[] {
+  const made = new Map(applied.filter((row) => !isBlank(row)).map((row) => [row.id, row]))
+  return rows.flatMap((row): EnvRow[] => {
+    const now = made.get(row.id)
+    if (!now) return [row]
+    if (now.removed) return row.removed ? [] : [{ ...row, was: undefined }]
+    const { name, value, from } = keepsName(now)
+    const written = row.moved && row.value === value && sameRef(row.from, from)
+    return [
+      {
+        ...row,
+        ...(written ? { value: "", moved: false } : {}),
+        was: { name: name.trim(), value: from ? undefined : value, from },
+      },
+    ]
+  })
+}
+
 /** The names removed from `container`'s `env`. */
 export const removedFromEnv = (rows: readonly EnvRow[], container: string) =>
   rows.flatMap((row) =>

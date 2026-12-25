@@ -2248,6 +2248,8 @@ export const zhCN: Messages = {
   "plan.replan": "重新检查",
   // What an apply that stopped part way had done
   "effects.title": (title) => `没有全部完成：${title}`,
+  "effects.unknownTitle": (title) => `不确定是否已应用：${title}`,
+  "effects.unknown": "Zeabur 没有响应，这个更改可能已经应用，也可能还没有。",
   "effects.list": "已经做了什么",
   "effects.done.create": "已创建",
   "effects.done.patch": "已修改",
@@ -4951,6 +4953,7 @@ export const zhCN: Messages = {
   "fixer.clusterAdmin": "这需要集群管理员处理。",
   "fixer.clusterAdmin.lead": "这需要集群管理员处理：",
   "diagnosis.copy": "复制诊断",
+  "diagnosis.copied": "已复制诊断，内含原始日志，粘贴前先看一遍。",
   "diagnosis.copyFailed": "无法复制诊断，请重试。",
   "wrongPort.use": (port) => `改用端口 ${port}`,
   "wrongPort.plan": (service, port) => `${service} 改用端口 ${port}`,

@@ -52,7 +52,7 @@ function AutoUpdate({
   const capabilities = useQuery({ ...capabilitiesQuery, retry: false })
   const missing = missingKeel(capabilities.data?.items)
   const now = takesNewBuilds(service)
-  const { before, value: on, set } = useEdit(now)
+  const { before, value: on, set, applied } = useEdit(now)
   const policy = foreignPolicy(service)
   const workload = { kind: service.kind, name: service.name }
   useHold(
@@ -66,6 +66,7 @@ function AutoUpdate({
           part: "build",
           said: [t(on ? "draft.turnOn" : "draft.turnOff", t("builds.autoUpdate"))],
           scope: { ops: ["autoUpdate"], workload },
+          applied,
         },
   )
   return (
@@ -95,7 +96,7 @@ function AutoUpdate({
 /** The switch that makes every build plan again. */
 function FreshPlan({ service, build, name }: Props & { service: Service }) {
   const t = useT()
-  const { before, value: fresh, set } = useEdit(!!build.freshPlan)
+  const { before, value: fresh, set, applied } = useEdit(!!build.freshPlan)
   useHold(
     `fresh-plan:${build.name}`,
     fresh === before
@@ -105,6 +106,7 @@ function FreshPlan({ service, build, name }: Props & { service: Service }) {
           part: "build",
           said: [t(fresh ? "draft.turnOn" : "draft.turnOff", t("builds.agent.fresh"))],
           scope: { ops: ["buildOptions"], workload: { kind: service.kind, name: service.name } },
+          applied,
         },
   )
   return (

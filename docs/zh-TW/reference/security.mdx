@@ -9,11 +9,18 @@ description: 了解登入、機密、變更套用、終端機與主機的權限�
 
 ## 登入與認證資訊
 
-叢集內的 Zeabur 開源版透過 Zeabur Identity 登入，每個送到 Kubernetes 的請求都帶著使用者自己的權杖。Zeabur 開源版的 ServiceAccount 沒有綁定任何 Role，Zeabur 開源版的副本也不掛載這個 ServiceAccount 的 token。登入工作階段只存在伺服器程序的記憶體裡，Zeabur 開源版重新啟動後要重新登入。
+叢集內的 Zeabur 開源版透過 Zeabur Identity 登入。面板不存伺服器的 SSH 金鑰，面板自己的帳號也不能讀寫專案，讀寫專案和叢集都用登入者自己的權限。如果有人控制了面板，就能用當時登入者的身分操作，所以平常請用一般帳號，要管理叢集時再登入管理員帳號。
+
+面板自己的帳號是 chart 建立的 ServiceAccount，Zeabur 開源版的副本會掛載它的 token。這個帳號有兩個 RoleBinding，都不在專案裡：
+
+- 在 `zeabur-terminals` Namespace 建立、檢視和刪除副本，並在裡面執行指令，用來開啟 [kubectl 終端機](#kubectl-終端機)。建立前會先確認登入者有權限。
+- 在 Zeabur 開源版的 Namespace 讀取和更新 ConfigMap `zeabur-catalog`。上次讀到的 Zeabur Catalog 內容存在這裡，重新啟動後，或連不上 Zeabur Catalog 時，仍能使用。
+
+登入工作階段只存在伺服器程序的記憶體裡，Zeabur 開源版重新啟動後要重新登入。
 
 Zeabur 開源版自己持有的機密只有 OAuth client secret 和 plan key。Chart 只接受事先建立好的 client Secret，不接受把 client secret 寫成 Helm value。能讀 Zeabur 開源版 Namespace 的 Secret，或能 exec 進 Zeabur 開源版副本的權限，只給管理員。
 
-管理員帳號只能用通行密鑰登入，登入後就有整個叢集的完整權限，中間沒有再確認的步驟，所以管理員的日常工作最好改用另一個一般帳號。工作階段預設閒置 1 小時後結束，管理員帳號可改成 15 分鐘，開啟 AAL3 時也是 15 分鐘；預設最長 12 小時。在這之前權杖會自動更新。帳號類型、時間和 AAL3 見[權限](./permissions.mdx#管理員帳號和一般帳號)。
+管理員帳號預設用通行密鑰登入，或用密碼加上驗證器 App 的驗證碼登入，可以在[登入設定](./permissions.mdx#登入設定)調整。登入後就有整個叢集的完整權限，中間沒有再確認的步驟。工作階段預設閒置 1 小時後結束，管理員帳號可改成 15 分鐘，開啟 AAL3 時也是 15 分鐘；預設最長 12 小時。在這之前權杖會自動更新。帳號類型、時間和 AAL3 見[權限](./permissions.mdx#管理員帳號和一般帳號)。
 
 ### Zeabur Identity 的內部憑證
 
