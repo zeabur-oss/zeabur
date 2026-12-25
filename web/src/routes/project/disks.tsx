@@ -1,4 +1,4 @@
-// The disks of a project: what is full, what nothing uses, and one action on each.
+// The disks of a project: what is full, what no Pod uses, and one action on each.
 import { useState, type ReactNode } from "react"
 import HardDriveIcon from "~icons/ph/hard-drive"
 

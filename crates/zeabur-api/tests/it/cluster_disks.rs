@@ -1,6 +1,5 @@
-//! The disks of the whole cluster against an in-memory cluster: whose each one is, where it is,
-//! and what is said when a list cannot be read. "Unused" leads people to delete data, so most of
-//! these tests hold it back.
+//! The disks of the whole cluster against an in-memory cluster: whose each one is, whether a Pod
+//! mounts it, where it is, and what is said when a list cannot be read.
 
 #[cfg(test)]
 mod tests {
@@ -12,15 +11,14 @@ mod tests {
 
     use crate::common::{app, send};
 
-    /// Everything the page reads that can name a claim, but for the claims.
-    const USERS: [(&str, &str, &str, &str); 13] = [
+    /// Everything the page reads that says who uses a claim.
+    const USERS: [(&str, &str, &str, &str); 12] = [
         ("", "v1", "pods", "Pod"),
         ("apps", "v1", "daemonsets", "DaemonSet"),
         ("apps", "v1", "deployments", "Deployment"),
         ("apps", "v1", "statefulsets", "StatefulSet"),
         ("batch", "v1", "cronjobs", "CronJob"),
         ("batch", "v1", "jobs", "Job"),
-        ("keda.sh", "v1alpha1", "scaledjobs", "ScaledJob"),
         ("postgresql.cnpg.io", "v1", "clusters", "Cluster"),
         (
             "psmdb.percona.com",
@@ -198,6 +196,11 @@ mod tests {
             .collect()
     }
 
+    /// Whether a Pod mounts the first claim of the disk `at`; null when that is not known.
+    fn mounted(answer: &Value, at: usize) -> Value {
+        rows(answer)[at]["storage"][0]["mounted"].clone()
+    }
+
     fn unread(answer: &Value) -> Vec<&str> {
         let errors = answer["errors"].as_array().unwrap();
         errors
@@ -207,21 +210,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_claim_nothing_refers_to_is_unused_and_the_same_name_elsewhere_is_not() {
+    async fn a_claim_no_service_mounts_has_no_user_and_the_same_name_elsewhere_has_one() {
         let cluster = shop(&["data"]);
         project(&cluster, "blog", &["data"]);
         add(&cluster, deployment("web", "data", 1));
         let answer = answer(&cluster).await;
         assert_eq!(
             uses(&answer),
-            found(&[("blog", "data", "unused"), ("shop", "data", "service")])
+            found(&[("blog", "data", "other"), ("shop", "data", "service")])
         );
-        assert_eq!(answer["unusedKnown"], true);
         assert_eq!(answer["errors"], json!([]));
     }
 
     #[tokio::test]
-    async fn a_service_at_zero_replicas_keeps_its_disk() {
+    async fn a_service_at_zero_replicas_is_the_user_of_its_disk() {
         let cluster = shop(&["files"]);
         add(&cluster, deployment("web", "files", 0));
         let answer = answer(&cluster).await;
@@ -230,6 +232,7 @@ mod tests {
         assert_eq!(row["usedBy"]["mountPath"], "/data");
         assert_eq!(row["usedBy"]["users"][0]["name"], "web");
         assert_eq!(row["size"], "5Gi");
+        assert_eq!(mounted(&answer, 0), false);
     }
 
     #[tokio::test]
@@ -253,7 +256,7 @@ mod tests {
             uses(&answer),
             found(&[
                 ("shop", "data-db-0 data-db-1", "service"),
-                ("shop", "data-other-0", "unused"),
+                ("shop", "data-other-0", "other"),
             ])
         );
         assert_eq!(
@@ -263,60 +266,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_scaled_job_without_pods_uses_its_disk() {
-        let cluster = shop(&["work"]);
-        serve_all(&cluster);
-        add(
-            &cluster,
-            json!({"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledJob",
-                "metadata": {"name": "import", "namespace": "shop"},
-                "spec": {"jobTargetRef": {"template": template("work")}, "triggers": []}}),
-        );
-        let answer = answer(&cluster).await;
-        assert_eq!(uses(&answer), found(&[("shop", "work", "other")]));
-        assert_eq!(answer["unusedKnown"], true);
+    async fn a_disk_without_a_service_says_whether_an_unfinished_pod_mounts_it() {
+        let cluster = shop(&["data"]);
+        assert_eq!(mounted(&answer(&cluster).await, 0), false);
+
+        let pod = |phase: &str| {
+            let mut pod = template("data");
+            pod["metadata"] = json!({"name": "shell", "namespace": "shop"});
+            pod["status"] = json!({"phase": phase});
+            from_value(pod).unwrap()
+        };
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().pods = vec![pod("Running")]);
+        let read = answer(&cluster).await;
+        assert_eq!(uses(&read), found(&[("shop", "data", "other")]));
+        assert_eq!(mounted(&read, 0), true);
+
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().pods = vec![pod("Succeeded")]);
+        assert_eq!(mounted(&answer(&cluster).await, 0), false);
     }
 
     #[tokio::test]
-    async fn a_claim_only_a_pod_an_init_container_or_an_owner_names_is_in_use() {
-        let cluster = shop(&["by-pod", "by-init"]);
-        let mut pod = template("by-pod");
-        pod["apiVersion"] = json!("v1");
-        pod["kind"] = json!("Pod");
-        pod["metadata"] = json!({"name": "shell", "namespace": "shop"});
-        add(&cluster, pod);
-        let mut cron = template("by-init");
-        let containers = cron["spec"]["containers"].take();
-        cron["spec"]["initContainers"] = containers;
-        cron["spec"]["containers"] = json!([{"name": "main", "image": "nginx"}]);
-        add(
-            &cluster,
-            json!({"apiVersion": "batch/v1", "kind": "CronJob",
-                "metadata": {"name": "nightly", "namespace": "shop"},
-                "spec": {"schedule": "@daily", "jobTemplate": {"spec": {"template": cron}}}}),
-        );
-        let mut owned = claim_of("shop", "by-owner");
-        owned["metadata"]["ownerReferences"] =
-            json!([{"apiVersion": "example.com/v1", "kind": "Store", "name": "s", "uid": "1"}]);
-        add(&cluster, owned);
-        assert_eq!(
-            uses(&answer(&cluster).await),
-            found(&[
-                ("shop", "by-init", "other"),
-                ("shop", "by-owner", "other"),
-                ("shop", "by-pod", "other"),
-            ])
-        );
-    }
-
-    #[tokio::test]
-    async fn a_databases_claims_are_one_disk_with_its_name_and_engine() {
+    async fn the_claims_of_a_paused_database_are_one_disk_with_its_name_and_engine() {
         let cluster = shop(&[]);
         serve_all(&cluster);
         add(
             &cluster,
             json!({"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
-                "metadata": {"name": "main", "namespace": "shop", "uid": "main"},
+                "metadata": {"name": "main", "namespace": "shop", "uid": "main",
+                    "annotations": {"cnpg.io/hibernation": "on"}},
                 "spec": {"instances": 2, "storage": {"size": "20Gi", "storageClass": "fast"}}}),
         );
         for name in ["main-1", "main-2"] {
@@ -334,6 +311,7 @@ mod tests {
         assert_eq!(row["usedBy"]["name"], "main");
         assert_eq!(row["usedBy"]["engine"], "postgresql");
         assert_eq!(row["size"], "20Gi");
+        assert_eq!(mounted(&answer, 0), false);
     }
 
     /// Percona's operator for MongoDB runs a StatefulSet, and its claims have no owner.
@@ -360,7 +338,7 @@ mod tests {
 
     /// Zeabur has no page for this operator's databases, so their disks go by their claims.
     #[tokio::test]
-    async fn a_percona_postgresql_disk_is_shown_once_and_never_as_unused() {
+    async fn a_percona_postgresql_disk_is_shown_once_by_its_claims() {
         let cluster = shop(&["data-orders-instance1-0"]);
         let version = "upstream.pgv2.percona.com/v1beta1";
         let owner = Some((version, "PostgresCluster", "orders"));
@@ -380,7 +358,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_disks_of_cluster_components_have_no_project_and_are_never_unused() {
+    async fn the_disks_of_cluster_components_have_no_project() {
         let cluster = shop(&[]);
         let named = |name: &str| json!({"name": name});
         namespace(&cluster, &named("kube-system"), &["a"]);
@@ -417,11 +395,10 @@ mod tests {
             answer["disks"]["error"]["denied"]["resource"],
             "persistentvolumeclaims"
         );
-        assert_eq!(answer["unusedKnown"], false);
     }
 
     #[tokio::test]
-    async fn no_disk_is_called_unused_when_a_list_of_users_is_refused() {
+    async fn a_refused_list_of_users_is_named_and_without_the_pods_no_disk_is_said_to_have_none() {
         for (group, _, plural, _) in USERS {
             let cluster = shop(&["data"]);
             serve_all(&cluster);
@@ -434,59 +411,46 @@ mod tests {
                 s.forbidden_resources.insert(key);
             });
             let answer = answer(&cluster).await;
-            assert_eq!(
-                uses(&answer),
-                found(&[("shop", "data", "other")]),
-                "{plural}"
-            );
-            assert_eq!(answer["unusedKnown"], false, "{plural}");
+            assert_eq!(uses(&answer), found(&[("shop", "data", "other")]));
             assert_eq!(unread(&answer), [plural]);
-        }
-    }
-
-    #[tokio::test]
-    async fn no_disk_is_called_unused_when_a_list_of_users_is_cut() {
-        for (group, version, plural, kind) in USERS {
-            let cluster = shop(&["data"]);
-            serve_all(&cluster);
-            let api = if group.is_empty() {
-                version.to_owned()
+            let known = if plural == "pods" {
+                Value::Null
             } else {
-                format!("{group}/{version}")
+                json!(false)
             };
-            for n in 0..=5_000 {
-                add(
-                    &cluster,
-                    json!({"apiVersion": api, "kind": kind,
-                        "metadata": {"name": format!("a-{n}"), "namespace": "shop"}}),
-                );
-            }
-            let answer = answer(&cluster).await;
-            assert_eq!(
-                uses(&answer),
-                found(&[("shop", "data", "other")]),
-                "{plural}"
-            );
-            assert_eq!(answer["unusedKnown"], false, "{plural}");
-            assert_eq!(unread(&answer), [plural]);
+            assert_eq!(mounted(&answer, 0), known, "{plural}");
         }
     }
 
     #[tokio::test]
-    async fn a_cut_list_of_claims_says_so_and_calls_no_disk_unused() {
+    async fn a_cut_list_of_pods_is_named_and_says_only_which_disks_have_one() {
+        let cluster = shop(&["data", "work"]);
+        for n in 0..=5_000 {
+            let mut pod = template("data");
+            pod["metadata"] = json!({"name": format!("a-{n}"), "namespace": "shop"});
+            cluster.update(|s| {
+                let shop = s.objects.get_mut("shop").unwrap();
+                shop.pods.push(from_value(pod).unwrap());
+            });
+        }
+        let answer = answer(&cluster).await;
+        assert_eq!(unread(&answer), ["pods"]);
+        assert_eq!(mounted(&answer, 0), true);
+        assert_eq!(mounted(&answer, 1), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn a_cut_list_of_claims_says_so() {
         let cluster = shop(&[]);
         for n in 0..=5_000 {
             add(&cluster, claim_of("shop", &format!("data-{n}")));
         }
-        let answer = answer(&cluster).await;
-        assert_eq!(answer["partial"], true);
-        assert_eq!(answer["unusedKnown"], false);
-        assert!(uses(&answer).iter().all(|(.., kind)| kind == "other"));
+        assert_eq!(answer(&cluster).await["partial"], true);
     }
 
     /// These say where a disk is and what it is called, not who uses it.
     #[tokio::test]
-    async fn a_refused_list_that_names_no_claim_is_named_and_unused_is_still_said() {
+    async fn a_refused_list_that_names_no_claim_is_named() {
         for (refused, kind) in [
             ("persistentvolumes", "persistentvolumes"),
             ("storageclasses.storage.k8s.io", "storageclasses"),
@@ -498,9 +462,8 @@ mod tests {
                 s.forbidden_resources.insert(refused.to_owned());
             });
             let answer = answer(&cluster).await;
-            assert_eq!(uses(&answer), found(&[("shop", "data", "unused")]));
+            assert_eq!(uses(&answer), found(&[("shop", "data", "other")]));
             assert_eq!(unread(&answer), [kind]);
-            assert_eq!(answer["unusedKnown"], true);
         }
     }
 
@@ -551,7 +514,6 @@ mod tests {
         let read = answer(&cluster).await;
         assert!(rows(&read)[0]["storage"][0].get("longhorn").is_none());
         assert_eq!(unread(&read), ["replicas"]);
-        assert_eq!(read["unusedKnown"], true);
     }
 
     #[expect(clippy::unnecessary_wraps, reason = "a `ProxyAnswer`, which may fail")]

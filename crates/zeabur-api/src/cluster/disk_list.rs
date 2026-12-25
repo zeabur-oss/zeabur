@@ -1,16 +1,15 @@
-//! Every disk of the cluster in one answer: whose it is, where it is, how full it is, and whether
-//! nothing uses it (the rules are in `crate::projects::disks`).
+//! Every disk of the cluster in one answer: whose it is (the rules are in
+//! `crate::projects::disks`), whether a Pod mounts it, where it is and how full it is.
 //!
 //! Read as the person, in lists over the whole cluster, so the number of reads does not follow the
 //! number of projects. Each object is reduced as it arrives to the few fields a row needs, and a
 //! list stops at 5,000 objects.
 //!
 //! Without the right to list the claims there are no rows. Any other list that is refused or cut is
-//! named in `errors` and the rows stay; when it is one that can name a claim, no disk is called
-//! unused. The claims are read before their users: a disk made in between is not listed yet,
-//! rather than listed as unused.
+//! named in `errors` and the rows stay. The claims are read before the Pods: a disk made in between
+//! is not listed yet, rather than listed without its Pod.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
 use futures_util::future::{join, join_all};
@@ -32,14 +31,11 @@ use zeabur_model::{Listed, ProjectDetails, WorkloadKind};
 use zeabur_modules::databases::{Database, DatabaseProvider, Objects, PROVIDERS};
 use zeabur_modules::longhorn;
 
-use super::component_users::SCALED_JOBS;
 use super::{WIDE_LIMIT, disks};
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::disks::{
-    self as rules, Claim, DatabaseDisk, Disk, DiskUse, Workload, WorkloadObject,
-};
+use crate::projects::disks::{self as rules, Claim, DatabaseDisk, Disk, DiskUse, Workload};
 use crate::projects::storage::{self, ClaimStorage, StorageClassView};
 use crate::projects::usage::{VolumeUsage, volume_usage};
 use crate::views::{refused, unread};
@@ -56,8 +52,6 @@ pub struct ClusterDisks {
     pub disks: Listed<ClusterDisk>,
     /// The cluster's `StorageClasses`, the default first.
     pub classes: Vec<StorageClassView>,
-    /// Everything that can use a disk was read. When false, no disk is called unused.
-    pub unused_known: bool,
     /// The list of claims stopped at 5,000: there are more.
     pub partial: bool,
     /// Why how full the disks are was not read: `404` when there is no metrics store.
@@ -131,7 +125,6 @@ pub(crate) async fn list(
                 id: ID.to_owned(),
                 disks: Listed::Error(refusal.into()),
                 classes,
-                unused_known: false,
                 partial: false,
                 usage_error: None,
                 errors: Vec::new(),
@@ -150,7 +143,6 @@ pub(crate) async fn list(
         volumes(cluster),
         disks::ask(cluster, &state, &query),
     );
-    let unused_known = users.errors.is_empty() && !claims.truncated;
     // Without the namespaces, each one may be a project.
     let unnamed = namespaces.error.is_some();
     let errors = (read_classes.error.into_iter())
@@ -162,7 +154,10 @@ pub(crate) async fn list(
         Ok(samples) => (volume_usage(&samples), None),
         Err(error) => (BTreeMap::new(), Some(error)),
     };
+    let mounted = users.mounted();
     for claim in &mut claims.items {
+        let found = mounted.contains(&(claim.namespace.as_str(), claim.name()));
+        claim.storage.mounted = (found || users.pods_known).then_some(found);
         let volume = claim.storage.volume.as_ref();
         if let Some(volume) = volume.and_then(|name| volumes.get(name)) {
             claim.storage.pinned = Some(volume.pinned);
@@ -187,12 +182,10 @@ pub(crate) async fn list(
         let found = if project {
             rules::disks(&rules::Namespace {
                 claims,
-                complete: unused_known,
                 ..by_namespace.remove(name).unwrap_or_default()
             })
         } else {
-            let other = |claim| rules::loose(claim, DiskUse::Other);
-            claims.iter().map(other).collect()
+            claims.iter().map(rules::loose).collect()
         };
         rows.extend(
             found
@@ -204,7 +197,6 @@ pub(crate) async fn list(
         id: ID.to_owned(),
         disks: Listed::Items(rows),
         classes,
-        unused_known,
         partial: claims.truncated,
         usage_error,
         errors,
@@ -237,9 +229,9 @@ fn row(
 }
 
 /// What a list gave, and why it is not all of it.
-pub(crate) struct Read<K> {
-    pub items: Vec<K>,
-    pub error: Option<Status>,
+struct Read<K> {
+    items: Vec<K>,
+    error: Option<Status>,
 }
 
 /// The objects of `resource`, each reduced by `keep`; none when its API is not installed.
@@ -264,25 +256,6 @@ async fn read<T: DeserializeOwned, K: Send>(
             items: Vec::new(),
             error: Some(unread(resource.listed_in(namespace), error)),
         },
-    }
-}
-
-/// Each claim that a KEDA `ScaledJob` names, with its namespace; none without KEDA. A `ScaledJob`
-/// uses its disk while it runs no pod.
-pub(crate) async fn scaled_job_claims(
-    cluster: &dyn Cluster,
-    namespace: Option<&str>,
-) -> Read<(String, String)> {
-    let read = read(
-        cluster,
-        &SCALED_JOBS.resource(),
-        namespace,
-        WorkloadObject::scaled_job_claims,
-    )
-    .await;
-    Read {
-        items: read.items.into_iter().flatten().collect(),
-        error: read.error,
     }
 }
 
@@ -329,12 +302,13 @@ impl Place {
     }
 }
 
-/// Everything that can use a claim, over the whole cluster.
+/// What uses claims, over the whole cluster.
 struct Users {
+    /// The ones that have not finished.
     pods: Vec<ClusterPod>,
+    /// Every one of them was read.
+    pods_known: bool,
     workloads: Vec<Workload>,
-    /// The claims `ScaledJob`s name, by namespace.
-    scaled: Vec<(String, String)>,
     databases: Vec<DatabaseDisk>,
     errors: Vec<Status>,
 }
@@ -348,14 +322,13 @@ impl Users {
             (WorkloadKind::Job, ResourceRef::of::<Job>()),
             (WorkloadKind::StatefulSet, ResourceRef::of::<StatefulSet>()),
         ];
-        let (pods, workloads, scaled, databases) = futures_util::join!(
+        let (pods, workloads, databases) = futures_util::join!(
             cluster.cluster_pods(WIDE_LIMIT),
             join_all(kinds.iter().map(|(kind, resource)| {
                 read(cluster, resource, None, |object| {
                     Workload::of(*kind, &resource.group, object)
                 })
             })),
-            scaled_job_claims(cluster, None),
             join_all(
                 PROVIDERS
                     .iter()
@@ -363,6 +336,7 @@ impl Users {
             ),
         );
         let mut errors = Vec::new();
+        let pods_known = pods.as_ref().is_ok_and(|read| !read.truncated);
         let pods = match pods {
             Ok(read) => {
                 errors.extend(read.truncated.then(|| cut(&ResourceRef::of::<Pod>())));
@@ -374,15 +348,22 @@ impl Users {
             }
         };
         let workloads = all_of(workloads, &mut errors);
-        let scaled = all_of([scaled], &mut errors);
         let databases = all_of(databases, &mut errors);
         Self {
             pods,
+            pods_known,
             workloads,
-            scaled,
             databases,
             errors,
         }
+    }
+
+    /// The namespace and name of each claim a Pod mounts.
+    fn mounted(&self) -> BTreeSet<(&str, &str)> {
+        self.pods
+            .iter()
+            .flat_map(|pod| pod.claims.iter().map(|claim| (&*pod.namespace, &**claim)))
+            .collect()
     }
 
     /// What the rules read of each namespace, but for its claims.
@@ -396,16 +377,9 @@ impl Users {
             let namespace = all.entry(&database.key.namespace).or_default();
             namespace.databases.push(database);
         }
-        for (namespace, claim) in &self.scaled {
-            all.entry(namespace).or_default().named.insert(claim);
-        }
         for pod in &self.pods {
-            let namespace = all.entry(&pod.namespace).or_default();
-            namespace
-                .named
-                .extend(pod.claims.iter().map(String::as_str));
             if let (Some(workload), Some(node)) = (&pod.workload, &pod.node_name) {
-                let nodes = &mut namespace.nodes;
+                let nodes = &mut all.entry(&pod.namespace).or_default().nodes;
                 nodes.insert((&workload.kind, &workload.name), node);
             }
         }

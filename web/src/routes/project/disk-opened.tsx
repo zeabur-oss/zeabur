@@ -10,7 +10,7 @@ import { FormDrawer } from "@/components/plan/plan-drawer"
 import { useT } from "@/i18n"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { smallerClaims } from "@/model/disk"
-import type { ProjectDisk } from "@/model/project-disks"
+import { withoutPod, type ProjectDisk } from "@/model/project-disks"
 import type { Service } from "@/model/service"
 import type { ProjectStorage } from "@/model/storage"
 import { changesOf, rowOf, rowState, type VolumeRow } from "@/model/volume-edit"
@@ -35,11 +35,12 @@ export function OpenedDisk({ shown, ...props }: OpenedProps & { shown: ProjectDi
     const [service] = shown.users
     return service ? <ServiceDisk {...props} shown={shown} service={service} /> : null
   }
-  if (shown.kind === "unused" && props.mayChange) return <UnusedDisk {...props} shown={shown} />
+  if (shown.kind === "other" && shown.removable && props.mayChange)
+    return <RemovableDisk {...props} shown={shown} />
   return props.open ? <FactsDrawer {...props} shown={shown} /> : null
 }
 
-function UnusedDisk(props: FactsProps) {
+function RemovableDisk(props: FactsProps) {
   const t = useT()
   const deletion = useDiskDeletion(props.project, props.shown.key, { type: "root" })
   const remove = () => {
@@ -163,7 +164,7 @@ function FactsDrawer({
         <DiskFacts
           disk={shown.disk}
           missing={missing}
-          usedBy={database?.name ?? (shown.kind === "unused" ? t("resource.unused") : "—")}
+          usedBy={database?.name ?? (withoutPod(shown) ? t("disk.withoutPod") : "—")}
         />
         {database ? <p className="type-body text-secondary">{t("data.databaseSize")}</p> : null}
         <Advanced>

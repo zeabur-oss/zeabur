@@ -5,7 +5,7 @@ description: See what runs on a server, add nodes, prepare a server for maintena
 
 Go to **Cluster** → **Overview** → **Servers** to see how each server is and how full its CPU, memory, and disk are. Kubernetes calls a server a node, and so do the commands on this page. To run services on another host, see [Add a node](#add-a-node). Before taking a host down, open the server and click **Maintain**.
 
-**Cluster** → **Disks** shows how much room each server has left and lists every disk in the cluster with its project and where it is kept. Filter by server, or by **Unused** to find disks you can delete. The disks of cluster components are listed for reference and can't be changed there. If you don't have permission to list every disk in the cluster, the page links to the disks of each project instead.
+**Cluster** → **Disks** shows how much room each server has left and lists every disk in the cluster with its project and where it is kept. Filter by server, or by **No Pod using it** to find disks to clean up. A stopped service or a scheduled job has no Pod, but may still need its disk, so check before you delete one. The disks of cluster components are listed for reference and can't be changed there. If you don't have permission to list every disk in the cluster, the page links to the disks of each project instead.
 
 ![Servers in the cluster overview](../images/shots/cluster-nodes.avif)
 

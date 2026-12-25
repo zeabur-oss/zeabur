@@ -12,7 +12,7 @@ import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { databaseLink, serviceLink } from "@/lib/place"
-import type { ListedDisk } from "@/model/project-disks"
+import { withoutPod, type ListedDisk } from "@/model/project-disks"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -113,7 +113,7 @@ function DiskRow(props: OneProps) {
           <span className="flex min-w-0 flex-col">
             <span className="flex items-center gap-2">
               <DiskName {...props} />
-              <Unused shown={shown} />
+              <WithoutPod shown={shown} />
             </span>
             {shared ? null : <Second shown={shown} />}
           </span>
@@ -152,7 +152,7 @@ function DiskItem(props: OneProps) {
       title={
         <span className="flex items-center gap-2">
           <DiskName {...props} />
-          <Unused shown={shown} />
+          <WithoutPod shown={shown} />
         </span>
       }
       sub={
@@ -226,9 +226,9 @@ function DiskName({ project, shown, nameOf }: OneProps) {
   )
 }
 
-const Unused = ({ shown }: { shown: ListedDisk }) => {
+const WithoutPod = ({ shown }: { shown: ListedDisk }) => {
   const t = useT()
-  return shown.kind === "unused" ? <Badge variant="secondary">{t("resource.unused")}</Badge> : null
+  return withoutPod(shown) ? <Badge variant="secondary">{t("disk.withoutPod")}</Badge> : null
 }
 
 /** Under the name: the folder a service keeps on it, or the claims of a database. */
@@ -295,7 +295,7 @@ function ProjectAction(props: OneProps) {
   const t = useT()
   const { project, shown } = props
   const mayChange = useGate(project, "changeServices").open
-  if (shown.kind === "unused" && mayChange)
+  if (shown.kind === "other" && shown.removable && mayChange)
     return <RemoveDisk project={project} claim={shown.key} />
   const edits = mayChange && shown.kind === "service" && shown.users[0]?.kind !== "Job"
   return <OpenDisk {...props} word={edits ? t("common.edit") : t("common.view")} />

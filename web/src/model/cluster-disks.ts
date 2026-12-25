@@ -1,4 +1,4 @@
-// The disks of the whole cluster as the server found them: whose each is, and whether nothing uses
+// The disks of the whole cluster as the server found them: whose each is, and whether a Pod mounts
 // it. Which place and how much room to say is up to the page, as for a project's disks.
 import type { Schemas } from "@/api/client"
 import { placeOf, sharesServer } from "@/model/disk"
@@ -49,7 +49,12 @@ function clusterDisk(row: Schemas.ClusterDisk, classes: Schemas.StorageClassView
     case "database":
       return { ...common, kind: "database", database: usedBy }
     default:
-      return { ...common, kind: usedBy.type }
+      // Who uses a component's disk is not looked up, so nothing is said of it.
+      return {
+        ...common,
+        kind: "other",
+        mounted: row.project ? (storage[0]?.mounted ?? undefined) : undefined,
+      }
   }
 }
 

@@ -4352,9 +4352,8 @@ export type ClaimStorage = {
   ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
-   * A Pod that has not finished mounts it, also a Pod that no service runs, or a KEDA
-   * `ScaledJob` names it; absent when the person may not list the project's Pods, or when
-   * none is known to and the `ScaledJobs` could not be read.
+   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when none is
+   * known to and not every Pod could be read.
    * @nullable
    */
   mounted?: boolean | null
@@ -5070,9 +5069,6 @@ export type DiskUse =
       unmanaged: boolean
     }
   | {
-      type: "unused"
-    }
-  | {
       type: "other"
     }
 
@@ -5182,8 +5178,6 @@ export type ClusterDisks = {
   id: string
   /** The list of claims stopped at 5,000: there are more. */
   partial: boolean
-  /** Everything that can use a disk was read. When false, no disk is called unused. */
-  unusedKnown: boolean
   usageError?: Status | null
 }
 

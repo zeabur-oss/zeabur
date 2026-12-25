@@ -1,17 +1,11 @@
-//! Whose disk each claim is, and which disks nothing uses: one set of rules for the disks of the
-//! whole cluster (`crate::cluster::disk_list`) and of one project.
+//! Whose disk each claim is, by the rules a project's page has in `web/src/model/project-disks.ts`,
+//! for the disks of the whole cluster (`crate::cluster::disk_list`).
 //!
 //! | Kind | The claims of |
 //! | --- | --- |
 //! | `service` | one volume of a workload: one claim, or one for each replica of a StatefulSet |
 //! | `database` | a database that an operator runs, by the owner references that lead to it |
-//! | `unused` | nothing: no pod template, pod or owner names the claim |
-//! | `other` | anything else, such as a pod that no service runs, or a cluster component |
-//!
-//! "Unused" leads people to delete data, so it is said only when every list that can name a claim
-//! was read to its end: pods, the workloads, KEDA's `ScaledJob`s, databases and the claims. A kind
-//! Zeabur does not read (a `ReplicaSet` without an owner, another project's custom resource) shows
-//! only through its pods, so while it runs none its disk is taken for unused.
+//! | `other` | no service or database that is known, such as a cluster component |
 //!
 //! An operator's own workload is no service: its claims are its database's.
 
@@ -55,9 +49,7 @@ pub enum DiskUse {
         /// Zeabur shows it and cannot create or change it.
         unmanaged: bool,
     },
-    /// Nothing refers to it, and everything that could was read.
-    Unused,
-    /// Something that is no service, or it is not known.
+    /// No service or database that is known.
     Other,
 }
 
@@ -105,7 +97,7 @@ struct Meta {
     owner_references: Vec<OwnerReference>,
 }
 
-/// A workload, or a KEDA `ScaledJob`, as far as it says which claims its pods use.
+/// A workload, as far as it says which claims its pods use.
 #[derive(Deserialize, Default)]
 #[serde(default)]
 pub(crate) struct WorkloadObject {
@@ -119,8 +111,6 @@ struct WorkloadSpec {
     template: Spec<PodSpec>,
     /// A CronJob's.
     job_template: Spec<JobSpec>,
-    /// A `ScaledJob`'s.
-    job_target_ref: JobSpec,
     volume_claim_templates: Vec<PersistentVolumeClaim>,
 }
 
@@ -156,23 +146,6 @@ struct Container {
 struct Volume {
     name: String,
     persistent_volume_claim: Option<PersistentVolumeClaimVolumeSource>,
-}
-
-impl WorkloadObject {
-    /// Each claim the volumes of a `ScaledJob`'s pods name, with its namespace.
-    pub(crate) fn scaled_job_claims(self) -> Vec<(String, String)> {
-        let namespace = self.metadata.namespace;
-        claimed(self.spec.job_target_ref.template.spec.volumes)
-            .map(|(_, claim)| (namespace.clone(), claim))
-            .collect()
-    }
-}
-
-/// The volumes that are claims: the name of each and its claim.
-fn claimed(volumes: Vec<Volume>) -> impl Iterator<Item = (String, String)> {
-    volumes
-        .into_iter()
-        .filter_map(|volume| Some((volume.name, volume.persistent_volume_claim?.claim_name)))
 }
 
 /// A workload, reduced to what the rules read.
@@ -230,7 +203,11 @@ impl Workload {
                 data_store: image.or(by_storage),
                 name,
             },
-            volumes: claimed(pod.volumes).collect(),
+            volumes: pod
+                .volumes
+                .into_iter()
+                .filter_map(|v| Some((v.name, v.persistent_volume_claim?.claim_name)))
+                .collect(),
             templates: spec
                 .volume_claim_templates
                 .into_iter()
@@ -315,12 +292,8 @@ pub(crate) struct Namespace<'a> {
     /// By kind and name.
     pub workloads: Vec<&'a Workload>,
     pub databases: Vec<&'a DatabaseDisk>,
-    /// The claims that pods and `ScaledJob`s name.
-    pub named: BTreeSet<&'a str>,
     /// The node of a pod of each workload, by its kind and name.
     pub nodes: BTreeMap<(&'a str, &'a str), &'a str>,
-    /// Every list that can name a claim was read to its end.
-    pub complete: bool,
 }
 
 /// The disks of a project's namespace: its services', its databases', then the claims left.
@@ -357,26 +330,16 @@ pub(crate) fn disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
     }
     let left = (namespace.claims.iter())
         .filter(|claim| !covered.contains(claim.name()))
-        .map(|claim| {
-            let known = namespace.complete && !namespace.uses(claim);
-            loose(
-                claim,
-                if known {
-                    DiskUse::Unused
-                } else {
-                    DiskUse::Other
-                },
-            )
-        });
+        .map(loose);
     found.extend(left);
     found
 }
 
 /// The disk of one claim that no service or database has.
-pub(crate) fn loose(claim: &Claim, used_by: DiskUse) -> Disk<'_> {
+pub(crate) fn loose(claim: &Claim) -> Disk<'_> {
     let storage = &claim.storage;
     Disk {
-        used_by,
+        used_by: DiskUse::Other,
         names: vec![storage.claim.clone()],
         claims: vec![claim],
         storage_class: storage.storage_class.clone(),
@@ -454,15 +417,6 @@ fn service_disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
 }
 
 impl<'a> Namespace<'a> {
-    /// Whether something names `claim`: an owner, a pod template, a pod or a claim template.
-    fn uses(&self, claim: &Claim) -> bool {
-        let name = claim.name();
-        claim.storage.owned
-            || self.named.contains(name)
-            || (self.workloads.iter())
-                .any(|w| w.volumes.values().any(|v| v == name) || w.made(name))
-    }
-
     /// The StatefulSet whose claim template made `claim`, when exactly one did.
     fn maker(&self, claim: &Claim) -> Option<&'a ObjectKey> {
         let mut made = self.workloads.iter().filter(|w| w.made(claim.name()));

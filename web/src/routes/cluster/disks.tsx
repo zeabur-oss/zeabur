@@ -16,7 +16,7 @@ import { unreadError } from "@/lib/status"
 import { clusterDisks, type ClusterDisk } from "@/model/cluster-disks"
 import { isOn } from "@/model/disk"
 import { projectTitle, readable } from "@/model/project"
-import { diskName, sharedServer } from "@/model/project-disks"
+import { diskName, sharedServer, withoutPod } from "@/model/project-disks"
 import { serviceTitle } from "@/model/service"
 import { missingReason } from "@/model/volume-use"
 import { DiskFilters } from "@/routes/cluster/disk-filters"
@@ -46,7 +46,7 @@ function Disks() {
   const navigate = useNavigate({ from: "/cluster/disks" })
   const servers = serverDisks(nodes.data?.items ?? [])
   const choose = (server: string) => {
-    void navigate({ search: (s) => ({ ...s, server, unused: undefined }), replace: true })
+    void navigate({ search: (s) => ({ ...s, server, withoutPod: undefined }), replace: true })
     document.getElementById("disk-all")?.scrollIntoView({ block: "start" })
   }
   const chooses = servers.length > 1 && !unreadError(disks)
@@ -69,13 +69,17 @@ const searched = (shown: ClusterDisk) =>
     .join(" ")
     .toLowerCase()
 
-function matching(disks: ClusterDisk[], { q, server, unused }: ClusterDisksSearch) {
+/** Whether it is known of each disk without a service or database if a Pod mounts it. */
+const podsRead = (disks: readonly ClusterDisk[]) =>
+  disks.every((d) => d.component || d.kind !== "other" || d.mounted !== undefined)
+
+function matching(disks: ClusterDisk[], { q, server, ...only }: ClusterDisksSearch) {
   const needle = q?.trim().toLowerCase()
   return disks.filter(
     (d) =>
       (!needle || searched(d).includes(needle)) &&
       (!server || isOn(d.disk.place, server)) &&
-      (!unused || d.kind === "unused"),
+      (!only.withoutPod || withoutPod(d)),
   )
 }
 
@@ -113,7 +117,7 @@ function DiskTable({
     <section aria-labelledby="disk-all" className="flex min-w-0 flex-col gap-3">
       <DiskFilters
         servers={servers}
-        unused={read.unusedKnown ? disks.filter((d) => d.kind === "unused").length : undefined}
+        withoutPod={podsRead(disks) ? disks.filter(withoutPod).length : undefined}
         search={search}
       />
       <Unread read={read} />
@@ -152,15 +156,12 @@ function DiskTable({
   )
 }
 
-/** A list that was refused or cut is said, with what does not show for want of it. */
+/** A list that was refused or cut is said. */
 function Unread({ read }: { read: Schemas.ClusterDisks }) {
   const t = useT()
   return (
     <>
       <UnreadKinds errors={read.errors} />
-      {read.unusedKnown ? null : (
-        <p className="type-body text-secondary">{t("disk.cluster.unusedUnknown")}</p>
-      )}
       {read.partial ? (
         <p className="type-body text-secondary">{t("disk.cluster.partial")}</p>
       ) : null}

@@ -31,7 +31,7 @@ const SCALED_OBJECTS: Read = Read {
     kind: "ScaledObject",
 };
 
-pub(super) const SCALED_JOBS: Read = Read {
+const SCALED_JOBS: Read = Read {
     resource: "scaledjobs",
     kind: "ScaledJob",
     ..SCALED_OBJECTS

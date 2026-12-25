@@ -9,7 +9,7 @@ test("from a full server's warning, its disks are one click away", async ({ page
   await expect(table.getByRole("row", { name: /redis/ })).toHaveCount(0)
 })
 
-test("every disk is in one table, and one nothing uses can be deleted", async ({ page }) => {
+test("every disk is in one table, and one no Pod uses can be deleted", async ({ page }) => {
   await page.goto("/cluster/disks")
   const main = page.getByRole("main")
   const table = main.getByRole("table")
@@ -24,11 +24,12 @@ test("every disk is in one table, and one nothing uses can be deleted", async ({
   await page.getByRole("button", { name: "Cancel" }).click()
 
   await main.getByRole("searchbox", { name: "Search disks" }).fill("")
-  await main.getByRole("button", { name: /^Unused/ }).click()
+  await main.getByRole("button", { name: /^No Pod using it/ }).click()
   await expect(table.getByRole("row", { name: /redis/ })).toHaveCount(0)
   await table.getByRole("button", { name: "View old-uploads" }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Delete disk" }).click()
   const confirm = page.getByRole("dialog", { name: "Delete old-uploads" })
+  await expect(confirm).toContainText("a scheduled job has no Pod, but may still need this disk.")
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeDisabled()
   await confirm.getByRole("checkbox").check()
   await expect(confirm.getByRole("button", { name: "Delete disk" })).toBeEnabled()
@@ -60,20 +61,23 @@ test("without the right to list every disk, each project's are a link away", asy
   await expect(page.getByRole("table").getByRole("row", { name: /old-uploads/ })).toBeVisible()
 })
 
-test("when what uses the disks was not all read, none is called unused", async ({ page }) => {
+test("when the Pods could not be read, the page says so and not that a disk has none", async ({
+  page,
+}) => {
   await page.route(/\/api\/v1\/cluster\/disks$/, async (route) => {
     const response = await route.fetch()
     const body = await response.json()
-    for (const disk of body.disks.items)
-      if (disk.usedBy.type === "unused") disk.usedBy = { type: "other" }
+    for (const disk of body.disks.items) for (const claim of disk.storage) delete claim.mounted
     const errors = [refusal("pods")]
-    await route.fulfill({ response, json: { ...body, unusedKnown: false, errors } })
+    await route.fulfill({ response, json: { ...body, errors } })
   })
   await page.goto("/cluster/disks")
   const main = page.getByRole("main")
-  await expect(main).toContainText("Zeabur can't tell which disks are unused.")
-  await expect(main.getByRole("table").getByRole("row", { name: /old-uploads/ })).toBeVisible()
-  await expect(main.getByRole("button", { name: /^Unused/ })).toHaveCount(0)
+  await expect(main).toContainText("READ_FAILED")
+  const row = main.getByRole("table").getByRole("row", { name: /old-uploads/ })
+  await expect(row).toBeVisible()
+  await expect(row).not.toContainText("No Pod using it")
+  await expect(main.getByRole("button", { name: /^No Pod using it/ })).toHaveCount(0)
 })
 
 test("with one server there is nothing to filter by server", async ({ page }) => {
@@ -86,7 +90,7 @@ test("with one server there is nothing to filter by server", async ({ page }) =>
   })
   await page.goto("/cluster/disks")
   const main = page.getByRole("main")
-  await expect(main.getByRole("button", { name: /^Unused/ })).toBeVisible()
+  await expect(main.getByRole("button", { name: /^No Pod using it/ })).toBeVisible()
   await expect(main.getByRole("button", { name: "vps-1", exact: true })).toHaveCount(0)
   await expect(main.getByRole("button", { name: "View disks on vps-1" })).toHaveCount(0)
 })

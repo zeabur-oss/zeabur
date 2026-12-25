@@ -13,12 +13,12 @@ const BUTTONS = 4
 
 export function DiskFilters({
   servers,
-  unused,
+  withoutPod,
   search,
 }: {
   servers: string[]
-  /** Absent when it is not known which are. */
-  unused?: number
+  /** How many disks no Pod uses; absent when the Pods were not read. */
+  withoutPod?: number
   search: ClusterDisksSearch
 }) {
   const t = useT()
@@ -27,10 +27,10 @@ export function DiskFilters({
     void navigate({ search: (s) => ({ ...s, ...next }), replace: true })
   const several = servers.length > 1 ? servers : []
   const few = several.length <= BUTTONS
-  const value = search.unused ? "unused" : search.server ? `server:${search.server}` : "all"
+  const value = search.withoutPod ? "withoutPod" : search.server ? `server:${search.server}` : "all"
   const show = (next: string | undefined) =>
     set({
-      unused: next === "unused" ? "1" : undefined,
+      withoutPod: next === "withoutPod" ? "1" : undefined,
       server: next?.startsWith("server:") ? next.slice("server:".length) : undefined,
     })
   return (
@@ -54,8 +54,10 @@ export function DiskFilters({
               onValueChange={([next]) => show(next)}
             >
               <ToggleGroupItem value="all">{t("common.all")}</ToggleGroupItem>
-              {unused === undefined ? null : (
-                <ToggleGroupItem value="unused">{t("disk.cluster.unused", unused)}</ToggleGroupItem>
+              {withoutPod === undefined ? null : (
+                <ToggleGroupItem value="withoutPod">
+                  {t("disk.cluster.withoutPod", withoutPod)}
+                </ToggleGroupItem>
               )}
               {few
                 ? several.map((server) => (

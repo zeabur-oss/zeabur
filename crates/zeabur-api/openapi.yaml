@@ -11566,9 +11566,8 @@ components:
           - boolean
           - "null"
           description: |-
-            A Pod that has not finished mounts it, also a Pod that no service runs, or a KEDA
-            `ScaledJob` names it; absent when the person may not list the project's Pods, or when
-            none is known to and the `ScaledJobs` could not be read.
+            A Pod that has not finished mounts it, also a Pod that no service runs; absent when none is
+            known to and not every Pod could be read.
         node:
           type:
           - string
@@ -11937,7 +11936,6 @@ components:
       - id
       - disks
       - classes
-      - unusedKnown
       - partial
       - errors
       properties:
@@ -11960,9 +11958,6 @@ components:
         partial:
           type: boolean
           description: "The list of claims stopped at 5,000: there are more."
-        unusedKnown:
-          type: boolean
-          description: Everything that can use a disk was read. When false, no disk is called unused.
         usageError:
           oneOf:
           - $ref: "#/components/schemas/Status"
@@ -14928,16 +14923,7 @@ components:
             type: boolean
             description: Zeabur shows it and cannot create or change it.
       - type: object
-        description: Nothing refers to it, and everything that could was read.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - unused
-      - type: object
-        description: Something that is no service, or it is not known.
+        description: No service or database that is known.
         required:
         - type
         properties:

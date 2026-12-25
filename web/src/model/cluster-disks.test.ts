@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { clusterDisks, sameDisk } from "@/model/cluster-disks"
+import { withoutPod } from "@/model/project-disks"
 import * as fx from "@/test/fixtures"
 
 const origin = fx.mount().origin
@@ -21,9 +22,9 @@ const row = (claim: string, more: Partial<Schemas.ClusterDisk> = {}): Schemas.Cl
   namespace: "shop",
   title: "Shop",
   project: true,
-  usedBy: { type: "unused" },
+  usedBy: { type: "other" },
   claims: [claim],
-  storage: [{ claim, origin, owned: false }],
+  storage: [{ claim, origin, owned: false, mounted: false }],
   usage: [],
   ...more,
 })
@@ -37,13 +38,25 @@ const service = (name: string): Schemas.DiskUse => ({
 const names = (rows: Schemas.ClusterDisk[]) => clusterDisks(rows, []).map((d) => d.disk.claims[0])
 
 describe("the disks of the cluster", () => {
-  test("come before those of cluster components, unused ones last among them", () => {
+  test("come before those of cluster components, the ones without a Pod last among them", () => {
     const found = names([
       row("metrics", { project: false, title: undefined, usedBy: { type: "other" } }),
       row("old"),
       row("web", { usedBy: service("web") }),
     ])
     expect(found).toEqual(["web", "old", "metrics"])
+  })
+
+  test("have no Pod only when none mounts one that has no known user, and not for a component", () => {
+    const loose = (mounted?: boolean) =>
+      row("data", { storage: [{ claim: "data", origin, owned: false, mounted }] })
+    const found = (rows: Schemas.ClusterDisk[]) => clusterDisks(rows, []).map(withoutPod)
+
+    expect(found([loose(false)])).toEqual([true])
+    expect(found([loose(true)])).toEqual([false])
+    expect(found([loose()])).toEqual([false])
+    expect(found([row("files", { usedBy: service("web") })])).toEqual([false])
+    expect(found([row("metrics", { project: false })])).toEqual([false])
   })
 
   test("are where the class and a replica say while the volume was not read", () => {
