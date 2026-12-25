@@ -1361,7 +1361,7 @@ export const en = {
   "requests.url": "URL",
   "requests.earlier": "Load earlier requests",
   "requests.most": (n: number) =>
-    `Up to ${n} requests are listed. Choose a shorter time or add a filter to see earlier ones.`,
+    `Up to ${n} requests are listed. Choose a shorter time range or add a filter to see earlier ones.`,
   "requests.latest": (n: number) => `Latest ${n} requests`,
   "requests.count": (n: number) => plural(n, "request", "requests"),
   "requests.onlyDomains": "Only requests that came through a domain",
@@ -1376,7 +1376,7 @@ export const en = {
   "requests.noMatch": "No requests match.",
   "requests.clear": "Clear filters",
   "requests.none": (range: string) => `No requests in the last ${range}`,
-  "requests.noneThen": "No requests in this time",
+  "requests.noneThen": "No requests in this time range",
   "requests.noDomain": "This service has no domain",
   "requests.noDomainWhat":
     "Only requests that come through a domain are listed here. Connections from other services in the cluster are not.",

@@ -1225,7 +1225,7 @@ export const zhCN: Messages = {
   "requests.method": "方法",
   "requests.url": "网址",
   "requests.earlier": "加载更早的请求",
-  "requests.most": (n) => `最多列出 ${n} 条。要看更早的请求，可以缩短时间或加上筛选。`,
+  "requests.most": (n) => `最多列出 ${n} 条。要看更早的请求，可以缩短时间范围或加上筛选。`,
   "requests.latest": (n) => `最新 ${n} 条`,
   "requests.count": (n) => `${n} 条`,
   "requests.onlyDomains": "只列出经过域名的请求",

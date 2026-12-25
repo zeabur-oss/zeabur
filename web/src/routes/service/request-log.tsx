@@ -213,9 +213,17 @@ function StatusBar({
 }) {
   const t = useT()
   const { locale } = useI18n()
-  const number = (n?: number) =>
+  // A phone has room for the counts of what failed only.
+  const number = (n?: number, failed = false) =>
     n === undefined ? null : (
-      <span className="font-normal text-tertiary tabular-nums">{n.toLocaleString(locale)}</span>
+      <span
+        className={cn(
+          "font-normal text-tertiary tabular-nums",
+          failed ? undefined : "max-sm:hidden",
+        )}
+      >
+        {n.toLocaleString(locale)}
+      </span>
     )
   return (
     <div className="flex shrink-0 overflow-x-auto border-b border-main px-3 py-2">
@@ -239,7 +247,7 @@ function StatusBar({
               <>
                 <span className={cn("size-1.5 rounded-xs", dots[status])} aria-hidden="true" />
                 {status}
-                {number(counts?.[status])}
+                {number(counts?.[status], status === "4xx" || status === "5xx")}
               </>
             ),
           })),
@@ -309,7 +317,7 @@ function Footer({ log, children }: { log?: Schemas.ServiceRequestLog; children: 
   const t = useT()
   const count = listItems(log?.requests)?.length
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-3 border-t border-main px-3 py-1 text-xs text-secondary tabular-nums">
+    <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 border-t border-main px-3 py-1 text-xs text-secondary tabular-nums">
       {count === undefined ? null : (
         <span>{t(log?.truncated ? "requests.latest" : "requests.count", count)}</span>
       )}
