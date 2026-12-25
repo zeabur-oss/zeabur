@@ -2204,7 +2204,7 @@ export const zhCN: Messages = {
   "unadopt.runs": "服务会继续运行，域名也能照常打开",
   "unadopt.others": "其他成员也看不到这个项目",
   "unadopt.back": "之后可以到“项目”页重新加入",
-  "deletion.intro": "删除后无法恢复",
+  "deletion.intro": "删除后无法撤销",
   "projectSettings.deleteAction": "删除",
   "icon.folder": "文件夹",
   "icon.globe": "地球",

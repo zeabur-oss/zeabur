@@ -22,7 +22,7 @@ description: 刪除專案的 Namespace 和裡面的所有東西，先看清楚�
 檢查畫面會列出專案裡的所有內容。打開畫面之後才新增的，也會一起刪除。
 
 - 服務的名稱。
-- 磁碟，以及哪些磁碟的資料會留下。磁碟的 PersistentVolume 設定 `Retain` 時，資料會留在那個 PersistentVolume；設定 `Delete` 時，資料跟著刪除。讀不到 PersistentVolume 時，Zeabur 開源版會說無法確定。
+- 磁碟，以及哪些磁碟的資料會留下。磁碟的 PersistentVolume 設定 `Retain` 時，資料會留在那個 PersistentVolume；設定 `Delete` 時，資料跟著刪除。讀不到 PersistentVolume 時，畫面會註明，資料可能會一起刪除。
 - 網域、變數和機密變數。
 - 你在這個專案開啟的 kubectl 終端機。終端機的 Pod 在 `zeabur-terminals` 裡，Zeabur 開源版會在 Namespace 刪除後一併清掉。
 - 專案最近一次叢集備份的結束時間（如果有）。
