@@ -60,8 +60,8 @@ pub struct Snapshot {
     pub pod_disruption_budgets: Vec<PodDisruptionBudget>,
     /// Objects of other kinds, such as custom resources, by metadata alone.
     pub others: Vec<OtherObject>,
-    /// The objects of the kinds the catalog declares a placement for
-    /// ([`crate::placement::place`]), in full.
+    /// The objects of the kinds the catalog declares a placement for and of the kinds of database
+    /// operators ([`crate::placement::place`]), in full.
     pub declared: Vec<DeclaredObject>,
     /// The owners of other kinds that the objects above name, and their owners in turn, as
     /// whoever builds the snapshot found them through discovery.
@@ -87,7 +87,7 @@ pub struct OwnerObject {
     pub status: Option<GenericStatus>,
 }
 
-/// An object of a kind the catalog declares a placement for.
+/// An object of a kind the catalog declares a placement for, or of a database operator's kind.
 #[derive(Debug, Clone, Default)]
 #[expect(
     clippy::disallowed_types,
@@ -98,6 +98,8 @@ pub struct DeclaredObject {
     pub api_version: String,
     /// Its kind.
     pub kind: String,
+    /// Its plural resource name.
+    pub resource: String,
     /// Its metadata.
     pub metadata: ObjectMeta,
     /// The fields of its `status` that kstatus reads.

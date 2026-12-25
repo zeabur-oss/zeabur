@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { isUnread } from "@/api/client"
+import { reading, isUnread } from "@/api/client"
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import type { DeployedTemplate } from "@/api/zeabur"
 import { CreateHead } from "@/components/add/create-form"
@@ -61,8 +61,17 @@ function Template() {
 function Copies({ project, template }: { project: string; template: AppTemplate }) {
   const t = useT()
   const installs = useQuery({ ...deployedTemplatesQuery(project), refetchOnMount: "always" })
-  if (!installs.isFetchedAfterMount) return <LoadingRows label={t("common.loading")} rows={4} />
-  const copies = (installs.data?.items ?? []).filter((d) => d.template === template.id)
+  const read = reading(installs)
+  if (!installs.isFetchedAfterMount || read.state === "loading")
+    return <LoadingRows label={t("common.loading")} rows={4} />
+  if (read.state === "failed")
+    return (
+      <>
+        <CreateHead project={project} title={template.name} />
+        <Problem error={read.error} />
+      </>
+    )
+  const copies = read.data.items.filter((d) => d.template === template.id)
   return <CopyForm project={project} template={template} found={copies} />
 }
 

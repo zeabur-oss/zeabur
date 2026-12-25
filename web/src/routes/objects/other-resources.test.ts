@@ -6,7 +6,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { placementQuery } from "@/api/queries"
-import { OtherResources, rowCells } from "@/routes/project/other-resources"
+import { OtherResources, rowCells } from "@/routes/objects/other-resources"
 
 const columns: Schemas.TableColumnDefinition[] = [
   { name: "Name", type: "string", format: "name", description: "", priority: 0 },
@@ -31,6 +31,8 @@ describe("rowCells", () => {
 function renderEmpty(errors: Schemas.Status[]) {
   const client = new QueryClient()
   client.setQueryData(placementQuery("shop").queryKey, {
+    objects: [],
+    relations: [],
     columns: [],
     other: [],
     errors,

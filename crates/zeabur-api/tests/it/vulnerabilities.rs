@@ -45,6 +45,7 @@ mod tests {
                     "ExposedSecretReport",
                 ),
                 served("apps", "v1", "replicasets", "ReplicaSet"),
+                served("apps", "v1", "deployments", "Deployment"),
             ],
             dynamic: objects
                 .into_iter()
@@ -55,6 +56,16 @@ mod tests {
                 .into(),
             ..State::default()
         })
+    }
+
+    /// The Deployment `web` with these containers and the init container `migrate`.
+    fn web(containers: &[&str]) -> Value {
+        let named = |name: &&str| json!({"name": name, "image": "app"});
+        let containers: Vec<_> = containers.iter().map(named).collect();
+        json!({"apiVersion": "apps/v1", "kind": "Deployment",
+               "metadata": {"name": "web", "namespace": "shop"},
+               "spec": {"selector": {}, "template": {"spec": {
+                   "initContainers": [named(&"migrate")], "containers": containers}}}})
     }
 
     fn replica_set(name: &str, revision: &str) -> Value {
@@ -108,6 +119,8 @@ mod tests {
     /// `web` runs its second release; the report of the first is still there.
     fn shop() -> MemoryCluster {
         cluster(vec![
+            web(&["web", "proxy"]),
+            report(("ReplicaSet", "web-2"), "migrate", &[]),
             replica_set("web-1", "9"),
             replica_set("web-2", "10"),
             report(("ReplicaSet", "web-1"), "web", &[("CRITICAL", "old")]),
@@ -154,6 +167,32 @@ mod tests {
         assert_eq!(body["vulnerabilities"][0]["fixedVersion"], "1.1");
         assert_eq!(body["secrets"][0]["file"], "/app/.env");
         assert!(!body.to_string().contains("KEY="), "{body}");
+        assert_eq!(body["complete"], true, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_container_without_a_report_of_the_newest_release_is_named() {
+        let cluster = cluster(vec![
+            web(&["web", "proxy"]),
+            replica_set("web-1", "1"),
+            replica_set("web-2", "2"),
+            report(("ReplicaSet", "web-1"), "proxy", &[]),
+            report(("ReplicaSet", "web-2"), "migrate", &[]),
+            report(("ReplicaSet", "web-2"), "web", &[]),
+        ]);
+        let body = get(&cluster, WEB).await;
+        assert_eq!(body["vulnerabilities"], json!([]));
+        assert_eq!(body["unscanned"], json!(["proxy"]), "{body}");
+        assert_eq!(body["complete"], false, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_person_who_may_not_read_the_service_learns_that_its_containers_are_not_known() {
+        let cluster = shop();
+        cluster.update(|s| s.forbidden_in_namespaces = ["deployments.apps".to_owned()].into());
+        let body = get(&cluster, WEB).await;
+        assert_eq!(body["errors"][0]["code"], 403, "{body}");
+        assert_eq!(body["complete"], false, "{body}");
     }
 
     #[tokio::test]
@@ -191,7 +230,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_service_that_was_not_scanned_yet_has_no_scan_time() {
-        let body = get(&cluster(vec![replica_set("web-1", "1")]), WEB).await;
+        let body = get(
+            &cluster(vec![web(&["web"]), replica_set("web-1", "1")]),
+            WEB,
+        )
+        .await;
+        assert_eq!(body["complete"], false, "{body}");
         assert!(body.get("scannedAt").is_none(), "{body}");
         assert!(body.get("error").is_none(), "{body}");
     }

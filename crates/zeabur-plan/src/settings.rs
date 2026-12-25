@@ -46,7 +46,7 @@ use zeabur_graph::{ObjectKey, OwnerGraph, Workload, workloads};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
 use zeabur_model::kernel::quantity;
-use zeabur_model::{RelationKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{Message, RelationKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{DataKind, ProbeKind, Target, Warning};
 use crate::checks::{
@@ -54,10 +54,10 @@ use crate::checks::{
     reconcile_identity, resource_allowed, validate_mount_path, validate_resources,
     validate_storage,
 };
-use crate::edit::edit_operations;
+use crate::edit::{edit_operations, rebased};
 use crate::json::{add, list_at, pointer, read_at, remove, replace, test, value_of};
 use crate::plan::{
-    ErrorKind, PlanError, Planner, Working, error, to_json, workload_json, workload_target,
+    ErrorKind, PlanError, Planner, Words, Working, error, to_json, workload_json, workload_target,
 };
 use crate::project::set_key;
 use crate::rules::Refusal;
@@ -174,7 +174,8 @@ impl<'a> Planner<'a> {
                     | RelationKind::Route
                     | RelationKind::ScaleTarget
                     | RelationKind::Owner
-                    | RelationKind::ThroughOwner => false,
+                    | RelationKind::ThroughOwner
+                    | RelationKind::Declared => false,
                 }
         })
     }
@@ -965,15 +966,11 @@ impl<'a> Planner<'a> {
         resource: &ResourceRef,
         name: &str,
         yaml: &str,
+        base: Option<&str>,
         spec_only: bool,
-    ) -> Result<(), PlanError> {
-        let edited: Value = serde_saphyr::from_str(yaml).map_err(|e| {
-            error(
-                ErrorKind::BadRequest,
-                "invalid_yaml",
-                format!("Unable to read the YAML: {e}"),
-            )
-        })?;
+    ) -> Result<Target, PlanError> {
+        let edited = object_of(yaml)?;
+        let base = base.map(object_of).transpose()?;
         // kube-apiserver folds `stringData` into `data` and never stores it, so it has no
         // counterpart in the object as read to compare with, nor an owner to check.
         if edited.get("stringData").is_some() {
@@ -1062,15 +1059,31 @@ impl<'a> Planner<'a> {
         if keys == Some(DataKind::Secret) {
             self.with_secret_values(name, &mut object)?;
         }
-        let index = self.working(
-            Target {
-                api_version: resource.api_version(),
-                kind: kind.clone(),
-                plural: resource.resource.clone(),
-                name: name.to_owned(),
-            },
-            object.clone(),
-        );
+        let edited = match base {
+            Some(base) => rebased(&base, &edited, &object).map_err(|field| PlanError {
+                field: Some(field.clone()),
+                words: Some(Box::new(Words {
+                    summary: Message::new("problem.summary.edit.changedSince")
+                        .with("field", field.clone()),
+                    fix: Message::new("problem.edit.fix.changedSince"),
+                })),
+                ..error(
+                    ErrorKind::Conflict,
+                    "changed_since",
+                    format!(
+                        "{field} of {kind} {name} was changed by someone else after this edit began. Open the object again to edit it as it is now."
+                    ),
+                )
+            })?,
+            None => edited,
+        };
+        let target = Target {
+            api_version: resource.api_version(),
+            kind: kind.clone(),
+            plural: resource.resource.clone(),
+            name: name.to_owned(),
+        };
+        let index = self.working(target.clone(), object.clone());
         // The working copy keeps an earlier edit's `stringData`, which the server folds into
         // `data`.
         if keys == Some(DataKind::Secret)
@@ -1124,8 +1137,23 @@ impl<'a> Planner<'a> {
                 name: name.to_owned(),
             });
         }
-        Ok(())
+        Ok(target)
     }
+}
+
+/// The object that a person wrote as YAML.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+fn object_of(yaml: &str) -> Result<Value, PlanError> {
+    serde_saphyr::from_str(yaml).map_err(|e| {
+        error(
+            ErrorKind::BadRequest,
+            "invalid_yaml",
+            format!("Unable to read the YAML: {e}"),
+        )
+    })
 }
 
 /// A Secret edit's `data` values as one `add` of `/stringData`, in the first operation that sets

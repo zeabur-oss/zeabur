@@ -63,6 +63,7 @@ mod reservation;
 mod rollout;
 mod s3_destinations;
 mod scenes;
+mod schemas;
 mod service_servers;
 mod source_upload;
 mod storage;

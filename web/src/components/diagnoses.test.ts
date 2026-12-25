@@ -65,7 +65,7 @@ describe("a diagnosis's action", () => {
       {
         label: "diagnosis.action.yaml" as const,
         to: "/projects/$project/objects" as const,
-        search: { object: `core/v1/services/${service}`, view: "yaml" as const },
+        search: { object: `core/v1/services/${service}` },
       },
     ]
     expect(

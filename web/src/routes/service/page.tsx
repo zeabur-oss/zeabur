@@ -52,6 +52,7 @@ import { useT } from "@/i18n"
 import { diagnosisCopy } from "@/components/diagnoses"
 import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
+import { workloadRef } from "@/lib/objects"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import type { RequestSearch } from "@/model/request-log"
@@ -68,7 +69,6 @@ import {
   podSearch,
   serviceTabs,
   type DraftPart,
-  type ServiceMode,
   type ServicePlace,
   type ServiceTab as Page,
 } from "@/routes/search"
@@ -84,7 +84,7 @@ import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { VariablesTab } from "@/routes/service/variables"
 import { Logs } from "@/routes/service/views"
-import { StoreShell, type ShellTab } from "@/routes/store/shell"
+import { StoreShell, YamlItem, type ShellTab } from "@/routes/store/shell"
 
 const tabIcons: Record<Page, Icon> = {
   overview: InfoIcon,
@@ -209,7 +209,6 @@ function ServiceView({
   const mine = eventsFor(events, service)
   const logs = useLogsReadable(project)
   const tab: Page = search.tab ?? "overview"
-  const mode = search.mode
   const fresh = useQuery(projectQuery(project))
   const go = (place: ServicePlace, pod?: string) =>
     void navigate(serviceLink(project, service, { tab: place, pod }))
@@ -225,11 +224,6 @@ function ServiceView({
         path: undefined,
         file: undefined,
       }),
-      hash: "",
-    })
-  const setMode = (next?: ServiceMode) =>
-    void navigate({
-      search: (previous) => ({ ...previous, mode: next }),
       hash: "",
     })
   const setPod = (pod?: string) =>
@@ -381,8 +375,6 @@ function ServiceView({
         service={service}
         network={data}
         unreadable={unreadable}
-        mode={mode}
-        onMode={setMode}
         onDelete={planDeletion}
       />
     ),
@@ -520,6 +512,7 @@ function ServiceActions({
             <CopyIcon aria-hidden="true" />
             {t("service.copyName")}
           </MenuItem>
+          <YamlItem project={project} root={workloadRef(service)} />
           {service.documentation ? (
             <MenuItem
               render={<a href={service.documentation} target="_blank" rel="noreferrer noopener" />}

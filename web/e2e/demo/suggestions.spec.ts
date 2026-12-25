@@ -102,7 +102,9 @@ test("a database without a disk says how to keep its data, and links to the YAML
     .click()
   const drawer = page.getByRole("dialog")
   await expect(drawer).toContainText("export the data")
-  await expect(drawer.getByRole("link", { name: "Edit YAML" })).toBeVisible()
+  await drawer.getByRole("link", { name: "Edit YAML" }).click()
+  await expect(page.getByRole("textbox", { name: "YAML of StatefulSet/db" })).toBeVisible()
+  await expect(page.getByRole("navigation", { name: "Objects of db" })).toBeVisible()
 })
 
 test("a person who may only read opens a finding, without a way to change it", async ({ page }) => {
