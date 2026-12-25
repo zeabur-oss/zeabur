@@ -304,7 +304,7 @@ fn namespace_write(namespace: Option<&Namespace>) -> Result<Option<ClusterWrite>
     };
     Ok(Some(ClusterWrite::new(
         namespace_target(),
-        Write::Patch { operations },
+        Write::patch(current.metadata.uid.as_deref(), operations),
         Some(&to_json(current)?),
         Some(&to_json(&after)?),
     )))

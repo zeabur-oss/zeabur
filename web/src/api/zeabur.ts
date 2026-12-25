@@ -2531,6 +2531,8 @@ export type PlannedWrite =
       /** The operations. */
       operations: { [key: string]: unknown }[]
       type: "patch"
+      /** The `metadata.uid` of the object as read; the apply tests it first. */
+      uid: string
     }
   | {
       /**
@@ -2539,6 +2541,12 @@ export type PlannedWrite =
        */
       body: { [key: string]: unknown }
       type: "mergePatch"
+      /**
+       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
+       * makes the object.
+       * @nullable
+       */
+      uid?: string | null
     }
   | {
       /**
@@ -2562,6 +2570,12 @@ export type PlannedWrite =
       /** The fields this write takes over from other managers, as a conflict names them. */
       take?: string[]
       type: "apply"
+      /**
+       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
+       * makes the object.
+       * @nullable
+       */
+      uid?: string | null
     }
   | {
       /** The operations. */

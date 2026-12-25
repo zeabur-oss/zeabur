@@ -5469,6 +5469,8 @@ export const en = {
       : "This conflicts with how things are now.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
+  "sentence.problem.summary.replaced": (p: P) =>
+    `${p.name} is another object with the same name. The one you reviewed is gone.`,
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>

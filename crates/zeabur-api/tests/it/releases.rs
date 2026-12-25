@@ -143,6 +143,7 @@ mod tests {
         assert_eq!(
             operations,
             &json!([
+                {"op": "test", "path": "/metadata/uid", "value": "uid-PersistentVolumeClaim-shop-uploads"},
                 {"op": "test", "path": "/metadata/resourceVersion", "value": "9"},
                 {"op": "replace", "path": "/spec/resources/requests/storage", "value": "5Gi"}
             ])
@@ -253,6 +254,7 @@ mod tests {
         assert_eq!(
             writes,
             [WriteBody::JsonPatch(json!([
+                {"op": "test", "path": "/metadata/uid", "value": "uid-Secret-shop-web-secret"},
                 {"op": "test", "path": "/metadata/resourceVersion", "value": "13"},
                 {"op": "add", "path": "/stringData", "value": {"password": "hunter3"}},
                 {"op": "remove", "path": "/data/user"}]))]
