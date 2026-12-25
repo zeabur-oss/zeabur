@@ -350,15 +350,18 @@ pub(crate) fn disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
         .iter()
         .flat_map(|disk| disk.claims.iter().map(|claim| claim.name()))
         .collect();
+    let mut owned: BTreeMap<&ObjectKey, Vec<&Claim>> = BTreeMap::new();
+    for claim in namespace.claims {
+        let owner = claim.owner.as_ref().or_else(|| namespace.maker(claim));
+        if let Some(top) = namespace
+            .top(owner)
+            .filter(|_| !covered.contains(claim.name()))
+        {
+            owned.entry(top).or_default().push(claim);
+        }
+    }
     for database in &namespace.databases {
-        let claims: Vec<&Claim> = namespace
-            .claims
-            .iter()
-            .filter(|claim| {
-                let owner = claim.owner.as_ref().or_else(|| namespace.maker(claim));
-                !covered.contains(claim.name()) && namespace.top(owner) == Some(&database.key)
-            })
-            .collect();
+        let claims = owned.remove(&database.key).unwrap_or_default();
         let Some(first) = claims.first() else {
             continue;
         };
