@@ -33,31 +33,31 @@ When you finish this page, your teammate is listed on **Members**, signs in to Z
 
 ### Enter the account
 
-Open **Members** and click **Invite**. Enter a **Username**. **Display name** is optional.
+Open **Members** and click **Invite member**. Enter a **User name**. **Display name** is optional.
 
-A username can contain only lowercase letters, numbers, `-`, and `.`, up to 63 characters. If you enter an existing member, the link adds another passkey to their account and leaves their permissions as they are.
+A username can contain only lowercase letters, numbers, `-`, and `.`, up to 63 characters. It can't be changed later.
 
-To add someone to one project, you can also start from that project: open its **Settings**, and under **Members** click **Invite** next to **Invite someone to this project**. That project is already selected, with the Developer role.
+To add someone to one project, you can also start from that project: open its **Settings**, and under **Members** click **Invite member** next to **Invite someone to this project**. That project already has the Developer role.
 
 </Step>
 <Step>
 
 ### Choose their projects
 
-Under **Access**, select **Chosen projects**, select the projects, and choose a role for each. A project you select starts as **Developer**.
+Under **Access**, select **Chosen projects**, then choose a role next to each project they need. The others stay at **No access**.
 
 | Role | What they can do |
 | --- | --- |
 | **Developer** | Deploy, change variables, restart services, read logs, open terminals, and read secret values. |
 | **Viewer** | View status and events. They can't read logs, make changes, open terminals, or read secret values. |
 
-A person can have different roles in different projects. Someone with no projects selected can still sign in, but sees only nodes. Their project list leaves out the projects they can't open and says how many there are.
+A person can have different roles in different projects. Someone with no role in any project can still sign in, but sees only nodes. Their project list leaves out the projects they can't open and says how many there are.
 
 This hides the other projects in Zeabur OSS, but their names aren't secret: `zeabur-member` lets every member list namespaces, so `kubectl get namespaces` still shows every project name.
 
-![Invite member dialog with Chosen projects selected, blog set to Viewer, and shop set to Developer](../images/shots/members-invite.avif)
+![Invite a member, with Chosen projects selected, blog set to Viewer, and shop set to Developer](../images/shots/members-invite.avif)
 
-Selecting **Admin** gives the person full control over the cluster, including all projects, nodes, and members. Admins can sign in only with passkeys, not GitHub or Google. See [Admin accounts and regular accounts](../reference/permissions.mdx#admin-accounts-and-regular-accounts).
+Selecting **Admin** gives the person full control over the cluster, including all projects, nodes, and members. Admins sign in with a passkey, or a password and an authenticator code. A password, GitHub, or Google alone isn't enough. See [Admin accounts and regular accounts](../reference/permissions.mdx#admin-accounts-and-regular-accounts).
 
 The list shows projects only. If the cluster has other namespaces, click **Also show N namespaces that aren't projects** below it. A namespace is how Kubernetes groups things, and each project is one namespace.
 
@@ -66,9 +66,9 @@ The list shows projects only. If the cluster has other namespaces, click **Also 
 
 ### Review the change
 
-Click **Review changes**. The dialog lists the account to add and the permissions in each project. If it looks right, click **Invite erin** (`erin` is the username).
+Click **Review changes**. The next step lists the account to add and the permissions in each project. If it looks right, click **Invite erin** (`erin` is the username).
 
-![Invitation review dialog showing the new account and project permissions](../images/shots/members-invite-review.avif)
+![Invitation review showing the new account and project permissions](../images/shots/members-invite-review.avif)
 
 </Step>
 <Step>
@@ -86,38 +86,38 @@ The link expires in 7 days and works once. The full link is shown only now. If y
 
 ### Check that they can sign in
 
-The person opens the link and adds a passkey. Back on **Members**, their **Sign-in methods** column counts their passkeys, linked accounts and password. A warning marks a member who can't sign in yet or has only one way to sign in. Then ask them to sign in and open a project you gave them.
+The person opens the link and adds a passkey or a password. Until they do, their row on **Members** says **Sign-in not set up** and when the link expires. Afterwards it shows their last sign-in, and says so when they have only one way to sign in. Then ask them to sign in and open a project you gave them.
 
-![Members page listing each member's role, number of sign-in methods, and last sign-in](../images/shots/members-list.avif)
+![Members page listing each member's access and last sign-in](../images/shots/members-list.avif)
 
 </Step>
 </Steps>
 
 <Callout type="warn">
-Whoever opens a setup link first can add a passkey to the account and sign in. If you sent the link to the wrong person or it leaked, click **Revoke** under **Pending setup links**, then create a new link.
+Whoever opens a setup link first can set up sign-in and use the account. If you sent the link to the wrong person or it leaked, open the member and click **Revoke** next to **Link not used yet**, then click **Create link**.
 </Callout>
 
 ## Change permissions
 
-On the member's row, click **⋯** and select **Change access**. Adjust their projects and roles, click **Review changes**, then click **Save access**.
+Click the member. Under **Access**, change their roles, click **Review changes**, then click **Save access**.
 
 The change takes effect right away. A terminal the person already has open stays open until they close it.
 
-When you make a member **Admin**, they can sign in only with passkeys. Their sessions signed in through GitHub or Google end. Removing **Admin** turns the account back into a regular one.
+After you make a member an admin, a password, GitHub, or Google alone no longer signs them in. Their sessions signed in through GitHub or Google end. Removing **Admin** turns the account back into a regular one.
 
 ## Add a device, or deal with a lost one
 
-To add a backup device for a member, click **⋯** on their row and select **New setup link**. This link expires in 24 hours and works once. Their passkeys and sessions stay.
+To add a backup device for a member, click the member, then click **Create link** next to **Add a device**. This link expires in 24 hours and works once. Their passkeys and sessions stay, and an earlier link that wasn't used stops working.
 
-If a device is lost or stolen, click **⋯** and select **Reset after a lost device**. Select the option to also remove their passkeys, linked accounts, and sessions, then click **Reset and create link**. No one can sign in to the account until the person opens the new link.
+If a device is lost or stolen, click **Reset sign-in** next to **Device lost or stolen**. This removes their passkeys, linked accounts, password, and sessions, then gives you a new link to send them. No one can sign in to the account until someone opens that link. A device that is already signed in can keep working for up to 10 minutes.
 
-![Reset after a lost device dialog, with the option to remove passkeys, linked accounts, and sessions selected](../images/shots/members-reset.avif)
+![Reset sign-in dialog, listing what is removed](../images/shots/members-reset.avif)
 
 ## Remove a member
 
-First, revoke unused links under **Pending setup links**. Then click **⋯** on the member's row, select **Remove member**, and confirm.
+Click the member, click **Remove member** at the bottom, and confirm.
 
-This deletes their passkeys, linked accounts, sessions, setup links, and the permissions Zeabur OSS gave them. Projects and services stay.
+This deletes their passkeys, linked accounts, password, sessions, setup links, and the permissions Zeabur OSS gave them. Projects and services stay.
 
 ## If something goes wrong
 
@@ -129,7 +129,7 @@ This deletes their passkeys, linked accounts, sessions, setup links, and the per
 | **Zeabur OSS was installed without the member roles** | Upgrade the chart with `memberRoles.enabled=true`, or make the member an admin. [Permissions](../reference/permissions.mdx) has the full table. |
 | You can't change your own permissions, reset your account, or remove yourself | Ask another admin. You can add a backup passkey yourself from the account page. |
 | The changes have expired | Click **Review changes** again. |
-| The person signs in but sees no projects | On **Members**, check that their row lists projects and roles. If not, add them with **Change access**. |
+| The person signs in but sees no projects | On **Members**, check that their row lists projects and roles. If not, click the member and choose a role in the project. |
 
 ## Do the same with kubectl
 

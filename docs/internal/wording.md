@@ -158,7 +158,7 @@ why. Add a row before introducing a new concept.
 | policy | 政策 | 策略 | |
 | permission, rights | 權限 | 权限 | |
 | admin rights | 管理員權限 | 管理员权限 | |
-| admin account (passkey only, full rights; what the Admin role gives) | 管理員帳號 | 管理员账号 | Not 管理者帳戶 |
+| admin account (full rights; what the Admin role gives) | 管理員帳號 | 管理员账号 | Not 管理者帳戶 |
 | regular account (every sign-in method, the rights its roles give) | 一般帳號 | 普通账号 | |
 | device-bound passkey (BE unset: a security key, or a passkey that stays on one device) | 不會同步的通行密鑰 | 不会同步的通行密钥 | Say what it does, not 綁定裝置; synced ones are 會同步的通行密鑰 |
 | sign-in settings (teams, AAL3) | 登入設定 | 登录设置 | |

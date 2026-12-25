@@ -4,7 +4,7 @@ import { useState } from "react"
 import UserPlusIcon from "~icons/ph/user-plus"
 
 import { membersQuery } from "@/api/members"
-import { InviteDialog } from "@/components/members/dialogs"
+import { InviteDrawer } from "@/components/members/invite"
 import { GateTip, gateOf } from "@/components/gate"
 import { useT } from "@/i18n"
 import { linkState, memberName, projectPeople } from "@/model/members"
@@ -77,7 +77,7 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
         </SettingRow>
       </SettingRows>
       {inviting ? (
-        <InviteDialog
+        <InviteDrawer
           members={data.items}
           projectRoles={data.projectRoles}
           project={{ name: project, role: data.defaultRole }}

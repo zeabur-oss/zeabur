@@ -117,14 +117,14 @@ Zeabur Identity has two account types. Assigning someone the **Admin** role in *
 
 | | Regular account | Admin account |
 |---|---|---|
-| Sign-in methods | Every method enabled in Zeabur Identity: passkeys, plus GitHub and Google if configured | Passkeys only |
+| Sign-in methods | Every method enabled in Zeabur Identity: passkeys, plus GitHub and Google if configured | A passkey, or a password and an authenticator code |
 | Permissions | Project roles assigned on the Members page, plus any additional RBAC bindings | Full access to the entire cluster: the token includes the `admins` group, which is bound to `cluster-admin` |
 
 Admin accounts can do anything as soon as they sign in, with no additional confirmation. Admins should keep a separate regular account for daily work and sign in with their admin account only to change the cluster or manage members. For stricter controls, enable [AAL3](#require-device-bound-passkeys-aal3) below.
 
 When a regular account lacks permissions, the interface says more permissions are needed and lists the missing rules. Send the list to an admin and ask them to adjust your role or perform the operation for you.
 
-After a member becomes an **Admin**, they can only sign in with a passkey. Existing GitHub or Google sessions end the next time they refresh their tokens.
+After a member becomes an **Admin**, a password, GitHub, or Google alone no longer signs them in. Existing GitHub or Google sessions end the next time they refresh their tokens.
 
 The first admin registers through a Zeabur Identity setup link. You can also invite admins or change an existing account's type from the command line:
 

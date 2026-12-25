@@ -297,11 +297,11 @@ test("a copy the browser refuses shows its text selected", async ({ page }) => {
 test("an invitation whose copy the browser refuses is copied by hand", async ({ page }) => {
   await refuseCopies(page)
   await page.goto("/members")
-  await page.getByRole("button", { name: "Invite", exact: true }).click()
+  await page.getByRole("button", { name: "Invite member" }).click()
   await page.getByRole("textbox", { name: "User name" }).fill("erin")
   await page.getByRole("button", { name: "Review changes" }).click()
   await page.getByRole("button", { name: "Invite erin" }).click()
-  const invitation = page.getByRole("dialog", { name: "Invite a member" })
+  const invitation = page.getByRole("dialog", { name: "Link for erin" })
   await invitation.getByRole("button", { name: "Copy link" }).click()
   const field = page.getByRole("textbox", { name: "Text to copy" })
   await expect(field).toBeFocused()

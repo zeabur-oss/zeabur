@@ -110,7 +110,7 @@ test("notify-channels", async ({ page, shot }) => {
 // Inviting a member (docs/zh-TW/cluster/members.mdx).
 test("members-list", async ({ page, shot }) => {
   await page.goto("/members", { waitUntil: "networkidle" })
-  await expect(page.locator("main section[aria-labelledby] ul > li").first()).toBeVisible()
+  await expect(page.locator("main button", { hasText: "Bob Chen" })).toBeVisible()
   await shot({ clip: "main" })
 })
 // API tokens (docs/zh-TW/reference/api-tokens.mdx).
@@ -128,13 +128,12 @@ test.describe(() => {
     await page.locator(`${tokens} [data-slot="section-header"] button`).click()
     await page.locator(`${dialog} input`).first().fill("deploy-shop")
     await page.locator(`${dialog} input[type="search"]`).fill("shop")
-    await page.locator(`${dialog} ul [data-slot="checkbox"]`).first().click()
-    // Developer is the first role.
-    await page.locator(`${dialog} ul [data-slot="select-trigger"]`).click()
-    await page.locator('[role="option"]').first().click()
+    await page.locator(`${dialog} ul [data-slot="select-trigger"]`).first().click()
+    // No access is first, then Developer.
+    await page.locator('[role="option"]:visible').nth(1).click()
   })
   test("api-token-create", async ({ page, shot }) => {
-    await expect(page.locator(`${dialog} ul [data-slot="checkbox"][data-checked]`)).toBeVisible()
+    await expect(page.locator('[role="option"]:visible')).toHaveCount(0)
     await shot({ clip: dialog })
   })
   test("api-token-shown", async ({ page, shot }) => {
@@ -146,65 +145,47 @@ test.describe(() => {
 })
 test("members-reset", async ({ page, shot }) => {
   await page.goto("/members", { waitUntil: "networkidle" })
-  await page
-    .locator('main button[aria-label^="Carol Lin"], main button[aria-label$="Carol Lin"]')
-    .click()
-  // Change access, New setup link, Reset after a lost device, Remove member.
-  await page.locator('[role="menuitem"]').nth(2).click()
-  await expect(
-    page.locator('[data-slot="dialog-content"] [data-slot="checkbox"][data-checked]'),
-  ).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
-})
-test("members-invite", async ({ page, shot }) => {
-  await page.goto("/members", { waitUntil: "networkidle" })
-  await page.locator('[data-slot="page-header"] [data-slot="button"]').click()
-  await page.locator('[data-slot="dialog-content"] input[translate="no"]').fill("erin")
-  await page
-    .locator('[data-slot="dialog-content"] input[data-slot="input"]:not([translate]):not([type])')
-    .fill("Erin Huang")
-  await page.locator('[data-slot="dialog-content"] label[for$="-blog"]').click()
-  await page.locator('[data-slot="dialog-content"] input[type="search"]').fill("shop")
-  await page.locator('[data-slot="dialog-content"] label[for$="-shop"]').click()
-  await page
-    .locator(
-      '[data-slot="dialog-content"] li:has(label[for$="-shop"]) [data-slot="select-trigger"]',
-    )
-    .click()
-  await page.locator('[role="option"]:not([aria-selected="true"])').first().click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
-})
-test("members-invite-review", async ({ page, shot }) => {
-  await page.goto("/members", { waitUntil: "networkidle" })
-  await page.locator('[data-slot="page-header"] [data-slot="button"]').click()
-  await page.locator('[data-slot="dialog-content"] input[translate="no"]').fill("erin")
-  await page.locator('[data-slot="dialog-content"] label[for$="-shop"]').click()
-  await page
-    .locator(
-      '[data-slot="dialog-content"] li:has(label[for$="-shop"]) [data-slot="select-trigger"]',
-    )
-    .click()
-  await page.locator('[role="option"]:not([aria-selected="true"])').first().click()
-  await page.locator('[data-slot="dialog-content"] > div:last-child button:last-child').click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await page.locator("main button", { hasText: "Carol Lin" }).click()
+  // Reset sign-in is the last row of the sign-in list.
+  await page.locator(`${dialog} section:last-of-type [data-slot="button"]`).last().click()
+  // It opens over the drawer.
+  await shot({ clip: `${dialog}[data-nested]` })
 })
 test.describe(() => {
-  test.use({ fresh: true })
-  test("members-invite-link", async ({ page, shot }) => {
+  test.beforeEach(async ({ page }) => {
     await page.goto("/members", { waitUntil: "networkidle" })
     await page.locator('[data-slot="page-header"] [data-slot="button"]').click()
-    await page.locator('[data-slot="dialog-content"] input[translate="no"]').fill("erin")
-    await page.locator('[data-slot="dialog-content"] label[for$="-shop"]').click()
-    await page.locator('[data-slot="dialog-content"] > div:last-child button:last-child').click()
-    await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-    await page.locator('[data-slot="dialog-content"] > div:last-child button:last-child').click()
-    await expect(
-      page.locator('[data-slot="dialog-content"] [data-slot="copy-input"]'),
-    ).toBeVisible()
-    await shot({
-      clip: '[data-slot="dialog-content"]',
-      blank: '[data-slot="dialog-content"] [data-slot="copy-input"] input',
+    await page.locator(`${dialog} input[translate="no"]`).fill("erin")
+    // No access is first, then Developer and Viewer.
+    for (const [project, role] of [
+      ["blog", 2],
+      ["shop", 1],
+    ] as const) {
+      await page.locator(`${dialog} li`, { hasText: project }).getByRole("combobox").click()
+      await page.locator('[role="option"]:visible').nth(role).click()
+      await expect(page.locator('[role="option"]:visible')).toHaveCount(0)
+    }
+  })
+  const next = `${dialog} [data-slot="dialog-footer"] button:last-child`
+  test("members-invite", async ({ page, shot }) => {
+    await page
+      .locator(`${dialog} input[data-slot="input"]:not([translate]):not([type])`)
+      .fill("Erin Huang")
+    await shot({ clip: dialog })
+  })
+  test("members-invite-review", async ({ page, shot }) => {
+    await page.locator(next).click()
+    await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
+    await shot({ clip: dialog })
+  })
+  test.describe(() => {
+    test.use({ fresh: true })
+    test("members-invite-link", async ({ page, shot }) => {
+      await page.locator(next).click()
+      await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
+      await page.locator(next).click()
+      await expect(page.locator(`${dialog} [data-slot="copy-input"]`)).toBeVisible()
+      await shot({ clip: dialog, blank: `${dialog} [data-slot="copy-input"] input` })
     })
   })
 })

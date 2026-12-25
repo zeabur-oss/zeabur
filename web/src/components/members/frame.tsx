@@ -11,6 +11,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@zeabur-oss/design-system/components/dialog"
+import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
 /** The frame every dialog here shares with the plan's: title, body, then the buttons. */
 export function Frame({
@@ -48,6 +49,52 @@ export function Frame({
         </div>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** A step that takes the place of a drawer's form: its plan, or the link it made. */
+export interface Step {
+  title?: string
+  body: ReactNode
+  footer: ReactNode
+  /** Closing the drawer while this step shows, when that is not closing it at once. */
+  onClose?: () => void
+}
+
+/** A form in a drawer that stays one drawer through its steps. The form keeps its state below. */
+export function StepDrawer({
+  title,
+  description,
+  footer,
+  step,
+  onClose,
+  children,
+}: {
+  title: string
+  description?: ReactNode
+  footer?: ReactNode
+  /** The step to show in place of the form. */
+  step: Step | undefined
+  onClose: () => void
+  children?: ReactNode
+}) {
+  const t = useT()
+  const close = step?.onClose ?? onClose
+  return (
+    <Drawer
+      open
+      size="md"
+      title={step?.title ?? title}
+      description={step?.title ? undefined : description}
+      closeLabel={t("common.close")}
+      // A press outside must not close a step that asks first.
+      dismissible={!step?.onClose}
+      onOpenChange={(open) => (open ? undefined : close())}
+      footer={step ? step.footer : footer}
+    >
+      {step?.body}
+      <div hidden={step !== undefined}>{children}</div>
+    </Drawer>
   )
 }
 

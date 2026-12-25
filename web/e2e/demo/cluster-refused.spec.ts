@@ -74,7 +74,7 @@ for (const { open, path = open.slice(1), group = "", lists } of [
   {
     open: "/members",
     group: "identity.zeabur.com",
-    lists: { "Pending setup links": ["invitations", "invitations"] },
+    lists: { "Setup links": ["invitations", "invitations"] },
   },
   { open: "/members", lists: { "API tokens": ["apiTokens", "serviceaccounts"] } },
 ])
