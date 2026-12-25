@@ -446,18 +446,24 @@ async fn uids(cluster: &dyn Cluster) -> Result<BTreeMap<String, String>, ApiErro
 }
 
 /// The update Builder needs before it reads UIDs. Its Deployment says which version runs: a chart
-/// of [`GRANTS_BY_UID`] or later labels it. `None` also when the Deployment could not be read.
-async fn builder_update(cluster: &dyn Cluster) -> Option<BuilderUpdate> {
-    let deployment = cluster
+/// of [`GRANTS_BY_UID`] or later labels it.
+async fn builder_update(cluster: &dyn Cluster) -> Result<Option<BuilderUpdate>, ApiError> {
+    let found = cluster
         .find::<Deployment>(Some(NAMESPACE), BUILDER)
         .await
-        .ok()
-        .flatten()?;
+        .map_err(|e| {
+            let read = get_read("apps", "deployments", Some(NAMESPACE), BUILDER);
+            read_problem(e, "Zeabur Builder's Deployment", read)
+        })?;
+    let Some(deployment) = found else {
+        return Ok(None);
+    };
     let labels = deployment.metadata.labels.unwrap_or_default();
     let version = labels.get("app.kubernetes.io/version");
-    version.is_none_or(|v| older(v)).then(|| BuilderUpdate {
+    let outdated = version.is_none_or(|v| older(v));
+    Ok(outdated.then(|| BuilderUpdate {
         needed: GRANTS_BY_UID.to_string(),
-    })
+    }))
 }
 
 /// Whether `version` is older than [`GRANTS_BY_UID`]. A pre-release of that version is not.
@@ -638,7 +644,8 @@ pub(crate) async fn get(
     let can_change = permission(cluster, "secrets")
         .await
         .and(permission(cluster, "configmaps").await);
-    let builder_update = builder_update(cluster).await;
+    // A plan that grants something says what could not be read.
+    let builder_update = builder_update(cluster).await.ok().flatten();
     let (installations, installations_problem) = if app.is_some() {
         match listed(&state, cluster, grants.as_ref(), builder_update.is_some()).await {
             Ok(list) => (Some(list), None),
@@ -1162,13 +1169,13 @@ async fn grant(
     id: i64,
     namespaces: &[String],
 ) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
+    let app = credentials(cluster, &state.settings.github.api_url).await?;
     // Taking an installation from every project writes no UID, so any version reads the result.
     if !namespaces.is_empty()
-        && let Some(update) = builder_update(cluster).await
+        && let Some(update) = builder_update(cluster).await?
     {
         return Err(builder_too_old(&update));
     }
-    let app = credentials(cluster, &state.settings.github.api_url).await?;
     let uids = uids(cluster).await?;
     let entries = namespaces
         .iter()

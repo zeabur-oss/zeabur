@@ -594,6 +594,15 @@ mod tests {
         assert_eq!(found["builderUpdate"], Value::Null, "{found}");
         assert_eq!(grants(&found), json!({"shop": "unsaved"}));
         assert_eq!(plan(&app, json!(["shop"])).await.0, StatusCode::OK);
+
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("deployments.apps".to_owned());
+        });
+        let (status, refused) = plan(&app, json!(["shop"])).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["denied"]["resource"], "deployments", "{refused}");
+        assert_eq!(plan(&app, json!([])).await.0, StatusCode::OK);
     }
 
     #[tokio::test]

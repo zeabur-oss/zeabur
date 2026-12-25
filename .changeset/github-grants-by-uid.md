@@ -8,6 +8,6 @@ After the upgrade, update Zeabur Builder to 0.4.0. Then open **Cluster** → **S
 
 Access to GitHub repositories is given to a project itself, by its UID. A project that you delete and create again needs a new grant. The list marks projects that were deleted or created again, and a deleted project no longer makes a later change fail.
 
-If the installed Zeabur Builder is older than 0.4.0, the page asks you to update it first. It can't tell the version of a Zeabur Builder that Helm, Flux or Argo CD installed, so update that one before you save.
+If the installed Zeabur Builder is older than 0.4.0, the page asks you to update it first.
 
 In the API, `grants` replaces `namespaces` in the installations of `/api/v1/cluster/github-app`.
