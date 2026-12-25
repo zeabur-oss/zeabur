@@ -13906,7 +13906,8 @@ export type ServiceRequests = {
   id: string
   /**
    * When requests were last counted in the project, whether or not there was one. Absent when
-   * they never were in the last 7 days: the Request metrics component is not installed.
+   * they never were in the last 7 days: the Request metrics component is not installed. It may
+   * be after `end`, by less than a step.
    * @nullable
    */
   lastCounted?: string | null

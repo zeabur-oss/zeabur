@@ -4208,6 +4208,9 @@ export const zhTW: Messages = {
   "usage.requestsSoon": "還沒有統計資料。",
   "usage.requestsSoonWhat":
     "安裝 Request metrics 後 5 分鐘內會出現第一筆資料。如果一直沒有，請重新安裝元件，更新統計規則。",
+  "usage.requestsAsk": "統計請求需要 Request metrics 元件，請聯絡叢集管理員確認是否已安裝。",
+  "usage.rangeEnds": (time) =>
+    `7 天的圖每 30 分鐘更新一次，目前到 ${time} 為止。要看更新的資料，請選較短的範圍。`,
   "usage.viewComponent": "檢視元件",
   "usage.noDomain": "這個服務沒有網域，沒有請求可以統計。",
   "usage.noDomainWhat": "只統計經過網域的請求，叢集內其他服務的連線不算。",

@@ -25277,7 +25277,8 @@ components:
           format: date-time
           description: |-
             When requests were last counted in the project, whether or not there was one. Absent when
-            they never were in the last 7 days: the Request metrics component is not installed.
+            they never were in the last 7 days: the Request metrics component is not installed. It may
+            be after `end`, by less than a step.
         latency:
           $ref: "#/components/schemas/RequestLatency"
           description: How fast the range's requests were answered.

@@ -4193,6 +4193,9 @@ export const zhCN: Messages = {
   "usage.requestsSoon": "还没有统计数据。",
   "usage.requestsSoonWhat":
     "安装 Request metrics 后 5 分钟内会出现第一条数据。如果一直没有，请重新安装组件，更新统计规则。",
+  "usage.requestsAsk": "统计请求需要 Request metrics 组件，请联系集群管理员确认是否已安装。",
+  "usage.rangeEnds": (time) =>
+    `7 天的图每 30 分钟更新一次，目前到 ${time} 为止。要看更新的数据，请选较短的范围。`,
   "usage.viewComponent": "查看组件",
   "usage.noDomain": "这个服务没有域名，没有请求可以统计。",
   "usage.noDomainWhat": "只统计经过域名的请求，集群内其他服务的连接不算。",

@@ -1,21 +1,12 @@
 import type { Page } from "@playwright/test"
 
 import { expect, test } from "../fixtures"
-
-/** Answers 403 to `path`, to the check of whether the page opens as well as to its read. */
-const refuse = (page: Page, path: string) =>
-  page.route(`**/api/v1/${path}`, (route) =>
-    route.fulfill({
-      status: 403,
-      contentType: "application/problem+json",
-      json: { title: "Forbidden", status: 403 },
-    }),
-  )
+import { refusePath } from "./refuse"
 
 test("without the right to read the backups, the tab names it and the other tabs stay", async ({
   page,
 }) => {
-  await refuse(page, "cluster/backups")
+  await refusePath(page, "cluster/backups")
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Backups" }).click()
   // The overview has a "Details" button too.
@@ -29,7 +20,7 @@ test("without the right to read the backups, the tab names it and the other tabs
 test("without the right to read the components, the tab names it and the other tabs stay", async ({
   page,
 }) => {
-  await refuse(page, "cluster/capabilities")
+  await refusePath(page, "cluster/capabilities")
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Components" }).click()
   // The overview has a "Details" button too.
