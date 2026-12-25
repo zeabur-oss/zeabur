@@ -485,15 +485,14 @@ export const clusterBackupsQuery = queryOptions({
   retryOnMount: false,
 })
 
-export const clusterBackupTargetsQuery = queryOptions({
-  queryKey: ["cluster", "backups", "targets"],
-  queryFn: async ({ signal }) => await zeabur.getClusterBackupTargets({ signal }),
-  refetchInterval: CLUSTER_POLL,
+/** Every project as the backups hold it. Polled slowly: it reads each project. */
+export const backupProjectsQuery = queryOptions({
+  queryKey: ["cluster", "backups", "projects"],
+  queryFn: async ({ signal }) => await zeabur.listClusterBackupProjects({ signal }),
+  refetchInterval: 60_000,
   refetchIntervalInBackground: false,
-  retryOnMount: false,
 })
 
-/** What a change to Velero's location or schedule writes, and the token; writes nothing. */
 export const clusterBackupsPlanQuery = (request: Schemas.BackupsPlanRequest) =>
   queryOptions({
     queryKey: ["cluster-backups-plan", request],
@@ -502,10 +501,19 @@ export const clusterBackupsPlanQuery = (request: Schemas.BackupsPlanRequest) =>
   })
 
 /** The projects a backup holds that no longer exist; reading them downloads the backup's lists. */
-export const deletedBackupProjectsQuery = (backup: string) =>
+/** The projects only the backups still hold; reading them downloads from the location. */
+export const deletedBackupProjectsQuery = queryOptions({
+  queryKey: ["cluster", "backups", "deleted-projects"],
+  queryFn: async ({ signal }) => await zeabur.listDeletedBackupProjects({ signal }),
+  retry: false,
+  staleTime: 60_000,
+})
+
+/** The projects one backup of the history can bring back. */
+export const backupHoldsQuery = (backup: string) =>
   queryOptions({
-    queryKey: ["cluster", "backups", backup, "deleted-projects"],
-    queryFn: async ({ signal }) => await zeabur.listDeletedBackupProjects(backup, { signal }),
+    queryKey: ["cluster", "backups", "holds", backup],
+    queryFn: async ({ signal }) => await zeabur.listProjectsOfClusterBackup(backup, { signal }),
     retry: false,
     staleTime: 60_000,
   })
@@ -514,7 +522,6 @@ export async function applyClusterBackups(body: Schemas.BackupsApply) {
   return await zeabur.applyClusterBackups(body)
 }
 
-/** The cluster's S3 destinations, without their keys. */
 export const s3DestinationsQuery = queryOptions({
   queryKey: ["cluster", "s3-destinations"],
   queryFn: async ({ signal }) => await zeabur.getS3Destinations({ signal }),

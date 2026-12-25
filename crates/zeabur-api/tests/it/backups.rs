@@ -1,8 +1,8 @@
 //! The cluster's backups through Velero: not installed is an answer, setting the location keeps its
 //! keys out of every answer, the schedule is created, paused and backed up from, a finished backup
 //! goes into a new project while the original runs and back under its own name once it is gone,
-//! both without routes and with the plan read from the backup's list, a backup of the whole cluster
-//! offers the projects it holds that are gone, domains come back from the backup or move from the
+//! both without routes and with the plan read from the backup's list, the projects with the times
+//! they can be restored to, deleted ones too, domains come back from the backup or move from the
 //! project that serves them, and the refusals: someone RBAC does not let write, a plan the cluster
 //! moved past, a domain another project serves.
 
@@ -739,6 +739,16 @@ mod tests {
         }))
     }
 
+    /// The projects of an answer, by name.
+    fn names(answer: &Value) -> Vec<&str> {
+        answer["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["project"].as_str())
+            .collect()
+    }
+
     fn namespace(name: &str, labels: &Value) -> Namespace {
         serde_json::from_value(json!({
             "metadata": {"name": name, "resourceVersion": "2", "labels": labels}
@@ -1037,7 +1047,8 @@ mod tests {
             s.dynamic.push(object(json!({
                 "apiVersion": "velero.io/v1", "kind": "Backup",
                 "metadata": {"name": "zeabur-all", "namespace": "velero", "resourceVersion": "4"},
-                "spec": {"includedNamespaces": ["*"]}, "status": {"phase": "Completed"}
+                "spec": {"includedNamespaces": ["*"]},
+                "status": {"phase": "Completed", "startTimestamp": "2026-12-02T03:00:00Z"}
             })));
         });
         let _velero = backup_store(&cluster).await;
@@ -1045,22 +1056,33 @@ mod tests {
         let (status, gone) = send(
             &app,
             "GET",
-            "/api/v1/cluster/backups/zeabur-all/deleted-projects",
+            "/api/v1/cluster/backups/deleted-projects",
             None,
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{gone}");
-        assert_eq!(gone["items"], json!(["blog", "wiki"]));
+        assert_eq!(names(&gone), ["blog", "wiki"], "{gone}");
+        assert_eq!(gone["items"][1]["points"][0]["backup"], "zeabur-all");
 
         cluster.update(|s| s.namespaces.push(namespace("blog", &json!({}))));
         let (_, gone) = send(
             &app,
             "GET",
-            "/api/v1/cluster/backups/zeabur-all/deleted-projects",
+            "/api/v1/cluster/backups/deleted-projects",
             None,
         )
         .await;
-        assert_eq!(gone["items"], json!(["wiki"]));
+        assert_eq!(names(&gone), ["wiki"], "{gone}");
+
+        // Any one backup says what it can bring back, however old it is.
+        let of = |backup: &str| format!("/api/v1/cluster/backups/{backup}/projects");
+        let (status, held) = send(&app, "GET", &of("zeabur-all"), None).await;
+        assert_eq!(status, StatusCode::OK, "{held}");
+        assert_eq!(held["point"]["backup"], "zeabur-all");
+        assert_eq!(held["deleted"], json!(["wiki"]), "{held}");
+        assert_eq!(held["errors"], json!([]), "{held}");
+        let (status, _) = send(&app, "GET", &of("none"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
 
         let (planned, _) = applied(
             &app,
@@ -1504,11 +1526,13 @@ mod tests {
         assert_eq!(found["backups"]["items"][0]["location"], "default");
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{project}");
-        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
+        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
         assert_eq!(status, StatusCode::OK, "{targets}");
-        assert_eq!(targets["read"], 1);
-        assert_eq!(targets["projects"][0]["project"], "shop");
-        let row = &targets["projects"][0]["targets"][0];
+        let shop = &targets["items"][0];
+        assert_eq!(shop["project"], "shop");
+        assert_eq!(shop["restorableTo"], Value::Null, "{shop}");
+        assert_eq!(shop["points"], json!([]), "{shop}");
+        let row = &shop["targets"][0];
         assert_eq!(row["target"]["kind"], "namespace");
         assert_eq!(row["state"], "failing");
         assert!(
@@ -1519,6 +1543,96 @@ mod tests {
                 .any(|c| c == row),
             "{project}"
         );
+    }
+
+    /// A project can be restored only to a backup that ended with its data in the store: not one
+    /// that runs or failed, not one that started before the project, and a partly failed one does
+    /// not count as far back.
+    #[tokio::test]
+    async fn a_project_is_restorable_only_to_a_backup_that_left_its_data() {
+        let run = |name: &str, phase: &str, day: u8| {
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4"},
+                "spec": {"includedNamespaces": ["*"], "excludedNamespaces": ["blog"]},
+                "status": {"phase": phase,
+                           "startTimestamp": format!("2026-12-{day:02}T03:00:00Z"),
+                           "completionTimestamp": format!("2026-12-{day:02}T03:05:00Z")}
+            }))
+        };
+        // The complete one stays a choice behind more partly failed ones than the list holds.
+        let partly = (0..40).map(|n| run(&format!("partly-{n}"), "PartiallyFailed", 4));
+        let mut objects = vec![
+            location(),
+            schedule(),
+            run("older-than-the-project", "Completed", 1),
+            run("during-its-creation", "Completed", 2),
+            run("good", "Completed", 3),
+            run("failed", "Failed", 5),
+            run("running", "InProgress", 6),
+        ];
+        objects.extend(partly);
+        let cluster = velero(objects);
+        cluster.update(|s| {
+            for name in ["shop", "blog"] {
+                let mut project = namespace(name, &json!({"zeabur.com/project": "true"}));
+                project.metadata.creation_timestamp =
+                    serde_json::from_value(json!("2026-12-02T03:02:00Z")).unwrap();
+                s.namespaces.push(project);
+            }
+        });
+        let (status, found) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/cluster/backups/projects",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(names(&found), ["blog", "shop"]);
+        let [blog, shop] = [&found["items"][0], &found["items"][1]];
+        assert_eq!(blog["points"], json!([]), "left out of every backup");
+        assert_eq!(shop["restorableTo"], "2026-12-03T03:05:00Z", "{shop}");
+        let points: Vec<&str> = shop["points"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["backup"].as_str())
+            .collect();
+        let (oldest, newer) = points.split_last().unwrap();
+        assert_eq!(*oldest, "good");
+        assert!(!newer.is_empty(), "{points:?}");
+        assert!(
+            newer.iter().all(|name| name.starts_with("partly")),
+            "{points:?}"
+        );
+    }
+
+    /// The first line's facts: since when backups fail, when the next one runs, and whether a
+    /// person hears of it.
+    #[tokio::test]
+    async fn a_failing_cluster_says_since_when_and_that_nobody_is_told() {
+        let run = |name: &str, phase: &str, day: u8| {
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4"},
+                "spec": {"includedNamespaces": ["*"]},
+                "status": {"phase": phase,
+                           "startTimestamp": format!("2026-12-{day:02}T03:00:00Z")}
+            }))
+        };
+        let cluster = velero(vec![
+            location(),
+            schedule(),
+            run("good", "Completed", 1),
+            run("first", "Failed", 2),
+            run("last", "Failed", 3),
+        ]);
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["verdict"]["since"], "2026-12-02T03:00:00Z");
+        assert!(found["nextRun"].is_string(), "{found}");
+        assert_eq!(found["notice"]["state"], "nobody", "{found}");
     }
 
     /// Velero is read where its server works: an install of its own in another namespace
@@ -1749,9 +1863,9 @@ mod tests {
             .unwrap();
         assert_eq!(shop["state"], "unknown", "{project}");
         assert_eq!(shop["errors"][0]["reason"], "Forbidden", "{project}");
-        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
+        let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
         assert_eq!(status, StatusCode::OK, "{targets}");
-        let shop = &targets["projects"][0];
+        let shop = &targets["items"][0];
         assert_eq!(shop["project"], "shop", "{targets}");
         assert_eq!(shop["errors"][0]["reason"], "Forbidden", "{targets}");
     }
