@@ -3889,6 +3889,7 @@ export const zhTW: Messages = {
   "s3.bucket.invalid": "3 到 63 個小寫字母、數字、點或連字號，開頭和結尾要是字母或數字。",
   "s3.bucket.taken": "此物件儲存已有同名的儲存貯體。",
   "s3.updateRestarts": "更新時會重新啟動每個組成部分，期間無法存取檔案。",
+  "s3.updateNoReturn": (version) => `更新後可能無法改回 ${version}，重要的檔案請先備份。`,
   "s3.oneCopy": "只有一份資料：每個組成部分只執行一個，檔案都在同一個磁碟區。節點故障時沒有備援。",
   "s3.noOperator": "要建立物件儲存，請先安裝 SeaweedFS Operator。",
   "s3.refused": "你沒有讀取物件儲存的權限。",

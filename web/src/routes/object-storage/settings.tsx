@@ -76,7 +76,13 @@ function PatchUpdate({
   const review = () =>
     planner.ask(zeabur.planStoreUpdate(project, store.name, { version }), {
       title: label,
-      summary: { lines: [t("s3.updateRestarts")], action: label },
+      summary: {
+        lines: [
+          t("s3.updateRestarts"),
+          ...(store.version ? [t("s3.updateNoReturn", store.version)] : []),
+        ],
+        action: label,
+      },
     })
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card p-5">
