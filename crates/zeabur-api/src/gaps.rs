@@ -260,6 +260,10 @@ async fn module_findings(
             },
         ));
     }
+    // Without the claims nothing is known of their backups; `unreadable` names the refusal.
+    if !unreadable
+        .iter()
+        .any(|u| u.resource() == "persistentvolumeclaims")
     {
         let backups = crate::projects::backups::read(cluster, catalogue, project).await?;
         let installed = |module: &str| {

@@ -67,8 +67,8 @@ enum Command {
     /// nothing. Zeabur doesn't need to be installed, and a namespace doesn't need to be a project.
     ///
     /// Exit codes: 0 when there is at most advice, 1 for a warning, 2 when a service fails, 3 when
-    /// the cluster cannot be reached or something could not be read. An invalid command line also
-    /// exits 2.
+    /// the cluster cannot be reached or something could not be read, 4 when you cannot list
+    /// namespaces and name none. An invalid command line also exits 2.
     Lint(lint::LintArgs),
     /// Upload a folder to a service that builds one, and build it.
     ///

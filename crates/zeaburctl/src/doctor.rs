@@ -491,6 +491,10 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
         }
         FixKind::Manual => format!("ask the cluster administrator to handle {}", gap.fix.id),
         FixKind::Install => format!("install {}", gap.fix.id),
+        FixKind::Plan if gap.fix.id == "databases.create" => format!(
+            "create a {} database in `zeaburctl ui`, then copy the data into it",
+            gap.fix.params.get("engine").map_or("new", String::as_str)
+        ),
         FixKind::Plan => format!("apply the {} plan in `zeaburctl ui`", gap.fix.id),
     };
     match gap.citations.first() {
