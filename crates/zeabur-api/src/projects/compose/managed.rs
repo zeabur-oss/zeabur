@@ -381,30 +381,34 @@ impl Target {
         let HostPort { host, port } = self.address();
         let user = &self.app.username;
         let database = self.app.database.as_deref().unwrap_or_default();
-        // The usual name of the main variable, and of the password beside it.
-        let (main, password) = match self.counterpart {
+        // The usual name of the main variable, and of the password beside it, then the URL.
+        let (password, url) = match self.counterpart {
             Counterpart::Postgresql => return vec![self.secret(name, "uri")],
             Counterpart::ObjectStorage => {
                 return vec![literal(name, format!("http://{host}:{port}"))];
             }
-            Counterpart::Mongodb => ("MONGO_URL", "MONGOPASSWORD"),
-            Counterpart::Mysql | Counterpart::Mariadb => ("DATABASE_URL", "MYSQLPASSWORD"),
-            Counterpart::Dragonfly => ("REDIS_URL", "REDIS_PASSWORD"),
-        };
-        let password = beside(name, main, password);
-        let url = match self.counterpart {
             Counterpart::Mongodb => {
+                let password = beside(name, "MONGO_URL", "MONGOPASSWORD");
                 let options = self
                     .connection
                     .options
                     .as_ref()
                     .map_or_else(String::new, |options| format!("{options}&"));
-                format!(
+                let url = format!(
                     "mongodb://{user}:$({password})@{host}:{port}/{database}?{options}authSource={database}"
-                )
+                );
+                (password, url)
             }
-            Counterpart::Dragonfly => format!("redis://:$({password})@{host}:{port}"),
-            _ => format!("mysql://{user}:$({password})@{host}:{port}/{database}"),
+            Counterpart::Mysql | Counterpart::Mariadb => {
+                let password = beside(name, "DATABASE_URL", "MYSQLPASSWORD");
+                let url = format!("mysql://{user}:$({password})@{host}:{port}/{database}");
+                (password, url)
+            }
+            Counterpart::Dragonfly => {
+                let password = beside(name, "REDIS_URL", "REDIS_PASSWORD");
+                let url = format!("redis://:$({password})@{host}:{port}");
+                (password, url)
+            }
         };
         vec![
             self.secret(&password, &self.app.password_key),
