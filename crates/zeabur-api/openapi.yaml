@@ -7651,12 +7651,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-    put:
+    patch:
       tags:
       - settings
       summary: |-
-        Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-        records and no address go back to the records the Ingresses' status gives. Writes the settings
+        Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+        out stays. No records go back to those the Ingresses' status gives. Writes the settings
         ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
         Zeabur's namespace.
       operationId: setPublicAddresses
@@ -7664,7 +7664,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PublicAddresses"
+              $ref: "#/components/schemas/PublicAddressesChange"
         required: true
       responses:
         "200":
@@ -10490,7 +10490,7 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
       - type: object
-        description: Set or remove a liveness, readiness or startup probe of a container.
+        description: Set, change or remove a liveness, readiness or startup probe of a container.
         required:
         - workload
         - probe
@@ -10511,7 +10511,7 @@ components:
           set:
             oneOf:
             - $ref: "#/components/schemas/ProbeRequest"
-              description: The probe; absent to remove it.
+              description: The fields to change; absent to remove the probe.
             - type: "null"
           workload:
             $ref: "#/components/schemas/WorkloadRef"
@@ -10766,8 +10766,8 @@ components:
             description: The workload.
       - type: object
         description: |-
-          Set a container's CPU, memory and ephemeral storage requests and limits; those left out
-          are removed, other resources (such as GPUs) are kept.
+          Change a container's CPU, memory and ephemeral storage requests and limits. `null` removes
+          an amount, and each amount left out stays as it is.
         required:
         - workload
         - op
@@ -10781,7 +10781,9 @@ components:
             type: object
             description: Limits, the same way.
             additionalProperties:
-              type: string
+              type:
+              - string
+              - "null"
             propertyNames:
               type: string
           op:
@@ -10792,7 +10794,9 @@ components:
             type: object
             description: Requests, by resource (`cpu`, `memory`, `ephemeral-storage`).
             additionalProperties:
-              type: string
+              type:
+              - string
+              - "null"
             propertyNames:
               type: string
           workload:
@@ -11208,6 +11212,31 @@ components:
             type: string
             enum:
             - warnRestricted
+      - type: object
+        description: |-
+          Skip a suggestion for some services of the project, or list it again: the Namespace's
+          `zeabur.com/skipped-suggestions` annotation. Refused for a rule that finds what is broken.
+        required:
+        - rule
+        - about
+        - skipped
+        - op
+        properties:
+          about:
+            type: array
+            items:
+              type: string
+            description: The services or objects, as `Kind/name` (`about` in the project's gaps).
+          op:
+            type: string
+            enum:
+            - skipSuggestion
+          rule:
+            $ref: "#/components/schemas/GapRule"
+            description: The rule.
+          skipped:
+            type: boolean
+            description: "`false` lists it again."
       - type: object
         description: |-
           Make a scheduled task from a service: a CronJob that runs a command in a copy of one of
@@ -16327,55 +16356,16 @@ components:
     Fix:
       oneOf:
       - type: object
-        description: Set a container's CPU and memory.
-        required:
-        - workload
-        - values
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - setResources
-          values:
-            $ref: "#/components/schemas/ResourceValues"
-            description: What the plan sets.
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The container's workload.
-      - type: object
-        description: Add a readiness check to a container.
-        required:
-        - workload
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - addReadinessCheck
-          values:
-            oneOf:
-            - $ref: "#/components/schemas/ReadinessValues"
-              description: What the plan sets.
-            - type: "null"
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The container's workload.
-      - type: object
-        description: Create a NetworkPolicy that lets one service reach another.
+        description: Let one service reach another, where the connection rules of `workload` are.
         required:
         - from
         - to
         - workload
-        - policy
         - type
         properties:
           from:
             type: string
             description: The id of the service that connects.
-          policy:
-            $ref: "#/components/schemas/KubeObject"
-            description: The policy to create.
           to:
             type: string
             description: The id of the service it connects to.
@@ -16387,20 +16377,14 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload the policy selects, on the side that blocks the connection.
       - type: object
-        description: Create the NetworkPolicies the project lacks.
+        description: Choose who can connect to the project, in its settings.
         required:
-        - policies
         - type
         properties:
-          policies:
-            type: array
-            items:
-              $ref: "#/components/schemas/KubeObject"
-            description: The policies to create.
           type:
             type: string
             enum:
-            - createPolicies
+            - limitConnections
       - type: object
         description: Set the Pod Security `warn` label on the project's Namespace.
         required:
@@ -16423,25 +16407,6 @@ components:
             type: string
             enum:
             - fenceStore
-      - type: object
-        description: >-
-          Create a database that an operator runs, for the data of one that no operator
-          runs.
-        required:
-        - engine
-        - component
-        - type
-        properties:
-          component:
-            type: string
-            description: The component of Zeabur Catalog that runs it.
-          engine:
-            type: string
-            description: The engine, as the create form names it.
-          type:
-            type: string
-            enum:
-            - createDatabase
       - type: object
         description: Schedule backups of a database.
         required:
@@ -16514,19 +16479,6 @@ components:
             enum:
             - installComponent
       - type: object
-        description: Replace an Ingress with an `HTTPRoute`.
-        required:
-        - ingress
-        - type
-        properties:
-          ingress:
-            type: string
-            description: The Ingress.
-          type:
-            type: string
-            enum:
-            - moveToHttpRoute
-      - type: object
         description: Change where a route leads.
         required:
         - kind
@@ -16562,10 +16514,8 @@ components:
             enum:
             - manual
       description: |-
-        How a gap is closed, and what it is closed on.
-
-        A case that changes a container carries the values its plan sets. They are absent when a person
-        must choose them on the workload's page.
+        Where a gap is closed, and on which object. It holds no value that a person would have to
+        check: the form that it opens asks for those.
     Fixer:
       type: string
       description: Who can remove the cause.
@@ -16596,8 +16546,8 @@ components:
           $ref: "#/components/schemas/Message"
           description: What is missing, in one sentence.
         rule:
-          type: string
-          description: The rule's stable id, such as `resource-limits`.
+          $ref: "#/components/schemas/GapRule"
+          description: The rule that found it.
         service:
           type:
           - string
@@ -16609,6 +16559,13 @@ components:
         subject:
           $ref: "#/components/schemas/ObjectReference"
           description: The object, or field of it, the finding is about.
+    GapGroup:
+      type: string
+      description: What a person avoids by acting on a gap, or that it already happened.
+      enum:
+      - broken
+      - dataLoss
+      - security
     GapList:
       type: object
       description: What a project or the cluster is missing.
@@ -16624,8 +16581,31 @@ components:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/Gap"
+            $ref: "#/components/schemas/ListedGap"
           description: "The findings: warnings first, then by rule and subject."
+    GapRule:
+      type: string
+      description: The rule a gap comes from. It is in the API by its name in kebab case.
+      enum:
+      - blocked-connection
+      - claim-lost
+      - dangling-route
+      - database-without-backup
+      - degraded-volume
+      - dns-egress
+      - ephemeral-data
+      - faulted-volume
+      - hpa-metric
+      - network-policy-not-enforced
+      - no-network-policy
+      - paused-rollout
+      - pod-security-warn
+      - project-without-network-policy
+      - retired-ingress-controller
+      - service-selector
+      - stateful-service
+      - store-open
+      - volume-without-backup
     GapSeverity:
       type: string
       description: How much a gap matters.
@@ -17918,7 +17898,6 @@ components:
       - expired
       - changed
       - managed
-      - plan-expired
       - system-namespace
       - invalid
       - refused
@@ -18066,6 +18045,26 @@ components:
         provider:
           type: string
           description: "`GitHub`, `Google`, or the upstream issuer of another provider."
+    ListedGap:
+      allOf:
+      - $ref: "#/components/schemas/Gap"
+        description: The finding.
+      - type: object
+        required:
+        - group
+        - about
+        - skipped
+        properties:
+          about:
+            type: string
+            description: "What a person skips the rule for, as `Kind/name`: the service, else the object."
+          group:
+            $ref: "#/components/schemas/GapGroup"
+            description: What acting on it avoids, or `broken` when it is a problem of now.
+          skipped:
+            type: boolean
+            description: A person skipped it for the project.
+      description: One finding, and where it is listed.
     ListedProblem:
       type: object
       description: "One line of a list of what is wrong: one cause, once, with everything it reaches."
@@ -21602,7 +21601,7 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/Gap"
-            description: "What the workloads it creates miss: resource requests and limits, health checks."
+            description: The databases it creates whose data goes with their container.
           preview:
             $ref: "#/components/schemas/Preview"
             description: |-
@@ -22535,10 +22534,12 @@ components:
             - create
       - type: object
         description: |-
-          An RFC 6902 JSON Patch whose first operation tests `metadata.generation` (or, for an
-          object without one, `metadata.resourceVersion`), and whose
-          `test` operations check every value it replaces or removes.
+          An RFC 6902 JSON Patch of the object with this `uid`, made with [`Write::patch`]. Its
+          first operation tests `metadata.generation` (or, for an object without one,
+          `metadata.resourceVersion`), and its `test` operations check every value it replaces or
+          removes.
         required:
+        - uid
         - operations
         - type
         properties:
@@ -22551,10 +22552,13 @@ components:
             type: string
             enum:
             - patch
+          uid:
+            type: string
+            description: The `metadata.uid` of the object as read; the apply tests it first.
       - type: object
         description: |-
           An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
-          it tests nothing, so the last write to a key wins.
+          it tests no value, so the last write to a key wins.
         required:
         - body
         - type
@@ -22568,6 +22572,13 @@ components:
             type: string
             enum:
             - mergePatch
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object as read; absent when an earlier write of the plan
+              makes the object.
       - type: object
         description: |-
           A `DELETE`, refused (`409`) unless the object still has this `uid` and, when given,
@@ -22593,9 +22604,9 @@ components:
             description: The object's `metadata.uid`.
       - type: object
         description: |-
-          A server-side apply of the whole object as `field_manager`. A field another manager owns
-          with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless `take`
-          lists it: then the apply is forced, and the apply checks first that every conflict is
+          A server-side apply of an object that exists, as `field_manager`. A field another manager
+          owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
+          `take` lists it: then the apply is forced, and the apply checks first that every conflict is
           listed.
 
           [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
@@ -22618,6 +22629,13 @@ components:
             type: string
             enum:
             - apply
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object as read; absent when an earlier write of the plan
+              makes the object.
       - type: object
         description: |-
           An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
@@ -23037,9 +23055,9 @@ components:
       - startup
     ProbeRequest:
       type: object
-      description: A probe as a person asks for it.
-      required:
-      - handler
+      description: >-
+        The fields of a probe that a person changes. The probe keeps each field left
+        out.
       properties:
         command:
           type:
@@ -23047,7 +23065,7 @@ components:
           - "null"
           items:
             type: string
-          description: The command, for exec.
+          description: The command and its arguments, for exec. No shell reads them.
         failureThreshold:
           type:
           - integer
@@ -23055,8 +23073,12 @@ components:
           format: int32
           description: Failures in a row that count.
         handler:
-          $ref: "#/components/schemas/ProbeHandler"
-          description: How it checks.
+          oneOf:
+          - $ref: "#/components/schemas/ProbeHandler"
+            description: |-
+              How it checks. A new probe needs it. Another handler than the present one replaces it and
+              keeps the timings.
+          - type: "null"
         initialDelaySeconds:
           type:
           - integer
@@ -23067,7 +23089,7 @@ components:
           type:
           - string
           - "null"
-          description: The path, for HTTP.
+          description: The path, for HTTP; `/` for a new handler.
         periodSeconds:
           type:
           - integer
@@ -23079,7 +23101,7 @@ components:
           - integer
           - "null"
           format: int32
-          description: The port, for HTTP and TCP.
+          description: The port, for HTTP, TCP and gRPC. A new handler of these needs it.
         scheme:
           type:
           - string
@@ -23948,7 +23970,8 @@ components:
             description: |-
               Whether the person may adopt it or let it go: patch it, and where the admission policy
               guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
-              limits needs the same.
+              limits needs the same. Nobody may adopt a namespace that never is a project, such as
+              `kube-system`.
           canChange:
             $ref: "#/components/schemas/AccessReview"
             description: "Whether the person may patch the Namespace: change its details."
@@ -24478,6 +24501,22 @@ components:
           items:
             $ref: "#/components/schemas/DnsRecord"
           description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
+    PublicAddressesChange:
+      type: object
+      description: The addresses to change; the ones left out stay as they are.
+      properties:
+        apiServer:
+          type:
+          - string
+          - "null"
+          description: "kube-apiserver's `https` URL; empty: not known."
+        records:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/DnsRecord"
+          description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
     PublicAddressesSetting:
       allOf:
       - $ref: "#/components/schemas/PublicAddresses"
@@ -24612,25 +24651,6 @@ components:
       - current
       - inProgress
       - failed
-    ReadinessValues:
-      type: object
-      description: A TCP readiness check on the port the Service sends traffic to.
-      required:
-      - container
-      - port
-      - periodSeconds
-      properties:
-        container:
-          type: string
-          description: The container.
-        periodSeconds:
-          type: integer
-          format: int32
-          description: Seconds between checks.
-        port:
-          type: integer
-          format: int32
-          description: The port.
     ReadmeBlock:
       oneOf:
       - type: object
@@ -25488,33 +25508,6 @@ components:
         version:
           type: string
           description: The version.
-    ResourceValues:
-      type: object
-      description: |-
-        CPU and memory requests and limits: what the container sets, and starting values for what it
-        does not.
-      required:
-      - container
-      - requests
-      - limits
-      properties:
-        container:
-          type: string
-          description: The container.
-        limits:
-          type: object
-          description: Limits, the same way.
-          additionalProperties:
-            type: string
-          propertyNames:
-            type: string
-        requests:
-          type: object
-          description: Requests, by resource (`cpu`, `memory`).
-          additionalProperties:
-            type: string
-          propertyNames:
-            type: string
     Resources:
       type: object
       description: CPU and memory.

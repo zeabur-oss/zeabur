@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isStatus, isUnreachable, toProblem, type Schemas } from "@/api/client"
+import { isStatus, isUnreachable, toProblem, type Schemas, isUnread } from "@/api/client"
 import { clusterHealthQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { Sheet } from "@/components/section"
@@ -59,7 +59,7 @@ export function HealthSection() {
   if (health.isPending || (health.data && !troubled(health.data))) return null
   return (
     <Section id="cluster-api-server" title={t("cluster.apiServer")}>
-      {health.isError ? (
+      {isUnread(health) ? (
         isUnreachable(health.error) ? (
           <NotRead />
         ) : isStatus(health.error, 401) || isStatus(health.error, 403) ? (

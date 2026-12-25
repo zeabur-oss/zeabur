@@ -268,66 +268,32 @@ export const serverZhCn = {
     "到健康检查确认就绪检查的路径、端口与时间设置。",
   "sentence.diagnosis.probeFailure.fix.startup": () =>
     "如果只是启动较慢，到健康检查放宽时限；如果早该完成启动，日志会说明原因。",
-  "sentence.gap.denominator": (p: P) =>
-    `HPA ${p.name ?? ""} 计算 ${p.target ?? ""} 使用率时需要资源请求量。请检查运行中 Pod 的 ${p.missing ?? ""}。`,
   "sentence.gap.metric": (p: P) =>
     `HPA ${p.name ?? ""} 无法获取扩缩指标（${p.reason ?? ""}）。请检查指标来源和 HPA 事件。`,
-  "sentence.gap.capped": (p: P) =>
-    `HPA ${p.name ?? ""} 需要的副本数超过上限 ${p.max ?? ""}。调高上限前请先确认集群容量。`,
-  "sentence.gap.conflict": (p: P) =>
-    `多个 HPA 同时调整 ${p.name ?? ""} 的副本数（${p.autoscalers ?? ""}）。请保留一个负责调整。`,
-  "sentence.gap.budget": (p: P) =>
-    `${p.count ?? ""} 个 Pod 都健康，但中断预算 ${p.name ?? ""} 不允许驱逐任何副本。清空节点前请确认可用性需求。`,
-  "sentence.gap.overlap": (p: P) =>
-    `Pod ${p.name ?? ""} 同时符合多个中断预算（${p.budgets ?? ""}）。维护前请检查各自的选择条件。`,
   "sentence.gap.unmatched": (p: P) =>
     `Service ${p.name ?? ""} 选不到任何 Pod 或工作负载模板。请核对标签是否符合 ${p.selector ?? ""}。`,
-  "sentence.gap.backendMissing": (p: P) =>
-    `Ingress ${p.name ?? ""} 指向不存在的 Service ${p.backend ?? ""}。请核对这个命名空间的后端名称。`,
-  "sentence.gap.backendPort": (p: P) =>
-    `Ingress ${p.name ?? ""} 指定的 ${p.port ?? ""} 不在 Service ${p.backend ?? ""} 的端口列表里。请核对名称或编号。`,
   "sentence.gap.governing": (p: P) =>
     `StatefulSet ${p.name ?? ""} 指定的 Service ${p.backend ?? ""} 不存在。请检查 serviceName 和 Pod 的 DNS 记录。`,
-  "sentence.gap.envConfig": (p: P) =>
-    `${p.name ?? ""} 用环境变量读取 ConfigMap（${p.refs ?? ""}）。修改这些值后，请重启相关容器。`,
-  "sentence.gap.mountConfig": (p: P) =>
-    `${p.name ?? ""} 用 subPath 挂载含有 ConfigMap 的卷（${p.refs ?? ""}）。请重建 Pod 以更新挂载的文件。`,
-  "sentence.gap.rolloutVolume": (p: P) =>
-    `${p.name ?? ""} 滚动更新时两个 Pod 可能同时需要 ${p.claim ?? ""}（${p.mode ?? ""}）。请检查调度位置。ReadWriteOnce 限同一节点，ReadWriteOncePod 限单个 Pod。`,
-  "sentence.gap.binding": (p: P) =>
-    `${p.name ?? ""} 用 nodeName 指定 ${p.node ?? ""}，跳过了 ${p.claim ?? ""} 等待的调度过程。请改用 nodeSelector 让调度器触发绑定。`,
-  "sentence.gap.schedule": (p: P) =>
-    `CronJob ${p.name ?? ""} 只允许延迟 ${p.seconds ?? ""} 秒启动，控制器可能错过。建议将期限调到至少 10 秒。`,
   "sentence.gap.paused": (p: P) =>
     `Deployment ${p.name ?? ""} 已暂停，更新的副本数尚未达到 ${p.desired ?? ""}。准备好后请恢复部署。`,
-  "sentence.gap.probePort": (p: P) =>
-    `${p.name ?? ""} 的探针引用了所属容器未声明的端口名称（${p.ports ?? ""}）。请核对各容器的 ports。`,
   "sentence.gap.lost": (p: P) =>
     `PVC ${p.name ?? ""} 已失去原来的卷。替换 PVC 前请先确认卷和备份状态。`,
   "sentence.gap.dnsEgress": (p: P) =>
     `出站流量策略阻止了 ${p.name ?? ""} 的标准集群 DNS 路径。请核对实际的 DNS 服务器及其 UDP 和 TCP 端口。`,
-  "sentence.gap.resourceLimits.none": (p: P) =>
-    `${p.container ?? ""} 没有设置 CPU 与内存的 request 或 limit。`,
-  "sentence.gap.resourceLimits.partial": (p: P) =>
-    `${p.container ?? ""} 没有设置 ${words(items(p.missing))}。`,
-  "sentence.gap.healthChecks.none": (p: P) =>
-    `${p.container ?? ""} 没有就绪检查，未就绪时也可能收到流量。`,
-  "sentence.gap.healthChecks.livenessOnly": (p: P) =>
-    `${p.container ?? ""} 有存活检查，但没有就绪检查。`,
-  "sentence.gap.ingressToHttpRoute.retired": (p: P) =>
-    `Ingress ${p.ingress ?? ""} 使用 ${p.class ?? ""}，此类别的控制器已停止维护。`,
   "sentence.gap.networkPolicyNotEnforced": (p: P) =>
     `集群未执行 NetworkPolicy，项目 ${p.namespace ?? ""} 的网络隔离规则无法生效。请集群管理员启用连接规则。`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
-    `项目 ${p.namespace ?? ""} 没有 NetworkPolicy ${p.policy ?? ""}，集群中任何副本都能连接到此项目的服务。`,
+    `项目 ${p.namespace ?? ""} 没有 NetworkPolicy ${p.policy ?? ""}。`,
   "sentence.gap.podSecurityWarn": (p: P) =>
     `项目 ${p.namespace ?? ""} 没有 Pod Security 的 warn 标签，Zeabur 无法指出哪些服务达不到“严格”。`,
   "sentence.gap.storeOpen": (p: P) =>
-    `集群中任何副本都能连接到 ${p.namespace ?? ""} 的 ${p.service ?? ""}，读取其中每个项目的历史数据。`,
+    `${p.namespace ?? ""} 里的 ${p.service ?? ""} 存有每个项目的历史数据，但没有 NetworkPolicy 限制谁可以连接。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止维护。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
     `${p.kind ?? ""} ${p.route ?? ""} 指定的 Service ${words(items(p.services))} 不在此项目中。`,
+  "sentence.gap.danglingRoute.noPort": (p: P) =>
+    `Ingress ${p.route ?? ""} 把流量发到 Service ${p.service ?? ""} 的端口 ${p.port ?? ""}，但这个 Service 没有这个端口。请检查端口的名称或编号。`,
   "sentence.gap.danglingRoute.noGateway": (p: P) =>
     `HTTPRoute ${p.route ?? ""} 指定的 Gateway ${words(items(p.gateways))} 不存在。`,
   "sentence.gap.danglingRoute.noParent": (p: P) =>
@@ -337,7 +303,7 @@ export const serverZhCn = {
   "sentence.gap.blockedConnection": (p: P) =>
     `${p.at === "egress" ? `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但 ${p.from ?? ""} 的 NetworkPolicy 不允许连出。` : p.at === "both" ? `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但两端的 NetworkPolicy 都拦截了这条连接。` : `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但 ${p.to ?? ""} 的 NetworkPolicy 不允许 ${p.from ?? ""} 连入。`}`,
   "sentence.gap.noNetworkPolicy": (p: P) =>
-    `没有 NetworkPolicy 保护 ${words(items(p.services))}：集群中任何副本都能连接。NetworkPolicy 要集群的网络插件（CNI）支持才会生效。${!p.cuts || p.cuts === "none" ? `` : `隔离后也会拦截${items(p.cuts)[0] === "published" ? ` ` : ``}${words(items(p.cuts).flatMap((item) => (item === "otherNamespaces" ? [`来自其他 Namespace 的连接`] : item === "outside" ? [`连到集群外的连接`] : item === "published" ? [`NodePort 与 LoadBalancer 的流量`] : item === "connections" ? [`服务之间的一条连接`] : [])))}。`}`,
+    `没有 NetworkPolicy 限制连到 ${words(items(p.services))} 的连接。`,
   "sentence.gap.volumeWithoutBackup": (p: P) => `卷 ${p.claim ?? ""} 没有定时备份。`,
   "sentence.gap.degradedVolume.degraded": (p: P) =>
     `卷（${p.claim ?? ""}）的 ${p.replicas ?? ""} 份数据只剩 ${p.ready ?? ""} 份可用。`,
@@ -542,14 +508,10 @@ export const serverZhCn = {
     "私有地址只会把流量转发到标签符合 selector 的副本。",
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `让 ${p.endpoint ?? ""} 的 selector 匹配 ${p.service ?? ""} 的标签，或让路由改为指向 ${p.service ?? ""} 自己的私有地址。`,
-  "sentence.gap.databaseWithoutOperator.s3": (p: P) =>
-    `${p.service ?? ""} 直接运行 ${p.software ?? ""}，没有 operator 管理，磁盘也没有定时备份。${p.operator ?? ""} 管理的数据库可以备份到 S3、运行多个副本，并在故障时自动切换。新数据库是空的，请先导出数据再导入。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，请在 ${p.tool} 的配置里修改。` : ""}`,
-  "sentence.gap.databaseWithoutOperator.dragonfly": (p: P) =>
-    `${p.service ?? ""} 直接运行 ${p.software ?? ""}，没有 operator 管理，磁盘也没有定时备份。${p.operator ?? ""} 运行的是 Dragonfly，可以把快照存到磁盘、运行多个副本，并在故障时自动切换。Redis 客户端可以直接连接。新数据库是空的，请把需要的数据复制过去。${p.tool ? `${p.service ?? ""} 由 ${p.tool} 管理，请在 ${p.tool} 的配置里修改。` : ""}`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 的 ${p.software ?? ""} 数据在 ${p.path ?? ""}，没有存在磁盘上。替换副本时数据会丢失，添加磁盘也会替换副本。请先导出数据，在 ${p.path ?? ""} 添加磁盘，再导入数据。`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>
-    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径没有会保留数据的卷，每次替换副本，数据都会丢失。此服务创建后就无法再添加卷。请先导出数据、删除服务，再重新创建并把卷挂载到 ${p.path ?? ""}。`,
+    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但这个路径没有会保留数据的磁盘，每次替换副本，数据都会丢失。这个服务创建后就无法再添加磁盘。请先导出数据、删除服务，再重新创建并把磁盘挂载到 ${p.path ?? ""}。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
-    `${p.container ?? ""} 的 ${p.software ?? ""} 数据在 ${p.path ?? ""}，只存在临时卷。替换副本时数据会丢失，换成磁盘也会替换副本。请先导出数据，把 ${p.path ?? ""} 换成磁盘，再导入数据。`,
+    `${p.container ?? ""} 的 ${p.software ?? ""} 数据在 ${p.path ?? ""}，所在的磁盘会随副本一起删除。替换副本时数据会丢失，换成磁盘也会替换副本。请先导出数据，把 ${p.path ?? ""} 换成磁盘，再导入数据。`,
 }

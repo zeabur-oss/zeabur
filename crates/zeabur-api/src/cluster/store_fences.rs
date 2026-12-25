@@ -111,6 +111,6 @@ pub(crate) async fn apply(
             (Write::Create { body }, Write::Create { body: wanted }) if body == wanted))
         .then_some("the policy is not the one Zeabur plans")
     })?;
-    writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    writes::apply(&state, &cluster, apply.writes).await?;
     Ok(axum::http::StatusCode::NO_CONTENT)
 }

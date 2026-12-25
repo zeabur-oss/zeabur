@@ -13,7 +13,7 @@ import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { PageName, type Renaming } from "@/components/rename"
 
-import { Freshness, RefreshItem } from "@/components/freshness"
+import { RefreshItem } from "@/components/freshness"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { copyText } from "@/lib/copy"
@@ -61,8 +61,6 @@ export function StoreShell<Tab extends string>({
   renaming,
   state,
   kind,
-  updatedAt,
-  failed,
   actions,
   banner,
   tab,
@@ -78,9 +76,6 @@ export function StoreShell<Tab extends string>({
   state: ReactNode
   /** The engine and version, or the resource's own name, beside the name. */
   kind?: ReactNode
-  updatedAt: number
-  /** The last refresh failed, so what the page shows is out of date. */
-  failed: boolean
   actions: ReactNode
   /** Between the header and the tabs. */
   banner?: ReactNode
@@ -114,7 +109,6 @@ export function StoreShell<Tab extends string>({
                 ) : null}
                 {tab === "overview" ? null : state}
               </div>
-              {failed ? <Freshness project={project} updatedAt={updatedAt} failed /> : null}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
           </div>

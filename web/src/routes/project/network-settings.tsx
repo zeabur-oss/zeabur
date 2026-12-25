@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { projectsQuery } from "@/api/queries"
 import { useGates } from "@/components/gate"
@@ -138,8 +138,10 @@ function AllowedProjects({
   onChange: (from: string[]) => void
 }) {
   const t = useT()
-  const projects = useQuery(projectsQuery).data?.items ?? []
-  const others = projects.filter((p) => p.adopted && !p.system && p.name !== project)
+  const projects = useQuery(projectsQuery)
+  const others = (projects.data?.items ?? []).filter(
+    (p) => p.adopted && !p.system && p.name !== project,
+  )
   const names = [...new Set([...others.map((p) => p.name), ...now])].toSorted()
   return (
     <fieldset className="flex flex-col gap-2">
@@ -165,7 +167,9 @@ function AllowedProjects({
           ))}
         </Card>
       ) : null}
-      {names.length === 0 || from.length === 0 ? (
+      {isUnread(projects) ? (
+        <Problem error={projects.error} />
+      ) : names.length === 0 || from.length === 0 ? (
         <p className="text-xs text-secondary">
           {t(names.length === 0 ? "reach.noOthers" : "reach.noneTicked")}
         </p>

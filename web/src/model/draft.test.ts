@@ -66,6 +66,15 @@ describe("draft", () => {
     expect(dropChanges(staged, [add])).toEqual([env(["A", "1"])])
   })
 
+  test("a hostname of two routes is removed from both", () => {
+    const from = (name: string): Change => ({
+      op: "removeDomain",
+      route: { kind: "Ingress", name } as Schemas.RouteRef,
+      hostname: "shop.example.com",
+    })
+    expect(mergeChanges([from("web")], [from("web-api")])).toEqual([from("web"), from("web-api")])
+  })
+
   test("a workload's staged domains: those added, and edits of its routes' hosts", () => {
     const other = { kind: "Deployment", name: "web" } as Schemas.WorkloadRef
     const route = { kind: "Ingress", name: "api" } as Schemas.RouteRef

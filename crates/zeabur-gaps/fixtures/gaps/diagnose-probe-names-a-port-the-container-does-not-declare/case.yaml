@@ -1,0 +1,6 @@
+description: >-
+  A liveness check on a named port that the container does not declare. The kubelet cannot run it
+  and throws its result away, so the replica stays ready, but its event says so each time.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

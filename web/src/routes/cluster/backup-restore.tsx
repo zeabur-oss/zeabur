@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { backupHoldsQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { FormField, NameField } from "@/components/form-field"
@@ -14,7 +14,7 @@ import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-dra
 import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
-import { firstPoint, rowsOfBackup, type ProjectRow } from "@/model/cluster-backup-page"
+import { chosenPoint, rowsOfBackup, type ProjectRow } from "@/model/cluster-backup-page"
 import { restoredName } from "@/model/database-restore"
 import { restoreProblem } from "@/model/restore-copy"
 import type { OnPlan } from "@/routes/cluster/backup-plan"
@@ -56,15 +56,14 @@ function useRestore(rows: ProjectRow[], start: RestoreStart) {
   const row =
     choices.find((r) => r.project === form.project) ??
     (choices.length === 1 ? choices[0] : undefined)
-  const point = row
-    ? (row.points.find((p) => p.backup === form.backup) ?? firstPoint(row.points))
-    : undefined
+  const point = row && chosenPoint(row.points, form.backup)
   const exists = !!row && !row.deleted
   const into = form.into ?? (exists ? restoredName(row.project, new Date(), NAMESPACE_MAX) : "")
   return {
     one,
     choices,
     row,
+    chosen: form.backup,
     point,
     exists,
     into,
@@ -150,7 +149,7 @@ type Restoring = ReturnType<typeof useRestore>
 function ProjectOfBackup(form: Restoring) {
   const t = useT()
   const { one, choices } = form
-  if (one.isError) return <Problem error={one.error} />
+  if (isUnread(one)) return <Problem error={one.error} />
   if (one.isLoading) return <LoadingRows label={t("clusterBackups.restoreFrom")} rows={1} />
   return (
     <>
@@ -191,12 +190,21 @@ function ProjectField({ choices, row, set }: Restoring) {
 }
 
 /** Once a project is chosen: when to go back to, its new name, and what happens. */
-function Chosen({ row, point, exists, into, set, error }: Restoring & { error: boolean }) {
+function Chosen({ row, chosen, point, exists, into, set, error }: Restoring & { error: boolean }) {
   const t = useT()
-  if (!row || !point) return null
+  if (!row) return null
+  const when = (
+    <PointField
+      row={row}
+      backup={point?.backup ?? chosen ?? ""}
+      gone={!point}
+      onPick={(backup) => set({ backup })}
+    />
+  )
+  if (!point) return when
   return (
     <>
-      <PointField row={row} point={point} onPick={(backup) => set({ backup })} />
+      {when}
       {exists ? (
         <NameField
           label={t("clusterBackups.copyName")}
@@ -213,27 +221,33 @@ function Chosen({ row, point, exists, into, set, error }: Restoring & { error: b
 
 function PointField({
   row,
-  point,
+  backup,
+  gone,
   onPick,
 }: {
   row: ProjectRow
-  point: Schemas.ProjectRestorePoint
+  backup: string
+  gone: boolean
   onPick: (backup: string) => void
 }) {
   const { t, locale } = useI18n()
   return (
-    <FormField label={t("restore.when")}>
+    <FormField label={t("restore.when")} errors={gone ? [t("clusterBackups.form.backupGone")] : []}>
       <Select
         size="sm"
         className="w-full"
-        value={point.backup}
+        value={backup}
         onValueChange={onPick}
-        items={row.points.map((p) => ({
-          value: p.backup,
-          label: p.partial
-            ? t("clusterBackups.table.partial", formatDayTime(p.at, locale))
-            : formatDayTime(p.at, locale),
-        }))}
+        items={[
+          // It stays in the list: without its item, the select takes another one by itself.
+          ...(gone ? [{ value: backup, label: t("clusterBackups.form.chooseBackup") }] : []),
+          ...row.points.map((p) => ({
+            value: p.backup,
+            label: p.partial
+              ? t("clusterBackups.table.partial", formatDayTime(p.at, locale))
+              : formatDayTime(p.at, locale),
+          })),
+        ]}
       />
     </FormField>
   )

@@ -8,7 +8,7 @@ import { plannedObject } from "@/test/fixtures"
 const object = (kind: string, name: string, type: "patch" | "delete" = "delete") =>
   plannedObject({
     target: { apiVersion: "v1", kind, plural: `${kind.toLowerCase()}s`, name },
-    write: type === "patch" ? { type, operations: [] } : { type, resourceVersion: "1" },
+    write: type === "patch" ? { type, uid: "uid", operations: [] } : { type, resourceVersion: "1" },
   })
 
 describe("an apply refused because the project moved on", () => {

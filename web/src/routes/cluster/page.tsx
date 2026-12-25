@@ -4,7 +4,7 @@ import { clusterAlertsQuery, clusterGapsQuery, clusterProblemsQuery } from "@/ap
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Unusable } from "@/components/refused"
 import { folded, hasNews } from "@/model/alerts"
-import { GapList } from "@/components/gaps"
+import { ClusterGaps } from "@/components/gaps"
 import { FoldedRows, PageState, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { ClusterProblem } from "@/components/cluster-problem"
@@ -20,7 +20,7 @@ export function ClusterPage() {
   return (
     <ClusterFrame tab="overview">
       <Attention />
-      <ClusterGaps />
+      <Suggestions />
       <HealthSection />
       <ServersSection />
       <UsageSection />
@@ -48,14 +48,16 @@ function NodeAlerts() {
   )
 }
 
-function ClusterGaps() {
+function Suggestions() {
   const t = useT()
   const gaps = useQuery(clusterGapsQuery)
   const items = gaps.data?.items ?? []
   if (items.length === 0) return null
   return (
-    <Section id="cluster-gaps" title={t("gap.title")} count={items.length}>
-      <GapList gaps={items} />
+    <Section id="cluster-gaps" title={t("suggestions.title")}>
+      <Sheet>
+        <ClusterGaps gaps={items} />
+      </Sheet>
     </Section>
   )
 }

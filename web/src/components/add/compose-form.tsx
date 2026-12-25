@@ -129,7 +129,15 @@ function useChoices(
   const choices: ComposeChoices = { managed: new Set(managed), published }
   const offered = services.filter((s) => offersEngine(offers.get(s.name))).map((s) => s.name)
   const setAll = (on: boolean) => setUnmanaged(new Set(on ? [] : offered))
-  return { offers, offered, choices, setUnmanaged, setAll, setPublished }
+  return {
+    offers,
+    offered,
+    choices,
+    chosen: [unmanaged, published],
+    setUnmanaged,
+    setAll,
+    setPublished,
+  }
 }
 
 /** For each service an operator would make: how it differs from the Compose service. */
@@ -154,7 +162,7 @@ export function ComposeForm({ project }: { project: string }) {
   const [yaml, setYaml] = useState("")
   const [envFiles, setEnvFiles] = useState<Files>({})
   const { conversion, error, reading } = useConversion(project, yaml, envFiles)
-  const { offers, offered, choices, setUnmanaged, setAll, setPublished } = useChoices(
+  const { offers, offered, choices, chosen, setUnmanaged, setAll, setPublished } = useChoices(
     conversion,
     context,
   )
@@ -177,7 +185,7 @@ export function ComposeForm({ project }: { project: string }) {
       check={check}
       ask={ask}
       deployment={deployment}
-      reading={reading}
+      read={{ pending: reading, typed: [yaml, envFiles, ...chosen] }}
       action={t("action.deploy")}
       made={madeOf(t, made, offers, choices, context.domains)}
       below={

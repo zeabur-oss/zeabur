@@ -12,7 +12,7 @@
 mod tests {
     use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
-    use zeabur_model::{ProjectIcon, WorkloadKind, WorkloadRef};
+    use zeabur_model::{GapRule, ProjectIcon, WorkloadKind, WorkloadRef};
     use zeabur_plan::checks::ResourceRef;
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::{
@@ -73,7 +73,7 @@ mod tests {
             ("v1", "namespaces")
         );
         assert!(!object.target.namespaced());
-        let Write::Patch { operations } = &object.write else {
+        let Write::Patch { operations, .. } = &object.write else {
             panic!("a Namespace is patched");
         };
         assert_eq!(
@@ -224,6 +224,74 @@ mod tests {
         assert_eq!(
             (error.kind, error.code.as_str()),
             (ErrorKind::Conflict, "not_adopted")
+        );
+    }
+
+    const SKIPPED: &str = "zeabur.com/skipped-suggestions";
+
+    fn skip(rule: GapRule, about: &[&str], skipped: bool) -> Change {
+        Change::SkipSuggestion {
+            rule,
+            about: about.iter().map(|&object| object.to_owned()).collect(),
+            skipped,
+        }
+    }
+
+    #[test]
+    fn a_skipped_suggestion_is_kept_on_the_namespace_until_it_is_restored() {
+        let stored = shop(true);
+        let both = ["Deployment/api", "Deployment/worker"];
+        let plan = planned(
+            Some(&stored),
+            vec![skip(GapRule::EphemeralData, &both, true)],
+        )
+        .unwrap();
+        let (after, _) = applied(&plan, &stored);
+        only(
+            &stored,
+            &after,
+            "annotations",
+            SKIPPED,
+            Some("ephemeral-data/Deployment/api,ephemeral-data/Deployment/worker"),
+        );
+
+        let one = planned(
+            Some(&after),
+            vec![skip(GapRule::EphemeralData, &both[..1], false)],
+        )
+        .unwrap();
+        let (left, _) = applied(&one, &after);
+        only(
+            &after,
+            &left,
+            "annotations",
+            SKIPPED,
+            Some("ephemeral-data/Deployment/worker"),
+        );
+    }
+
+    #[test]
+    fn only_a_suggestion_of_a_project_can_be_skipped() {
+        let refused = |adopted: bool, change: Change| {
+            let error = planned(Some(&shop(adopted)), vec![change]).unwrap_err();
+            (error.kind, error.code)
+        };
+        let api = ["Deployment/api"];
+        assert_eq!(
+            refused(false, skip(GapRule::EphemeralData, &api, true)),
+            (ErrorKind::Conflict, "not_adopted".into())
+        );
+        assert_eq!(
+            refused(true, skip(GapRule::DanglingRoute, &["HTTPRoute/web"], true)),
+            (ErrorKind::BadRequest, "suggestion_broken".into())
+        );
+        // A comma would end the entry in the annotation.
+        assert_eq!(
+            refused(
+                true,
+                skip(GapRule::EphemeralData, &["Deployment/a,b"], true)
+            ),
+            (ErrorKind::BadRequest, "suggestion_object".into())
         );
     }
 
@@ -622,7 +690,7 @@ mod tests {
             let [object] = plan.objects.as_slice() else {
                 panic!("one object is written");
             };
-            let Write::Patch { operations } = &object.write else {
+            let Write::Patch { operations, .. } = &object.write else {
                 panic!("the object is patched");
             };
             apply_patch(stored, operations).unwrap()

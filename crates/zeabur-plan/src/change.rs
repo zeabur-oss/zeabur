@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::id::ObjectKey;
 use zeabur_model::{
-    ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
+    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
@@ -236,7 +236,7 @@ pub enum Change {
         /// Where it is mounted.
         mount_path: String,
     },
-    /// Set or remove a liveness, readiness or startup probe of a container.
+    /// Set, change or remove a liveness, readiness or startup probe of a container.
     #[serde(rename_all = "camelCase")]
     Probe {
         /// The workload.
@@ -246,7 +246,7 @@ pub enum Change {
         container: Option<String>,
         /// Which probe.
         probe: ProbeKind,
-        /// The probe; absent to remove it.
+        /// The fields to change; absent to remove the probe.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         set: Option<ProbeRequest>,
     },
@@ -365,8 +365,8 @@ pub enum Change {
         /// The replicas.
         replicas: i32,
     },
-    /// Set a container's CPU, memory and ephemeral storage requests and limits; those left out
-    /// are removed, other resources (such as GPUs) are kept.
+    /// Change a container's CPU, memory and ephemeral storage requests and limits. `null` removes
+    /// an amount, and each amount left out stays as it is.
     #[serde(rename_all = "camelCase")]
     Resources {
         /// The workload.
@@ -376,10 +376,10 @@ pub enum Change {
         container: Option<String>,
         /// Requests, by resource (`cpu`, `memory`, `ephemeral-storage`).
         #[serde(default)]
-        requests: BTreeMap<String, String>,
+        requests: BTreeMap<String, Option<String>>,
         /// Limits, the same way.
         #[serde(default)]
-        limits: BTreeMap<String, String>,
+        limits: BTreeMap<String, Option<String>>,
     },
     /// Choose the nodes a service may use. Its pods are replaced.
     Servers(ServersChange),
@@ -555,6 +555,16 @@ pub enum Change {
     /// label. A plan's dry run then returns that warning. Refused when the Namespace has a warn
     /// label.
     WarnRestricted,
+    /// Skip a suggestion for some services of the project, or list it again: the Namespace's
+    /// `zeabur.com/skipped-suggestions` annotation. Refused for a rule that finds what is broken.
+    SkipSuggestion {
+        /// The rule.
+        rule: GapRule,
+        /// The services or objects, as `Kind/name` (`about` in the project's gaps).
+        about: Vec<String>,
+        /// `false` lists it again.
+        skipped: bool,
+    },
     /// Make a scheduled task from a service: a CronJob that runs a command in a copy of one of
     /// its containers (see the `tasks` module).
     #[serde(rename_all = "camelCase")]
@@ -829,7 +839,8 @@ impl Change {
             | Self::Unadopt
             | Self::Details { .. }
             | Self::BuildLimits { .. }
-            | Self::WarnRestricted => PlanClass::Namespace,
+            | Self::WarnRestricted
+            | Self::SkipSuggestion { .. } => PlanClass::Namespace,
             Self::CreateProject { .. } => PlanClass::CreateProject,
             Self::DeleteProject => PlanClass::DeleteProject,
             Self::ForceDeleteProject => PlanClass::ForceDeleteProject,
@@ -878,13 +889,11 @@ impl Change {
                 name,
                 owned,
                 ..
-            } => {
-                let workload = crate::owned::workload_of(resource, name).is_some();
-                ChangeReads {
-                    made: *owned && !workload,
-                    ..none
-                }
-            }
+            } => ChangeReads {
+                made: *owned && crate::owned::workload_of(resource, name).is_none(),
+                builds: *owned && crate::owned::workload_of(resource, name).is_some(),
+                ..none
+            },
             Self::Env { .. }
             | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }
@@ -936,6 +945,7 @@ impl Change {
             | Self::CreateProject { .. }
             | Self::Details { .. }
             | Self::WarnRestricted
+            | Self::SkipSuggestion { .. }
             | Self::ScheduleTask { .. }
             | Self::RunTask { .. }
             | Self::EditTask { .. }
@@ -1614,19 +1624,26 @@ pub enum Write {
         #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
         body: RawObject,
     },
-    /// An RFC 6902 JSON Patch whose first operation tests `metadata.generation` (or, for an
-    /// object without one, `metadata.resourceVersion`), and whose
-    /// `test` operations check every value it replaces or removes.
+    /// An RFC 6902 JSON Patch of the object with this `uid`, made with [`Write::patch`]. Its
+    /// first operation tests `metadata.generation` (or, for an object without one,
+    /// `metadata.resourceVersion`), and its `test` operations check every value it replaces or
+    /// removes.
     #[serde(rename_all = "camelCase")]
     Patch {
+        /// The `metadata.uid` of the object as read; the apply tests it first.
+        uid: String,
         /// The operations.
         #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
         operations: Vec<RawObject>,
     },
     /// An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
-    /// it tests nothing, so the last write to a key wins.
+    /// it tests no value, so the last write to a key wins.
     #[serde(rename_all = "camelCase")]
     MergePatch {
+        /// The `metadata.uid` of the object as read; absent when an earlier write of the plan
+        /// makes the object.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uid: Option<String>,
         /// The patch: `stringData` for the keys the apply fills in, and the labels and
         /// annotations it sets.
         #[cfg_attr(feature = "openapi", schema(value_type = Object))]
@@ -1644,14 +1661,18 @@ pub enum Write {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resource_version: Option<String>,
     },
-    /// A server-side apply of the whole object as `field_manager`. A field another manager owns
-    /// with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless `take`
-    /// lists it: then the apply is forced, and the apply checks first that every conflict is
+    /// A server-side apply of an object that exists, as `field_manager`. A field another manager
+    /// owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
+    /// `take` lists it: then the apply is forced, and the apply checks first that every conflict is
     /// listed.
     ///
     /// [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
     #[serde(rename_all = "camelCase")]
     Apply {
+        /// The `metadata.uid` of the object as read; absent when an earlier write of the plan
+        /// makes the object.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uid: Option<String>,
         /// The object, `apiVersion`, `kind` and `metadata` included.
         #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
         body: RawObject,
@@ -1927,6 +1948,20 @@ pub struct S3Keys {
 pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 
 impl Write {
+    /// A JSON Patch of the object that was read with `uid`. An object read without one gets an
+    /// empty `uid`, which no object has, so the patch is refused.
+    #[must_use]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    pub fn patch(uid: Option<&str>, operations: Vec<Value>) -> Self {
+        Self::Patch {
+            uid: uid.unwrap_or_default().to_owned(),
+            operations,
+        }
+    }
+
     /// The keys of a Secret that the write sets, in `stringData` or in `data`.
     #[expect(
         clippy::disallowed_methods,
@@ -1937,12 +1972,12 @@ impl Write {
         const MAPS: [&str; 2] = ["stringData", "data"];
         let mut keys = BTreeSet::new();
         match self {
-            Self::Create { body } | Self::MergePatch { body } | Self::Apply { body, .. } => {
+            Self::Create { body } | Self::MergePatch { body, .. } | Self::Apply { body, .. } => {
                 for map in MAPS.iter().filter_map(|m| body.get(*m)?.as_object()) {
                     keys.extend(map.keys().cloned());
                 }
             }
-            Self::Patch { operations } => {
+            Self::Patch { operations, .. } => {
                 let sets = operations
                     .iter()
                     .filter(|op| op["op"] == "add" || op["op"] == "replace");
@@ -1986,10 +2021,10 @@ impl Write {
         values: impl IntoIterator<Item = (String, String)>,
     ) -> Option<()> {
         let map = match self {
-            Self::Create { body } | Self::MergePatch { body } | Self::Apply { body, .. } => {
+            Self::Create { body } | Self::MergePatch { body, .. } | Self::Apply { body, .. } => {
                 body.get_mut("stringData")?.as_object_mut()?
             }
-            Self::Patch { operations } => operations
+            Self::Patch { operations, .. } => operations
                 .iter_mut()
                 .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
                 .get_mut("value")?

@@ -39,6 +39,7 @@ const order = [
   "Ingress",
   "HTTPRoute",
   "Service",
+  "Build",
   "ConfigMap",
   "Secret",
   "NetworkPolicy",

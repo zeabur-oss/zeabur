@@ -2,7 +2,7 @@
 // diagnoses them, and the room of each server.
 import { useQuery } from "@tanstack/react-query"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { clusterProblemsQuery, nodesQuery } from "@/api/queries"
 import { GroupRow } from "@/components/group"
 import { Problem } from "@/components/problem"
@@ -78,7 +78,7 @@ export function ServerRooms({ servers }: { servers: ServerDisk[] }) {
   const t = useT()
   const { memory } = useQuantityFormat()
   const nodes = useQuery(nodesQuery)
-  if (nodes.error && !nodes.data) return <Problem error={toProblem(nodes.error)} />
+  if (isUnread(nodes)) return <Problem error={nodes.error} />
   if (servers.length === 0) return null
   return (
     <Section id="disk-servers" title={t("cluster.nodes")}>

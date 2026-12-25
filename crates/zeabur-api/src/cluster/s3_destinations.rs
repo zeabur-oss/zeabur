@@ -545,12 +545,13 @@ fn patch(
         json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
         json!({"op": "add", "path": path, "value": value}),
     ];
+    let uid = before.metadata.uid.clone();
     let before = (!resource.is_secret())
         .then(|| to_json(before))
         .transpose()?;
     Ok(ClusterWrite::new(
         own(resource, name),
-        Write::Patch { operations },
+        Write::patch(uid.as_deref(), operations),
         before.as_ref(),
         Some(shown),
     ))
@@ -578,6 +579,7 @@ struct Copy {
     namespace: String,
     name: String,
     version: String,
+    uid: Option<String>,
     /// The annotation [`KEYS`].
     keys: Option<String>,
     /// The person may patch Secrets in its namespace.
@@ -616,6 +618,7 @@ async fn copies(cluster: &dyn Cluster, name: &str) -> Result<Option<Vec<Copy>>, 
             writable: writable.get(&namespace).copied().unwrap_or(false),
             keys: meta.annotations.and_then(|mut a| a.remove(KEYS)),
             version: meta.resource_version.unwrap_or_default(),
+            uid: meta.uid,
             namespace,
             name: secret,
         });
@@ -662,12 +665,13 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<ClusterWrite, CopyKept
     .ok();
     Ok(ClusterWrite::new(
         WriteTarget::of(&secrets(), &copy.namespace, &copy.name),
-        Write::Patch {
-            operations: vec![
+        Write::patch(
+            copy.uid.as_deref(),
+            vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion", "value": copy.version}),
                 json!({"op": "add", "path": "/stringData", "value": data}),
             ],
-        },
+        ),
         None,
         shown.as_ref(),
     ))
@@ -934,7 +938,7 @@ pub(crate) async fn apply(
     Json(apply): Json<S3DestinationsApply>,
 ) -> Result<Json<S3DestinationsApplied>, ApiError> {
     crate::writes::in_scope(&apply.writes, out_of_scope)?;
-    let written = crate::writes::apply(&state, cluster.as_ref(), apply.writes).await?;
+    let written = crate::writes::apply(&state, &cluster, apply.writes).await?;
     Ok(Json(S3DestinationsApplied { written }))
 }
 

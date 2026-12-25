@@ -4,7 +4,7 @@ import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { accountQuery, membersQuery } from "@/api/members"
 import { whoamiQuery } from "@/api/queries"
 import { Fact, Facts, FoldedRows } from "@/components/section"
@@ -38,7 +38,7 @@ export function AccountPanels() {
   const t = useT()
   const account = useQuery(accountQuery)
   if (account.isPending) return <Skeleton variant="card" className="h-40" />
-  if (account.isError)
+  if (isUnread(account))
     return <Problem error={account.error} what={t("refused.see", t("account.yours"))} />
   return (
     <>

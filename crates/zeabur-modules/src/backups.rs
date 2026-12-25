@@ -16,7 +16,9 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_model::{Citation, Fix, Gap, Message, ObjectReference, Severity, Status, WorkloadRef};
+use zeabur_model::{
+    Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
+};
 
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -472,11 +474,6 @@ pub struct Installed {
     pub velero: bool,
 }
 
-/// The id of the rule for volumes no schedule covers.
-pub const VOLUME_WITHOUT_BACKUP: &str = "volume-without-backup";
-/// The id of the rule for databases no schedule covers.
-pub const DATABASE_WITHOUT_BACKUP: &str = "database-without-backup";
-
 /// The rules `volume-without-backup` and `database-without-backup`: claims and databases no active
 /// schedule covers ([`unscheduled`]).
 ///
@@ -501,7 +498,7 @@ pub fn gaps(
             let name = c.target.name.as_str();
             if c.target.kind == TargetKind::Database {
                 Gap {
-                    rule: DATABASE_WITHOUT_BACKUP.to_owned(),
+                    rule: GapRule::DatabaseWithoutBackup,
                     severity: Severity::Warning,
                     subject: ObjectReference::object("Cluster", name),
                     service: None,
@@ -517,7 +514,7 @@ pub fn gaps(
             } else {
                 let fix = volume_fix(name, owner(name), installed);
                 Gap {
-                    rule: VOLUME_WITHOUT_BACKUP.to_owned(),
+                    rule: GapRule::VolumeWithoutBackup,
                     severity: Severity::Advice,
                     subject: ObjectReference::object("PersistentVolumeClaim", name),
                     service: None,
