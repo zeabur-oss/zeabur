@@ -4,11 +4,12 @@
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use zeabur_modules::databases::Engine;
+use zeabur_modules::databases::{Database, Engine};
 use zeabur_modules::merge_patch::spec_of;
-use zeabur_modules::{mariadb_operator, moco};
+use zeabur_modules::{mariadb_operator, moco, percona_mongodb};
 
-/// The database image of a rendered template. MOCO publishes four-part versions.
+/// The database image of a rendered template. MOCO publishes four-part versions, and Percona adds a
+/// build number (`8.0.32-14`).
 #[derive(Debug)]
 pub struct Patch {
     /// The database version shown in settings.
@@ -18,7 +19,7 @@ pub struct Patch {
 }
 
 fn release(version: &str) -> Option<[u32; 4]> {
-    let mut parts = version.split('.').map(|part| {
+    let mut parts = version.split(['.', '-']).map(|part| {
         if part.bytes().all(|b| b.is_ascii_digit()) {
             part.parse().ok()
         } else {
@@ -43,7 +44,8 @@ impl Patch {
         let (id, kind) = match engine {
             Engine::Mysql => ("mysql", "MySQLCluster"),
             Engine::Mariadb => ("mariadb", "MariaDB"),
-            Engine::Postgresql | Engine::Mongodb | Engine::Dragonfly => return None,
+            Engine::Mongodb => ("mongodb", "PerconaServerMongoDB"),
+            Engine::Postgresql | Engine::Dragonfly => return None,
         };
         let template = catalog.template(id).ok()?;
         let rendered = catalog
@@ -75,7 +77,11 @@ impl Patch {
                     .ok()?
                     .image?
             }
-            Engine::Postgresql | Engine::Mongodb | Engine::Dragonfly => return None,
+            Engine::Mongodb => {
+                let spec: percona_mongodb::writes::ClusterEdit = spec_of(object).ok()?;
+                spec.image?.as_str()?.to_owned()
+            }
+            Engine::Postgresql | Engine::Dragonfly => return None,
         };
         let (named, digest) = image.split_once("@sha256:")?;
         if digest.len() != 64
@@ -90,7 +96,13 @@ impl Patch {
         })
     }
 
-    pub(crate) fn applies(&self, image: Option<&str>) -> bool {
+    /// Whether it is offered to `database`: its operator does not update it on its own, and this
+    /// release is newer.
+    pub(crate) fn updates(&self, database: &Database) -> bool {
+        database.automatic_updates != Some(true) && self.applies(database.image.as_deref())
+    }
+
+    fn applies(&self, image: Option<&str>) -> bool {
         let Some((repository, version)) = image.and_then(|i| i.split('@').next()?.rsplit_once(':'))
         else {
             return false;
@@ -106,7 +118,8 @@ impl Patch {
         let Some((current, next)) = release(version).zip(release(&self.version)) else {
             return false;
         };
-        (repository == target || (repository == "mariadb" && target == "docker.io/mariadb"))
+        let on_docker_hub = |name: &str| name.strip_prefix("docker.io/").unwrap_or(name).to_owned();
+        on_docker_hub(repository) == on_docker_hub(target)
             && current[0] == next[0]
             && current[1] == next[1]
             && current < next
@@ -141,5 +154,19 @@ mod tests {
             assert!(!patch.applies(Some(image)), "{image}");
         }
         assert!(!patch.applies(None));
+
+        let percona = Patch {
+            version: "8.0.32-14".into(),
+            image: "docker.io/percona/percona-server-mongodb:8.0.32-14@sha256:abcd".into(),
+        };
+        for (tag, offered) in [
+            ("8.0.12-4", true),
+            ("8.0.32-13", true),
+            ("8.0.32-14", false),
+            ("7.0.43-23", false),
+        ] {
+            let image = format!("percona/percona-server-mongodb:{tag}");
+            assert_eq!(percona.applies(Some(&image)), offered, "{image}");
+        }
     }
 }

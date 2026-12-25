@@ -3,7 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::crd::{BackupSpec, PerconaServerMongoDBBackup, Retention, S3, Storage, Task};
+use super::crd::{
+    BackupSource, BackupSpec, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, RestoreSpec,
+    Retention, S3, Storage, Task,
+};
 use crate::database_backups::{Names, Target};
 use crate::merge_patch::{ClaimEdit, Json, Object, object, patched, spec_of};
 
@@ -27,12 +30,44 @@ pub struct ClusterEdit {
     /// The backups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<BackupEdit>,
+    /// Which releases the operator moves the cluster to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_options: Option<UpgradeOptionsEdit>,
+    /// The Secrets the operator reads and writes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secrets: Option<SecretsEdit>,
     /// Whether the operator grows the volumes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enable_volume_expansion: Option<bool>,
     /// What the operator allows that it would refuse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsafe_flags: Option<Object>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// The automatic updates' fields Zeabur edits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeOptionsEdit {
+    /// The release of Percona's version service, or `disabled`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apply: Option<Json>,
+    /// When the operator asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<Json>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// The Secrets of a cluster.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SecretsEdit {
+    /// The system users and their passwords.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub users: Option<String>,
     /// The other fields.
     #[serde(flatten)]
     pub rest: Object,
@@ -51,6 +86,9 @@ pub struct ReplsetEdit {
     /// Each member's volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_spec: Option<VolumeSpecEdit>,
+    /// The ServiceAccount its Pods run as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_account_name: Option<String>,
     /// The variables of `mongod`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub env: Option<Vec<EnvEdit>>,
@@ -275,6 +313,55 @@ pub fn without_backups(spec: &mut ClusterEdit) {
     spec.backup.get_or_insert_default().enabled = Some(false);
 }
 
+/// A backup storage as the cluster has it.
+#[derive(Deserialize)]
+struct StoredStorage {
+    s3: Option<Json>,
+}
+
+/// The spec of the copy `name` that starts from a backup, whose users are in the Secret `users`,
+/// and the restore of the backup at `destination` in the storage `store` into it.
+///
+/// A logical dump holds the system users, so `users` has the original's values. The operator runs
+/// a restore through the backup agents, so the copy has them on even when the original has not,
+/// without scheduled tasks.
+///
+/// # Errors
+///
+/// When the original's storage does not read.
+pub fn restore(
+    spec: &mut ClusterEdit,
+    name: &str,
+    users: String,
+    version: Option<&str>,
+    store: Option<&str>,
+    destination: &str,
+) -> Result<PerconaServerMongoDBRestore, serde_json::Error> {
+    let backup = spec.backup.get_or_insert_default();
+    let s3 = backup
+        .storages
+        .as_ref()
+        .and_then(|s| s.get(store.unwrap_or(STORAGE)))
+        .map(StoredStorage::deserialize)
+        .transpose()?
+        .and_then(|s| s.s3);
+    backup.enabled = Some(true);
+    backup.tasks = Some(Vec::new());
+    spec.secrets.get_or_insert_default().users = Some(users);
+    per_thread_caches(spec, version);
+    Ok(PerconaServerMongoDBRestore::new(
+        &format!("{name}-restore"),
+        RestoreSpec {
+            cluster_name: Some(name.to_owned()),
+            backup_source: Some(BackupSource {
+                type_: Some("logical".to_owned()),
+                destination: Some(destination.to_owned()),
+                s3,
+            }),
+        },
+    ))
+}
+
 /// The first replica set with `members`, `resources` when given, and volumes of `storage`.
 ///
 /// A volume grows only with `enableVolumeExpansion`, and fewer than three members needs
@@ -315,6 +402,45 @@ pub fn reshape(
     spec.unsafe_flags = (!flags.is_empty()).then_some(flags);
 }
 
+/// When the operator asks for a newer release, for a cluster without a schedule: as the catalog's
+/// template.
+const UPDATE_SCHEDULE: &str = "0 2 * * *";
+
+/// The `apply` that turns automatic updates off.
+const UPDATES_OFF: &str = "disabled";
+
+/// The `apply` that turns the automatic updates of a cluster of `version` (`8.0.32-14`) on or off.
+///
+/// When on, they stay on its release line: a bare `recommended` could move the cluster to another
+/// major version. None when the version names no release line.
+#[must_use]
+pub fn updates(on: bool, version: Option<&str>) -> Option<String> {
+    if on {
+        Some(format!("{}-recommended", release_line(version?)?))
+    } else {
+        Some(UPDATES_OFF.to_owned())
+    }
+}
+
+/// Sets which releases the operator moves the cluster to, and when it asks if that is not set.
+pub fn automatic_updates(spec: &mut ClusterEdit, apply: String) {
+    let options = spec.upgrade_options.get_or_insert_default();
+    let scheduled = matches!(&options.schedule, Some(Json::String(s)) if !s.is_empty());
+    if apply != UPDATES_OFF && !scheduled {
+        options.schedule = Some(Json::String(UPDATE_SCHEDULE.to_owned()));
+    }
+    options.apply = Some(Json::String(apply));
+}
+
+/// `8.0` of `8.0.32-14`.
+fn release_line(version: &str) -> Option<String> {
+    let mut parts = version.split('.');
+    let line = [parts.next()?, parts.next()?];
+    line.iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| line.join("."))
+}
+
 // Percona's image sets glibc.pthread.rseq=0 for TCMalloc's per-CPU caches. mongod 8 does not
 // start with them on Linux 6.19 and later; with rseq=1 TCMalloc uses per-thread caches.
 // https://jira.mongodb.org/browse/SERVER-121912
@@ -323,7 +449,7 @@ const RSEQ: &str = "glibc.pthread.rseq=";
 const PER_THREAD: &str = "glibc.pthread.rseq=1";
 
 /// MongoDB 8 or later, from a version label (`8.0`), a version (`8.0.32-14`) or an image.
-fn mongo_8_or_later(version: &str) -> bool {
+pub(super) fn mongo_8_or_later(version: &str) -> bool {
     version
         .split(':')
         .find_map(|part| {
@@ -335,10 +461,15 @@ fn mongo_8_or_later(version: &str) -> bool {
         .is_some_and(|major| major >= 8)
 }
 
+/// The variable `name` with `value` gives `mongod` per-thread caches.
+pub(super) fn sets_per_thread_caches(name: &str, value: &str) -> bool {
+    name == TUNABLES && value.split(':').any(|t| t == PER_THREAD)
+}
+
 fn has_per_thread_caches(replset: &ReplsetEdit) -> bool {
     replset.env.iter().flatten().any(|e| {
-        e.name.as_deref() == Some(TUNABLES)
-            && matches!(&e.value, Some(Json::String(v)) if v.split(':').any(|t| t == PER_THREAD))
+        matches!((&e.name, &e.value), (Some(name), Some(Json::String(value)))
+            if sets_per_thread_caches(name, value))
     })
 }
 
@@ -411,6 +542,29 @@ mod tests {
 
     use super::*;
     use crate::database_backups::{DEFAULT_TIME, Time};
+
+    #[test]
+    fn automatic_updates_stay_on_the_release_line_and_keep_the_other_options() {
+        let options = |spec: &ClusterEdit| to_value(&spec.upgrade_options).unwrap();
+        let mut spec = ClusterEdit::default();
+        automatic_updates(&mut spec, updates(true, Some("8.0.32-14")).unwrap());
+        assert_eq!(
+            options(&spec),
+            json!({"apply": "8.0-recommended", "schedule": "0 2 * * *"})
+        );
+
+        let mut spec: ClusterEdit = from_value(json!({"upgradeOptions":
+            {"apply": "recommended", "schedule": "0 5 * * 0", "setFCV": true}}))
+        .unwrap();
+        automatic_updates(&mut spec, updates(false, None).unwrap());
+        assert_eq!(
+            options(&spec),
+            json!({"apply": "disabled", "schedule": "0 5 * * 0", "setFCV": true})
+        );
+        for unknown in [None, Some("latest"), Some("8"), Some("v8.0")] {
+            assert_eq!(updates(true, unknown), None, "{unknown:?}");
+        }
+    }
 
     fn target() -> Target {
         Target {

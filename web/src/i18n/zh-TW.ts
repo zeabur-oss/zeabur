@@ -3684,6 +3684,9 @@ export const zhTW: Messages = {
   "db.name.long": "最多 30 個字元。",
   "db.name.taken": "已經有同名的資料庫。",
   "db.updateSingle": "這個資料庫只有一個成員。更新時會重新啟動，期間無法連線。",
+  "db.automaticUpdates": "自動更新",
+  "db.automaticUpdatesHint": (single) =>
+    `每天檢查小版本更新，自動安裝時${single ? "會短暫中斷" : "會逐一更換副本"}。檢查時會把資料庫 ID、Kubernetes 版本、平台、副本數和啟用的功能傳給 Percona。`,
   "db.noRedundancy": (backedUp: boolean) =>
     `只有一個副本：故障時沒有其他副本接手，資料也只在一個磁碟區上。${backedUp ? "" : "請設定備份。"}`,
   "db.replicaSetHint": "有三個副本時，即使一個故障也能繼續運作。",

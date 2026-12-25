@@ -421,6 +421,7 @@ mod tests {
                     object: serde_json::to_value(policy).unwrap(),
                     yaml: None,
                     generate: std::collections::BTreeMap::new(),
+                    copy_from: None,
                 }],
                 &[],
             )

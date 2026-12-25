@@ -42,7 +42,6 @@ import {
   dbWord,
   engineName,
   lastRun,
-  rseqNote,
   storageFixed,
   type Database,
 } from "@/model/databases"
@@ -447,9 +446,9 @@ function RseqNote({ project, database }: { project: string; database: Database }
   const t = useT()
   const gate = useGate(project, "changeDatabases")
   const planner = useDraftPlanner(project)
-  const note = rseqNote(database)
-  if (!note) return null
-  if (note === "set")
+  const caches = database.perThreadCaches
+  if (!caches) return null
+  if (caches === "set")
     return (
       <Alert variant="warn">
         <WarningIcon aria-hidden="true" />

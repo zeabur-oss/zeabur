@@ -21,6 +21,12 @@ use serde::{Deserialize, Serialize};
 )]
 type StoredResources = serde_json::Value;
 
+#[expect(
+    clippy::disallowed_types,
+    reason = "copied from the cluster's storage as it is, so no setting of a store is lost"
+)]
+type StoredS3 = serde_json::Value;
+
 /// `PerconaServerMongoDB`: the replica sets, where their data lives, and the backups.
 #[derive(CustomResource, Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 #[kube(
@@ -44,9 +50,42 @@ pub struct ClusterSpec {
     /// Backups through Percona Backup for MongoDB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<BackupSettings>,
+    /// Whether the operator moves the cluster to newer patch releases on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_options: Option<UpgradeOptions>,
     /// The users the operator makes for applications.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub users: Vec<User>,
+}
+
+/// Which releases the operator moves a cluster to.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeOptions {
+    /// `disabled`, `never`, or a release of Percona's version service such as `8.0-recommended`;
+    /// `disabled` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apply: Option<String>,
+    /// When it asks the version service, as a cron expression; it never asks when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+}
+
+impl UpgradeOptions {
+    /// Whether the operator updates the cluster on its own [psmdb-upgrade].
+    ///
+    /// [psmdb-upgrade]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.24.0/pkg/controller/perconaservermongodb/version.go
+    #[must_use]
+    pub fn updates(&self) -> bool {
+        let filled = |s: &Option<String>| s.as_deref().is_some_and(|s| !s.is_empty());
+        filled(&self.schedule)
+            && filled(&self.apply)
+            && !self.apply.as_deref().is_some_and(|apply| {
+                ["disabled", "never"]
+                    .iter()
+                    .any(|off| apply.eq_ignore_ascii_case(off))
+            })
+    }
 }
 
 /// One replica set.
@@ -61,11 +100,24 @@ pub struct Replset {
     /// Where each member's data lives.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_spec: Option<VolumeSpec>,
+    /// The variables of `mongod`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<EnvVar>,
     /// The members' resources, shown as they are.
     ///
     /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<StoredResources>,
+}
+
+/// A variable of a container.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct EnvVar {
+    /// Its name.
+    pub name: String,
+    /// Its value, when it is not taken from elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
 }
 
 /// Where a member's data lives.
@@ -350,6 +402,23 @@ pub struct RestoreSpec {
     /// The cluster it fills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cluster_name: Option<String>,
+    /// Where the backup is, when no `PerconaServerMongoDBBackup` of the cluster names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_source: Option<BackupSource>,
+}
+
+/// A backup by where it is.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct BackupSource {
+    /// `logical` or `physical`.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    /// The bucket and path of the backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
+    /// The `s3` of the storage the backup is in: the bucket, its keys, and how to read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3: Option<StoredS3>,
 }
 
 /// A restore's status.

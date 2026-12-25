@@ -543,6 +543,12 @@ mod tests {
             .find(|o| o.metadata.name.as_deref() == Some("maria"))
             .unwrap();
         maria.data["spec"]["image"] = json!("mariadb:12.3.1");
+        let mongo = objects
+            .iter_mut()
+            .find(|o| o.metadata.name.as_deref() == Some("mongo"))
+            .unwrap();
+        mongo.data["spec"]["upgradeOptions"] =
+            json!({"apply": "disabled", "schedule": "0 2 * * *"});
         let cluster = cluster_with(objects);
         let (status, answer) = send(
             &app(&cluster),
@@ -556,6 +562,7 @@ mod tests {
         for (engine, kind, name) in [
             ("mysql", "MySQLCluster", "mysql"),
             ("mariadb", "MariaDB", "maria"),
+            ("mongodb", "PerconaServerMongoDB", "mongo"),
         ] {
             let version = templates.template(engine).unwrap().version;
             let row = answer["items"]
@@ -596,6 +603,56 @@ mod tests {
                     .contains(&format!(":{version}@sha256:"))
             );
         }
+    }
+
+    #[tokio::test]
+    async fn automatic_updates_turn_on_and_off_and_leave_no_update_to_ask_for() {
+        let mut objects = databases();
+        let mongo = objects
+            .iter_mut()
+            .find(|o| o.metadata.name.as_deref() == Some("mongo"))
+            .unwrap();
+        mongo.data["spec"]["upgradeOptions"] =
+            json!({"apply": "8.0-recommended", "schedule": "0 5 * * 0"});
+        let on = cluster_with(objects);
+        let (_, answer) = send(&app(&on), "GET", "/api/v1/projects/shop/databases", None).await;
+        let rows = answer["items"].as_array().unwrap();
+        let row = |name: &str| rows.iter().find(|d| d["name"] == name).unwrap();
+        assert_eq!(row("mongo")["automaticUpdates"], true);
+        assert_eq!(row("mongo").get("patchVersion"), None);
+        assert_eq!(row("pg").get("automaticUpdates"), None);
+        let version = crate::support::fixture_templates()
+            .template("mongodb")
+            .unwrap()
+            .version;
+        refused(
+            &on,
+            "databases/mongodb/mongo/update/plan",
+            &json!({"version": version}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+
+        let path = "databases/mongodb/mongo/automatic-updates/plan";
+        let plan = planned(&on, path, &json!({"enabled": false})).await;
+        let edit = patched(&plan, "PerconaServerMongoDB", "mongo");
+        assert_eq!(edit["/spec/upgradeOptions/apply"], "disabled");
+        assert_eq!(edit.keys().filter(|k| k.starts_with("/spec/")).count(), 1);
+
+        // Off in the default data, and on again on the release line of its image.
+        let plan = planned(&cluster(), path, &json!({"enabled": true})).await;
+        let edit = patched(&plan, "PerconaServerMongoDB", "mongo");
+        assert_eq!(
+            edit["/spec/upgradeOptions"],
+            json!({"apply": "8.0-recommended", "schedule": "0 2 * * *"})
+        );
+        refused(
+            &on,
+            "databases/postgresql/pg/automatic-updates/plan",
+            &json!({"enabled": true}),
+            StatusCode::UNPROCESSABLE_ENTITY,
+        )
+        .await;
     }
 
     #[tokio::test]

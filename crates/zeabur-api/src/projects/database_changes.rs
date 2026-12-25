@@ -32,7 +32,7 @@ use kube::Resource;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
@@ -47,9 +47,7 @@ use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco, percona_
 use zeabur_plan::{Change, CopyS3KeysChange, DataEdit, DataKind, Draft, ResourceRef};
 
 use super::databases::read_found;
-use super::volume_backups::{
-    BackupKeys, BackupTime, backup_name, created, internal, missing, refused,
-};
+use super::volume_backups::{BackupKeys, backup_name, created, internal, missing, refused};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -73,7 +71,7 @@ pub struct DatabaseBackupsForm {
     #[serde(default)]
     pub keys: Option<BackupKeys>,
     /// When the backups run.
-    pub time: BackupTime,
+    pub time: Time,
     /// How many days of backups to keep.
     #[schema(minimum = 1, maximum = 365)]
     pub keep_days: u32,
@@ -104,23 +102,28 @@ pub struct MemberResources {
     pub limits: BTreeMap<String, String>,
 }
 
-/// The database `name` of `engine` in `project`, with its backups, read as the person.
-async fn find(
+/// The database `name` of `engine` in `project`, with its backups, read as the person, and why
+/// what its backups are read from did not read.
+///
+/// Refused when Zeabur does not manage it, or its object does not read: a form filled from the
+/// empty rest would overwrite what the object says.
+pub(super) async fn find_with_backups(
     cluster: &dyn Cluster,
     project: &str,
     engine: Engine,
     name: &str,
-) -> Result<Database, ApiError> {
+) -> Result<(Database, Option<Status>), ApiError> {
     let found = read_found(cluster, &[], project, |p| {
         p.engine == engine && !p.unmanaged
     })
     .await
     .map_err(|e| ApiError::from(e.into_problem(&format!("databases of {project}"))))?;
-    if let Some(status) = found.operators.into_iter().find_map(|o| o.error) {
-        return Err(ApiError::from(Problem::new(
-            Kind::from_status(&status.reason, status.code),
-            status.message,
-        )));
+    let mut backups_error = None;
+    for operator in found.operators {
+        if let Some(status) = operator.error {
+            return Err(unread(status));
+        }
+        backups_error = backups_error.or(operator.backups_error);
     }
     let database = found
         .items
@@ -132,6 +135,30 @@ async fn find(
             "Zeabur does not manage database {name}; edit its YAML instead."
         )));
     }
+    if let Some(status) = database.unread() {
+        return Err(refused(format!(
+            "Zeabur could not read database {name}, so it does not change it: {}",
+            status.message
+        )));
+    }
+    Ok((database, backups_error))
+}
+
+pub(super) fn unread(status: Status) -> ApiError {
+    ApiError::from(Problem::new(
+        Kind::from_status(&status.reason, status.code),
+        status.message,
+    ))
+}
+
+/// The database `name` of `engine` in `project`, as [`find_with_backups`] reads it.
+async fn find(
+    cluster: &dyn Cluster,
+    project: &str,
+    engine: Engine,
+    name: &str,
+) -> Result<Database, ApiError> {
+    let (database, _) = find_with_backups(cluster, project, engine, name).await?;
     Ok(database)
 }
 
@@ -165,7 +192,7 @@ fn resource_of(database: &Database) -> ResourceRef {
 }
 
 /// `object` with the label of the database `database`.
-fn labelled<K: Resource>(mut object: K, database: &str) -> K {
+pub(super) fn labelled<K: Resource>(mut object: K, database: &str) -> K {
     object
         .meta_mut()
         .labels
@@ -320,11 +347,7 @@ fn target_of(form: &DatabaseBackupsForm) -> Target {
         access_key,
         secret_key,
         destination,
-        time: Time {
-            weekly: form.time.weekly,
-            day: form.time.day,
-            minute: form.time.minute,
-        },
+        time: form.time,
         keep_days: form.keep_days,
     }
 }
@@ -757,7 +780,7 @@ pub struct DatabaseUpdateForm {
 #[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/update/plan", tag = "projects",
     operation_id = "planDatabaseUpdate",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
-           ("engine" = String, Path, description = "`mysql` or `mariadb`"),
+           ("engine" = String, Path, description = "`mysql`, `mariadb` or `mongodb`"),
            ("name" = String, Path, description = "The database")),
     request_body = DatabaseUpdateForm,
     responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
@@ -778,7 +801,7 @@ pub(crate) async fn update(
     let patch = catalog
         .database_patches
         .get(&engine)
-        .filter(|p| p.version == form.version && p.applies(database.image.as_deref()))
+        .filter(|p| p.version == form.version && p.updates(&database))
         .ok_or_else(unavailable)?;
     let edit = match engine {
         Engine::Mysql => edit_object(&database, |spec: &mut moco::writes::ClusterEdit| {
@@ -800,10 +823,57 @@ pub(crate) async fn update(
                 Ok(())
             },
         ),
-        Engine::Postgresql | Engine::Mongodb | Engine::Dragonfly => return Err(unavailable()),
+        Engine::Mongodb => edit_object(
+            &database,
+            |spec: &mut percona_mongodb::writes::ClusterEdit| {
+                spec.image = Some(patch.image.clone().into());
+                Ok(())
+            },
+        ),
+        Engine::Postgresql | Engine::Dragonfly => return Err(unavailable()),
     }?
     .ok_or_else(unavailable)?;
     Ok(Json(Draft::of(vec![edit])))
+}
+
+/// Whether the operator updates the database on its own.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct AutomaticUpdatesForm {
+    /// On or off.
+    pub enabled: bool,
+}
+
+/// The edit that turns a MongoDB's automatic updates on or off, read as the person. When on, they
+/// stay on its release line.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/automatic-updates/plan", tag = "projects",
+    operation_id = "planAutomaticUpdates",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("engine" = String, Path, description = "`mongodb`"),
+           ("name" = String, Path, description = "The database")),
+    request_body = AutomaticUpdatesForm,
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
+pub(crate) async fn automatic_updates(
+    Person(cluster): Person,
+    Path((project, engine, name)): Path<(String, Engine, String)>,
+    Json(form): Json<AutomaticUpdatesForm>,
+) -> Result<Json<Draft>, ApiError> {
+    let database = find(cluster.as_ref(), &project, engine, &name).await?;
+    if database.automatic_updates.is_none() {
+        return Err(refused(format!(
+            "The operator of database {name} has no automatic updates."
+        )));
+    }
+    let apply = percona_mongodb::writes::updates(form.enabled, database.version.as_deref())
+        .ok_or_else(|| {
+            refused(format!(
+                "The version of database {name} is unknown, so its automatic updates cannot be turned on."
+            ))
+        })?;
+    let edit = edit_object(&database, |spec| {
+        percona_mongodb::writes::automatic_updates(spec, apply);
+        Ok(())
+    })?;
+    Ok(Json(Draft::of(edit.into_iter().collect())))
 }
 
 /// The edit that gives each replica set of a MongoDB 8 per-thread caches, read as the person;

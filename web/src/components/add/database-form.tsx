@@ -12,6 +12,7 @@ import { OpenComponentButton } from "@/components/component-installs"
 import { useNewConnections } from "@/components/connect"
 import { useDatabases } from "@/components/databases"
 import { FormField } from "@/components/form-field"
+import { SwitchField } from "@/components/input-field"
 import { useDeployOf } from "@/components/plan/deploy"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT, type Translate } from "@/i18n"
@@ -165,6 +166,14 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
     >
       <TemplateProblem problem={templateProblem} engine={engine} />
       <VersionAndSize {...database} badSize={check.tried && storageIssue} />
+      {form.automaticUpdates === undefined ? null : (
+        <SwitchField
+          label={t("db.automaticUpdates")}
+          description={t("db.automaticUpdatesHint", form.members === 1)}
+          checked={form.automaticUpdates}
+          onChange={(automaticUpdates) => set({ automaticUpdates })}
+        />
+      )}
       <StoreFields
         name={form.name}
         nameError={check.shown(nameIssue, () => t(`db.name.${nameIssue ?? "empty"}`))[0]}

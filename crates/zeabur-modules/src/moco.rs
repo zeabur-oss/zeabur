@@ -320,6 +320,7 @@ fn backups_of(
         schedules,
         runs,
         stored,
+        current: None,
         standing: Standing::default(),
         recovery_window: None,
         archive_failure: None,
@@ -436,6 +437,7 @@ pub fn database(
             .map(|index| format!("moco-{name}-{index}")),
         version: image.as_deref().and_then(databases::tag).map(str::to_owned),
         patch_version: None,
+        automatic_updates: None,
         image,
         storage: claim
             .and_then(|c| c.resources.as_ref())
@@ -467,6 +469,7 @@ pub fn database(
         ),
         backup_abilities: None,
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        per_thread_caches: None,
         object: databases::written(object),
         pods: Vec::new(),
         restored: databases::restored(&object.metadata, state),

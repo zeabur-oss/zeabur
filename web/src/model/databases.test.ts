@@ -16,13 +16,11 @@ import {
   connectionUri,
   createDatabase,
   databaseAddress,
-  DATABASE_LABEL,
   deleteDatabase,
   eventsOf,
   nameProblem,
   newBackupTarget,
   newDatabase,
-  passwordSecret,
   outside,
   dragonflyLeastMemory,
   amountsOf,
@@ -35,7 +33,6 @@ import {
   operatorName,
   creatable,
   asksForBackups,
-  rseqNote,
   shellCommand,
   shellPod,
   storageProblem,
@@ -43,8 +40,6 @@ import {
   type Database,
 } from "@/model/databases"
 import {
-  at,
-  backupSchedule,
   echoT,
   eventView,
   objectKind,
@@ -55,11 +50,6 @@ import {
 } from "@/test/fixtures"
 
 const templates = [postgresTemplate(), ...engineTemplates()]
-
-const created = (change: Schemas.Change | undefined): unknown => {
-  if (change?.op !== "create" || !change.object) throw new Error("expected a create change")
-  return change.object
-}
 
 const postgres: Database = {
   provenance: {},
@@ -89,12 +79,6 @@ const postgres: Database = {
     passwordKey: "password",
   },
   backups: { schedules: [], runs: [], ready: false, standing: { state: "off" } },
-  object: {
-    apiVersion: "postgresql.cnpg.io/v1",
-    kind: "Cluster",
-    metadata: { name: "pg", namespace: "shop", finalizers: ["x"] },
-    spec: { instances: 1, plugins: [{ name: "other" }] },
-  },
 }
 
 const mongo: Database = {
@@ -115,12 +99,6 @@ const mongo: Database = {
     usernameKey: "MONGODB_DATABASE_ADMIN_USER",
     passwordKey: "MONGODB_DATABASE_ADMIN_PASSWORD",
     options: "replicaSet=rs0",
-  },
-  object: {
-    apiVersion: "psmdb.percona.com/v1",
-    kind: "PerconaServerMongoDB",
-    metadata: { name: "mongo" },
-    spec: { replsets: [{ name: "rs0", size: 1 }], backup: { enabled: false, image: "pbm:1" } },
   },
 }
 
@@ -143,12 +121,6 @@ const community: Database = {
     usernameKey: "username",
     passwordKey: "password",
     options: "replicaSet=mongo",
-  },
-  object: {
-    apiVersion: "mongodbcommunity.mongodb.com/v1",
-    kind: "MongoDBCommunity",
-    metadata: { name: "mongo" },
-    spec: { members: 3, type: "ReplicaSet", version: "8.0.4" },
   },
 }
 
@@ -217,48 +189,29 @@ describe("a new database", () => {
   test("a chosen storage class goes where each operator reads it", () => {
     const pg = { ...newDatabase("postgresql", 1, templates), storageClass: "longhorn" }
     expect(createDatabase(pg, templates)[0]).toMatchObject({ inputs: { storageClass: "longhorn" } })
-    const [mongo] = createDatabase(
-      { ...newDatabase("mongodb", 3, templates), storageClass: "local-path" },
-      templates,
-    )
-    expect(at(created(mongo), "spec", "replsets", 0, "volumeSpec")).toEqual({
-      persistentVolumeClaim: {
-        storageClassName: "local-path",
-        resources: { requests: { storage: "10Gi" } },
+    const mongo = { ...newDatabase("mongodb", 3, templates), storageClass: "local-path" }
+    expect(createDatabase(mongo, templates)[0]).toMatchObject({
+      inputs: { storageClass: "local-path" },
+    })
+  })
+
+  test("MongoDB comes from the template, with automatic updates on its own release line or off", () => {
+    const form = { ...newDatabase("mongodb", 3, templates), name: "shop" }
+    expect(form).toMatchObject({ version: "8.0.32-14", members: 3, automaticUpdates: true })
+    expect(memberOptions("mongodb", templates)).toEqual([1, 3, 5])
+    const inputs = { databaseName: "shop", members: "3", storage: "10Gi" }
+    expect(createDatabase(form, templates)).toEqual([
+      {
+        op: "template",
+        template: "mongodb",
+        revision: "r1",
+        inputs: { ...inputs, updates: "8.0-recommended" },
       },
-    })
-  })
-
-  test("a MongoDB replica set under three members says so, and is never sharded", () => {
-    const [one] = createDatabase(newDatabase("mongodb", 1, templates), templates)
-    const spec = at(created(one), "spec")
-    expect(at(spec, "unsafeFlags")).toEqual({ replsetSize: true })
-    expect(at(spec, "sharding")).toEqual({ enabled: false })
-    expect(at(spec, "users")).toEqual([
-      { name: "app", db: "app", roles: [{ name: "readWrite", db: "app" }] },
     ])
-    const [three] = createDatabase(newDatabase("mongodb", 3, templates), templates)
-    expect(at(created(three), "spec", "unsafeFlags")).toBeUndefined()
-  })
-
-  test("a MongoDB names its users Secret, so it is not the operator's shared default", () => {
-    const [change] = createDatabase(
-      { ...newDatabase("mongodb", 3, templates), name: "mongo" },
-      templates,
-    )
-    expect(at(created(change), "spec", "secrets")).toEqual({ users: "mongo-secrets" })
-  })
-
-  test("a MongoDB takes its data volumes with it when deleted", () => {
-    const [change] = createDatabase(
-      { ...newDatabase("mongodb", 3, templates), name: "mongo" },
-      templates,
-    )
-    expect(at(created(change), "metadata")).toEqual({
-      name: "mongo",
-      finalizers: ["percona.com/delete-psmdb-pvc"],
-      labels: { "zeabur.com/database": "mongo" },
+    expect(createDatabase({ ...form, automaticUpdates: false }, templates)[0]).toMatchObject({
+      inputs: { ...inputs, updates: "disabled" },
     })
+    expect(newDatabase("mysql", 3, templates).automaticUpdates).toBeUndefined()
   })
 
   test("names are DNS labels short enough for what the operators derive", () => {
@@ -290,29 +243,6 @@ describe("a new database", () => {
     expect(missingTemplate("mongodb", [])).toBe(true)
     expect(missingTemplate("mongodb", templates)).toBe(false)
     expect(newDatabase("mongodb", 1).storage).toBe("")
-  })
-})
-
-const mongodEnv = (changes: unknown[]) =>
-  (changes[0] as { object: { spec: { replsets: { env?: unknown }[] } } }).object.spec.replsets[0]
-    ?.env
-
-describe("MongoDB 8 memory setting", () => {
-  test("a new MongoDB 8 keeps rseq in glibc; MongoDB 7 is left alone", () => {
-    const eight = createDatabase(
-      { ...newDatabase("mongodb", 1, templates), version: "8.0" },
-      templates,
-    )
-    expect(mongodEnv(eight)).toEqual([{ name: "GLIBC_TUNABLES", value: "glibc.pthread.rseq=1" }])
-    const seven = createDatabase(
-      { ...newDatabase("mongodb", 1, templates), version: "7.0" },
-      templates,
-    )
-    expect(mongodEnv(seven)).toBeUndefined()
-  })
-
-  test("a MongoDB 8 that Zeabur did not create gets no note", () => {
-    expect(rseqNote(community)).toBeUndefined()
   })
 })
 
@@ -527,20 +457,6 @@ describe("reshaping", () => {
       },
     ])
   })
-
-  test("everything Zeabur makes for a database carries its name as a label", () => {
-    const labels = (changes: ReturnType<typeof createDatabase>) =>
-      changes.map((c) =>
-        c.op === "create" || c.op === "copyS3Keys"
-          ? at(created(c), "metadata", "labels", DATABASE_LABEL)
-          : "edit",
-      )
-    const mongo = createDatabase(
-      { ...newDatabase("mongodb", 1, templates), name: "shop" },
-      templates,
-    )
-    expect(labels(mongo).every((l) => l === "shop")).toBe(true)
-  })
 })
 
 describe("MySQL, MariaDB and Dragonfly", () => {
@@ -601,14 +517,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
     expect(() => createDatabase(form, [])).toThrow()
   })
 
-  test("a password Secret holds no password: Zeabur makes it at apply", () => {
-    expect(passwordSecret("cache-auth")).toMatchObject({
-      generate: { password: { bytes: 18, encoding: "base64url" } },
-    })
-    expect(at(created(passwordSecret("cache-auth")), "stringData")).toBeUndefined()
-  })
-
-  const as = (engine: Database["engine"], kind: string, resource: string, spec = {}) =>
+  const as = (engine: Database["engine"], kind: string, resource: string) =>
     ({
       ...postgres,
       engine,
@@ -617,7 +526,6 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       name: "db",
       storage: "5Gi",
       storageClass: "fast",
-      object: { kind, metadata: { name: "db" }, spec },
     }) satisfies Database
 
   test("Dragonfly's memory limit must hold 320 MiB for each thread, and it runs at least one", () => {
@@ -627,7 +535,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
   })
 
   test("amounts read a quantity the object holds as a number", () => {
-    const cache = as("dragonfly", "Dragonfly", "dragonflies", {})
+    const cache = as("dragonfly", "Dragonfly", "dragonflies")
     const amounts = amountsOf({
       ...cache,
       resources: { requests: { cpu: 0.5 }, limits: { cpu: 1, memory: "384Mi" } },
@@ -701,42 +609,13 @@ describe("changing backups", () => {
     inUse: true,
     ...more,
   })
-  const schedule = (name: string, cron: string, paused = false) =>
-    backupSchedule({ name: `shop/${name}`, cron, paused })
-  const on = (
-    engine: Database["engine"],
-    resource: string,
-    spec: Record<string, unknown>,
-    backups: Partial<Database["backups"]>,
-  ) =>
-    ({
-      ...postgres,
-      engine,
-      resource,
-      name: "db",
-      origin: { ...origin("Cluster", "db"), namespace: "shop" },
-      backups: { schedules: [], runs: [], ready: true, standing: { state: "ok" }, ...backups },
-      object: { metadata: { name: "db", namespace: "shop" }, spec },
-    }) satisfies Database
   const kept = { ...target, accessKey: "", secretKey: "" }
 
-  const pg = on(
-    "postgresql",
-    "clusters",
-    {
-      plugins: [
-        {
-          name: "barman-cloud.cloudnative-pg.io",
-          isWALArchiver: true,
-          parameters: { barmanObjectName: "db-backups" },
-        },
-      ],
-    },
-    {
-      store: store("db-backups", { retention: "7d" }),
-      schedules: [schedule("db-scheduled", "0 0 3 * * *")],
-    },
-  )
+  const pg = {
+    ...postgres,
+    name: "db",
+    backups: { ...postgres.backups, store: store("db-backups", { retention: "7d" }) },
+  } satisfies Database
 
   test("the keys Secret exists when it is listed, though its values cannot be read", () => {
     const listed = (...names: string[]) =>

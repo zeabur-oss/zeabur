@@ -19,27 +19,30 @@ enum Storage {
     Mysql,
     Mariadb(String),
     Dragonfly,
+    Mongodb,
 }
 
 impl Options {
     pub(super) fn take(id: &str, inputs: &mut BTreeMap<String, String>) -> Option<Self> {
         // Only New → Database supplies databaseName. A plain template install may
         // include both name and members too, but keeps the catalog's own labels.
-        if !matches!(id, "mysql" | "mariadb" | "dragonfly")
+        if !matches!(id, "mysql" | "mariadb" | "dragonfly" | "mongodb")
             || !inputs.contains_key("members")
             || inputs.contains_key("name")
         {
             return None;
         }
         let name = inputs.remove("databaseName")?;
-        let storage = if id == "mariadb" {
-            Storage::Mariadb(inputs.remove("members")?)
-        } else {
-            inputs.insert("name".to_owned(), name.clone());
-            if id == "mysql" {
-                Storage::Mysql
-            } else {
-                Storage::Dragonfly
+        let storage = match id {
+            "mariadb" => Storage::Mariadb(inputs.remove("members")?),
+            "mongodb" => Storage::Mongodb,
+            _ => {
+                inputs.insert("name".to_owned(), name.clone());
+                if id == "mysql" {
+                    Storage::Mysql
+                } else {
+                    Storage::Dragonfly
+                }
             }
         };
         Some(Self {
@@ -70,6 +73,9 @@ impl Options {
                 );
             }
         }
+        if matches!(self.storage, Storage::Mongodb) {
+            super::mongodb::rename(&mut rendered.objects, &self.name)?;
+        }
         if let Some(class) = self.class {
             if !is_dns_subdomain(&class) {
                 return Err(format!("Invalid storage class name {class:?}."));
@@ -78,6 +84,10 @@ impl Options {
                 Storage::Mariadb(_) => ("MariaDB", "/spec/storage"),
                 Storage::Mysql => ("MySQLCluster", "/spec/volumeClaimTemplates/0/spec"),
                 Storage::Dragonfly => ("Dragonfly", "/spec/snapshot/persistentVolumeClaimSpec"),
+                Storage::Mongodb => (
+                    "PerconaServerMongoDB",
+                    "/spec/replsets/0/volumeSpec/persistentVolumeClaim",
+                ),
             };
             let storage = rendered
                 .objects
@@ -135,7 +145,7 @@ mod tests {
     #[test]
     fn named_databases_keep_storage_members_and_generated_passwords() {
         let catalog = Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0;
-        for id in ["mysql", "mariadb", "dragonfly"] {
+        for id in ["mysql", "mariadb", "dragonfly", "mongodb"] {
             let opened = open(&catalog, "shop", None, request(id, "ssd.fast")).unwrap();
             let mut secrets = Vec::new();
             let mut found = false;
@@ -144,6 +154,7 @@ mod tests {
                     object,
                     yaml,
                     generate,
+                    ..
                 } = change
                 else {
                     panic!()
@@ -194,21 +205,35 @@ mod tests {
                         assert_eq!(spec["replication"]["enabled"], true);
                         assert_eq!(spec["passwordSecretKeyRef"]["generate"], false);
                     }
+                    Some("PerconaServerMongoDB") => {
+                        let replset = &spec["replsets"][0];
+                        let volume = &replset["volumeSpec"]["persistentVolumeClaim"];
+                        assert_eq!(volume["storageClassName"], "ssd.fast");
+                        assert_eq!(volume["resources"]["requests"]["storage"], "31Gi");
+                        assert_eq!(replset["size"], 3);
+                        assert_eq!(replset["serviceAccountName"], "billing-workload");
+                        assert_eq!(spec["secrets"]["users"], "billing-secrets");
+                    }
+                    Some("ServiceAccount") if id == "mongodb" => {
+                        assert_eq!(meta["name"], "billing-workload");
+                        continue;
+                    }
                     _ => continue,
                 }
                 assert_eq!(meta["name"], "billing");
-                assert_eq!(spec["replicas"], 3);
+                if id != "mongodb" {
+                    assert_eq!(spec["replicas"], 3);
+                }
                 found = true;
             }
             assert!(found);
-            let mut expected = vec![if id == "dragonfly" {
-                "billing-auth"
-            } else {
-                "billing-app"
-            }];
-            if id == "mariadb" {
-                expected.push("billing-root");
-            }
+            // The operator makes the passwords of a MongoDB.
+            let expected: &[&str] = match id {
+                "mongodb" => &[],
+                "dragonfly" => &["billing-auth"],
+                "mariadb" => &["billing-app", "billing-root"],
+                _ => &["billing-app"],
+            };
             assert_eq!(secrets, expected);
         }
     }

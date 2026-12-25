@@ -34,6 +34,7 @@ use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::group::group_with;
 use zeabur_modules::Read;
+use zeabur_modules::database_backups::Current;
 use zeabur_modules::database_standing::{Abilities, standing};
 use zeabur_modules::databases::{Database, DatabaseProvider, Engine, Objects, PROVIDERS};
 
@@ -106,7 +107,7 @@ pub(crate) async fn get(
     for database in &mut result.items {
         if !database.unmanaged
             && let Some(patch) = catalog.database_patches.get(&database.engine)
-            && patch.applies(database.image.as_deref())
+            && patch.updates(database)
         {
             database.patch_version = Some(patch.version.clone());
         }
@@ -137,6 +138,7 @@ pub(crate) async fn read(
             .find(|o| o.module == database.provider)
             .and_then(|o| o.backups_error.as_ref());
         database.backups.standing = standing(database, unread, now);
+        database.backups.current = Current::of(database);
         if !database.unmanaged {
             database.backup_abilities = Abilities::of(database.engine);
         }
