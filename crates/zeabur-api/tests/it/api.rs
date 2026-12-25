@@ -2542,22 +2542,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn project_gaps_carry_citations_and_a_plan_fix() {
+    async fn a_missing_setting_is_no_suggestion_and_a_healthy_cluster_has_none() {
+        // The web container sets no resources and no health check.
         let gaps = get(&cluster(), "/api/v1/projects/shop/gaps").await;
-        let limits = gaps["items"]
+        let rules: Vec<&str> = gaps["items"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|g| g["rule"] == "resource-limits")
-            .expect("the web container sets no resources");
-        assert_eq!(limits["severity"], "warning");
-        assert!(
-            limits["citations"][0]["url"]
-                .as_str()
-                .unwrap()
-                .starts_with("https://")
-        );
-        assert_eq!(limits["fix"]["type"], "setResources");
+            .map(|g| g["rule"].as_str().unwrap())
+            .collect();
+        assert_eq!(rules, ["no-network-policy", "pod-security-warn"]);
         let cluster_gaps = get(&cluster(), "/api/v1/cluster/gaps").await;
         assert_eq!(cluster_gaps["items"], json!([]));
     }
@@ -2567,10 +2561,10 @@ mod tests {
     #[tokio::test]
     async fn a_skipped_suggestion_is_marked_until_it_is_restored() {
         let cluster = cluster();
-        let limits = async || {
+        let warn = async || {
             let gaps = get(&cluster, "/api/v1/projects/shop/gaps").await;
             let items = gaps["items"].as_array().unwrap();
-            let found = items.iter().find(|g| g["rule"] == "resource-limits");
+            let found = items.iter().find(|g| g["rule"] == "pod-security-warn");
             found.unwrap().clone()
         };
         let skip = |entry: Option<String>| {
@@ -2584,16 +2578,16 @@ mod tests {
                     entry.map(|e| [("zeabur.com/skipped-suggestions".to_owned(), e)].into());
             });
         };
-        let open = limits().await;
+        let open = warn().await;
         assert_eq!(
             (&open["group"], &open["skipped"]),
-            (&json!("outage"), &json!(false))
+            (&json!("security"), &json!(false))
         );
-        assert_eq!(open["about"], "Deployment/web");
-        skip(Some("resource-limits/Deployment/web".to_owned()));
-        assert_eq!(limits().await["skipped"], true);
+        assert_eq!(open["about"], "Namespace/shop");
+        skip(Some("pod-security-warn/Namespace/shop".to_owned()));
+        assert_eq!(warn().await["skipped"], true);
         skip(None);
-        assert_eq!(limits().await["skipped"], false);
+        assert_eq!(warn().await["skipped"], false);
     }
 
     /// A project without the Pod Security warn label is advised to add it; one with any warn
@@ -2735,35 +2729,9 @@ mod tests {
         };
         let gap = find(&get(&cluster, "/api/v1/projects/shop/gaps").await).unwrap();
         assert_eq!(gap["severity"], "advice");
-        assert_eq!(
-            gap["fix"],
-            json!({"type": "createPolicies",
-                "policies": [zeabur_core::isolation::project_policy("shop")]})
-        );
-        // An HTTPRoute sending traffic to web.
-        cluster.update(|s| {
-            let shop = s.objects.get_mut("shop").unwrap();
-            shop.services.push(
-                serde_json::from_value(json!({
-                    "metadata": {"name": "web", "namespace": "shop"},
-                    "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
-                }))
-                .unwrap(),
-            );
-            shop.http_routes.push(
-                serde_json::from_value(json!({
-                    "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
-                    "metadata": {"name": "web", "namespace": "shop"},
-                    "spec": {"rules": [{"backendRefs": [{"name": "web", "port": 80}]}]}
-                }))
-                .unwrap(),
-            );
-        });
-        let routed = find(&get(&cluster, "/api/v1/projects/shop/gaps").await).unwrap();
-        assert_eq!(routed["severity"], "advice");
-        assert_eq!(routed["subject"]["name"], "shop");
-        assert_eq!(routed["message"]["params"]["services"], "web");
-        assert_eq!(routed["fix"], gap["fix"]);
+        assert_eq!(gap["subject"]["name"], "shop");
+        assert_eq!(gap["message"]["params"], json!({"services": "web"}));
+        assert_eq!(gap["fix"], json!({"type": "limitConnections"}));
         cluster.update(|s| {
             s.dynamic.push(
                 serde_json::from_value(json!({
@@ -2824,10 +2792,6 @@ mod tests {
         let refused = rules().await;
         assert!(
             refused.contains(&"no-network-policy".to_owned()),
-            "{refused:?}"
-        );
-        assert!(
-            refused.contains(&"resource-limits".to_owned()),
             "{refused:?}"
         );
     }

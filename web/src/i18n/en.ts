@@ -3338,38 +3338,10 @@ export const en = {
     names.length > 2
       ? plural(names.length, noun, `${noun}s`)
       : new Intl.ListFormat("en").format(names),
-  "gap.title.requests": (who: string, n: number) =>
-    `${who} ${n === 1 ? "reserves" : "reserve"} no CPU or memory`,
-  "gap.why.requests":
-    "On a full server, a service without a reservation is slowed or stopped first",
   "gap.names": (names: string, why: string) => `${names}. ${why}`,
-  "gap.do.setResources": "Set limits",
-  "gap.do.addReadinessCheck": "Add checks",
-  "gap.do.createPolicies": "Limit connections",
-  "gap.do.warnRestricted": "Turn on",
-  "gap.do.allowConnection": "Allow",
-  "gap.do.requests": "Reserve",
-  "gap.do.look": "View",
-  "gap.set.setResources": "Set memory limits",
-  "gap.set.addReadinessCheck": "Add traffic checks",
-  "gap.set.requests": "Reserve CPU and memory",
-  "gap.setWhy.setResources":
-    "The suggested limits leave room above the memory in use now. A replica that goes over its limit restarts.",
-  "gap.setWhy.addReadinessCheck":
-    "A new replica gets traffic only once its port accepts connections.",
-  "gap.setWhy.requests": "Reserved amounts stay available to the service on its server.",
-  "gap.uses": (amount: string) => `Uses ${amount} now`,
-  "gap.notMeasured": "Not measured yet, this is a starting value",
-  "gap.port": (port: number) => `Port ${port}`,
-  "gap.reserves": (amounts: string[]) => amounts.join(", "),
-  "gap.limitOf": (name: string) => `Memory limit of ${name}`,
-  "gap.limitInvalid": "Enter a whole number of MiB.",
-  "gap.applyTo": (n: number) => `Apply to ${plural(n, "service", "services")}`,
-  "gap.happens": "What happens when you apply it",
-  "gap.nextRun": (names: string) => `The next run of ${names} uses it`,
-  "gap.byHand": "Set these separately",
-  "gap.editInTool": (tool: string) => `Managed by ${tool}, so change it there`,
-  "gap.recreateJob": "A Job can't be changed once it exists. Create it again with this setting.",
+  "gap.limitConnections": "Limit connections",
+  "gap.turnOn": "Turn on",
+  "gap.look": "View",
   "gap.editYaml": "Edit YAML",
   "gap.actionsFor": (title: string) => `More actions for “${title}”`,
   "gap.skip": "Skip",
@@ -3377,42 +3349,24 @@ export const en = {
   "gap.skipTitle": (title: string) => `Skip “${title}”`,
   "gap.restoreTitle": (title: string) => `Restore “${title}”`,
   "suggestions.title": "Suggestions",
-  "suggestions.body":
-    "Your services work as they are. These settings help you avoid problems later.",
-  "suggestions.dataLoss": "Avoid losing data",
-  "suggestions.outage": "Avoid an outage",
-  "suggestions.security": "Security",
   "suggestions.skipped": "Skipped",
   "suggestions.none": "Nothing is missing",
   "suggestions.noneBody": "New suggestions show on the project's Overview.",
   "suggestions.about": (name: string) => `Only for ${name}`,
   "suggestions.all": "Show the whole project",
-  "gap.title.binding-node": (who: string, n: number) =>
-    `${who} ${n === 1 ? "is" : "are"} tied to one server, so ${n === 1 ? "its" : "their"} disk can't be created`,
-  "gap.why.binding-node":
-    "Choose the server by its labels, so that the scheduler can create the disk",
   "gap.title.blocked-connection": (who: string, _n: number) => `The connection ${who} is blocked`,
   "gap.why.blocked-connection": "A connection rule doesn't allow it, so requests fail",
   "gap.title.claim-lost": (who: string, n: number) =>
     `${who} lost ${n === 1 ? "its" : "their"} disk`,
   "gap.why.claim-lost": "Check the backups before you replace it",
-  "gap.title.config-subpath": (who: string, n: number) =>
-    `${who} ${n === 1 ? "doesn't" : "don't"} see changes to ${n === 1 ? "its" : "their"} config files`,
-  "gap.why.config-subpath": "Mounted files update only when the replicas are recreated",
-  "gap.title.cron-deadline": (who: string, n: number) =>
-    `${who} may miss ${n === 1 ? "its" : "their"} run time`,
-  "gap.why.cron-deadline": "It may start only a few seconds late, so a busy cluster skips the run",
   "gap.title.dangling-route": (who: string, n: number) =>
     `${who} ${n === 1 ? "gets" : "get"} no traffic`,
   "gap.why.dangling-route":
-    "The route leads to a service or Gateway that doesn't exist or doesn't accept it",
+    "The service, port or Gateway that the route leads to doesn't exist or doesn't accept it",
   "gap.title.database-without-backup": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no backups`,
   "gap.why.database-without-backup":
     "If the disk fails or data is deleted by mistake, it can't be restored",
-  "gap.title.database-without-operator": (who: string, n: number) =>
-    `${who} ${n === 1 ? "has" : "have"} no backups`,
-  "gap.why.database-without-operator": "Move the data to a database that can be backed up",
   "gap.title.degraded-volume": (who: string, _n: number) => `The disk of ${who} is missing copies`,
   "gap.why.degraded-volume": "If another server fails, the data can be lost",
   "gap.title.dns-egress": (who: string, _n: number) => `${who} may not be able to look up names`,
@@ -3422,71 +3376,35 @@ export const en = {
   "gap.why.ephemeral-data": "The data is lost every time a replica is replaced",
   "gap.title.faulted-volume": (who: string, _n: number) => `The disk of ${who} can't be used`,
   "gap.why.faulted-volume": "No copy of its data is available, so the service can't mount it",
-  "gap.title.health-checks": (who: string, n: number) =>
-    `${who} ${n === 1 ? "has" : "have"} no traffic check`,
-  "gap.why.health-checks": "During an update, a new replica can get traffic before it's ready",
-  "gap.title.hpa-capped": (who: string, n: number) =>
-    `${who} ${n === 1 ? "needs" : "need"} more replicas than allowed`,
-  "gap.why.hpa-capped":
-    "With more traffic it can slow down. Check that the servers have room, then raise the maximum",
-  "gap.title.hpa-conflict": (who: string, _n: number) => `More than one autoscaler controls ${who}`,
-  "gap.why.hpa-conflict": "The number of replicas can keep going up and down. Keep only one",
   "gap.title.hpa-metric": (who: string, _n: number) => `${who} stopped scaling automatically`,
   "gap.why.hpa-metric": "The metric it scales by can't be read",
-  "gap.title.hpa-requests": (who: string, _n: number) => `${who} can't scale by usage`,
-  "gap.why.hpa-requests": "No CPU or memory is reserved, so the usage can't be calculated",
-  "gap.title.ingress-port": (who: string, n: number) =>
-    `${who} ${n === 1 ? "leads" : "lead"} to a port that doesn't exist`,
-  "gap.why.ingress-port": "Requests to its domains fail",
-  "gap.title.ingress-service": (who: string, n: number) =>
-    `${who} ${n === 1 ? "leads" : "lead"} to a service that doesn't exist`,
-  "gap.why.ingress-service": "Requests to its domains fail",
-  "gap.title.ingress-to-httproute": (who: string, n: number) =>
-    `${who} ${n === 1 ? "uses" : "use"} an Ingress controller that's no longer maintained`,
-  "gap.why.ingress-to-httproute":
-    "It gets no more security fixes, so move the domains to a Gateway",
   "gap.title.network-policy-not-enforced": (_who: string, _n: number) =>
     "This project's connection rules have no effect",
   "gap.why.network-policy-not-enforced":
     "The cluster's network plugin doesn't support them. Ask a cluster administrator",
-  "gap.title.no-network-policy": (who: string, _n: number) =>
-    `Other projects can connect to ${who}`,
-  "gap.why.no-network-policy": "Any service in the cluster can connect",
+  "gap.title.no-network-policy": (who: string, n: number) =>
+    `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
+  "gap.why.no-network-policy": "Choose who can connect in the project's settings",
   "gap.title.paused-rollout": (who: string, _n: number) => `The update of ${who} is paused`,
   "gap.why.paused-rollout": "Some replicas still run the old version",
-  "gap.title.pdb-headroom": (who: string, _n: number) =>
-    `${who} can't be moved during server maintenance`,
-  "gap.why.pdb-headroom": "The current rule lets no replica stop, so the server keeps waiting",
-  "gap.title.pdb-overlap": (who: string, _n: number) =>
-    `More than one disruption rule covers ${who}`,
-  "gap.why.pdb-overlap": "The replicas can't be moved during server maintenance",
   "gap.title.pod-security-warn": (_who: string, _n: number) =>
     "Services aren't checked for excess permissions",
   "gap.why.pod-security-warn":
     "Once it's on, the check lists the services that run as root or with other risky permissions",
-  "gap.title.probe-port": (who: string, _n: number) =>
-    `A health check of ${who} uses a port that doesn't exist`,
-  "gap.why.probe-port": "The check keeps failing",
   "gap.title.project-without-network-policy": (who: string, _n: number) =>
-    `Other projects can connect to ${who}`,
-  "gap.why.project-without-network-policy":
-    "Any service in the cluster can reach its databases and services",
-  "gap.title.resource-limits": (who: string, n: number) =>
-    `${who} ${n === 1 ? "has" : "have"} no memory limit`,
-  "gap.why.resource-limits":
-    "A service that uses up the memory affects the other services on its server",
+    `The settings of ${who} don't limit connections from other projects`,
+  "gap.why.project-without-network-policy": "Choose who can connect in each project's settings",
   "gap.title.retired-ingress-controller": (who: string, _n: number) =>
     `The controller of ${who} is no longer maintained`,
   "gap.why.retired-ingress-controller": "It gets no more security fixes",
-  "gap.title.rollout-volume": (who: string, _n: number) => `${who} may get stuck during an update`,
-  "gap.why.rollout-volume": "The new and the old replica need the same disk at once",
   "gap.title.service-selector": (who: string, _n: number) =>
     `The private address ${who} leads nowhere`,
   "gap.why.service-selector": "Its labels match no replica",
   "gap.title.stateful-service": (who: string, _n: number) =>
     `The replicas of ${who} can't find each other`,
   "gap.why.stateful-service": "The private address they use doesn't exist",
-  "gap.title.store-open": (who: string, _n: number) => `Any service in the cluster can read ${who}`,
+  "gap.title.store-open": (who: string, n: number) =>
+    `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
   "gap.why.store-open": "It holds the history of every project",
   "gap.title.volume-without-backup": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no backups`,
@@ -3496,10 +3414,6 @@ export const en = {
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",
   "gap.openSettings": "Open settings",
-  "gap.createDatabase": "Create a database",
-  "fix.resources": (container: string) => `Set CPU and memory for ${container}`,
-  "fix.readiness": (container: string) => `Add a traffic check to ${container}`,
-  "fix.isolateProject": (project: string) => `Isolate the services of ${project}`,
   "fix.warnRestricted": (project: string) => `Add the warn label to ${project}`,
   "gap.unreadable": "Some checks need rights you don't have.",
   "reach.title": "Connection rules",

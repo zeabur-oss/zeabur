@@ -3,13 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use k8s_openapi::api::networking::v1::NetworkPolicy;
 use serde::{Deserialize, Serialize};
 
 use crate::attribution::WorkloadRef;
 use crate::diagnosis::Message;
 use crate::kernel::names::ANNOTATION_SKIPPED_SUGGESTIONS;
-use crate::kernel::tool::Tool;
 use crate::source::ObjectReference;
 
 /// How much a gap matters.
@@ -33,8 +31,6 @@ pub enum GapGroup {
     Broken,
     /// Data can be lost.
     DataLoss,
-    /// A service can stop or slow down.
-    Outage,
     /// More can reach or do something than it needs to.
     Security,
 }
@@ -44,22 +40,14 @@ pub enum GapGroup {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum GapRule {
-    /// A pod with a fixed node whose claim waits for the scheduler.
-    BindingNode,
     /// A `NetworkPolicy` that blocks a connection between two services.
     BlockedConnection,
     /// A claim whose volume is gone.
     ClaimLost,
-    /// A mounted file that does not follow its `ConfigMap` or Secret.
-    ConfigSubpath,
-    /// A `CronJob` whose start deadline is shorter than the check for due runs.
-    CronDeadline,
     /// A route whose traffic arrives nowhere.
     DanglingRoute,
     /// A database that no backup schedule covers.
     DatabaseWithoutBackup,
-    /// A database without an operator, and without backups.
-    DatabaseWithoutOperator,
     /// A Longhorn volume that works with fewer healthy copies than it asks for.
     DegradedVolume,
     /// A `NetworkPolicy` that blocks DNS.
@@ -68,44 +56,20 @@ pub enum GapRule {
     EphemeralData,
     /// A Longhorn volume without a usable copy, which nothing can mount.
     FaultedVolume,
-    /// A container behind a Service without a readiness probe.
-    HealthChecks,
-    /// An autoscaler that wants more replicas than it may have.
-    HpaCapped,
-    /// Two autoscalers, or an autoscaler and a KEDA object, on one workload.
-    HpaConflict,
     /// An autoscaler that cannot read its metric.
     HpaMetric,
-    /// An autoscaler that measures against a request no container sets.
-    HpaRequests,
-    /// An Ingress that names a port its Service does not have.
-    IngressPort,
-    /// An Ingress that names a Service the namespace does not have.
-    IngressService,
-    /// An Ingress of a retired controller.
-    IngressToHttproute,
     /// A project in a cluster that ignores `NetworkPolicies`.
     NetworkPolicyNotEnforced,
     /// A service that every pod of the cluster can reach.
     NoNetworkPolicy,
     /// A Deployment whose rollout stays paused.
     PausedRollout,
-    /// A disruption budget that lets no pod stop.
-    PdbHeadroom,
-    /// Two disruption budgets on one pod.
-    PdbOverlap,
     /// A project's namespace without the Pod Security `warn` label.
     PodSecurityWarn,
-    /// A probe on a named port the container does not declare.
-    ProbePort,
     /// A project's namespace without Zeabur's `NetworkPolicy`.
     ProjectWithoutNetworkPolicy,
-    /// A container without CPU and memory requests, or without a memory limit.
-    ResourceLimits,
     /// An `IngressClass` of a retired controller.
     RetiredIngressController,
-    /// A rolling update whose new pod waits for the volume of the old one.
-    RolloutVolume,
     /// A Service that selects no pod.
     ServiceSelector,
     /// A `StatefulSet` whose governing Service does not exist.
@@ -121,37 +85,21 @@ impl GapRule {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::BindingNode => "binding-node",
             Self::BlockedConnection => "blocked-connection",
             Self::ClaimLost => "claim-lost",
-            Self::ConfigSubpath => "config-subpath",
-            Self::CronDeadline => "cron-deadline",
             Self::DanglingRoute => "dangling-route",
             Self::DatabaseWithoutBackup => "database-without-backup",
-            Self::DatabaseWithoutOperator => "database-without-operator",
             Self::DegradedVolume => "degraded-volume",
             Self::DnsEgress => "dns-egress",
             Self::EphemeralData => "ephemeral-data",
             Self::FaultedVolume => "faulted-volume",
-            Self::HealthChecks => "health-checks",
-            Self::HpaCapped => "hpa-capped",
-            Self::HpaConflict => "hpa-conflict",
             Self::HpaMetric => "hpa-metric",
-            Self::HpaRequests => "hpa-requests",
-            Self::IngressPort => "ingress-port",
-            Self::IngressService => "ingress-service",
-            Self::IngressToHttproute => "ingress-to-httproute",
             Self::NetworkPolicyNotEnforced => "network-policy-not-enforced",
             Self::NoNetworkPolicy => "no-network-policy",
             Self::PausedRollout => "paused-rollout",
-            Self::PdbHeadroom => "pdb-headroom",
-            Self::PdbOverlap => "pdb-overlap",
             Self::PodSecurityWarn => "pod-security-warn",
-            Self::ProbePort => "probe-port",
             Self::ProjectWithoutNetworkPolicy => "project-without-network-policy",
-            Self::ResourceLimits => "resource-limits",
             Self::RetiredIngressController => "retired-ingress-controller",
-            Self::RolloutVolume => "rollout-volume",
             Self::ServiceSelector => "service-selector",
             Self::StatefulService => "stateful-service",
             Self::StoreOpen => "store-open",
@@ -163,34 +111,18 @@ impl GapRule {
     #[must_use]
     pub const fn group(self) -> GapGroup {
         match self {
-            Self::EphemeralData
-            | Self::DatabaseWithoutOperator
-            | Self::DatabaseWithoutBackup
-            | Self::VolumeWithoutBackup => GapGroup::DataLoss,
-            Self::ResourceLimits
-            | Self::HealthChecks
-            | Self::HpaRequests
-            | Self::HpaCapped
-            | Self::HpaConflict
-            | Self::PdbHeadroom
-            | Self::PdbOverlap
-            | Self::RolloutVolume
-            | Self::CronDeadline
-            | Self::ConfigSubpath
-            | Self::BindingNode
-            | Self::IngressToHttproute
-            | Self::RetiredIngressController => GapGroup::Outage,
+            Self::EphemeralData | Self::DatabaseWithoutBackup | Self::VolumeWithoutBackup => {
+                GapGroup::DataLoss
+            }
             Self::NoNetworkPolicy
             | Self::ProjectWithoutNetworkPolicy
             | Self::PodSecurityWarn
             | Self::NetworkPolicyNotEnforced
-            | Self::StoreOpen => GapGroup::Security,
+            | Self::StoreOpen
+            | Self::RetiredIngressController => GapGroup::Security,
             Self::DanglingRoute
             | Self::ServiceSelector
-            | Self::IngressService
-            | Self::IngressPort
             | Self::StatefulService
-            | Self::ProbePort
             | Self::HpaMetric
             | Self::ClaimLost
             | Self::DegradedVolume
@@ -219,31 +151,13 @@ pub struct Citation {
     pub url: String,
 }
 
-/// How a gap is closed, and what it is closed on.
-///
-/// A case that changes a container carries the values its plan sets, and such a plan is never
-/// refused because of what the workload is: that is [`Fix::EditInTool`] or [`Fix::RecreateJob`].
-/// The values are absent when a person must choose them on the workload's page.
+/// Where a gap is closed, and on which object. It holds no value that a person would have to
+/// check: the form that it opens asks for those.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fix {
-    /// Set a container's CPU and memory.
-    SetResources {
-        /// The container's workload.
-        workload: WorkloadRef,
-        /// What the plan sets.
-        values: ResourceValues,
-    },
-    /// Add a readiness check to a container.
-    AddReadinessCheck {
-        /// The container's workload.
-        workload: WorkloadRef,
-        /// What the plan sets.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        values: Option<ReadinessValues>,
-    },
-    /// Create a NetworkPolicy that lets one service reach another.
+    /// Let one service reach another, where the connection rules of `workload` are.
     AllowConnection {
         /// The id of the service that connects.
         from: String,
@@ -251,16 +165,9 @@ pub enum Fix {
         to: String,
         /// The workload the policy selects, on the side that blocks the connection.
         workload: WorkloadRef,
-        /// The policy to create.
-        #[cfg_attr(feature = "openapi", schema(value_type = crate::object_schema::KubeObject))]
-        policy: Box<NetworkPolicy>,
     },
-    /// Create the NetworkPolicies the project lacks.
-    CreatePolicies {
-        /// The policies to create.
-        #[cfg_attr(feature = "openapi", schema(value_type = Vec<crate::object_schema::KubeObject>))]
-        policies: Vec<NetworkPolicy>,
-    },
+    /// Choose who can connect to the project, in its settings.
+    LimitConnections,
     /// Set the Pod Security `warn` label on the project's Namespace.
     WarnRestricted,
     /// Create the NetworkPolicy of a store from Zeabur Catalog.
@@ -296,11 +203,6 @@ pub enum Fix {
         /// The component's id.
         component: String,
     },
-    /// Replace an Ingress with an `HTTPRoute`.
-    MoveToHttpRoute {
-        /// The Ingress.
-        ingress: String,
-    },
     /// Change where a route leads.
     EditRoute {
         /// `Ingress` or `HTTPRoute`.
@@ -308,60 +210,10 @@ pub enum Fix {
         /// The route's name.
         route: String,
     },
-    /// Create a database that an operator runs, to copy the data into.
-    CreateDatabase {
-        /// The engine, as the create form names it.
-        engine: String,
-        /// The component from Zeabur Catalog that runs it.
-        component: String,
-    },
-    /// Change the workload in the tool that manages it. The tool would undo a change made here, so
-    /// a plan with one is refused.
-    EditInTool {
-        /// The tool.
-        tool: Tool,
-        /// The workload.
-        workload: WorkloadRef,
-    },
-    /// Create the Job again. Its pod template cannot change.
-    RecreateJob {
-        /// The Job.
-        workload: WorkloadRef,
-    },
     /// Give the cluster a network plugin that enforces NetworkPolicies.
     EnforceNetworkPolicies,
     /// A person decides; the gap's message and citations say about what.
     Manual,
-}
-
-/// Starting values for the CPU and memory requests and limits that a container does not set.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ResourceValues {
-    /// The container.
-    pub container: String,
-    /// Requests, by resource (`cpu`, `memory`).
-    pub requests: BTreeMap<String, String>,
-    /// Limits, the same way.
-    pub limits: BTreeMap<String, String>,
-    /// The memory the container uses now, in bytes, on the pod that uses the most. The suggested
-    /// memory rests on it. Absent when nothing measured it: the memory is a starting value.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory_used_bytes: Option<u64>,
-}
-
-/// A TCP readiness check on the port the Service sends traffic to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct ReadinessValues {
-    /// The container.
-    pub container: String,
-    /// The port.
-    pub port: i32,
-    /// Seconds between checks.
-    pub period_seconds: i32,
 }
 
 /// One finding of a rule.
@@ -461,10 +313,7 @@ mod tests {
         let broken = [
             GapRule::DanglingRoute,
             GapRule::ServiceSelector,
-            GapRule::IngressService,
-            GapRule::IngressPort,
             GapRule::StatefulService,
-            GapRule::ProbePort,
             GapRule::HpaMetric,
             GapRule::ClaimLost,
             GapRule::DegradedVolume,
@@ -476,9 +325,6 @@ mod tests {
         let suggestions = [
             (GapRule::EphemeralData, GapGroup::DataLoss),
             (GapRule::VolumeWithoutBackup, GapGroup::DataLoss),
-            (GapRule::ResourceLimits, GapGroup::Outage),
-            (GapRule::HealthChecks, GapGroup::Outage),
-            (GapRule::PdbHeadroom, GapGroup::Outage),
             (GapRule::ProjectWithoutNetworkPolicy, GapGroup::Security),
             (GapRule::PodSecurityWarn, GapGroup::Security),
             (GapRule::NetworkPolicyNotEnforced, GapGroup::Security),

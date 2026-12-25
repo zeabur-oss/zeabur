@@ -10,7 +10,6 @@ import { projectGapsQuery } from "@/api/queries"
 import { AttentionRow } from "@/components/attention-row"
 import { OpenComponentButton } from "@/components/component-installs"
 import { Citations } from "@/components/citations"
-import { OtherWay, SetDrawer } from "@/components/gap-settings"
 import { useDeploy } from "@/components/plan/deploy"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { usePlanner } from "@/components/plan/planner"
@@ -18,16 +17,8 @@ import { StoreFenceDialog } from "@/components/store-fence"
 import { useSentence, useT } from "@/i18n"
 import { yamlLink } from "@/lib/place"
 import { useOutside } from "@/lib/project-name"
-import { fixOf } from "@/model/fixes"
-import {
-  onlyRequests,
-  rowsOf,
-  skipChange,
-  stepOf,
-  warningsAbout,
-  type Step,
-  type SuggestionRow,
-} from "@/model/suggestions"
+import { connectionsForm, fixForm, type FixForm } from "@/model/fixes"
+import { rowsOf, skipChange, stepOf, warningsAbout, type SuggestionRow } from "@/model/suggestions"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
@@ -41,18 +32,18 @@ export function useRowText() {
   return (row: SuggestionRow): { title: string; why: string } => {
     const { rule, names, noun } = row
     const who = t("gap.who", names, noun)
-    const [title, why] = onlyRequests(row)
-      ? [t("gap.title.requests", who, names.length), t("gap.why.requests")]
-      : [t(`gap.title.${rule}`, who, names.length), t(`gap.why.${rule}`)]
+    const why = t(`gap.why.${rule}`)
     // The title has the count alone when there are many.
-    return { title, why: names.length > 2 ? t("gap.names", t("common.list", names), why) : why }
+    return {
+      title: t(`gap.title.${rule}`, who, names.length),
+      why: names.length > 2 ? t("gap.names", t("common.list", names), why) : why,
+    }
   }
 }
 
 interface RowProps {
   row: SuggestionRow
   project: string
-  document?: Schemas.Project
   /** Whether the person may change the project; without it the row only says what is missing. */
   editable: boolean
   /** Set when it is a problem of now. */
@@ -62,13 +53,13 @@ interface RowProps {
 }
 
 /** One suggestion with every service it is about, its button and the menu that skips it. */
-export function GapRow({ row, project, document, editable, health, skip }: RowProps) {
+export function GapRow({ row, project, editable, health, skip }: RowProps) {
   const { title, why } = useRowText()(row)
   return (
     <AttentionRow health={health} title={title} detail={why}>
       {editable ? (
         <div className="flex items-center gap-2">
-          <RowButton row={row} title={title} project={project} document={document} />
+          <RowButton row={row} title={title} project={project} />
           {skip ? <SkipMenu row={row} title={title} skip={skip} /> : null}
         </div>
       ) : null}
@@ -80,12 +71,11 @@ interface ButtonProps {
   row: SuggestionRow
   title: string
   project: string
-  document?: Schemas.Project
 }
 
 function RowButton(props: ButtonProps) {
   const t = useT()
-  const step = stepOf(props.row, props.document, t)
+  const step = stepOf(props.row, props.project)
   switch (step.as) {
     case "none":
       return null
@@ -101,27 +91,33 @@ function RowButton(props: ButtonProps) {
         </Link>
       )
     case "open":
-      return (
-        <Link {...step.form.link} className={outline}>
-          {t(step.form.label)}
-        </Link>
-      )
+      return <FormLink form={step.form} />
     case "install":
       return (
         <OpenComponentButton id={step.component} className={outline}>
           {t("gap.install")}
         </OpenComponentButton>
       )
-    case "plan":
-      return <PlanButton step={step} project={props.project} />
-    case "set":
-      return <SetButton step={step} {...props} />
+    case "warn":
+      return <WarnButton project={props.project} />
     case "look":
       return <LookButton {...props} />
   }
 }
 
-function PlanButton({ step, project }: { step: Extract<Step, { as: "plan" }>; project: string }) {
+function FormLink({ form, primary = false }: { form: FixForm; primary?: boolean }) {
+  const t = useT()
+  return (
+    <Link
+      {...form.link}
+      className={buttonVariants({ variant: primary ? "default" : "outline", size: "sm" })}
+    >
+      {t(form.label)}
+    </Link>
+  )
+}
+
+function WarnButton({ project }: { project: string }) {
   const t = useT()
   const planner = usePlanner(project)
   return (
@@ -129,32 +125,17 @@ function PlanButton({ step, project }: { step: Extract<Step, { as: "plan" }>; pr
       <Button
         variant="outline"
         size="sm"
-        onClick={() => planner.plan({ ...step.ask, via: "suggestion" })}
+        onClick={() =>
+          planner.plan({
+            title: t("fix.warnRestricted", project),
+            changes: [{ op: "warnRestricted" }],
+            via: "suggestion",
+          })
+        }
       >
-        {t(planWords[step.type] ?? "gap.do.look")}
+        {t("gap.turnOn")}
       </Button>
       {planner.dialog}
-    </>
-  )
-}
-
-function SetButton({ step, row, document }: ButtonProps & { step: Extract<Step, { as: "set" }> }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const requests = onlyRequests(row)
-  return (
-    <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        {t(requests ? "gap.do.requests" : `gap.do.${step.type}`)}
-      </Button>
-      {open && document ? (
-        <SetDrawer
-          step={step}
-          requests={requests}
-          project={document}
-          onClose={() => setOpen(false)}
-        />
-      ) : null}
     </>
   )
 }
@@ -165,22 +146,11 @@ function LookButton({ row, ...props }: ButtonProps) {
   return (
     <>
       <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-        {t("gap.do.look")}
+        {t("gap.look")}
       </Button>
       {open ? <LookDrawer {...props} gaps={row.gaps} onClose={() => setOpen(false)} /> : null}
     </>
   )
-}
-
-const planWords: Partial<
-  Record<
-    Schemas.Fix["type"],
-    "gap.do.createPolicies" | "gap.do.warnRestricted" | "gap.do.allowConnection"
-  >
-> = {
-  createPolicies: "gap.do.createPolicies",
-  warnRestricted: "gap.do.warnRestricted",
-  allowConnection: "gap.do.allowConnection",
 }
 
 function SkipMenu({ row, title, skip }: { row: SuggestionRow; title: string; skip: Skip }) {
@@ -254,13 +224,11 @@ function LookDrawer({
   title,
   gaps,
   project,
-  document,
   onClose,
 }: {
   title: string
   gaps: Schemas.Gap[]
   project: string
-  document?: Schemas.Project
   onClose: () => void
 }) {
   const t = useT()
@@ -276,7 +244,7 @@ function LookDrawer({
           <Button variant="ghost" size="sm" onClick={onClose}>
             {t("common.close")}
           </Button>
-          {alone ? <Ways gap={first} project={project} document={document} primary /> : null}
+          {alone ? <Ways gap={first} project={project} primary /> : null}
         </div>
       }
     >
@@ -288,7 +256,7 @@ function LookDrawer({
             <div key={gapKey(gap)} className="flex flex-col items-start gap-3 px-4 py-3">
               <Finding gap={gap} />
               <div className="flex flex-wrap gap-2">
-                <Ways gap={gap} project={project} document={document} />
+                <Ways gap={gap} project={project} />
               </div>
             </div>
           ))}
@@ -306,31 +274,25 @@ function Finding({ gap }: { gap: Schemas.Gap }) {
   return (
     <div className="flex flex-col items-start gap-1.5">
       <p className="type-body text-pretty text-secondary">{write(gap.message)}</p>
-      <OtherWay fix={gap.fix} />
       <Citations gap={gap} />
     </div>
   )
 }
 
-/** How a person can act on one finding: its change or its form, and the object's YAML. */
+/** How a person can act on one finding: its form, and the object's YAML. */
 function Ways({
   gap,
   project,
-  document,
   primary = false,
 }: {
   gap: Schemas.Gap
   project: string
-  document?: Schemas.Project
   /** In a drawer's footer, where the last button is the main one. */
   primary?: boolean
 }) {
   const t = useT()
-  const planner = usePlanner(project)
-  const { ask, form } = fixOf(gap, document, t)
-  const main = buttonVariants({ variant: primary ? "default" : "outline", size: "sm" })
-  const elsewhere = gap.fix.type === "editInTool" || gap.fix.type === "recreateJob"
-  const yaml = elsewhere ? undefined : yamlLink(project, gap.subject)
+  const form = fixForm(gap, project)
+  const yaml = yamlLink(project, gap.subject)
   return (
     <>
       {yaml ? (
@@ -338,20 +300,7 @@ function Ways({
           {t("gap.editYaml")}
         </Link>
       ) : null}
-      {ask ? (
-        <Button
-          variant={primary ? "default" : "outline"}
-          size="sm"
-          onClick={() => planner.plan({ ...ask, via: "suggestion" })}
-        >
-          {t(planWords[gap.fix.type] ?? "gap.do.look")}
-        </Button>
-      ) : form ? (
-        <Link {...form.link} className={main}>
-          {t(form.label)}
-        </Link>
-      ) : null}
-      {planner.dialog}
+      {form ? <FormLink form={form} primary={primary} /> : null}
     </>
   )
 }
@@ -375,14 +324,14 @@ function ClusterGapRow({ row }: { row: SuggestionRow }) {
   const [{ fix }] = row.gaps as [Schemas.ListedGap]
   let button: ReactNode = (
     <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-      {t("gap.do.look")}
+      {t("gap.look")}
     </Button>
   )
   // A store's policy plans through its own endpoint, one store at a time.
   if (fix.type === "fenceStore" && row.gaps.length === 1)
     button = (
       <Button variant="outline" size="sm" onClick={() => setOpen(fix.store)}>
-        {t("gap.do.createPolicies")}
+        {t("gap.limitConnections")}
       </Button>
     )
   if (fix.type === "installComponent")
@@ -434,16 +383,10 @@ function ClusterLook({
               <Finding gap={gap} />
               {fix.type === "fenceStore" ? (
                 <Button variant="outline" size="sm" onClick={() => onFence(fix.store)}>
-                  {t("gap.do.createPolicies")}
+                  {t("gap.limitConnections")}
                 </Button>
               ) : gap.subject.kind === "Namespace" ? (
-                <Link
-                  to="/projects/$project/suggestions"
-                  params={{ project: gap.subject.name }}
-                  className={outline}
-                >
-                  {t("project.viewSuggestions")}
-                </Link>
+                <FormLink form={connectionsForm(gap.subject.name)} />
               ) : null}
             </div>
           )

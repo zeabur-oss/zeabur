@@ -16338,55 +16338,16 @@ components:
     Fix:
       oneOf:
       - type: object
-        description: Set a container's CPU and memory.
-        required:
-        - workload
-        - values
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - setResources
-          values:
-            $ref: "#/components/schemas/ResourceValues"
-            description: What the plan sets.
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The container's workload.
-      - type: object
-        description: Add a readiness check to a container.
-        required:
-        - workload
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - addReadinessCheck
-          values:
-            oneOf:
-            - $ref: "#/components/schemas/ReadinessValues"
-              description: What the plan sets.
-            - type: "null"
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The container's workload.
-      - type: object
-        description: Create a NetworkPolicy that lets one service reach another.
+        description: Let one service reach another, where the connection rules of `workload` are.
         required:
         - from
         - to
         - workload
-        - policy
         - type
         properties:
           from:
             type: string
             description: The id of the service that connects.
-          policy:
-            $ref: "#/components/schemas/KubeObject"
-            description: The policy to create.
           to:
             type: string
             description: The id of the service it connects to.
@@ -16398,20 +16359,14 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload the policy selects, on the side that blocks the connection.
       - type: object
-        description: Create the NetworkPolicies the project lacks.
+        description: Choose who can connect to the project, in its settings.
         required:
-        - policies
         - type
         properties:
-          policies:
-            type: array
-            items:
-              $ref: "#/components/schemas/KubeObject"
-            description: The policies to create.
           type:
             type: string
             enum:
-            - createPolicies
+            - limitConnections
       - type: object
         description: Set the Pod Security `warn` label on the project's Namespace.
         required:
@@ -16506,19 +16461,6 @@ components:
             enum:
             - installComponent
       - type: object
-        description: Replace an Ingress with an `HTTPRoute`.
-        required:
-        - ingress
-        - type
-        properties:
-          ingress:
-            type: string
-            description: The Ingress.
-          type:
-            type: string
-            enum:
-            - moveToHttpRoute
-      - type: object
         description: Change where a route leads.
         required:
         - kind
@@ -16535,55 +16477,6 @@ components:
             type: string
             enum:
             - editRoute
-      - type: object
-        description: Create a database that an operator runs, to copy the data into.
-        required:
-        - engine
-        - component
-        - type
-        properties:
-          component:
-            type: string
-            description: The component from Zeabur Catalog that runs it.
-          engine:
-            type: string
-            description: The engine, as the create form names it.
-          type:
-            type: string
-            enum:
-            - createDatabase
-      - type: object
-        description: |-
-          Change the workload in the tool that manages it. The tool would undo a change made here, so
-          a plan with one is refused.
-        required:
-        - tool
-        - workload
-        - type
-        properties:
-          tool:
-            $ref: "#/components/schemas/Tool"
-            description: The tool.
-          type:
-            type: string
-            enum:
-            - editInTool
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The workload.
-      - type: object
-        description: Create the Job again. Its pod template cannot change.
-        required:
-        - workload
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - recreateJob
-          workload:
-            $ref: "#/components/schemas/WorkloadRef"
-            description: The Job.
       - type: object
         description: Give the cluster a network plugin that enforces NetworkPolicies.
         required:
@@ -16603,11 +16496,8 @@ components:
             enum:
             - manual
       description: |-
-        How a gap is closed, and what it is closed on.
-
-        A case that changes a container carries the values its plan sets, and such a plan is never
-        refused because of what the workload is: that is [`Fix::EditInTool`] or [`Fix::RecreateJob`].
-        The values are absent when a person must choose them on the workload's page.
+        Where a gap is closed, and on which object. It holds no value that a person would have to
+        check: the form that it opens asks for those.
     Fixer:
       type: string
       description: Who can remove the cause.
@@ -16657,7 +16547,6 @@ components:
       enum:
       - broken
       - dataLoss
-      - outage
       - security
     GapList:
       type: object
@@ -16680,37 +16569,21 @@ components:
       type: string
       description: The rule a gap comes from. It is in the API by its name in kebab case.
       enum:
-      - binding-node
       - blocked-connection
       - claim-lost
-      - config-subpath
-      - cron-deadline
       - dangling-route
       - database-without-backup
-      - database-without-operator
       - degraded-volume
       - dns-egress
       - ephemeral-data
       - faulted-volume
-      - health-checks
-      - hpa-capped
-      - hpa-conflict
       - hpa-metric
-      - hpa-requests
-      - ingress-port
-      - ingress-service
-      - ingress-to-httproute
       - network-policy-not-enforced
       - no-network-policy
       - paused-rollout
-      - pdb-headroom
-      - pdb-overlap
       - pod-security-warn
-      - probe-port
       - project-without-network-policy
-      - resource-limits
       - retired-ingress-controller
-      - rollout-volume
       - service-selector
       - stateful-service
       - store-open
@@ -21883,7 +21756,7 @@ components:
             type: array
             items:
               $ref: "#/components/schemas/Gap"
-            description: "What the workloads it creates miss: resource requests and limits, health checks."
+            description: The databases it creates whose data goes with their container.
           preview:
             $ref: "#/components/schemas/Preview"
             description: |-
@@ -24903,25 +24776,6 @@ components:
       - current
       - inProgress
       - failed
-    ReadinessValues:
-      type: object
-      description: A TCP readiness check on the port the Service sends traffic to.
-      required:
-      - container
-      - port
-      - periodSeconds
-      properties:
-        container:
-          type: string
-          description: The container.
-        periodSeconds:
-          type: integer
-          format: int32
-          description: Seconds between checks.
-        port:
-          type: integer
-          format: int32
-          description: The port.
     ReadmeBlock:
       oneOf:
       - type: object
@@ -25801,42 +25655,6 @@ components:
         version:
           type: string
           description: The version.
-    ResourceValues:
-      type: object
-      description: >-
-        Starting values for the CPU and memory requests and limits that a container
-        does not set.
-      required:
-      - container
-      - requests
-      - limits
-      properties:
-        container:
-          type: string
-          description: The container.
-        limits:
-          type: object
-          description: Limits, the same way.
-          additionalProperties:
-            type: string
-          propertyNames:
-            type: string
-        memoryUsedBytes:
-          type:
-          - integer
-          - "null"
-          format: int64
-          description: |-
-            The memory the container uses now, in bytes, on the pod that uses the most. The suggested
-            memory rests on it. Absent when nothing measured it: the memory is a starting value.
-          minimum: 0
-        requests:
-          type: object
-          description: Requests, by resource (`cpu`, `memory`).
-          additionalProperties:
-            type: string
-          propertyNames:
-            type: string
     Resources:
       type: object
       description: CPU and memory.

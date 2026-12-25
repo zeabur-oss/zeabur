@@ -19,7 +19,7 @@ import { useOutside } from "@/lib/project-name"
 import { partial } from "@/model/problems"
 import { outages, unlisted, type DatabaseRow, type DiskRow } from "@/model/project-backups"
 import type { Project, Service } from "@/model/service"
-import { groups, isBroken, open, rowsOf, type SuggestionRow } from "@/model/suggestions"
+import { isBroken, open, rowsOf, suggestionsOf, type SuggestionRow } from "@/model/suggestions"
 import { AttentionRow } from "@/components/attention-row"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
 import { useBackupRows } from "@/routes/project/use-backup-rows"
@@ -142,20 +142,12 @@ function useProblems(project: string) {
   }
 }
 
-/** What the server's rules found, for what a person manages here: problems, and suggestions by the
- * groups of their page. */
+/** What the server's rules found, for what a person manages here. */
 function useGapRows(project: string, data: Project) {
   const outside = useOutside(project)
   const gaps = open(useQuery(projectGapsQuery(project)).data?.items ?? [])
   if (outside) return { broken: [], suggestions: [] }
-  const rows = rowsOf(
-    gaps.filter((gap) => !isBroken(gap)),
-    data,
-  )
-  return {
-    broken: rowsOf(gaps.filter(isBroken), data),
-    suggestions: groups.flatMap((group) => rows.filter((row) => row.group === group)),
-  }
+  return { broken: rowsOf(gaps.filter(isBroken), data), suggestions: suggestionsOf(gaps, data) }
 }
 
 function Attention({ project, data, className, backups }: Props & { backups: BackupLine[] }) {
@@ -170,14 +162,7 @@ function Attention({ project, data, className, backups }: Props & { backups: Bac
       <Rows project={project} problems={problems} services={services} backups={backups} />
       <ul className="divide-y divide-v2-border empty:hidden">
         {broken.map((row) => (
-          <GapRow
-            key={row.rule}
-            row={row}
-            project={project}
-            document={data}
-            editable={editable}
-            health="warn"
-          />
+          <GapRow key={row.rule} row={row} project={project} editable={editable} health="warn" />
         ))}
         {suggestions.length > 0 ? <Suggestions project={project} rows={suggestions} /> : null}
       </ul>

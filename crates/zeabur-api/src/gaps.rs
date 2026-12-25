@@ -27,17 +27,14 @@ use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
-    ProjectPolicy, cluster_gaps, databases_without_operator, evaluate, pod_security_warn,
-    policies_not_enforced, retired_classes, suggest_memory_by_use,
+    ProjectPolicy, cluster_gaps, evaluate, pod_security_warn, policies_not_enforced,
 };
 use zeabur_kube::k8s_openapi::api::networking::v1::IngressClass;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
-use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{Gap, GapGroup, GapRule, SkippedSuggestions};
 
-use crate::cluster::modules;
-use crate::error::{ApiError, Problems, get_read, list_of, project_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -77,32 +74,17 @@ impl ListedGap {
     }
 }
 
-/// The cluster-wide facts the rules need, and the refused reads.
-struct Facts {
-    classes: Vec<IngressClassFact>,
-    /// `None` when the person may not list them.
-    gateways: Option<Vec<GatewayRef>>,
-    unreadable: Vec<Status>,
-}
-
 fn ingress_classes() -> ResourceRef {
     ResourceRef::new("networking.k8s.io", "v1", "ingressclasses", "IngressClass")
 }
 
-async fn facts(cluster: &dyn Cluster) -> Result<Facts, ApiError> {
-    let mut unreadable = Vec::new();
-    let classes = ingress_class_facts(cluster, &mut unreadable).await?;
-    // Refused (`None`): the rules run as if no Gateway were served and none says one is
-    // missing; the plan names the refusal when a route is written.
-    let gateways = cluster
+/// The Gateways of every namespace. `None` when the person may not list them: no rule says then
+/// that one is missing, and the plan names the refusal when a route is written.
+async fn gateways(cluster: &dyn Cluster) -> Result<Option<Vec<GatewayRef>>, ApiError> {
+    cluster
         .gateways()
         .await
-        .map_err(|other| ApiError::from(other.into_problem("Gateways")))?;
-    Ok(Facts {
-        classes,
-        gateways,
-        unreadable,
-    })
+        .map_err(|other| ApiError::from(other.into_problem("Gateways")))
 }
 
 /// The cluster's `IngressClasses`; a refusal is added to `unreadable` and gives none.
@@ -165,15 +147,15 @@ pub(crate) async fn project(
 ) -> Result<Json<GapList>, ApiError> {
     let cluster = cluster.as_ref();
     let namespace = ResourceRef::new("", "v1", "namespaces", "Namespace");
-    let (objects, facts, namespace, distribution_ignores) = futures_util::join!(
+    let (objects, gateways, namespace, distribution_ignores) = futures_util::join!(
         cluster.namespace_objects(&project),
-        facts(cluster),
+        gateways(cluster),
         cluster.get_object(&namespace, None, &project),
         distribution_ignores_policies(cluster),
     );
     let objects = objects
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
-    let facts = facts?;
+    let gateways = gateways?;
     let http_routes = objects.http_routes.clone();
     let (snapshot, mut unreadable) = crate::projects::snapshot(objects, (state.clock)());
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
@@ -196,7 +178,6 @@ pub(crate) async fn project(
         &project,
         &snapshot,
         &projection,
-        &http_routes,
         &mut unreadable,
     )
     .await?;
@@ -233,11 +214,9 @@ pub(crate) async fn project(
     });
     let traits = ClusterTraits {
         workloads_incomplete,
-        delayed_classes: delayed_classes(cluster, &snapshot, &mut unreadable).await?,
-        retired_ingress_classes: retired_classes(&facts.classes),
-        gateways: facts.gateways,
+        gateways,
     };
-    let mut gaps = evaluate(
+    let gaps = evaluate(
         &BUILTIN,
         &Input {
             project: &projection,
@@ -248,8 +227,6 @@ pub(crate) async fn project(
         },
         found,
     );
-    suggest_measured_memory(cluster, &project, &projection, &mut gaps).await;
-    unreadable.extend(facts.unreadable);
     let skips = SkippedSuggestions::from_annotations(namespace.annotations.as_ref());
     Ok(Json(GapList {
         items: gaps
@@ -260,95 +237,16 @@ pub(crate) async fn project(
     }))
 }
 
-/// Gives the memory limits that `gaps` suggest the use of now, read only when one is missing.
-/// Without metrics-server the starting values stay, and say that nothing measured them.
-async fn suggest_measured_memory(
-    cluster: &dyn Cluster,
-    project: &str,
-    projection: &zeabur_model::Project,
-    gaps: &mut [Gap],
-) {
-    if !gaps.iter().any(|gap| gap.rule == GapRule::ResourceLimits) {
-        return;
-    }
-    let used = memory_used(cluster, project).await;
-    suggest_memory_by_use(gaps, |workload, container| {
-        let service = projection
-            .services
-            .iter()
-            .find(|s| s.workload.kind == workload.kind && s.workload.name == workload.name)?;
-        let pods = service.pods.iter();
-        pods.filter_map(|pod| used.get(&(pod.name.clone(), container.to_owned())))
-            .max()
-            .copied()
-    });
-}
-
-/// The memory each container of each pod uses now, in bytes. Empty when nothing measures it.
-async fn memory_used(cluster: &dyn Cluster, project: &str) -> BTreeMap<(String, String), u64> {
-    use zeabur_modules::metrics_server::{POD_METRICS, pod_usage};
-    let read = modules::read_metrics(cluster, &POD_METRICS, Some(project)).await;
-    let samples = modules::measured(read, |objects| {
-        Ok(pod_usage(&zeabur_modules::try_parsed_all(objects)?))
-    });
-    samples
-        .into_iter()
-        .flatten()
-        .flat_map(|pod| {
-            pod.containers.into_iter().filter_map(move |container| {
-                let bytes = zeabur_core::quantity::bytes(&container.memory)?;
-                Some(((pod.pod.clone(), container.name), bytes))
-            })
-        })
-        .collect()
-}
-
-/// A bound claim or a normal scheduler path needs no extra cluster read.
-async fn delayed_classes(
-    cluster: &dyn Cluster,
-    snapshot: &zeabur_graph::Snapshot,
-    unreadable: &mut Vec<Status>,
-) -> Result<BTreeSet<String>, ApiError> {
-    use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
-    if !snapshot
-        .persistent_volume_claims
-        .iter()
-        .any(|p| p.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Pending"))
-        || !zeabur_graph::workloads(snapshot)
-            .iter()
-            .any(|w| w.pod_spec().is_some_and(|p| p.node_name.is_some()))
-    {
-        return Ok(BTreeSet::new());
-    }
-    let classes = match cluster.list::<StorageClass>(None).await {
-        Ok(list) => list,
-        Err(e) => {
-            unreadable.push(
-                e.into_unreadable(list_of::<StorageClass>(None))
-                    .map_err(|e| ApiError::from(e.into_problem("StorageClasses")))?
-                    .into_status(),
-            );
-            return Ok(BTreeSet::new());
-        }
-    };
-    Ok(classes
-        .into_iter()
-        .filter(|c| c.volume_binding_mode.as_deref() == Some("WaitForFirstConsumer"))
-        .filter_map(|c| c.metadata.name)
-        .collect())
-}
-
 /// The gaps the modules find in `project`: NetworkPolicy blocking a connection the
-/// project's variables imply, services no NetworkPolicy protects, claims or databases no
-/// backup schedule covers, and databases without an operator or a backup. Their reads are the
-/// person's; a refused read is named in `unreadable` and its rule has nothing to say.
+/// project's variables imply, services that no NetworkPolicy isolates, and claims or databases that
+/// no backup schedule covers. Their reads are the person's; a refused read is named in `unreadable`
+/// and its rule has nothing to say.
 async fn module_findings(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
     project: &str,
     snapshot: &zeabur_graph::Snapshot,
     projection: &zeabur_model::Project,
-    http_routes: &[HttpRoute],
     unreadable: &mut Vec<Status>,
 ) -> Result<Vec<Gap>, ApiError> {
     let mut found = Vec::new();
@@ -360,22 +258,11 @@ async fn module_findings(
     )
     .await?
     {
-        use zeabur_modules::network_policy::{self, Exposed};
+        use zeabur_modules::network_policy;
         let reachability = network_policy::reachability(facts.input());
         found.extend(network_policy::dns_gaps(&reachability));
-        found.extend(network_policy::gaps(
-            project,
-            &reachability,
-            &facts.workloads,
-        ));
-        let (routed, published) = crate::projects::network_policy::exposed(projection, http_routes);
-        found.extend(network_policy::unprotected(
-            facts.input(),
-            Exposed {
-                routed: &routed,
-                published: &published,
-            },
-        ));
+        found.extend(network_policy::gaps(&reachability, &facts.workloads));
+        found.extend(network_policy::unprotected(project, &reachability));
     }
     // Without the claims nothing is known of their backups; `unreadable` names the refusal.
     if !unreadable
@@ -397,12 +284,6 @@ async fn module_findings(
             },
             |claim| claim_owner(projection, claim),
         ));
-        let claims: Vec<&str> = zeabur_modules::backups::unscheduled(&backups.coverage)
-            .into_iter()
-            .filter(|c| c.target.kind == zeabur_modules::backups::TargetKind::Volume)
-            .map(|c| c.target.name.as_str())
-            .collect();
-        found.extend(databases_without_operator(projection, &claims));
         unreadable.extend(backups.errors);
     }
     found.extend(longhorn_findings(cluster, project, snapshot, projection).await?);
@@ -615,15 +496,16 @@ pub(crate) async fn cluster(
     Person(cluster): Person,
 ) -> Result<Json<GapList>, ApiError> {
     let cluster = cluster.as_ref();
-    let mut facts = facts(cluster).await?;
-    let (namespaces, policies) = namespace_facts(cluster, &mut facts.unreadable).await?;
-    let stores = open_stores(cluster, &state, policies.as_ref(), &mut facts.unreadable).await;
+    let mut unreadable = Vec::new();
+    let classes = ingress_class_facts(cluster, &mut unreadable).await?;
+    let (namespaces, policies) = namespace_facts(cluster, &mut unreadable).await?;
+    let stores = open_stores(cluster, &state, policies.as_ref(), &mut unreadable).await;
     Ok(Json(GapList {
-        items: cluster_gaps(&facts.classes, &namespaces, &stores)
+        items: cluster_gaps(&classes, &namespaces, &stores)
             .into_iter()
             .map(|gap| ListedGap::new(gap, &SkippedSuggestions::default()))
             .collect(),
-        errors: facts.unreadable,
+        errors: unreadable,
     }))
 }
 

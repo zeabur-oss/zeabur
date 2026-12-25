@@ -74,18 +74,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn the_advised_operator_is_the_one_that_runs_the_engine() {
-        for operator in &zeabur_gaps::OPERATORS {
-            let provider = zeabur_modules::databases::PROVIDERS
-                .iter()
-                .find(|p| p.module.component == Some(operator.component))
-                .unwrap_or_else(|| panic!("no provider for {}", operator.component));
-            assert_eq!(
-                serde_json::to_value(provider.engine).unwrap(),
-                operator.engine
-            );
-        }
-    }
 }

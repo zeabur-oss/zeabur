@@ -334,8 +334,8 @@ mod tests {
 
     use serde_json::{Value, from_value, json, to_value};
     use zeabur_api::access::SingleCluster;
+    use zeabur_kube::NamespaceObjects;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{NamespaceObjects, ServedResource};
     use zeabur_model::GapRule;
 
     use super::*;
@@ -351,7 +351,8 @@ mod tests {
         ))
     }
 
-    /// The namespace `shop`, which has no Zeabur label, with a PostgreSQL StatefulSet on a volume.
+    /// The namespace `shop`, which has no Zeabur label, with a PostgreSQL StatefulSet whose volume
+    /// is not where the data is.
     fn cluster() -> MemoryCluster {
         let db = json!({
             "metadata": {"name": "db", "namespace": "shop", "uid": "1"},
@@ -361,7 +362,7 @@ mod tests {
                 "template": {"metadata": {"labels": {"app": "db"}},
                     "spec": {"containers": [{"name": "db", "image": "postgres:17",
                         "volumeMounts": [{"name": "data",
-                            "mountPath": "/var/lib/postgresql/data"}]}]}}},
+                            "mountPath": "/backup"}]}]}}},
             "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1},
         });
         let claim = json!({"metadata": {"name": "data-db-0", "namespace": "shop",
@@ -400,26 +401,20 @@ mod tests {
     #[tokio::test]
     async fn a_namespace_that_is_no_project_gives_its_gaps() {
         let report = lint(&api(&cluster()), None).await.unwrap();
-        assert!(
-            rules(&report).contains(&"database-without-operator"),
-            "{report:#?}"
-        );
+        assert!(rules(&report).contains(&"ephemeral-data"), "{report:#?}");
         let found = report
             .findings
             .iter()
-            .find(
-                |f| matches!(&f.found, Found::Gap(g) if g.rule == GapRule::DatabaseWithoutOperator),
-            )
+            .find(|f| matches!(&f.found, Found::Gap(g) if g.rule == GapRule::EphemeralData))
             .unwrap();
         let json = to_value(found).unwrap();
-        assert_eq!(json["level"], "advice");
+        assert_eq!(json["level"], "warning");
         assert_eq!(json["namespace"], "shop");
         assert_eq!(json["gap"]["subject"]["name"], "db");
-        assert_eq!(json["gap"]["fix"]["component"], "cloudnative-pg");
         assert!(
             report
                 .text()
-                .contains("advice   shop: database-without-operator: StatefulSet db"),
+                .contains("warning  shop: ephemeral-data: StatefulSet db"),
             "{}",
             report.text()
         );
@@ -440,31 +435,6 @@ mod tests {
                 .extend([component("observability", false), component("tools", true)]);
         });
         assert_eq!(readable(&api(&cluster)).await.unwrap(), ["tools", "shop"]);
-    }
-
-    #[tokio::test]
-    async fn a_k8up_schedule_for_the_volume_ends_the_advice() {
-        let cluster = cluster();
-        cluster.update(|s| {
-            for (resource, kind) in [("schedules", "Schedule"), ("backups", "Backup")] {
-                s.served.push(ServedResource::readable(
-                    "k8up.io", "v1", resource, kind, true,
-                ));
-            }
-            s.dynamic.push(
-                from_value(json!({
-                    "apiVersion": "k8up.io/v1", "kind": "Schedule",
-                    "metadata": {"name": "nightly", "namespace": "shop"},
-                    "spec": {"backup": {"schedule": "0 2 * * *"}},
-                }))
-                .unwrap(),
-            );
-        });
-        let report = lint(&api(&cluster), Some("shop")).await.unwrap();
-        assert!(
-            !rules(&report).contains(&"database-without-operator"),
-            "{report:#?}"
-        );
     }
 
     #[tokio::test]
@@ -543,7 +513,7 @@ mod tests {
             namespace: None,
             service: None,
             found: Found::Gap(Gap {
-                rule: GapRule::ResourceLimits,
+                rule: GapRule::EphemeralData,
                 severity: Severity::Advice,
                 subject: zeabur_model::ObjectReference::object("Node", "a"),
                 service: None,
