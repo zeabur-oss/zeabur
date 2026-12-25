@@ -25,6 +25,7 @@
 //!
 //! [nagios]: https://nagios-plugins.org/doc/guidelines.html
 
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 use futures_util::StreamExt as _;
@@ -37,7 +38,7 @@ use zeabur_catalog::ComponentUpgrade;
 use zeabur_catalog::versions::UpgradeState;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::denied::Denied;
-use zeabur_model::{FixKind, Health};
+use zeabur_model::{Fix, Gap, Health};
 
 use crate::failure::Failure;
 use crate::in_process::InProcess;
@@ -467,6 +468,56 @@ fn components(answer: &Result<CapabilityList, Box<Problem>>) -> Check {
     check
 }
 
+/// What a gap found, as one line: `<rule>: <kind> <name> (<params>)`.
+pub(crate) fn gap_finding(gap: &Gap) -> String {
+    let finding = format!("{}: {} {}", gap.rule, gap.subject.kind, gap.subject.name);
+    with_params(finding, &gap.message.params)
+}
+
+/// `text`, then the parameters in parentheses when there are any.
+pub(crate) fn with_params(text: String, params: &BTreeMap<String, String>) -> String {
+    if params.is_empty() {
+        return text;
+    }
+    let params: Vec<String> = params.iter().map(|(k, v)| format!("{k} {v}")).collect();
+    format!("{text} ({})", params.join(", "))
+}
+
+/// How a gap is closed, with the first source it rests on.
+pub(crate) fn gap_fix(gap: &Gap) -> String {
+    let how = match &gap.fix {
+        Fix::EnforceNetworkPolicies => {
+            "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
+        }
+        Fix::InstallComponent { component } => format!("install {component}"),
+        Fix::CreatePolicies { .. } => {
+            "create the project's NetworkPolicy in `zeaburctl ui`".to_owned()
+        }
+        Fix::FenceStore { store } => {
+            format!("create the NetworkPolicy {store} in `zeaburctl ui`")
+        }
+        Fix::CreateDatabase { engine, .. } => {
+            format!("create a {engine} database in `zeaburctl ui`, then copy the data into it")
+        }
+        Fix::SetResources { .. }
+        | Fix::AddReadinessCheck { .. }
+        | Fix::AddVolume { .. }
+        | Fix::AllowConnection { .. }
+        | Fix::WarnRestricted
+        | Fix::BackUpDatabase { .. }
+        | Fix::BackUpVolume { .. }
+        | Fix::BackUpCluster
+        | Fix::SeeVolumeHealth { .. }
+        | Fix::MoveToHttpRoute { .. }
+        | Fix::EditRoute { .. }
+        | Fix::Manual => "see the suggestion in `zeaburctl ui`".to_owned(),
+    };
+    match gap.citations.first() {
+        Some(citation) => format!("{how} ({})", citation.url),
+        None => how,
+    }
+}
+
 /// What the cluster itself is missing, from `GET /cluster/gaps`.
 fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
     const NAME: &str = "cluster-gaps";
@@ -479,30 +530,8 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
         if gap.severity == zeabur_model::Severity::Warning {
             check.raise(Status::Warning);
         }
-        let params: Vec<String> = gap
-            .message
-            .params
-            .iter()
-            .map(|(k, v)| format!("{k} {v}"))
-            .collect();
-        let finding = format!("{}: {} {}", gap.rule, gap.subject.kind, gap.subject.name);
-        check.findings.push(if params.is_empty() {
-            finding
-        } else {
-            format!("{finding} ({})", params.join(", "))
-        });
-        let how = match gap.fix.kind {
-            FixKind::Manual if gap.fix.id == "networkPolicy.enableEnforcement" => {
-                "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
-            }
-            FixKind::Manual => format!("ask the cluster administrator to handle {}", gap.fix.id),
-            FixKind::Install => format!("install {}", gap.fix.id),
-            FixKind::Plan => format!("apply the {} plan in `zeaburctl ui`", gap.fix.id),
-        };
-        match gap.citations.first() {
-            Some(citation) => check.add_fix(&format!("{how} ({})", citation.url)),
-            None => check.add_fix(&how),
-        }
+        check.findings.push(gap_finding(gap));
+        check.add_fix(&gap_fix(gap));
     }
     if gaps.items.is_empty() && !gaps.errors.is_empty() {
         check.status = Status::Skipped;
@@ -704,7 +733,7 @@ fn unreadable(check: &mut Check, refused: &[zeabur_core::problem::Status]) {
 
 /// A refused request as the rule that allows it: `get oauthclients.identity.zeabur.com/zeabur
 /// in zeabur-identity`.
-fn rule(denied: &Denied) -> String {
+pub(crate) fn rule(denied: &Denied) -> String {
     let group = Some(denied.group.as_str())
         .filter(|g| !g.is_empty())
         .map_or_else(String::new, |g| format!(".{g}"));
@@ -722,10 +751,9 @@ fn rule(denied: &Denied) -> String {
     )
 }
 
-/// A problem's `detail`, or its title when it has none.
 /// The failure of `examine`: `cannot_check` when the cluster forbids the read, `unreachable`
 /// otherwise.
-fn examine_failure(problem: &Problem) -> Failure {
+pub(crate) fn examine_failure(problem: &Problem) -> Failure {
     if problem.kind == Kind::Forbidden {
         Failure::cannot_check(format!("cannot read the cluster: {}", detail(problem)))
     } else {
@@ -733,7 +761,8 @@ fn examine_failure(problem: &Problem) -> Failure {
     }
 }
 
-fn detail(problem: &Problem) -> String {
+/// A problem's `detail`, or its title when it has none.
+pub(crate) fn detail(problem: &Problem) -> String {
     if problem.detail.is_empty() {
         problem.title.clone()
     } else {

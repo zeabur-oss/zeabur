@@ -8,11 +8,7 @@
       "key": "gap.danglingRoute.noService",
       "params": {"kind": "HTTPRoute", "route": "web-route", "services": "frontned"}
     },
-    "fix": {
-      "kind": "plan",
-      "id": "domains.backend",
-      "params": {"kind": "HTTPRoute", "route": "web-route", "existing": "api,web"}
-    }
+    "fix": {"type": "editRoute", "kind": "HTTPRoute", "route": "web-route"}
   },
   {
     "rule": "dangling-route",
@@ -23,10 +19,6 @@
       "key": "gap.danglingRoute.noService",
       "params": {"kind": "Ingress", "route": "storefront", "services": "fallback,frontend"}
     },
-    "fix": {
-      "kind": "plan",
-      "id": "domains.backend",
-      "params": {"kind": "Ingress", "route": "storefront", "existing": "api,web"}
-    }
+    "fix": {"type": "editRoute", "kind": "Ingress", "route": "storefront"}
   }
 ]

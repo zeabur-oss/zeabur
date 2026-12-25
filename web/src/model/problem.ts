@@ -2,7 +2,7 @@
 // folded unless it is the only place that says what went wrong.
 import type { Problem, Schemas } from "@/api/client"
 import { inServerLanguage, writeSentence, type Locale, type Translate } from "@/i18n"
-import { en } from "@/i18n/en"
+import { fixes } from "@/i18n/en-fixes"
 
 type Kind = Schemas.Kind
 
@@ -80,7 +80,7 @@ export function problemText(t: Translate, locale: Locale, problem: ReadProblem):
   const detailShown =
     !keyedWhy && (detailExplains.has(kind) || (refusal && problem.denied === undefined))
   // An unkeyed fix is English only: shown in English, else folded.
-  const ownFix = !problem.fixKey && problem.fix !== en[`problem.fix.${kind}`]
+  const ownFix = !problem.fixKey && problem.fix !== fixes[`problem.fix.${kind}`]
   const keyedFix = problem.fixKey ? writeSentence(t, problem.fixKey) : undefined
   const fix =
     keyedFix ?? (ownFix && inServerLanguage(locale) ? problem.fix : t(`problem.fix.${kind}`))

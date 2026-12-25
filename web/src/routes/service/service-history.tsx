@@ -7,13 +7,11 @@ import { releasesQuery, usageQuery } from "@/api/queries"
 import { More } from "@/components/bits"
 import { FactValue, LineButton, OverviewFact } from "@/components/overview-card"
 import { Explain } from "@/components/section"
-import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { podLogsLink } from "@/lib/place"
-import { isNotInstalled, unreadError } from "@/lib/status"
 import { datedReleases, lastStops, wentBack } from "@/model/recent"
 import { shortPodName, type Pod, type Service } from "@/model/service"
-import { measured, sumUsage, templateAmounts, type Amount } from "@/model/usage"
+import { measured, sumUsage, templateAmounts, usageState, type Amount } from "@/model/usage"
 import type { ServicePlace } from "@/routes/search"
 import {
   NearLimit,
@@ -114,7 +112,7 @@ export function ServiceHistory({
   )
 }
 
-/** Live memory and CPU, where no metrics store draws them over time. */
+/** Live memory and CPU where no metrics store draws them over time, or why they are not known. */
 export function UsageFacts({
   project,
   pods,
@@ -130,16 +128,15 @@ export function UsageFacts({
 }) {
   const t = useT()
   const usage = useQuery(usageQuery(project))
-  const error = usage.data ? unreadError(usage.data.pods) : undefined
-  if (usage.isError || (error && !isNotInstalled(error)))
+  const state = usageState(usage)
+  if (state && state !== "installed") {
+    const why = t(`usage.why.${state}`)
     return (
-      <OverviewFact label={t("recent.usage")}>
-        <FactValue>
-          <StatusDot health="warn" />
-          <span className="text-secondary">{t("recent.usageFailed")}</span>
-        </FactValue>
+      <OverviewFact label={t("usage.label")}>
+        {onOpen ? <LineButton onClick={onOpen}>{why}</LineButton> : <FactValue>{why}</FactValue>}
       </OverviewFact>
     )
+  }
   const sum = usage.data && sumUsage(measured({ pods }, usage.data))
   if (!sum?.pods) return null
   return (["memory", "cpu"] as const).map((kind) => (

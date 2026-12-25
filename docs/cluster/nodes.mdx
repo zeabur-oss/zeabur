@@ -44,6 +44,32 @@ etcd needs a majority of the servers that manage the cluster. To keep running wi
 
 A K3s cluster that Zeatend set up starts with one such server, which keeps the cluster's data in SQLite. When it goes down, the control plane stops until it returns. Before you add a second one, [move the data to etcd](https://oss.zeabur.com/docs/zeatend/operations/add-nodes/#add-k3s-servers). The move can't be undone.
 
+## Reserve a node for chosen services
+
+By default, any service can run on a node with room. To keep a node for some of them, such as a GPU server or one for databases, open the server, click **Edit** next to **Who can use it**, and select **Only chosen services**. The services running there are selected already; clear the others and add more by name.
+
+For services on the node that you didn't select, choose whether they **stay for now**, until their replicas are next replaced, or **move out now**. Moving out stops their replicas at once.
+
+**Review changes** lists the effects before anything is written:
+
+- Selected services get new replicas, because their settings change. A service with one replica that can't run beside its replacement, such as a database, stops for a short time.
+- Parts of the system on the node, such as metrics or volume drivers, are affected when their own settings don't allow the reserved node.
+- A selected service can use the node, but can still run on other nodes too.
+
+A service that Helm, Argo CD, or Flux manages can't be selected here, because the tool would write its settings back. Add the toleration below to its chart or Git repository instead.
+
+Zeabur OSS writes the taint `dedicated=<node>:NoSchedule` on the node, or `NoExecute` for **move out now**, and a matching toleration on each selected service.
+
+Zeabur OSS never changes the taints that other tools set, such as `nvidia.com/gpu`; the drawer lists them. A selected service gets a toleration for those too, so it can also run on other nodes with the same taint.
+
+When you select **All services** again, Zeabur OSS removes only its own taint. The tolerations stay on the services, so nothing restarts. If another tool's taint is still on the node, only services that tolerate it can start there.
+
+If someone already set another `dedicated` taint on the node with the same effect, remove it with kubectl before you reserve the node here.
+
+## Label a node
+
+Services can [choose nodes by label](../configure/service-settings.mdx#choose-the-servers). Open the server and click **Edit** next to **Labels**. Labels that Kubernetes, K3s, or RKE2 set aren't shown, and a change keeps them. Changing a label doesn't move running replicas. If a service needs a label that you remove, its next replica stays `Pending` until a node has it.
+
 ## Take a node down for maintenance
 
 ### Reboot only
@@ -64,7 +90,7 @@ Click **Maintain** and select **Move the replicas to other servers**. The drawer
 
 - A service whose volume is only on this server can't move. It stays stopped until the server is back.
 - A service that needs node labels stays `Pending` when no other server that takes new replicas has them, until one does.
-- A service whose PodDisruptionBudget allows no disruption now holds the move up. `drain` waits until the budget allows it.
+- A service that can't lose another replica now, because of its PodDisruptionBudget, holds the move up. `drain` waits until its other replicas are back. If the budget allows some to stop, `drain` moves the replicas in turns.
 - A replica that isn't managed by a controller doesn't come back. `drain` stops at it unless you allow the deletion in the options.
 - A service with all its replicas on this server stops for a short time.
 - Every other service keeps running on its replicas elsewhere.

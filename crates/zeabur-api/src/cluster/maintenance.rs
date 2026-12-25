@@ -22,6 +22,7 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
+use zeabur_model::node_match::HOSTNAME;
 use zeabur_plan::Write;
 
 use super::node_services::NodeWorkload;
@@ -31,8 +32,6 @@ use crate::handlers::{AppState, Person};
 use crate::writes::{self, ClusterWrite, WriteTarget};
 
 pub mod drain;
-
-const HOSTNAME: &str = "kubernetes.io/hostname";
 
 /// What a plan changes on a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -451,7 +450,7 @@ pub(crate) async fn plan(
     }))
 }
 
-fn node_target(name: &str) -> WriteTarget {
+pub(super) fn node_target(name: &str) -> WriteTarget {
     WriteTarget::of(&ResourceRef::of::<Node>(), "", name)
 }
 

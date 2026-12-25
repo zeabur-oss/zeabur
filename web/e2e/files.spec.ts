@@ -152,7 +152,7 @@ test("a crashing container shows what it mounts and opens the Secret behind it",
 test("a distroless image's claim is read through a debug container", async ({ page }) => {
   await openFiles(page, "distroless")
   const offer = panel(page)
-  await expect(offer).toContainText("This image has no tar", { timeout: 30_000 })
+  await expect(offer).toContainText("The files of this image can't be shown", { timeout: 30_000 })
   await offer.getByRole("button", { name: "Add a debug container", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "Add a debug container" })
   // The review names the op as the terminal does.

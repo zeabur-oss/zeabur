@@ -4,6 +4,9 @@
 //! The page names the URLs it shows. For each the answer has the `VMProbe` that checks it, or the
 //! one that turning the check on creates, and what the metrics store measured. The store is read
 //! as in [`crate::services::metrics`], so a project's members read their own project's checks.
+//! What one URL did over time is in [`history`].
+
+pub mod history;
 
 use std::collections::BTreeMap;
 
@@ -15,7 +18,6 @@ use zeabur_catalog::ComponentRef;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{AccessReview, Health, ObjectReference};
 use zeabur_modules::Reading;
 use zeabur_modules::blackbox_exporter::crd::VMProbe;
@@ -113,23 +115,6 @@ pub struct UptimeMeasured {
     /// The share of the last 7 days' checks that got a 2xx, from 0 to 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answered: Option<f64>,
-    /// When a check last did not get a 2xx, in the last 7 days.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_failure: Option<Timestamp>,
-    /// Seconds between two steps of `history`.
-    pub step: i64,
-    /// The steps of the last 24 hours in which a check ran, oldest first.
-    pub history: Vec<UptimeStep>,
-}
-
-/// One step of a check's history.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct UptimeStep {
-    /// The end of the step.
-    pub timestamp: Timestamp,
-    /// Whether every check in it got a 2xx.
-    pub up: bool,
 }
 
 /// The parameters (for the description; parsed by hand).
@@ -174,8 +159,19 @@ fn plain(url: &str) -> &str {
     url.trim_end_matches('/')
 }
 
+fn refused(detail: String) -> ApiError {
+    ApiError::from(Problem::new(Kind::BadRequest, detail))
+}
+
+/// Refuses `project` when it cannot be a project's name.
+fn named(project: &str) -> Result<(), ApiError> {
+    zeabur_core::dns::is_dns_label(project)
+        .then_some(())
+        .ok_or_else(|| refused(format!("{project:?} is not a project's name.")))
+}
+
+/// Each `url` of the query string, as [`target`] reads it.
 fn targets(raw: Option<&str>) -> Result<Vec<(String, String)>, ApiError> {
-    let refused = |detail: String| ApiError::from(Problem::new(Kind::BadRequest, detail));
     let asked = form_urlencoded::parse(raw.unwrap_or_default().as_bytes())
         .filter(|(key, _)| key == "url")
         .map(|(_, text)| {
@@ -217,8 +213,6 @@ struct Readings {
     up: BTreeMap<String, f64>,
     duration: BTreeMap<String, f64>,
     answered: BTreeMap<String, f64>,
-    last_failure: BTreeMap<String, f64>,
-    history: BTreeMap<String, Vec<Option<f64>>>,
 }
 
 fn by_url(samples: Vec<PrometheusSample>) -> BTreeMap<String, f64> {
@@ -232,7 +226,6 @@ async fn read_all(
     source: Source<'_>,
     queries: &blackbox::Queries,
     now: i64,
-    times: &[i64],
 ) -> Result<Readings, Missed> {
     let instant = async |promql: &str| {
         let answer = ask(source, promql, &[now], None).await?;
@@ -240,60 +233,25 @@ async fn read_all(
             .map(by_url)
             .map_err(unexpected)
     };
-    let (up, duration, answered, last_failure, history) = futures_util::try_join!(
+    let (up, duration, answered) = futures_util::try_join!(
         instant(&queries.up),
         instant(&queries.duration),
         instant(&queries.answered),
-        instant(&queries.last_failure),
-        ask(source, &queries.history, times, Some(blackbox::STEP)),
     )?;
     Ok(Readings {
         up,
         duration,
         answered,
-        last_failure,
-        history: prometheus_api::series_by(&history, "instance", times, 1.0)
-            .map_err(unexpected)?
-            .into_iter()
-            .map(|(url, values)| (plain(&url).to_owned(), values))
-            .collect(),
     })
-}
-
-/// Whether a value of `probe_success`, or the lowest of some, says that the URL answered.
-fn answers(value: f64) -> bool {
-    value >= 1.0
 }
 
 impl Readings {
     /// What was measured of `url`; `None` before its first check.
-    fn of(&self, url: &str, times: &[i64]) -> Option<UptimeMeasured> {
+    fn of(&self, url: &str) -> Option<UptimeMeasured> {
         Some(UptimeMeasured {
             answered: Some(self.answered.get(url).copied()?),
-            up: self.up.get(url).copied().map(answers),
+            up: self.up.get(url).map(|&value| value >= 1.0),
             duration: self.duration.get(url).copied(),
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "Unix seconds fit an i64 and have no fraction to keep"
-            )]
-            last_failure: self
-                .last_failure
-                .get(url)
-                .and_then(|&at| Timestamp::from_second(at as i64).ok()),
-            step: blackbox::STEP,
-            history: self
-                .history
-                .get(url)
-                .into_iter()
-                .flatten()
-                .zip(times)
-                .filter_map(|(value, &time)| {
-                    Some(UptimeStep {
-                        timestamp: Timestamp::from_second(time).ok()?,
-                        up: answers((*value)?),
-                    })
-                })
-                .collect(),
         })
     }
 }
@@ -324,8 +282,8 @@ fn check(probes: &[VMProbe], project: &str, url: &str) -> Option<UptimeCheck> {
 }
 
 /// Whether each URL answers, as Prometheus Blackbox Exporter sees it from inside the cluster: the
-/// `VMProbe` that checks it, or the one to create, the last check, the last 24 hours, and the
-/// share that answered over 7 days. Always `200` once the parameters are valid. Who may read the
+/// `VMProbe` that checks it, or the one to create, the last check, and the share that
+/// answered over 7 days. Always `200` once the parameters are valid. Who may read the
 /// measurements: see `GET /api/v1/projects/{project}/services/{kind}/{name}/metrics`.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/uptime", tag = "projects",
     operation_id = "getProjectUptime",
@@ -340,12 +298,7 @@ pub(crate) async fn get(
     RawQuery(raw): RawQuery,
 ) -> Result<Json<ProjectUptime>, ApiError> {
     let targets = targets(raw.as_deref())?;
-    if !zeabur_core::dns::is_dns_label(&project) {
-        return Err(ApiError::from(Problem::new(
-            Kind::BadRequest,
-            format!("{project:?} is not a project's name."),
-        )));
-    }
+    named(&project)?;
     let cluster = cluster.as_ref();
     let catalogue = crate::cluster::catalog::current(&state).await;
     let create = Denied::new(
@@ -378,12 +331,11 @@ pub(crate) async fn get(
     };
 
     let now = (state.clock)().as_second();
-    let times = blackbox::times(now);
     let queries = blackbox::queries(&project);
     let direct = Source::Store(store.read(cluster, state.store_http.as_ref()));
     let proxy = through_proxy(&state, handoff.as_ref(), store.source, &project);
     let (readings, _) = read(proxy, direct, |source| {
-        Box::pin(read_all(source, &queries, now, &times))
+        Box::pin(read_all(source, &queries, now))
     })
     .await;
     let (readings, metrics_error) = match readings {
@@ -405,7 +357,7 @@ pub(crate) async fn get(
                     ))
                 })?;
             Ok(DomainUptime {
-                measured: readings.of(&url, &times),
+                measured: readings.of(&url),
                 url,
                 check,
                 create,

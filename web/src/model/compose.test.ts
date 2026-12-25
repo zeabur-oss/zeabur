@@ -272,7 +272,11 @@ describe("MinIO", () => {
       context,
     )
     const made = objectsOf(changes)
-    expect(named(made, "Seaweed", "minio")).toBeDefined()
+    expect(changes[0]).toMatchObject({
+      op: "template",
+      template: "seaweedfs",
+      inputs: { storeName: "minio" },
+    })
     expect(at(named(made, "Bucket", "minio-uploads"), "spec", "name")).toBe("uploads")
     const services = servicesOf(changes)
     expect(services.map((s) => s.name)).toEqual(["app"])

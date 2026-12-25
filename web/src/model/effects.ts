@@ -1,0 +1,106 @@
+// What an apply that stopped had done, from the members the server sends with its problem, never
+// from the wording of `detail`.
+import type { Problem, Schemas } from "@/api/client"
+
+type Written = Schemas.AppliedObject
+type Named = Pick<Schemas.PlanTarget, "apiVersion" | "kind" | "name">
+
+export interface Effects {
+  /** The writes kube-apiserver confirmed, in order. */
+  done: Written[]
+  /** The write it refused. */
+  refused?: Written
+  /** The write whose answer was lost: it may or may not have been made. */
+  uncertain?: Written
+}
+
+/** `undefined` when nothing was written, and from a server that does not say. */
+export function effectsOf(problem: Problem): Effects | undefined {
+  const done = problem.applied ?? []
+  const uncertain = problem.unknown ?? undefined
+  if (done.length === 0 && !uncertain) return undefined
+  return { done, uncertain, refused: uncertain ? undefined : problem.failed?.object }
+}
+
+/** The verbs the page has words for; a server that sends none, or a new one, wrote it. */
+export type Verb = "create" | "patch" | "delete" | "write"
+
+export const verbOf = ({ verb }: Written): Verb =>
+  verb === "create" || verb === "patch" || verb === "delete" ? verb : "write"
+
+/**
+ * What a new plan of the same changes says about a write whose answer was lost:
+ * - `made`: the object already is as the change asks.
+ * - `notMade`: the object is as it was at the review.
+ * - `replaced`: another object has the name now.
+ * - `exists`: an object to create is there, and nothing says who created it.
+ * - `unsure`: the object differs, and nothing says who changed it.
+ */
+export type Verdict = "made" | "notMade" | "replaced" | "exists" | "unsure"
+
+type Planned = Pick<Schemas.PlanResponse, "objects">
+
+/** A Secret's values are hidden and a deletion shows only in the metadata, so those two need the
+ * version. A status changes the version of any other object, so its text decides. */
+const unchanged = (before: Schemas.PlannedObject, after: Schemas.PlannedObject) =>
+  before.target.kind === "Secret" || before.write.type === "delete"
+    ? before.resourceVersion === after.resourceVersion
+    : before.beforeYaml === after.beforeYaml
+
+export function verdictOf(uncertain: Written, reviewed: Planned, now: Planned): Verdict {
+  const before = reviewed.objects.find((object) => same(uncertain, object.target))
+  const after = now.objects.find((object) => same(uncertain, object.target))
+  if (!after) return "made"
+  if (before?.uid && after.uid && before.uid !== after.uid) return "replaced"
+  if (before && unchanged(before, after)) return "notMade"
+  return after.write.type !== "delete" && after.changes.length === 0 ? "made" : "unsure"
+}
+
+/** Whether `refusal` of the new plan says that the object to create, whose answer was lost, is there. */
+export const existsNow = (uncertain: Written, { kind, failed }: Problem): boolean =>
+  uncertain.verb === "create" &&
+  kind === "already-exists" &&
+  failed != null &&
+  same(uncertain, failed.object)
+
+const same = (a: Named, b: Named) =>
+  a.apiVersion === b.apiVersion && a.kind === b.kind && a.name === b.name
+
+/** The objects of a plan whose apply stopped, for a new plan of the same changes. The server works
+ * out what is left from them. */
+export type Resume = Schemas.ResumedObject[]
+
+/** `plan` after its apply stopped with `problem`; `earlier` when that plan was itself of what was
+ * left. The writes confirmed are the first ones of the plan. */
+export function resumeOf(plan: Planned, problem: Problem, earlier: Resume = []): Resume {
+  const { done } = effectsOf(problem) ?? { done: [] }
+  const planned = plan.objects.map(({ target, uid, write }, i) => ({
+    target,
+    uid: done[i]?.uid ?? uid,
+    deletes: write.type === "delete",
+    done: i < done.length,
+  }))
+  const before = earlier.filter((o) => !planned.some(({ target }) => same(o.target, target)))
+  return [...before, ...planned]
+}
+
+/** `resume` with `object` taken as created, whoever created it. */
+export const accepted = (resume: Resume, object: Written): Resume =>
+  resume.map((o) => (same(o.target, object) ? { ...o, uid: undefined, done: true } : o))
+
+/** The objects `plan` still has to write: a change that already is as asked writes nothing. */
+export const leftOf = ({ objects }: Planned) =>
+  objects.filter(
+    ({ write, changes }) =>
+      write.type === "create" || write.type === "delete" || changes.length > 0,
+  )
+
+const creations = new Set<Schemas.Change["op"]>([
+  "create",
+  "createBuiltService",
+  "createImageService",
+])
+
+/** Whether `changes` only create objects, so deleting what they created takes them back. */
+export const onlyCreates = (changes: readonly Schemas.Change[]) =>
+  changes.every(({ op }) => creations.has(op))

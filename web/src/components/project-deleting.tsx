@@ -2,7 +2,6 @@
 // cleans up. When it stalls, Force delete, a plan that removes the finalizers.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { isStatus } from "@/api/client"
@@ -30,25 +29,24 @@ import { heldKind } from "@/model/project-deletion"
 
 const POLL_MS = 5_000
 
-/** Whether the project is being deleted, or was while this page was open and has left the list. */
-export function useDeletion(project: string): boolean {
-  const summary = useProjectSummary(project)
-  const [seen, setSeen] = useState<string>()
-  if (summary?.deleting && seen !== project) setSeen(project)
-  return summary ? !!summary.deleting : seen === project
-}
+/** Whether the project is being deleted. The last answer stays when the Namespace is gone. */
+export const useDeletion = (project: string) => !!useProjectSummary(project)?.deleting
 
 export function ProjectDeleting({ project }: { project: string }) {
-  const summary = useProjectSummary(project)
-  const [title] = useState(projectTitle(summary, project))
+  const title = projectTitle(useProjectSummary(project), project)
   const namespace = useQuery({
     ...namespaceQuery(project),
     refetchInterval: (query) => (isStatus(query.state.error, 404) ? false : POLL_MS),
     retry: false,
   })
   // The person's role can go before the Namespace does; then only the project list tells.
-  useQuery({ ...projectsQuery, refetchInterval: namespace.isError ? POLL_MS : false })
-  const gone = !summary || isStatus(namespace.error, 404)
+  const list = useQuery({
+    ...projectsQuery,
+    enabled: namespace.isError,
+    refetchInterval: POLL_MS,
+  }).data
+  const gone =
+    isStatus(namespace.error, 404) || (list && !list.items.some((p) => p.name === project))
   return (
     <PageColumn width="content" gap="xl" className="mt-6 mb-20 md:mt-8">
       {gone ? (

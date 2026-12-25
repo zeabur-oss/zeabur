@@ -31,6 +31,12 @@ pub(crate) const LOGS: Backend = Backend {
     resource: "logs.proxy.zeabur.com",
 };
 
+/// The requests in the log store, which are in Traefik's lines and not in the project's.
+pub(crate) const REQUESTS: Backend = Backend {
+    prefix: "/requests",
+    resource: "logs.proxy.zeabur.com",
+};
+
 /// Where a history is read from.
 #[derive(Clone, Copy)]
 pub(crate) enum Source<'a> {

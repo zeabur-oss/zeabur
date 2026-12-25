@@ -50,9 +50,42 @@ pub struct ClusterSpec {
     /// Backups through Percona Backup for MongoDB.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<BackupSettings>,
+    /// Whether the operator moves the cluster to newer patch releases on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upgrade_options: Option<UpgradeOptions>,
     /// The users the operator makes for applications.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub users: Vec<User>,
+}
+
+/// Which releases the operator moves a cluster to.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpgradeOptions {
+    /// `disabled`, `never`, or a release of Percona's version service such as `8.0-recommended`;
+    /// `disabled` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub apply: Option<String>,
+    /// When it asks the version service, as a cron expression; it never asks when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
+}
+
+impl UpgradeOptions {
+    /// Whether the operator updates the cluster on its own [psmdb-upgrade].
+    ///
+    /// [psmdb-upgrade]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.24.0/pkg/controller/perconaservermongodb/version.go
+    #[must_use]
+    pub fn updates(&self) -> bool {
+        let filled = |s: &Option<String>| s.as_deref().is_some_and(|s| !s.is_empty());
+        filled(&self.schedule)
+            && filled(&self.apply)
+            && !self.apply.as_deref().is_some_and(|apply| {
+                ["disabled", "never"]
+                    .iter()
+                    .any(|off| apply.eq_ignore_ascii_case(off))
+            })
+    }
 }
 
 /// One replica set.

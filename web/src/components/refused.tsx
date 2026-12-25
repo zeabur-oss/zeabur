@@ -10,7 +10,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
-import { en } from "@/i18n/en"
+import { fixes } from "@/i18n/en-fixes"
 import { invalidText, isRefused, resourceOf, unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { isRefusal } from "@/model/problem"
@@ -27,7 +27,9 @@ export function permission(verb: string, resource: string, group = ""): string {
 /** The catalogue's `fix` is what the line already says; only one written for the occasion is added. */
 function serverSentences(problem: Problem): string[] {
   const fix =
-    problem.kind === "forbidden" && problem.fix !== en["problem.fix.forbidden"] ? [problem.fix] : []
+    problem.kind === "forbidden" && problem.fix !== fixes["problem.fix.forbidden"]
+      ? [problem.fix]
+      : []
   return [problem.detail, ...fix].filter(Boolean)
 }
 

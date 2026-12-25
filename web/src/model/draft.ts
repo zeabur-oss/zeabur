@@ -175,7 +175,11 @@ export function stagedDomains(
 
 /** The staged changes of a domain's certificate, redirect, password, allow list and pages drawers
  * that touch `host` of `route`. A password, an allow list and error pages are the whole route's. */
-export function stagedSettings(changes: readonly Change[], route: string, host: string): Change[] {
+export function stagedSettings(
+  changes: readonly Change[],
+  route: string,
+  host: string | undefined,
+): Change[] {
   return changes.filter((change) => {
     switch (change.op) {
       case "certificate":

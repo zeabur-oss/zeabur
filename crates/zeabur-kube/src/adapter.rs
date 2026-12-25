@@ -28,8 +28,8 @@ use zeabur_model::table::Table;
 
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods, ExecRequest,
-    ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    Answer, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads,
+    ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, RawList, SecretSummary, ServicePort, TerminalSize, Unreadable,
     WriteRequest, Written,
 };
@@ -791,6 +791,16 @@ impl Cluster for UserClient {
         })
     }
 
+    fn cluster_workloads<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        limit: usize,
+    ) -> Answer<'a, Option<ClusterWorkloads>> {
+        Box::pin(async move {
+            wide::cluster_workloads(self.kube(), resource, limit, self.deadline).await
+        })
+    }
+
     fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
         Box::pin(async move { wide::cluster_claims(self.kube(), limit, self.deadline).await })
     }
@@ -867,6 +877,12 @@ impl Cluster for UserClient {
     fn review_access<'a>(&'a self, request: &'a Denied) -> Answer<'a, bool> {
         bounded(self.deadline, async move {
             objects::review_access(self.kube(), request).await
+        })
+    }
+
+    fn review_access_of<'a>(&'a self, who: &'a Identity, request: &'a Denied) -> Answer<'a, bool> {
+        bounded(self.deadline, async move {
+            objects::review_access_of(self.kube(), who, request).await
         })
     }
 

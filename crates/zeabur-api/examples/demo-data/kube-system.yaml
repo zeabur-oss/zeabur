@@ -1,3 +1,144 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  creationTimestamp: now-90d
+  generation: 1
+  name: coredns
+  uid: deployment-kube-system-coredns
+  namespace: kube-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      k8s-app: coredns
+  template:
+    metadata:
+      labels:
+        k8s-app: coredns
+    spec:
+      containers:
+        - image: example
+          name: main
+status:
+  availableReplicas: 1
+  conditions:
+    - lastTransitionTime: now-90d
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+  observedGeneration: 1
+  readyReplicas: 1
+  replicas: 1
+  updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: coredns-7b98449c4
+  namespace: kube-system
+  uid: replicaset-kube-system-coredns-7b98449c4
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: coredns
+      uid: deployment-kube-system-coredns
+      controller: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  creationTimestamp: now-90d
+  generation: 1
+  name: metrics-server
+  uid: deployment-kube-system-metrics-server
+  namespace: kube-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      k8s-app: metrics-server
+  template:
+    metadata:
+      labels:
+        k8s-app: metrics-server
+    spec:
+      containers:
+        - image: example
+          name: main
+status:
+  availableReplicas: 1
+  conditions:
+    - lastTransitionTime: now-90d
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+  observedGeneration: 1
+  readyReplicas: 1
+  replicas: 1
+  updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: metrics-server-6f4c6675d5
+  namespace: kube-system
+  uid: replicaset-kube-system-metrics-server-6f4c6675d5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: metrics-server
+      uid: deployment-kube-system-metrics-server
+      controller: true
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  creationTimestamp: now-90d
+  generation: 1
+  name: local-path-provisioner
+  uid: deployment-kube-system-local-path-provisioner
+  namespace: kube-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      k8s-app: local-path-provisioner
+  template:
+    metadata:
+      labels:
+        k8s-app: local-path-provisioner
+    spec:
+      containers:
+        - image: example
+          name: main
+status:
+  availableReplicas: 1
+  conditions:
+    - lastTransitionTime: now-90d
+      message: Deployment has minimum availability.
+      reason: MinimumReplicasAvailable
+      status: "True"
+      type: Available
+  observedGeneration: 1
+  readyReplicas: 1
+  replicas: 1
+  updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: local-path-provisioner-595dcfc56f
+  namespace: kube-system
+  uid: replicaset-kube-system-local-path-provisioner-595dcfc56f
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: local-path-provisioner
+      uid: deployment-kube-system-local-path-provisioner
+      controller: true
+---
 apiVersion: v1
 kind: Pod
 metadata:
@@ -11,7 +152,7 @@ metadata:
       controller: true
       kind: ReplicaSet
       name: coredns-7b98449c4
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: replicaset-kube-system-coredns-7b98449c4
 spec:
   containers:
     - image: example
@@ -77,7 +218,7 @@ metadata:
       controller: true
       kind: ReplicaSet
       name: metrics-server-6f4c6675d5
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: replicaset-kube-system-metrics-server-6f4c6675d5
 spec:
   containers:
     - image: example
@@ -110,7 +251,7 @@ metadata:
       controller: true
       kind: ReplicaSet
       name: local-path-provisioner-595dcfc56f
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: replicaset-kube-system-local-path-provisioner-595dcfc56f
 spec:
   containers:
     - image: example

@@ -30,7 +30,7 @@ export function describeDraft(
 type Op = Schemas.Change["op"]
 
 /** These write the pod template, so the running replicas are replaced. */
-const replaces = new Set<Op>(["env", "image", "resources", "probe", "securityProfile"])
+const replaces = new Set<Op>(["env", "image", "resources", "probe", "securityProfile", "servers"])
 /** These leave the running replicas alone. */
 const quiet = new Set<Op>(["setServiceDisplayName", "configReload", "scale"])
 

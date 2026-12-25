@@ -23,15 +23,12 @@ export function OverviewCard({ children }: { children: ReactNode }) {
 export function OverviewState({
   health,
   word,
-  beside,
   since,
   actions,
   children,
 }: {
   health: Health
   word: string
-  /** After the word, such as a hint. */
-  beside?: ReactNode
   /** One line: since when, or why. */
   since?: ReactNode
   /** Two buttons at most. */
@@ -47,14 +44,11 @@ export function OverviewState({
       className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 px-5 py-5"
     >
       <div className="min-w-0 flex-1 basis-60">
-        <div className="flex items-center gap-3">
-          <SummaryCardStatus tone={health}>
-            <SummaryCardWord>
-              <SwapText>{word}</SwapText>
-            </SummaryCardWord>
-          </SummaryCardStatus>
-          {beside}
-        </div>
+        <SummaryCardStatus tone={health}>
+          <SummaryCardWord>
+            <SwapText>{word}</SwapText>
+          </SummaryCardWord>
+        </SummaryCardStatus>
         {since ? <SummaryCardSince>{since}</SummaryCardSince> : null}
         {children}
       </div>

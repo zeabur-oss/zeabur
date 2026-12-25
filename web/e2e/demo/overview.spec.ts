@@ -20,7 +20,7 @@ const change =
 
 test("a healthy service says so and since when", async ({ page }) => {
   await page.goto(service("web"))
-  await expect(status(page).getByRole("heading", { name: "Ready" })).toBeVisible()
+  await expect(status(page).getByRole("heading", { name: "Running" })).toBeVisible()
   await expect(status(page)).toContainText(/Started .+ ago/)
 })
 
@@ -31,6 +31,8 @@ test("a domain's problem is written once, with the domain", async ({ page }) => 
   await expect(status(page)).not.toContainText("DNS")
   await panel.getByRole("button", { name: /^No DNS record found/ }).click()
   await expect(page).toHaveURL(/tab=networking/)
+  // Its maintenance page is on, but no visitor gets that far.
+  await expect(status(page).getByRole("heading", { name: "No DNS record found" })).toBeVisible()
   await page.getByRole("button", { name: "Why and what to do api.shop.example.com" }).click()
   const why = page.getByRole("dialog", { name: "api.shop.example.com has no DNS record." })
   await why.getByRole("button", { name: /^Show connection checks/ }).click()

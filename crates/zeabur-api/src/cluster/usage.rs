@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
+use zeabur_core::names::{LABEL_PROJECT, never_a_project};
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_model::{ObjectReference, ProjectDetails, ResourceList};
@@ -51,7 +51,7 @@ pub struct NamespaceUsage {
     /// cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adopted: Option<bool>,
-    /// A namespace Kubernetes keeps for itself (`kube-` prefix).
+    /// A namespace Kubernetes (`kube-` prefix) or Zeabur keeps for itself.
     pub system: bool,
     /// A project's display name, when it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -234,7 +234,7 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
             NamespaceUsage {
                 origin: ObjectReference::complete("v1", "Namespace", None, &namespace),
                 adopted: projects.as_ref().map(|p| p.contains_key(&namespace)),
-                system: is_system_namespace(&namespace),
+                system: never_a_project(&namespace),
                 display_name: projects
                     .as_ref()
                     .and_then(|p| p.get(&namespace).cloned().flatten()),

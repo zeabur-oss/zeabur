@@ -70,7 +70,7 @@ use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
 use crate::json::{ReadError, list_at, meta_of, read, read_at};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, shown, to_json, yaml};
-use crate::rules::{managed_code, tool_name};
+use crate::rules::managed_code;
 
 /// Why `resource` is never deleted here, if it is not.
 fn refused(resource: &ResourceRef) -> Option<&'static str> {
@@ -271,8 +271,19 @@ impl Planner<'_> {
                 format!("{kind} {name} has no resourceVersion."),
             ));
         };
+        let target = Target {
+            api_version: resource.api_version(),
+            kind: kind.clone(),
+            plural: resource.resource.clone(),
+            name: name.to_owned(),
+        };
+        let done = self
+            .resume
+            .iter()
+            .any(|o| o.deletion_done(&target, meta.uid.as_deref()));
         if let Some(expected) = expected
             && expected != version
+            && !done
         {
             return Err(error(
                 ErrorKind::Conflict,
@@ -304,12 +315,6 @@ impl Planner<'_> {
             }
             None => refuse_managed_deletion(&meta, &kind, name)?,
         }
-        let target = Target {
-            api_version: resource.api_version(),
-            kind: kind.clone(),
-            plural: resource.resource.clone(),
-            name: name.to_owned(),
-        };
         if self.objects.iter().any(|w| w.target == target) {
             return Err(deleted_and_changed(&kind, name));
         }
@@ -595,7 +600,11 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn deletable_object(&self, resource: &ResourceRef, name: &str) -> Result<Value, PlanError> {
+    pub(crate) fn deletable_object(
+        &self,
+        resource: &ResourceRef,
+        name: &str,
+    ) -> Result<Value, PlanError> {
         let fetched = self
             .input
             .reads
@@ -789,7 +798,7 @@ fn refuse_managed_deletion(meta: &ObjectMeta, kind: &str, name: &str) -> Result<
                 format!(
                     "{kind} {name} is managed by {}, which would make it again or still list it; \
                      remove it from {place} instead.",
-                    tool_name(tool),
+                    tool.name(),
                 ),
             )
         })
@@ -829,6 +838,7 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version: Some(resource_version.clone()),
+        uid: uid.clone(),
         write: Write::Delete {
             uid,
             resource_version: Some(resource_version),

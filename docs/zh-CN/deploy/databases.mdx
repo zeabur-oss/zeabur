@@ -17,7 +17,7 @@ description: 创建五种受支持的数据库、连接到服务，并完成备�
 | 引擎 | 管理组件 | 创建表单提供的版本 | 默认每个副本容量 |
 | --- | --- | --- | --- |
 | PostgreSQL | CloudNativePG | 19、18、17、16 | 5 GiB |
-| MongoDB | Percona Operator for MongoDB | 8.0、7.0 | 10 GiB |
+| MongoDB | Percona Operator for MongoDB | 8.0 | 10 GiB |
 | MySQL | MOCO | 8.4 | 10 GiB |
 | MariaDB | mariadb-operator | 12.3、11.8 | 10 GiB |
 | Dragonfly（兼容 Redis） | Dragonfly Operator | 1.34 | 2 GiB |
@@ -77,7 +77,7 @@ Dragonfly 的许可证为 `Apache-2.0 AND BUSL-1.1`。选用前阅读表单显�
 
 **将会创建**列出数据库的版本和空间大小，**查看 YAML** 可以看到所有对象。确认后点击**创建**。勾选的服务会继续运行，等数据库就绪后再更新。
 
-接着会打开数据库页面，等待**就绪**，再确认副本数量。刚创建时如果显示**未知**，到**事件**、**日志**查看 operator 和副本的状态。
+接着会打开数据库页面，等待**运行中**，再确认副本数量。刚创建时如果显示**未知**，到**事件**、**日志**查看 operator 和副本的状态。
 
 </Step>
 </Steps>
@@ -192,7 +192,7 @@ kubectl -n shop get secret orders-app -o go-template='{{.data.password | base64d
 
 ## 确认结果
 
-数据库页面显示**就绪**，**概览**列出私有地址和端口，即可使用。配置备份后，**备份记录**中的第一条记录显示成功，才有可还原的备份。
+数据库页面显示**运行中**，**概览**列出私有地址和端口，即可使用。配置备份后，**备份记录**中的第一条记录显示成功，才有可还原的备份。
 
 用 kubectl 等待数据库就绪，各引擎检查的字段不同：
 
@@ -736,6 +736,14 @@ spec:
 ```
 
 `zeabur.com/restored-*` annotation 让界面显示还原信息和**将服务指向此数据库**，不添加也能还原。要还原到某个时间点，将 `recoveryTarget` 改为 `targetTime: "2026-10-26T02:00:00Z"`。
+
+## 更新小版本
+
+Zeabur Catalog 有较新的 MySQL、MariaDB 或 MongoDB 小版本时，数据库的**设置**标签页会出现**更新到**和版本号。点击后检查变更，再应用。副本会逐个重启。只有一个副本的数据库，重启期间无法连接。
+
+MongoDB 也可以自己更新。**自动更新**在创建表单里默认开启，之后可以在**设置**标签页开关。开启时，Percona Operator 每天会向 `check.percona.com` 查询这个主版本推荐的小版本，再把数据库换过去。查询会发送数据库的 ID、Kubernetes 版本、平台、副本数和开启了哪些功能。集群无法访问这个网址，或只能运行以 digest 固定的镜像时，请关闭自动更新，之后有新版本就会出现**更新到**。
+
+从 Compose 文件创建的 MongoDB，自动更新一开始是关闭的。
 
 ## 调整容量与处理失败
 

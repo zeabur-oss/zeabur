@@ -1,24 +1,23 @@
-// The components of the cluster: what the installed ones do and how they are, then the ones that
-// can be installed, by purpose.
+// The components of the cluster under their names in Zeabur Catalog: the installed ones and how they
+// are, then the ones that can be installed.
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
-import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isStatus } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import { catalogQuery } from "@/api/queries"
-import { partNames, useComponentEntries } from "@/components/component-entries"
+import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { useOpenComponent } from "@/components/component-installs"
-import { useComponentLoss, useComponentTitle } from "@/components/component-names"
-import { LogsLink } from "@/components/component-notices"
+import { LogsLink, NotReady } from "@/components/component-notices"
 import { FilterField } from "@/components/filter-field"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { ColumnNames, Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
-import { type Locale, useI18n, useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
+import { cn } from "@/lib/utils"
 import {
   type ComponentEntry,
   type ComponentWord,
@@ -79,19 +78,19 @@ export function ComponentsPage() {
 }
 
 function Components({ entries, unread }: { entries: ComponentEntry[]; unread: boolean }) {
-  const { t, locale } = useI18n()
-  const titleOf = useComponentTitle()
+  const t = useT()
+  const summaryOf = useSummaryOf()
   const { q = "" } = route.useSearch()
   const navigate = route.useNavigate()
   const search = (value: string) =>
     void navigate({ search: { q: value || undefined }, replace: true })
   const needle = q.trim().toLowerCase()
-  const matches = (entry: ComponentEntry) =>
-    textOf(entry, titleOf(entry.component), locale, partNames(entries, entry.component.id))
-      .toLowerCase()
-      .includes(needle)
+  const matches = ({ component }: ComponentEntry) =>
+    [component.displayName, summaryOf(component), component.id].some((text) =>
+      text.toLowerCase().includes(needle),
+    )
   const installed = installedOf(entries).filter(matches)
-  const groups = installableOf(entries.filter(matches))
+  const installable = installableOf(entries).filter(matches)
 
   return (
     <>
@@ -104,8 +103,8 @@ function Components({ entries, unread }: { entries: ComponentEntry[]; unread: bo
         unread={unread}
       />
       <Offline />
-      <InstallableSection groups={groups} />
-      {needle && installed.length === 0 && groups.length === 0 ? (
+      <InstallableSection entries={installable} />
+      {needle && installed.length === 0 && installable.length === 0 ? (
         <NoMatch onClear={() => search("")} />
       ) : null}
       <CatalogVersion />
@@ -144,34 +143,23 @@ function InstalledSection({
   )
 }
 
-function InstallableSection({ groups }: { groups: ReturnType<typeof installableOf> }) {
+function InstallableSection({ entries }: { entries: ComponentEntry[] }) {
   const t = useT()
-  if (groups.length === 0) return null
+  if (entries.length === 0) return null
   return (
     <Section
       id="components-available"
       title={t("components.can")}
       description={t("components.canWhy")}
     >
-      <div className="gap-6 lg:columns-2">
-        {groups.map(({ key, items }) => (
-          <section
-            key={key}
-            aria-labelledby={`components-${key}`}
-            className="mb-6 flex break-inside-avoid flex-col gap-3"
-          >
-            <h3 id={`components-${key}`} className="type-body font-medium text-main">
-              {t(`components.group.${key}`)}
-            </h3>
-            <Sheet>
-              <ul className="divide-y divide-v2-border">
-                {items.map((entry) => (
-                  <InstallableRow key={entry.component.id} entry={entry} />
-                ))}
-              </ul>
-            </Sheet>
-          </section>
-        ))}
+      <div className="@container">
+        <Sheet>
+          <ul aria-label={t("components.can")} className="divide-y divide-v2-border">
+            {entries.map((entry) => (
+              <InstallableRow key={entry.component.id} entry={entry} />
+            ))}
+          </ul>
+        </Sheet>
       </div>
     </Section>
   )
@@ -193,33 +181,22 @@ function NoMatch({ onClear }: { onClear: () => void }) {
   )
 }
 
-const textOf = (
-  { component, capability }: ComponentEntry,
-  title: string,
-  locale: Locale,
-  parts: string[],
-) =>
-  [
-    title,
-    component.displayName,
-    component.summary[locale] ?? component.summary.en,
-    capability.name,
-    ...parts,
-  ].join(" ")
-
-/** The name of a row, which opens the component's details from anywhere on the row. */
-function RowTitle({ entry }: { entry: ComponentEntry }) {
-  const title = useComponentTitle()(entry.component)
+/** The name of a component, which opens its details from anywhere on the row, and what it is for. */
+function Named({ component }: { component: Schemas.Component }) {
+  const summaryOf = useSummaryOf()
   const open = useOpenComponent()
   return (
-    <button
-      type="button"
-      onClick={() => open(entry.component.id)}
-      title={title}
-      className="max-w-full truncate text-left text-sm font-medium text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
-    >
-      {title}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => open(component.id)}
+        className="max-w-full text-left text-sm font-medium break-words text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+        translate="no"
+      >
+        {component.displayName}
+      </button>
+      <span className="type-meta text-pretty text-secondary">{summaryOf(component)}</span>
+    </>
   )
 }
 
@@ -229,9 +206,8 @@ function InstalledList({ entries }: { entries: Installed[] }) {
     <div className="@container">
       <Sheet>
         <ColumnNames className="hidden @3xl:grid @3xl:grid-cols-component">
-          <span>{t("components.column.function")}</span>
-          <span>{t("components.column.state")}</span>
           <span>{t("components.column.component")}</span>
+          <span>{t("components.column.state")}</span>
           <span className="text-right">{t("components.column.memory")}</span>
           <span />
         </ColumnNames>
@@ -246,36 +222,16 @@ function InstalledList({ entries }: { entries: Installed[] }) {
 }
 
 function InstalledRow({ entry }: { entry: Installed }) {
-  const t = useT()
   const { memory } = useQuantityFormat()
-  const lossOf = useComponentLoss()
   const { component, installed } = entry
-  const word = t(`components.word.${installed.word}`)
-  const loss = installed.word === "down" ? lossOf(component.id) : undefined
   const idle = component.memory?.idle.memoryBytes
   return (
     <li className="relative flex min-h-14 items-center gap-x-3 px-5 py-2.5 type-body hover:bg-v2-surface-hover @3xl:grid @3xl:grid-cols-component @3xl:gap-x-6">
-      <StatusDot health={installed.health} className="@3xl:hidden" />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <RowTitle entry={entry} />
-        <span className="max-w-full truncate type-meta text-secondary @3xl:hidden">
-          {word}
-          {t("common.sep")}
-          <span translate="no">{component.displayName}</span>
-        </span>
-        {loss ? <span className="type-meta text-pretty text-secondary">{loss}</span> : null}
+        <Named component={component} />
+        <State installed={installed} className="type-meta @3xl:hidden" />
       </div>
-      <span className="hidden items-center gap-2 text-main @3xl:flex">
-        <StatusDot health={installed.health} />
-        {word}
-      </span>
-      <span
-        className="hidden truncate text-secondary @3xl:block"
-        title={component.displayName}
-        translate="no"
-      >
-        {component.displayName}
-      </span>
+      <State installed={installed} className="hidden @3xl:flex" />
       <span className="hidden text-right text-secondary tabular-nums @3xl:block">
         {idle === undefined ? "—" : memory(idle)}
       </span>
@@ -284,6 +240,30 @@ function InstalledRow({ entry }: { entry: Installed }) {
         <CaretRightIcon aria-hidden="true" className="size-3.5 text-secondary max-sm:hidden" />
       </span>
     </li>
+  )
+}
+
+/** The state of a component, and the workload to blame when it is down. */
+function State({
+  installed: { word, health, down },
+  className,
+}: {
+  installed: Installed["installed"]
+  className: string
+}) {
+  const t = useT()
+  return (
+    <div className={cn("flex min-w-0 gap-2", className)}>
+      <StatusDot health={health} className="mt-1 @3xl:mt-1.5" />
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-main">{t(`components.word.${word}`)}</span>
+        {down ? (
+          <span className="type-meta text-secondary">
+            <NotReady workload={down} />
+          </span>
+        ) : null}
+      </span>
+    </div>
   )
 }
 
@@ -308,21 +288,22 @@ function InstallableRow({ entry }: { entry: ComponentEntry }) {
   const { component } = entry
   const away = notHere(entry)
   const idle = component.memory?.idle.memoryBytes
-  const note: ReactNode = away
+  const note = away
     ? t("components.notHere")
     : idle === undefined
       ? undefined
       : t("components.about", memory(idle))
   return (
-    <li className="relative flex min-h-14 items-center gap-3 px-5 py-2.5 type-body hover:bg-v2-surface-hover">
+    <li className="relative flex min-h-14 items-center gap-x-3 px-5 py-2.5 type-body hover:bg-v2-surface-hover @3xl:gap-x-6">
       <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
-        <RowTitle entry={entry} />
-        <span className="max-w-full truncate type-meta text-secondary">
-          <span translate="no">{component.displayName}</span>
-          {note ? t("common.sep") : null}
+        <Named component={component} />
+        {note ? <span className="type-meta text-secondary @3xl:hidden">{note}</span> : null}
+      </div>
+      {note ? (
+        <span className="hidden shrink-0 text-right text-secondary tabular-nums @3xl:block">
           {note}
         </span>
-      </div>
+      ) : null}
       {away ? (
         <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
       ) : (

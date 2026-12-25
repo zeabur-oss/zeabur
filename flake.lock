@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1798120096,
-        "narHash": "sha256-tFgvdaPOIxlr9frc3Ru5363LWPy/OeBJalD5SZuaFhw=",
+        "lastModified": 1798170586,
+        "narHash": "sha256-w9MSPjGOvCM6WRLGVRhoRJA+qviTtJKlet+YX1GRwzg=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "c87eec5fc2ac3030d947e28d2351d98d7042c3f5",
+        "rev": "a7056234db21d12b9ae2ee42931d62db2caafd71",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.7.21",
+        "ref": "v0.7.22",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,25 +29,25 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-H3NmzOYX9D4zktOZbLIKaPqNV46FbjFMKQEUmpUoi+Y=",
+        "narHash": "sha256-BxIGMZ634YhG8bDZvpOsZHeEKKzxhxRkG/ojgAcpgqs=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.21/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.22/api-v3.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.21/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.22/api-v3.tar.gz"
       }
     },
     "catalog-bundle": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-INgPps5K0hpJFxLACj6eZnJd6962Fasdtz37k12WK1g=",
+        "narHash": "sha256-mRW1yTyeWHmzan1nhw717H8aS0tfc9VRED+ydUsP0S0=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.21/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.22/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.21/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.22/bundle.tar.gz"
       }
     },
     "flake-utils": {

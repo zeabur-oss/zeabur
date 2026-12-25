@@ -35,9 +35,7 @@ export function plainReason(t: Translate, cause: ReasonWord | null | undefined) 
 
 export function useStatusWord() {
   const t = useT()
-  return (status: Status) =>
-    plainReason(t, status.cause) ??
-    (status.unchecked ? t("status.readyUnchecked") : t(`status.${status.word}`))
+  return (status: Status) => plainReason(t, status.cause) ?? t(`status.${status.word}`)
 }
 
 function useStatusFacts() {

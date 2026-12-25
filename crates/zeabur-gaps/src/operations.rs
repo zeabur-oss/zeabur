@@ -6,7 +6,7 @@ use k8s_openapi::api::core::v1::{Container, PodSpec};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_graph::{Workload, workloads};
 use zeabur_model::adapters::selector;
-use zeabur_model::{Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity};
+use zeabur_model::{Citation, Fix, Gap, Message, ObjectReference, Severity};
 
 use crate::{Input, Rule};
 
@@ -45,7 +45,7 @@ impl Check {
             service: None,
             message: message.with("name", &subject.name),
             subject,
-            fix: Fix::new(FixKind::Manual, self.id),
+            fix: Fix::Manual,
             citations: self.citations(),
         }
     }

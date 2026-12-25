@@ -8,7 +8,7 @@ test("a worker that exits at start needs attention", async ({ page }) => {
   const attention = page.getByRole("region", { name: "Needs attention" })
   const worker = attention.getByRole("listitem").filter({ hasText: "worker" })
   await expect(worker).toContainText("keeps crashing")
-  await expect(worker.getByRole("link", { name: "Open logs" })).toBeVisible()
+  await expect(worker.getByRole("link", { name: "View logs" })).toBeVisible()
   await expect(attention.getByRole("link", { name: "web", exact: true })).toHaveCount(0)
 })
 

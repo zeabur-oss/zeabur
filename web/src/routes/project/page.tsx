@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import TreeStructureIcon from "~icons/ph/tree-structure"
 
@@ -9,6 +9,7 @@ import { projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { useDatabases } from "@/components/databases"
 import { CreateServiceButton } from "@/components/add/menu"
+import { OutsideEmpty, OutsideNotice } from "@/components/outside-notice"
 import { Freshness } from "@/components/freshness"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
@@ -18,8 +19,8 @@ import { SectionHeader } from "@zeabur-oss/design-system/components/section-head
 import { useT } from "@/i18n"
 import { useHistoryIndex, useLocationText } from "@/lib/history"
 import { PHONE } from "@/lib/media"
-import { useProjectSummary } from "@/lib/project-name"
-import { projectView, rememberProject } from "@/lib/stores"
+import { useOutside, useProjectSummary } from "@/lib/project-name"
+import { projectView } from "@/lib/stores"
 import { mapReadable } from "@/model/layout"
 import { projectTitle } from "@/model/project"
 import { needsAttention, statusOf, type Project } from "@/model/service"
@@ -35,7 +36,6 @@ const route = getRouteApi("/projects/$project")
 
 export function ProjectPage() {
   const { project } = route.useParams()
-  useEffect(() => rememberProject(project), [project])
   const deleting = useDeletion(project)
   if (deleting) return <ProjectDeleting key={project} project={project} />
   return (
@@ -91,6 +91,7 @@ function ProjectBody({
   const view = useView(project, data)
   const refused = refusedAmong(unreadable, refusedPlaces.services)
   const databases = useProjectDatabases(project)
+  const outside = useOutside(project)
   const empty = [data.services, databases, refused].every((list) => list.length === 0)
   return (
     <>
@@ -100,9 +101,20 @@ function ProjectBody({
         unreadable={unreadable}
         view={empty ? undefined : view}
       />
+      {outside && !empty ? (
+        <PageColumn className="mb-4">
+          <OutsideNotice namespace={outside} />
+        </PageColumn>
+      ) : null}
       <BuildWarning errors={unreadable} />
       {empty ? (
-        <NextStep project={project} />
+        outside ? (
+          <PageColumn className="mb-12">
+            <OutsideEmpty namespace={outside} />
+          </PageColumn>
+        ) : (
+          <NextStep project={project} />
+        )
       ) : view === "map" ? (
         <MapView project={project} data={data} unreadable={unreadable} />
       ) : (
@@ -127,6 +139,7 @@ function Header({
   const navigate = route.useNavigate()
   const document = useQuery(projectQuery(project))
   const details = useProjectSummary(project)
+  const added = !useOutside(project)
   const choose = (next: ProjectView) => {
     projectView.set(project, next)
     void navigate({
@@ -186,7 +199,7 @@ function Header({
                 />
               ) : null}
               <span className="flex items-center gap-3">
-                <CreateServiceButton project={project} />
+                {added ? <CreateServiceButton project={project} /> : null}
                 <ProjectMenu project={project} data={data} unreadable={unreadable} />
               </span>
             </span>
