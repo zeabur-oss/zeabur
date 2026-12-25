@@ -3,7 +3,7 @@
 //!
 //! Different stops: the eviction API refuses a pod while a `PodDisruptionBudget` allows no
 //! disruption [k8s-eviction], a pod that is evicted can stay `Pending` when no other node takes it
-//! ([`places`](super::places)), and a service with no ready replica on another node stops until a
+//! (`places`), and a service with no ready replica on another node stops until a
 //! new one is ready. What the pods keep in an `emptyDir` goes with them.
 //!
 //! [k8s-eviction]: https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/
