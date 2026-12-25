@@ -6,6 +6,7 @@ import { listItems } from "@/lib/status"
 import { parseQuantity } from "@/lib/amount"
 import { claimOf, type Service } from "@/model/service"
 import {
+  chosenClass,
   classNamed,
   copiesOf,
   offeredClasses,
@@ -181,6 +182,30 @@ export function placeOptions(storage: ProjectStorage | undefined): PlaceOption[]
     if (!options.has(key)) options.set(key, { key, kind: optionKind(storageClass), storageClass })
   }
   return [...options.values()].toSorted((a, b) => order[a.kind] - order[b.kind])
+}
+
+/** The class to send for a new disk when the person picks none: one that keeps a copy on two servers
+ * or more, unless the cluster is known to have only one; else the default. */
+export function newDiskClass(storage: ProjectStorage | undefined, servers?: number) {
+  const options = placeOptions(storage)
+  const copies = servers === 1 ? undefined : options.find((o) => o.kind === "copies")
+  // Without a default class a claim that names none waits for ever.
+  const place = copies ?? (classNamed(storage, undefined) ? undefined : options[0])
+  return chosenClass(storage, place?.storageClass.name)
+}
+
+/** The class to send for a new database's disks when the person picks none. With two replicas or
+ * more the engine copies the data itself: a local class then, one that can grow first. */
+export function databaseClass(
+  storage: ProjectStorage | undefined,
+  members: number,
+  servers?: number,
+): string | undefined {
+  if (members < 2) return newDiskClass(storage, servers)
+  const local = offeredClasses(storage)
+    .filter((c) => c.kind === "local" && c.provisioner !== STATIC)
+    .toSorted((a, b) => Number(b.allowExpansion) - Number(a.allowExpansion))
+  return chosenClass(storage, local[0]?.name)
 }
 
 /** The claims behind a disk that ask for less than `size`: each replica's grows with the others.
