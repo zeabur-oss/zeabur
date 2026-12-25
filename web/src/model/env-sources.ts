@@ -6,7 +6,7 @@ import type { Database } from "@/model/databases"
 import { sameRef, type EnvRow, type KeyRef } from "@/model/env-edit"
 
 /** The key an `env` entry references, when it is a Secret's or ConfigMap's. */
-export function keyRefOf(env: Schemas.EnvVar): KeyRef | undefined {
+function keyRefOf(env: Schemas.EnvVar): KeyRef | undefined {
   const { kind, name, key } = env.source
   return (kind === "Secret" || kind === "ConfigMap") && name && key
     ? { kind, name, key }

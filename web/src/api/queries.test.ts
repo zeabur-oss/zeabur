@@ -126,6 +126,6 @@ test("an image is asked for by its name and a number, and forgotten once no form
     registry: { server: "ghcr.io", username: "ada", password: "hunter2" },
   }
   const query = imageInspectionQuery("shop", body, 7)
-  expect(query.queryKey).toEqual(["project", "shop", "image", "ghcr.io/a/b", 7])
+  expect(JSON.stringify(query.queryKey)).toBe('["project","shop","image","ghcr.io/a/b",7]')
   expect(query.gcTime).toBe(0)
 })

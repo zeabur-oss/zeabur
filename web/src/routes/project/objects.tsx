@@ -131,7 +131,7 @@ export function ObjectsPage() {
             <ObjectList
               kinds={[...kinds.values()]}
               unreadable={[...unreadable.values()]}
-              unread={unreadWhy(scanned) ?? unreadWhy(pinnedRead)}
+              unread={reads.map(unreadWhy).find(Boolean)}
               loading={loading}
               pins={pins}
               scanning={scanned.isFetching}
@@ -170,6 +170,30 @@ export function ObjectsPage() {
   )
 }
 
+function UnreadScan({ error }: { error: Error | null | undefined }) {
+  return error ? <Problem error={error} /> : null
+}
+
+/** Why the list is empty: no name matches, or a read that worked found nothing. */
+function NoRows({
+  unread,
+  query,
+  onClear,
+}: {
+  unread: Error | null | undefined
+  query: string
+  onClear: () => void
+}) {
+  const t = useT()
+  if (unread) return null
+  const name = query.trim()
+  return name ? (
+    <NothingFound title={t("objects.noMatch", name)} onClear={onClear} />
+  ) : (
+    <EmptyPage icon={CubeIcon} title={t("objects.none")} />
+  )
+}
+
 function ObjectList({
   kinds,
   unreadable,
@@ -191,7 +215,7 @@ function ObjectList({
   kinds: Kind[]
   unreadable: Schemas.Status[]
   /** Why the read of the other kinds failed. */
-  unread: Error | null
+  unread: Error | null | undefined
   loading: Set<string>
   pins: string[]
   scanning: boolean
@@ -297,14 +321,10 @@ function ObjectList({
           </Button>
         </span>
       </div>
+      <UnreadScan error={unread} />
       <RefusedSome errors={unreadable.filter((u) => !placed.has(resourceOf(u)))} />
-      {unread ? <Problem error={unread} /> : null}
       {rows.length === 0 ? (
-        unread ? null : needle ? (
-          <NothingFound title={t("objects.noMatch", query.trim())} onClear={() => onQuery("")} />
-        ) : (
-          <EmptyPage icon={CubeIcon} title={t("objects.none")} />
-        )
+        <NoRows unread={unread} query={query} onClear={() => onQuery("")} />
       ) : (
         <div
           ref={scroller}

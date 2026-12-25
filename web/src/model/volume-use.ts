@@ -58,7 +58,7 @@ function belongs(claim: string, template: string, workload: string): boolean {
 }
 
 /** What a mount is measured by: a StatefulSet's claim template, else the claim itself. */
-export const measuredBy = (mount: Mount) => mount.claimName ?? claimOf(mount)
+const measuredBy = (mount: Mount) => mount.claimName ?? claimOf(mount)
 
 /** Whether `claim` holds data of `mount`: one claim, or one for each replica of a StatefulSet. */
 export const claimBehind = (

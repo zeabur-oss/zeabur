@@ -36,6 +36,17 @@ function aboutWords(t: Translate, c: StorageClass): string {
   return t("storage.about.other")
 }
 
+/** What the chosen class does with the data, or that none is chosen and the cluster picks none. */
+function aboutChoice(t: Translate, chosen: StorageClass | undefined): string {
+  if (!chosen) return t("storage.noDefault")
+  const { reclaimPolicy } = chosen
+  const kept = reclaimPolicy === "Retain"
+  return t("common.sentences", [
+    aboutWords(t, chosen),
+    kept || reclaimPolicy === "Delete" ? t("storage.dataAfterDelete", kept) : undefined,
+  ])
+}
+
 /** Whether a new volume on `name` can grow, as a sentence under its size. */
 export function growthWords(t: Translate, storage: ProjectStorage | undefined, name?: string) {
   const grows = canGrow(storage, name)
@@ -88,16 +99,11 @@ export function StorageClassField({
   const chosen = classNamed(storage, value)
   if (classes.length === 0) return null
   const fieldLabel = label ?? t("storage.class")
-  const hint = chosen
-    ? t("common.sentences", [
-        aboutWords(t, chosen),
-        chosen.reclaimPolicy === "Delete" || chosen.reclaimPolicy === "Retain"
-          ? t("storage.dataAfterDelete", chosen.reclaimPolicy === "Retain")
-          : undefined,
-        growth ? growthWords(t, storage, value) : undefined,
-        engine && classes.length > 1 ? t("storage.selfReplicating", engine) : undefined,
-      ])
-    : t("storage.noDefault")
+  const hint = t("common.sentences", [
+    aboutChoice(t, chosen),
+    growth && chosen ? growthWords(t, storage, value) : undefined,
+    engine && chosen && classes.length > 1 ? t("storage.selfReplicating", engine) : undefined,
+  ])
   return (
     <FormField label={fieldLabel} hint={hint}>
       <Select

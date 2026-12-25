@@ -316,7 +316,7 @@ test("the keys a move must not write are those read or staged", () => {
 
 test("an init container's variables are not edited, as the plan does not set them", () => {
   const value = { name: "A", value: "1", source: { kind: "Literal" } } as Schemas.EnvVar
-  const app = { name: "app", init: false, env: [value] } as unknown as Container
+  const app = { name: "app", init: false, env: [value] } as Partial<Container> as Container
   expect(isEditable(app, value, [])).toBe(true)
   expect(isEditable({ ...app, init: true }, value, [])).toBe(false)
 })

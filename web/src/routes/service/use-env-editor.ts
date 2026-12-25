@@ -3,7 +3,7 @@ import { useRef, useState } from "react"
 import type { Schemas } from "@/api/client"
 import { covers, useDraft, useHold } from "@/components/plan/draft"
 import { useT, type Translate } from "@/i18n"
-import { databaseOfEnv, disconnection } from "@/model/connect"
+import { disconnection } from "@/model/connect"
 import type { Database } from "@/model/databases"
 import {
   changesOf,
