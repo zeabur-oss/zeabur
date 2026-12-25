@@ -833,7 +833,11 @@ impl<'a> Planner<'a> {
                 keep_failed: *keep_failed,
                 paused: *paused,
             }),
-            Change::PageServer(_) | Change::Template(_) | Change::UpgradeTemplate(_) => Err(error(
+            Change::PageServer(_)
+            | Change::Template(_)
+            | Change::UpgradeTemplate(_)
+            | Change::Compose(_)
+            | Change::CreateObjectStorage(_) => Err(error(
                 ErrorKind::BadRequest,
                 "unopened_template",
                 "A template is planned by the server that carries it.",
