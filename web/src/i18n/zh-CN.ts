@@ -4038,7 +4038,8 @@ export const zhCN: Messages = {
     `UTC ${day === undefined ? "" : `${weekdayName("zh-CN", day)} `}${time}`,
   "backupTime.both": (words, utc) => `${words}（${utc}）`,
   "backupTime.inUtc": (words) => `${words}（UTC）`,
-  "backupTime.hint": (zone, utc) => `浏览器的时区是 ${zone}，换算成 ${utc}。`,
+  "backupTime.hint": (zone, utc, clocksChange) =>
+    `浏览器的时区是 ${zone}，换算成 ${utc}。${clocksChange ? "夏令时开始或结束后，备份会晚一小时或早一小时运行。" : ""}`,
   "db.backup.keep": "保留天数",
   "db.backup.problem.endpoint": "请输入 http:// 或 https:// 开头的地址。",
   "db.backup.problem.bucket": "存储桶名称只能用小写字母、数字、点和连字符。",
