@@ -15919,8 +15919,8 @@ export type UploadBuildSourceParams = {
 
 export type ListProjectEventsParams = {
   /**
-   * Only events about this object, as `<kind>/<name>` (`pod/web-1`, `Deployment/web`; the
-   * kind in any case).
+   * Only events about these objects, each as `<kind>/<name>`, separated by commas
+   * (`Deployment/web,pod/web-1`; the kind in any case).
    */
   regarding?: string
   /**

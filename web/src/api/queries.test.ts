@@ -5,6 +5,7 @@ import type { Schemas } from "@/api/client"
 import {
   ZEABUR_EVERY,
   buildsQuery,
+  eventsAboutQuery,
   projectQuery,
   starting,
   withoutOwnedJobs,
@@ -117,4 +118,26 @@ test("a database is on its way until its members are up and its backups have end
   expect(on({ pods: [pod({ ready: false, health: "fail", phase: "Failed" })] })).toBe(false)
   expect(on(run("running"))).toBe(true)
   expect(on(run("succeeded"))).toBe(false)
+})
+
+test("events are asked for by the objects they are about, a hundred in a request", async () => {
+  const pods = Array.from({ length: 100 }, (_, n) => `Pod/web-${n}`)
+  const asked: string[][] = []
+  const fetched = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: string | URL | Request) => {
+        const { searchParams } = new URL(String(input), "http://zeabur.test")
+        asked.push(searchParams.get("regarding")?.split(",") ?? [])
+        return Response.json({ items: [], totalSize: 0 })
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  )
+  try {
+    await new QueryClient().query(eventsAboutQuery("shop", ["Deployment/web", ...pods]))
+    expect(asked.map((objects) => objects.length)).toEqual([100, 1])
+    expect(asked.flat()).toEqual(["Deployment/web", ...pods])
+  } finally {
+    fetched.mockRestore()
+  }
 })

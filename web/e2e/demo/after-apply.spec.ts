@@ -158,3 +158,42 @@ test("the folder goes up when its plan is confirmed after the person left the fo
   await sent
   await expect(page).toHaveURL(/\/projects\/shop$/)
 })
+
+test("the archive chosen last is the one the form keeps, however long an earlier one takes", async ({
+  page,
+}) => {
+  await page.goto("/projects/shop/create/upload")
+  const form = page.getByRole("main")
+  const slow = zipSync({ "a.txt": strToU8("a"), "b.txt": strToU8("b") })
+  const quick = zipSync({ "c.txt": strToU8("c") })
+  await form.locator("input[type=file]:not([webkitdirectory])").evaluate(
+    (input: HTMLInputElement, archives) => {
+      const read = File.prototype.arrayBuffer
+      File.prototype.arrayBuffer = async function (this: File) {
+        if (this.name === "slow.zip")
+          await new Promise<void>((resolve) =>
+            window.addEventListener("read-slow", () => resolve()),
+          )
+        return read.call(this)
+      }
+      // Both before the form can draw again: once it reads, only a drop chooses another.
+      for (const [name, bytes] of archives) {
+        const files = new DataTransfer()
+        files.items.add(new File([new Uint8Array(bytes)], name))
+        input.files = files.files
+        input.dispatchEvent(new Event("change", { bubbles: true }))
+      }
+    },
+    [
+      ["slow.zip", [...slow]],
+      ["quick.zip", [...quick]],
+    ] satisfies [string, number[]][],
+  )
+  await expect(form).toContainText("1 file")
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event("read-slow"))
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  })
+  await expect(form).toContainText("1 file")
+  await expect(form).not.toContainText("2 files")
+})

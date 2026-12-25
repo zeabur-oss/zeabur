@@ -222,6 +222,26 @@ export const eventsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** Objects named in one request, so its address stays below the 8 KiB many proxies accept. */
+const OBJECTS_A_READ = 100
+
+/** The newest events about `objects` (`Deployment/web`, `Pod/web-1`), the main one first. The server
+ * picks them before it cuts the list, so the project's other events take no place. While a replica
+ * comes or goes, the events of the same main object stay. */
+export const eventsAboutQuery = (project: string, objects: readonly string[]) =>
+  queryOptions({
+    queryKey: ["project", project, "events", objects],
+    queryFn: async ({ signal }) => {
+      const reads = Array.from({ length: Math.ceil(objects.length / OBJECTS_A_READ) }, (_, n) =>
+        objects.slice(n * OBJECTS_A_READ, (n + 1) * OBJECTS_A_READ).join(","),
+      ).map((regarding) => zeabur.listProjectEvents(project, { regarding }, { signal }))
+      return (await Promise.all(reads)).flatMap((read) => read.items)
+    },
+    placeholderData: (shown, before) => (before?.queryKey[3][0] === objects[0] ? shown : undefined),
+    refetchInterval: ({ state }) => soon(state),
+    refetchIntervalInBackground: false,
+  })
+
 /** The templates deployed in a project, with what each install was given. */
 export const deployedTemplatesQuery = (project: string) =>
   queryOptions({
@@ -712,11 +732,8 @@ export const objectQuery = (
 /** `kind` is the object's kind (`Deployment`), as events name what they are about. */
 export const objectEventsQuery = (project: string, kind: string, name: string) =>
   queryOptions({
-    queryKey: ["project", project, "events", kind, name],
-    queryFn: async ({ signal }) =>
-      await zeabur.listProjectEvents(project, { regarding: `${kind}/${name}` }, { signal }),
+    ...eventsAboutQuery(project, [`${kind}/${name}`]),
     refetchInterval: POLL,
-    refetchIntervalInBackground: false,
   })
 
 /** Under the project's key, so an applied plan (a rollback) refreshes them. */

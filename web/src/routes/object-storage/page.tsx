@@ -18,8 +18,8 @@ import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
-import { deleteObjectStorage, storeEvents, type ObjectStorage } from "@/model/object-storage"
-import { useProjectEvents } from "@/routes/project/data"
+import { deleteObjectStorage, storeEventObjects, type ObjectStorage } from "@/model/object-storage"
+import { useEventsAbout } from "@/routes/project/data"
 import { StoreConnection } from "@/routes/object-storage/connection"
 import { BucketFilesTab, type BucketAt } from "@/routes/object-storage/files"
 import { StoreOverview } from "@/routes/object-storage/overview"
@@ -95,7 +95,8 @@ function Body({
   const page = useStorePage(project, search.tab, objectStorageTabs)
   const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
   const kind = useStoreKind(`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`, store)
-  const events = storeEvents(useProjectEvents(project), store)
+  const about = storeEventObjects(store)
+  const events = useEventsAbout(project, about)
   const entry = (id: ObjectStorageTab, render: () => ReactNode): ShellTab<ObjectStorageTab> => ({
     id,
     icon: tabIcons[id],
@@ -134,7 +135,7 @@ function Body({
             onPodChange={setPod}
             previous={search.previous}
             onPreviousChange={setPrevious}
-            events={events}
+            about={about}
             unreadable={unreadable}
             showsEvents={search.source === "events"}
             onSource={page.setSource}

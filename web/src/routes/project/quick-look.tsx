@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
@@ -6,8 +7,12 @@ import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import GlobeIcon from "~icons/ph/globe"
 import XIcon from "~icons/ph/x"
 
+import { isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
+import { eventsAboutQuery } from "@/api/queries"
 import { EventList } from "@/components/events"
+import { LoadingRows } from "@/components/page"
+import { Problem } from "@/components/problem"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus, StatusDot } from "@/components/status"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -19,11 +24,10 @@ import { neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
 import {
   serviceTitle,
-  eventsFor,
+  eventObjects,
   podHealth,
   podReason,
   statusOf,
-  type Event,
   type Service,
 } from "@/model/service"
 
@@ -33,7 +37,6 @@ export function QuickLook({
   service,
   services,
   edges,
-  events,
   onClose,
   onSelect,
 }: {
@@ -42,14 +45,13 @@ export function QuickLook({
   service: Service
   services: Service[]
   edges: Edge[]
-  events: Event[]
   onClose: () => void
   onSelect: (id: string) => void
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
   const { upstream, downstream } = neighboursOf(edges, service)
-  const mine = eventsFor(events, service)
+  const events = useQuery(eventsAboutQuery(project, eventObjects(service)))
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -190,7 +192,13 @@ export function QuickLook({
         <h3 id="ql-events" className="type-meta font-medium text-muted-foreground">
           {t("project.events")}
         </h3>
-        <EventList events={mine} limit={4} compact plain />
+        {events.isPending ? (
+          <LoadingRows label={t("common.loading")} rows={2} />
+        ) : isUnread(events) ? (
+          <Problem error={events.error} what={t("refused.see", t("project.events"))} />
+        ) : (
+          <EventList events={events.data} limit={4} compact plain />
+        )}
       </section>
     </aside>
   )
