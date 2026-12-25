@@ -1287,7 +1287,7 @@ mod tests {
                 serde_json::from_value(json!({
                     "apiVersion": "cert-manager.io/v1", "kind": "Certificate",
                     "metadata": {"name": "shop-tls", "namespace": "shop",
-                        "creationTimestamp": "2026-10-15T00:00:00Z",
+                        "creationTimestamp": "2026-10-15T00:00:00Z", "resourceVersion": "41",
                         "labels": {"app.kubernetes.io/managed-by": "Helm"}},
                     "spec": {"secretName": "shop-tls", "dnsNames": ["shop.example.test"]},
                     "status": {"conditions": [{"type": "Ready", "status": "True"}]}
@@ -1573,6 +1573,7 @@ mod tests {
             "{yaml}"
         );
         assert_eq!(object["origin"]["namespace"], "shop");
+        assert_eq!(object["origin"]["resourceVersion"], "41");
         assert_eq!(object["provenance"]["tool"], "Helm");
         assert_eq!(
             object["status"],

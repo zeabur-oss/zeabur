@@ -60,6 +60,18 @@ pub(crate) fn recorder() -> (Used, Seen) {
     )
 }
 
+/// What `seen` holds once it has `count` features: an apply reports after its answer.
+pub(crate) async fn sent(seen: &Seen, count: usize) -> Vec<Feature> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while taken(seen).len() < count {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{count} features were not sent: {:?}", taken(seen)));
+    taken(seen)
+}
+
 /// What `seen` holds now.
 pub(crate) fn taken(seen: &Seen) -> Vec<Feature> {
     seen.lock().unwrap().clone()

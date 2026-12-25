@@ -18,6 +18,18 @@ const side = (diff: DiffLine[], kind: "add" | "remove") =>
     .join("\n")
 
 describe("diffLines", () => {
+  test("texts too large to compare line by line read as removed, then added", () => {
+    const lines = (name: string) => Array.from({ length: 3000 }, (_, i) => `${name} ${i}`)
+    const before = ["top", ...lines("old"), "shared", ...lines("kept"), "end"]
+    const after = ["top", ...lines("new"), "shared", ...lines("moved"), "end"]
+    expect(diffLines(before.join("\n"), after.join("\n")).map((line) => line.kind)).toEqual([
+      "same",
+      ...Array<DiffLine["kind"]>(6001).fill("remove"),
+      ...Array<DiffLine["kind"]>(6001).fill("add"),
+      "same",
+    ])
+  })
+
   test("its unchanged and removed lines are the old text, its unchanged and added the new", () => {
     forAll((random) => {
       const before = text(random)

@@ -14,7 +14,7 @@ import { GatedMenuItem, gateOf, objectPermission, type Gate } from "@/components
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { copyText } from "@/lib/copy"
-import type { Ref } from "@/lib/objects"
+import { deletionShown, type Ref } from "@/lib/objects"
 import { objectsLink } from "@/lib/place"
 import { StatusSheet } from "@/routes/objects/status-sheet"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -88,12 +88,12 @@ export function ObjectMenu({
     },
     true,
   )
-  const { group, version, resource, name } = address
+  const { resource, name } = address
   const deletable = !object.provenance.tool && !undeletableResources.has(resource)
   const planDeletion = () =>
     deleter.plan({
       title: t("title.delete", object.origin.kind, name),
-      changes: [{ op: "delete", resource: { group, version, resource }, name }],
+      changes: [deletionShown(address, object)],
     })
   return (
     <>

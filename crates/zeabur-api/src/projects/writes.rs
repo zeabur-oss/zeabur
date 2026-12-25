@@ -696,7 +696,10 @@ async fn apply_writes(
     if class == PlanClass::DeleteProject {
         project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;
     }
-    report_used(state, cluster.as_ref(), &changes.changes, request.via).await;
+    let (state, via) = (state.clone(), request.via);
+    tokio::spawn(async move {
+        report_used(&state, cluster.as_ref(), &changes.changes, via).await;
+    });
     Ok(applied)
 }
 

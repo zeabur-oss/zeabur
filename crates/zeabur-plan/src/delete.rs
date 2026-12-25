@@ -69,13 +69,15 @@ use serde::Deserialize;
 use serde_json::Value;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, created_by_claim_template};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::{GATEWAY_GROUP, LocalObjectRef, RelationKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{
+    GATEWAY_GROUP, LocalObjectRef, Message, RelationKind, WorkloadKind, WorkloadRef,
+};
 
 use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
 use crate::json::{ReadError, list_at, meta_of, read, read_at};
 use crate::owned::{Owned, made_for};
-use crate::plan::{ErrorKind, PlanError, Planner, Working, error, shown, to_json, yaml};
+use crate::plan::{ErrorKind, PlanError, Planner, Words, Working, error, shown, to_json, yaml};
 use crate::rules::managed_code;
 
 fn persistent_volume_claims() -> ResourceRef {
@@ -368,11 +370,17 @@ impl Planner<'_> {
             && expected != version
             && !done
         {
-            return Err(error(
-                ErrorKind::Conflict,
-                "changed_since",
-                format!("{kind} {name} changed after version {expected}; review it again."),
-            ));
+            return Err(PlanError {
+                words: Some(Box::new(Words {
+                    summary: Message::new("problem.summary.delete.changedSince").with("name", name),
+                    fix: Message::new("problem.delete.fix.changedSince"),
+                })),
+                ..error(
+                    ErrorKind::Conflict,
+                    "changed_since",
+                    format!("{kind} {name} changed or was replaced after it was read."),
+                )
+            });
         }
         let controller = zeabur_graph::controller_of(&meta);
         match controller {
