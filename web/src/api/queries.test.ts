@@ -120,23 +120,26 @@ test("a database is on its way until its members are up and its backups have end
   expect(on(run("succeeded"))).toBe(false)
 })
 
-test("events are asked for by the objects they are about, a hundred in a request", async () => {
-  const pods = Array.from({ length: 100 }, (_, n) => `Pod/web-${n}`)
-  const asked: string[][] = []
+test("events are asked for by the objects they are about, in addresses a proxy accepts", async () => {
+  const name = "a-deployment-whose-name-is-as-long-as-kubernetes-lets-it-be-here"
+  const objects = [
+    `Deployment/${name}`,
+    ...Array.from({ length: 150 }, (_, n) => `Pod/${name.slice(0, 46)}-7d9c5b8f6d-${n}`),
+  ]
+  const asked: URL[] = []
   const fetched = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: string | URL | Request) => {
-        const { searchParams } = new URL(String(input), "http://zeabur.test")
-        asked.push(searchParams.get("regarding")?.split(",") ?? [])
+        asked.push(new URL(String(input), "http://zeabur.test"))
         return Response.json({ items: [], totalSize: 0 })
       },
       { preconnect: fetch.preconnect },
     ),
   )
   try {
-    await new QueryClient().query(eventsAboutQuery("shop", ["Deployment/web", ...pods]))
-    expect(asked.map((objects) => objects.length)).toEqual([100, 1])
-    expect(asked.flat()).toEqual(["Deployment/web", ...pods])
+    await new QueryClient().query(eventsAboutQuery("shop", objects))
+    expect(asked.every(({ pathname, search }) => pathname.length + search.length < 8192)).toBe(true)
+    expect(asked.flatMap((url) => url.searchParams.get("regarding")?.split(","))).toEqual(objects)
   } finally {
     fetched.mockRestore()
   }

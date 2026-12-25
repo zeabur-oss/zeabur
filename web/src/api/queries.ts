@@ -222,8 +222,19 @@ export const eventsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
-/** Objects named in one request, so its address stays below the 8 KiB many proxies accept. */
-const OBJECTS_A_READ = 100
+/** Encoded length of the objects in one request, so its address stays below the 8 KiB many proxies accept. */
+const OBJECTS_LENGTH = 6000
+
+/** `objects` as comma-separated lists that each fit in one request. */
+function objectLists(objects: readonly string[]): string[] {
+  const lists: string[] = []
+  for (const object of objects) {
+    const longer = [...lists.slice(-1), object].join(",")
+    if (encodeURIComponent(longer).length > OBJECTS_LENGTH) lists.push(object)
+    else lists.splice(-1, 1, longer)
+  }
+  return lists
+}
 
 /** The newest events about `objects` (`Deployment/web`, `Pod/web-1`), the main one first. The server
  * picks them before it cuts the list, so the project's other events take no place. While a replica
@@ -232,9 +243,9 @@ export const eventsAboutQuery = (project: string, objects: readonly string[]) =>
   queryOptions({
     queryKey: ["project", project, "events", objects],
     queryFn: async ({ signal }) => {
-      const reads = Array.from({ length: Math.ceil(objects.length / OBJECTS_A_READ) }, (_, n) =>
-        objects.slice(n * OBJECTS_A_READ, (n + 1) * OBJECTS_A_READ).join(","),
-      ).map((regarding) => zeabur.listProjectEvents(project, { regarding }, { signal }))
+      const reads = objectLists(objects).map((regarding) =>
+        zeabur.listProjectEvents(project, { regarding }, { signal }),
+      )
       return (await Promise.all(reads)).flatMap((read) => read.items)
     },
     placeholderData: (shown, before) => (before?.queryKey[3][0] === objects[0] ? shown : undefined),
