@@ -26,6 +26,21 @@ export function withEdit(edits: Edits, edit: ObjectEdit): Edits {
   return edit.text === edit.base ? others : { ...others, [edit.key]: edit }
 }
 
+/** The edits, and each text as it was when typing last stopped: a half-typed word is no problem. */
+export interface Held {
+  edits: Edits
+  settled: Edits
+}
+
+export const nothingHeld: Held = { edits: {}, settled: {} }
+
+/** `held` once typing stopped at `edit`. An editor that closes after a discard says so too, with a
+ * text that is held no more. */
+export const withSettled = (held: Held, edit: ObjectEdit): Held =>
+  (held.edits[edit.key]?.text ?? edit.base) === edit.text
+    ? { ...held, settled: withEdit(held.settled, edit) }
+    : held
+
 /** Which of the edits `asked` an apply wrote before it stopped. */
 export const writtenOf = (
   asked: readonly ObjectEdit[],

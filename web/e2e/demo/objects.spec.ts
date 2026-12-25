@@ -86,6 +86,18 @@ test("fields are suggested with what they are for", async ({ page }) => {
   await expect(editor(page, "Deployment/api")).not.toContainText("minReadySeconds")
 })
 
+test("an error corrected just before going to another object stops no review", async ({ page }) => {
+  await openObject(page, "api", "apps/v1/deployments/api")
+  await replace(page, "Deployment/api", "replicas", "replicsa")
+  await expect(page.locator("main")).toContainText("Did you mean replicas?")
+  await replace(page, "Deployment/api", "replicsa", "minReadySeconds")
+  await listed(page, "api")
+    .getByRole("link", { name: /Service\/api/ })
+    .click()
+  await expect(editor(page, "Service/api")).toBeVisible()
+  await expect(reviewButton(page)).toBeVisible()
+})
+
 test("the edits of several objects are reviewed together, line by line", async ({ page }) => {
   await openObject(page, "api", "core/v1/configmaps/shared-config")
   await replace(page, "ConfigMap/shared-config", "Taipei", "Tokyo")

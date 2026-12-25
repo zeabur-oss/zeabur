@@ -169,21 +169,32 @@ const heights = {
 /** How long a person stops typing before the text is judged. */
 const PAUSE = 600
 
-/** Calls `onPause` with the text once typing stops, but not while suggestions are open. */
+/** Calls `onPause` with the text once typing stops, but not while suggestions are open. Leaving the
+ * editor ends the typing too. */
 function pause(onPause: (text: string) => void) {
   let timer: number | undefined
   const wait = (view: EditorView) => {
     window.clearTimeout(timer)
     timer = window.setTimeout(() => {
-      if (completionStatus(view.state) === null) onPause(view.state.doc.toString())
+      if (completionStatus(view.state) === null) stopped(view)
       else wait(view)
     }, PAUSE)
+  }
+  const stopped = (view: EditorView) => {
+    timer = undefined
+    onPause(view.state.doc.toString())
   }
   return [
     EditorView.updateListener.of((update) => {
       if (update.docChanged) wait(update.view)
     }),
-    ViewPlugin.define(() => ({ destroy: () => window.clearTimeout(timer) })),
+    ViewPlugin.define((view) => ({
+      destroy: () => {
+        if (timer === undefined) return
+        window.clearTimeout(timer)
+        stopped(view)
+      },
+    })),
   ]
 }
 

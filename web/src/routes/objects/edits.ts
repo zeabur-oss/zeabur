@@ -11,8 +11,10 @@ import type { KindSchema } from "@/model/kind-schema"
 import {
   changesOf,
   errorIn,
+  nothingHeld,
   refusedLine,
   withEdit,
+  withSettled,
   withoutWritten,
   writtenOf,
   type ObjectEdit,
@@ -47,9 +49,7 @@ export interface RefusedEdit {
 export function useObjectEdits(project: string) {
   const t = useT()
   const names = useObjectNames(project)
-  const [edits, setEdits] = useState<Edits>({})
-  /** Each text as it was when typing last stopped: a half-typed word is not a problem. */
-  const [settled, setSettled] = useState<Edits>({})
+  const [{ edits, settled }, setHeld] = useState(nothingHeld)
   const [reviewed, setReviewed] = useState<ObjectEdit[]>([])
   /** Counts what sets the editor back to the cluster's text. */
   const [generation, setGeneration] = useState(0)
@@ -64,15 +64,15 @@ export function useObjectEdits(project: string) {
   )
 
   const clear = () => {
-    setEdits({})
-    setSettled({})
+    setHeld(nothingHeld)
     setReviewed([])
   }
   const planner = usePlanner(project, undefined, true)
-  const keepUnwritten = (written: ObjectEdit[]) => {
-    setEdits((held) => withoutWritten(held, written))
-    setSettled((held) => withoutWritten(held, written))
-  }
+  const keepUnwritten = (written: ObjectEdit[]) =>
+    setHeld((held) => ({
+      edits: withoutWritten(held.edits, written),
+      settled: withoutWritten(held.settled, written),
+    }))
   /** What follows the review of `asked`. */
   const after = (asked: ObjectEdit[]) => ({
     onApplied: () => {
@@ -90,7 +90,7 @@ export function useObjectEdits(project: string) {
 
   const list = Object.values(edits)
   const review = () => {
-    setSettled(edits)
+    setHeld((held) => ({ ...held, settled: held.edits }))
     // The last words may have been typed a moment ago, before they were checked.
     const isWrong = ({ key, text }: ObjectEdit) =>
       errorIn(settled[key]?.text === text ? problems[key] : checkYaml(text, undefined))
@@ -112,8 +112,9 @@ export function useObjectEdits(project: string) {
     generation,
     /** Whether what was found is about the text as it is now. */
     isSettled: (key: string) => settled[key]?.text === edits[key]?.text,
-    change: (edit: ObjectEdit) => setEdits((held) => withEdit(held, edit)),
-    settle: (edit: ObjectEdit) => setSettled((held) => withEdit(held, edit)),
+    change: (edit: ObjectEdit) =>
+      setHeld((held) => ({ ...held, edits: withEdit(held.edits, edit) })),
+    settle: (edit: ObjectEdit) => setHeld((held) => withSettled(held, edit)),
     discard: () => {
       clear()
       setGeneration((n) => n + 1)

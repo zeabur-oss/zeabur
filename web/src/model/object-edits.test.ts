@@ -3,8 +3,10 @@ import { expect, test } from "bun:test"
 import {
   changesOf,
   errorIn,
+  nothingHeld,
   refusedLine,
   withEdit,
+  withSettled,
   withoutWritten,
   writtenOf,
   type ObjectEdit,
@@ -23,6 +25,13 @@ test("an object typed back to what it was is no change", () => {
   const edits = withEdit({}, edit("one", "a: 2\n"))
   expect(Object.keys(edits)).toEqual(["one"])
   expect(withEdit(edits, edit("one", "a: 1\n"))).toEqual({})
+})
+
+test("a text is checked once typing stopped at it, but not after it was discarded", () => {
+  const typed = edit("one", "a: 2\n")
+  const held = { edits: withEdit({}, typed), settled: {} }
+  expect(withSettled(held, typed).settled).toEqual({ one: typed })
+  expect(withSettled(nothingHeld, typed)).toEqual(nothingHeld)
 })
 
 test("an apply refused part way leaves the edits it did not write", () => {
