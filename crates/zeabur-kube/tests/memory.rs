@@ -351,4 +351,46 @@ mod tests {
             .unwrap();
         assert!(found.more);
     }
+
+    #[tokio::test]
+    async fn a_forward_takes_the_tcp_port_of_a_number_that_is_also_udp() {
+        use zeabur_kube::forward::{NoPod, ready_pod};
+        let port = |name: &str, protocol: &str, number: u16| json!({"name": name, "protocol": protocol, "port": number});
+        let cluster = cluster();
+        cluster.update(|state| {
+            state.objects.insert(
+                NAMESPACE.to_owned(),
+                NamespaceObjects {
+                    namespace: NAMESPACE.to_owned(),
+                    services: vec![
+                        serde_json::from_value(json!({
+                            "metadata": {"name": "dns", "namespace": NAMESPACE},
+                            "spec": {"ports": [port("dns", "UDP", 53), port("dns-tcp", "TCP", 53),
+                                               port("quic", "UDP", 443)]},
+                        }))
+                        .unwrap(),
+                    ],
+                    ..NamespaceObjects::default()
+                },
+            );
+            state.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "discovery.k8s.io/v1", "kind": "EndpointSlice",
+                    "metadata": {"name": "dns-x", "namespace": NAMESPACE,
+                                 "labels": {"kubernetes.io/service-name": "dns"}},
+                    "addressType": "IPv4",
+                    "ports": [port("dns", "UDP", 5353), port("dns-tcp", "TCP", 5354)],
+                    "endpoints": [{"addresses": ["10.0.0.9"], "conditions": {"ready": true},
+                                   "targetRef": {"kind": "Pod", "name": "dns-0"}}],
+                }))
+                .unwrap(),
+            );
+        });
+        let target = ready_pod(&cluster, NAMESPACE, "dns", 53).await.unwrap();
+        assert_eq!((target.pod.as_str(), target.port), ("dns-0", 5354));
+        let refused = ready_pod(&cluster, NAMESPACE, "dns", 443).await;
+        assert!(matches!(refused, Err(NoPod::NotTcp(443))));
+        let absent = ready_pod(&cluster, NAMESPACE, "dns", 80).await;
+        assert!(matches!(absent, Err(NoPod::NoPort(80))));
+    }
 }
