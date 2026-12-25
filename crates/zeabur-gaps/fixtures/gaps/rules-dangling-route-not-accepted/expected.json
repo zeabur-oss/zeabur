@@ -25,7 +25,7 @@
     "subject": {"kind": "HTTPRoute", "name": "no-parent", "fieldPath": "spec.parentRefs"},
     "service": null,
     "message": {"key": "gap.danglingRoute.noParent", "params": {"route": "no-parent"}},
-    "fix": {"kind": "plan", "id": "domains.parent", "params": {"route": "no-parent"}}
+    "fix": {"type": "editRoute", "kind": "HTTPRoute", "route": "no-parent"}
   },
   {
     "rule": "dangling-route",
@@ -36,7 +36,7 @@
       "key": "gap.danglingRoute.notAccepted",
       "params": {"route": "refused", "reason": "NotAllowedByListeners"}
     },
-    "fix": {"kind": "plan", "id": "domains.parent", "params": {"route": "refused"}}
+    "fix": {"type": "editRoute", "kind": "HTTPRoute", "route": "refused"}
   },
   {
     "rule": "dangling-route",

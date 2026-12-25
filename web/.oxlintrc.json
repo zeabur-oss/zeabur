@@ -47,6 +47,21 @@
             "message": "A query key is built only in web/src/api. Use the query options and helpers of web/src/api/queries.ts (`refresh`, `refreshProject`, `cached`)."
           },
           {
+            "name": "@/i18n/en",
+            "importNames": ["en"],
+            "message": "Each language loads on its own (web/src/i18n/index.tsx). Use `useT`; an import puts all its texts on every page."
+          },
+          {
+            "name": "@/i18n/zh-TW",
+            "importNames": ["zhTW"],
+            "message": "Each language loads on its own (web/src/i18n/index.tsx). Use `useT`; an import puts all its texts on every page."
+          },
+          {
+            "name": "@/i18n/zh-CN",
+            "importNames": ["zhCN"],
+            "message": "Each language loads on its own (web/src/i18n/index.tsx). Use `useT`; an import puts all its texts on every page."
+          },
+          {
             "name": "zod",
             "message": "Import zod/mini. The full zod compiles parsers with `new Function`, which the Content Security Policy refuses."
           },

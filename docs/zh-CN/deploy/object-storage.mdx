@@ -46,7 +46,7 @@ description: 创建 SeaweedFS 对象存储，让应用通过 S3 连接上传文�
 
 ### 等待存储服务就绪
 
-从项目打开对象存储的**概览**，等待状态变为**就绪**，并确认**组成部分**和**存储桶**。刚创建时可能还没有生成连接密钥，可以到**事件**和**日志**查看 operator 的创建进度。
+从项目打开对象存储的**概览**，等待状态变为**运行中**，并确认**组成部分**和**存储桶**。刚创建时可能还没有生成连接密钥，可以到**事件**和**日志**查看 operator 的创建进度。
 
 </Step>
 </Steps>
@@ -93,13 +93,17 @@ CDN、备份工具或外部服务通常只需要一两个存储桶。为它另�
 
 ![新建访问密钥的表单，名称填 backup，存储桶 uploads 选择读写](../images/shots/object-storage-key.avif)
 
-密钥就绪后，在该行点击**密钥**，复制**端点**、**区域**和**访问密钥 ID**。有权限时，点击**私密访问密钥**旁的**显示**。这把密钥用在没有给它的存储桶，或用只读密钥上传、删除文件，S3 网关都会返回 `AccessDenied`。
+密钥就绪后，在该行点击**查看密钥**，复制**端点**、**区域**和**访问密钥 ID**。有权限时，点击**私密访问密钥**旁的**显示**。这把密钥用在没有给它的存储桶，或用只读密钥上传、删除文件，S3 网关都会返回 `AccessDenied`。
 
-不再需要时，点击该行的删除按钮撤销。撤销后 S3 网关会立即拒绝这把密钥，使用它的应用会无法访问。撤销无法恢复，只能另建一把。
+不再需要时，点击该行的垃圾桶，再点击**撤销密钥**。撤销后 S3 网关会立即拒绝这把密钥，使用这把密钥的应用会无法访问。撤销后无法恢复，只能另建一把。
 
-只有在这里创建的密钥会显示权限和删除按钮。不是在 Zeabur 开源版创建的密钥，页面会显示**这把密钥不是在 Zeabur 创建的，这里不会显示它的权限，也不能在这里撤销**。要修改或撤销，回到创建该密钥的地方。
+不是在 Zeabur 开源版创建的密钥也会列出来。S3Identity、S3Policy、S3PolicyBinding 和 S3Credentials 都同名（和 Zeabur 开源版创建的一样）、策略正好是**只读**或**读写**的操作，而且这个用户没有其他策略时，页面会列出这把密钥的权限。其他密钥会显示**权限在 Zeabur 之外设置**，并附上链接，可以查看密钥的 YAML。策略刚创建或刚修改过，operator 还没应用时，该行会显示**权限尚未应用**。
 
-页面只在策略由这些操作组成时列出存储桶和权限。在 Zeabur 开源版之外改过的策略，页面会显示**权限在 Zeabur 之外设置**。
+撤销会删除 S3Credentials，密钥随之失效。S3PolicyBinding、S3Policy 和 S3Identity 如果与密钥同名，也没有其他地方在用，会一起删除，其他的会保留。没有垃圾桶的行，会说明为什么不能在这里撤销：
+
+- 这把密钥设置为删除后仍然有效。先在 S3Credentials 的 YAML 中把 `reclaimPolicy` 从 `Retain` 改成 `Delete`，再撤销。
+- 另一个 S3Credentials 用的是同一把密钥。要回到创建它们的地方一起撤销。
+- Zeabur 开源版读不到这个项目里的某个对象存储对象。先修好页面上方提示列出的对象。
 
 ## 新增与删除存储桶
 
@@ -132,13 +136,15 @@ CDN、备份工具或外部服务通常只需要一两个存储桶。为它另�
 
 对象存储页面提供**概览**、**文件**、**日志**、**事件**和**设置**。要扩展文件数据的空间，在**设置** → **存储空间**中填写更大的值，例如 `20Gi`，点击**检查变更**，确认后点击**扩容到 20Gi**。Operator 会直接扩容磁盘，所有文件都会保留。容量只能增加，字段下方会说明当前存储类是否支持扩容。
 
+Zeabur Catalog 有同一个主版本的 SeaweedFS 新版时，**设置**会出现**更新到**按钮，后面是版本号。更新会重启每个组成部分，期间应用无法访问文件。新版可能改变文件的存储方式，之后旧版不一定能读取，更新前先把需要的存储桶复制到别处。
+
 要修改其他 operator 配置，在**设置**上方切换到 **YAML**，修改并检查变更后应用。
 
 要将文件保留在其他位置，从能连接私有端点的应用或 S3 客户端，将存储桶内容复制到另一个 S3 服务，并确认复制的内容可以读取。文件的定时复制与还原由该工具管理，这个页面没有数据库那样的**备份**选项卡或还原按钮。
 
 ## 确认结果
 
-**概览**显示**就绪**，**组成部分**中的 master、volume、filer、S3 都在运行，**存储桶**每一行显示 `Ready`，且**连接**中有**访问密钥 ID**，就可以使用。用 kubectl 查看：
+**概览**显示**运行中**，**组成部分**中的 master、volume、filer、S3 都在运行，**存储桶**每一行显示 `Ready`，且**连接**中有**访问密钥 ID**，就可以使用。用 kubectl 查看：
 
 ```sh
 kubectl -n shop get seaweed files
@@ -150,15 +156,31 @@ SeaweedFS Operator 根据 S3Credentials 创建 `files-app` 机密变量，其中
 
 ## 用 kubectl 完成相同操作
 
-对象存储由 SeaweedFS Operator 管理，Zeabur 开源版只写入 operator 读取的对象，移除 Zeabur 开源版后仍可正常运行。下面的 YAML 等同于在表单中使用名称 `files`、容量 `10Gi`、存储桶 `uploads` 创建对象存储，保存为 `files.yaml` 后，用 `kubectl -n shop apply -f files.yaml` 应用：
+对象存储由 SeaweedFS Operator 管理，Zeabur 开源版只写入 operator 读取的对象，移除 Zeabur 开源版后仍可正常运行。下面的 YAML 等同于在表单中使用名称 `files`、容量 `10Gi`、存储桶 `uploads` 创建对象存储。先创建管理员密钥，S3 网关才会从第一次启动就要求密钥：
+
+```sh
+kubectl -n shop create secret generic files-secrets \
+  --from-literal=access-key="$(openssl rand -hex 16)" \
+  --from-literal=secret-key="$(openssl rand -hex 32)"
+```
+
+再把 YAML 保存为 `files.yaml`，用 `kubectl -n shop apply -f files.yaml` 应用：
 
 ```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: files-seaweedfs
+  annotations:
+    seaweedfs.com/allow-admin-script: "true"
+automountServiceAccountToken: false
+---
 apiVersion: seaweed.seaweedfs.com/v1
 kind: Seaweed
 metadata:
   name: files
 spec:
-  image: chrislusf/seaweedfs:4.48
+  image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
   volumeServerDiskCount: 1
   master:
     replicas: 1
@@ -167,6 +189,14 @@ spec:
       resources:
         requests:
           storage: 1Gi
+    volumeSizeLimitMB: 102
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -180,8 +210,15 @@ spec:
         drop: [ALL]
   volume:
     replicas: 1
+    maxVolumeCounts: 100
+    serviceAccountName: files-seaweedfs
     requests:
+      cpu: 50m
+      memory: 128Mi
       storage: 10Gi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -200,6 +237,13 @@ spec:
       resources:
         requests:
           storage: 1Gi
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -213,7 +257,24 @@ spec:
         drop: [ALL]
   s3:
     replicas: 1
-    port: 8333
+    env:
+      - name: AWS_ACCESS_KEY_ID
+        valueFrom:
+          secretKeyRef:
+            name: files-secrets
+            key: access-key
+      - name: AWS_SECRET_ACCESS_KEY
+        valueFrom:
+          secretKeyRef:
+            name: files-secrets
+            key: secret-key
+    serviceAccountName: files-seaweedfs
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
     podSecurityContext:
       runAsNonRoot: true
       runAsUser: 1000
@@ -296,8 +357,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -306,8 +365,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Policy
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -323,8 +380,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3PolicyBinding
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -338,8 +393,6 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Credentials
 metadata:
   name: files-cdn
-  labels:
-    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -402,7 +455,7 @@ kubectl -n shop delete seaweed files
 
 先断开应用与对象存储的连接，或将服务改为连接到要保留的目标位置。接着在对象存储右上角的**更多**中选择**删除对象存储**。
 
-删除列表包含存储桶、身份与密钥相关对象、Seaweed，以及 Zeabur 开源版找到的数据卷。逐项确认后再应用变更。是否保留底层磁盘，取决于磁盘的回收策略。
+删除列表包含存储桶、身份与密钥相关对象、Seaweed、Zeabur 开源版为它创建的服务账号与管理员密钥，以及 Zeabur 开源版找到的数据卷。逐项确认后再应用变更。是否保留底层磁盘，取决于磁盘的回收策略。
 
 <Callout type="warn">
 删除整个对象存储会中断 S3 连接，删除存储桶和卷也可能移除所有文件。先完成数据复制，并确认应用已改为连接新目标，再执行删除。

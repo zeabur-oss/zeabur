@@ -27,17 +27,19 @@ zeaburctl --version
 zeaburctl ui
 zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
+zeaburctl lint --namespace shop --output json
 zeaburctl up ./site --project shop --service site
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --set domain=rss.example.com --set clusterIssuer=letsencrypt
 ```
 
-`ui`、`doctor`、`up`、`templates export` 都接受 `--context`。省略时使用 kubeconfig 的当前 context，命令不会修改 kubeconfig。
+`ui`、`doctor`、`lint`、`up`、`templates export` 都接受 `--context`。省略时使用 kubeconfig 的当前 context，命令不会修改 kubeconfig。
 
 | 命令 | 结果 | 会修改什么 |
 |---|---|---|
 | `ui` | 在本机浏览器中打开 Zeabur 开源版 | 不在集群中安装组件，在界面中应用的变更直接写入集群 |
 | `doctor` | 检查集群版本、组件和 Zeabur Identity 配置 | 仅读取，不修改配置 |
+| `lint` | 列出 Namespace 和集群缺少什么，以及服务为什么出问题 | 仅读取 |
 | `up` | 将文件夹上传到通过文件夹创建的服务，并开始构建 | 修改该服务的 Build，将文件夹推送到 registry |
 | `components export` | 输出安装 Zeabur Catalog 组件的 manifest 或 Helm 命令 | 不连接集群，不做任何修改 |
 | `templates export` | 输出部署 Zeabur Catalog 模板时写入项目的对象 | 只读取集群来检查模板需要的组件，不做任何修改 |
@@ -47,7 +49,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 
 ## 输出和错误
 
-每个命令都把结果写到 stdout，进度写到 stderr。任何命令都能加 `--output json`：`doctor` 和 `up` 会用 JSON 输出结果；出错时，每个命令都会在 stderr 最后一行输出一个 JSON 对象：
+每个命令都把结果写到 stdout，进度写到 stderr。任何命令都能加 `--output json`：`doctor`、`lint` 和 `up` 会用 JSON 输出结果；出错时，每个命令都会在 stderr 最后一行输出一个 JSON 对象：
 
 ```json
 {"kind": "needs_input", "detail": "Name the service with --service.", "next": ["https://oss.zeabur.com/docs/zeabur/deploy/upload.md"]}
@@ -63,7 +65,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 
 `next` 列出接下来要阅读的 Markdown 文档，也可能为空。其中不会有机密数据、令牌或一次性链接。不加 `--output json` 时，错误信息会写到 stderr，以 `error:` 开头。
 
-`doctor` 有自己的退出码，见下文。其他命令的退出码如下：
+`doctor` 和 `lint` 有自己的退出码，见下文。其他命令的退出码如下：
 
 | 退出码 | 含义 |
 |---|---|
@@ -82,6 +84,7 @@ stdin 或 stderr 不是终端时，例如在脚本、CI 或 coding agent 中运�
 | `--no-browser` | 不自动打开浏览器，仍会输出链接 |
 | `--metrics-service <namespace/name:port>` | 指定支持 Prometheus HTTP API 的 Kubernetes Service，也可使用 `ZEABUR_METRICS_SERVICE` 环境变量 |
 | `--logs-service <namespace/name:port>` | 指定提供 VictoriaLogs HTTP API 的 Kubernetes Service，也可使用 `ZEABUR_LOGS_SERVICE` 环境变量 |
+| `--cluster-issuer <name>` | 指定为新域名签发证书的 cert-manager ClusterIssuer，也可使用 `ZEABUR_CLUSTER_ISSUER` 环境变量。未指定时，新域名只有 HTTP，需要 HTTPS 的模板无法部署 |
 
 例如，改为从已有的 Prometheus 读取历史用量：
 
@@ -124,6 +127,37 @@ JSON 最外层是 `checks` 数组，每一项都有 `name`、`status`、`finding
 集群中没有 Zeabur 开源版面板时，`zeaburctl doctor` 会跳过 Zeabur Identity 的检查，因为只有面板需要 Zeabur Identity。只用 `zeaburctl ui` 打开的集群没有面板。doctor 会在你能看到的项目中，查找带有 `app.kubernetes.io/name=zeabur` label 的 Deployment。读不到 Namespace 或某个项目的 Deployment 时，就照常检查。
 
 kube-apiserver 是否信任 Zeabur Identity 的 issuer，记录在控制平面的 `AuthenticationConfiguration` 文件中，RBAC 无法读取，因此这一项会标记为未检查。要检查的话，到控制平面的主机上读取这个文件。
+
+## `lint`
+
+```sh
+zeaburctl lint --namespace shop
+zeaburctl lint --namespace shop --context production --output json
+```
+
+`lint` 输出网页界面上的建议和诊断，方便脚本和 coding agent 读取。命令使用你的 kubeconfig 读取，不会修改集群，只需要你已有的读取权限。任何 Kubernetes 集群都能用，不需要安装 Zeabur 开源版，Namespace 也不需要是项目。
+
+| 选项 | 默认值和用途 |
+|---|---|
+| `-n`、`--namespace <name>` | 你能读取的所有 Namespace，但不包括系统组件的，也就是 Kubernetes、Zeabur 开源版和它安装的组件。没有权限列出 Namespace 时，需要指定一个 |
+| `--context <name>` | kubeconfig 的当前 context |
+| `--output <format>` | `text`（默认）或 `json` |
+
+JSON 包含以下字段：
+
+- `findings`：最严重的排在最前面。每一项都有 `level`（`fail`、`warning` 或 `advice`）、`gap` 或 `diagnosis`，属于某个 Namespace 或服务时还有 `namespace` 和 `service`。`gap` 表示缺少什么，附带 `rule`、对象（`subject`）、`message`、`fix` 和依据的 `citations`。`diagnosis` 说明服务为什么出问题，附带 `cause`、`fix` 和从集群读取的 `evidence`。没有 `namespace` 的项属于整个集群。
+- `omitted`：省略了多少项。命令最多输出 500 项。
+- `skipped`：哪些数据无法读取，以及原因。依赖这些数据的项不会列出。
+
+| 退出码 | 含义 |
+|---|---|
+| `0` | 没有发现问题，或只有建议 |
+| `1` | 有警告 |
+| `2` | 有服务出问题、Namespace 不存在，或命令参数错误 |
+| `3` | 无法连接集群，或读取失败 |
+| `4` | 没有权限列出 Namespace，也没有指定 |
+
+同时出现多种结果时，按服务出问题、警告、读取失败的顺序决定退出码。因权限不足而读不到的数据会列在 `skipped` 中，不影响退出码；但指定的 Namespace 什么都读不到时，退出码为 `3`。
 
 ## `up`
 

@@ -440,6 +440,7 @@ mod tests {
             conditions: Vec::new(),
             cordoned: false,
             taints: Vec::new(),
+            labels: BTreeMap::new(),
             restricted: false,
             internal_ip: None,
             kubelet_version: String::new(),

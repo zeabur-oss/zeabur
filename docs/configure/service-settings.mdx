@@ -37,15 +37,18 @@ For how to use the tabs, see [View logs, events, and usage, and open a terminal]
 
 Open the service's **Settings** → **Replicas and resources** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data.
 
-To have more replicas only at some hours, install **Scale replicas with the workload** (KEDA) on **Cluster** → **Components** first. **More replicas at some hours** then appears in the same group:
+To have more replicas only at some hours, use the **By time of day** row under it:
 
-1. Select **Add hours** and choose the days, the start and end, the time zone, and the replicas for those hours.
-2. Enter **Replicas at other times**. With 0, the service stops at other times. KEDA waits about five minutes after the hours end before it stops the last replica.
-3. Select **Add to changes**, then **Review changes**.
+1. Select **Add hours** and choose the days, the start and end, the replicas for those hours, and the time zone.
+2. Select **Add to changes**, then **Review changes**.
 
-From then on, KEDA sets the replica count, and the **Replicas** row shows its range, the hours, and whether KEDA can use them. Other triggers in the service's `ScaledObject`, such as a queue, show in the same row. Edit those in YAML. If you remove the last hours and there is no other trigger, the replica count is fixed again.
+**Replicas** is then the number outside those hours. With 0, the service stops outside them. The last replica stops about five minutes after the hours end.
 
-KEDA lets only cluster administrators read and change a `ScaledObject` by default. Other people don't see the hours.
+The hours need KEDA. If the cluster doesn't have it, the button reads **Install and add**, and you can save the hours once the installation is done. If you can't install components, ask a cluster administrator.
+
+If other conditions also change the number, such as a queue, the row shows them with the highest number of replicas. You can change that number in the same place, and the condition itself in YAML. If you remove the last hours and there is no other condition, the number in **Replicas** holds at all times.
+
+Only cluster administrators can see and change the hours by default.
 
 </Step>
 <Step>
@@ -64,6 +67,25 @@ If the busiest replica uses more than the reserved CPU or memory, a warning appe
 ![Compute resources in service settings, showing the replica count, reserved and maximum CPU and memory, and the largest node's resources below](../images/shots/service-compute.avif)
 
 A service created from an image or Git starts by reserving 0.02 cores and 128 MiB of memory, with a memory maximum of 256 MiB. Once it has run for a while, set these fields from its real use.
+
+</Step>
+<Step>
+
+### Choose the servers
+
+By default, a service runs on any server with room. To change that, select **Edit** on the **Where it runs** row:
+
+- **Certain servers**: Clear **All servers**, then select the ones the service can use. To keep it off one server, clear only that one.
+- **A server reserved for chosen services**: Select it too. **All servers** doesn't include it.
+- **Servers with a label**: Select **Choose by label**. Servers that get the label later are included.
+
+When no selected server can be used, the service waits for one, or uses another server if you choose that. The first line of the drawer says where the service will run and what happens when that server is down.
+
+If the service's data is only on one server's disk, the service can run only there, and the drawer says which one. With only one server in the cluster, the row isn't shown.
+
+Zeabur OSS writes your choice as node affinity and tolerations, and leaves pod affinity, spread constraints, and other tolerations as they are. If the service already has node rules that the drawer can't show, change them in YAML.
+
+The row is also in the settings of PostgreSQL, MySQL, MariaDB, and Dragonfly databases.
 
 </Step>
 <Step>

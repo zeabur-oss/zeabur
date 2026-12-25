@@ -6,8 +6,9 @@
 //! Gaps are their own read, not part of the project document: the rules need two cluster-wide
 //! facts (whether Gateway API serves a Gateway, and which `IngressClasses` belong to a retired
 //! controller) that change rarely and that a polled document should not pay for every few
-//! seconds. Each gap carries its fix: a plan template id the web interface turns into a plan (or
-//! into the form that asks for what the plan needs), or an install from the catalogue.
+//! seconds. Each gap carries its fix ([`Fix`](zeabur_model::Fix)): what to change, on which object
+//! and to which values, which the web interface turns into a plan or into the form that asks for
+//! what the plan needs.
 //!
 //! The cluster-wide facts are read as the person. Someone who may not list `IngressClasses` or
 //! Gateways gets the rules that do not need them, and the refused reads are named in
@@ -26,7 +27,8 @@ use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
-    ProjectPolicy, cluster_gaps, evaluate, pod_security_warn, retired_classes,
+    ProjectPolicy, cluster_gaps, databases_without_operator, evaluate, pod_security_warn,
+    retired_classes,
 };
 use zeabur_kube::k8s_openapi::api::networking::v1::IngressClass;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
@@ -38,7 +40,7 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
 /// What a project or the cluster is missing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct GapList {
     /// The findings: warnings first, then by rule and subject.
@@ -221,8 +223,9 @@ async fn delayed_classes(
 
 /// The gaps the modules find in `project`: NetworkPolicy blocking a connection the
 /// project's variables imply, services no NetworkPolicy protects, claims or databases no
-/// backup schedule covers, and a Namespace without the Pod Security warn label. Their reads are the
-/// person's; a refused read is named in `unreadable` and its rule has nothing to say.
+/// backup schedule covers, databases without an operator or a backup, and a Namespace without the
+/// Pod Security warn label. Their reads are the person's; a refused read is named in `unreadable`
+/// and its rule has nothing to say.
 async fn module_findings(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
@@ -258,6 +261,10 @@ async fn module_findings(
             },
         ));
     }
+    // Without the claims nothing is known of their backups; `unreadable` names the refusal.
+    if !unreadable
+        .iter()
+        .any(|u| u.resource() == "persistentvolumeclaims")
     {
         let backups = crate::projects::backups::read(cluster, catalogue, project).await?;
         let installed = |module: &str| {
@@ -274,6 +281,12 @@ async fn module_findings(
             },
             |claim| claim_owner(projection, claim),
         ));
+        let claims: Vec<&str> = zeabur_modules::backups::unscheduled(&backups.coverage)
+            .into_iter()
+            .filter(|c| c.target.kind == zeabur_modules::backups::TargetKind::Volume)
+            .map(|c| c.target.name.as_str())
+            .collect();
+        found.extend(databases_without_operator(projection, &claims));
         unreadable.extend(backups.errors);
     }
     found.extend(longhorn_findings(cluster, project, snapshot, projection).await?);

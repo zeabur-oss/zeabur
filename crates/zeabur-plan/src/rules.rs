@@ -204,16 +204,6 @@ pub fn route_name(workload: &str, hostname: &str) -> String {
 
 // ── Managed objects ──────────────────────────────────────────────────────────────────────────
 
-/// The display name of a tool.
-#[must_use]
-pub const fn tool_name(tool: Tool) -> &'static str {
-    match tool {
-        Tool::Helm => "Helm",
-        Tool::ArgoCd => "Argo CD",
-        Tool::Flux => "Flux",
-    }
-}
-
 /// The refusal code of an edit to an object `tool` manages.
 #[must_use]
 pub const fn managed_code(tool: Tool) -> &'static str {

@@ -5,6 +5,6 @@
     "subject": {"kind": "HTTPRoute", "name": "unlisted", "fieldPath": "status.parents"},
     "service": null,
     "message": {"key": "gap.danglingRoute.notAccepted", "params": {"route": "unlisted"}},
-    "fix": {"kind": "plan", "id": "domains.parent", "params": {"route": "unlisted"}}
+    "fix": {"type": "editRoute", "kind": "HTTPRoute", "route": "unlisted"}
   }
 ]

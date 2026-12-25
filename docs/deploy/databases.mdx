@@ -17,7 +17,7 @@ Choose a database engine from the project's **Create service** page, set the ver
 | Engine | Management component | Versions available in the creation form | Default capacity per replica |
 | --- | --- | --- | --- |
 | PostgreSQL | CloudNativePG | 19, 18, 17, 16 | 5 GiB |
-| MongoDB | Percona Operator for MongoDB | 8.0, 7.0 | 10 GiB |
+| MongoDB | Percona Operator for MongoDB | 8.0 | 10 GiB |
 | MySQL | MOCO | 8.4 | 10 GiB |
 | MariaDB | mariadb-operator | 12.3, 11.8 | 10 GiB |
 | Dragonfly (Redis-compatible) | Dragonfly Operator | 1.34 | 2 GiB |
@@ -77,7 +77,7 @@ Passwords stay in secrets, and services read them through secret references. If 
 
 **Will be created** lists the database with its version and storage, and **View YAML** has every object. Then select **Create**. The services you picked keep running and are updated once the database is ready.
 
-The database's page opens. Wait for **Ready**, and check the replica count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and replica status.
+The database's page opens. Wait for **Running**, and check the replica count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and replica status.
 
 </Step>
 </Steps>
@@ -192,7 +192,7 @@ The first command forwards a local port to the database through kube-apiserver. 
 
 ## Verify the result
 
-The database is ready to use when its page shows **Ready** and **Overview** lists a private address and port. After setting up backups, you have a restorable backup only when the first record in **Backups** shows success.
+The database is ready to use when its page shows **Running** and **Overview** lists a private address and port. After setting up backups, you have a restorable backup only when the first record in **Backups** shows success.
 
 To wait for a database to be ready with kubectl, check the field for its engine:
 
@@ -736,6 +736,14 @@ spec:
 ```
 
 The `zeabur.com/restored-*` annotations make the interface show restore information and **Point services here**. Restoring also works without them. To restore to a specific point in time, change `recoveryTarget` to `targetTime: "2026-10-26T02:00:00Z"`.
+
+## Update to a newer patch release
+
+When Zeabur Catalog has a newer patch release of a MySQL, MariaDB or MongoDB version, the database's **Settings** tab shows **Update to** with that version. Select it, check the changes, and apply. Replicas restart one at a time. A database with one replica is unavailable while it restarts.
+
+MongoDB can also update by itself. **Automatic updates** is in the creation form, where it is on, and on the **Settings** tab. When it is on, the Percona Operator asks `check.percona.com` every day which patch release it recommends for the database's major version, then moves the database to it. It sends the database's ID, the Kubernetes version, the platform, the number of replicas and which features are on. Turn it off if the cluster can't reach that address or runs only images pinned by digest; **Update to** then appears when there is a newer version.
+
+A MongoDB created from a Compose file starts with automatic updates off.
 
 ## Resize and troubleshoot failures
 

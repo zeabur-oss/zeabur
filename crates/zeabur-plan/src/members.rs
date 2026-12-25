@@ -82,7 +82,9 @@ impl ProjectRole {
         }
     }
 
-    fn of_cluster_role(name: &str) -> Option<Self> {
+    /// The role whose `ClusterRole` is `name`.
+    #[must_use]
+    pub fn of_cluster_role(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|role| role.cluster_role() == name)
@@ -661,6 +663,8 @@ mod tests {
         assert!(check(&[grant("Shop", ProjectRole::Viewer)]).is_err());
         assert!(check(&[grant("zeabur-node-shell", ProjectRole::Viewer)]).is_err());
         assert!(check(&[grant(API_TOKENS_NAMESPACE, ProjectRole::Viewer)]).is_err());
+        let refused = check(&[grant("zeabur-s3-destinations", ProjectRole::Viewer)]).unwrap_err();
+        assert!(refused.contains("the keys of S3 destinations"), "{refused}");
         assert!(
             check(&[
                 grant("shop", ProjectRole::Viewer),

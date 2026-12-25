@@ -2,67 +2,51 @@ import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import { fixLink, fixOf, fixTemplates } from "@/model/fixes"
+import { fixLink, fixOf, fixPlan } from "@/model/fixes"
 import { gap as gapOf, project as projectOf, service } from "@/test/fixtures"
-import { present } from "@/test/present"
 
 const t: Translate = (key, ..._args: unknown[]) => key
 
-const template = (id: string) => present(fixTemplates[id], id)
-
 const api = { kind: "Deployment", name: "api" } as const
+const project = projectOf({ services: [service({ name: "api" }), service({ name: "db" })] })
 
-const gap = (fix: Partial<Schemas.Fix>, serviceId?: string) =>
-  gapOf({ fix: { id: "fix", kind: "plan", params: {}, ...fix }, service: serviceId })
+const plan = (fix: Schemas.Fix) => fixPlan(gapOf({ fix }), project, t)
+const link = (fix: Schemas.Fix) => fixLink(gapOf({ fix }), project)
 
-const project = projectOf({ services: [service({ name: "api" })] })
+const policy = (name: string) => ({
+  apiVersion: "networking.k8s.io/v1",
+  kind: "NetworkPolicy",
+  metadata: { name },
+})
 
-describe("fixTemplates", () => {
+describe("fixPlan", () => {
   test("resources are set to the server's values on the server's workload", () => {
-    const fix = template("compute.resources")
     const values = {
-      type: "resources" as const,
       container: "app",
       requests: { cpu: "100m", memory: "1Gi" },
       limits: { memory: "256Mi" },
     }
-    const [change] = fix(gap({ workload: api, values }), project, t)?.changes ?? []
-    expect(change).toStrictEqual({
-      op: "resources",
-      workload: api,
-      container: "app",
-      requests: values.requests,
-      limits: values.limits,
-    })
+    const ask = plan({ type: "setResources", workload: api, values })
+    expect<unknown>(ask?.changes).toStrictEqual([{ op: "resources", workload: api, ...values }])
   })
 
   test("a readiness check is a TCP check on the port the server chose", () => {
-    const fix = template("probes.readiness")
-    const values = {
-      type: "tcpReadiness" as const,
-      container: "app",
-      port: 8443,
-      periodSeconds: 10,
-    }
-    const [change] = fix(gap({ workload: api, values }), project, t)?.changes ?? []
-    expect(change).toMatchObject({
-      op: "probe",
-      workload: api,
-      container: "app",
-      probe: "readiness",
-      set: { handler: "TCPSocket", port: 8443, periodSeconds: 10 },
-    })
+    const values = { container: "app", port: 8443, periodSeconds: 10 }
+    const ask = plan({ type: "addReadinessCheck", workload: api, values })
+    expect<unknown>(ask?.changes).toStrictEqual([
+      {
+        op: "probe",
+        workload: api,
+        container: "app",
+        probe: "readiness",
+        set: { handler: "TCPSocket", port: 8443, periodSeconds: 10 },
+      },
+    ])
   })
 
   test("a new disk is mounted where the server said", () => {
-    const fix = template("storage.addVolume")
-    const values = {
-      type: "volume" as const,
-      container: "app",
-      mountPath: "/var/lib/postgresql",
-      size: "1Gi",
-    }
-    const ask = fix(gap({ workload: api, values }), project, t)
+    const values = { container: "app", mountPath: "/var/lib/postgresql", size: "1Gi" }
+    const ask = plan({ type: "addVolume", workload: api, values })
     expect<unknown>(ask?.changes).toStrictEqual([
       {
         op: "addVolume",
@@ -74,54 +58,37 @@ describe("fixTemplates", () => {
     expect(ask?.service).toStrictEqual(api)
   })
 
-  test("without values, or with values of another kind, a person must choose", () => {
-    const volume = { type: "volume" as const, container: "app", mountPath: "/data", size: "1Gi" }
-    expect(template("storage.addVolume")(gap({ workload: api }), project, t)).toBe(undefined)
-    expect(template("compute.resources")(gap({ workload: api, values: volume }), project, t)).toBe(
-      undefined,
-    )
-    expect(template("storage.addVolume")(gap({ values: volume }), project, t)).toBe(undefined)
-  })
-
   test("a project without a warn label gets it from its own change", () => {
-    const ask = template("podSecurity.warnRestricted")(gap({}), project, t)
-    expect<unknown>(ask?.changes).toStrictEqual([{ op: "warnRestricted" }])
+    expect<unknown>(plan({ type: "warnRestricted" })?.changes).toStrictEqual([
+      { op: "warnRestricted" },
+    ])
   })
 
-  test("isolating a project creates every policy the server proposed, in one plan", () => {
-    const fix = template("networkPolicy.isolateProject")
-    const objects = [
-      { kind: "NetworkPolicy", metadata: { name: "zeabur-isolate-api" } },
-      { kind: "NetworkPolicy", metadata: { name: "zeabur-allow-ingress-api" } },
-    ]
-    const ask = fix(gap({ params: { objects: JSON.stringify(objects) } }), project, t)
-    expect<unknown>(ask?.changes).toStrictEqual(objects.map((object) => ({ op: "create", object })))
-    expect(fix(gap({ params: { objects: "[]" } }), project, t)).toBe(undefined)
-    expect(fix(gap({}), project, t)).toBe(undefined)
+  test("every policy the project lacks is created in one plan", () => {
+    const policies = [policy("isolate-api"), policy("allow-ingress-api")]
+    expect<unknown>(plan({ type: "createPolicies", policies })?.changes).toStrictEqual(
+      policies.map((object) => ({ op: "create", object })),
+    )
   })
-})
 
-describe("ready-made objects", () => {
-  const policy = { kind: "NetworkPolicy", metadata: { name: "zeabur-allow-egress-api" } }
-  const two = projectOf({ services: [service({ name: "api" }), service({ name: "db" })] })
-
-  test("an egress policy is created on the sender's side", () => {
-    const fix = template("networkPolicy.allowEgress")
-    const params = { from: "Deployment/api", to: "Deployment/db", object: JSON.stringify(policy) }
-    const ask = fix(gap({ params }), two, t)
-    expect<unknown>(ask?.changes).toStrictEqual([{ op: "create", object: policy }])
+  test("a connection's policy is created on the workload the server names", () => {
+    const fix = {
+      type: "allowConnection",
+      from: "Deployment/api",
+      to: "Deployment/db",
+      workload: api,
+      policy: policy("allow-egress-api"),
+    } as const
+    const ask = plan(fix)
+    expect<unknown>(ask?.changes).toStrictEqual([{ op: "create", object: fix.policy }])
     expect(ask?.service).toStrictEqual(api)
-    expect(fix(gap({ params: { ...params, to: "Deployment/gone" } }), two, t)).toBe(undefined)
+    expect(plan({ ...fix, to: "Deployment/gone" })).toBe(undefined)
   })
 })
 
 describe("fixLink", () => {
   test("a database without backups opens its backups", () => {
-    const form = fixLink(
-      gap({ id: "backups.scheduledBackup", params: { database: "main" } }),
-      project,
-    )
-    expect(form?.link).toMatchObject({
+    expect(link({ type: "backUpDatabase", database: "main" })?.link).toMatchObject({
       params: { project: "shop", engine: "postgresql", name: "main" },
       search: { tab: "backups" },
     })
@@ -129,35 +96,31 @@ describe("fixLink", () => {
 
   test("a volume without backups opens the storage of the workload the server names", () => {
     const db = { kind: "StatefulSet", name: "db" } as const
-    const form = fixLink(
-      gap({ id: "backups.k8upSchedule", params: { claim: "data-db-0" }, workload: db }),
-      project,
-    )
-    expect(form).toMatchObject({
+    expect(link({ type: "backUpVolume", claim: "data-db-0", workload: db })).toMatchObject({
       label: "gap.setUpBackups",
       link: { params: { kind: "StatefulSet", name: "db" }, hash: "storage" },
     })
-    const none = fixLink(gap({ id: "backups.k8upSchedule", params: { claim: "other" } }), project)
-    expect(none).toBe(undefined)
+    expect(link({ type: "backUpVolume", claim: "other" })).toBe(undefined)
   })
 
-  test("a declined template opens the part of Settings that sets it by hand", () => {
-    const named = fixLink(gap({ id: "probes.readiness", workload: api }), project)
-    expect(named).toMatchObject({ label: "gap.openSettings", link: { hash: "health-checks" } })
-    const byService = fixLink(gap({ id: "domains.httpRoute" }, "Deployment/api"), project)
-    expect(byService).toMatchObject({
-      link: { params: { name: "api" }, search: { tab: "networking" } },
+  test("a database without an operator opens the form that creates one", () => {
+    const form = link({ type: "createDatabase", engine: "postgresql", component: "cloudnative-pg" })
+    expect(form).toMatchObject({
+      label: "gap.createDatabase",
+      link: { params: { project: "shop", what: "postgresql" } },
     })
   })
 })
 
 describe("fixOf", () => {
-  test("a plan when a template writes one, else the form, and nothing without the project", () => {
-    const values = { type: "resources" as const, container: "app", requests: {}, limits: {} }
-    const resources = gap({ id: "compute.resources", workload: api, values })
-    expect(fixOf(resources, project, t).ask?.title).toBe("fix.resources")
-    const declined = gap({ id: "probes.readiness", workload: api })
-    expect(fixOf(declined, project, t)).toMatchObject({ form: { label: "gap.openSettings" } })
-    expect(fixOf(resources, undefined, t)).toStrictEqual({})
+  test("a plan with the server's values, else the form, and nothing without the project", () => {
+    const values = { container: "app", port: 80, periodSeconds: 10 }
+    const chosen = gapOf({ fix: { type: "addReadinessCheck", workload: api, values } })
+    expect(fixOf(chosen, project, t).ask?.title).toBe("fix.readiness")
+    const open = gapOf({ fix: { type: "addReadinessCheck", workload: api } })
+    expect(fixOf(open, project, t)).toMatchObject({
+      form: { label: "gap.openSettings", link: { hash: "health-checks" } },
+    })
+    expect(fixOf(chosen, undefined, t)).toStrictEqual({})
   })
 })

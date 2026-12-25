@@ -4,9 +4,9 @@ import { useId, useState, type ReactNode } from "react"
 import { membersQuery, type MemberChange } from "@/api/members"
 import { projectsQuery } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
-import { Frame } from "@/components/members/frame"
 import { useProjectMention } from "@/components/members/member-plan"
 import { Problem } from "@/components/problem"
+import { Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import {
   accessGains,
@@ -38,7 +38,7 @@ export interface Wanted {
 }
 
 /** A project by its title, with its namespace after it when the two differ. */
-export function ProjectLabel({ name, title }: { name: string; title: string }) {
+function ProjectLabel({ name, title }: { name: string; title: string }) {
   if (title === name)
     return (
       <span className="truncate font-mono" translate="no" title={name}>
@@ -152,7 +152,7 @@ export function AccessFields({
 }
 
 /** The roles a member can be given, as the server lists them. */
-function useRoles() {
+export function useRoles() {
   const t = useT()
   const members = useQuery(membersQuery)
   return (members.data?.assignableRoles ?? []).map((value) => ({
@@ -173,7 +173,7 @@ export function ProjectPicker({
   onChosen: (chosen: Chosen) => void
   held: string[]
   /** What it means to choose no project. */
-  none: string
+  none: ReactNode
 }) {
   const t = useT()
   const projects = useQuery(projectsQuery)
@@ -271,6 +271,34 @@ export function useRoleLine(): (grants: readonly ProjectGrant[]) => string {
     )
 }
 
+/** A change of access in words: what `name` loses, then what they get. */
+export function useAccessWords(): (
+  name: string,
+  held: Pick<Member, "role" | "projects">,
+  wanted: Wanted,
+) => { losses: string[]; gains: string[]; becomesAdmin: boolean } {
+  const t = useT()
+  const title = useProjectMention()
+  const roleLine = useRoleLine()
+  const titles = (names: string[]) => t("common.list", names.map(title))
+  return (name, held, { admin, chosen }) => {
+    const lost = accessLosses(held, admin, chosen)
+    const gained = accessGains(held, admin, chosen)
+    return {
+      losses: [
+        lost.admin ? t("roles.losesAdmin", name) : "",
+        lost.removed.length > 0 ? t("roles.losesProjects", name, titles(lost.removed)) : "",
+        lost.lowered.length > 0 ? t("roles.losesChanges", name, titles(lost.lowered)) : "",
+      ].filter(Boolean),
+      gains: [
+        gained.added.length > 0 ? t("members.plan.gets", name, roleLine(gained.added)) : "",
+        gained.raised.length > 0 ? t("members.plan.raised", name, titles(gained.raised)) : "",
+      ].filter(Boolean),
+      becomesAdmin: gained.admin,
+    }
+  }
+}
+
 /** A change of a member's access as its plan: what they lose first, then what they get. */
 export function useAccessChange(): (
   member: Member,
@@ -282,70 +310,45 @@ export function useAccessChange(): (
   destructive: boolean
 } {
   const t = useT()
-  const title = useProjectMention()
-  const roleLine = useRoleLine()
-  const titles = (names: string[]) => t("common.list", names.map(title))
-  return (member, { admin, chosen }) => {
+  const words = useAccessWords()
+  return (member, wanted) => {
     const name = memberName(member)
-    const lost = accessLosses(member, admin, chosen)
-    const gained = accessGains(member, admin, chosen)
-    const losses = [
-      lost.admin ? t("roles.losesAdmin", name) : "",
-      lost.removed.length > 0 ? t("roles.losesProjects", name, titles(lost.removed)) : "",
-      lost.lowered.length > 0 ? t("roles.losesChanges", name, titles(lost.lowered)) : "",
-    ].filter(Boolean)
+    const { losses, gains, becomesAdmin } = words(name, member, wanted)
     return {
       change: {
         op: "access",
         username: member.username,
-        admin,
-        projects: admin ? [] : grantsOf(chosen),
+        admin: wanted.admin,
+        projects: wanted.admin ? [] : grantsOf(wanted.chosen),
       },
       consequence:
         losses.length > 0
           ? t("common.sentences", [...losses, t("roles.openTerminals")])
-          : gained.admin
+          : becomesAdmin
             ? t("roles.becomesAdmin", name)
             : undefined,
-      lines: [
-        gained.added.length > 0 ? t("members.plan.gets", name, roleLine(gained.added)) : "",
-        gained.raised.length > 0 ? t("members.plan.raised", name, titles(gained.raised)) : "",
-      ].filter(Boolean),
+      lines: gains,
       destructive: losses.length > 0,
     }
   }
 }
 
-/** A form in a wide dialog, with Cancel and Review changes. */
-export function ReviewFrame({
-  title,
-  onClose,
-  onReview,
-  children,
-}: {
-  title: string
-  onClose: () => void
-  onReview: () => void
-  children: ReactNode
-}) {
+/** The role in each project, where it cannot be changed. */
+export function ProjectRoles({ projects }: { projects: readonly ProjectGrant[] }) {
   const t = useT()
+  const title = useProjectTitle()
   return (
-    <Frame
-      title={title}
-      wide
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
-            {t("plan.cancel")}
-          </Button>
-          <Button size="sm" onClick={onReview}>
-            {t("create.review")}
-          </Button>
-        </>
-      }
-    >
-      {children}
-    </Frame>
+    <Sheet>
+      <ul className="divide-y divide-v2-border">
+        {projects.map(({ project, role }) => (
+          <li key={project} className="flex min-h-11 items-center gap-3 px-4 py-1.5">
+            <span className="flex min-w-0 flex-1">
+              <ProjectLabel name={project} title={title(project)} />
+            </span>
+            <span className="text-secondary">{t(`roles.${role}`)}</span>
+          </li>
+        ))}
+      </ul>
+    </Sheet>
   )
 }

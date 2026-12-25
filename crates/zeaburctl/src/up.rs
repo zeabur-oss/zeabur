@@ -323,6 +323,7 @@ async fn plan_and_apply(api: &Zeabur, project: &str, changes: Vec<Change>) -> Re
         &format!("/api/v1/projects/{project}/apply"),
         &ApplyRequest {
             changes,
+            resume: Vec::new(),
             writes: reviewed(&planned.plan),
             via: None,
         },

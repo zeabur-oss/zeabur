@@ -20,6 +20,7 @@ import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import TranslateIcon from "~icons/ph/translate"
 
+import type { Schemas } from "@/api/client"
 import { logsReadable } from "@/api/logs-access"
 import {
   databasesQuery,
@@ -44,12 +45,33 @@ import {
 import { localeName, locales, useI18n, useT, type Translate } from "@/i18n"
 import { dock, openKubectl, openShell, toggleDock } from "@/lib/dock"
 import { databaseLink, objectStorageLink, serviceLink, usePlace } from "@/lib/place"
+import { useOutside } from "@/lib/project-name"
 import { palette, recent, remember } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { engineName } from "@/model/databases"
 import { readable } from "@/model/project"
 import { serviceTitle, isTask, serviceId, type Service } from "@/model/service"
 import { cycleTheme } from "@/theme"
+
+const projectHint = (project: Schemas.ProjectSummary) => {
+  if (project.adopted) return "projects.adopted"
+  return project.system ? "outside.system" : "projects.notAdded"
+}
+
+const projectItems = (
+  t: Translate,
+  group: string,
+  projects: readonly Schemas.ProjectSummary[],
+  href: (project: string) => string,
+): Item[] =>
+  projects.map((p) => ({
+    id: `project:${p.name}`,
+    group,
+    label: p.name,
+    hint: t(projectHint(p)),
+    icon: FolderSimpleIcon,
+    href: href(p.name),
+  }))
 
 export function PaletteBody() {
   const t = useT()
@@ -82,7 +104,10 @@ export function PaletteBody() {
   const logs = (project: string) =>
     logsReadable(namespaces.find((n) => n.data?.name === project)?.data)
   const tools = useQuery({ ...toolsQuery(place.project ?? ""), enabled: !!place.project })
-  const adds = useAddChoices(place.project)
+  // Nothing is created in a namespace that is not a project.
+  const outside = useOutside(place.project)
+  const added = outside ? undefined : place.project
+  const adds = useAddChoices(added)
 
   const items: Item[] = []
   const g = {
@@ -155,38 +180,36 @@ export function PaletteBody() {
       icon: TerminalWindowIcon,
       run: () => openKubectl(project),
     })
-  if (project && adds)
+  if (added && adds)
     items.push(
       ...addItems(
         t,
         g.actions,
-        project,
+        added,
         adds,
-        router.buildLocation({ to: "/projects/$project/create", params: { project } }).href,
+        router.buildLocation({ to: "/projects/$project/create", params: { project: added } }).href,
       ),
     )
-  if (project)
+  if (added)
     items.push({
       id: "action:create",
       keywords: "yaml new object manifest",
       group: g.actions,
-      label: t("create.palette", project),
+      label: t("create.palette", added),
       icon: PlusIcon,
-      href: router.buildLocation({ to: "/projects/$project/create/yaml", params: { project } })
-        .href,
-    })
-
-  for (const p of listed)
-    items.push({
-      id: `project:${p.name}`,
-      group: g.projects,
-      label: p.name,
-      hint: p.adopted ? t("projects.adopted") : t("projects.namespaceOnly"),
-      icon: FolderSimpleIcon,
-      href: router.buildLocation({ to: "/projects/$project", params: { project: p.name } }).href,
+      href: router.buildLocation({
+        to: "/projects/$project/create/yaml",
+        params: { project: added },
+      }).href,
     })
 
   items.push(
+    ...projectItems(
+      t,
+      g.projects,
+      listed,
+      (name) => router.buildLocation({ to: "/projects/$project", params: { project: name } }).href,
+    ),
     ...entryItems({
       t,
       href,

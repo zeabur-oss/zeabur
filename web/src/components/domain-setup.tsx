@@ -52,7 +52,7 @@ export function CertificateNote({ certificate }: { certificate: DomainCheck["cer
   const { locale } = useI18n()
   if (certificate?.health !== "ok") return null
   return (
-    <span className="ml-3 text-tertiary">
+    <span>
       {certificate.notAfter
         ? t("domain.cert.until", formatDate(certificate.notAfter, locale))
         : t("domain.cert.ready")}
@@ -71,7 +71,7 @@ export function DomainTrouble({ check }: { check: DomainCheck }) {
   const wrongName = check.readAsAddress && check.dns === "elsewhere"
   if (!wrongName && !troubled) return null
   return (
-    <div className="flex flex-col gap-3 px-4 pb-4 text-xs sm:pl-9">
+    <div className="flex flex-col gap-3 px-5 pb-5 text-xs">
       {wrongName ? (
         <p className="text-secondary">
           {t("domain.sslipName", t("common.list", check.resolved ?? []))}

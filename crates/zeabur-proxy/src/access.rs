@@ -322,6 +322,7 @@ impl Cache {
                 | Reject::InvalidLimit
                 | Reject::InvalidStep
                 | Reject::InvalidQuery
+                | Reject::InvalidFilter
                 | Reject::Unavailable
                 | Reject::Backend,
             ) => false,

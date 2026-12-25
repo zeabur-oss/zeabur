@@ -10,11 +10,11 @@ use zeabur_model::Listed;
 
 use super::directory::{
     AlwaysShown, Directory, IdentityKind, MembersView, Named, SetupLinks, can_manage, is_passkey,
-    request, setup_links,
+    read_error, request, setup_links,
 };
 use super::writes::{
-    RESET_SECONDS, SetupLinkRequest, SetupLinkView, clear, delete, issue, refuse, target,
-    user_object,
+    INVITE_SECONDS, RESET_SECONDS, SetupLinkRequest, SetupLinkView, clear, delete, issue, refuse,
+    target, user_object,
 };
 use super::{USER_PREFIX, access, tokens};
 use crate::error::{ApiError, Problems, list_read, read_problem};
@@ -58,7 +58,8 @@ pub(crate) async fn directory(
     namespace: &str,
 ) -> Result<Directory, ApiError> {
     Directory::load(cluster, namespace)
-        .await?
+        .await
+        .map_err(|(kind, error)| read_error(error, namespace, kind))?
         .ok_or_else(|| not_installed(namespace))
 }
 
@@ -134,10 +135,18 @@ pub(crate) async fn list(
         can_manage_tokens: can_tokens,
         project_roles: identity.project_roles,
     };
-    let Some(mut directory) = directory? else {
-        let mut view = shown.without_identity();
-        view.errors.extend(refused);
-        return Ok(Json(view));
+    let mut directory = match directory {
+        Ok(Some(directory)) => directory,
+        Ok(None) => {
+            let mut view = shown.without_identity();
+            view.errors.extend(refused);
+            return Ok(Json(view));
+        }
+        // API tokens are read apart from the members, so they are still in the answer.
+        Err((kind, error)) => {
+            let request = list_read(super::GROUP, kind.plural(), Some(namespace));
+            return Ok(Json(shown.without_members(unread(request, error))));
+        }
     };
     directory.projects = projects;
     directory.errors.extend(refused);
@@ -175,6 +184,7 @@ pub(crate) async fn revoke_invitation(
 }
 
 /// A new setup link for a member: to add a passkey, or (`reset`) to start over after a lost one.
+/// It lasts 7 days for someone who has no way to sign in yet, and 24 hours for anyone else.
 #[utoipa::path(post, path = "/api/v1/members/{username}/setup-links", tag = "members",
     operation_id = "createSetupLink", request_body = SetupLinkRequest,
     params(("username" = String, Path, description = "The member's user name")),
@@ -199,6 +209,12 @@ pub(crate) async fn setup_link(
     let Some(user) = user_object(cluster.as_ref(), namespace, &username).await? else {
         return Err(no_member(&username));
     };
+    // Before a reset removes the ways to sign in.
+    let seconds = if directory.can_sign_in(&username) {
+        RESET_SECONDS
+    } else {
+        INVITE_SECONDS
+    };
     if link.reset {
         if me == format!("{USER_PREFIX}{username}") {
             return Err(refuse(
@@ -215,7 +231,7 @@ pub(crate) async fn setup_link(
         &issuer,
         &user,
         (state.clock)(),
-        RESET_SECONDS,
+        seconds,
     )
     .await?;
     Ok((

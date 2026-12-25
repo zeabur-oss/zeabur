@@ -5,7 +5,7 @@ import GitBranchIcon from "~icons/ph/git-branch"
 import XIcon from "~icons/ph/x"
 
 import { objectQuery, projectQuery, type ObjectAddress } from "@/api/queries"
-import { DescribeYaml } from "@/components/describe-yaml"
+import { DescribeYaml, type View } from "@/components/describe-yaml"
 import { ObjectOverview } from "@/components/object-overview"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -43,10 +43,13 @@ function useControls(project: string, id: string | undefined): Service[] {
 export function ObjectSheet({
   project,
   address,
+  view,
   onClose,
 }: {
   project: string
   address: ObjectAddress
+  /** What is shown at first. */
+  view?: View
   onClose: () => void
 }) {
   const t = useT()
@@ -102,6 +105,7 @@ export function ObjectSheet({
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <Unusable errors={object.data.errors} />
             <DescribeYaml
+              first={view}
               describe={
                 <ObjectOverview
                   project={project}

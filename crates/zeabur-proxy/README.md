@@ -1,14 +1,14 @@
 # zeabur-proxy
 
 Zeabur Proxy: lets a person read a shared backend's data for one namespace, as far as their own
-Kubernetes RBAC rights reach. The backends are VictoriaLogs (log history, `/logs/`) and
-VictoriaMetrics (usage history, `/metrics/`). Zeabur OSS calls it with the person's token; browsers
+Kubernetes RBAC rights reach. The backends are VictoriaLogs (log history, `/logs/`, and the requests
+Traefik logged, `/requests/`) and VictoriaMetrics (usage history, `/metrics/`). Zeabur OSS calls it with the person's token; browsers
 never reach it.
 
 ## A request
 
 1. Only `Authorization: Bearer` is read; no cookie, no other header.
-2. The path prefix picks the backend module (`/logs/`, `/metrics/`); none: 404.
+2. The path prefix picks the backend module (`/logs/`, `/requests/`, `/metrics/`); none: 404.
 3. The module parses the request once into a fixed query: method, path and parameters must be on
    its lists, `namespace` exactly once and a DNS label; otherwise 400.
 4. A `SelfSubjectAccessReview` with the person's token asks for `get` on the resource (`logs`,
@@ -26,7 +26,14 @@ never reach it.
 Types hold this order: a `Namespace` only comes from its validator, a `Grant` only from the
 access review, and a backend module builds its request only from an `Authorized` query, which only
 a query and a grant for the same namespace and resource make. The rules (`rules`, `logs`,
-`metrics`) do no I/O.
+`requests`, `metrics`) do no I/O.
+
+The requests module lists the requests to Services of the namespace and counts them by status code.
+They are lines of Traefik's Pods, which log every project's requests in one stream. A person's
+LogsQL could leave the namespace there: `stream_context` returns the lines around a match, and
+`extra_filters` does not hold it back. So the module takes values (`services`, `status`, `search`,
+`slowerThan`) and writes the LogsQL itself, with the search text quoted. It asks for the right on
+`logs`: who may read a project's logs may read its requests.
 
 The metrics module serves the Prometheus query, range query, series, label names and label values
 APIs, the ones VictoriaMetrics applies `extra_label` to. Export, federate, TSDB status, metadata
@@ -47,7 +54,8 @@ proxy reads a renewed certificate without a restart.
 Level 1. It runs as its own component, so it may depend on no workspace crate
 (`[workspace.metadata.isolated]`, checked by `zeabur-oss-levels`), and it
 talks to kube-apiserver with kube-rs directly rather than through `zeabur-kube`, keeping what it
-trusts small. The parser has a fuzz target in `fuzz/` (`cargo fuzz run parse`).
+trusts small. `zeabur-api` depends on it for the query of the request list, which it sends to
+VictoriaLogs itself when there is no proxy. The parser has a fuzz target in `fuzz/` (`cargo fuzz run parse`).
 
 ## References
 

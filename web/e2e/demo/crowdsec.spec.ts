@@ -4,8 +4,8 @@ import { expect, test } from "../fixtures"
 
 async function open(page: Page) {
   await page.goto("/cluster/components")
-  await page.getByRole("button", { name: "Block attacks", exact: true }).click()
-  return page.getByRole("dialog", { name: "Block attacks" })
+  await page.getByRole("button", { name: "CrowdSec", exact: true }).click()
+  return page.getByRole("dialog", { name: "CrowdSec" })
 }
 
 test("a blocked visitor is found with the reason and let through", async ({ page }) => {

@@ -301,14 +301,15 @@ mod tests {
         let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let services = body["services"].as_array().unwrap();
-        assert_eq!(services[0]["workload"]["name"], "web-5d8", "{body}");
+        assert_eq!(services[0]["workload"]["name"], "debug", "{body}");
+        assert_eq!(services[0]["effects"], json!([{"type": "unmanaged"}]));
+        assert_eq!(services[1]["workload"]["name"], "web-5d8", "{body}");
         assert_eq!(
-            services[0]["effects"],
-            json!([{"type": "held", "budget": "web-budget", "disruptionsAllowed": 0},
-                   {"type": "interrupted"}])
+            services[1]["effects"],
+            json!([{"type": "held", "budget": "web-budget", "disruptionsAllowed": 0,
+                    "onlyHere": true}]),
+            "the eviction API refuses its only replica, so it does not stop"
         );
-        assert_eq!(services[1]["workload"]["name"], "debug", "{body}");
-        assert_eq!(services[1]["effects"], json!([{"type": "unmanaged"}]));
         assert_eq!(body["errors"], json!([]));
 
         cluster.update(|s| {

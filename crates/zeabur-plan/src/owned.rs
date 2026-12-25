@@ -253,7 +253,7 @@ pub fn owned(
                     Controller::Workload(other) => {
                         found.others.insert(other.clone());
                     }
-                    Controller::NoWorkload | Controller::Unresolved => {
+                    Controller::NoWorkload | Controller::Absent(_) | Controller::Unresolved => {
                         found.pods.insert(used.pod.clone());
                     }
                 }

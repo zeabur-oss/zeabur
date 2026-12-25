@@ -118,7 +118,9 @@ Click **Review changes**, check the objects to create, and click **Create 3 obje
 </Step>
 </Steps>
 
-Kubernetes can't undo changes to multiple objects at once. If the cluster rejects an object, any objects already created remain. The screen shows **Created 1/3** and lists the objects **not attempted**. Choose **Delete the 1 object just created** to return to the previous state, or choose **Keep them**, fix the YAML, and create only the remaining objects.
+Kubernetes can't undo changes to multiple objects at once. If the cluster rejects an object, any objects already created remain. A window titled **Not finished** lists what was created, what was rejected, and what was not started. Choose **Delete the 1 just created** to return to the previous state. To go on, close the window, fix the YAML, remove the objects already created from it, and review it again.
+
+If the connection drops before the cluster answers, the object is marked **May have been created**. Choose **Review what is left**: Zeabur OSS reads the cluster again, says what it finds, and applies nothing until you confirm.
 
 ## View objects
 
@@ -191,7 +193,7 @@ The first two commands confirm that the objects exist. The `-o yaml` output matc
 | **Namespace … is cluster-wide. Zeabur OSS only creates objects within a project.** | Create it with kubectl, or ask an administrator to do it. |
 | **This cluster doesn't provide Certificate (cert-manager.io/v1).** | Install the component that provides this kind of object, or check `apiVersion` for typos. |
 | **A Deployment named hello already exists. Creating objects doesn't modify existing ones.** | Use **Edit** on that object, or choose a different name. |
-| **Created 1/3** | Check why the object was rejected. Choose **Delete the 1 object just created** or **Keep them**, then fix the remaining objects. |
+| **Not finished** | Check why the object was rejected. Choose **Delete the 1 just created**, or close the window and fix the remaining objects. |
 | Editing or deleting says the object is managed by Helm, Argo CD, or Flux | Make the change in that tool's values or Git repository. |
 | **Kubernetes manages this kind of object. To make changes, edit its owner.** | Another object generated this object, such as a replica. Edit its Deployment. |
 | Applying says the object has changed | Someone changed it while you were editing. Reopen the YAML and make the changes again. |

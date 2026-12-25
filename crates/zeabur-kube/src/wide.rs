@@ -19,13 +19,17 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::events::v1::Event;
-use kube::api::ListParams;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use kube::api::{DynamicObject, ListParams};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use zeabur_model::adapters::provenance::detect_tool;
+use zeabur_model::tolerations::toleration_lists;
 
+use crate::objects::{ResourceRef, absent_or_not_installed};
 use crate::port::{
     ClaimName, ClusterClaims, ClusterError, ClusterEvents, ClusterPod, ClusterPods,
-    ContainerResources, PodWorkload,
+    ClusterWorkload, ClusterWorkloads, ContainerResources, PodWorkload,
 };
 
 /// The annotation the kubelet puts on a static pod's mirror pod.
@@ -59,6 +63,18 @@ pub(crate) async fn paged<T: DeserializeOwned>(
     limit: usize,
     deadline: std::time::Duration,
 ) -> Result<(Vec<T>, bool), ClusterError> {
+    paged_as(client, path, fields, limit, deadline, |item: T| item).await
+}
+
+/// [`paged`], each item reduced by `keep` before the next page is read.
+async fn paged_as<T: DeserializeOwned, K>(
+    client: &kube::Client,
+    path: &str,
+    fields: Option<&str>,
+    limit: usize,
+    deadline: std::time::Duration,
+    keep: impl Fn(T) -> K,
+) -> Result<(Vec<K>, bool), ClusterError> {
     let request = kube::core::Request::new(path);
     let mut items = Vec::new();
     let mut next: Option<String> = None;
@@ -75,7 +91,7 @@ pub(crate) async fn paged<T: DeserializeOwned>(
             .map_err(|e| ClusterError::Transport(e.to_string()))?;
         let page: Page<T> =
             crate::adapter::within(deadline, async { Ok(client.request(http).await?) }).await?;
-        items.extend(page.items);
+        items.extend(page.items.into_iter().map(&keep));
         next = page.metadata.next.filter(|t| !t.is_empty());
         // A page can hold more than the limit (pages are `PAGE` long), so cut it here too.
         if items.len() > limit {
@@ -307,6 +323,65 @@ pub(crate) async fn cluster_pods(
         pods: pods.into_iter().map(ClusterPod::from).collect(),
         truncated,
     })
+}
+
+/// Reduces an item of a list of `resource`, with its `fields` other than the metadata, as soon as
+/// it is decoded.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the field that holds the tolerations differs by kind"
+)]
+pub(crate) fn cluster_workload(
+    resource: &ResourceRef,
+    metadata: ObjectMeta,
+    fields: &serde_json::Value,
+) -> ClusterWorkload {
+    let owner = metadata
+        .owner_references
+        .iter()
+        .flatten()
+        .find(|o| o.controller == Some(true))
+        .map(|o| (o.kind.clone(), o.name.clone()));
+    let tolerations = toleration_lists(&resource.api_version(), &resource.kind, fields)
+        .iter()
+        .map(|at| {
+            fields
+                .pointer(at)
+                .and_then(|list| Vec::deserialize(list).ok())
+                .unwrap_or_default()
+        })
+        .collect();
+    ClusterWorkload {
+        tool: detect_tool(&metadata),
+        namespace: metadata.namespace.unwrap_or_default(),
+        name: metadata.name.unwrap_or_default(),
+        owner,
+        tolerations,
+    }
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the kinds listed belong to several APIs"
+)]
+pub(crate) async fn cluster_workloads(
+    client: &kube::Client,
+    resource: &ResourceRef,
+    limit: usize,
+    deadline: std::time::Duration,
+) -> Result<Option<ClusterWorkloads>, ClusterError> {
+    let path = format!("/apis/{}/{}", resource.api_version(), resource.resource);
+    let read = paged_as(client, &path, None, limit, deadline, |o: DynamicObject| {
+        cluster_workload(resource, o.metadata, &o.data)
+    });
+    match read.await {
+        Ok((workloads, truncated)) => Ok(Some(ClusterWorkloads {
+            workloads,
+            truncated,
+        })),
+        Err(error) => absent_or_not_installed(client, resource, error).await,
+    }
 }
 
 pub(crate) async fn cluster_claims(
