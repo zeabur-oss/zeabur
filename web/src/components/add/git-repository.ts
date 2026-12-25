@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 
 import { ApiError } from "@/api/client"
 import { gitRepositoryQuery } from "@/api/queries"
-import { urlProblem } from "@/model/git-service"
+import { namesLogin, urlProblem } from "@/model/git-service"
 
 const SETTLE_MS = 300
 
@@ -16,7 +16,10 @@ export function useGitRepository(url: string) {
     const timer = setTimeout(() => setSettled(value), SETTLE_MS)
     return () => clearTimeout(timer)
   }, [value])
-  const query = useQuery({ ...gitRepositoryQuery(settled), enabled: settled !== "" })
+  const query = useQuery({
+    ...gitRepositoryQuery(settled),
+    enabled: settled !== "" && !namesLogin(settled),
+  })
   const current = settled === value
   const problem = urlProblem(value, {
     current,

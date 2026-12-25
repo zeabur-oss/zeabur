@@ -2163,7 +2163,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
   /api/v1/git/repository:
-    get:
+    post:
       tags:
       - projects
       summary: |-
@@ -2171,15 +2171,12 @@ paths:
         an access token for it needs. Nothing is fetched; `422` for an address Zeabur Builder does not
         take.
       operationId: inspectGitRepository
-      parameters:
-      - name: url
-        in: query
-        description: |-
-          `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
-          `ssh://git@host/owner/repo.git`.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InspectRepositoryRequest"
         required: true
-        schema:
-          type: string
       responses:
         "200":
           content:
@@ -17574,6 +17571,17 @@ components:
           $ref: "#/components/schemas/InputScalar"
         description: The items of a list.
       description: The value of an input.
+    InspectRepositoryRequest:
+      type: object
+      description: The address to read.
+      required:
+      - url
+      properties:
+        url:
+          type: string
+          description: |-
+            `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
+            `ssh://git@host/owner/repo.git`.
     InspectRequest:
       type: object
       description: The image to read.

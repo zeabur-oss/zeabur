@@ -68,13 +68,12 @@ export const claimBehind = (
 ) => (kind === "StatefulSet" ? belongs(claim, measuredBy(mount), name) : claim === claimOf(mount))
 
 /** The fullest claim behind one mount, or nothing when none was measured. */
-export function volumeFill(
+export const volumeFill = (
   items: readonly VolumeUsage[],
-  claim: string,
-  workload: string,
-): VolumeFill | undefined {
-  return fullestOf(items.filter((item) => belongs(item.claim, claim, workload)))
-}
+  service: Pick<Service, "kind" | "name">,
+  mount: Mount,
+): VolumeFill | undefined =>
+  fullestOf(items.filter((item) => claimBehind(service, mount, item.claim)))
 
 /** The fullest of a database's claims, or nothing when none was measured. */
 export const databaseFill = (items: readonly VolumeUsage[], claims: readonly string[]) =>

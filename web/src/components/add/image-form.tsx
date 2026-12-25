@@ -33,7 +33,7 @@ import {
   imageProblem,
   nameFromImage,
   newImageService,
-  parseEnv,
+  envVariables,
   servedPortProblem,
   rightsOf,
   serviceNameProblem,
@@ -130,7 +130,7 @@ function useImageFields(project: string, start: string) {
   const pull = pullWith(login)
   const read = useReadImage(project, { image, ...pull }, options.port)
   const { security, picked, choose } = useImageSecurity(read.inspection)
-  const env = parseEnv(extras.env)
+  const env = envVariables(extras.env)
   const volume = options.volume && extras.volume
   const service: ImageService = {
     ...form,

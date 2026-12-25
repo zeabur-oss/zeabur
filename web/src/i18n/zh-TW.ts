@@ -1568,6 +1568,8 @@ export const zhTW: Messages = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} 會自行將資料複寫到其他副本，所以適合使用本機磁碟。`,
   "storage.choosing": "選擇儲存類別",
+  "storage.choose": "選擇儲存類別",
+  "storage.noDefault": "叢集沒有預設的儲存類別。請選擇一個，否則磁碟會一直等待建立。",
   "storage.onDefault": "新磁碟會放在叢集的預設儲存類別上。",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere

@@ -86,27 +86,32 @@ export function StorageClassField({
   if (unread) return <StorageUnread error={unread} growth={growth} />
   const classes = offeredClasses(storage)
   const chosen = classNamed(storage, value)
-  if (classes.length === 0 || !chosen) return null
+  if (classes.length === 0) return null
   const fieldLabel = label ?? t("storage.class")
-  const hint = t("common.sentences", [
-    aboutWords(t, chosen),
-    chosen.reclaimPolicy === "Delete" || chosen.reclaimPolicy === "Retain"
-      ? t("storage.dataAfterDelete", chosen.reclaimPolicy === "Retain")
-      : undefined,
-    growth ? growthWords(t, storage, value) : undefined,
-    engine && classes.length > 1 ? t("storage.selfReplicating", engine) : undefined,
-  ])
+  const hint = chosen
+    ? t("common.sentences", [
+        aboutWords(t, chosen),
+        chosen.reclaimPolicy === "Delete" || chosen.reclaimPolicy === "Retain"
+          ? t("storage.dataAfterDelete", chosen.reclaimPolicy === "Retain")
+          : undefined,
+        growth ? growthWords(t, storage, value) : undefined,
+        engine && classes.length > 1 ? t("storage.selfReplicating", engine) : undefined,
+      ])
+    : t("storage.noDefault")
   return (
     <FormField label={fieldLabel} hint={hint}>
       <Select
         size="sm"
-        value={chosen.name}
-        disabled={disabled || classes.length < 2}
+        value={chosen?.name ?? ""}
+        disabled={disabled || (chosen !== undefined && classes.length < 2)}
         onValueChange={onChange}
-        items={classes.map((c) => ({
-          value: c.name,
-          label: t("storage.option", kindWord(t, c), c.name, c.default),
-        }))}
+        items={[
+          ...(chosen ? [] : [{ value: "", label: t("storage.choose") }]),
+          ...classes.map((c) => ({
+            value: c.name,
+            label: t("storage.option", kindWord(t, c), c.name, c.default),
+          })),
+        ]}
       />
     </FormField>
   )

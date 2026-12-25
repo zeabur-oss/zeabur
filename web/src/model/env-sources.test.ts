@@ -13,6 +13,7 @@ import {
   type KeyRef,
 } from "@/model/env-edit"
 import {
+  isEditable,
   expands,
   keyChanges,
   moveRow,
@@ -21,6 +22,8 @@ import {
   takenKeysOf,
 } from "@/model/env-sources"
 import { overriddenBy } from "@/model/imported-keys"
+
+type Container = Schemas.Service["containers"][number]
 
 const workload = { kind: "Deployment", name: "web" } as const
 const token: KeyRef = { kind: "Secret", name: "web-env", key: "TOKEN" }
@@ -309,4 +312,11 @@ test("the keys a move must not write are those read or staged", () => {
     },
   })
   expect(keys).toEqual([token, { kind: "ConfigMap", name: "cfg", key: "Y" }])
+})
+
+test("an init container's variables are not edited, as the plan does not set them", () => {
+  const value = { name: "A", value: "1", source: { kind: "Literal" } } as Schemas.EnvVar
+  const app = { name: "app", init: false, env: [value] } as unknown as Container
+  expect(isEditable(app, value, [])).toBe(true)
+  expect(isEditable({ ...app, init: true }, value, [])).toBe(false)
 })

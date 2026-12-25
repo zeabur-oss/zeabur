@@ -1,3 +1,4 @@
+import { Problem } from "@/components/problem"
 import { Link } from "@tanstack/react-router"
 import { useEffect } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
@@ -34,6 +35,7 @@ export function QuickLook({
   services,
   edges,
   events,
+  eventsUnread,
   onClose,
   onSelect,
 }: {
@@ -42,14 +44,16 @@ export function QuickLook({
   service: Service
   services: Service[]
   edges: Edge[]
-  events: Event[]
+  /** The project's events, once read. */
+  events: Event[] | undefined
+  eventsUnread: Error | null
   onClose: () => void
   onSelect: (id: string) => void
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
   const { upstream, downstream } = neighboursOf(edges, service)
-  const mine = eventsFor(events, service)
+  const mine = events && eventsFor(events, service)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -190,7 +194,11 @@ export function QuickLook({
         <h3 id="ql-events" className="type-meta font-medium text-muted-foreground">
           {t("project.events")}
         </h3>
-        <EventList events={mine} limit={4} compact plain />
+        {eventsUnread ? (
+          <Problem error={eventsUnread} />
+        ) : mine ? (
+          <EventList events={mine} limit={4} compact plain />
+        ) : null}
       </section>
     </aside>
   )

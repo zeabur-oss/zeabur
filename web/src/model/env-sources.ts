@@ -1,6 +1,8 @@
 // Where the editor's variables live: in `env`, or in a Secret or ConfigMap key that `env`
 // references. A value moves into a Secret key and back without changing its place in `env`.
 import type { Schemas } from "@/api/client"
+import { databaseOfEnv } from "@/model/connect"
+import type { Database } from "@/model/databases"
 import { sameRef, type EnvRow, type KeyRef } from "@/model/env-edit"
 
 /** The key an `env` entry references, when it is a Secret's or ConfigMap's. */
@@ -9,6 +11,18 @@ export function keyRefOf(env: Schemas.EnvVar): KeyRef | undefined {
   return (kind === "Secret" || kind === "ConfigMap") && name && key
     ? { kind, name, key }
     : undefined
+}
+
+/** Whether the list edits the entry: it holds a value or reads a key that is not a database's. */
+export function isEditable(
+  container: Schemas.Service["containers"][number],
+  env: Schemas.EnvVar,
+  databases: Database[],
+) {
+  // The plan sets variables only in the containers that keep running.
+  if (container.init) return false
+  if (env.source.kind === "Literal") return true
+  return keyRefOf(env) !== undefined && !databaseOfEnv(env, container.env, databases)
 }
 
 /** The changes that write `edits`: into each object that exists, or a new Secret made with

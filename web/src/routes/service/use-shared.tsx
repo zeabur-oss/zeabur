@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { configMapsQuery, objectQuery, projectQuery } from "@/api/queries"
+import { configMapsQuery, projectQuery, secretKeysQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
@@ -25,11 +25,11 @@ function useKeys(project: string, kind: Kind, name: string, wanted: boolean): st
     ...configMapsQuery(project),
     enabled: wanted && kind === "ConfigMap",
   })
-  const secret = useQuery({
-    ...objectQuery(project, { group: "", version: "v1", resource: "secrets", name }),
+  const secrets = useQuery({
+    ...secretKeysQuery(project),
     enabled: wanted && kind === "Secret",
   })
-  if (kind === "Secret") return Object.keys(secret.data?.secretData ?? {})
+  if (kind === "Secret") return secrets.data?.items.find((s) => s.name === name)?.keys ?? []
   return Object.keys(configMaps.data?.items.find((c) => c.origin.name === name)?.data ?? {})
 }
 

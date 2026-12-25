@@ -11,7 +11,7 @@ import PlusIcon from "~icons/ph/plus"
 import PushPinIcon from "~icons/ph/push-pin"
 import PushPinFillIcon from "~icons/ph/push-pin-fill"
 
-import { isUnread, type Schemas } from "@/api/client"
+import { isUnread, unreadWhy, type Schemas } from "@/api/client"
 import { objectsQuery, refreshObjects } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
@@ -131,6 +131,7 @@ export function ObjectsPage() {
             <ObjectList
               kinds={[...kinds.values()]}
               unreadable={[...unreadable.values()]}
+              unread={unreadWhy(scanned) ?? unreadWhy(pinnedRead)}
               loading={loading}
               pins={pins}
               scanning={scanned.isFetching}
@@ -172,6 +173,7 @@ export function ObjectsPage() {
 function ObjectList({
   kinds,
   unreadable,
+  unread,
   loading,
   pins,
   scanning,
@@ -188,6 +190,8 @@ function ObjectList({
 }: {
   kinds: Kind[]
   unreadable: Schemas.Status[]
+  /** Why the read of the other kinds failed. */
+  unread: Error | null
   loading: Set<string>
   pins: string[]
   scanning: boolean
@@ -294,8 +298,9 @@ function ObjectList({
         </span>
       </div>
       <RefusedSome errors={unreadable.filter((u) => !placed.has(resourceOf(u)))} />
+      {unread ? <Problem error={unread} /> : null}
       {rows.length === 0 ? (
-        needle ? (
+        unread ? null : needle ? (
           <NothingFound title={t("objects.noMatch", query.trim())} onClear={() => onQuery("")} />
         ) : (
           <EmptyPage icon={CubeIcon} title={t("objects.none")} />

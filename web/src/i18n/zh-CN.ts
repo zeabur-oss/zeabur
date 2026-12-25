@@ -1565,6 +1565,8 @@ export const zhCN: Messages = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} 会自行将数据复制到其他副本，所以适合使用本地磁盘。`,
   "storage.choosing": "选择存储类",
+  "storage.choose": "选择存储类",
+  "storage.noDefault": "集群没有默认的存储类。请选择一个，否则磁盘会一直等待创建。",
   "storage.onDefault": "新磁盘会放在集群的默认存储类上。",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere

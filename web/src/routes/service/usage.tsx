@@ -44,7 +44,7 @@ import {
   type Split,
   storeName,
 } from "@/model/usage"
-import { claimMounts, measuredBy } from "@/model/volume-use"
+import { claimMounts } from "@/model/volume-use"
 import { ComponentAction } from "@/routes/service/component-action"
 import { RangeEnds, Requests, useRequests } from "@/routes/service/requests"
 import { Trend, TrendCard } from "@/routes/service/trend"
@@ -421,10 +421,10 @@ function Volumes({ project, service }: { project: string; service: Service }) {
   const volumes = useVolumeFills(
     project,
     service,
-    mounts.map(({ mount }) => measuredBy(mount)),
+    mounts.map(({ mount }) => mount),
   )
   const filled = mounts.flatMap(({ mount }) => {
-    const fill = volumes.fill(measuredBy(mount))
+    const fill = volumes.fill(mount)
     return fill
       ? [{ path: mount.mountPath, fill, grows: canGrow(storage, mount.storageClass) }]
       : []

@@ -10,7 +10,7 @@ import {
   type Project,
   type Service,
 } from "@/model/service"
-import { claimMounts, claimBehind, databaseFill, measuredBy, volumeFill } from "@/model/volume-use"
+import { claimMounts, claimBehind, databaseFill, volumeFill } from "@/model/volume-use"
 import { diskOf, onlyServer, placeOf, sharesServer, type Disk } from "@/model/disk"
 import { classNamed, type ProjectStorage } from "@/model/storage"
 import type { Database } from "@/model/databases"
@@ -60,12 +60,7 @@ function serviceDisks({ project, storage, usage }: ProjectDisksSource, names: st
   const disks = new Map<string, ProjectDisk & { kind: "service" }>()
   for (const service of project.services)
     for (const { container, mount } of claimMounts(service)) {
-      const disk = diskOf(
-        storage,
-        service,
-        mount,
-        volumeFill(usage, measuredBy(mount), service.name),
-      )
+      const disk = diskOf(storage, service, mount, volumeFill(usage, service, mount))
       // Replicas the storage read does not list are still the service's.
       const behind = names.filter((name) => claimBehind(service, mount, name))
       const claims = [...new Set([...disk.claims, ...behind])].toSorted()

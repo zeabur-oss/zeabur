@@ -5,6 +5,7 @@ import type { Schemas } from "@/api/client"
 import {
   ZEABUR_EVERY,
   buildsQuery,
+  imageInspectionQuery,
   projectQuery,
   starting,
   withoutOwnedJobs,
@@ -117,4 +118,14 @@ test("a database is on its way until its members are up and its backups have end
   expect(on({ pods: [pod({ ready: false, health: "fail", phase: "Failed" })] })).toBe(false)
   expect(on(run("running"))).toBe(true)
   expect(on(run("succeeded"))).toBe(false)
+})
+
+test("an image is asked for by its name and a number, and forgotten once no form shows it", () => {
+  const body = {
+    image: "ghcr.io/a/b",
+    registry: { server: "ghcr.io", username: "ada", password: "hunter2" },
+  }
+  const query = imageInspectionQuery("shop", body, 7)
+  expect(query.queryKey).toEqual(["project", "shop", "image", "ghcr.io/a/b", 7])
+  expect(query.gcTime).toBe(0)
 })

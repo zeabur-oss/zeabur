@@ -1720,6 +1720,9 @@ export const en = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} copies its data to its other replicas itself, so local disks suit it.`,
   "storage.choosing": "Choosing a storage class",
+  "storage.choose": "Choose a storage class",
+  "storage.noDefault":
+    "The cluster has no default storage class. Choose one, or the disk stays pending.",
   "storage.onDefault": "New disks go on the cluster's default storage class.",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere

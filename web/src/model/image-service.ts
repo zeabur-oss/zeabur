@@ -1,5 +1,6 @@
 // A service from a container image: the "Docker image" form, sent as one `createImageService`
 // change. The server makes its objects.
+import { parseDotenv } from "@/model/env-edit"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { type Profile } from "@/model/pod-security"
@@ -137,28 +138,17 @@ export const builtName = (source: string, taken: readonly string[]) =>
 export const hostPlaceholder = (project: string, suffix?: string | null) =>
   suffix ? `<name>-${project}.${suffix}` : "web.example.com"
 
-/** `KEY=value` lines as pasted from a `.env` file; the lines that are not, from 1. */
-export function parseEnv(text: string): { variables: Schemas.NameValue[]; bad: number[] } {
-  const variables: Schemas.NameValue[] = []
-  const bad: number[] = []
-  text.split("\n").forEach((raw, i) => {
-    const line = raw.trim()
-    if (line === "" || line.startsWith("#")) return
-    const match = /^(?:export\s+)?([^=\s]+)\s*=\s*(.*)$/.exec(line)
-    const name = match?.[1] ?? ""
-    if (!match || !VARIABLE.test(name)) {
-      bad.push(i + 1)
-      return
-    }
-    let value = match[2] ?? ""
-    const quote = value[0]
-    if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote))
-      value = value.slice(1, -1)
-    const at = variables.findIndex((v) => v.name === name)
-    if (at >= 0) variables.splice(at, 1)
-    variables.push({ name, value })
-  })
-  return { variables, bad }
+/** The variables of `.env` text, the last one of a name kept, and the lines that are none. */
+export function envVariables(text: string): { variables: Schemas.NameValue[]; bad: number[] } {
+  const { entries, unread } = parseDotenv(text)
+  const named = entries.filter((e) => VARIABLE.test(e.name))
+  const unnamed = entries.filter((e) => !VARIABLE.test(e.name))
+  return {
+    variables: named
+      .filter((e, i) => !named.slice(i + 1).some((later) => later.name === e.name))
+      .map(({ name, value }) => ({ name, value })),
+    bad: [...unread, ...unnamed.map((e) => e.line)].toSorted((a, b) => a - b),
+  }
 }
 
 /** The change the form sends. */
