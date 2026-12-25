@@ -13521,6 +13521,11 @@ export type SeaweedObjectStorage = {
   accessKey?: SeaweedAccessKey | null
   /** Its buckets, by name. */
   buckets: SeaweedBucket[]
+  /**
+   * The `PersistentVolumeClaims` of its volume servers, which hold the files, by name; empty
+   * when they cannot be read.
+   */
+  claims: string[]
   /** Its `status.conditions`, as the operator writes them. */
   conditions: Condition[]
   connection?: DatabaseConnection | null

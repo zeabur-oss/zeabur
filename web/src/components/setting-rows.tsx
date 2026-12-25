@@ -166,6 +166,18 @@ export function SettingButton({
   )
 }
 
+/** The way to the settings as Kubernetes keeps them. */
+export function YamlRow({ onOpen }: { onOpen: () => void }) {
+  const t = useT()
+  return (
+    <ReadOnlySettings value={false}>
+      <SettingRow label="YAML" hint={t("yaml.rowHint")}>
+        <SettingButton onClick={onOpen}>{t("yaml.open")}</SettingButton>
+      </SettingRow>
+    </ReadOnlySettings>
+  )
+}
+
 /** The fields of one setting. The bar holds them once they are added; closing leaves it as it was. */
 export function SettingDrawer<T>({
   title,

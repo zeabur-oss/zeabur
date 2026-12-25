@@ -193,15 +193,25 @@ export const dataSearch = z.pipe(
 )
 
 /** A database's tabs, in their order. */
-export const databaseTabs = ["overview", "logs", "files", "backups", "events", "settings"] as const
+export const databaseTabs = [
+  "overview",
+  "logs",
+  "connection",
+  "backups",
+  "files",
+  "settings",
+] as const
 export type DatabaseTab = (typeof databaseTabs)[number]
+
+/** The second view of a tab of a database or an object store, in `?mode=`. */
+export const storeModes = { events: "logs", yaml: "settings" } as const
 
 /** The search of a database's or an object store's page. */
 interface StoreSearch<Tab> {
   /** Overview when absent. */
   tab?: Tab
-  /** Settings' YAML view; only with Settings. */
-  mode?: "yaml"
+  /** The tab's own view when absent. */
+  mode?: ServiceMode
   pod?: string
   /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
    * absent. */
@@ -209,16 +219,16 @@ interface StoreSearch<Tab> {
 }
 
 /** The tabs that show one replica. */
-const keepsPod = (tab: string | undefined) => tab === "logs" || tab === "events" || tab === "files"
+const keepsPod = (tab: string | undefined) => tab === "logs" || tab === "files"
 
 const storeFields = <Tab extends string>(
   tab: Tab | undefined,
-  mode: "yaml" | undefined,
+  mode: ServiceMode | undefined,
   pod: string | undefined,
   previous: boolean | undefined,
 ): StoreSearch<Tab> => ({
   tab: tab === "overview" ? undefined : tab,
-  mode: tab === "settings" ? mode : undefined,
+  mode: mode && tab === storeModes[mode] ? mode : undefined,
   pod: keepsPod(tab) ? pod : undefined,
   previous: tab === "logs" ? previous : undefined,
 })
@@ -226,7 +236,7 @@ const storeFields = <Tab extends string>(
 export const databaseSearch = z.pipe(
   z.object({
     tab: choice(databaseTabs),
-    mode: choice(["yaml"]),
+    mode: choice(modes),
     pod: text,
     previous: flag,
     container: text,
@@ -239,7 +249,7 @@ export const databaseSearch = z.pipe(
   })),
 )
 
-export const objectStorageTabs = ["overview", "files", "logs", "events", "settings"] as const
+export const objectStorageTabs = ["overview", "logs", "connection", "files", "settings"] as const
 export type ObjectStorageTab = (typeof objectStorageTabs)[number]
 
 /** The search of an object store's page: Files adds the bucket and the folder open in it. */
@@ -255,7 +265,7 @@ interface ObjectStorageSearch extends StoreSearch<ObjectStorageTab> {
 export const objectStorageSearch = z.pipe(
   z.object({
     tab: choice(objectStorageTabs),
-    mode: choice(["yaml"]),
+    mode: choice(modes),
     pod: text,
     previous: flag,
     bucket: text,
@@ -355,7 +365,7 @@ export const modeSearch =
   (mode?: ServiceMode) =>
   <S extends object>(previous: S) => ({
     ...previous,
-    mode: mode === "yaml" ? ("yaml" as const) : undefined,
+    mode,
   })
 
 export const podSearch =

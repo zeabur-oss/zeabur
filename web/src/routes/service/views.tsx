@@ -10,7 +10,7 @@ import { openShell } from "@/lib/dock"
 import { isTask, type Event, type Service } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
 import type { RequestSearch } from "@/model/request-log"
-import { serviceModes, type ServiceMode, type ServiceTab } from "@/routes/search"
+import { serviceModes, storeModes, type ServiceMode, type ServiceTab } from "@/routes/search"
 import { EventsTab } from "@/routes/service/events"
 import type { LogSource } from "@/routes/service/log-toolbar"
 
@@ -25,10 +25,11 @@ const frame = (child: ReactNode) => (
   </Suspense>
 )
 
-type ModeTab = (typeof serviceModes)[ServiceMode]
+type ModeTab = (typeof serviceModes | typeof storeModes)[ServiceMode]
 
 const modeOf: Record<ModeTab, ServiceMode> = {
   deployments: "events",
+  logs: "events",
   settings: "yaml",
 }
 

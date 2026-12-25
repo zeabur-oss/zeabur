@@ -17,16 +17,22 @@ export function useReveal(project: string, name: string) {
     values?: Schemas.RevealedSecret["values"]
     problem?: ProblemBody
   }>()
-  const reveal = async () => {
-    setSecret({ pending: true })
+  /** The values without showing them, such as to copy one; undefined when they do not read. */
+  const read = async () => {
+    if (secret?.values) return secret.values
     try {
-      const answer = await zeabur.revealSecret(project, name, { cache: "no-store" })
-      setSecret({ values: answer.values })
+      return (await zeabur.revealSecret(project, name, { cache: "no-store" })).values
     } catch (error) {
       setSecret({ problem: toProblem(error) })
+      return undefined
     }
   }
-  return { secret, reveal, hide: () => setSecret(undefined), revealGate }
+  const reveal = async () => {
+    setSecret({ pending: true })
+    const values = await read()
+    if (values) setSecret({ values })
+  }
+  return { secret, read, reveal, hide: () => setSecret(undefined), revealGate }
 }
 
 export const Mono = ({ text }: { text: string }) => (

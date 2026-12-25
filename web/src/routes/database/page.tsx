@@ -1,5 +1,5 @@
 // One database an operator runs, with a service's tabs: how it is and how to reach it, its
-// members' logs, backups, events, and its settings with the operator's object as YAML.
+// members' logs and events, its backups, and its settings with the operator's object as YAML.
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import type { ReactNode } from "react"
@@ -10,7 +10,7 @@ import DownloadSimpleIcon from "~icons/ph/download-simple"
 import GearSixIcon from "~icons/ph/gear-six"
 import InfoIcon from "~icons/ph/info"
 import FolderIcon from "~icons/ph/folder"
-import ListBulletsIcon from "~icons/ph/list-bullets"
+import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
@@ -37,42 +37,43 @@ import {
 import type { Gate } from "@/components/gate"
 import { useProjectEvents } from "@/routes/project/data"
 import { DatabaseBackups } from "@/routes/database/backups"
+import { DatabaseConnection } from "@/routes/database/connection"
 import { DatabaseFiles } from "@/routes/database/files"
 import { DatabaseOverview } from "@/routes/database/overview"
 import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
 import { databaseTabs, type DatabaseTab } from "@/routes/search"
 import {
+  LogsAndEvents,
   StoreMenu,
   StoreShell,
   useStoreKind,
   useStorePage,
   type ShellTab,
 } from "@/routes/store/shell"
-import { Events, MemberLogs } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { databaseKind } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
 
 /** Dragonfly has no Backups tab. */
-const tabsOf = (database: Database) =>
+const tabsOf = (database: Database): readonly DatabaseTab[] =>
   backsUp(database.engine) ? databaseTabs : databaseTabs.filter((value) => value !== "backups")
 
 const tabIcons: Record<DatabaseTab, Icon> = {
   overview: InfoIcon,
   logs: TextAlignLeftIcon,
+  connection: PlugsConnectedIcon,
   backups: ArchiveIcon,
   files: FolderIcon,
-  events: ListBulletsIcon,
   settings: GearSixIcon,
 }
 
 const tabLabel = {
   overview: "tab.overview",
   logs: "tab.logs",
+  connection: "tab.connection",
   backups: "db.tab.backups",
   files: "tab.files",
-  events: "tab.events",
   settings: "tab.settings",
 } as const
 
@@ -126,8 +127,9 @@ function Body({
   const t = useT()
   const search = route.useSearch()
   const go = route.useNavigate()
-  const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious, setMode, logsOf } =
-    useStorePage(project, search.tab, tabsOf(database))
+  const tabs = tabsOf(database)
+  const page = useStorePage(project, search.tab, tabs)
+  const { tab, logs, gates, deleter, setTab, setMode, logsOf } = page
   const events = eventsOf(useProjectEvents(project), database)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
   const restarter = usePlanner(project)
@@ -148,8 +150,8 @@ function Body({
   const entry = (id: DatabaseTab, render: () => ReactNode): ShellTab<DatabaseTab> => ({
     id,
     icon: tabIcons[id],
-    label: t(tabLabel[id]),
-    when: shown.includes(id),
+    label: t(id === "logs" && !logs ? "tab.events" : tabLabel[id]),
+    when: tabs.includes(id),
     render,
   })
   return (
@@ -170,10 +172,11 @@ function Body({
             events={events}
             onLogs={logsOf}
             onTab={setTab}
+            onEvents={page.onEvents}
           />
         )),
         entry("logs", () => (
-          <MemberLogs
+          <LogsAndEvents
             project={project}
             source={{
               name: database.name,
@@ -181,12 +184,13 @@ function Body({
               containers: [serverContainer[database.engine]],
               shell,
             }}
-            pod={search.pod}
-            onPodChange={setPod}
-            previous={search.previous}
-            onPreviousChange={setPrevious}
+            events={events}
+            logs={logs}
+            search={search}
+            page={page}
           />
         )),
+        entry("connection", () => <DatabaseConnection project={project} database={database} />),
         entry("backups", () => (
           <DatabaseBackups project={project} database={database} operator={operator} />
         )),
@@ -203,19 +207,18 @@ function Body({
             onGo={(place) => void go({ to: ".", search: { tab: "files", ...place } })}
           />
         )),
-        entry("events", () => (
-          <Events events={events} pod={search.pod} unreadable={unreadable} onPod={setPod} />
-        )),
         entry("settings", () => (
           <DatabaseSettings
             project={project}
             database={database}
             mode={search.mode}
             onMode={setMode}
+            onDelete={planDelete}
           />
         )),
       ]}
       tabsLabel={t("db.tabs")}
+      fill={logs && search.mode !== "events"}
       onTab={setTab}
       actions={
         <>

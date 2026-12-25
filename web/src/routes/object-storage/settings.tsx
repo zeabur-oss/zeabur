@@ -1,22 +1,30 @@
-import { useState } from "react"
-
+// An object store's settings on one page: its version, its disk, its YAML, its name and deletion.
+import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { AmountInput } from "@/components/amount-input"
-import { FormField } from "@/components/form-field"
-import { GateNote, GateTip, useGate } from "@/components/gate"
+import { GateNote, useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
-import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
-import { kindWord, useGrowth } from "@/components/storage-class"
-import { CreatedAt, ObjectYaml } from "@/components/store-detail"
+import { ManagedNote, type Renaming } from "@/components/rename"
+import {
+  ReadOnlySettings,
+  SettingButton,
+  SettingRow,
+  SettingRows,
+  SettingsGroup,
+  YamlRow,
+} from "@/components/setting-rows"
+import { ObjectYaml } from "@/components/store-detail"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
-import { storageProblem } from "@/model/databases"
 import { storeAddress, type ObjectStorage } from "@/model/object-storage"
-import { nameRoot } from "@/model/rename"
+import { nameRoot, renamed } from "@/model/rename"
 import type { ServiceMode } from "@/routes/search"
-import { ModeSwitch } from "@/routes/service/views"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import {
+  DiskGroup,
+  EditBar,
+  NameAndDeletion,
+  SettingsOrYaml,
+  useEdits,
+} from "@/routes/store/settings"
 
 export const storeRenaming = (store: ObjectStorage): Renaming => ({
   name: store.name,
@@ -27,153 +35,128 @@ export const storeRenaming = (store: ObjectStorage): Renaming => ({
   change: (displayName) => nameRoot(storeAddress(store), displayName),
 })
 
-/** The volume servers' disk and the name; or, in its YAML view, the operator's object. */
-export function ObjectStorageSettings({
-  project,
-  store,
-  mode,
-  onMode,
-}: {
+interface Props {
   project: string
   store: ObjectStorage
   mode?: ServiceMode
   onMode: (mode?: ServiceMode) => void
-}) {
-  const renaming = storeRenaming(store)
+  onDelete: () => void
+}
+
+export function ObjectStorageSettings({ mode, onMode, ...props }: Props) {
   return (
-    <div className="flex flex-col gap-6">
-      <ModeSwitch tab="settings" mode={mode} onMode={onMode} />
-      {mode === "yaml" ? (
-        <ObjectYaml project={project} address={storeAddress(store)} />
-      ) : (
-        <>
-          <ManagedNote tool={renaming.tool} />
-          {store.patchVersion ? (
-            <PatchUpdate project={project} store={store} version={store.patchVersion} />
-          ) : null}
-          <Storage key={store.storage} project={project} store={store} />
-          <NameGroup project={project} renaming={renaming} />
-          <CreatedAt at={store.createdAt} />
-        </>
-      )}
-    </div>
+    <SettingsOrYaml
+      yaml={mode === "yaml"}
+      onBack={() => onMode()}
+      view={() => <ObjectYaml project={props.project} address={storeAddress(props.store)} />}
+    >
+      <Settings {...props} onYaml={() => onMode("yaml")} />
+    </SettingsOrYaml>
   )
 }
 
-function PatchUpdate({
+function Settings({
   project,
   store,
-  version,
-}: {
-  project: string
-  store: ObjectStorage
-  version: string
-}) {
-  const t = useT()
-  const planner = useDraftPlanner(project)
-  const gate = useGate(project, "changeObjectStorage")
-  const label = t("components.updateTo", version)
-  const review = () =>
-    planner.ask(zeabur.planStoreUpdate(project, store.name, { version }), {
-      title: label,
-      summary: {
-        lines: [
-          t("s3.updateRestarts"),
-          ...(store.version ? [t("s3.updateNoReturn", store.version)] : []),
-        ],
-        action: label,
-      },
-    })
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card p-5">
-      <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
-        <p>SeaweedFS {store.version}</p>
-        <p className="text-muted-foreground">{t("s3.updateRestarts")}</p>
-      </div>
-      <GateTip gate={gate}>
-        <Button size="sm" type="button" onClick={review}>
-          {label}
-        </Button>
-      </GateTip>
-      {planner.dialog}
-    </div>
-  )
-}
-
-function Storage({ project, store }: { project: string; store: ObjectStorage }) {
+  onYaml,
+  onDelete,
+}: Pick<Props, "project" | "store" | "onDelete"> & { onYaml: () => void }) {
   const t = useT()
   const { amount } = useQuantityFormat()
   const gate = useGate(project, "changeObjectStorage")
-  const planner = useDraftPlanner(project)
-  const [storage, setStorage] = useState(store.storage ?? "")
-  const [tried, setTried] = useState(false)
-  const { storageClass, fixed, description } = useGrowth(project, store.storageClass)
-  const problem = storageProblem(store.storage, storage)
-  const changed = storage.trim() !== (store.storage ?? "")
-  const review = () => {
-    setTried(true)
-    if (problem) return
-    planner.ask(zeabur.planStoreStorage(project, store.name, { storage: storage.trim() }), {
-      title: t("s3.grow", store.name),
-      summary: {
-        lines: [
-          t(
-            "s3.growSentence",
-            store.name,
-            store.storage ? amount(store.storage, "bytes") : "—",
-            amount(storage.trim(), "bytes"),
-          ),
-        ],
-        action: t("action.grow", amount(storage.trim(), "bytes")),
-      },
-    })
+  const renaming = storeRenaming(store)
+  const { before, value, change, reset } = useEdits({
+    storage: store.storage ?? "",
+    name: store.displayName ?? "",
+  })
+  const planner = useDraftPlanner(project, reset)
+  const grown = value.storage !== before.storage
+  const name = renamed(value.name, renaming)
+  const named = name !== (renaming.displayName ?? undefined)
+  const plan = async (): Promise<Schemas.Draft> => {
+    const disk = grown
+      ? await zeabur.planStoreStorage(project, store.name, { storage: value.storage })
+      : undefined
+    return {
+      changes: [...(disk?.changes ?? []), ...(named ? [renaming.change(name)] : [])],
+      notes: disk?.notes ?? [],
+    }
   }
+  const size = (raw: string) => (raw ? amount(raw, "bytes") : t("form.notSet"))
+  const said = [
+    ...(grown
+      ? [t("draft.fromTo", t("disk.title"), size(before.storage), size(value.storage))]
+      : []),
+    ...(named
+      ? [t("draft.fromTo", t("part.display-name"), before.name || store.name, name ?? store.name)]
+      : []),
+  ]
   return (
-    <form
-      className="flex min-w-0 flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault()
-        review()
-      }}
-    >
-      <SectionHeader id="storage-title" title={t("part.storage")} description={description} />
-      <GateNote gate={gate} />
-      <div className="flex flex-col gap-4 rounded-xl border border-v2-border bg-card p-5">
-        <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
-          <FormField
-            label={t("s3.field.storage")}
-            hint={
-              storageClass
-                ? t("storage.option", kindWord(t, storageClass), storageClass.name, false)
-                : undefined
-            }
-            errors={
-              tried && problem
-                ? [
-                    problem === "shrink"
-                      ? t("db.storage.shrink", amount(store.storage, "bytes"))
-                      : t("db.storage.invalid"),
-                  ]
-                : []
-            }
-          >
-            <AmountInput
-              dimension="bytes"
-              value={storage}
-              disabled={!gate.open || fixed}
-              onChange={setStorage}
-            />
-          </FormField>
-        </div>
-      </div>
-      <div className="flex justify-end">
-        <GateTip gate={gate}>
-          <Button size="sm" type="submit" disabled={!changed}>
-            {t("edit.review")}
-          </Button>
-        </GateTip>
-      </div>
+    <ReadOnlySettings value={!!renaming.tool || !gate.open}>
+      {renaming.tool ? <ManagedNote tool={renaming.tool} /> : <GateNote gate={gate} />}
+      <Version project={project} store={store} />
+      <DiskGroup
+        project={project}
+        owned={store}
+        label={t("disk.size")}
+        value={value.storage}
+        onChange={(storage) => change({ storage })}
+      />
+      <SettingsGroup title={t("settings.group.advanced")}>
+        <YamlRow onOpen={onYaml} />
+      </SettingsGroup>
+      <NameAndDeletion
+        renaming={renaming}
+        createdAt={store.createdAt}
+        name={value.name}
+        onName={(next) => change({ name: next })}
+        remove={{ label: t("s3.delete"), hint: t("settings.deleteHint"), onDelete }}
+      />
+      <EditBar
+        said={said}
+        onDiscard={reset}
+        onReview={() => planner.ask(plan(), { title: t("draft.title", store.name) })}
+      />
       {planner.dialog}
-    </form>
+    </ReadOnlySettings>
+  )
+}
+
+/** The version that runs, and the newer release of it when there is one. */
+function Version({ project, store }: { project: string; store: ObjectStorage }) {
+  const t = useT()
+  const planner = useDraftPlanner(project)
+  const { version, patchVersion } = store
+  if (!version) return null
+  const label = patchVersion ? t("components.updateTo", patchVersion) : ""
+  return (
+    <SettingsGroup title={t("db.field.version")}>
+      <SettingRows id="version">
+        <SettingRow
+          label={`${t("s3.engine")} ${version}`}
+          hint={patchVersion ? t("s3.updateRestarts") : undefined}
+        >
+          {patchVersion ? (
+            <SettingButton
+              onClick={() =>
+                planner.ask(
+                  zeabur.planStoreUpdate(project, store.name, { version: patchVersion }),
+                  {
+                    title: label,
+                    summary: {
+                      lines: [t("s3.updateRestarts"), t("s3.updateNoReturn", version)],
+                      action: label,
+                    },
+                  },
+                )
+              }
+            >
+              {label}
+            </SettingButton>
+          ) : null}
+        </SettingRow>
+      </SettingRows>
+      {planner.dialog}
+    </SettingsGroup>
   )
 }

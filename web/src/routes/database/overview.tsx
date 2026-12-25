@@ -38,18 +38,16 @@ import {
   asksForBackups,
   backsUp,
   backupsOn,
-  connectionUri,
   dbWord,
-  engineName,
   lastRun,
   storageFixed,
+  withoutPassword,
   type Database,
 } from "@/model/databases"
 import { statefulSetOf } from "@/model/recent"
 import type { Event, Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
 import type { DatabaseTab } from "@/routes/search"
-import { ConnectionDrawer } from "@/routes/database/connection"
 import { Restored } from "@/routes/database/restore"
 import { RecentHistory, useRecentHistory, type Happened } from "@/routes/service/recent-history"
 import { UsageFacts, useStops } from "@/routes/service/service-history"
@@ -66,12 +64,14 @@ interface Shown {
 export function DatabaseOverview({
   events,
   onLogs,
+  onEvents,
   ...shown
 }: Shown & {
   events: Event[]
   onLogs: (pod: string) => void
+  onEvents: () => void
 }) {
-  const { project, database, onTab } = shown
+  const { project, database } = shown
   const whole = useQuery(projectQuery(project)).data
   const troubled = whole
     ? workloadsOf(database, whole).find((s) => (s.diagnoses?.length ?? 0) > 0)
@@ -83,20 +83,13 @@ export function DatabaseOverview({
     database.status.health === "fail",
   )
   const drawn = ["installed", "empty", "loading"].includes(recent.state)
-  const [connecting, setConnecting] = useState(false)
   return (
     <div className="@container flex flex-col gap-5">
       <Restored project={project} database={database} />
       <OverviewCard>
-        <Standing {...shown} onConnection={() => setConnecting(true)} troubled={troubled} />
+        <Standing {...shown} troubled={troubled} />
         <OverviewFacts>
-          <Connection
-            project={project}
-            database={database}
-            linked={!ready && troubled !== undefined}
-            opened={connecting}
-            onOpen={setConnecting}
-          />
+          <Connection {...shown} linked={!ready && troubled !== undefined} />
           <LastBackup {...shown} />
           <Disk {...shown} />
           <Replicas {...shown} onLogs={onLogs} />
@@ -106,9 +99,9 @@ export function DatabaseOverview({
         </OverviewFacts>
       </OverviewCard>
       <Unusable errors={[...(database.errors ?? []), ...(database.backups.errors ?? [])]} />
-      <Cautions project={project} database={database} />
+      <RseqNote project={project} database={database} />
       <Backups {...shown} recent={recent} />
-      <Warnings events={events} onEvents={() => onTab("events")} />
+      <Warnings events={events} onEvents={onEvents} />
     </div>
   )
 }
@@ -120,7 +113,6 @@ function Standing({
 }: Shown & {
   /** The workload under the database with something wrong. */
   troubled?: Service
-  onConnection: () => void
 }) {
   const { project, database } = shown
   const t = useT()
@@ -224,8 +216,7 @@ function NextStep({
   cause,
   troubled,
   onTab,
-  onConnection,
-}: Shown & { cause?: Schemas.Diagnosis; troubled?: Service; onConnection: () => void }) {
+}: Shown & { cause?: Schemas.Diagnosis; troubled?: Service }) {
   const t = useT()
   const logs = useLogsReadable(project)
   return (
@@ -238,7 +229,7 @@ function NextStep({
       {cause && troubled ? (
         <NextFix d={cause} project={project} service={troubled} />
       ) : (
-        <Button variant="secondary" onClick={onConnection}>
+        <Button variant="secondary" onClick={() => onTab("connection")}>
           {t("overview.seeConnection")}
         </Button>
       )}
@@ -246,53 +237,57 @@ function NextStep({
   )
 }
 
-/** What most services need to connect; the rest opens beside the page. */
+/** What most services need to connect; the Connection tab has the rest. */
 function Connection({
   project,
   database,
   linked,
-  opened,
-  onOpen,
-}: {
-  project: string
-  database: Database
-  /** Links to the rest here, while the card's buttons are for a fix. */
+  onTab,
+}: Shown & {
+  /** Links to the tab here, while the card's buttons are for a fix. */
   linked: boolean
-  opened: boolean
-  onOpen: (open: boolean) => void
 }) {
   const t = useT()
-  const c = database.connection
-  const address = `${c.host}:${c.port}`
-  const revealed = useReveal(project, c.secretName)
-  const { secret } = revealed
-  const password = secret?.values?.[c.passwordKey]?.value
-  const username = c.username ?? secret?.values?.[c.usernameKey ?? ""]?.value
+  const { host, port } = database.connection
+  const address = `${host}:${port}`
   return (
     <>
       <OverviewFact label={t("trace.step.service")}>
         <FactValue>
           <Mono text={address} />
           <CopyButton value={address} of={address} />
-          {linked ? <More onClick={() => onOpen(true)}>{t("overview.connection")}</More> : null}
+          {linked ? (
+            <More onClick={() => onTab("connection")}>{t("overview.connection")}</More>
+          ) : null}
         </FactValue>
       </OverviewFact>
-      <OverviewFact label={t("db.password")}>
-        <FactValue>
-          <RevealValue value={password} reveal={revealed} />
-        </FactValue>
-        {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
-      </OverviewFact>
-      {opened ? (
-        <ConnectionDrawer
-          project={project}
-          database={database}
-          username={username}
-          uri={connectionUri({ ...database, connection: { ...c, username } }, password)}
-          onClose={() => onOpen(false)}
-        />
-      ) : null}
+      <Password project={project} database={database} onTab={onTab} />
     </>
+  )
+}
+
+function Password({ project, database, onTab }: Shown) {
+  const t = useT()
+  const c = database.connection
+  const revealed = useReveal(project, c.secretName)
+  const { secret } = revealed
+  if (withoutPassword(database))
+    return (
+      <OverviewFact label={t("db.password")}>
+        <LineButton onClick={() => onTab("connection")}>
+          <StatusDot health="warn" />
+          {t("db.noPassword")}
+        </LineButton>
+      </OverviewFact>
+    )
+  if (!c.secretName) return null
+  return (
+    <OverviewFact label={t("db.password")}>
+      <FactValue>
+        <RevealValue value={secret?.values?.[c.passwordKey]?.value} reveal={revealed} />
+      </FactValue>
+      {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
+    </OverviewFact>
   )
 }
 
@@ -422,22 +417,6 @@ function Backups({
       limits={limitsOf(database)}
       created={database.createdAt}
     />
-  )
-}
-
-/** What the person who runs this database should know of its engine. */
-function Cautions({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  return (
-    <>
-      <RseqNote project={project} database={database} />
-      {database.engine === "dragonfly" && !database.app ? (
-        <Alert variant="warn">
-          <WarningIcon aria-hidden="true" />
-          <AlertDescription>{t("db.noAuth", engineName(database.engine))}</AlertDescription>
-        </Alert>
-      ) : null}
-    </>
   )
 }
 
