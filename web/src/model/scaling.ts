@@ -176,12 +176,14 @@ export const sameHours = (a: readonly Hours[], b: readonly Hours[]) =>
 
 const triggersOf = ({ hours, others }: Scaling) => [...hours.map(triggerOf), ...others]
 
-/** The most replicas of the rule after an edit. Where only hours ask for more it follows them, and a
- * larger one that was set elsewhere stays. */
+/** The most replicas of the rule after an edit. Where only hours ask for more it follows them when
+ * the edit asks for another number, and a larger one that was set elsewhere stays. */
 function maximumAfter(rule: Rule, before: Scaling, after: Scaling): number {
   if (after.others.length > 0) return Number(after.maximum)
+  const least = asked(before)
   const most = asked(after)
-  return rule.maximum === asked(before) ? most : Math.max(rule.maximum, most)
+  if (most === least) return rule.maximum
+  return rule.maximum === least ? most : Math.max(rule.maximum, most)
 }
 
 /** The fields of the rule's spec that an edit changes. */

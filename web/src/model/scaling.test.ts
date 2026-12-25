@@ -104,6 +104,17 @@ describe("changes", () => {
     expect(saved({ hours: [{ ...nine, replicas: "30" }] })).toMatchObject({ maxReplicaCount: 30 })
   })
 
+  test("a maximum below what the hours ask for stays until they ask for another number", () => {
+    const before = rule({ maximum: 3, triggers: [triggerOf({ ...nine, replicas: "10" })] })
+    const now = scalingOf(before, 1)
+    const saved = (edit: Partial<Scaling>) =>
+      specOf(scalingChanges(workload, before, 1, { ...now, ...edit }, [])[0])
+    expect(saved({})).toBeUndefined()
+    const later = { ...nine, replicas: "10", from: 10 * 60 }
+    expect(saved({ hours: [later] })).not.toHaveProperty("maxReplicaCount")
+    expect(saved({ hours: [{ ...later, replicas: "12" }] })).toMatchObject({ maxReplicaCount: 12 })
+  })
+
   test("the maximum stays at or above the kept minimum of a rule with an idle count", () => {
     const before = rule({ idle: 0, minimum: 5, maximum: 5, triggers: [triggerOf(nine)] })
     const later = { ...scalingOf(before, 0), hours: [{ ...nine, to: nine.to + 60 }] }
