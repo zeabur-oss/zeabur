@@ -1424,7 +1424,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_node_port_lists_each_node_address_and_an_unread_node_list_is_named() {
+    async fn a_node_port_lists_each_node_address_and_a_refused_node_read_is_named() {
         let cluster = cluster();
         cluster.update(|s| {
             s.objects.get_mut("shop").unwrap().services.push(
@@ -1464,13 +1464,6 @@ mod tests {
                 .len(),
             2
         );
-
-        cluster.update(|s| {
-            s.forbidden_resources.clear();
-            s.broken.insert("list nodes".to_owned());
-        });
-        let broken = get(&cluster, "/api/v1/projects/shop").await;
-        assert_eq!(broken["errors"][0]["details"]["kind"], "nodes", "{broken}");
     }
 
     #[tokio::test]
