@@ -6,7 +6,7 @@ import { join } from "node:path"
 import type { Page } from "@playwright/test"
 
 import type { ProjectDocument } from "../../src/api/zeabur.ts"
-import { expect, test } from "../fixtures.ts"
+import { comeBack, expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, signInAdmin } from "./members.ts"
 
@@ -163,7 +163,11 @@ test("a Developer deploys a private repository with a deploy key", async ({ page
       removeKey(publicKey)
       await developer.goto(servicePath)
       const main = developer.getByRole("main")
-      await expect(main).toContainText(/refused the (deploy )?key/, { timeout: 300_000 })
+      // Nothing in the project moves when the next look for commits is refused.
+      await expect(async () => {
+        await comeBack(developer)
+        await expect(main).toContainText(/refused the (deploy )?key/, { timeout: 5_000 })
+      }).toPass({ timeout: 300_000 })
       const service = await serviceOf(developer)
       expect(service?.pods.every((p) => p.ready)).toBe(true)
     })
