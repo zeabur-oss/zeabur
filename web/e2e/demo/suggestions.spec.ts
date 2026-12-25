@@ -1,4 +1,4 @@
-import { refuse } from "../api"
+import { change, refuse } from "../api"
 import { expect, test } from "../fixtures"
 
 const suggestions = "/projects/shop/suggestions"
@@ -71,6 +71,24 @@ test("a skip that the server refuses says why, and the suggestion stays", async 
 test("a database without a disk says how to keep its data, and links to the YAML", async ({
   page,
 }) => {
+  await change(page, "listProjectGaps", ["shop"], (list) => {
+    list.items.push({
+      rule: "ephemeral-data",
+      group: "dataLoss",
+      severity: "warning",
+      about: "StatefulSet/db",
+      service: "StatefulSet/db",
+      subject: { apiVersion: "apps/v1", kind: "StatefulSet", name: "db" },
+      message: {
+        key: "gap.ephemeralData.statefulSet",
+        params: { container: "db", software: "postgres", path: "/var/lib/postgresql" },
+      },
+      fix: { type: "manual" },
+      citations: [],
+      skipped: false,
+    })
+    return list
+  })
   await page.goto(suggestions)
   await page
     .getByRole("listitem")
