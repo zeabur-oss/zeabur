@@ -741,7 +741,7 @@ The `zeabur.com/restored-*` annotations make the interface show restore informat
 
 When Zeabur Catalog has a newer patch release of a MySQL, MariaDB or MongoDB version, the database's **Settings** tab shows **Update to** with that version. Select it, check the changes, and apply. Replicas restart one at a time. A database with one replica is unavailable while it restarts.
 
-MongoDB can also update by itself. **Automatic updates** is in the creation form, where it is on, and on the **Settings** tab. When it is on, the Percona Operator asks `check.percona.com` every day which patch release it recommends for the database's major version, then moves the database to it. It sends the database's ID, the Kubernetes version, the platform, the cluster size and which features are on. Turn it off if the cluster can't reach that address or runs only images pinned by digest; **Update to** then appears when there is a newer version.
+MongoDB can also update by itself. **Automatic updates** is in the creation form, where it is on, and on the **Settings** tab. When it is on, the Percona Operator asks `check.percona.com` every day which patch release it recommends for the database's major version, then moves the database to it. It sends the database's ID, the Kubernetes version, the platform, the number of replicas and which features are on. Turn it off if the cluster can't reach that address or runs only images pinned by digest; **Update to** then appears when there is a newer version.
 
 A MongoDB created from a Compose file starts with automatic updates off.
 
