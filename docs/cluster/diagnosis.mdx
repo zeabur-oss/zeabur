@@ -80,7 +80,7 @@ In `describe`, `Last State` has the reason and exit code from the previous termi
 
 ## Missing settings
 
-**Missing setup**, on the project page and on **Cluster** → **Overview**, lists settings that haven't failed yet but are likely to. Each item is marked **Warning** (it can cause downtime or data loss) or **Advice**, with a link to the docs it is based on, and a **Fix**, **Install**, or **Set up backups** button. For example:
+**Missing setup**, opened with **View suggestions** under **Needs attention** on the project page, and shown on **Cluster** → **Overview**, lists settings that haven't failed yet but are likely to. Each item is marked **Warning** (it can cause downtime or data loss) or **Advice**, with a link to the docs it is based on, and a **Fix**, **Install**, or **Set up backups** button. For example:
 
 - A container has no reserved CPU and memory, or no memory maximum.
 - The service has no traffic check. "Running" only means the container has started.
@@ -132,7 +132,7 @@ Kubernetes keeps events for one hour by default, and kubectl can't retrieve earl
 
 ## Runtime alerts (Falco)
 
-Once installed, Falco writes an alert when it sees suspicious behavior, such as a shell opened in a container or a sensitive file read. **Runtime alerts** on the service **Overview** lists alerts for this service's replicas. The project page shows them too. Alerts that belong to no Namespace, such as a process on the node itself, appear under **Node alerts** on **Cluster** → **Overview**. When there are no alerts, that section doesn't appear.
+Once installed, Falco writes an alert when it sees suspicious behavior, such as a shell opened in a container or a sensitive file read. **Runtime alerts** on the service **Overview** lists alerts for this service's replicas. On the project page, they are under **Runtime alerts** in the **⋯** menu. Alerts that belong to no Namespace, such as a process on the node itself, appear under **Node alerts** on **Cluster** → **Overview**. When there are no alerts, that section doesn't appear.
 
 Alerts are stored in the `PolicyReport` falcosidekick writes: alerts that have a Namespace go in that Namespace's `falco-policy-report`, and the rest go in the `ClusterPolicyReport` `falco-cluster-policy-report`. Falco installed from Zeabur Catalog keeps only the latest 100 alerts in each report, so the list shows only recent alerts.
 

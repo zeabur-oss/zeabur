@@ -319,6 +319,7 @@ pub(crate) async fn draft(
                 object,
                 yaml: None,
                 generate: BTreeMap::new(),
+                copy_from: None,
             })
             .map_err(|e| internal("K8up restore", &e))
     };
@@ -331,6 +332,7 @@ pub(crate) async fn draft(
                     object,
                     yaml: None,
                     generate: BTreeMap::new(),
+                    copy_from: None,
                 },
                 restore(RestoreInto::NewClaim(into))?,
             ]

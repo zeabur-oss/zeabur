@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
 import CaretLeftIcon from "~icons/ph/caret-left"
 
 import type { Schemas } from "@/api/client"
@@ -10,7 +10,7 @@ import {
 } from "@/api/members"
 import { WrittenList, writeAction } from "@/components/cluster-plan"
 import { DescribeYaml } from "@/components/describe-yaml"
-import { Consequence, Frame } from "@/components/members/frame"
+import { Consequence, Frame, type Step } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { SealedFooter } from "@/components/plan/sealed-footer"
 import { Problem } from "@/components/problem"
@@ -21,103 +21,158 @@ import { writeCounts } from "@/model/members"
 import { projectMention } from "@/model/project"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
-/** A change to the members as its plan: what it does in words first, the objects it writes behind
- * Technical details, and the button that applies exactly that. */
-export function MemberPlan({
-  title,
-  change,
-  consequence,
-  lines,
-  action,
-  destructive,
-  onBack,
-  onClose,
-  onApplied,
-}: {
-  title: string
-  change: MemberChange
+type Applied = Schemas.MemberApplied & { link?: Schemas.SetupLinkView }
+
+interface PlanWords {
   consequence?: string
   lines: string[]
   action: string
   destructive?: boolean
   /** Back to the form; Cancel when there is none. */
   onBack?: () => void
-  onClose: () => void
   /** What apply made, with an invitation's link from the plan. */
-  onApplied: (applied: Schemas.MemberApplied & { link?: Schemas.SetupLinkView }) => void
-}) {
-  const t = useT()
+  onApplied: (applied: Applied) => void
+}
+
+type Plan = UseQueryResult<Schemas.MemberPlan>
+
+// A write with the same YAML on both sides only checks that the object is still there.
+const writesShown = (plan: Plan): Schemas.ClusterWrite[] =>
+  (plan.data?.writes ?? []).filter(
+    (write) => write.beforeYaml == null || write.beforeYaml !== write.afterYaml,
+  )
+
+/** A change to the members as its plan: what it does in words first, the objects it writes behind
+ * Technical details, and the button that applies exactly that. Without a change there is no plan. */
+export function useMemberPlan(
+  change: MemberChange | undefined,
+  words: PlanWords,
+  onClose: () => void,
+): Step | undefined {
   // Planning writes nothing, so it is a query.
   const plan = useQuery(memberPlanQuery(change))
   const apply = useMutation({
-    mutationFn: (planned: Schemas.MemberPlan) => applyMemberChange(change, planned.writes),
-    onSuccess: (applied, planned) => {
-      refreshMembers()
-      onApplied({ ...applied, link: planned.link ?? undefined })
-    },
+    mutationFn: ({ wanted, writes }: { wanted: MemberChange; writes: Schemas.ClusterWrite[] }) =>
+      applyMemberChange(wanted, writes),
     onError: refreshMembers,
   })
-  // A write with the same YAML on both sides only checks that the object is still there.
-  const shown = (plan.data?.writes ?? []).filter(
-    (write) => write.beforeYaml == null || write.beforeYaml !== write.afterYaml,
-  )
-  const nothing = plan.data !== undefined && shown.length === 0
-  const ready = plan.data && !plan.isFetching
+  if (!change) return undefined
+  const run = ({ link, writes }: Schemas.MemberPlan) =>
+    apply.mutate(
+      { wanted: change, writes },
+      {
+        onSuccess: (applied) => {
+          refreshMembers()
+          words.onApplied({ ...applied, link: link ?? undefined })
+        },
+      },
+    )
+  return {
+    body: (
+      <div className="flex flex-col gap-3 text-sm">
+        <PlanBody plan={plan} {...words} />
+        {apply.isError ? <Problem error={apply.error} /> : null}
+      </div>
+    ),
+    footer: (
+      <PlanFooter
+        plan={plan}
+        {...words}
+        applying={apply.isPending}
+        onApply={run}
+        onClose={onClose}
+      />
+    ),
+  }
+}
+
+function PlanBody({
+  plan,
+  consequence,
+  lines,
+}: { plan: Plan } & Pick<PlanWords, "consequence" | "lines">) {
+  const t = useT()
+  if (plan.isPending || plan.isFetching) return <LoadingRows label={t("plan.planning")} rows={3} />
+  if (plan.isError) return <Problem error={plan.error} />
+  const shown = writesShown(plan)
   return (
-    <Frame
-      title={title}
-      wide
-      onClose={onClose}
-      footer={
-        <SealedFooter
-          left={undefined}
-          ready={Boolean(ready)}
-          onReplan={() => void plan.refetch()}
-          back={
-            onBack ? (
-              <Button variant="outline" size="sm" onClick={onBack}>
-                <CaretLeftIcon aria-hidden="true" data-icon="inline-start" />
-                {t("plan.back")}
-              </Button>
-            ) : (
-              <Button variant="ghost" size="sm" onClick={onClose}>
-                {t("plan.cancel")}
-              </Button>
-            )
-          }
-        >
-          <Button
-            size="sm"
-            variant={destructive ? "destructive" : "default"}
-            disabled={!ready || nothing}
-            loading={apply.isPending}
-            onClick={() => plan.data && apply.mutate(plan.data)}
-          >
-            {action}
-          </Button>
-        </SealedFooter>
-      }
-    >
-      {plan.isPending || plan.isFetching ? (
-        <LoadingRows label={t("plan.planning")} rows={3} />
-      ) : plan.isError ? (
-        <Problem error={plan.error} />
+    <>
+      {consequence ? <Consequence>{consequence}</Consequence> : null}
+      {shown.length === 0 ? (
+        <p>{t("members.plan.nothing")}</p>
       ) : (
         <>
-          {consequence ? <Consequence>{consequence}</Consequence> : null}
-          {nothing ? (
-            <p>{t("members.plan.nothing")}</p>
-          ) : (
-            lines.map((line, i) => (
-              <p key={line} className={i > 0 || consequence ? "text-muted-foreground" : undefined}>
-                {line}
-              </p>
-            ))
-          )}
-          {shown.length > 0 ? <Writes writes={shown} /> : null}
+          {lines.map((line, i) => (
+            <p key={line} className={i > 0 || consequence ? "text-muted-foreground" : undefined}>
+              {line}
+            </p>
+          ))}
+          <Writes writes={shown} />
         </>
       )}
-      {apply.isError ? <Problem error={apply.error} /> : null}
+    </>
+  )
+}
+
+function PlanFooter({
+  plan,
+  action,
+  destructive,
+  applying,
+  onBack,
+  onApply,
+  onClose,
+}: {
+  plan: Plan
+  applying: boolean
+  onApply: (plan: Schemas.MemberPlan) => void
+  onClose: () => void
+} & Pick<PlanWords, "action" | "destructive" | "onBack">) {
+  const t = useT()
+  const { data, isFetching } = plan
+  const ready = data !== undefined && !isFetching
+  return (
+    <SealedFooter
+      left={undefined}
+      ready={ready}
+      onReplan={() => void plan.refetch()}
+      back={
+        onBack ? (
+          <Button variant="outline" size="sm" onClick={onBack}>
+            <CaretLeftIcon aria-hidden="true" data-icon="inline-start" />
+            {t("plan.back")}
+          </Button>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            {t("plan.cancel")}
+          </Button>
+        )
+      }
+    >
+      <Button
+        size="sm"
+        variant={destructive ? "destructive" : "default"}
+        disabled={!ready || writesShown(plan).length === 0}
+        loading={applying}
+        onClick={() => (data ? onApply(data) : undefined)}
+      >
+        {action}
+      </Button>
+    </SealedFooter>
+  )
+}
+
+/** A plan in a dialog of its own. */
+export function MemberPlan({
+  title,
+  change,
+  onClose,
+  ...words
+}: PlanWords & { title: string; change: MemberChange; onClose: () => void }) {
+  const step = useMemberPlan(change, words, onClose)
+  return (
+    <Frame title={title} wide onClose={onClose} footer={step?.footer}>
+      {step?.body}
     </Frame>
   )
 }

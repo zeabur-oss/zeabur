@@ -216,6 +216,7 @@ pub(super) fn open_release(
                 object: Value::Null,
                 yaml: Some(yaml),
                 generate: BTreeMap::new(),
+                copy_from: None,
             });
         }
     }
@@ -327,6 +328,7 @@ fn generated_secrets(
                 object,
                 yaml: None,
                 generate,
+                copy_from: None,
             })
         })
         .collect()

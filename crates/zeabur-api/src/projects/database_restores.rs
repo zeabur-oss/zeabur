@@ -1,0 +1,167 @@
+//! Restoring a database into a new one, as a draft.
+//!
+//! `POST /projects/{p}/databases/{engine}/{name}/restore/plan` answers the changes that make a new
+//! database from a backup of this one, or from a time of an engine that archives its log. The
+//! server reads the database as the person and copies its object
+//! ([`zeabur_modules::database_restore`]); the original does not change.
+//!
+//! The backup holds some passwords of the original (MongoDB's system users, MySQL's app user,
+//! MariaDB's `root`), so the new database gets a Secret of its own with the same values. The
+//! draft names the Secret and its keys, and the apply reads the values as the person: they never
+//! travel through the browser.
+
+use std::collections::BTreeMap;
+
+use axum::extract::State;
+use serde::Deserialize;
+use utoipa::ToSchema;
+use zeabur_kube::Cluster;
+use zeabur_kube::k8s_openapi::api::core::v1::Secret;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_modules::database_restore::{KeptSecret, NoPoint, Point, copy};
+use zeabur_modules::database_standing::standing;
+use zeabur_modules::databases::Engine;
+use zeabur_plan::{Change, Draft, Random, RandomEncoding, SecretValues};
+
+use super::database_changes::{find_with_backups, labelled, unread};
+use super::volume_backups::{internal, missing, refused};
+use crate::error::{ApiError, Problems, get_read, read_problem};
+use crate::extract::{Json, Path};
+use crate::handlers::{AppState, Person};
+
+/// What a new database starts from.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum DatabaseRestoreFrom {
+    /// A finished backup.
+    Backup {
+        /// Its name, of the database's `backups.runs`.
+        name: String,
+    },
+    /// A time, for an engine that archives its log.
+    Time {
+        /// The time, between `anyTimeFrom` and `restorableTo` of `backups.standing`.
+        #[schema(value_type = String, format = DateTime)]
+        at: Timestamp,
+    },
+}
+
+/// A new database from a backup of another.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseRestoreForm {
+    /// What it starts from.
+    pub from: DatabaseRestoreFrom,
+    /// The new database's name.
+    #[schema(value_type = crate::rules::DatabaseName)]
+    pub name: String,
+}
+
+/// The changes that make a new database from a backup of this one, read as the person.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/restore/plan", tag = "projects",
+    operation_id = "planDatabaseRestore",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("engine" = String, Path, description = "`postgresql`, `mongodb`, `mysql` or `mariadb`"),
+           ("name" = String, Path, description = "The database")),
+    request_body = DatabaseRestoreForm,
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
+pub(crate) async fn restore(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+    Path((project, engine, name)): Path<(String, Engine, String)>,
+    Json(form): Json<DatabaseRestoreForm>,
+) -> Result<Json<Draft>, ApiError> {
+    let cluster = cluster.as_ref();
+    let (database, backups_error) = find_with_backups(cluster, &project, engine, &name).await?;
+    if let Some(status) = backups_error {
+        return Err(unread(status));
+    }
+    let standing = standing(&database, None, (state.clock)());
+    let point = match &form.from {
+        DatabaseRestoreFrom::Backup { name } => Point::of_backup(&database, &standing, name),
+        DatabaseRestoreFrom::Time { at } => Point::at(&standing, *at),
+    }
+    .map_err(|e| match e {
+        NoPoint::NoBackup(backup) => missing(
+            &project,
+            &format!("finished backup {backup} of database {name}"),
+        ),
+        NoPoint::OutsideRange(at) => {
+            refused(format!("The backups of database {name} do not reach {at}."))
+        }
+    })?;
+    let new = form.name.as_str();
+    let made = copy(&database, &project, new, &point).map_err(|e| internal("new database", &e))?;
+    let mut changes = Vec::new();
+    if let Some(kept) = &made.kept {
+        changes.push(kept_secret(cluster, &project, new, kept).await?);
+    }
+    if let Some(secret) = made.password {
+        let password = Random {
+            bytes: 18,
+            encoding: RandomEncoding::Base64url,
+        };
+        changes.push(Change::Create {
+            object: empty_secret(new, secret)?,
+            yaml: None,
+            generate: BTreeMap::from([("password".to_owned(), password)]),
+            copy_from: None,
+        });
+    }
+    changes.extend(made.objects.into_iter().map(|object| Change::Create {
+        object,
+        yaml: None,
+        generate: BTreeMap::new(),
+        copy_from: None,
+    }));
+    Ok(Json(Draft::of(changes)))
+}
+
+/// The copy of the Secret `kept` names, for the database `database`.
+///
+/// # Errors
+///
+/// When the person may not read the original's Secret, or it is gone: the new database could not
+/// start without the passwords the backup holds.
+async fn kept_secret(
+    cluster: &dyn Cluster,
+    project: &str,
+    database: &str,
+    kept: &KeptSecret,
+) -> Result<Change, ApiError> {
+    let from = kept.from.as_str();
+    let values = cluster.reveal_secret(project, from).await.map_err(|e| {
+        read_problem(
+            e,
+            &format!("Secret {from}"),
+            get_read("", "secrets", Some(project), from),
+        )
+    })?;
+    Ok(Change::Create {
+        object: empty_secret(database, kept.into.clone())?,
+        yaml: None,
+        generate: BTreeMap::new(),
+        copy_from: Some(SecretValues {
+            secret: from.to_owned(),
+            keys: values.into_keys().collect(),
+        }),
+    })
+}
+
+/// A Secret `name` of the database `database`, whose values the apply fills in.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn empty_secret(database: &str, name: String) -> Result<serde_json::Value, ApiError> {
+    let secret = Secret {
+        metadata: ObjectMeta {
+            name: Some(name),
+            ..ObjectMeta::default()
+        },
+        type_: Some("Opaque".to_owned()),
+        ..Secret::default()
+    };
+    serde_json::to_value(labelled(secret, database)).map_err(|e| internal("Secret", &e))
+}

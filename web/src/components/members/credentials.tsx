@@ -1,32 +1,60 @@
-import { useState } from "react"
-import GithubLogoIcon from "~icons/ph/github-logo"
-import GoogleLogoIcon from "~icons/ph/google-logo"
-import KeyIcon from "~icons/ph/key"
-import LinkSimpleIcon from "~icons/ph/link-simple"
+import { useMutation } from "@tanstack/react-query"
+import { useState, type ReactNode } from "react"
+import { toast } from "sonner"
 
-import { removeCredential } from "@/api/members"
+import { refreshMembers, removeCredential, revokeInvitation } from "@/api/members"
 import { Ago } from "@/components/bits"
 import { ConfirmDialog } from "@/components/members/dialogs"
+import { Problem } from "@/components/problem"
 import { useI18n, useT } from "@/i18n"
-import { formatDate } from "@/lib/format"
-import { memberName, passkeyKept, type Member, type Passkey } from "@/model/members"
+import { formatAgo, formatDate, formatTime } from "@/lib/format"
+import {
+  memberName,
+  passkeyKept,
+  type Invitation,
+  type Member,
+  type Passkey,
+} from "@/model/members"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
-type Linked = Member["linked"][number]
+/** One line of a member's sign-in: what it is, about it, and what to do. */
+export function SignInRow({
+  title,
+  about,
+  children,
+}: {
+  title: ReactNode
+  about?: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-sm">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <p className="font-medium break-words text-main">{title}</p>
+        {about ? <div className="type-meta text-pretty text-secondary">{about}</div> : null}
+      </div>
+      {children}
+    </div>
+  )
+}
 
-/** When it was added and last used, as far as Zeabur Identity records them. */
-function Dates({
+/** What a way to sign in is, when it was added and when it was last used, as far as Zeabur
+ * Identity records them. */
+function About({
+  kind,
   createdAt,
   lastUsedAt,
 }: {
+  kind?: string
   createdAt?: string | null
   lastUsedAt?: string | null
 }) {
   const t = useT()
   const { locale } = useI18n()
   return (
-    <span className="flex flex-wrap gap-x-3 type-meta text-muted-foreground">
+    <span className="flex flex-wrap gap-x-3">
+      {kind ? <span>{kind}</span> : null}
       {createdAt ? <span>{t("passkey.added", formatDate(createdAt, locale))}</span> : null}
       {lastUsedAt ? (
         <span>
@@ -37,37 +65,68 @@ function Dates({
   )
 }
 
-function PasskeyRow({ member, passkey, own }: { member: Member; passkey: Passkey; own: boolean }) {
+/** Each way a member can sign in, oldest passkey first. */
+export function SignInWays({ member }: { member: Member }) {
+  const t = useT()
+  return (
+    <>
+      {member.passkeys.map((passkey) => (
+        <PasskeyRow key={passkey.id} member={member} passkey={passkey} />
+      ))}
+      {member.linked.map((linked) => (
+        <LinkedRow key={linked.id} member={member} linked={linked} />
+      ))}
+      {member.password ? (
+        <SignInRow
+          title={t(member.password.secondFactor ? "members.passwordWithCode" : "members.password")}
+          about={
+            <About createdAt={member.password.createdAt} lastUsedAt={member.password.lastUsedAt} />
+          }
+        />
+      ) : null}
+    </>
+  )
+}
+
+function PasskeyRow({ member, passkey }: { member: Member; passkey: Passkey }) {
   const t = useT()
   const [removing, setRemoving] = useState(false)
   const name = passkey.label ?? t("passkey.unnamed")
+  const remove = (
+    <Button
+      size="xs"
+      variant="ghost"
+      disabled={passkeyKept(member) !== undefined}
+      onClick={() => setRemoving(true)}
+    >
+      {t("passkey.remove")}
+    </Button>
+  )
   return (
-    <li className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-      <KeyIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-medium" title={name}>
-          {name}
-        </span>
-        <Dates createdAt={passkey.createdAt} lastUsedAt={passkey.lastUsedAt} />
-      </div>
+    <SignInRow
+      title={name}
+      about={
+        <About
+          kind={passkey.label ? t("passkey.unnamed") : undefined}
+          createdAt={passkey.createdAt}
+          lastUsedAt={passkey.lastUsedAt}
+        />
+      }
+    >
       {passkeyKept(member) ? (
         <Tooltip content={t("passkey.lastKept")}>
-          <span tabIndex={0}>
-            <Button size="xs" variant="ghost" disabled>
-              {t("passkey.remove")}
-            </Button>
-          </span>
+          <span tabIndex={0}>{remove}</span>
         </Tooltip>
       ) : (
-        <Button size="xs" variant="ghost" onClick={() => setRemoving(true)}>
-          {t("passkey.remove")}
-        </Button>
+        remove
       )}
       {removing ? (
         <ConfirmDialog
           title={t("passkey.removeTitle", name)}
           consequence={
-            own ? t("passkey.removeOwn", name) : t("passkey.removeOther", name, memberName(member))
+            member.you
+              ? t("passkey.removeOwn", name)
+              : t("passkey.removeOther", name, memberName(member))
           }
           lines={[t("passkey.sessionsStay")]}
           action={t("passkey.removeAction")}
@@ -76,42 +135,24 @@ function PasskeyRow({ member, passkey, own }: { member: Member; passkey: Passkey
           onClose={() => setRemoving(false)}
         />
       ) : null}
-    </li>
+    </SignInRow>
   )
 }
 
-/** A member's passkeys, oldest first; `own` when they are yours. */
-export function PasskeyList({ member, own }: { member: Member; own: boolean }) {
-  const t = useT()
-  if (member.passkeys.length === 0)
-    return <p className="text-sm text-muted-foreground">{t("passkey.none")}</p>
-  return (
-    <ul className="flex flex-col divide-y divide-main text-sm">
-      {member.passkeys.map((passkey) => (
-        <PasskeyRow key={passkey.id} member={member} passkey={passkey} own={own} />
-      ))}
-    </ul>
-  )
-}
-
-function ProviderIcon({ provider }: { provider: string }) {
-  const Icon =
-    provider === "GitHub" ? GithubLogoIcon : provider === "Google" ? GoogleLogoIcon : LinkSimpleIcon
-  return <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-}
-
-function LinkedRow({ member, linked, own }: { member: Member; linked: Linked; own: boolean }) {
+function LinkedRow({ member, linked }: { member: Member; linked: Member["linked"][number] }) {
   const t = useT()
   const [removing, setRemoving] = useState(false)
   return (
-    <li className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-      <ProviderIcon provider={linked.provider} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium" translate="no">
-          {linked.provider}
-        </span>
-        <Dates createdAt={linked.createdAt} lastUsedAt={linked.lastUsedAt} />
-      </div>
+    <SignInRow
+      title={<span translate="no">{linked.provider}</span>}
+      about={
+        <About
+          kind={t("linked.kind")}
+          createdAt={linked.createdAt}
+          lastUsedAt={linked.lastUsedAt}
+        />
+      }
+    >
       <Button size="xs" variant="ghost" onClick={() => setRemoving(true)}>
         {t("linked.remove")}
       </Button>
@@ -119,7 +160,7 @@ function LinkedRow({ member, linked, own }: { member: Member; linked: Linked; ow
         <ConfirmDialog
           title={t("linked.removeTitle", linked.provider)}
           lines={[
-            own
+            member.you
               ? t("linked.removeOwn", linked.provider)
               : t("linked.removeOther", memberName(member), linked.provider),
           ]}
@@ -129,20 +170,45 @@ function LinkedRow({ member, linked, own }: { member: Member; linked: Linked; ow
           onClose={() => setRemoving(false)}
         />
       ) : null}
-    </li>
+    </SignInRow>
   )
 }
 
-/** GitHub or Google accounts linked for everyday sign-in. */
-export function LinkedList({ member, own }: { member: Member; own: boolean }) {
+/** A link made and not yet used. */
+export function PendingLink({ invitation }: { invitation: Invitation }) {
   const t = useT()
-  if (member.linked.length === 0)
-    return <p className="text-sm text-muted-foreground">{t("linked.none")}</p>
+  const { locale } = useI18n()
   return (
-    <ul className="flex flex-col divide-y divide-main text-sm">
-      {member.linked.map((linked) => (
-        <LinkedRow key={linked.id} member={member} linked={linked} own={own} />
-      ))}
-    </ul>
+    <SignInRow
+      title={t("members.pendingLink")}
+      about={
+        <Tooltip content={formatTime(invitation.expiresAt, locale)}>
+          <time dateTime={invitation.expiresAt}>
+            {t("members.expires", formatAgo(invitation.expiresAt, locale))}
+          </time>
+        </Tooltip>
+      }
+    >
+      <RevokeLink name={invitation.name} />
+    </SignInRow>
+  )
+}
+
+export function RevokeLink({ name }: { name: string }) {
+  const t = useT()
+  const revoke = useMutation({
+    mutationFn: () => revokeInvitation(name),
+    onSuccess: () => {
+      toast.success(t("members.revoked"))
+      refreshMembers()
+    },
+  })
+  return (
+    <div className="flex flex-col items-end gap-2">
+      <Button size="xs" variant="ghost" loading={revoke.isPending} onClick={() => revoke.mutate()}>
+        {t("members.revoke")}
+      </Button>
+      {revoke.isError ? <Problem error={revoke.error} /> : null}
+    </div>
   )
 }

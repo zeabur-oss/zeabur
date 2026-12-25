@@ -15,14 +15,12 @@
 //!
 //! [k8s-create]: https://kubernetes.io/docs/reference/using-api/api-concepts/#api-verbs
 
-use std::collections::BTreeMap;
-
 use serde_json::{Map, Value, json};
 use zeabur_model::kernel::dns::is_rfc1035_label;
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, LABEL_DATABASE};
 use zeabur_model::status::group_of;
 
-use crate::change::{Change, FILLED_AT_APPLY, Fill, Random, Target};
+use crate::change::{Change, FILLED_AT_APPLY, Fill, Target};
 use crate::json::meta_of;
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error};
 
@@ -187,22 +185,35 @@ impl Planner<'_> {
             return Ok(());
         };
         self.create_object(&object?, index)?;
-        let Change::Create { generate, .. } = change else {
+        let Change::Create {
+            generate,
+            copy_from,
+            ..
+        } = change
+        else {
             return Ok(());
         };
+        if let Some(copy) = copy_from {
+            self.fill_created(&copy.keys, Fill::SecretValues(copy.clone()))?;
+        }
         if generate.is_empty() {
             return Ok(());
         }
-        self.generate(generate)
+        let values = generate.clone();
+        self.fill_created(generate.keys(), Fill::Random { values })
     }
 
-    /// Puts a stand-in under each key of `generate` in the Secret just created, and leaves the
-    /// values to the apply.
+    /// Puts a stand-in under each of `keys` in the Secret just created, and leaves the values to
+    /// the apply, as `fill` says.
     #[expect(
         clippy::disallowed_methods,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn generate(&mut self, generate: &BTreeMap<String, Random>) -> Result<(), PlanError> {
+    fn fill_created<'k>(
+        &mut self,
+        keys: impl IntoIterator<Item = &'k String>,
+        fill: Fill,
+    ) -> Result<(), PlanError> {
         let at = self.objects.len().saturating_sub(1);
         let Some(working) = self.objects.get_mut(at) else {
             return Ok(());
@@ -211,7 +222,7 @@ impl Planner<'_> {
             return Err(error(
                 ErrorKind::BadRequest,
                 "generate_not_secret",
-                "Only a Secret holds generated values.",
+                "Only a Secret holds values the apply fills in.",
             ));
         }
         let Some(fields) = working.current.as_object_mut() else {
@@ -220,14 +231,11 @@ impl Planner<'_> {
         let string_data = fields.entry("stringData").or_insert_with(|| json!({}));
         if let Some(data) = string_data.as_object_mut() {
             data.extend(
-                generate
-                    .keys()
+                keys.into_iter()
                     .map(|key| (key.clone(), json!(FILLED_AT_APPLY))),
             );
         }
-        self.fills.entry(at).or_default().push(Fill::Random {
-            values: generate.clone(),
-        });
+        self.fills.entry(at).or_default().push(fill);
         Ok(())
     }
 
@@ -401,6 +409,8 @@ fn check_database_label(object: &Value) -> Result<(), PlanError> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     #[test]
@@ -421,6 +431,7 @@ mod tests {
             object: json!({"apiVersion": api_version, "kind": kind, "metadata": {"name": "a"}}),
             yaml: None,
             generate: BTreeMap::new(),
+            copy_from: None,
         };
         let changes = [
             create("gateway.networking.k8s.io/v1", "HTTPRoute"),

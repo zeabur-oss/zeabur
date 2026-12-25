@@ -88,6 +88,7 @@ fn secret_object(build: &str, secret: &str, set: &[NameValue]) -> Result<Change,
         object,
         yaml: None,
         generate: BTreeMap::new(),
+        copy_from: None,
     })
 }
 
