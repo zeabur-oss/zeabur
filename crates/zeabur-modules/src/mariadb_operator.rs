@@ -79,6 +79,14 @@ pub const RESTORES: Read = Read {
     kind: "Restore",
 };
 
+/// `k8s.mariadb.com/v1alpha1` `SqlJob`, in the project's namespace.
+pub const SQL_JOBS: Read = Read {
+    group: "k8s.mariadb.com",
+    version: "v1alpha1",
+    resource: "sqljobs",
+    kind: "SqlJob",
+};
+
 /// The state of a `MariaDB`: paused while `spec.suspend` holds, else by the kstatus generic rule
 /// over its conditions [kstatus-generic]. mariadb-operator sets `Ready`, so a `MariaDB` without
 /// it, or with no status at all, is not reconciled yet: it is progressing.

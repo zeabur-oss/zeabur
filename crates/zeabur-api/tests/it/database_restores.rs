@@ -60,9 +60,10 @@ mod tests {
         ),
         ("batch", "v1", "jobs", "Job"),
     ];
-    const MARIA_KINDS: [(&str, &str, &str, &str); 3] = [
+    const MARIA_KINDS: [(&str, &str, &str, &str); 4] = [
         ("k8s.mariadb.com", "v1alpha1", "mariadbs", "MariaDB"),
         ("k8s.mariadb.com", "v1alpha1", "backups", "Backup"),
+        ("k8s.mariadb.com", "v1alpha1", "sqljobs", "SqlJob"),
         ("batch", "v1", "jobs", "Job"),
     ];
 
@@ -668,6 +669,17 @@ mod tests {
         assert_eq!(
             copy["passwordSecretKeyRef"],
             json!({"name": "copy-app", "key": "pw", "generate": false})
+        );
+        let users = of_kind(&bodies, "SqlJob");
+        assert_eq!(
+            users["metadata"]["labels"],
+            json!({"zeabur.com/database": "copy"})
+        );
+        assert_eq!(users["spec"]["mariaDbRef"], json!({"name": "copy"}));
+        assert_eq!(users["spec"]["sql"], "FLUSH PRIVILEGES;");
+        assert_eq!(
+            users["spec"]["passwordSecretKeyRef"],
+            json!({"name": "copy-root", "key": "password"})
         );
         assert_eq!(copy["serviceAccountName"], "copy-workload");
         let account = of_kind(&bodies, "ServiceAccount");

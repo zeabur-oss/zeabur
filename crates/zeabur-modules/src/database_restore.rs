@@ -354,5 +354,9 @@ fn mariadb(
         .into_iter()
         .collect();
     objects.push(database(source, metadata, &spec)?);
+    if let Some(mut job) = mariadb_operator::writes::load_users(name, &source.object, &spec) {
+        job.metadata.labels = Some(made_for(name));
+        objects.push(serde_json::to_value(job)?);
+    }
     Ok(Copy { objects, kept })
 }

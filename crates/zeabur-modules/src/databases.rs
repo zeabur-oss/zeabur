@@ -167,7 +167,7 @@ const SERVICE_ACCOUNTS: Read = Read {
 /// Each is labelled `zeabur.com/database` with the database's name: passwords and keys, the
 /// ServiceAccount and Job MOCO's backups and app user run as, where backups go, their schedules,
 /// runs and restores.
-pub static MADE: [Read; 11] = [
+pub static MADE: [Read; 12] = [
     SECRETS,
     SERVICE_ACCOUNTS,
     JOBS,
@@ -177,6 +177,7 @@ pub static MADE: [Read; 11] = [
     crate::moco::BACKUP_POLICIES,
     crate::mariadb_operator::BACKUPS,
     crate::mariadb_operator::RESTORES,
+    crate::mariadb_operator::SQL_JOBS,
     crate::percona_mongodb::BACKUPS,
     crate::percona_mongodb::RESTORES,
 ];
