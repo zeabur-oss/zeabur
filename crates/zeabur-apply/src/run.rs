@@ -140,15 +140,8 @@ async fn execute(
                 let result = match write_once(cluster, request, dry_run).await {
                     Ok(_) if dry_run => Ok(()),
                     Ok(written) => {
-                        let owned = as_applied(request, &written);
                         applied.push(effect(request, Some(written)));
-                        match owned {
-                            Some(owned) => {
-                                *request = owned;
-                                cluster.write(request).await.map(|_| ())
-                            }
-                            None => Ok(()),
-                        }
+                        Ok(())
                     }
                     Err(error) => Err(error),
                 };
@@ -195,32 +188,6 @@ fn name_uid(body: &mut WriteBody, uid: &str) {
     {
         *object = crate::with_uid(object, Some(uid));
     }
-}
-
-/// The patch that records what a creation as another field manager wrote as applied by it. A
-/// `POST` is recorded as an `Update`, which a later apply of the same manager conflicts with, and
-/// whose fields it does not remove; client-go moves them the same way [k8s-csa-upgrade].
-///
-/// [k8s-csa-upgrade]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#upgrading-from-client-side-apply-to-server-side-apply
-fn as_applied(request: &WriteRequest, written: &Written) -> Option<WriteRequest> {
-    let WriteBody::CreateAs { field_manager, .. } = &request.body else {
-        return None;
-    };
-    let mut managers = metadata(written.object.as_ref()?)?.managed_fields?;
-    let entry = managers.iter_mut().find(|entry| {
-        entry.manager.as_deref() == Some(*field_manager)
-            && entry.operation.as_deref() == Some("Update")
-            && entry.subresource.is_none()
-    })?;
-    entry.operation = Some("Apply".to_owned());
-    Some(WriteRequest {
-        target: request.target.clone(),
-        body: WriteBody::JsonPatch(serde_json::json!([
-            {"op": "test", "path": crate::UID, "value": written.uid},
-            {"op": "replace", "path": "/metadata/managedFields", "value": managers},
-        ])),
-        dry_run: false,
-    })
 }
 
 /// Refuses a merge patch or an apply that names no uid, unless an earlier step makes its object.

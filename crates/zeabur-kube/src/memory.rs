@@ -1905,15 +1905,7 @@ impl Cluster for MemoryCluster {
                     .and_then(Value::as_str)
                 && Some(wanted) != version.as_deref()
             {
-                return Err(ClusterError::Status(Status::new(
-                    409,
-                    "Conflict",
-                    format!(
-                        "Operation cannot be fulfilled on {} \"{}\": the object has been \
-                         modified; please apply your changes to the latest version and try again",
-                        target.plural, target.name
-                    ),
-                )));
+                return Err(modified(target));
             }
             if let WriteBody::MergePatch(body)
             | WriteBody::Apply(body)
@@ -1941,7 +1933,8 @@ impl Cluster for MemoryCluster {
             }
             let mut object = match (&request.body, &current) {
                 (WriteBody::Delete(_), _) => return Err(not_applied()),
-                (WriteBody::Create(_) | WriteBody::CreateAs { .. }, Some(_)) => {
+                (WriteBody::CreateAs { .. }, Some(_)) => return Err(modified(target)),
+                (WriteBody::Create(_), Some(_)) => {
                     return Err(ClusterError::Status(Status::new(
                         409,
                         "AlreadyExists",
@@ -1998,16 +1991,13 @@ impl Cluster for MemoryCluster {
                 field_manager,
                 object: body,
                 ..
-            } = &request.body
-            {
-                own(&mut object, field_manager, "Apply", body);
             }
-            if let WriteBody::CreateAs {
+            | WriteBody::CreateAs {
                 field_manager,
                 object: body,
             } = &request.body
             {
-                own(&mut object, field_manager, "Update", body);
+                own(&mut object, field_manager, "Apply", body);
             }
             if request.dry_run {
                 state.dry_runs += 1;
@@ -2407,9 +2397,19 @@ fn keep_values(state: &mut State, target: &ObjectTarget, object: &Value) {
     state.secret_values.insert(key, values);
 }
 
-/// `current` after the JSON Patch `operations`, with the next generation when its `spec`
-/// changed; `422` when an operation fails or the result has a field its kind does not know.
-///
+/// The refusal of a write that names another `resourceVersion` than the object has.
+fn modified(target: &ObjectTarget) -> ClusterError {
+    ClusterError::Status(Status::new(
+        409,
+        "Conflict",
+        format!(
+            "Operation cannot be fulfilled on {} \"{}\": the object has been modified; please \
+             apply your changes to the latest version and try again",
+            target.plural, target.name
+        ),
+    ))
+}
+
 /// Refuses a `body` that names another uid than `current` has, as kube-apiserver does: `422` as
 /// the uid is immutable, and `409` when there is no object [k8s-validate-meta] [k8s-apply-uid].
 ///
@@ -2449,6 +2449,9 @@ fn check_uid(
     }
 }
 
+/// `current` after the JSON Patch `operations`, with the next generation when its `spec`
+/// changed; `422` when an operation fails or the result has a field its kind does not know.
+///
 /// Edge: the object is of any kind, and the patch a JSON Patch.
 #[expect(
     clippy::disallowed_methods,

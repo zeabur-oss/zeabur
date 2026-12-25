@@ -205,7 +205,6 @@ async fn every_taken(
         };
         if let Err(ClusterError::Status(status)) = cluster.write(&write).await
             && status.code == 409
-            && status.reason == "AlreadyExists"
         {
             taken.push(name(object));
         }

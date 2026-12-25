@@ -120,6 +120,15 @@ mod tests {
         .await;
     }
 
+    #[tokio::test]
+    async fn a_creation_as_a_manager_is_an_apply_that_never_changes_an_object() {
+        contract::a_creation_as_a_manager_is_an_apply_that_never_changes_an_object(
+            &cluster(),
+            NAMESPACE,
+        )
+        .await;
+    }
+
     /// A cluster with the pod `web`, which holds the file `/data/a.txt`.
     fn with_pod(change: impl FnOnce(&mut State)) -> MemoryCluster {
         let mut pod = Pod::default();

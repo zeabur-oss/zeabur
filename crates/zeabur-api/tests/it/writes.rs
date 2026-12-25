@@ -281,7 +281,6 @@ mod tests {
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let created: Vec<&Value> = writes
             .iter()
-            .filter(|w| !matches!(w.body, WriteBody::JsonPatch(_)))
             .map(|w| {
                 // The page server is a template, so `zeabur-catalog` creates its objects.
                 let WriteBody::CreateAs {

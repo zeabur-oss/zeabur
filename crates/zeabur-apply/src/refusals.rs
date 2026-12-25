@@ -124,7 +124,8 @@ fn replaced(what: &str) -> Problem {
 
 /// The problem for a refused `write` of the object `what`.
 ///
-/// A create whose name is taken is answered `409 AlreadyExists`: the object is named as existing,
+/// A create whose name is taken is answered `409 AlreadyExists`, or `409 Conflict` when it is sent
+/// as an apply ([`WriteBody::CreateAs`]): the object is named as existing,
 /// whoever made it, since a plan made again would create it again. A plan's other preconditions
 /// failing means the object moved on since the plan: `409 Conflict`, or a `422` that names no
 /// invalid field, which is how a JSON Patch that does not apply is answered [k8s-patch]. Both are
@@ -136,7 +137,7 @@ fn replaced(what: &str) -> Problem {
 fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Problem {
     if let ClusterError::Status(status) = &error
         && status.code == 409
-        && status.reason == "AlreadyExists"
+        && (status.reason == "AlreadyExists" || matches!(write.body, WriteBody::CreateAs { .. }))
     {
         return Problem {
             kubernetes: Some(status.clone()),
@@ -168,14 +169,18 @@ fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Probl
 }
 
 /// `write` as kube-apiserver's authorizers see it [k8s-authz]: a creation is a `create` of the
-/// collection, which names no object; a JSON Patch or a merge patch is a `patch` of the object, a
-/// deletion a `delete` of it, and a debug container a `patch` of the pod's `ephemeralcontainers`
-/// subresource. A cluster-scoped object (the project's Namespace) names no namespace.
+/// collection, which names no object; a patch or an apply, also one that creates, is a `patch` of
+/// the object, a deletion a `delete` of it, and a debug container a `patch` of the pod's
+/// `ephemeralcontainers` subresource. A cluster-scoped object (the project's Namespace) names no
+/// namespace.
 ///
 /// [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#determine-the-request-verb
 fn denied(write: &WriteRequest) -> Denied {
     let target = &write.target;
-    let verb = verb(&write.body);
+    let verb = match &write.body {
+        WriteBody::CreateAs { .. } => "patch",
+        body => verb(body),
+    };
     let name = (verb != "create").then_some(target.name.as_str());
     let subresource = if matches!(write.body, WriteBody::EphemeralContainers(_)) {
         "/ephemeralcontainers"
@@ -191,7 +196,7 @@ fn denied(write: &WriteRequest) -> Denied {
     )
 }
 
-/// The verb kube-apiserver's authorizers check for `body`.
+/// What `body` does to its object.
 #[must_use]
 pub const fn verb(body: &WriteBody) -> &'static str {
     match body {
