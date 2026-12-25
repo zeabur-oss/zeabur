@@ -391,13 +391,13 @@ mod tests {
         } else {
             "/spec/template"
         };
-        if let Some(rest) = path.strip_prefix("c/") {
-            format!("{pod}/spec/containers/0/{rest}")
-        } else if let Some(rest) = path.strip_prefix("pod/") {
-            format!("{pod}/{rest}")
-        } else {
-            format!("/{path}")
-        }
+        [
+            ("c/", format!("{pod}/spec/containers/0/")),
+            ("pod/", format!("{pod}/")),
+        ]
+        .iter()
+        .find_map(|(short, long)| Some(format!("{long}{}", path.strip_prefix(short)?)))
+        .unwrap_or_else(|| format!("/{path}"))
     }
 
     /// The fields of the object of `kind` that the planned write of `change` changes.
@@ -413,22 +413,27 @@ mod tests {
         input.cluster.servers = Some(&servers);
         let request = requested(kind, change);
         // A choice of servers reads its object apart from the snapshot.
-        let fetched: Vec<Fetched> = match &request.changes[0] {
-            Change::Servers(servers) => vec![Fetched {
+        let fetched: Vec<Fetched> = if let Change::Servers(servers) = &request.changes[0] {
+            vec![Fetched {
                 resource: servers.resource.clone(),
                 name: servers.name.clone(),
                 object: object(kind),
-            }],
-            _ => Vec::new(),
+            }]
+        } else {
+            Vec::new()
         };
         input.reads.objects = &fetched;
         let plan = plan(input, &request).map_err(|e| format!("{}: {}", e.code, e.detail))?;
         let operations = plan
             .objects
             .iter()
-            .find_map(|o| match &o.write {
-                Write::Patch { operations } if o.target.kind == kind => Some(operations),
-                _ => None,
+            .filter(|o| o.target.kind == kind)
+            .find_map(|o| {
+                if let Write::Patch { operations } = &o.write {
+                    Some(operations)
+                } else {
+                    None
+                }
             })
             .ok_or("the workload is not patched")?;
         let before = object(kind);
