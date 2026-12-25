@@ -25,7 +25,8 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Secret};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{
-        Cluster as _, Identity, NamespaceObjects, ResourceRef, WriteBody, WriteRequest,
+        Cluster as _, Identity, NamespaceObjects, ResourceRef, ServedResource, WriteBody,
+        WriteRequest,
     };
     use zeabur_telemetry::Feature;
 
@@ -179,7 +180,59 @@ mod tests {
     }
 
     fn namespace(name: &str) -> Namespace {
-        serde_json::from_value(json!({"metadata": {"name": name}})).unwrap()
+        serde_json::from_value(json!({"metadata": {"name": name, "uid": uid(name)}})).unwrap()
+    }
+
+    fn uid(name: &str) -> String {
+        format!("uid-of-{name}")
+    }
+
+    /// The states of the installation's grant, by project.
+    fn grants(found: &Value) -> Value {
+        let grants = found["installations"][0]["grants"].as_array().unwrap();
+        grants
+            .iter()
+            .map(|g| {
+                (
+                    g["namespace"].as_str().unwrap().to_owned(),
+                    g["state"].clone(),
+                )
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+
+    async fn plan(app: &Router, namespaces: Value) -> (StatusCode, Value) {
+        let body = json!({"installationId": INSTALLATION, "namespaces": namespaces});
+        send(app, "POST", &format!("{BASE}/plan"), Some(&body)).await
+    }
+
+    /// Builder's grants, as someone left them.
+    fn granted(cluster: &MemoryCluster, value: &str) {
+        let grants = json!({"metadata": {"name": "github-app-installations",
+            "namespace": "builder-system", "resourceVersion": "7"}, "data": {"4242": value}});
+        cluster.update(|s| {
+            let builder = s.objects.get_mut("builder-system").unwrap();
+            builder.config_maps = vec![serde_json::from_value(grants).unwrap()];
+        });
+    }
+
+    /// What the last write to Builder's grants puts in them.
+    fn written(cluster: &MemoryCluster) -> Value {
+        let body = cluster
+            .inspect(|s| {
+                s.writes
+                    .iter()
+                    .rev()
+                    .find(|w| w.target.name == "github-app-installations")
+                    .map(|w| w.body.clone())
+            })
+            .flatten()
+            .unwrap();
+        let WriteBody::JsonPatch(operations) = body else {
+            panic!("{body:?}")
+        };
+        operations[1]["value"].clone()
     }
 
     fn cluster() -> MemoryCluster {
@@ -407,15 +460,7 @@ mod tests {
     async fn a_grant_writes_builders_grants_and_what_each_project_may_build() {
         let (cluster, app, fake) = setup().await;
         made(&app, &fake).await;
-        let grant =
-            |namespaces: Value| json!({"installationId": INSTALLATION, "namespaces": namespaces});
-        let (status, planned) = send(
-            &app,
-            "POST",
-            &format!("{BASE}/plan"),
-            Some(&grant(json!(["shop"]))),
-        )
-        .await;
+        let (status, planned) = plan(&app, json!(["shop"])).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
         apply(&app, &planned).await;
 
@@ -428,15 +473,9 @@ mod tests {
             json!({"fullName": "acme/api", "defaultBranch": "trunk", "private": true})
         );
         let (_, found) = send(&app, "GET", BASE, None).await;
-        assert_eq!(found["installations"][0]["namespaces"], json!(["shop"]));
+        assert_eq!(grants(&found), json!({"shop": "granted"}));
 
-        let (status, planned) = send(
-            &app,
-            "POST",
-            &format!("{BASE}/plan"),
-            Some(&grant(json!(["blog"]))),
-        )
-        .await;
+        let (status, planned) = plan(&app, json!(["blog"])).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
         assert!(
             planned["warnings"]
@@ -450,30 +489,124 @@ mod tests {
         assert_eq!(shop["installations"], json!([]), "{shop}");
         let (_, blog) = send(&app, "GET", "/api/v1/projects/blog/github-app", None).await;
         assert_eq!(blog["installations"][0]["id"], INSTALLATION);
-        let grants = cluster
-            .inspect(|s| {
-                s.writes
-                    .iter()
-                    .rev()
-                    .find(|w| w.target.name == "github-app-installations")
-                    .map(|w| w.body.clone())
-            })
-            .flatten()
-            .unwrap();
-        let WriteBody::JsonPatch(ops) = grants else {
-            panic!("{grants:?}")
+        assert_eq!(
+            written(&cluster),
+            json!({"4242": format!("blog/{}", uid("blog"))})
+        );
+    }
+
+    #[tokio::test]
+    async fn saving_the_same_projects_once_writes_their_uids() {
+        let (cluster, app, fake) = setup().await;
+        made(&app, &fake).await;
+        granted(&cluster, "blog, shop, closed");
+        let (_, found) = send(&app, "GET", BASE, None).await;
+        assert_eq!(
+            grants(&found),
+            json!({"blog": "unsaved", "closed": "gone", "shop": "unsaved"})
+        );
+
+        let (status, planned) = plan(&app, json!(["blog", "shop"])).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(planned["warnings"], json!([]), "{planned}");
+        apply(&app, &planned).await;
+        assert_eq!(
+            written(&cluster),
+            json!({"4242": format!("blog/{}, shop/{}", uid("blog"), uid("shop"))})
+        );
+        let (_, found) = send(&app, "GET", BASE, None).await;
+        assert_eq!(
+            grants(&found),
+            json!({"blog": "granted", "shop": "granted"})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_project_made_again_or_gone_is_not_granted_and_leaves_with_the_next_save() {
+        let (cluster, app, fake) = setup().await;
+        made(&app, &fake).await;
+        granted(
+            &cluster,
+            &format!("shop/{}, blog/uid-before, closed/uid-closed", uid("shop")),
+        );
+        let (_, found) = send(&app, "GET", BASE, None).await;
+        assert_eq!(
+            grants(&found),
+            json!({"blog": "recreated", "closed": "gone", "shop": "granted"})
+        );
+
+        let (status, planned) = plan(&app, json!(["shop"])).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let places: Vec<_> = planned["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w["target"]["namespace"].as_str().unwrap())
+            .collect();
+        assert_eq!(places, ["builder-system", "shop"], "{planned}");
+        apply(&app, &planned).await;
+        assert_eq!(
+            written(&cluster),
+            json!({"4242": format!("shop/{}", uid("shop"))})
+        );
+
+        let (status, refused) = plan(&app, json!(["closed", "shop"])).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(
+            refused["summary"]["key"], "problem.summary.githubGrantGone",
+            "{refused}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_older_builder_is_updated_before_a_grant_is_saved() {
+        let (cluster, app, fake) = setup().await;
+        made(&app, &fake).await;
+        granted(&cluster, "shop");
+        let install = |version: &str| {
+            let chart = json!({"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+                "metadata": {"name": "builder", "namespace": "kube-system"},
+                "spec": {"chart": "oci://ghcr.io/zeabur-oss/charts/zeabur-builder",
+                         "version": version}});
+            cluster.update(|s| {
+                s.served = vec![ServedResource::readable(
+                    "helm.cattle.io",
+                    "v1",
+                    "helmcharts",
+                    "HelmChart",
+                    true,
+                )];
+                s.dynamic = vec![serde_json::from_value(chart).unwrap()];
+            });
         };
-        assert_eq!(ops[1]["value"], json!({"4242": "blog"}), "{ops}");
+        install("0.3.10");
+        let (_, found) = send(&app, "GET", BASE, None).await;
+        assert_eq!(
+            found["builderUpdate"],
+            json!({"installed": "0.3.10", "needed": "0.4.0"}),
+            "{found}"
+        );
+        assert_eq!(grants(&found), json!({"shop": "granted"}));
+        let (status, refused) = plan(&app, json!(["shop"])).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        assert_eq!(
+            plan(&app, json!([])).await.0,
+            StatusCode::OK,
+            "taking it from every project works with any version"
+        );
+
+        install("0.4.0");
+        let (_, found) = send(&app, "GET", BASE, None).await;
+        assert_eq!(found["builderUpdate"], Value::Null, "{found}");
+        assert_eq!(grants(&found), json!({"shop": "unsaved"}));
+        assert_eq!(plan(&app, json!(["shop"])).await.0, StatusCode::OK);
     }
 
     #[tokio::test]
     async fn an_uninstalled_app_can_lose_projects_but_cannot_gain_them() {
         let (_, app, fake) = setup().await;
         made(&app, &fake).await;
-        let plan = async |namespaces: Value| {
-            let body = json!({"installationId": INSTALLATION, "namespaces": namespaces});
-            send(&app, "POST", &format!("{BASE}/plan"), Some(&body)).await
-        };
+        let plan = async |namespaces: Value| plan(&app, namespaces).await;
         let (_, initial) = plan(json!(["shop", "blog"])).await;
         apply(&app, &initial).await;
         fake.uninstalled.store(true, Ordering::SeqCst);
@@ -481,7 +614,10 @@ mod tests {
         let missing = &found["installations"][0];
         assert_eq!(missing["id"], INSTALLATION);
         assert_eq!(missing["missing"], true);
-        assert_eq!(missing["namespaces"], json!(["blog", "shop"]));
+        assert_eq!(
+            grants(&found),
+            json!({"blog": "granted", "shop": "granted"})
+        );
 
         let (status, partial) = plan(json!(["shop"])).await;
         assert_eq!(status, StatusCode::OK, "{partial}");

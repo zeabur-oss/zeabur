@@ -3764,6 +3764,16 @@ export type BuildSettings = {
 }
 
 /**
+ * The update Zeabur Builder needs before an installation can be granted.
+ */
+export type BuilderUpdate = {
+  /** The version installed. */
+  installed: string
+  /** The oldest version that reads the grants. */
+  needed: string
+}
+
+/**
  * A finished run's build steps (`status.cacheStats`).
  */
 export type CacheStats = {
@@ -9654,6 +9664,28 @@ export type GitHubAppView = {
 }
 
 /**
+ * Whether a namespace that a grant names may use the installation.
+ */
+export type GitHubGrantState = (typeof GitHubGrantState)[keyof typeof GitHubGrantState]
+
+export const GitHubGrantState = {
+  granted: "granted",
+  unsaved: "unsaved",
+  recreated: "recreated",
+  gone: "gone",
+} as const
+
+/**
+ * A namespace that the grant of an installation names.
+ */
+export type GitHubGrant = {
+  /** Its name. */
+  namespace: string
+  /** Whether it may use the installation. */
+  state: GitHubGrantState
+}
+
+/**
  * One installation of the App, and the projects it is granted to.
  */
 export type GitHubInstallation = {
@@ -9663,12 +9695,12 @@ export type GitHubInstallation = {
   accountType: string
   /** Every namespace may use it (`*`). */
   everyNamespace: boolean
+  /** The namespaces its grant names, by name. */
+  grants: GitHubGrant[]
   /** Its ID. */
   id: number
   /** GitHub no longer lists this installation. Only its ID and grants are known. */
   missing: boolean
-  /** The namespaces that may use it. */
-  namespaces: string[]
   /** `all` or `selected` repositories. */
   repositorySelection: string
   /** Its settings page on GitHub. */
@@ -9680,6 +9712,7 @@ export type GitHubInstallation = {
  */
 export type GitHubApp = {
   app?: GitHubAppView | null
+  builderUpdate?: BuilderUpdate | null
   /** Whether the person may make the App and grant its installations. */
   canChange: AccessReview
   /** What could not be read. */
