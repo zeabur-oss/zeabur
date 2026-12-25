@@ -2600,7 +2600,7 @@ export const en = {
     `${object} stays: ${route} stays and uses it.`,
   "warn.staysNotSelected": (object: string) => `${object} stays: not selected.`,
   "warn.staysDatabase": (object: string, database: string) =>
-    `${object} stays: database ${database} uses it.`,
+    `${object} stays: ${database} uses it.`,
   "warn.madeUnlisted":
     "You can't list everything Zeabur made for this database, so some objects may stay. Ask a cluster administrator to delete what is left.",
   "warn.podReplaced": (pod: string, owner: string) =>
@@ -4202,7 +4202,13 @@ export const en = {
   "db.name.long": "At most 30 characters.",
   "db.name.taken": "A database of this name exists.",
   "db.updateSingle":
-    "This database has one member. It will be unavailable while the update restarts it.",
+    "This database has one replica. It is unavailable while the update restarts it.",
+  "db.updateRolling": "The update restarts one replica at a time.",
+  "db.automaticUpdates": "Automatic updates",
+  "db.automaticUpdatesOff":
+    "Patch releases no longer install on their own. When one is available, update here.",
+  "db.automaticUpdatesHint": (single: boolean) =>
+    `Checks for a patch release every day and installs it, ${single ? "with a short interruption" : "replacing one replica at a time"}. Each check sends Percona the database's ID, the Kubernetes version, the platform, the number of replicas and which features are on.`,
   "db.noRedundancy": (backedUp: boolean) =>
     `One replica: nothing takes over if it fails, and its data is on one volume.${backedUp ? "" : " Set up backups."}`,
   "db.replicaSetHint": "With three replicas, a replica set keeps running when one fails.",
@@ -4323,6 +4329,9 @@ export const en = {
   "s3.bucket.invalid":
     "3 to 63 lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit.",
   "s3.bucket.taken": "This store already has a bucket of this name.",
+  "s3.updateRestarts": "The update restarts each part. You can't reach the files while it does.",
+  "s3.updateNoReturn": (version: string) =>
+    `After the update, you may not be able to go back to ${version}. Back up important files first.`,
   "s3.oneCopy":
     "One copy: each part runs once and the files are on one volume. Nothing takes over if its node fails.",
   "s3.noOperator": "To create object storage, install the SeaweedFS Operator.",
@@ -4356,14 +4365,22 @@ export const en = {
   "s3.keyAccess.readWrite": "Read and write",
   "s3.keyAccessOf": (bucket: string) => `Access to ${bucket}`,
   "s3.keyCustom": "Access set outside Zeabur",
-  "s3.keyNoBuckets": "No buckets",
-  "s3.keyShow": "Keys",
-  "s3.keyHide": "Hide",
-  "s3.revokeKey": (name: string) => `Revoke access key ${name}`,
-  "s3.keyOutside":
-    "This key wasn't made in Zeabur, so its access isn't shown here and you can't revoke it here.",
-  "s3.revokeNote":
-    "Apps that use this key lose access at once. A revoked key can't come back; make a new one instead.",
+  "s3.keyApplying": "Access not applied yet",
+  "s3.keyYaml": "View YAML",
+  "s3.keyShow": "View key",
+  "s3.keyHide": "Hide key",
+  "s3.revoke": "Revoke key",
+  "s3.revokeKey": (name: string) => `Revoke key ${name}`,
+  "s3.keyShared": (name: string) =>
+    `${name} has the same key, so deleting this one would not revoke it.`,
+  "s3.key.retained":
+    "This key is set to keep working after it is deleted, so it can't be revoked here.",
+  "s3.key.unread":
+    "You can't revoke it here: some of this project's object storage settings can't be read, so Zeabur can't tell what else uses the key.",
+  "s3.revokeOthers": (kinds: string) =>
+    `This also deletes objects of the same name made outside Zeabur: ${kinds}.`,
+  "s3.revokeNote": (name: string) =>
+    `${name} stops working at once. Apps that use it lose access until you give them a new key.`,
   "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,
   "s3.field.keyName": "Name",
   "s3.keyNameHint": (store: string) =>

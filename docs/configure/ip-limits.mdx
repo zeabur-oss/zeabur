@@ -41,7 +41,7 @@ To remove the restriction, return to the same panel and select **Everyone**. Eac
 
 By default, Traefik checks the connection's source address. If the cluster's entry point changes that address, Traefik never sees the visitor's IP. The restriction may then block everyone or allow everyone.
 
-- For Traefik installed from Zeabur Catalog, the Service's `externalTrafficPolicy` is `Local`. Requests sent to a node running Traefik retain the visitor's address. This setting comes from the Traefik template in Zeabur Catalog. Whether the address is preserved when ServiceLB forwards requests from other nodes hasn't been verified.
+- For Traefik installed from Zeabur Catalog, the Service's `externalTrafficPolicy` is `Local`. Requests sent to a node running Traefik retain the visitor's address. This setting comes from the Traefik template in Zeabur Catalog. When a request reaches another K3s node, ServiceLB forwards it with an address inside the cluster, so the list blocks visitors you allow. Point the domain at a node that runs Traefik, or set **Where Traefik runs** to **DaemonSet** in its component settings to run it on every node.
 - If a CDN, reverse proxy, or cloud load balancer sits in front of Traefik, Traefik sees its address. In that case, configure `ipStrategy` on the Middleware to read `X-Forwarded-For`, and configure Traefik's entry point to trust that proxy's addresses (`forwardedHeaders.trustedIPs`). Zeabur OSS doesn't change these settings for you.
 - When you update the list later, Zeabur OSS changes only `sourceRange`. It preserves any `ipStrategy` you've added to the Middleware.
 

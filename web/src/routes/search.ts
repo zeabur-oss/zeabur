@@ -233,8 +233,10 @@ export const objectStorageSearch = z.pipe(
 
 export const objectsSearch = z.object({
   q: text,
-  /** `group/version/resource/name` of the object whose YAML is open. */
+  /** `group/version/resource/name` of the open object. */
   object: text,
+  /** Opens the object on its YAML. */
+  view: z.catch(z.optional(z.literal("yaml")), undefined),
   generated: flag,
   empty: flag,
 })

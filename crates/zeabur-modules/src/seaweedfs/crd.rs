@@ -277,6 +277,9 @@ pub struct SecretRef {
     /// Its name; the object's own when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Its namespace; the object's own when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
     /// The key holding the access key ID; `accessKey` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_key_field: Option<String>,
@@ -300,14 +303,15 @@ pub struct CredentialsStatus {
     pub phase: Option<String>,
 }
 
-/// `S3Identity`: an IAM user. Only the `Seaweed` it is for is read.
+/// `S3Identity`: an IAM user.
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "seaweed.seaweedfs.com",
     version = "v1",
     kind = "S3Identity",
     plural = "s3identities",
-    namespaced
+    namespaced,
+    status = "IdentityStatus"
 )]
 #[serde(rename_all = "camelCase")]
 pub struct IdentitySpec {
@@ -316,6 +320,27 @@ pub struct IdentitySpec {
     /// The IAM name, when it is not the object's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Whether what it stands for stays in `SeaweedFS` when the object goes; `Delete` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaim_policy: Option<ReclaimPolicy>,
+    /// Its keys do not work while this is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<bool>,
+}
+
+/// An `S3Identity`'s status.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentityStatus {
+    /// The generation the operator last reconciled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+    /// `Ready` once `observed_generation` is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// The IAM name it was made with, which a change of `spec.name` does not change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_name: Option<String>,
 }
 
 /// `S3Policy`: an IAM policy, as statements or as a raw policy document.
@@ -325,7 +350,8 @@ pub struct IdentitySpec {
     version = "v1",
     kind = "S3Policy",
     plural = "s3policies",
-    namespaced
+    namespaced,
+    status = "PolicyStatus"
 )]
 #[serde(rename_all = "camelCase")]
 pub struct PolicySpec {
@@ -340,6 +366,24 @@ pub struct PolicySpec {
     /// The policy as a raw AWS policy document, for what statements cannot say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy_document: Option<String>,
+    /// Whether what it stands for stays in `SeaweedFS` when the object goes; `Delete` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaim_policy: Option<ReclaimPolicy>,
+}
+
+/// An `S3Policy`'s status.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyStatus {
+    /// The generation the operator last reconciled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+    /// `Ready` once `observed_generation` is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// The IAM name it was made with, which a change of `spec.name` does not change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_name: Option<String>,
 }
 
 /// One statement of an `S3Policy`, in the AWS policy shape.
@@ -368,7 +412,8 @@ pub enum PolicyEffect {
     version = "v1",
     kind = "S3PolicyBinding",
     plural = "s3policybindings",
-    namespaced
+    namespaced,
+    status = "PolicyBindingStatus"
 )]
 #[serde(rename_all = "camelCase")]
 pub struct PolicyBindingSpec {
@@ -376,8 +421,32 @@ pub struct PolicyBindingSpec {
     pub seaweed_ref: SeaweedRef,
     /// The policy: an `S3Policy` of the namespace, else an IAM policy by name.
     pub policy_ref: PolicyRef,
-    /// The users it is given to.
+    /// The users it is given to, and the buckets whose bucket policy it adds to.
     pub subjects: Vec<Subject>,
+    /// Whether what it stands for stays in `SeaweedFS` when the object goes; `Delete` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaim_policy: Option<ReclaimPolicy>,
+}
+
+/// An `S3PolicyBinding`'s status.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyBindingStatus {
+    /// The generation the operator last reconciled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+    /// `Ready` once `observed_generation` is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// The IAM policy it gave, which a later change of `spec.policyRef` does not change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_name: Option<String>,
+    /// The IAM users it gave the policy to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attached_subjects: Vec<String>,
+    /// The buckets whose bucket policy has its statements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attached_buckets: Vec<String>,
 }
 
 /// The policy of an `S3PolicyBinding`.
@@ -387,22 +456,24 @@ pub struct PolicyRef {
     pub name: String,
 }
 
-/// A user of an `S3PolicyBinding`: an `S3Identity` of the namespace, else an IAM user by name.
+/// A subject of an `S3PolicyBinding`: an `S3Identity` or a `Bucket` of the namespace, else an IAM
+/// user or a bucket by name.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Subject {
-    /// `S3Identity` when absent, or `Bucket`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<String>,
+    /// `S3Identity` when absent.
+    #[serde(default)]
+    pub kind: SubjectKind,
     /// Its name.
     pub name: String,
 }
 
-impl Subject {
-    /// Whether it is the `S3Identity` `name`.
-    #[must_use]
-    pub fn is_identity(&self, name: &str) -> bool {
-        self.name == name && self.kind.as_deref().is_none_or(|k| k == "S3Identity")
-    }
+/// What a [`Subject`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[expect(missing_docs, reason = "the values say it")]
+pub enum SubjectKind {
+    #[default]
+    S3Identity,
+    Bucket,
 }
 
 /// A resource quantity: a whole number, which `IntOrString` would limit to 32 bits, or text such

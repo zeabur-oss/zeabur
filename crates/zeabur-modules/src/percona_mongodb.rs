@@ -426,6 +426,11 @@ pub fn database(
         primary: None,
         version,
         patch_version: None,
+        automatic_updates: Some(
+            spec.upgrade_options
+                .as_ref()
+                .is_some_and(crd::UpgradeOptions::updates),
+        ),
         image,
         storage: claim
             .and_then(|c| c.resources.as_ref())
