@@ -307,6 +307,7 @@ pub fn findings(
     volumes: &[Volume],
 ) -> Findings {
     let mut out = Findings::default();
+    let mut read = Vec::new();
     for object in schedules {
         let schedule = match try_parsed::<K8upSchedule>(object) {
             Ok(schedule) => schedule,
@@ -320,6 +321,8 @@ pub fn findings(
                 continue;
             }
         };
+        // One without a cron makes no backup, and a restore still reads its storage.
+        read.push(schedule.clone());
         let Some(cron) = schedule
             .spec
             .backup
@@ -343,6 +346,9 @@ pub fn findings(
             retention: retention(&schedule),
         });
     }
+    out.restores = covered(&[], volumes);
+    out.restores
+        .retain(|claim| position_of(&read, &claim.name).is_some());
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
     out.runs = backups.iter().map(|o| run(namespace, o, volumes)).collect();
     out
@@ -518,6 +524,12 @@ pub fn schedule_of(
     unread: &mut Vec<NotReadable>,
 ) -> Option<K8upSchedule> {
     let schedules: Vec<K8upSchedule> = each(schedules, unread);
+    let at = position_of(&schedules, claim)?;
+    schedules.into_iter().nth(at)
+}
+
+/// Where in `schedules` the one of `claim` is; see [`schedule_of`].
+fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
     let own = schedule_name(claim);
     let by_name = schedules
         .iter()
@@ -534,8 +546,7 @@ pub fn schedule_of(
             })
         })
     };
-    let at = by_name.or_else(by_label)?;
-    schedules.into_iter().nth(at)
+    by_name.or_else(by_label)
 }
 
 /// The snapshots of `claim` in the repository of `schedule`, newest first. A snapshot that does
@@ -1313,6 +1324,11 @@ mod tests {
             own.and_then(|s| s.metadata.name).as_deref(),
             Some("uploads-backup")
         );
+        // A backup of every volume holds these too, but a restore finds no schedule for them.
+        let volumes = ["uploads", "cache", "other"].map(claim);
+        let restores = findings("shop", &all, &[], &volumes).restores;
+        let names: Vec<_> = restores.iter().map(|t| t.name.as_str()).collect();
+        assert_eq!(names, ["uploads", "cache"]);
     }
 
     #[test]

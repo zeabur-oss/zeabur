@@ -7,6 +7,7 @@ import {
   projectDeletionOf,
   recentBackup,
   restoreAfterDeletion,
+  volumeFates,
 } from "@/model/project-deletion"
 
 const now = Date.parse("2026-10-26T12:00:00Z")
@@ -16,6 +17,19 @@ describe("project deletion", () => {
     expect(dataFate({ claim: "data", reclaimPolicy: "Delete" })).toBe("deleted")
     expect(dataFate({ claim: "data", reclaimPolicy: "Retain", volume: "pv-1" })).toBe("kept")
     expect(dataFate({ claim: "data" })).toBe("unknown")
+  })
+
+  test("volumes with different fates are all named", () => {
+    const volumes = [
+      { claim: "uploads", reclaimPolicy: "Retain" },
+      { claim: "data", reclaimPolicy: "Delete" },
+      { claim: "old" },
+    ]
+    expect(volumeFates(volumes)).toEqual([
+      { fate: "deleted", claims: ["data"] },
+      { fate: "kept", claims: ["uploads"] },
+      { fate: "unknown", claims: ["old"] },
+    ])
   })
 
   test("backups kept in the project go with it, grouped by what keeps them", () => {

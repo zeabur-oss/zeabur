@@ -21,6 +21,8 @@ import { backupUser } from "@/model/volume-backups"
 import {
   changesOf,
   problemsOf,
+  rowId,
+  rowOf,
   rowState,
   type VolumeProblem,
   type VolumeRow,
@@ -32,26 +34,10 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 
 type Mount = Schemas.Mount
 
-const rowId = (container: string, mountPath: string) => `${container}/${mountPath}`
-
-/** The disk as the cluster has it, to edit. */
-const rowOf = (container: string, mount: Mount, multi: boolean): VolumeRow => {
-  const was = {
-    mountPath: mount.mountPath,
-    size: mount.size ?? "",
-    readOnly: mount.readOnly ?? false,
-    claim: claimOf(mount),
-  }
-  return {
-    ...was,
-    id: rowId(container, mount.mountPath),
-    container: multi ? container : undefined,
-    was,
-    removed: false,
-    name: null,
-    claimName: null,
-    accessMode: "ReadWriteOnce",
-  }
+/** What is wrong with a disk as typed, beside the service's other disks and mounts. */
+export function diskProblem(service: Service, disks: readonly VolumeRow[], typed: VolumeRow) {
+  const taken = new Set(otherMounts(service).map(({ mount }) => mount.mountPath))
+  return problemsOf([...disks.filter((r) => r.id !== typed.id), typed], taken).get(typed.id)
 }
 
 /** The disks with their edits, which wait in the draft. */
@@ -84,10 +70,11 @@ function useDiskEdits(
     row: edits.find((r) => r.id === now.id) ?? now,
   }))
   const taken = new Set(otherMounts(service).map(({ mount }) => mount.mountPath))
-  /** What is wrong with a disk as typed, beside the others. */
   const problemOf = (typed: VolumeRow) =>
-    problemsOf([...rows.map((r) => r.row).filter((r) => r.id !== typed.id), typed], taken).get(
-      typed.id,
+    diskProblem(
+      service,
+      rows.map((r) => r.row),
+      typed,
     )
   /** The same for a new disk, which is there before the draft is applied. */
   const newProblemOf = (typed: VolumeRow) =>
@@ -179,7 +166,7 @@ export function StorageRows({ project, service }: { project: string; service: Se
 }
 
 /** A Job's template cannot change; a StatefulSet's disks come from its claim templates. */
-const rightsOver = ({ kind }: Service) => ({
+export const rightsOver = ({ kind }: Service) => ({
   editable: kind !== "Job",
   addable: kind !== "Job" && kind !== "StatefulSet",
 })
@@ -360,11 +347,16 @@ function DiskRow(props: DiskRowProps) {
 }
 
 /** The drawer that changes a disk, and the dialog that deletes it, which opens in its place. */
-function ChangeDisk({
+export function ChangeDisk({
   open,
   onClose,
   ...props
-}: DiskRowProps & { open: boolean; onClose: () => void }) {
+}: Omit<DiskRowProps, "onUndo"> & {
+  open: boolean
+  onClose: () => void
+  saveLabel?: string
+  onBackups?: () => void
+}) {
   const { project, service, row, mount, removable, onSave } = props
   const deletion = useDiskDeletion(project, claimOf(mount), backupUser(service), {
     workload: { kind: service.kind, name: service.name },

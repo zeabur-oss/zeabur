@@ -52,10 +52,6 @@ export const reviewOnce = { retry: false, staleTime: Infinity, gcTime: 0 } as co
 export const refresh = (query: { queryKey: QueryKey }, exact = false) =>
   queryClient.invalidateQueries({ queryKey: query.queryKey, exact })
 
-/** What a query holds now, without asking the server. */
-export const cached = <T>(query: { queryKey: DataTag<QueryKey, T, Error> }) =>
-  queryClient.getQueryData<T>(query.queryKey)
-
 /** Puts the server's answer to a write in place of what the query holds. */
 export const setQueryData = <T>(query: { queryKey: DataTag<QueryKey, T, Error> }, data: T) =>
   queryClient.setQueryData(query.queryKey, data)
@@ -136,6 +132,13 @@ export const sessionQuery = queryOptions({
 export const projectsQuery = queryOptions({
   queryKey: ["projects"],
   queryFn: async ({ signal }) => await zeabur.listProjects({ signal }),
+})
+
+/** What every project uses now, for the projects page: one read, when the page opens. */
+export const projectsUsageQuery = queryOptions({
+  queryKey: ["cluster", "project-usage"],
+  queryFn: async ({ signal }) => await zeabur.getProjectsUsage({ signal }),
+  retryOnMount: false,
 })
 
 /** A Job another object controls (a CronJob's run, a build) belongs to that object, not the list of services. The cached document keeps it, so its service page still opens. */
@@ -482,15 +485,14 @@ export const clusterBackupsQuery = queryOptions({
   retryOnMount: false,
 })
 
-export const clusterBackupTargetsQuery = queryOptions({
-  queryKey: ["cluster", "backups", "targets"],
-  queryFn: async ({ signal }) => await zeabur.getClusterBackupTargets({ signal }),
-  refetchInterval: CLUSTER_POLL,
+/** Every project as the backups hold it. Polled slowly: it reads each project. */
+export const backupProjectsQuery = queryOptions({
+  queryKey: ["cluster", "backups", "projects"],
+  queryFn: async ({ signal }) => await zeabur.listClusterBackupProjects({ signal }),
+  refetchInterval: 60_000,
   refetchIntervalInBackground: false,
-  retryOnMount: false,
 })
 
-/** What a change to Velero's location or schedule writes, and the token; writes nothing. */
 export const clusterBackupsPlanQuery = (request: Schemas.BackupsPlanRequest) =>
   queryOptions({
     queryKey: ["cluster-backups-plan", request],
@@ -499,10 +501,19 @@ export const clusterBackupsPlanQuery = (request: Schemas.BackupsPlanRequest) =>
   })
 
 /** The projects a backup holds that no longer exist; reading them downloads the backup's lists. */
-export const deletedBackupProjectsQuery = (backup: string) =>
+/** The projects only the backups still hold; reading them downloads from the location. */
+export const deletedBackupProjectsQuery = queryOptions({
+  queryKey: ["cluster", "backups", "deleted-projects"],
+  queryFn: async ({ signal }) => await zeabur.listDeletedBackupProjects({ signal }),
+  retry: false,
+  staleTime: 60_000,
+})
+
+/** The projects one backup of the history can bring back. */
+export const backupHoldsQuery = (backup: string) =>
   queryOptions({
-    queryKey: ["cluster", "backups", backup, "deleted-projects"],
-    queryFn: async ({ signal }) => await zeabur.listDeletedBackupProjects(backup, { signal }),
+    queryKey: ["cluster", "backups", "holds", backup],
+    queryFn: async ({ signal }) => await zeabur.listProjectsOfClusterBackup(backup, { signal }),
     retry: false,
     staleTime: 60_000,
   })
@@ -511,7 +522,6 @@ export async function applyClusterBackups(body: Schemas.BackupsApply) {
   return await zeabur.applyClusterBackups(body)
 }
 
-/** The cluster's S3 destinations, without their keys. */
 export const s3DestinationsQuery = queryOptions({
   queryKey: ["cluster", "s3-destinations"],
   queryFn: async ({ signal }) => await zeabur.getS3Destinations({ signal }),
@@ -718,6 +728,16 @@ export const traceQuery = (project: string, kind: string, name: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** What is known of a failure whose cause is not. */
+export const serviceFailureQuery = (project: string, kind: string, name: string) =>
+  queryOptions({
+    queryKey: ["project", project, "failure", kind, name],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceFailure(project, kind.toLowerCase(), name, { signal }),
+    refetchInterval: POLL,
+    refetchIntervalInBackground: false,
+  })
+
 /** How far the current rollout has come; polled while it moves. */
 export const rolloutQuery = (project: string, kind: string, name: string) =>
   queryOptions({
@@ -785,6 +805,13 @@ export const projectProblemsQuery = (project: string) =>
     refetchInterval: ({ state }) => soon(state, false, state.data?.errors),
     refetchIntervalInBackground: false,
   })
+
+/** Which namespaces have disks: every claim of the cluster, by name. */
+export const clusterClaimsQuery = queryOptions({
+  queryKey: ["cluster", "claims"],
+  queryFn: async ({ signal }) => await zeabur.listClusterClaims({ signal }),
+  staleTime: 30_000,
+})
 
 /** What is wrong in the cluster and in every project the person may read. The server reads every
  * project for it, so it is read when the page opens and when the person comes back to the tab, not
@@ -942,7 +969,7 @@ export const historyQuery = (
     queryFn: async ({ signal }) =>
       await zeabur.getServiceMetrics(project, kind.toLowerCase(), name, { range }, { signal }),
     staleTime: range === "1h" ? 10_000 : 5 * 60_000,
-    refetchInterval: range === "1h" ? 30_000 : false,
+    refetchInterval: range === "1h" ? 30_000 : 5 * 60_000,
     refetchIntervalInBackground: false,
   })
 

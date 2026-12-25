@@ -17,7 +17,7 @@ The service's **Networking** tab covers three things: **Private addresses** list
 
 **Private addresses** has a row for each address, with who can use it. **Services in this project** use the short address, such as `web:8080`, and connect directly to it, for example, `http://web:8080`.
 
-**Services in other projects** use the full address, such as `web.demo.svc.cluster.local:8080`. If **Isolate** is enabled for the project, first add the other project to **Let a project in** under **Network** in the project's **Settings**. See [Isolate from other projects](./projects.mdx#isolate-the-project-from-other-projects).
+**Services in other projects** use the full address, such as `web.demo.svc.cluster.local:8080`. If the project allows only some projects, first tick the other project under **Connections from other projects** in the project's **Settings**. See [Isolate from other projects](./projects.mdx#isolate-the-project-from-other-projects).
 
 These addresses only work inside the cluster. They aren't reachable from the internet.
 

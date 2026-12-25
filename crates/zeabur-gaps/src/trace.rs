@@ -1277,6 +1277,7 @@ fn address_problem(
         last_seen_at: None,
         caused_by: None,
         port_fix: None,
+        cause_unknown: false,
     }
 }
 

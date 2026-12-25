@@ -3,9 +3,9 @@ title: Send cluster alerts to notification channels
 description: Add notification channels, choose events, and send a test so node and cluster alerts reach administrators.
 ---
 
-Open **Cluster** → **Settings** → **Notifications**, click **Add channel**, and choose a destination and events. After applying the changes, click **Send test** and check Slack, email, or the other destination for the message.
+Open **Cluster** → **Settings**, find **Notify when the cluster has a problem**, click **Add channel**, and choose a destination and events. After adding it, click **Send test** and check Slack, email, or the other destination for the message.
 
-Cluster channels receive node alerts, Falco runtime security events, and alerts from system namespaces. For build, crash loop, or database events in a specific project, add a separate channel under that project's **Settings** → **Notifications**.
+Cluster channels receive node alerts, Falco runtime security events, and alerts from system namespaces. For build, crash loop, or database events in a specific project, add a separate channel under **Notify when something goes wrong** in that project's **Settings**.
 
 ## Before you begin
 
@@ -20,7 +20,7 @@ Cluster channels receive node alerts, Falco runtime security events, and alerts 
 
 ### Choose a destination
 
-Under **Cluster** → **Settings** → **Notifications**, click **Add channel**. The **Name** must start with a letter, contain only lowercase letters, numbers, and hyphens, and be no more than 30 characters long.
+Under **Notify when the cluster has a problem** in **Cluster** → **Settings**, click **Add channel**. The **Name** must start with a letter, contain only lowercase letters, numbers, and hyphens, and be no more than 30 characters long.
 
 Choose a type under **Send to** and enter its settings:
 
@@ -35,31 +35,31 @@ Choose a type under **Send to** and enter its settings:
 </Step>
 <Step>
 
-### Choose events and apply changes
+### Choose events and add the channel
 
-Under **Events**, select at least one event, such as **Node not ready** or **Runtime security (Falco)**.
+Under **When to notify**, select at least one event, such as **Node not ready** or **Runtime security (Falco)**.
 
-Click **Review changes** and check the channel and the secret that stores the URL and token (Zeabur OSS doesn't show its contents). Then click **Add channel**.
+Click **Add channel**. Zeabur OSS stores the URL and token in a secret and doesn't show them again.
 
-![Add notification channel dialog with a Slack webhook URL and three event types selected](../images/shots/notify-channel-add.avif)
+![Add channel drawer with a Slack webhook URL and three event types selected](../images/shots/notify-channel-add.avif)
 
 </Step>
 <Step>
 
 ### Send a test
 
-Wait until the channel no longer shows **Waiting**. In the channel row, click **Send test**, review the test Job Zeabur OSS creates, and click **Send test** again.
+Wait until the channel no longer says **not active yet**. Then click **Send test** in its row.
 
 The test is a Job that runs for up to two minutes. When the alerting rules detect it, they send a test alert to this channel. After the page shows that the test was sent, the message reaches the destination within a minute or two.
 
-![Channel row showing the destination and events, with Edit and Send test actions](../images/shots/notify-channels.avif)
+![Channel row showing the destination and events, with a Send test button and a menu](../images/shots/notify-channels.avif)
 
 </Step>
 </Steps>
 
 ## Edit a channel
 
-Click **Edit** in the channel row to change its events and destination settings. Then click **Review changes** and **Save channel**.
+Open the menu in the channel row and choose **Edit** to change its events and destination settings. Then click **Save changes**. A channel that can't send shows the reason and an **Enter again** button in its row.
 
 The form fills in settings that aren't secret. URL, token, and password fields stay blank and show **Unchanged**. Leave a field blank to keep its saved value, or enter a value to replace it. Zeabur OSS doesn't read stored secrets.
 

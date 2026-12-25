@@ -3,11 +3,11 @@ title: Back up a cluster and restore from a backup
 description: Set up an S3 backup location and schedule for Velero, check backup results, and restore projects from backups.
 ---
 
-Open **Cluster** → **Backups**, set up **Where backups go**, then set a **Schedule**. Click **Back up now** to run a backup. Once it shows **Succeeded** in **Backups**, the backup is ready to use.
+Open **Cluster** → **Backups**. The first line says whether backups work and what to do next. The **Projects** table shows the newest time each project can be restored to, the data in it that has no backup, and **Restore**. Projects you deleted that still have backups are listed too.
 
 Velero runs cluster backups. It saves Kubernetes objects and volume files from the selected namespaces to S3-compatible storage. Databases such as PostgreSQL and MongoDB have their own backups. Configure them in each database's **Backups** tab. See [Deploy databases](../deploy/databases.mdx). To back up only a single service's volumes, use [K8up volume backups](../configure/volumes.mdx).
 
-The **Backups by kind of data** table on the page shows what backs up what:
+Under **Settings**, **How each kind of data is backed up** shows what backs up what:
 
 | Data | Backed up by | Set up in |
 | --- | --- | --- |
@@ -15,10 +15,12 @@ The **Backups by kind of data** table on the page shows what backs up what:
 | Volumes | K8up | The service's **Settings** → **Backups** |
 | Whole project | Velero | **Cluster** → **Backups** |
 
+To see how far back one project can be restored, open the project, then **Data** → **Backups**. It lists each database and disk, with **Restore** or **Start backups** on each row.
+
 ## Before you begin
 
-- Install Velero in the cluster. If the page shows **Backups need Velero**, click **Install Velero** and follow [Install components](./components.mdx).
-- Have an S3-compatible bucket, endpoint, and keys ready, or register them under **S3 destinations** on the same page first. See [S3 destinations](./s3-destinations.mdx).
+- Without Velero, the page shows **Turn on backups**. Fill in where the backups go and click **Turn on backups**: Zeabur OSS installs Velero, sets the location, and sets a daily schedule, and shows each change before it applies it. You can also [install Velero as a component](./components.mdx).
+- Have an S3-compatible bucket, endpoint, and keys ready, or register them under **Settings** on the same page. See [S3 destinations](./s3-destinations.mdx).
 - You need permission to read and create backup locations, schedules, backups, restores, and secrets in Velero's namespace. Member roles in the Zeabur OSS Chart don't include Velero permissions, so you'll usually need an admin account.
 
 <Callout type="warn">
@@ -32,9 +34,9 @@ Store backups outside the cluster, such as in Cloudflare R2, Backblaze B2, or AW
 
 ### Choose a bucket
 
-Under **Where backups go**, click **Set up** or **Edit**. If you've registered S3 destinations, the **S3 destination** menu selects the first one by default and fills in its location and keys. To enter them yourself, select **Enter manually**.
+Under **Settings**, click **Set a location**, or **Edit** on the location's row. If you've registered S3 destinations, the **S3 destination** menu selects the first one by default and fills in its location and keys. To enter them yourself, select **Enter manually**.
 
-For manual entry, fill in **Bucket**, **Access key ID**, and **Secret access key**. Leave **Endpoint** blank for AWS S3. For R2, B2, or MinIO, enter the provider's S3 address. **Region** defaults to `us-east-1` when left blank. **Folder** is optional and keeps these backups separate from other files. When a private CA signs the endpoint's certificate, paste the CA certificates in **CA certificate**.
+For manual entry, fill in **Bucket**, **Access key ID**, and **Secret access key**. Leave **Endpoint** blank for AWS S3. For R2, B2, or MinIO, enter the provider's S3 address. Under **Advanced**, **Region** defaults to `us-east-1` when left blank, **Folder** keeps these backups separate from other files, and **CA certificate** is for an endpoint whose certificate a private CA signs.
 
 Velero trusts the CA of the selected destination, or the one you enter, through the Secret `zeabur-backup-ca` in Velero's namespace. When you later change the destination's CA, edit the location and apply the changes again so that Velero gets the new CA.
 
@@ -49,7 +51,7 @@ When editing an existing configuration, leave both key fields blank to keep the 
 
 Click **Review changes**, confirm the bucket, the endpoint, and the backup location and stored keys that Zeabur OSS creates or updates, then apply.
 
-Return to **Where backups go** and wait for **Status** to change from **Not checked yet** to **Reachable**. If it shows **Not reachable**, check the bucket, endpoint, and keys before setting a schedule.
+Click **Edit** on the location again and wait for **Status** to change from **Not checked yet** to **Reachable**. If it shows **Not reachable**, check the bucket, endpoint, and keys before setting a schedule.
 
 ![Backup location showing the bucket, endpoint, and Reachable status](../images/shots/backup-location.avif)
 
@@ -58,18 +60,18 @@ Return to **Where backups go** and wait for **Status** to change from **Not chec
 
 ## Set a schedule and run a backup
 
-1. Under **Schedule**, choose **Every day** or **Every week**, the **Day** for weekly backups, the **Time**, and **Keep, in days**. You pick the day and time in your browser's time zone, and the line below shows the same time in UTC. Zeabur OSS stores the time in UTC, so it does not follow daylight saving time. New schedules default to 03:00 UTC daily with 7 days of retention. Retention can be 1 to 365 days.
+1. Under **Settings**, click **Set a schedule**, or **Edit** on the **Schedule** row. Choose **Every day** or **Every week**, the **Day** for weekly backups, the **Time**, and **Keep, in days**. You pick the day and time in your browser's time zone, and the line below shows the same time in UTC. Zeabur OSS stores the time in UTC, so it does not follow daylight saving time. New schedules default to 03:00 UTC daily with 7 days of retention. Retention can be 1 to 365 days.
 2. Under **Covers**, select **Whole cluster**, or select **Chosen projects** and choose at least one project. **Whole cluster** also includes projects and namespaces added later.
 
    ![Schedule form set to 03:00 UTC daily, 7 days of retention, and the entire cluster](../images/shots/backup-schedule-form.avif)
 
 3. Click **Review changes**, confirm the time and scope, then apply. Zeabur OSS creates or updates a Velero Schedule named `zeabur` and enables volume file backups.
-4. Click **Back up now**, review the changes, then apply. This backup uses the scope and retention you just set without waiting for the schedule.
-5. Find the backup in **Backups**. Wait for its status to change from **Running** to **Succeeded**, then check the item count and the **kept until** date.
+4. Click **Back up now** on the **Schedule** row, review the changes, then apply. This backup uses the scope and retention you just set without waiting for the schedule.
+5. Find the backup in **History**. Wait until it changes from running to backed up. **Details** in its menu shows the item count and the date it is kept until.
 
    ![Backup history showing each backup's status, item count, and retention date](../images/shots/backup-list.avif)
 
-Schedules created outside Zeabur OSS show **set up outside Zeabur OSS** after their name. Edit them where they were created.
+Schedules created outside Zeabur OSS are marked as set up outside Zeabur. Edit them where they were created.
 
 ## Restore from a backup
 
@@ -80,11 +82,11 @@ Restoring takes three steps: restore the project, check its services and data, t
 
 ### Choose a project and review changes
 
-1. Find the backup in **Backups** and click its restore button. The button's label depends on the projects in the backup:
-   - **New project from backup**: All projects selected for the backup still exist.
-   - **Restore deleted project**: All projects selected for the backup have been deleted.
-   - **Restore a project**: The backup covers the entire cluster, or some selected projects still exist and others have been deleted.
-2. Select a project under **Project to restore**. The options are the projects selected for this backup. For an entire-cluster backup, the options include current projects and deleted projects found in the backup, labeled **(deleted)**. Zeabur OSS must download the backup to find deleted projects, so the form first shows “Looking for deleted projects in the backup…”.
+1. In the **Projects** table, click **Restore** on the project's row. To start from one backup instead, open the menu of its row in **History** and click **Restore from this backup**, then choose the **Project to restore**.
+
+
+
+2. Choose the time to restore to.
    - If the original project still exists, **New project name** is filled in with a new name that you can change.
    - If the original project has been deleted, the form explains that it will restore under its original name.
 
@@ -92,7 +94,7 @@ Restoring takes three steps: restore the project, check its services and data, t
 
    ![Restore form with the deleted wiki project selected, explaining that it will restore under its original name](../images/shots/backup-restore-deleted.avif)
 
-3. Click **Review changes** and check the details. The list comes from the backup itself, not the current project:
+3. Click **Start restore** and check the details. The list comes from the backup itself, not the current project:
    - The restore leaves out domains: it excludes Ingress, HTTPRoute, and cert-manager certificates. You reconnect domains in the last step, and cert-manager then requests new certificates.
    - When restoring to a new project, scheduled jobs from the backup start paused so the same job doesn't run in both projects. When restoring under the original name, scheduled jobs run as usual.
    - When restoring to a new project, the page lists services and secrets from the backup. Values containing `<service>.<source-project>.svc` still point to the original project. Use **Rewrite addresses** after restoring to update them.
@@ -100,16 +102,16 @@ Restoring takes three steps: restore the project, check its services and data, t
 
    ![Review showing the new project, and service addresses to rewrite](../images/shots/backup-restore-plan.avif)
 
-   If the original project still exists, click **New project from backup**. If it has been deleted, click **Restore**.
+   Then click **Start restore** again.
 
-4. Velero starts as soon as you apply the changes. If a deleted project was created again after your review, Velero keeps what is in it and restores only what is missing. Check **Restores** for the restore's status, source backup, and error and warning counts.
+4. Velero starts as soon as you apply the changes. If a deleted project was created again after your review, Velero keeps what is in it and restores only what is missing. The restore is listed under **Restore** at the top of the page, and in **History**.
 
 </Step>
 <Step>
 
 ### Check the project
 
-Once the restore finishes, **Open project** and **Bring domains back** appear below the entry. If you restored to a new project, **Rewrite addresses** also appears.
+Once the restore finishes, its row under **Restore** has **Open project**, and the rows below it list what is left to do: rewrite addresses, resume scheduled jobs, and bring the domains back.
 
 1. Click **Open project**. Check that the service replicas are ready, volumes are mounted, and data is correct. For data backed up by the database itself, follow [the database's restore steps](../deploy/databases.mdx).
 2. If you restored to a new project, click **Rewrite addresses** to update service addresses that point to the original project.
@@ -124,7 +126,7 @@ Velero skips objects that already exist with the same name. When you restore to 
 
 Click **Bring domains back**. Zeabur OSS reads the project's domains from the backup and checks whether another project in the cluster is using them.
 
-- If no other project is using them, applying the changes makes Velero restore only those routes. A “Domains reconnected” entry appears in **Restores**. cert-manager requests new certificates.
+- If no other project is using them, applying the changes makes Velero restore only those routes. **History** gets an entry for the reconnected domains. cert-manager requests new certificates.
 
   ![Review for reconnecting domains, restoring blog.example.com to blog from the backup](../images/shots/backup-attach.avif)
 
@@ -245,17 +247,17 @@ If Velero wasn't installed from the Zeabur Catalog, the cluster may not have `ve
 
 ## Common failures
 
-- **Not reachable**: Check the bucket, endpoint, region, and keys, and read Velero's message below the backup location.
+- **Not reachable**: Check the bucket, endpoint, region, and keys, and read Velero's message in the location's form.
 - The connection succeeds, but the backup fails because the storage service rejects the upload: Confirm that the service supports SSE-C and the endpoint uses HTTPS. See [Backup encryption](#backup-encryption).
 - **Back up now** is missing: You need a schedule created by Zeabur OSS first, and the schedule needs a backup location.
-- The restore button (**New project from backup**, **Restore deleted project**, or **Restore a project**) is unavailable: You don't have permission to create a Restore in Velero's namespace. Velero writes objects using its own permissions during a restore, so only administrators can restore backups. See [Permissions](../reference/permissions.mdx). Ask an administrator to restore the backup with an admin account.
-- **Partly failed**: Some objects or volume files weren't copied. The rest were saved. Run `velero backup describe <backup> --details` to see which items failed, fix the issue, then run another backup.
-- The backup failed: Read Velero's reason below it. If Velero restarted during the backup, the next one runs on schedule. You can also click **Back up now** to run a replacement.
+- **Restore** is unavailable: You don't have permission to create a Restore in Velero's namespace. Velero writes objects using its own permissions during a restore, so only administrators can restore backups. See [Permissions](../reference/permissions.mdx). Ask an administrator to restore the backup with an admin account.
+- **Some items weren't backed up**: The rest were saved. Run `velero backup describe <backup> --details` to see which items failed, fix the issue, then run another backup.
+- The backup failed: Open **Details** in its **History** row to read Velero's reason. If Velero restarted during the backup, the next one runs on schedule. You can also click **Back up now** to run a replacement.
 - **Volumes** shows **Objects only; files in volumes aren't copied**: The schedule was created outside Zeabur OSS. Enable `defaultVolumesToFsBackup` in its original configuration.
 - The changes have expired: Click **Review changes** again.
 
 ## Pause and clean up
 
-Under **Schedule**, click **Pause**, review the changes, then apply to stop future backups. Click **Resume** to start them again. Existing backups and the backup location stay in place. Each backup expires on its **kept until** date.
+Under **Settings**, click **Pause** on the **Schedule** row, review the changes, then apply to stop future backups. Click **Resume** to start them again. Existing backups and the backup location stay in place. Each backup expires on the date it is kept until.
 
 Zeabur OSS doesn't have an action to delete backups or schedules. To delete them immediately, use `velero backup delete` or `velero schedule delete`. Removing an [S3 destination](./s3-destinations.mdx) deletes only the destination itself. Keys already copied to Velero, schedules, and backups in S3 stay in place.

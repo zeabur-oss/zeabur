@@ -5,7 +5,7 @@ import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/reac
 import { objectKey } from "@/lib/objects"
 import { servicePlace, type ServicePlace } from "@/routes/search"
 
-export type ProjectEntry = "overview" | "changes" | "create" | "objects" | "settings"
+export type ProjectEntry = "overview" | "data" | "changes" | "create" | "objects" | "settings"
 
 type RouteId = RouteIds<RegisteredRouter["routeTree"]>
 
@@ -29,6 +29,7 @@ export interface Place {
 const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project": "overview",
   "/projects/$project/objects": "objects",
+  "/projects/$project/data": "data",
   "/projects/$project/changes": "changes",
   "/projects/$project/create": "create",
   "/projects/$project/create/$what": "create",
@@ -84,13 +85,18 @@ export function usePlace(): Place {
 export function serviceLink(
   project: string,
   service: { kind: string; name: string },
-  { tab, pod, previous }: { tab?: ServicePlace; pod?: string; previous?: true } = {},
+  {
+    tab,
+    pod,
+    previous,
+    container,
+  }: { tab?: ServicePlace; pod?: string; previous?: true; container?: string } = {},
 ) {
   const place = servicePlace(tab)
   return {
     to: "/projects/$project/services/$kind/$name" as const,
     params: { project, kind: service.kind, name: service.name },
-    search: { tab: place.tab, mode: place.mode, pod, previous },
+    search: { tab: place.tab, mode: place.mode, pod, previous, container },
     hash: place.hash,
   }
 }
@@ -135,8 +141,8 @@ export const podLogsLink = (
   project: string,
   service: { kind: string; name: string },
   pod: string,
-  { previous }: { previous?: true } = {},
-) => serviceLink(project, service, { tab: "logs", pod, previous })
+  { previous, container }: { previous?: true; container?: string } = {},
+) => serviceLink(project, service, { tab: "logs", pod, previous, container })
 
 /** The pod's YAML on the Objects page. */
 export const podObjectLink = (project: string, pod: string) => ({

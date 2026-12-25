@@ -1008,12 +1008,16 @@ fn state() -> State {
         };
         from(json!({"metadata": {"name": name, "labels": labels}}))
     };
+    let platform = |name: &str| -> Namespace {
+        from(json!({"metadata": {"name": name, "labels": {"zeabur.com/platform": "true"}}}))
+    };
     let data = demo_data();
     let mut objects = BTreeMap::new();
     for mut project in data.objects {
         place(&mut project.pods);
         objects.insert(project.namespace.clone(), project);
     }
+    nightly_runs(&mut objects);
     let pods = demo_pods(&objects);
     let live = pod_metrics(&pods);
     PODS.get_or_init(|| pods);
@@ -1044,6 +1048,7 @@ fn state() -> State {
             namespace("edge", true),
             namespace("default", false),
             namespace("kube-system", false),
+            platform("observability"),
             namespace("zeabur-api-tokens", false),
         ]
         .into_iter()
@@ -1749,6 +1754,10 @@ fn state() -> State {
         previous_logs: BTreeMap::from([(
             "shop/worker-84c2d-w2e5r".to_owned(),
             "\u{1b}[31mERROR\u{1b}[0m connect redis:6379: connection refused\npanic: queue unavailable".to_owned(),
+        ), (
+            // It stops without a word.
+            "lab/crasher-6949b848bd-mv6fd".to_owned(),
+            String::new(),
         )]),
         secret_values: BTreeMap::from([
             (
@@ -2309,7 +2318,8 @@ fn velero() -> Vec<DynamicObject> {
         "apiVersion": "apps/v1", "kind": "Deployment",
         "metadata": {"name": "velero", "namespace": "velero",
             "labels": {"app.kubernetes.io/name": "velero"}},
-        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1}
+        "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1,
+            "conditions": [{"type": "Available", "status": "True"}]}
     }));
     if mode == "location" {
         return vec![server, location];
@@ -2731,6 +2741,41 @@ fn demo_pods(objects: &BTreeMap<String, NamespaceObjects>) -> Vec<DemoPod> {
         .collect()
 }
 
+/// The last fourteen nights of shop's report, one of which failed.
+fn nightly_runs(objects: &mut BTreeMap<String, NamespaceObjects>) {
+    let Some(shop) = objects.get_mut("shop") else {
+        return;
+    };
+    shop.jobs.extend((0..14).map(|night| {
+        let started = 7 * 60 + night * 24 * 60;
+        let seconds = 38 + (night * 7) % 11 + if night == 6 { 74 } else { 0 };
+        let failed = night == 9;
+        let ended = minutes_ago(started)
+            .parse::<Timestamp>()
+            .and_then(|t| t.checked_add(SignedDuration::from_secs(seconds)))
+            .map_or_default(|t| t.to_string());
+        let condition =
+            |kind: &str| json!([{"type": kind, "status": "True", "lastTransitionTime": ended}]);
+        from(json!({
+            "metadata": {"name": format!("nightly-report-{}", 29_350_200 - night * 1440),
+                "namespace": "shop", "uid": format!("job-nightly-report-{night}"),
+                "creationTimestamp": minutes_ago(started),
+                "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
+                    "name": "nightly-report", "uid": "cronjob-nightly-report",
+                    "controller": true}]},
+            "spec": {"template": {"spec": {"restartPolicy": "OnFailure",
+                "containers": [{"name": "report", "image": "ghcr.io/example/shop-api:2.11.0"}]}}},
+            "status": if failed {
+                json!({"startTime": minutes_ago(started), "failed": 1,
+                    "conditions": condition("Failed")})
+            } else {
+                json!({"startTime": minutes_ago(started), "completionTime": ended,
+                    "succeeded": 1, "conditions": condition("Complete")})
+            }
+        }))
+    }));
+}
+
 /// metrics-server's `PodMetrics` for every running, ready pod: it has no sample of the others.
 fn pod_metrics(pods: &[DemoPod]) -> Vec<DynamicObject> {
     pods.iter()
@@ -2765,6 +2810,12 @@ fn pattern_name(pattern: &str) -> &str {
     .iter()
     .find_map(|suffix| pattern.strip_suffix(suffix))
     .unwrap_or(pattern)
+}
+
+/// Whether `pod` is `set` with an ordinal, as an operator names a database's pods.
+fn is_member(pod: &str, set: &str) -> bool {
+    pod.rsplit_once('-')
+        .is_some_and(|(name, ordinal)| name == set && ordinal.parse::<u32>().is_ok())
 }
 
 /// The text of `promql` between `start` and the next `"`.
@@ -2861,7 +2912,7 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
         .get()
         .into_iter()
         .flatten()
-        .filter(|p| p.namespace == namespace && p.app == service)
+        .filter(|p| p.namespace == namespace && (p.app == service || is_member(&p.name, &service)))
         .enumerate()
     {
         let rolled = !pod.stateful && start < rollout;
@@ -3040,6 +3091,8 @@ fn volume(namespace: &str, claim: &str, node: &str, capacity: u64, percent: u64)
     ]
 }
 
+const METRICS_CLAIM: &str = "victoria-metrics";
+
 /// The disk series the sample store holds: each node's filesystem, the volume of each database an
 /// operator runs, and the volume of each StatefulSet pod (which this also mounts in the pod, from
 /// its claim `data-<pod>`). The small control plane's disk and shop's database volume are nearly
@@ -3114,6 +3167,13 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
             }
         }
     }
+    series.extend(volume(
+        "observability",
+        METRICS_CLAIM,
+        "vps-2",
+        20 * GIB,
+        39,
+    ));
     for (node, size, used) in [("vps-1", 40, 35), ("vps-2", 160, 61), ("vps-3", 160, 72)] {
         let (size, used) = (size * GIB, used * GIB);
         let labels = json!({"node": node, "mountpoint": "/", "fstype": "ext4"});
@@ -3804,6 +3864,20 @@ fn storage(s: &mut State) {
                 "parameters": {"numberOfReplicas": "1", "dataLocality": "strict-local"}})),
         ]
     });
+    // The metrics store's disk: a component's, so no project's.
+    s.objects.insert(
+        "observability".to_owned(),
+        NamespaceObjects {
+            namespace: "observability".to_owned(),
+            persistent_volume_claims: vec![from(json!({
+                "metadata": {"name": METRICS_CLAIM, "namespace": "observability"},
+                "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "longhorn",
+                    "resources": {"requests": {"storage": "20Gi"}}},
+                "status": {"phase": "Bound", "capacity": {"storage": "20Gi"}}
+            }))],
+            ..NamespaceObjects::default()
+        },
+    );
     let first = s
         .nodes
         .first()
@@ -3839,7 +3913,8 @@ fn storage(s: &mut State) {
             .collect();
         for (claim, node) in objects.persistent_volume_claims.iter_mut().zip(nodes) {
             let name = claim.metadata.name.clone().unwrap_or_default();
-            let class = if namespace == "shop" && name == "data-redis-0" {
+            let class = if (namespace == "shop" && name == "data-redis-0") || name == METRICS_CLAIM
+            {
                 "longhorn"
             } else {
                 "local-path"

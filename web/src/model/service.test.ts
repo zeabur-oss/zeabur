@@ -11,6 +11,7 @@ import {
   imageParts,
   imageTag,
   lastStop,
+  logContainers,
   podRuns,
   serviceOfPod,
   type Network,
@@ -154,12 +155,21 @@ describe("a replica's last restart", () => {
       ],
     })
     expect(lastStop(replica)).toEqual({
+      container: "sidecar",
       code: 0,
       reason: "Completed",
       finished: "2026-11-29T09:00:00Z",
     })
     expect(lastStop(pod({ name: "web-1" }))).toBeUndefined()
   })
+})
+
+test("the logs of a replica include the containers that run before the app", () => {
+  const init = { name: "migrate", init: true, ready: false, restarts: 3 }
+  expect(
+    logContainers(pod({ name: "web-0", containers: ["app"], containerStatuses: [init] }), ["web"]),
+  ).toEqual(["app", "migrate"])
+  expect(logContainers(pod({ name: "web-1", containers: [] }), ["web"])).toEqual(["web"])
 })
 
 describe("whether a terminal can open in a replica", () => {

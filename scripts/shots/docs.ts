@@ -94,7 +94,7 @@ test("cluster-components", async ({ page, shot }) => {
 test("notify-channel-add", async ({ page, shot }) => {
   await page.goto("/cluster/settings#cluster-notifications", { waitUntil: "networkidle" })
   await expect(page.locator('#cluster-notifications [data-slot="card"]')).toBeVisible()
-  await page.locator('#cluster-notifications div:has(> p[role="status"]) button').click()
+  await page.locator("#cluster-notifications button").first().click()
   await page.locator('[data-slot="dialog-content"] input[maxlength="30"]').fill("ops-slack")
   await page
     .locator('[data-slot="dialog-content"] input[type="password"]')
@@ -376,14 +376,14 @@ test("project-new", async ({ page, shot }) => {
 // (variables.mdx).
 test("project-details", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  const details = "#project form"
-  await expect(page.locator(details)).toBeVisible()
-  await shot({ clip: details })
+  await page.locator('main button[data-slot="button"]').first().click()
+  await expect(page.locator('[data-slot="dialog-content"] textarea')).toBeVisible()
+  await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("project-network", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  await expect(page.locator("#connections")).toBeVisible()
-  await shot({ clip: "#connections" })
+  await page.locator('main a[href="/cluster/backups"]').waitFor()
+  await shot({ clip: 'main section:has(a[href="/cluster/backups"])' })
 })
 test("shared-variables-use", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
@@ -758,8 +758,9 @@ test("objects-create-review", async ({ page, shot }) => {
 // DNS, IP allow lists and deleting a project (docs/zh-TW/configure/dns.mdx, ip-limits.mdx, delete-project.mdx).
 test("cluster-domains", async ({ page, shot }) => {
   await page.goto("/cluster/settings#cluster-domains", { waitUntil: "networkidle" })
-  await expect(page.locator("#cluster-domains")).toBeVisible()
-  await shot({ clip: "#cluster-domains" })
+  await page.locator("#cluster-domains button").click()
+  await expect(page.locator('[role="dialog"] dl')).toBeVisible()
+  await shot({ clip: '[role="dialog"]' })
 })
 test("ip-limit-form", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
@@ -817,8 +818,8 @@ test.describe(() => {
 // Cluster settings and diagnosis (docs/zh-TW/cluster/settings.mdx, diagnosis.mdx).
 test("cluster-settings", async ({ page, shot }) => {
   await page.goto("/cluster/settings", { waitUntil: "networkidle" })
-  await expect(page.locator("#cluster-domains li").first()).toBeVisible()
-  await shot({ clip: "main", until: "#cluster-domains" })
+  await expect(page.locator("#cluster-domains")).toBeVisible()
+  await shot({ clip: "main", until: "#cluster-public-addresses" })
 })
 test("home-problems", async ({ page, shot }) => {
   await page.goto("/", { waitUntil: "networkidle" })
@@ -848,7 +849,7 @@ test.describe(() => {
     await page.goto("/cluster/settings#github-app", { waitUntil: "networkidle" })
     await expect(page.locator("#github-app")).toBeVisible()
     await page.locator("#github-app button").first().click()
-    await shot({ clip: "#github-app" })
+    await shot({ clip: '[role="dialog"]' })
   })
 })
 test.describe(() => {
@@ -864,8 +865,8 @@ test.describe(() => {
   test("github-app-grant", async ({ page, shot }) => {
     await page.goto("/cluster/settings#github-app", { waitUntil: "networkidle" })
     await expect(page.locator("#github-app")).toBeVisible()
-    await page.locator("#github-app li button").first().click()
-    await shot({ clip: "#github-app" })
+    await page.locator("#github-app button").first().click()
+    await shot({ clip: '[role="dialog"]' })
   })
 })
 // External Secrets (docs/zh-TW/cluster/external-secrets.mdx): the demo's ExternalSecret `db`, synced from OpenBao.

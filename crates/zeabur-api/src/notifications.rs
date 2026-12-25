@@ -324,6 +324,90 @@ async fn answer(
     Ok(out)
 }
 
+/// Whether an alert reaches anyone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum NoticeState {
+    /// An active channel receives it.
+    Told,
+    /// No active channel receives it.
+    Nobody,
+    /// The channels or the alert rules could not be read, or a channel Zeabur did not make may
+    /// receive it.
+    #[default]
+    Unknown,
+}
+
+/// Whether an alert reaches anyone, and through which channels.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, ToSchema)]
+#[schema(as = NoticeReach)]
+pub struct Notice {
+    /// Whether it reaches anyone.
+    pub state: NoticeState,
+    /// The active channels that receive it.
+    pub channels: Vec<String>,
+}
+
+impl Notice {
+    /// Whether one of `channels` receives `event`, given whether the rules that raise it are on
+    /// the cluster. `unread`: some channel could not be read.
+    fn of(
+        channels: &[AlertmanagerChannel],
+        event: AlertmanagerEvent,
+        rules: Option<bool>,
+        unread: bool,
+    ) -> Self {
+        let active = || {
+            channels
+                .iter()
+                .filter(|c| c.status == am::AlertmanagerChannelStatus::Active)
+        };
+        let told: Vec<String> = active()
+            .filter(|c| c.events.contains(&event))
+            .map(|c| c.name.clone())
+            .collect();
+        let state = match rules {
+            Some(false) => NoticeState::Nobody,
+            Some(true) if !told.is_empty() => NoticeState::Told,
+            Some(true) if !unread && active().all(|c| c.managed) => NoticeState::Nobody,
+            _ => NoticeState::Unknown,
+        };
+        Self {
+            channels: if state == NoticeState::Told {
+                told
+            } else {
+                Vec::new()
+            },
+            state,
+        }
+    }
+}
+
+/// Whether a channel of the cluster receives `event`, read as the person. A read that fails
+/// leaves it unknown.
+pub(crate) async fn cluster_notice(cluster: &dyn Cluster, event: AlertmanagerEvent) -> Notice {
+    let namespace = Some(am::CLUSTER_NAMESPACE);
+    let objects = match crate::cluster::modules::read_in(cluster, &am::CONFIGS, namespace).await {
+        Ok(zeabur_modules::Reading::Objects(objects)) => objects,
+        Ok(zeabur_modules::Reading::NotInstalled(_)) => {
+            return Notice::of(&[], event, Some(false), false);
+        }
+        Ok(zeabur_modules::Reading::Refused(_)) | Err(_) => return Notice::default(),
+    };
+    let total = objects.len();
+    let channels: Vec<AlertmanagerChannel> = objects
+        .into_iter()
+        .filter_map(|object| am::read(object).ok())
+        .map(|config| am::channel(&config))
+        .collect();
+    let rules = cluster
+        .find_object(&am::RULES.resource(), namespace, am::RULES_NAME)
+        .await
+        .ok()
+        .map(|rules| rules.is_some());
+    Notice::of(&channels, event, rules, channels.len() < total)
+}
+
 /// The channels of a project, the events each receives and whether Alertmanager took it. Read
 /// as the person; the operator's API not served is `state: not-installed`. Secrets are never
 /// read.

@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { getRouteApi, useNavigate } from "@tanstack/react-router"
 import { useId, useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
+import CaretRightIcon from "~icons/ph/caret-right"
 import GithubLogoIcon from "~icons/ph/github-logo"
 import WarningIcon from "~icons/ph/warning"
 
@@ -17,11 +18,11 @@ import {
 } from "@/api/github-app"
 import { clusterQuery, projectsQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
-import { GateTip, gateOf } from "@/components/gate"
 import { GitHubAppPlanDialog } from "@/components/github-app-plan"
+import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
-import { permission, Refused } from "@/components/refused"
-import { useT } from "@/i18n"
+import { SettingsGroup } from "@/components/setting-rows"
+import { useT, type Translate } from "@/i18n"
 import { useOpenAdd } from "@/components/add/open-add"
 import {
   CALLBACK_PATH,
@@ -30,27 +31,42 @@ import {
   nameProblem,
   webhookProblem,
 } from "@/model/github-app"
-import type { Gate } from "@/components/gate"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { FormButtons, Section } from "@/routes/cluster/section"
+import { Section } from "@/routes/cluster/section"
+import { Anchor, SettingLine, useUnread } from "@/routes/cluster/setting-row"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 import { Input } from "@zeabur-oss/design-system/components/input"
-import { Label } from "@zeabur-oss/design-system/components/label"
+import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { resourceOf } from "@/lib/status"
 
 type Installation = Schemas.GitHubInstallation
+type Grant = { installation: Installation; namespaces: string[] }
 
 const formBox = "flex flex-col gap-4 rounded-xl border border-main bg-card p-5"
 
-function External({ href, children }: { href: string; children: string }) {
+function External({
+  href,
+  size = "sm",
+  children,
+}: {
+  href: string
+  size?: "xs" | "sm"
+  children: string
+}) {
   return (
     <a
       href={href}
       target="_blank"
       rel="noreferrer"
-      className={buttonVariants({ size: "sm", variant: "outline" })}
+      className={buttonVariants({ size, variant: size === "xs" ? "ghost" : "outline" })}
     >
       {children}
       <ArrowSquareOutIcon aria-hidden="true" data-icon="inline-end" />
@@ -58,79 +74,81 @@ function External({ href, children }: { href: string; children: string }) {
   )
 }
 
-function GitHubAppSection({ project }: { project?: string }) {
+/** `asked` when a project's form led here to connect GitHub. */
+function DeployFromGitHub({ project, asked }: { project?: string; asked: boolean }) {
   const t = useT()
   // Back from installing on GitHub in another tab, the installation shows at once.
-  const data = useQuery({ ...gitHubAppQuery, refetchOnWindowFocus: true }).data
-  const gate = gateOf("changeGitHubApp", data?.canChange, "cluster")
-  if (!data) return null
+  const query = useQuery({ ...gitHubAppQuery, refetchOnWindowFocus: true })
+  const failed = useUnread()(query)
+  const data = query.data
+  const unread = data && appHidden(data) ? t("clusterSettings.unreadRights") : failed
+  if (!data && !unread) return null
   return (
-    <Section
-      id="github-app"
-      title={t("githubApp.title")}
-      description={t("githubApp.body")}
-      action={
-        data.app?.installUrl ? (
-          <External href={data.app.installUrl}>{t("githubApp.install")}</External>
-        ) : null
-      }
-    >
-      {data.app ? (
-        <AppDetails data={data} gate={gate} />
-      ) : (
-        <NoApp data={data} gate={gate} project={project} />
-      )}
-    </Section>
+    <Anchor id="github-app">
+      <SettingsGroup
+        title={t("clusterSettings.github")}
+        action={data ? <AddAccount data={data} /> : null}
+      >
+        {!data || unread ? (
+          <SettingLine title={t("clusterSettings.github.app")} now={unread} />
+        ) : data.app ? (
+          <Accounts data={data} app={data.app} editable={!data.canChange.denied} />
+        ) : (
+          <NoApp project={project} asked={asked} editable={!data.canChange.denied} />
+        )}
+      </SettingsGroup>
+    </Anchor>
   )
 }
 
-function NoApp({ data, gate, project }: { data: Schemas.GitHubApp; gate: Gate; project?: string }) {
+/** The keys are in a Secret that not everyone may read. Without it, nobody knows if there is an App. */
+const appHidden = ({ app, errors }: Schemas.GitHubApp) =>
+  !app && errors.some((e) => resourceOf(e) === "secrets")
+
+function AddAccount({ data }: { data: Schemas.GitHubApp }) {
   const t = useT()
-  const [creating, setCreating] = useState(gate.open && project !== undefined)
-  if (data.errors.some((e) => resourceOf(e) === "secrets"))
-    return (
-      <Refused
-        refusal="unreadable"
-        what={t("githubApp.what")}
-        missing={[`${permission("get", "secrets")} -n ${data.namespace}`]}
-        line
-      />
-    )
-  if (creating)
-    return <CreateForm gate={gate} project={project} onCancel={() => setCreating(false)} />
+  const href = data.app?.installUrl
+  if (!href || data.canChange.denied || !data.installations?.length) return null
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card px-5 py-4">
-      <p className="type-body">{t("githubApp.none")}</p>
-      <GateTip gate={gate}>
-        <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
-          <GithubLogoIcon aria-hidden="true" data-icon="inline-start" />
-          {t("githubApp.create")}
-        </Button>
-      </GateTip>
-    </div>
+    <External href={href} size="xs">
+      {t("clusterSettings.github.add")}
+    </External>
   )
 }
 
-function CreateForm({
-  gate,
+function NoApp({
   project,
-  onCancel,
+  asked,
+  editable,
 }: {
-  gate: Gate
   project?: string
-  onCancel: () => void
+  asked: boolean
+  editable: boolean
 }) {
+  const t = useT()
+  return (
+    <SettingLine
+      title={t("clusterSettings.github.none")}
+      now={t("clusterSettings.github.noneHint")}
+      button={t("clusterSettings.github.connect")}
+      startOpen={editable && asked}
+      drawer={editable ? (close) => <ConnectDrawer project={project} onClose={close} /> : undefined}
+    />
+  )
+}
+
+function ConnectDrawer({ project, onClose }: { project?: string; onClose: () => void }) {
   const t = useT()
   const cluster = useQuery(clusterQuery).data
   const [name, setName] = useState(() => appName(cluster?.name ?? "cluster"))
+  const [forOrganization, setForOrganization] = useState(false)
   const [organization, setOrganization] = useState("")
   const [webhook, setWebhook] = useState("")
-  const [tried, setTried] = useState(false)
   const start = useMutation({
     mutationFn: () =>
       startManifest({
         name: name.trim(),
-        organization: organization.trim(),
+        organization: forOrganization ? organization.trim() : "",
         webhookUrl: webhook.trim(),
         redirectUrl: `${window.location.origin}${CALLBACK_PATH}`,
       }),
@@ -139,223 +157,237 @@ function CreateForm({
       window.location.assign(formUrl)
     },
   })
-  const naming = nameProblem(name)
-  const hook = webhookProblem(webhook)
+  const named = !forOrganization || organization.trim() !== ""
+  const ready = named && !nameProblem(name) && !webhookProblem(webhook)
+  const submit = () => {
+    if (ready && !start.isPending) start.mutate()
+  }
   return (
-    <form
-      className={formBox}
-      onSubmit={(event) => {
-        event.preventDefault()
-        setTried(true)
-        if (!naming && !hook) start.mutate()
-      }}
+    <FormDrawer
+      title={t("clusterSettings.github.connect")}
+      onClose={onClose}
+      footer={
+        <ReviewFooter
+          onCancel={onClose}
+          onReview={submit}
+          disabled={!ready || start.isPending}
+          note={t("clusterSettings.github.back")}
+          label={t("githubApp.continue")}
+        />
+      }
     >
-      <FormField
-        label={t("githubApp.field.name")}
-        hint={t("githubApp.field.nameHint")}
-        errors={tried && naming ? [t(`githubApp.problem.name.${naming}`)] : []}
-      >
-        <Input size="sm" value={name} onChange={(event) => setName(event.target.value)} />
-      </FormField>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <FormField
-          label={t("githubApp.field.organization")}
-          hint={t("githubApp.field.organizationHint")}
+      <ReviewForm onReview={submit}>
+        <RadioGroup
+          aria-label={t("clusterSettings.github.whose")}
+          value={forOrganization ? "organization" : "own"}
+          onValueChange={(next) => setForOrganization(next === "organization")}
         >
-          <Input
-            size="sm"
-            mono
-            value={organization}
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => setOrganization(event.target.value)}
+          <RadioOption value="own" label={t("clusterSettings.github.own")} />
+          <RadioOption
+            value="organization"
+            label={t("clusterSettings.github.organization")}
+            description={t("clusterSettings.github.organizationHint")}
           />
-        </FormField>
-        <FormField
-          label={t("githubApp.field.webhook")}
-          hint={t("githubApp.field.webhookHint")}
-          errors={tried && hook ? [t("githubApp.problem.webhook")] : []}
-        >
-          <Input
-            size="sm"
-            mono
-            value={webhook}
-            placeholder="https://builder.example.com/hooks/github-app"
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(event) => setWebhook(event.target.value)}
-          />
-        </FormField>
-      </div>
-      {start.isError ? (
-        <Alert variant="warn">
-          <WarningIcon aria-hidden="true" />
-          <AlertDescription>{start.error.message}</AlertDescription>
-        </Alert>
-      ) : null}
-      <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" type="button" onClick={onCancel}>
-          {t("clusterBackups.cancel")}
-        </Button>
-        <GateTip gate={gate}>
-          <Button size="sm" type="submit" loading={start.isPending}>
-            {t("githubApp.continue")}
-          </Button>
-        </GateTip>
-      </div>
-    </form>
+        </RadioGroup>
+        {forOrganization ? (
+          <FormField label={t("clusterSettings.github.organizationName")}>
+            <Input
+              mono
+              value={organization}
+              placeholder="acme"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setOrganization(event.target.value)}
+            />
+          </FormField>
+        ) : null}
+        <p className="text-xs text-secondary">{t("clusterSettings.github.makes", name.trim())}</p>
+        <NameAndWebhook name={name} setName={setName} webhook={webhook} setWebhook={setWebhook} />
+        {start.isError ? <Problem error={start.error} /> : null}
+      </ReviewForm>
+    </FormDrawer>
   )
 }
 
-function AppDetails({ data, gate }: { data: Schemas.GitHubApp; gate: Gate }) {
+/** What most people leave as it is: the App's name on GitHub, and where GitHub reports a push. */
+function NameAndWebhook({
+  name,
+  setName,
+  webhook,
+  setWebhook,
+}: {
+  name: string
+  setName: (name: string) => void
+  webhook: string
+  setWebhook: (webhook: string) => void
+}) {
   const t = useT()
-  const [granting, setGranting] = useState<number>()
-  const [grant, setGrant] = useState<{ installation: Installation; namespaces: string[] }>()
-  const installations = data.installations ?? []
+  const naming = nameProblem(name)
+  return (
+    <Collapsible>
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("clusterSettings.github.more")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="flex flex-col gap-4 pt-4">
+          <FormField
+            label={t("githubApp.field.name")}
+            hint={t("githubApp.field.nameHint")}
+            errors={naming ? [t(`githubApp.problem.name.${naming}`)] : []}
+          >
+            <Input value={name} onChange={(event) => setName(event.target.value)} />
+          </FormField>
+          <FormField
+            label={t("notify.optional", t("githubApp.field.webhook"))}
+            hint={t("githubApp.field.webhookHint")}
+            errors={webhookProblem(webhook) ? [t("githubApp.problem.webhook")] : []}
+          >
+            <Input
+              mono
+              value={webhook}
+              placeholder="https://builder.example.com/hooks/github-app"
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => setWebhook(event.target.value)}
+            />
+          </FormField>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+/** The accounts the App is installed on, who may use each, and the App itself. */
+function Accounts({
+  data,
+  app,
+  editable,
+}: {
+  data: Schemas.GitHubApp
+  app: Schemas.GitHubAppView
+  editable: boolean
+}) {
+  const t = useT()
+  const [grant, setGrant] = useState<Grant>()
   return (
     <>
-      <AppLink app={data.app} />
-      <InstallationsNote data={data} />
-      {installations.length > 0 ? (
-        <ul
-          aria-label={t("githubApp.installations")}
-          className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card"
-        >
-          {installations.map((i) => (
-            <InstallationRow
-              key={i.id}
-              installation={i}
-              gate={gate}
-              granting={!i.missing && granting === i.id}
-              onGrant={(on) => setGranting(on ? i.id : undefined)}
-              onReview={(namespaces) => {
-                setGranting(undefined)
-                setGrant({ installation: i, namespaces })
-              }}
-            />
-          ))}
-        </ul>
-      ) : null}
-      {grant ? (
-        <GitHubAppPlanDialog
-          title={
-            grant.installation.missing
-              ? t("githubApp.revokeInstallation", grant.installation.id)
-              : t("githubApp.plan.grant", grant.installation.account)
-          }
-          action={t("plan.apply")}
-          plan={grantPlanQuery({
-            installationId: grant.installation.id,
-            namespaces: grant.namespaces,
-          })}
-          onDone={() => setGrant(undefined)}
-          onClose={() => setGrant(undefined)}
-        />
-      ) : null}
+      {data.installationsProblem ? (
+        <div className="p-4">
+          <Problem problem={data.installationsProblem} />
+        </div>
+      ) : data.installations?.length === 0 ? (
+        <NotInstalled href={editable ? app.installUrl : undefined} />
+      ) : (
+        data.installations?.map((installation) => (
+          <AccountRow
+            key={installation.id}
+            installation={installation}
+            editable={editable}
+            onReview={(namespaces) => setGrant({ installation, namespaces })}
+          />
+        ))
+      )}
+      <SettingLine
+        title={t("clusterSettings.github.app")}
+        now={t(app.webhook ? "clusterSettings.github.pushes" : "clusterSettings.github.polls")}
+      >
+        {app.htmlUrl ? <External href={app.htmlUrl}>{t("githubApp.open")}</External> : null}
+      </SettingLine>
+      {grant ? <ReviewGrant {...grant} onClose={() => setGrant(undefined)} /> : null}
     </>
   )
 }
 
-function AppLink({ app }: { app: Schemas.GitHubApp["app"] }) {
+function ReviewGrant({ installation: i, namespaces, onClose }: Grant & { onClose: () => void }) {
   const t = useT()
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-      <a
-        href={app?.htmlUrl}
-        target="_blank"
-        rel="noreferrer"
-        className="inline-flex min-w-0 items-center gap-1.5 type-body font-medium text-foreground hover:underline"
-      >
-        <GithubLogoIcon aria-hidden="true" className="size-4 shrink-0" />
-        <span className="truncate">{t("githubApp.open")}</span>
-        <ArrowSquareOutIcon aria-hidden="true" className="size-3.5 shrink-0" />
-      </a>
-      {app?.webhook ? null : (
-        <span className="type-meta text-muted-foreground">{t("githubApp.pollsOnly")}</span>
-      )}
-    </div>
+    <GitHubAppPlanDialog
+      title={
+        i.missing
+          ? t("githubApp.revokeInstallation", i.id)
+          : t("clusterSettings.github.who", i.account)
+      }
+      action={t("plan.apply")}
+      plan={grantPlanQuery({ installationId: i.id, namespaces })}
+      onDone={onClose}
+      onClose={onClose}
+    />
   )
 }
 
-/** Why no installation shows: GitHub did not answer, or the App is installed nowhere yet. */
-function InstallationsNote({ data }: { data: Schemas.GitHubApp }) {
+function NotInstalled({ href }: { href?: string }) {
   const t = useT()
-  if (data.installationsProblem) return <Problem problem={data.installationsProblem} />
-  if (data.installations?.length === 0)
-    return <p className="type-body">{t("githubApp.noInstallations")}</p>
-  return null
+  return (
+    <SettingLine
+      title={t("clusterSettings.github.nowhere")}
+      now={t("clusterSettings.github.nowhereHint")}
+    >
+      {href ? <External href={href}>{t("githubApp.install")}</External> : null}
+    </SettingLine>
+  )
 }
 
-function grantedTo(t: ReturnType<typeof useT>, installation: Installation): string {
-  if (installation.everyNamespace) return t("githubApp.everyProject")
-  if (installation.namespaces.length === 0) return t("githubApp.noProject")
-  return t("common.list", installation.namespaces)
+function grantedTo(t: Translate, { everyNamespace, namespaces }: Installation): string {
+  if (everyNamespace) return t("clusterSettings.github.everyProject")
+  if (namespaces.length === 0) return t("clusterSettings.github.noProject")
+  return t("clusterSettings.github.projects", t("common.list", namespaces))
 }
 
-function InstallationRow({
+function AccountRow({
   installation: i,
-  gate,
-  granting,
-  onGrant,
+  editable,
   onReview,
 }: {
   installation: Installation
-  gate: Gate
-  granting: boolean
-  onGrant: (on: boolean) => void
+  editable: boolean
   onReview: (namespaces: string[]) => void
 }) {
   const t = useT()
+  if (i.missing)
+    return (
+      <SettingLine
+        title={t("githubApp.missingInstallation", i.id)}
+        now={grantedTo(t, i)}
+        health="warn"
+      >
+        {editable ? (
+          <Button size="sm" variant="outline" onClick={() => onReview([])}>
+            {t("githubApp.revoke")}
+          </Button>
+        ) : null}
+      </SettingLine>
+    )
   return (
-    <li className="flex min-w-0 flex-col gap-3 px-4 py-2.5">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate type-body font-medium" translate="no">
-            {i.missing ? t("githubApp.missingInstallation", i.id) : i.account}
-          </span>
-          <span className="truncate type-meta text-muted-foreground">
-            {i.missing ? null : (
-              <>
-                {t(`githubApp.selection.${i.repositorySelection === "all" ? "all" : "selected"}`)}
-                {t("common.sep")}
-              </>
-            )}
-            {grantedTo(t, i)}
-          </span>
-        </div>
-        {granting ? null : (
-          <GateTip gate={gate}>
-            <Button
-              size="xs"
-              variant="ghost"
-              onClick={() => (i.missing ? onReview([]) : onGrant(true))}
-            >
-              {i.missing ? t("githubApp.revoke") : t("githubApp.choose")}
-            </Button>
-          </GateTip>
-        )}
-      </div>
-      {granting ? (
-        <GrantForm
-          installation={i}
-          gate={gate}
-          onCancel={() => onGrant(false)}
-          onReview={onReview}
-        />
-      ) : null}
-    </li>
+    <SettingLine
+      title={<span translate="no">{i.account}</span>}
+      now={grantedTo(t, i)}
+      button={t("githubApp.choose")}
+      drawer={
+        editable
+          ? (close) => (
+              <GrantDrawer
+                installation={i}
+                onClose={close}
+                onReview={(namespaces) => {
+                  close()
+                  onReview(namespaces)
+                }}
+              />
+            )
+          : undefined
+      }
+    />
   )
 }
 
-function GrantForm({
+function GrantDrawer({
   installation,
-  gate,
-  onCancel,
+  onClose,
   onReview,
 }: {
   installation: Installation
-  gate: Gate
-  onCancel: () => void
+  onClose: () => void
   onReview: (namespaces: string[]) => void
 }) {
   const t = useT()
@@ -368,37 +400,43 @@ function GrantForm({
   const [chosen, setChosen] = useState<string[]>(installation.namespaces)
   const toggle = (name: string, on: boolean) =>
     setChosen((c) => (on ? [...c, name] : c.filter((n) => n !== name)))
+  const review = () => onReview([...chosen].sort())
   return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onReview([...chosen].sort())
-      }}
+    <FormDrawer
+      title={t("clusterSettings.github.who", installation.account)}
+      onClose={onClose}
+      footer={<ReviewFooter onCancel={onClose} onReview={review} />}
     >
-      <p id={legend} className="type-meta text-muted-foreground">
-        {t("githubApp.grantHint")}
-      </p>
-      <ul
-        aria-labelledby={legend}
-        className="flex max-h-56 flex-col divide-y divide-main overflow-y-auto rounded-lg border border-main"
-      >
-        {choices.map((name) => (
-          <li key={name} className="flex h-10 min-w-0 items-center px-3">
-            <Label className="min-w-0">
+      <ReviewForm onReview={review}>
+        <p id={legend} className="text-sm text-secondary">
+          {t("clusterSettings.github.grantHint")}
+        </p>
+        <Card variant="list" role="group" aria-labelledby={legend}>
+          {choices.map((name) => (
+            <label
+              key={name}
+              className="flex min-w-0 items-center gap-3 px-4 py-3 type-body text-main"
+            >
               <Checkbox
                 checked={chosen.includes(name)}
                 onCheckedChange={(on) => toggle(name, on)}
               />
-              <span className="min-w-0 truncate type-mono" translate="no">
+              <span className="min-w-0 truncate" translate="no">
                 {name}
               </span>
-            </Label>
-          </li>
-        ))}
-      </ul>
-      <FormButtons gate={gate} onCancel={onCancel} />
-    </form>
+            </label>
+          ))}
+        </Card>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-secondary">
+            {t(
+              `githubApp.selection.${installation.repositorySelection === "all" ? "all" : "selected"}`,
+            )}
+          </p>
+          <External href={installation.settingsUrl}>{t("clusterSettings.github.repos")}</External>
+        </div>
+      </ReviewForm>
+    </FormDrawer>
   )
 }
 
@@ -429,11 +467,13 @@ function rememberedProject(): string | undefined {
 export function GitHubSettings() {
   const { code, state, ...search } = settingsRoute.useSearch()
   const project = search.project ?? (code ? rememberedProject() : undefined)
+  // On the way back from GitHub, the review of what it made comes first.
+  const asked = project !== undefined && !code && !state
   return (
     <>
       {project ? <BackToProject project={project} /> : null}
       <Callback code={code} state={state} project={project} />
-      <GitHubAppSection project={project} />
+      <DeployFromGitHub project={project} asked={asked} />
     </>
   )
 }
