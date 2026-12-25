@@ -23,6 +23,7 @@ import {
   isLive,
   RunPicker,
   useRuns,
+  type LiveRun,
   type LogSource,
   type Run,
 } from "@/routes/service/log-toolbar"
@@ -38,28 +39,25 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Spinner } from "@zeabur-oss/design-system/components/spinner"
 
-/** The run that shows. Until the person chooses one it is the run with the error, so for a replica
- * that keeps crashing the one before its last restart; a restart while they read keeps the run. */
-function useRun(
-  pod: Pod,
-  container: string | undefined,
-  asked: boolean | undefined,
-  onAsk: (previous?: boolean) => void,
-): [Run, (run: Run) => void] {
+/** The run of a replica that shows. Until the person chooses one it is the run with the error, so
+ * for a replica that keeps crashing the one before its last restart; a restart while they read
+ * keeps the run. */
+function useRun(pod: Pod, container: string | undefined, asked: boolean | undefined): LiveRun {
   const key = `${pod.name} ${container ?? ""}`
   const [opened, setOpened] = useState({ key, previous: failedBefore(pod, container) })
   if (opened.key !== key) setOpened({ key, previous: failedBefore(pod, container) })
+  return (asked ?? opened.previous) ? "previous" : "current"
+}
+
+/** The range of saved logs chosen in place of a run, until a link asks for a run. */
+function useRange(asked?: boolean) {
   const [range, setRange] = useState<Schemas.PrometheusRange>()
   const [was, setWas] = useState(asked)
   if (asked !== was) {
     setWas(asked)
     if (asked !== undefined) setRange(undefined)
   }
-  const choose = (run: Run) => {
-    setRange(isLive(run) ? undefined : run)
-    onAsk(isLive(run) ? run === "previous" : undefined)
-  }
-  return [range ?? ((asked ?? opened.previous) ? "previous" : "current"), choose]
+  return [range, setRange] as const
 }
 
 interface LogsProps {
@@ -79,160 +77,223 @@ interface LogsProps {
 }
 
 export function LogsTab(props: LogsProps) {
-  const t = useT()
-  const pod = props.source.pods.find((p) => p.name === props.pod) ?? worstPod(props.source)
-  if (!pod) {
-    return (
-      <Empty variant="outline">
-        {props.picker}
-        <EmptyHeader>
-          <EmptyTitle>{t("logs.noPods")}</EmptyTitle>
-          <EmptyDescription>{t("logs.noPodsBody")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
+  const { source, request, onPreviousChange } = props
+  const pod = source.pods.find((p) => p.name === props.pod) ?? worstPod(source)
+  const [range, setRange] = useRange(props.previous)
+  const { look, toolbar } = useToolbar(source, pod, props.container, props.picker)
+  const frame = {
+    project: props.project,
+    look,
+    toolbar,
+    onRun: (run: Run) => {
+      setRange(isLive(run) ? undefined : run)
+      onPreviousChange(isLive(run) ? run === "previous" : undefined)
+    },
   }
-  return <PodLogs {...props} shown={pod} />
+  if (source.history && (request || range)) {
+    return <SavedLogs {...frame} service={source.history} request={request} range={range} />
+  }
+  if (!pod) return <NoPods picker={props.picker} />
+  return (
+    <ReplicaLogs
+      {...frame}
+      source={source}
+      pod={pod}
+      asked={props.pod}
+      previous={props.previous}
+      onPodChange={props.onPodChange}
+    />
+  )
 }
 
-function useContainer(source: LogSource, pod: Pod, asked?: string) {
-  const containers = logContainers(pod, source.containers)
+function NoPods({ picker }: { picker?: ReactNode }) {
+  const t = useT()
+  return (
+    <Empty variant="outline">
+      {picker}
+      <EmptyHeader>
+        <EmptyTitle>{t("logs.noPods")}</EmptyTitle>
+        <EmptyDescription>{t("logs.noPodsBody")}</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  )
+}
+
+function useContainer(source: LogSource, pod: Pod | undefined, asked?: string) {
+  const containers = pod ? logContainers(pod, source.containers) : source.containers
   const [picked = asked, setContainer] = useState<string>()
   const container = picked && containers.includes(picked) ? picked : containers[0]
   return { containers, container, setContainer }
 }
 
-/** The logs of a run, or with `request` those around it, with the look chosen for both. */
-function PodLogs({ picker, request, ...props }: LogsProps & { shown: Pod }) {
-  const { source, shown: pod } = props
-  const { containers, container, setContainer } = useContainer(source, pod, props.container)
-  const [run, setRun] = useRun(pod, container, props.previous, props.onPreviousChange)
+interface Toolbar {
+  look: LogLook
+  toolbar: {
+    /** The container shown, and the one to ask for: none when there is only one. */
+    container?: string
+    asked?: string
+    follow: boolean
+    row: (parts: {
+      whose: ReactNode
+      time: ReactNode
+      canFollow?: boolean
+      file: string[]
+    }) => ReactNode
+  }
+}
+
+/** What the person chose in the toolbar, which stays from one run to the next. */
+function useToolbar(
+  source: LogSource,
+  pod: Pod | undefined,
+  asked: string | undefined,
+  picker: ReactNode,
+): Toolbar {
+  const { containers, container, setContainer } = useContainer(source, pod, asked)
+  const [follow, setFollow] = useState(false)
   const [filter, setFilter] = useState("")
   const [level, setLevel] = useState<Level>("all")
   const [timestamps, setTimestamps] = useState(true)
   const [wrap, setWrap] = useState(true)
   const linesRef = useRef<string[]>(undefined)
-  const frame: Frame = {
-    project: props.project,
-    source,
-    pod,
-    container: containers.length > 1 ? container : undefined,
-    run,
-    onRun: setRun,
+  const { shell } = source
+  return {
     look: { filter, level, onLevel: setLevel, wrap, timestamps, linesRef },
-    toolbar: ({ whose, time, follow, file }) => (
-      <div className="flex flex-wrap items-center gap-2 border-b border-main p-3">
-        {picker}
-        {whose}
-        <ContainerPicker names={containers} chosen={container} onChange={setContainer} />
-        {time}
-        <LogFilter value={filter} onChange={setFilter} />
-        {follow}
-        <LogOptionsMenu
-          timestamps={timestamps}
-          onTimestamps={setTimestamps}
-          wrap={wrap}
-          onWrap={setWrap}
-          hasLines={() => linesRef.current !== undefined}
-          onDownload={() => save(fileName(source, pod, container, file), linesRef.current ?? [])}
-          onShell={source.shell && (() => source.shell?.(pod.name))}
-        />
-      </div>
-    ),
+    toolbar: {
+      container,
+      asked: containers.length > 1 ? container : undefined,
+      follow,
+      row: ({ whose, time, canFollow, file }) => (
+        <div className="flex flex-wrap items-center gap-2 border-b border-main p-3">
+          {picker}
+          {whose}
+          <ContainerPicker names={containers} chosen={container} onChange={setContainer} />
+          {time}
+          <LogFilter value={filter} onChange={setFilter} />
+          {canFollow ? <FollowToggle on={follow} onChange={setFollow} /> : null}
+          <LogOptionsMenu
+            timestamps={timestamps}
+            onTimestamps={setTimestamps}
+            wrap={wrap}
+            onWrap={setWrap}
+            hasLines={() => linesRef.current !== undefined}
+            onDownload={() => save(`${file.join("-")}.log`, linesRef.current ?? [])}
+            onShell={shell && pod && (() => shell(pod.name))}
+          />
+        </div>
+      ),
+    },
   }
+}
+
+interface FrameProps extends Toolbar {
+  project: string
+  onRun: (run: Run) => void
+}
+
+function Frame({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-105 flex-1 flex-col overflow-hidden rounded-xl border border-v2-border bg-card">
-      {request && source.history ? (
-        <RequestLogs {...frame} request={request} service={source.history} />
-      ) : (
-        <RunLogs {...frame} asked={props.pod} onPodChange={props.onPodChange} />
-      )}
+      {children}
     </div>
   )
 }
 
-interface Frame {
-  project: string
-  source: LogSource
-  pod: Pod
-  /** The container to read, when the replica has several. */
-  container?: string
-  run: Run
-  onRun: (run: Run) => void
-  look: LogLook
-  toolbar: (parts: {
-    whose: ReactNode
-    time: ReactNode
-    follow?: ReactNode
-    file: Run | "request"
-  }) => ReactNode
-}
-
-function RunLogs({
+/** The log of one replica's run, once or as it is written. */
+function ReplicaLogs({
   project,
-  source,
-  pod,
-  container,
-  run,
-  onRun,
   look,
   toolbar,
+  onRun,
+  source,
+  pod,
   asked,
+  previous,
   onPodChange,
-}: Frame & { asked?: string; onPodChange: (pod: string) => void }) {
+}: FrameProps & {
+  source: LogSource
+  pod: Pod
+  asked?: string
+  previous?: boolean
+  onPodChange: (pod: string) => void
+}) {
+  const run = useRun(pod, toolbar.container, previous)
   const runs = useRuns(!!source.history)
-  const [follow, setFollow] = useState(false)
+  const options: LogOptions = {
+    container: toolbar.asked,
+    tailLines: 1000,
+    previous: run === "previous",
+    timestamps: true,
+  }
+  const url = followUrl(project, pod.name, options)
   return (
-    <>
-      {toolbar({
-        whose: <Whose source={source} pod={pod} run={run} onPodChange={onPodChange} />,
+    <Frame>
+      {toolbar.row({
+        whose: <PodPicker source={source} pod={pod} onPodChange={onPodChange} />,
         time: <RunPicker run={run} runs={runs} onChange={onRun} />,
-        follow: run === "current" ? <FollowToggle on={follow} onChange={setFollow} /> : null,
-        file: run,
+        canFollow: run === "current",
+        file: [pod.name, toolbar.container ?? ""].filter(Boolean),
       })}
-      <Replaced asked={asked} pod={pod} run={run} />
-      <RunLog
-        project={project}
-        source={source}
-        pod={pod.name}
-        container={container}
-        run={run}
-        follow={follow}
-        onCurrentRun={() => onRun("current")}
-        look={look}
-      />
-    </>
+      <Replaced asked={asked} pod={pod} />
+      {toolbar.follow && run === "current" ? (
+        <Followed key={url} url={url} pod={pod.name} {...look} />
+      ) : (
+        <Snapshot
+          project={project}
+          pod={pod.name}
+          options={options}
+          onCurrentRun={() => onRun("current")}
+          {...look}
+        />
+      )}
+    </Frame>
   )
 }
 
-function RequestLogs({
+/** What the log store kept of every replica, also of those that are gone: a range up to now, or
+ * the time around a request. */
+function SavedLogs({
   project,
-  container,
-  onRun,
   look,
   toolbar,
-  request,
+  onRun,
   service,
-}: Frame & { request: AroundRequest; service: Pick<Service, "kind" | "name"> }) {
+  request,
+  range = "1h",
+}: FrameProps & {
+  service: Pick<Service, "kind" | "name">
+  request?: AroundRequest
+  range?: Schemas.PrometheusRange
+}) {
+  const t = useT()
   const runs = useRuns(true)
+  const file = [service.name, toolbar.container ?? "", request ? "request" : range]
   return (
-    <>
-      {toolbar({
-        whose: <EveryReplica />,
-        time: <AroundPicker request={request} runs={runs} onLeave={onRun} />,
-        file: "request",
+    <Frame>
+      {toolbar.row({
+        whose: (
+          <span className="px-2 text-sm text-secondary" title={t("logs.historyHint")}>
+            {t("logs.everyReplica")}
+          </span>
+        ),
+        time: request ? (
+          <AroundPicker request={request} runs={runs} onLeave={onRun} />
+        ) : (
+          <RunPicker run={range} runs={runs} onChange={onRun} />
+        ),
+        file: file.filter(Boolean),
       })}
-      <AroundNote request={request} />
+      {request ? <AroundNote request={request} /> : null}
       <History
-        key={request.startedAt}
+        key={request?.startedAt}
         project={project}
         service={service}
-        time={around(request)}
-        during={[Date.parse(request.startedAt), Date.parse(request.endedAt)]}
-        container={container}
+        time={request ? around(request) : { range }}
+        during={request && [Date.parse(request.startedAt), Date.parse(request.endedAt)]}
+        container={toolbar.asked}
         {...look}
       />
-    </>
+    </Frame>
   )
 }
 
@@ -252,50 +313,15 @@ function LogFilter({ value, onChange }: { value: string; onChange: (value: strin
   )
 }
 
-function Whose({
-  source,
-  pod,
-  run,
-  onPodChange,
-}: {
-  source: LogSource
-  pod: Pod
-  run: Run
-  onPodChange: (pod: string) => void
-}) {
-  if (isLive(run)) return <PodPicker source={source} pod={pod} onPodChange={onPodChange} />
-  return <EveryReplica />
-}
-
-function EveryReplica() {
-  const t = useT()
-  return (
-    <span className="px-2 text-sm text-secondary" title={t("logs.historyHint")}>
-      {t("logs.everyReplica")}
-    </span>
-  )
-}
-
 /** Says that the replica a link named gave way to another. */
-function Replaced({ asked, pod, run }: { asked?: string; pod: Pod; run: Run }) {
+function Replaced({ asked, pod }: { asked?: string; pod: Pod }) {
   const t = useT()
-  if (!isLive(run) || !asked || asked === pod.name) return null
+  if (!asked || asked === pod.name) return null
   return (
     <p role="status" className="border-b border-main px-3 py-2 text-sm text-secondary">
       {t("logs.replaced", asked, pod.name)}
     </p>
   )
-}
-
-function fileName(
-  source: LogSource,
-  pod: Pod,
-  container: string | undefined,
-  run: Run | "request",
-) {
-  const parts =
-    run !== "request" && isLive(run) ? [pod.name, container] : [source.name, container, run]
-  return `${parts.filter(Boolean).join("-")}.log`
 }
 
 function save(name: string, lines: string[]) {
@@ -305,52 +331,6 @@ function save(name: string, lines: string[]) {
   a.download = name
   a.click()
   window.setTimeout(() => URL.revokeObjectURL(href), 1000)
-}
-
-/** The log of the run: the log store's for a range, else the replica's, once or as it is written. */
-function RunLog({
-  project,
-  source,
-  pod,
-  container,
-  run,
-  follow,
-  onCurrentRun,
-  look,
-}: {
-  project: string
-  source: LogSource
-  pod: string
-  container?: string
-  run: Run
-  follow: boolean
-  onCurrentRun: () => void
-  look: LogLook
-}) {
-  if (!isLive(run)) {
-    return source.history ? (
-      <History
-        project={project}
-        service={source.history}
-        time={{ range: run }}
-        container={container}
-        {...look}
-      />
-    ) : null
-  }
-  const options: LogOptions = {
-    container,
-    tailLines: 1000,
-    previous: run === "previous",
-    timestamps: true,
-  }
-  if (follow && run === "current") {
-    const url = followUrl(project, pod, options)
-    return <Followed key={url} url={url} pod={pod} {...look} />
-  }
-  return (
-    <Snapshot project={project} pod={pod} options={options} onCurrentRun={onCurrentRun} {...look} />
-  )
 }
 
 function Snapshot({

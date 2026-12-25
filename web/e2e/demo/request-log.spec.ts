@@ -40,6 +40,19 @@ test("failed requests lead to the logs written during one, and back", async ({ p
   await expect(rows(page).first()).toContainText("504")
 })
 
+test("the logs around a request stay when no replica is left", async ({ page }) => {
+  await page.route("**/api/v1/projects/shop", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as Schemas.ProjectDocument
+    for (const service of body.services) service.pods = []
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto(`${web}?tab=logs&source=requests&status=5xx`)
+  await rows(page).first().getByRole("button").click()
+  await rows(page).first().getByRole("link", { name: "See the logs from then" }).click()
+  await expect(page.getByRole("log", { name: "Log lines" })).toContainText("checkout started")
+})
+
 test("a point of a chart opens the requests of its minute", async ({ page }) => {
   await page.goto(`${web}?tab=usage`)
   await drawn(page)

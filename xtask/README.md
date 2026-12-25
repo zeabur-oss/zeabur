@@ -15,7 +15,7 @@ cargo xtask dev-cluster down
 cargo xtask dev-cluster snapshot   # cluster-scoped objects and namespace metadata, for e2e
 
 # Zeabur Proxy's canary (scripts/e2e-proxy.sh) on the cluster KUBECONFIG points at: no person
-# reads another namespace's log lines or series. Removes what it made, however it ends, unless
+# reads another namespace's log lines, requests or series. Removes what it made, however it ends, unless
 # ZEABUR_PROXY_E2E_KEEP=1.
 cargo xtask e2e-proxy
 

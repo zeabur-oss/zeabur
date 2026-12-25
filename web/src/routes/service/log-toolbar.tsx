@@ -140,10 +140,11 @@ export function FollowToggle({ on, onChange }: { on: boolean; onChange: (on: boo
 
 /** The run whose log shows: the one now, the one before the last restart, or with a range the log
  * store's lines of every replica. */
-export type Run = "current" | "previous" | Schemas.PrometheusRange
+export type LiveRun = "current" | "previous"
+export type Run = LiveRun | Schemas.PrometheusRange
 
 /** Whether the run's log is the replica's own. */
-export const isLive = (run: Run) => run === "current" || run === "previous"
+export const isLive = (run: Run): run is LiveRun => run === "current" || run === "previous"
 
 /** The runs to choose from; with `stored`, a log store can hold earlier logs. */
 export function useRuns(stored: boolean): { value: Run; label: string }[] {
