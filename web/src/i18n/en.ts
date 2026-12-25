@@ -5607,6 +5607,8 @@ export const en = {
   "internet.notEnforced": "Other IP addresses may get in too.",
   "internet.close": "Close to the internet",
   "internet.closeNote": "Services in the cluster stay connected.",
+  "internet.keeps":
+    "Only new connections are turned away. A client already connected stays until it disconnects.",
   "internet.nodePort": (port: number) =>
     `The load balancer hasn't given an address. Until it does, connect to port ${port} of the servers, which their firewall must allow.`,
   "internet.waiting": "Waiting for an address from the load balancer.",

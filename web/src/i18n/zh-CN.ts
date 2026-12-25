@@ -5084,6 +5084,7 @@ export const zhCN: Messages = {
   "internet.notEnforced": "其他 IP 也可能连得进来。",
   "internet.close": "关闭外部连接",
   "internet.closeNote": "集群内的服务不受影响。",
+  "internet.keeps": "只会挡住新的连接，已经连上的会继续到断开为止。",
   "internet.nodePort": (port) =>
     `负载均衡器还没有分配地址。在那之前，请连接到服务器的端口 ${port}，防火墙也要允许这个端口。`,
   "internet.waiting": "正在等待负载均衡器分配地址。",

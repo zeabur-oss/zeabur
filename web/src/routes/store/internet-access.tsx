@@ -132,7 +132,15 @@ function Close({ project, root, title, inside }: Store) {
     })
   return (
     <>
-      <GroupRow title={t("internet.close")} sub={t("internet.closeNote")}>
+      <GroupRow
+        title={t("internet.close")}
+        sub={
+          <>
+            {t("internet.closeNote")}
+            <span className="block">{t("internet.keeps")}</span>
+          </>
+        }
+      >
         <GateTip gate={gate}>
           <Button size="sm" variant="secondary-destructive" onClick={close}>
             {t("ports.closeShort")}
@@ -291,7 +299,7 @@ function OpenForm({
         {limits || opened?.opens?.sources ? (
           <FormField
             label={t("internet.ranges")}
-            hint={t("internet.rangesHint")}
+            hint={<RangesHint open={!!opened} />}
             errors={wrong.ranges.length > 0 ? [t("ip.bad", wrong.ranges.join(", "))] : []}
           >
             <Textarea
@@ -305,6 +313,16 @@ function OpenForm({
         ) : null}
       </ReviewForm>
     </PlanDrawer>
+  )
+}
+
+function RangesHint({ open }: { open: boolean }) {
+  const t = useT()
+  return (
+    <>
+      {t("internet.rangesHint")}
+      {open ? <span className="block">{t("internet.keeps")}</span> : null}
+    </>
   )
 }
 

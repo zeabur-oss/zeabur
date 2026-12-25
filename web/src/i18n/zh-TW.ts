@@ -5104,6 +5104,7 @@ export const zhTW: Messages = {
   "internet.notEnforced": "其他 IP 也可能連得進來。",
   "internet.close": "關閉對外連線",
   "internet.closeNote": "叢集內的服務不受影響。",
+  "internet.keeps": "只會擋下新的連線，已經連上的會繼續到斷線為止。",
   "internet.nodePort": (port) =>
     `負載平衡器還沒有分配位址。在那之前，請連到伺服器的連接埠 ${port}，防火牆也要允許這個連接埠。`,
   "internet.waiting": "正在等待負載平衡器分配位址。",

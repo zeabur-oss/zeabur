@@ -86,7 +86,7 @@ These keys can read and write every bucket in this object storage. `S3_BUCKET` o
 
 Object storage is closed to the internet until you open it. On **Overview**, select **Open to the internet** under **From the internet**, enter the **Allowed IP addresses**, check the change, and apply it. The page then lists an endpoint clients outside the cluster can use. **Close** ends access from the internet.
 
-The endpoint is HTTP without encryption, so others on the way may read the files. Object storage without access keys can't be opened. Which clusters can limit IP addresses, and the firewall to set, are the same as for [a database](./databases.mdx#connect-from-the-internet).
+The endpoint is HTTP without encryption, so others on the way may read the files. Object storage without access keys can't be opened. Which clusters can limit IP addresses, the firewall to set, and what happens to clients already connected are the same as for [a database](./databases.mdx#connect-from-the-internet).
 
 ## Keys limited to some buckets
 

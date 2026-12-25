@@ -201,6 +201,8 @@ A database is closed to the internet until you open it. Open one when a client t
 
 The page then lists a connection string, the IP address, and the port. If the server has a firewall, allow the external port there too. **Edit** changes the port and the allowed addresses. **Close** ends access from the internet, and services in the cluster stay connected.
 
+Closing it or shortening the list turns away new connections only. A client that is already connected stays until it disconnects. To disconnect it at once, restart the database.
+
 **Allowed IP addresses** appears on K3s, RKE2, and KubeSolo, where Zeabur OSS can tell that the cluster turns other addresses away. On other clusters, limit the addresses in your cloud provider's firewall. If the page says **Other IP addresses may get in too**, the list doesn't protect the database, so use the firewall as well.
 
 You can't open a database that:
