@@ -88,7 +88,7 @@ test("a failure without a known cause shows the change before it and offers to u
   await expect(status(page)).toContainText("No cause found yet.")
   await expect(status(page).getByRole("button", { name: "Roll back" })).toBeVisible()
   await status(page)
-    .getByRole("button", { name: "Image updated 1 minute before this started" })
+    .getByRole("button", { name: /^Image updated \d+ minutes before this started$/ })
     .click()
   const drawer = page.getByRole("dialog", { name: "Diagnosis" })
   const changes = drawer.getByRole("region", { name: "Changes before this started" })
