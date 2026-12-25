@@ -127,9 +127,15 @@ impl ObjectKey {
         self.group == group && self.kind == kind
     }
 
-    /// The key of the `owner` of an object in `namespace`.
+    /// The controller among the `owners` of an object in `namespace`, for a read that decodes only
+    /// a part of the metadata; with all of it, use [`OwnerGraph`] or [`controller_of`].
     #[must_use]
-    pub fn owner(namespace: &str, owner: &OwnerReference) -> Self {
+    pub fn controller(namespace: &str, owners: &[OwnerReference]) -> Option<Self> {
+        let owner = owners.iter().find(|owner| owner.controller == Some(true))?;
+        Some(Self::owner(namespace, owner))
+    }
+
+    fn owner(namespace: &str, owner: &OwnerReference) -> Self {
         Self {
             namespace: namespace.to_owned(),
             group: api_group(&owner.api_version).to_owned(),

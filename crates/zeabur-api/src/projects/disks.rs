@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_graph::{ObjectKey, created_by_claim_template};
+use zeabur_graph::{ObjectKey, OwnerGraph, created_by_claim_template};
 use zeabur_kube::k8s_openapi::api::core::v1::{
     PersistentVolumeClaim, PersistentVolumeClaimVolumeSource, VolumeMount,
 };
@@ -91,12 +91,6 @@ pub(crate) struct Disk<'a> {
     pub size: Option<String>,
     /// A node a replica that uses it runs on, for a disk that all replicas share.
     pub node: Option<String>,
-}
-
-/// The controller among `owners` of an object in `namespace`.
-fn controller(namespace: &str, owners: &[OwnerReference]) -> Option<ObjectKey> {
-    let owner = owners.iter().find(|o| o.controller == Some(true))?;
-    Some(ObjectKey::owner(namespace, owner))
 }
 
 /// The parts of a workload's metadata that the rules read.
@@ -197,6 +191,14 @@ pub(crate) struct Workload {
 impl Workload {
     pub(crate) fn of(kind: WorkloadKind, group: &str, object: WorkloadObject) -> Self {
         let WorkloadObject { metadata, spec } = object;
+        let Meta {
+            name,
+            namespace,
+            uid,
+            labels,
+            annotations,
+            owner_references,
+        } = metadata;
         let pod = if kind == WorkloadKind::CronJob {
             spec.job_template.spec.template.spec
         } else {
@@ -210,24 +212,23 @@ impl Workload {
         // A StatefulSet has a row here only for a disk, which makes it a data store.
         let by_storage = (kind == WorkloadKind::StatefulSet).then_some(DataStore::Other);
         Self {
+            owner: ObjectKey::controller(&namespace, &owner_references),
             key: ObjectKey {
-                namespace: metadata.namespace.clone(),
+                namespace,
                 group: group.to_owned(),
                 kind: kind.as_str().to_owned(),
-                name: metadata.name.clone(),
-                uid: metadata.uid,
+                name: name.clone(),
+                uid,
             },
-            owner: controller(&metadata.namespace, &metadata.owner_references),
             user: DiskUser {
                 kind,
-                display_name: display_name(Some(&metadata.annotations), &Conventions::ZEABUR),
-                app_name: metadata
-                    .labels
+                display_name: display_name(Some(&annotations), &Conventions::ZEABUR),
+                app_name: labels
                     .get("app.kubernetes.io/name")
-                    .filter(|name| !name.is_empty() && **name != metadata.name)
+                    .filter(|app| !app.is_empty() && **app != name)
                     .cloned(),
                 data_store: image.or(by_storage),
-                name: metadata.name,
+                name,
             },
             volumes: claimed(pod.volumes).collect(),
             templates: spec
@@ -270,9 +271,8 @@ pub(crate) struct Claim {
 impl Claim {
     pub(crate) fn of(storage: ClaimStorage, claim: &PersistentVolumeClaim) -> Self {
         let namespace = claim.metadata.namespace.clone().unwrap_or_default();
-        let owners = claim.metadata.owner_references.as_deref();
         Self {
-            owner: controller(&namespace, owners.unwrap_or_default()),
+            owner: ObjectKey::controller(&namespace, OwnerGraph::references(&claim.metadata)),
             namespace,
             storage,
         }
