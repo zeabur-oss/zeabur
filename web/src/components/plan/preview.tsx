@@ -35,23 +35,31 @@ function rolloutText(t: Translate, rollout: Rollout): string {
   return t("common.sentences", parts)
 }
 
-/** What each kind of loss says; `disk` is the claim or the volume. */
+/** What each kind of loss says; `disk` is the claim or the volume, `some` when replicas stay. */
 const LOSSES: Record<
   Schemas.DataLoss["kind"],
-  (t: Translate, name: string, disk: string, paths: string) => string
+  (t: Translate, name: string, disk: string, paths: string, some: boolean) => string
 > = {
   claimDeleted: (t, _, disk, paths) => t("preview.loss.claimDeleted", disk, paths),
   emptyDir: (t, name, disk, paths) => t("preview.loss.emptyDir", name, disk, paths),
   container: (t, name, _, paths) => t("preview.loss.container", name, paths),
-  claimsOfStatefulSet: (t, name, disk) => t("preview.loss.statefulSet", name, disk),
+  claimsOfStatefulSet: (t, name, _, __, some) =>
+    t(some ? "preview.loss.removedReplicas" : "preview.loss.statefulSet", name),
 }
 
-const lossText = (t: Translate, loss: Schemas.DataLoss) =>
+export const lossText = (t: Translate, loss: Schemas.DataLoss, rollouts: Rollout[]) =>
   LOSSES[loss.kind](
     t,
     loss.workload?.name ?? "",
     loss.claim ?? loss.volume ?? "",
     (loss.mountPaths ?? []).join(t("common.sep")),
+    rollouts.some(
+      ({ workload, actions, replicas }) =>
+        workload.kind === loss.workload?.kind &&
+        workload.name === loss.workload.name &&
+        actions.includes("scale") &&
+        !!replicas,
+    ),
   )
 
 function Line({ health, children }: { health: Health; children: ReactNode }) {
@@ -77,11 +85,12 @@ export function DataLosses({
     (loss) => !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
   )
   if (losses.length === 0) return null
+  const lines = new Set(losses.map((loss) => lossText(t, loss, preview?.rollouts ?? [])))
   return (
     <ul className="flex flex-col gap-1.5" aria-label={t("preview.dataLoss")}>
-      {losses.map((loss) => (
-        <Line key={JSON.stringify(loss)} health="fail">
-          {lossText(t, loss)}
+      {[...lines].map((line) => (
+        <Line key={line} health="fail">
+          {line}
         </Line>
       ))}
     </ul>
