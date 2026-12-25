@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::id::ObjectKey;
 use zeabur_model::{
-    ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
+    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
@@ -554,6 +554,16 @@ pub enum Change {
     /// label. A plan's dry run then returns that warning. Refused when the Namespace has a warn
     /// label.
     WarnRestricted,
+    /// Skip a suggestion for some services of the project, or list it again: the Namespace's
+    /// `zeabur.com/skipped-suggestions` annotation. Refused for a rule that finds what is broken.
+    SkipSuggestion {
+        /// The rule.
+        rule: GapRule,
+        /// The services or objects, as `Kind/name` (`about` in the project's gaps).
+        about: Vec<String>,
+        /// `false` lists it again.
+        skipped: bool,
+    },
     /// Make a scheduled task from a service: a CronJob that runs a command in a copy of one of
     /// its containers (see the `tasks` module).
     #[serde(rename_all = "camelCase")]
@@ -828,7 +838,8 @@ impl Change {
             | Self::Unadopt
             | Self::Details { .. }
             | Self::BuildLimits { .. }
-            | Self::WarnRestricted => PlanClass::Namespace,
+            | Self::WarnRestricted
+            | Self::SkipSuggestion { .. } => PlanClass::Namespace,
             Self::CreateProject { .. } => PlanClass::CreateProject,
             Self::DeleteProject => PlanClass::DeleteProject,
             Self::ForceDeleteProject => PlanClass::ForceDeleteProject,
@@ -877,13 +888,10 @@ impl Change {
                 name,
                 owned,
                 ..
-            } => {
-                let workload = crate::owned::workload_of(resource, name).is_some();
-                ChangeReads {
-                    made: *owned && !workload,
-                    ..none
-                }
-            }
+            } => ChangeReads {
+                made: *owned && crate::owned::workload_of(resource, name).is_none(),
+                ..none
+            },
             Self::Env { .. }
             | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }
@@ -935,6 +943,7 @@ impl Change {
             | Self::CreateProject { .. }
             | Self::Details { .. }
             | Self::WarnRestricted
+            | Self::SkipSuggestion { .. }
             | Self::ScheduleTask { .. }
             | Self::RunTask { .. }
             | Self::EditTask { .. }

@@ -20,7 +20,6 @@ const kinds = [
   "expired",
   "changed",
   "managed",
-  "plan-expired",
   "system-namespace",
   "invalid",
   "refused",

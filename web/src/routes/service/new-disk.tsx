@@ -9,6 +9,7 @@ import { PlaceField } from "@/components/disks/place-field"
 import { FormField } from "@/components/form-field"
 import { useDeploy } from "@/components/plan/deploy"
 import { useReplaceDowntime } from "@/components/plan/draft-words"
+import { WhatHappens } from "@/components/plan/what-happens"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
 import { newDiskSize, StorageClassField } from "@/components/storage-class"
@@ -127,7 +128,7 @@ export function NewDiskDrawer(props: NewDiskProps) {
             <AmountInput dimension="bytes" value={row.size} onChange={setSize} />
           </FormField>
         )}
-        <WhatHappens project={project} service={service} row={row} unlimited={unlimited} />
+        <Effects project={project} service={service} row={row} unlimited={unlimited} />
         <Advanced>
           <Details
             row={row}
@@ -150,7 +151,7 @@ const desired = (service: Service) => service.replicas?.desired ?? 0
 const sharedByReplicas = (service: Service, { accessMode }: VolumeRow) =>
   service.kind === "Deployment" && desired(service) > 1 && accessMode === "ReadWriteOnce"
 
-function WhatHappens({
+function Effects({
   project,
   service,
   row,
@@ -173,16 +174,7 @@ function WhatHappens({
     unlimited ? t("disk.new.shared") : undefined,
     sharedByReplicas(service, row) ? t("disk.new.sameServer", desired(service)) : undefined,
   ].filter((line) => line !== undefined)
-  return (
-    <section aria-label={t("disk.new.happens")} className="flex flex-col gap-2">
-      <span className="type-body font-medium text-main">{t("disk.new.happens")}</span>
-      <ul className="flex list-disc flex-col gap-2 pl-5 type-body text-main marker:text-tertiary">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-    </section>
-  )
+  return <WhatHappens title={t("disk.new.happens")} lines={lines} />
 }
 
 /** The storage class, the names and the access mode of a new disk. */

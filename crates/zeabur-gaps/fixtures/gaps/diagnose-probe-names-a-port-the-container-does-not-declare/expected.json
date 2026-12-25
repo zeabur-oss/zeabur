@@ -1,0 +1,47 @@
+[
+  {
+    "cause": {
+      "key": "diagnosis.probeFailure.cause.liveness",
+      "params": {
+        "container": "api",
+        "count": "12",
+        "output": "strconv.Atoi: parsing \"web\": invalid syntax"
+      }
+    },
+    "container": "api",
+    "evidence": [
+      {
+        "kind": "Event",
+        "name": "api-7d9f8c6b5-1.unhealthy"
+      }
+    ],
+    "fault": {
+      "fixer": "you",
+      "layer": "configuration"
+    },
+    "fix": {
+      "key": "diagnosis.probeFailure.fix.liveness",
+      "params": {
+        "container": "api"
+      }
+    },
+    "kind": "probeFailure",
+    "lastSeenAt": "2026-10-15T11:58:00Z",
+    "pods": [
+      "api-7d9f8c6b5-1"
+    ],
+    "remedy": "setHealthChecks",
+    "severity": "fail",
+    "why": {
+      "key": "diagnosis.probeFailure.why.liveness",
+      "params": {
+        "container": "api",
+        "period": "10",
+        "periodDefault": "true",
+        "threshold": "3",
+        "thresholdDefault": "true",
+        "total": "30"
+      }
+    }
+  }
+]

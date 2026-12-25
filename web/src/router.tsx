@@ -29,6 +29,7 @@ import { route as createForm } from "@/routes/project/create-form.route"
 import { route as createObjects } from "@/routes/project/create.route"
 import { route as createService } from "@/routes/project/create-service.route"
 import { route as changes } from "@/routes/project/changes.route"
+import { route as suggestions } from "@/routes/project/suggestions.route"
 import { route as data } from "@/routes/project/data-page.route"
 import { route as createTemplate } from "@/routes/project/create-template.route"
 import { route as objects } from "@/routes/project/objects.route"
@@ -68,6 +69,7 @@ import { route as settings } from "@/routes/settings.route"
 //   /projects/$project/data                    the project's data: its disks
 //   /projects/$project/settings/members        who can use the project, and with which API tokens
 //   /projects/$project/changes                 who changed what, by day; ?service=Kind/name
+//   /projects/$project/suggestions             settings the services lack; ?service=Kind/name
 //   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
 //                                              its YAML
 //   /projects/$project/create                  every way to deploy a service, with one search
@@ -113,6 +115,7 @@ export const router = createRouter({
     project,
     data,
     changes,
+    suggestions,
     objects,
     createService,
     createTemplate,

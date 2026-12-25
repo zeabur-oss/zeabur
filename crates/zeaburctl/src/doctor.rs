@@ -30,7 +30,7 @@ use std::process::ExitCode;
 
 use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
-use zeabur_api::gaps::GapList;
+use zeabur_api::gaps::{GapList, ListedGap};
 use zeabur_api::projects::namespace::ProjectNamespace;
 use zeabur_api::resources::objects::{ObjectDocument, ObjectList};
 use zeabur_api::views::{CapabilityList, ProjectList, Upgrades, WhoAmI};
@@ -490,24 +490,18 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
             "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
         }
         Fix::InstallComponent { component } => format!("install {component}"),
-        Fix::CreatePolicies { .. } => {
-            "create the project's NetworkPolicy in `zeaburctl ui`".to_owned()
+        Fix::LimitConnections => {
+            "choose who can connect in the project's settings in `zeaburctl ui`".to_owned()
         }
         Fix::FenceStore { store } => {
             format!("create the NetworkPolicy {store} in `zeaburctl ui`")
         }
-        Fix::CreateDatabase { engine, .. } => {
-            format!("create a {engine} database in `zeaburctl ui`, then copy the data into it")
-        }
-        Fix::SetResources { .. }
-        | Fix::AddReadinessCheck { .. }
-        | Fix::AllowConnection { .. }
+        Fix::AllowConnection { .. }
         | Fix::WarnRestricted
         | Fix::BackUpDatabase { .. }
         | Fix::BackUpVolume { .. }
         | Fix::BackUpCluster
         | Fix::SeeVolumeHealth { .. }
-        | Fix::MoveToHttpRoute { .. }
         | Fix::EditRoute { .. }
         | Fix::Manual => "see the suggestion in `zeaburctl ui`".to_owned(),
     };
@@ -525,7 +519,7 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
         Err(problem) => return Check::from_problem(NAME, problem),
     };
     let mut check = Check::new(NAME);
-    for gap in &gaps.items {
+    for ListedGap { gap, .. } in &gaps.items {
         if gap.severity == zeabur_model::Severity::Warning {
             check.raise(Status::Warning);
         }
