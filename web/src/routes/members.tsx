@@ -1,8 +1,10 @@
 import { useState } from "react"
 import UserPlusIcon from "~icons/ph/user-plus"
+import UsersThreeIcon from "~icons/ph/users-three"
 
 import type { Schemas } from "@/api/client"
 import type { SetupLink } from "@/api/members"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { GateTip, gateOf, type Gate } from "@/components/gate"
 import { useAccessLines } from "@/components/members/access"
@@ -236,39 +238,37 @@ function MemberList({
         <FilterField value={query} onChange={setQuery} label={t("members.filter")} />
       ) : null}
       <section aria-label={t("members.everyone")}>
-        <Sheet>
-          {shown.length === 0 ? (
-            <p className="flex min-h-11 items-center px-5 type-body text-secondary">
-              {t(query ? "members.noMatch" : "members.none")}
-            </p>
-          ) : (
-            <>
-              <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
-                <span>{t("members.column.name")}</span>
-                <span>{t("members.column.rights")}</span>
-                <span>{t("members.column.lastSignIn")}</span>
-              </ColumnNames>
-              <FoldedRows
-                items={shown}
-                limit={MEMBERS_SHOWN}
-                keyOf={(row) => ("member" in row ? row.member.username : row.stranger.name)}
-              >
-                {(row) =>
-                  "member" in row ? (
-                    <MemberRow
-                      member={row.member}
-                      rights={rights(row.member)}
-                      links={links && linksOf(row.member, links)}
-                      onOpen={() => onOpen({ kind: "person", member: row.member })}
-                    />
-                  ) : (
-                    <StrangerRow invitation={row.stranger} />
-                  )
-                }
-              </FoldedRows>
-            </>
-          )}
-        </Sheet>
+        {shown.length > 0 ? (
+          <Sheet>
+            <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
+              <span>{t("members.column.name")}</span>
+              <span>{t("members.column.rights")}</span>
+              <span>{t("members.column.lastSignIn")}</span>
+            </ColumnNames>
+            <FoldedRows
+              items={shown}
+              limit={MEMBERS_SHOWN}
+              keyOf={(row) => ("member" in row ? row.member.username : row.stranger.name)}
+            >
+              {(row) =>
+                "member" in row ? (
+                  <MemberRow
+                    member={row.member}
+                    rights={rights(row.member)}
+                    links={links && linksOf(row.member, links)}
+                    onOpen={() => onOpen({ kind: "person", member: row.member })}
+                  />
+                ) : (
+                  <StrangerRow invitation={row.stranger} />
+                )
+              }
+            </FoldedRows>
+          </Sheet>
+        ) : query ? (
+          <NothingFound title={t("members.noMatch")} query={query} onClear={() => setQuery("")} />
+        ) : (
+          <EmptyPage icon={UsersThreeIcon} title={t("members.none")} />
+        )}
       </section>
     </div>
   )

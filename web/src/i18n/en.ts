@@ -559,7 +559,7 @@ export const en = {
   "cluster.sortWorst": "Worst first",
   "cluster.sortName": "Name",
   "cluster.filterNodes": "Filter servers",
-  "cluster.noNodeMatch": (query: string) => `No servers match “${query}”.`,
+  "cluster.noNodeMatch": (query: string) => `No servers match “${query}”`,
   "node.word.notReady": "Not ready",
   "node.memory.parts": "Memory by part",
   "node.memory.system": (bytes: string) => `System ${bytes}`,
@@ -2218,7 +2218,7 @@ export const en = {
   "apiTokens.title": "API tokens",
   "apiTokens.about":
     "CI and programs use a token to work on your projects, so nobody has to sign in.",
-  "apiTokens.none": "No API tokens yet. Create one for a script or CI job.",
+  "apiTokens.none": "No API tokens yet",
   "apiTokens.create": "Create token",
   "apiTokens.createTitle": "Create an API token",
   "apiTokens.name": "Name",
@@ -5112,8 +5112,8 @@ export const en = {
   "members.denied":
     "You don't have the rights to invite or change members. Ask a cluster administrator.",
   "members.filter": "Filter members",
-  "members.none": "No one can sign in yet.",
-  "members.noMatch": "No members match.",
+  "members.none": "No one can sign in yet",
+  "members.noMatch": "No members match",
   "members.you": "(you)",
   "members.role.admin": "Admin account",
   "members.role.member": "Member",
