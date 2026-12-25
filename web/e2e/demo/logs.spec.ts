@@ -55,8 +55,9 @@ test("the search and the level leave their lines, and the menu holds the rest", 
   await page.getByRole("searchbox", { name: "Search logs" }).fill("products")
   await expect(levels.getByRole("button", { name: /^Info/ })).toHaveText(/^Info[1-9]/)
   await levels.getByRole("button", { name: /^Error/ }).click()
-  await expect(page.getByText("No lines match.")).toBeVisible()
-  await levels.getByRole("button", { name: /^All/ }).click()
+  await expect(page.getByText("No lines match")).toBeVisible()
+  await page.getByRole("button", { name: "Show all lines" }).click()
+  await expect(page.getByRole("searchbox", { name: "Search logs" })).toHaveValue("")
 
   const options = page.getByRole("button", { name: "Log options" })
   await expect(lines(page)).toContainText(/\d\d:\d\d:\d\d/)

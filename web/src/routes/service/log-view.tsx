@@ -2,8 +2,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual"
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import ArrowDownIcon from "~icons/ph/arrow-down"
+import ArticleIcon from "~icons/ph/article"
 
 import { Histogram, Segmented } from "@/components/bits"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import { useI18n, useT } from "@/i18n"
 import { parseAnsi } from "@/lib/ansi"
 import { cn } from "@/lib/utils"
@@ -17,13 +19,6 @@ import {
   type Severity,
 } from "@/routes/service/log-lines"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 
 export type Level = "all" | Exclude<Severity, "debug">
 
@@ -32,6 +27,8 @@ export interface LogLook {
   filter: string
   level: Level
   onLevel: (level: Level) => void
+  /** Takes the search and the level away. */
+  onShowAll: () => void
   wrap: boolean
   timestamps: boolean
   /** The lines on screen, for the download in the toolbar. */
@@ -52,6 +49,7 @@ export function LogView({
   filter,
   level,
   onLevel,
+  onShowAll,
   wrap,
   timestamps,
   linesRef,
@@ -83,7 +81,7 @@ export function LogView({
         <Chart lines={lines} matching={matching} />
       </div>
       {shown.length === 0 ? (
-        <NoLines written={rawLines.length > 0} />
+        <NoLines written={rawLines.length > 0} onShowAll={onShowAll} />
       ) : (
         <Lines
           lines={shown}
@@ -171,17 +169,12 @@ function Chart({ lines, matching }: { lines: Line[]; matching: Line[] }) {
   )
 }
 
-function NoLines({ written }: { written: boolean }) {
+function NoLines({ written, onShowAll }: { written: boolean; onShowAll: () => void }) {
   const t = useT()
-  return (
-    <Empty size="sm" className="flex-1">
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind={written ? "no-results" : "empty"} seed="logs" className="w-24" />
-        </EmptyMedia>
-        <EmptyDescription>{t(written ? "logs.noMatch" : "logs.empty")}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+  return written ? (
+    <NothingFound title={t("logs.noMatch")} clear={t("logs.showAll")} onClear={onShowAll} framed />
+  ) : (
+    <EmptyPage icon={ArticleIcon} title={t("logs.empty")} framed />
   )
 }
 

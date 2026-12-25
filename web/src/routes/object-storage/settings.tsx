@@ -42,7 +42,7 @@ export function ObjectStorageSettings({
   const renaming = storeRenaming(store)
   return (
     <div className="flex flex-col gap-6">
-      <ModeSwitch tab="settings" mode={mode} onMode={onMode} />
+      <ModeSwitch mode={mode} onMode={onMode} />
       {mode === "yaml" ? (
         <ObjectYaml project={project} address={storeAddress(store)} />
       ) : (

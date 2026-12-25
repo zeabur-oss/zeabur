@@ -1,31 +1,21 @@
 import { Link } from "@tanstack/react-router"
+import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
+
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import {
-  Empty,
-  EmptyContent,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
+import { EmptyPage } from "@/components/empty-page"
+import { Column } from "@/components/page"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 
 export function NotFound() {
   const t = useT()
   return (
-    <Empty>
-      <EmptyHeader>
-        <EmptyMedia>
-          <Illustration kind="not-found" />
-        </EmptyMedia>
-        <EmptyTitle>{t("common.notFound")}</EmptyTitle>
-      </EmptyHeader>
-      <EmptyContent>
+    <Column>
+      <EmptyPage icon={MagnifyingGlassIcon} title={t("common.notFound")}>
         <Link to="/projects" className={cn(buttonVariants({ variant: "outline" }))}>
           {t("common.backToProjects")}
         </Link>
-      </EmptyContent>
-    </Empty>
+      </EmptyPage>
+    </Column>
   )
 }

@@ -9,6 +9,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
+import { EmptyPage } from "@/components/empty-page"
 import { useT } from "@/i18n"
 import { fixes } from "@/i18n/en-fixes"
 import { invalidText, isRefused, resourceOf, unusable } from "@/lib/status"
@@ -25,7 +26,8 @@ export function permission(verb: string, resource: string, group = ""): string {
 }
 
 /** The catalogue's `fix` is what the line already says; only one written for the occasion is added. */
-function serverSentences(problem: Problem): string[] {
+function serverSentences(problem?: Problem): string[] {
+  if (!problem) return []
   const fix =
     problem.kind === "forbidden" && problem.fix !== fixes["problem.fix.forbidden"]
       ? [problem.fix]
@@ -47,16 +49,8 @@ export function Refused({
   children?: ReactNode
 }) {
   const t = useT()
-  const problem = typeof refusal === "string" ? undefined : refusal
-  const rules =
-    missing ??
-    (problem?.denied
-      ? [permission(problem.denied.verb, problem.denied.resource, problem.denied.group)]
-      : [])
-  const sentences = problem ? serverSentences(problem) : []
-  const status = problem?.kubernetes ?? undefined
-  const details = rules.length > 0 || sentences.length > 0 || status || children
   const sentence = what ? t("refused.rightsFor", what) : t("refused.rights")
+  const details = detailsOf(refusal, missing, children)
   return (
     <div
       data-refused=""
@@ -70,50 +64,114 @@ export function Refused({
               {sentence} {t("refused.ask")}
             </span>
           </p>
-          {details ? (
-            <CollapsibleTrigger variant="disclosure">
-              <CaretRightIcon aria-hidden="true" />
-              {t("refused.details")}
-            </CollapsibleTrigger>
-          ) : null}
+          {details ? <DetailsTrigger /> : null}
         </div>
-        {details ? (
-          <CollapsibleContent>
-            <div className="flex flex-col gap-3 pt-3">
-              <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 font-mono text-xs">
-                {rules.length > 0 ? (
-                  <>
-                    <dt className="text-muted-foreground">{t("refused.missing")}</dt>
-                    <dd className="wrap-anywhere" translate="no">
-                      {rules.join(", ")}
-                    </dd>
-                  </>
-                ) : null}
-                {sentences.length > 0 ? (
-                  <>
-                    <dt className="text-muted-foreground">{t("problem.detail")}</dt>
-                    <dd className="break-words" lang="en">
-                      {sentences.join(" ")}
-                    </dd>
-                  </>
-                ) : null}
-                {status ? (
-                  <>
-                    <dt className="text-muted-foreground">{t("problem.code")}</dt>
-                    <dd>{status.code}</dd>
-                    <dt className="text-muted-foreground">{t("problem.reason")}</dt>
-                    <dd>{status.reason}</dd>
-                    <dt className="text-muted-foreground">{t("problem.message")}</dt>
-                    <dd className="break-words">{status.message}</dd>
-                  </>
-                ) : null}
-              </dl>
-              {children}
-            </div>
-          </CollapsibleContent>
-        ) : null}
+        {details ? <Details {...details} /> : null}
       </Collapsible>
     </div>
+  )
+}
+
+/** In place of a whole page or tab the person may not read. */
+export function RefusedPage({
+  refusal,
+  what,
+  missing,
+  children,
+}: {
+  refusal: Refusal
+  what: string
+  missing?: string[]
+  children?: ReactNode
+}) {
+  const t = useT()
+  const details = detailsOf(refusal, missing, children)
+  return (
+    <div data-refused="">
+      <EmptyPage icon={LockSimpleIcon} title={t("refused.page", what)} text={t("refused.ask")}>
+        {details ? (
+          <Collapsible className="flex w-full max-w-content flex-col items-center">
+            <DetailsTrigger />
+            <Details {...details} />
+          </Collapsible>
+        ) : null}
+      </EmptyPage>
+    </div>
+  )
+}
+
+interface RefusalDetails {
+  rules: string[]
+  sentences: string[]
+  status?: Schemas.Status
+  children?: ReactNode
+}
+
+function deniedRules(problem?: Problem): string[] {
+  const denied = problem?.denied
+  return denied ? [permission(denied.verb, denied.resource, denied.group)] : []
+}
+
+function detailsOf(
+  refusal: Refusal,
+  missing: string[] | undefined,
+  children: ReactNode,
+): RefusalDetails | undefined {
+  const problem = typeof refusal === "string" ? undefined : refusal
+  const rules = missing ?? deniedRules(problem)
+  const sentences = serverSentences(problem)
+  const status = problem?.kubernetes ?? undefined
+  return rules.length > 0 || sentences.length > 0 || status || children
+    ? { rules, sentences, status, children }
+    : undefined
+}
+
+function DetailsTrigger() {
+  const t = useT()
+  return (
+    <CollapsibleTrigger variant="disclosure">
+      <CaretRightIcon aria-hidden="true" />
+      {t("refused.details")}
+    </CollapsibleTrigger>
+  )
+}
+
+function Details({ rules, sentences, status, children }: RefusalDetails) {
+  const t = useT()
+  return (
+    <CollapsibleContent>
+      <div className="flex flex-col gap-3 pt-3 text-left">
+        <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 font-mono text-xs">
+          {rules.length > 0 ? (
+            <>
+              <dt className="text-muted-foreground">{t("refused.missing")}</dt>
+              <dd className="wrap-anywhere" translate="no">
+                {rules.join(", ")}
+              </dd>
+            </>
+          ) : null}
+          {sentences.length > 0 ? (
+            <>
+              <dt className="text-muted-foreground">{t("problem.detail")}</dt>
+              <dd className="break-words" lang="en">
+                {sentences.join(" ")}
+              </dd>
+            </>
+          ) : null}
+          {status ? (
+            <>
+              <dt className="text-muted-foreground">{t("problem.code")}</dt>
+              <dd>{status.code}</dd>
+              <dt className="text-muted-foreground">{t("problem.reason")}</dt>
+              <dd>{status.reason}</dd>
+              <dt className="text-muted-foreground">{t("problem.message")}</dt>
+              <dd className="break-words">{status.message}</dd>
+            </>
+          ) : null}
+        </dl>
+        {children}
+      </div>
+    </CollapsibleContent>
   )
 }
 

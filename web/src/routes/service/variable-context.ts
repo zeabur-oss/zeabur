@@ -27,6 +27,9 @@ export interface Variables {
   targetsOf: (container: string, name: string) => { kind: string; name: string }[]
   /** Whether the search leaves a variable with these words in the list. */
   matches: (...words: (string | null | undefined)[]) => boolean
+  /** What was searched for. */
+  query: string
+  clearQuery: () => void
   openObject: (object: { kind: KeyRef["kind"]; name: string; key?: string }) => void
   disconnect: (container: string, name: string) => void
   /** Asks for the key to move a row's value into. */

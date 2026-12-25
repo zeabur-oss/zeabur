@@ -1,8 +1,8 @@
 import type { ReactNode, Ref } from "react"
-import SearchIcon from "~icons/ph/magnifying-glass"
+import FolderOpenIcon from "~icons/ph/folder-open"
 import UploadIcon from "~icons/ph/upload-simple"
 
-import { Nothing } from "@/components/files/contents"
+import { EmptyPage, NothingFound } from "@/components/empty-page"
 import type { Order } from "@/components/files/entries"
 import { Rows, type Point, type RowsProps } from "@/components/files/list"
 import type { View } from "@/components/files/toolbar"
@@ -21,6 +21,7 @@ export function FolderView({
   cursor,
   renderProblem,
   onChooseFiles,
+  onClearSearch,
   onClear,
   onFolderMenu,
   ...rows
@@ -36,24 +37,22 @@ export function FolderView({
   cursor: number
   renderProblem: (error: unknown) => ReactNode
   onChooseFiles: () => void
+  onClearSearch: () => void
   onClear: () => void
   onFolderMenu: (point: Point) => void
 }) {
   const t = useT()
   const { dropping, folder, id } = rows
   const none = () => {
-    if (read.searching) return <Nothing icon={SearchIcon} title={t("files.notFound", find ?? "")} />
-    if (!takes) return <Nothing icon={UploadIcon} title={t("files.empty")} />
+    if (read.searching)
+      return <NothingFound framed title={t("files.notFound", find ?? "")} onClear={onClearSearch} />
+    if (!takes) return <EmptyPage framed icon={FolderOpenIcon} title={t("files.empty")} />
     return (
-      <Nothing
-        icon={UploadIcon}
-        title={t("files.dropHere")}
-        action={
-          <Button variant="secondary" size="sm" onClick={onChooseFiles}>
-            {t("files.choose")}
-          </Button>
-        }
-      />
+      <EmptyPage framed icon={UploadIcon} title={t("files.empty")} text={t("files.dropHere")}>
+        <Button variant="outline" size="sm" onClick={onChooseFiles}>
+          {t("files.choose")}
+        </Button>
+      </EmptyPage>
     )
   }
   const shown = () => {

@@ -73,6 +73,7 @@ function AllDisks({ servers }: { servers: string[] }) {
   const t = useT()
   const read = useClusterDisks()
   const search = useSearch({ from: "/cluster/disks" })
+  const navigate = useNavigate()
   const [selected, setSelected] = useState<{ disk: ClusterDisk; open: boolean }>()
   if (read.pending) return <LoadingRows label={t("common.loading")} rows={4} />
   const { disks } = read
@@ -89,7 +90,14 @@ function AllDisks({ servers }: { servers: string[] }) {
         search={search}
       />
       <Unread read={read} />
-      <DiskResults total={disks.length} found={found.length} complete={read.complete}>
+      <DiskResults
+        total={disks.length}
+        found={found.length}
+        complete={read.complete}
+        none={{ title: t("disk.cluster.none") }}
+        query={search.q}
+        onClear={() => void navigate({ to: "/cluster/disks", replace: true })}
+      >
         <DiskList
           disks={found}
           nameOf={nameOf}

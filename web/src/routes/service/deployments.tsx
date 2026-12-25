@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
+import { EmptyLine } from "@/components/empty-page"
 import { Ago } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
 import { GateTip, useHereGate } from "@/components/gate"
@@ -15,18 +16,17 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { buildsOf, runsOf, type BuildRun } from "@/model/builds"
-import { activityOf, releasesOf } from "@/model/changes"
+import { releasesOf } from "@/model/changes"
 import { historyOf, type BuildOf, type HistoryRow } from "@/model/deployments"
 import { writerOf } from "@/routes/project/side"
 import type { ServicePlace } from "@/routes/search"
 import { phaseWord, RunRecord, RunRevision, useRunFacts } from "@/routes/service/build-run"
 import { Row } from "@/routes/service/deployment-row"
-import { RecentEvents } from "@/routes/service/deployment-warnings"
 import { useReleaseWords } from "@/routes/service/release-words"
 import { Group } from "@/components/group"
 import { Comparison } from "@/routes/service/release-comparison"
 import { SourceSection, useServiceBuilds } from "@/routes/service/builds"
-import { imageParts, isTask, type Event, type Health, type Service } from "@/model/service"
+import { imageParts, isTask, type Health, type Service } from "@/model/service"
 
 type Release = Schemas.WorkloadRelease
 type ReleaseEntry = Extract<HistoryRow, { kind: "release" }>
@@ -37,12 +37,10 @@ const SHOWN = 10
 export function DeploymentsTab({
   project,
   service,
-  events,
   onTab,
 }: {
   project: string
   service: Service
-  events: Event[]
   onTab: (place: ServicePlace) => void
 }) {
   const t = useT()
@@ -67,7 +65,6 @@ export function DeploymentsTab({
       changes: [{ op: "rollback", workload: { kind: service.kind, name: service.name }, revision }],
     })
   const rows = [...now, ...earlier]
-  const activity = activityOf(events, timeline.data?.items)
 
   return (
     <div className="flex flex-col gap-5">
@@ -109,23 +106,16 @@ export function DeploymentsTab({
       </Group>
       <UnreadHistory
         error={builds.error ?? timeline.error}
-        errors={mergeErrors(builds.errors, timeline.data?.errors ?? [])}
-      />
-      <RecentEvents
-        project={project}
-        service={service}
-        happenings={activity}
-        incomplete={timeline.isError || !readsEvents(timeline.data?.errors)}
-        onEvents={() => onTab("events")}
+        errors={mergeErrors(builds.errors, historyErrors(timeline.data?.errors))}
       />
       {planner.dialog}
     </div>
   )
 }
 
-/** Without the events, no warning is not good news. */
-const readsEvents = (errors: Schemas.Status[] = []) =>
-  !errors.some((error) => error.details?.kind === "events")
+/** The timeline reads events too, which are not in this list. */
+const historyErrors = (errors: Schemas.Status[] = []) =>
+  errors.filter((error) => error.details?.kind !== "events")
 
 function UnreadHistory({ error, errors }: { error: unknown; errors: Schemas.Status[] }) {
   if (error) return <Problem error={error} />
@@ -154,11 +144,7 @@ function NoReleases({
       </div>
     )
   if (!empty) return null
-  return (
-    <p className="px-4 py-4 text-sm text-secondary">
-      {t(isTask(kind) ? "releases.noneTask" : "releases.none")}
-    </p>
-  )
+  return <EmptyLine>{t(isTask(kind) ? "releases.noneTask" : "releases.none")}</EmptyLine>
 }
 
 const rowKey = (entry: HistoryRow) =>
