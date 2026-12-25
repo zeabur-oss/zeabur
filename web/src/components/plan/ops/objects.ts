@@ -4,12 +4,14 @@ import type { Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { type OpsOf, type SentencePlan } from "@/components/plan/ops/op"
 
+type Objects = Pick<SentencePlan, "objects"> | undefined
+
+export const plannedOf = (plan: Objects, kind: string, name: string) =>
+  plan?.objects.find((o) => o.target.kind === kind && o.target.name === name)
+
 /** The plan's field changes of one object. */
-export const fieldsOf = (
-  plan: Pick<SentencePlan, "objects"> | undefined,
-  kind: string,
-  name: string,
-) => plan?.objects.find((o) => o.target.kind === kind && o.target.name === name)?.changes ?? []
+export const fieldsOf = (plan: Objects, kind: string, name: string) =>
+  plannedOf(plan, kind, name)?.changes ?? []
 
 /** Whether the plan's fields under an entry (`env[name=A]`, `data.A`) are all new. */
 function isNew(fields: readonly Schemas.FieldChange[], under: (path: string) => boolean): boolean {
