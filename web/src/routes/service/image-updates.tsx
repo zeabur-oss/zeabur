@@ -71,7 +71,7 @@ function UpdatesForm({ service, updates }: { service: Service; updates: Schemas.
   const { t, locale } = useI18n()
   const readOnly = useReadOnly()
   const [now] = useState(() => new Date())
-  const { before, value: form, set: setForm } = useEdit(formOf(updates, now))
+  const { before, value: form, set: setForm, applied } = useEdit(formOf(updates, now))
   const set = (patch: Partial<UpdateForm>) => setForm({ ...form, ...patch })
   const workload = { kind: service.kind, name: service.name }
   const update = updateOf(updates, form, now)
@@ -92,6 +92,7 @@ function UpdatesForm({ service, updates }: { service: Service; updates: Schemas.
           changes: [{ op: "autoUpdate", workload, update }],
           said: [t("draft.fromTo", t("part.updates"), chosen(before), chosen(form))],
           scope: { ops: ["autoUpdate"], workload },
+          applied,
         }
       : undefined,
   )

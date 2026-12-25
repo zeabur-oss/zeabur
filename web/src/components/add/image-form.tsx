@@ -16,7 +16,7 @@ import { parseQuantity } from "@/lib/amount"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
 import { RegistryLoginFields, useRegistrySecrets } from "@/components/registry-login"
 import { Note, PortField, Toggle } from "@/components/add/built-service"
-import { useDeployOf } from "@/components/plan/deploy"
+import { useDeploy } from "@/components/plan/deploy"
 import { SecurityProfileField } from "@/components/security-profile"
 import { growthWords, newDiskSize, useStorage } from "@/components/storage-class"
 import { useTyped } from "@/lib/typed"
@@ -205,7 +205,7 @@ export function ImageForm({ project, start }: { project: string; start: string }
   const problems = problemsOf(fields)
   const check = useCheck(fields.reading || Object.values(problems).some(Boolean))
   const place = (deployed: string) => serviceLink(project, { kind: "Deployment", name: deployed })
-  const deployment = useDeployOf(project, name, (deployed) => void navigate(place(deployed)))
+  const deployment = useDeploy(project, () => void navigate(place(name)))
   const ask = () => ({
     title: t("add.planImage", name),
     changes: createImageService(service),

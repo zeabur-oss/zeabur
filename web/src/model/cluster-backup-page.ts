@@ -101,6 +101,9 @@ export type CauseKind =
   | "failed"
   | "partial"
   | "paused"
+  | "scheduleRefused"
+  | "missed"
+  | "timesUnknown"
   | "data"
   | "unknown"
   | "waiting"
@@ -113,6 +116,8 @@ export interface Cause {
   /** The storage location that is at fault, by the name the person knows it. */
   location?: { name: string; problem?: Schemas.VeleroLocationProblem }
   since?: string
+  /** The schedule whose times Zeabur can't work out. */
+  schedule?: string
   /** How many projects it stops being backed up, or, for `data`, has failing data. */
   affected: number
   /** The projects with failing data. */
@@ -141,6 +146,8 @@ const KINDS: Record<Data["verdict"]["state"], CauseKind | undefined> = {
   locationUnavailable: "location",
   noSchedule: "noSchedule",
   paused: "paused",
+  scheduleRefused: "scheduleRefused",
+  missed: "missed",
   waiting: "waiting",
   running: "running",
   failed: "failed",
@@ -155,6 +162,9 @@ const TONES: Record<CauseKind, Cause["tone"]> = {
   failed: "fail",
   partial: "warn",
   paused: "warn",
+  scheduleRefused: "fail",
+  missed: "fail",
+  timesUnknown: "idle",
   data: "warn",
   unknown: "idle",
   waiting: "progress",
@@ -171,10 +181,13 @@ const STOPS: readonly CauseKind[] = [
   "failed",
   "partial",
   "paused",
+  "scheduleRefused",
+  "missed",
 ]
 
 function ofVerdict(data: Data): CauseKind {
   const kind = KINDS[data.verdict.state] ?? "unknown"
+  if (kind === "unknown" && data.verdict.schedule) return "timesUnknown"
   if (kind !== "failed") return kind
   const failed = listItems(data.backups)?.find((b) => b.name === data.verdict.backup)
   return failed?.outcome === "partiallyFailed" ? "partial" : kind
@@ -205,6 +218,7 @@ export function causeOf(data: Data, rows: readonly ProjectRow[]): Cause {
       problem: location.problem ?? undefined,
     },
     since: data.verdict.since ?? undefined,
+    schedule: data.verdict.schedule ?? undefined,
     affected: kind === "data" ? failing.length : STOPS.includes(kind) ? stopped.length : 0,
     projects: failing.map((r) => r.project),
   }
@@ -226,6 +240,8 @@ const STEPS: Partial<Record<Cause["kind"], NextStep>> = {
   noLocation: "addLocation",
   noSchedule: "addSchedule",
   paused: "resume",
+  scheduleRefused: "addSchedule",
+  missed: "openVelero",
   failed: "details",
   partial: "details",
   data: "openProject",

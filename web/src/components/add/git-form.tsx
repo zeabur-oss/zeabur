@@ -25,7 +25,7 @@ import {
   type GitSourceState,
 } from "@/components/add/git-source-fields"
 import { useGitHubSource } from "@/components/add/repository-field"
-import { useDeployOf } from "@/components/plan/deploy"
+import { useDeploy } from "@/components/plan/deploy"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import {
@@ -91,10 +91,10 @@ export function GitForm({ project, start }: { project: string; start: string }) 
   const [keyed, setKeyed] = useState<string>()
   const place = (service: string) => serviceLink(project, { kind: "Deployment", name: service })
   const reveal = useDeployKeyReveal(project)
-  const deployment = useDeployOf(project, name, (service) => {
-    if (git.access !== "deployKey") return void navigate(place(service))
-    setKeyed(service)
-    reveal.mutate(service)
+  const deployment = useDeploy(project, () => {
+    if (git.access !== "deployKey") return void navigate(place(name))
+    setKeyed(name)
+    reveal.mutate(name)
   })
   const ask = () => ({
     title: t("add.planGit", name),

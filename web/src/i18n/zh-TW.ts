@@ -792,6 +792,7 @@ export const zhTW: Messages = {
     `${names}${latinEnd(names)}的備份存在 ${place}，刪除專案時 ${place} 也會一起刪除。請先把備份複製到別處，或改用其他 S3 目的地。`,
   "deletion.backupsUnknown": (names) =>
     `無法判斷${latinStart(names)}${names}${latinEnd(names)}的備份存放位置，備份可能會隨專案一起刪除。請先確認備份的 S3 目的地。`,
+  "deletion.projectBackupUnknown": "有叢集備份讀不到，無法確認裡面有沒有這個專案。",
   "deletion.staysBackups": (names) => `${names}${latinEnd(names)}在 S3 的備份會留下。`,
   "deletion.thisProject": "此專案",
   "deletion.resticPassword":
@@ -1626,7 +1627,7 @@ export const zhTW: Messages = {
   "disk.serverFull": (server, share) =>
     `${server ? `${server} ` : "伺服器"}的磁碟已使用 ${share}，用完後應用程式會無法寫入檔案。`,
   "disk.place.copiesOn": (servers) => `${servers} 各存一份`,
-  "disk.place.copies": (n) => `${n === undefined ? "多" : serverCount(n)}台伺服器各存一份`,
+  "disk.place.copies": (n) => `設定為保留${n === undefined ? "多" : ` ${n} `}份資料`,
   "disk.place.servers": (servers, n) =>
     n === 1 ? `只在 ${servers}` : `每個副本的資料在各自的伺服器（${servers}）`,
   "disk.place.oneServer": "只在一台伺服器",
@@ -1676,7 +1677,7 @@ export const zhTW: Messages = {
   "disk.delete.title": (disk) => `刪除 ${disk}`,
   "disk.delete.unused": (service, path) => `${service} 會讀不到 ${path} 裡的檔案。`,
   "disk.delete.restorable": (at) => `最近的備份在${latinStart(at)}${at}，之後可以從備份還原檔案。`,
-  "disk.delete.noBackup": "這個磁碟沒有備份。",
+  "disk.delete.noBackup": "這個磁碟沒有可以還原的備份。",
   "disk.delete.backupUnknown": "無法得知這個磁碟有沒有備份。",
   "disk.delete.understood": (disk, kept) =>
     kept ? `我了解服務會讀不到 ${disk} 裡的檔案` : `我了解 ${disk} 裡的檔案會刪除`,
@@ -2135,7 +2136,7 @@ export const zhTW: Messages = {
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "請填大於 0 的數字",
   "projectSettings.pauseAll": "暫停所有服務",
-  "projectSettings.pauseAllHint": "停止執行，資料和設定都會保留",
+  "projectSettings.pauseAllHint": "服務會停止，之後可以恢復執行",
   "projectSettings.nothingToPause": "目前沒有可以暫停的服務",
   "projectSettings.pause": "暫停",
   "project.menu": "專案的其他操作",
@@ -2252,6 +2253,8 @@ export const zhTW: Messages = {
   "plan.replan": "重新檢查",
   // What an apply that stopped part way had done
   "effects.title": (title) => `沒有全部完成：${title}`,
+  "effects.unknownTitle": (title) => `不確定是否已套用：${title}`,
+  "effects.unknown": "Zeabur 沒有回應，這個變更可能已經套用，也可能還沒有。",
   "effects.list": "已經做了什麼",
   "effects.done.create": "已建立",
   "effects.done.patch": "已修改",
@@ -3126,11 +3129,13 @@ export const zhTW: Messages = {
   "clusterBackups.verdict.locationUnavailable": "Velero 無法連線到備份位置，備份都會失敗。",
   "clusterBackups.verdict.noSchedule": "備份位置已設定，但尚未設定備份排程。",
   "clusterBackups.verdict.paused": "備份已暫停。",
+  "clusterBackups.verdict.scheduleRefused": "備份排程的設定有誤，備份不會執行。",
+  "clusterBackups.verdict.missed": "排程的備份停了。",
   "clusterBackups.verdict.waiting": "備份已設定，尚未執行過。",
   "clusterBackups.verdict.failed": "上一次備份沒有完成。",
   "clusterBackups.verdict.running": "正在備份。",
   "clusterBackups.verdict.ok": "備份依排程執行。",
-  "clusterBackups.verdict.unknown": "有些 Velero 物件讀不到，所以看不出備份狀況。",
+  "clusterBackups.verdict.unknown": "無法確認備份有沒有正常執行。",
   "clusterBackups.sizeUnknown": "無法判斷大小：部分磁碟區備份的內容無法解析",
   "clusterBackups.unreadable": (names) => `無法判斷：${names} 的內容無法解析`,
   "clusterBackups.lastGood": "上一次完整備份",
@@ -3307,6 +3312,9 @@ export const zhTW: Messages = {
   "clusterBackups.cause.failed": "上一次備份失敗",
   "clusterBackups.cause.partial": "上一次備份缺少部分項目",
   "clusterBackups.cause.paused": "排程已暫停",
+  "clusterBackups.cause.scheduleRefused": "排程的設定有誤，備份不會執行",
+  "clusterBackups.cause.missed": "排程的備份停了",
+  "clusterBackups.cause.timesUnknown": (schedule) => `無法確認 ${schedule} 有沒有準時備份`,
   "clusterBackups.cause.data": (n) => `${n} 個專案備份失敗`,
   "clusterBackups.cause.unknown": "有些備份讀不到，無法確認是否都有備份",
   "clusterBackups.cause.waiting": "還沒有完成的備份",
@@ -3384,6 +3392,8 @@ export const zhTW: Messages = {
   "clusterBackups.history.allProjects": "所有專案",
   "clusterBackups.history.backedUp": (what) => `已備份${latinStart(what)}${what}`,
   "clusterBackups.history.partial": "有些項目沒有備份",
+  "clusterBackups.history.restoredPartly": (backup, into) =>
+    `從${latinStart(backup)}${backup} 的備份還原 ${into}，但有些項目沒有還原`,
   "clusterBackups.history.unreadable": "讀不到這筆備份",
   "clusterBackups.history.unknown": "無法確認是否成功",
   "clusterBackups.history.restored": (backup, into) =>
@@ -4126,6 +4136,7 @@ export const zhTW: Messages = {
   "dbBackups.logFailedSince": (at) => `${at} 起沒有記錄到變更`,
   "dbBackups.logFailed": "沒有記錄到變更",
   "dbBackups.runUnread": "讀不到這筆備份，無法確認是否成功。",
+  "dbBackups.elsewhere": "這個備份在之前的存放位置。把存放位置改回去，就能還原。",
   "dbBackups.outcome.failed": "備份失敗",
   "dbBackups.outcome.partiallyFailed": "只備份了一部分",
   "dbBackups.outcome.running": "正在備份",
@@ -4166,6 +4177,8 @@ export const zhTW: Messages = {
   "restore.db.unchanged": (name) => `${name} 照常運作，資料不會變動`,
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
+  "restore.db.placeUnknown":
+    "無法確認備份存放在哪裡。如果備份完成後改過存放位置，還原時會找不到備份。",
   "restore.db.open": "開啟資料庫",
   "restore.db.creating": (name) => `正在建立 ${name}`,
   "restore.db.failed": (name) => `${name} 還原失敗`,
@@ -4352,6 +4365,7 @@ export const zhTW: Messages = {
   "db.restored.keep": (name) => `${name} 不會停止，會繼續保留，不需要時請刪除。`,
   "db.restored.readers": (name, services) => `${services} 正在讀取 ${name}。`,
   "db.restored.noReaders": (name) => `沒有服務讀取 ${name}。`,
+  "db.restored.readersUnknown": (name) => `無法得知哪些服務在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就緒後，才能將服務指向此資料庫。`,
 
   // 用量與歷史
@@ -4810,6 +4824,8 @@ export const zhTW: Messages = {
   "sentence.members.resetSelf.fix": () => "改從帳號頁新增通行密鑰，或請其他管理員處理。",
   "sentence.members.removeSelf": () => "你不能移除自己",
   "sentence.members.removeSelf.fix": () => "請其他管理員移除你。",
+  "sentence.members.notAllRead": (p) =>
+    `無法讀取 ${p.name} 所有的登入方式和登入狀態，所以沒有移除任何東西`,
   "sentence.members.olderLink": (p) => `已產生給 ${p.name} 的新連結，但舊連結可能還能用`,
   "sentence.members.olderLink.fix": () => "再產生一次新連結，舊連結就會失效。",
   "sentence.members.noIssuer": () => "未設定 Zeabur Identity 的網址",
@@ -6029,5 +6045,12 @@ export const zhTW: Messages = {
   "sentence.files.intoItself.fix": () => "請選擇其他資料夾。",
   "sentence.files.tooLong": (p) => `容器還在處理 ${p.path}。`,
   "sentence.files.tooLong.fix": () => "作業會繼續在容器裡進行，請稍後重新整理資料夾查看結果。",
+  "sentence.files.stillWriting": (p) => `${p.path} 還沒取代完成。`,
+  "sentence.files.stillWriting.fix": (p) =>
+    `容器還在寫入新的 ${p.left}。寫完後，刪除舊的項目，再把新的改成原本的名稱。`,
+  "sentence.files.left": (p) => `無法完整取代 ${p.path}。`,
+  "sentence.files.left.fix": (p) => `部分檔案還在 ${p.left}。錯誤訊息：${p.message}`,
+  "sentence.files.changed": (p) => `${p.path} 在移動時有變動。`,
+  "sentence.files.changed.fix": (p) => `現在的內容保留在原處，移動的版本在 ${p.to}。`,
   // files:end
 }
