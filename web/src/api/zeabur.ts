@@ -2920,8 +2920,8 @@ export type BackupCoverage = {
   /** A finished backup of it exists, by any provider, also one older than `points`. */
   backedUp: boolean
   /**
-   * Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
-   * unreadable object may be a schedule or a later run of it.
+   * Why the schedules and runs that name it could not be read, or do not say whether they hold
+   * it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
    */
   errors: Status[]
   /**

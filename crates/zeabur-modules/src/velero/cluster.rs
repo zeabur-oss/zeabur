@@ -85,6 +85,7 @@ use super::crd::{
     PodVolumeBackup, Restore, RestorePhase, RestoreSpec, Schedule, ScheduleSpec,
     StorageLocationPhase,
 };
+use super::holds::Holds;
 use crate::backups::{CoverageState, Outcome};
 use crate::database_standing::missed;
 use crate::{Read, filled, wire_name};
@@ -350,7 +351,7 @@ pub enum Failure {
 }
 
 /// One backup.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = VeleroBackup)]
 pub struct BackupView {
@@ -411,6 +412,9 @@ pub struct BackupView {
     pub error: Option<Status>,
     /// Where its object is on the Objects page.
     pub object: ObjectReference,
+    /// What it takes and leaves out; absent when it does not read.
+    #[serde(skip)]
+    pub spec: Option<BackupSpec>,
 }
 
 impl BackupView {
@@ -440,6 +444,7 @@ impl BackupView {
             reason: None,
             error: Some(error),
             object: super::BACKUPS.object(namespace, name),
+            spec: None,
         }
     }
 
@@ -452,14 +457,15 @@ impl BackupView {
     /// It left a backup in its store: it succeeded, or some items failed.
     #[must_use]
     pub const fn stored(&self) -> bool {
-        matches!(self.outcome, Outcome::Succeeded | Outcome::PartiallyFailed)
+        super::left_a_backup(self.outcome)
     }
 
-    /// Whether it covers `namespace`.
+    /// Whether it holds the project `namespace`.
     #[must_use]
-    pub fn covers(&self, namespace: &str) -> bool {
-        (self.namespaces.is_empty() || self.namespaces.iter().any(|n| n == namespace))
-            && !self.excluded.iter().any(|n| n == namespace)
+    pub fn holds(&self, namespace: &str) -> Holds {
+        self.spec
+            .as_ref()
+            .map_or(Holds::Unclear, |spec| spec.holds_project(namespace))
     }
 }
 
@@ -721,6 +727,7 @@ pub fn schedule(
     let read = object.clone();
     let status = read.status.unwrap_or_default();
     let template = read.spec.template;
+    let fs_backup = template.copies_files() == Holds::Yes;
     let ttl = filled(template.ttl.as_ref());
     let own = name(&object.metadata);
     let last_success = backups
@@ -741,7 +748,7 @@ pub fn schedule(
         ttl,
         namespaces: covered(template.included_namespaces),
         excluded: template.excluded_namespaces.unwrap_or_default(),
-        fs_backup: template.default_volumes_to_fs_backup == Some(true),
+        fs_backup,
         last_backup: status.last_backup.map(|t| t.0),
         validation_errors: status.validation_errors.unwrap_or_default(),
         timing,
@@ -888,9 +895,9 @@ pub fn backup(
             .and_then(|l| l.get(SCHEDULE_LABEL))
             .cloned(),
         location: destination,
-        namespaces: covered(read.spec.included_namespaces),
-        excluded: read.spec.excluded_namespaces.unwrap_or_default(),
-        fs_backup: read.spec.default_volumes_to_fs_backup == Some(true),
+        namespaces: covered(read.spec.included_namespaces.clone()),
+        excluded: read.spec.excluded_namespaces.clone().unwrap_or_default(),
+        fs_backup: read.spec.copies_files() == Holds::Yes,
         failure: failure(phase, location, errors),
         phase: phase.and_then(wire_name),
         outcome: super::outcome(phase),
@@ -913,6 +920,7 @@ pub fn backup(
         error: None,
         object: super::BACKUPS.object(&namespace(&object.metadata), &name),
         name,
+        spec: Some(read.spec),
     }
 }
 

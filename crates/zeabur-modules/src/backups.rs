@@ -198,16 +198,20 @@ pub struct Findings {
     /// Its reads that failed: the targets they may hide a schedule or run of are unknown.
     #[serde(skip)]
     pub unread: Vec<Unread>,
+    /// Its objects that read but do not say whether they hold a target. Its state is then unknown,
+    /// unless an active schedule is known to cover it.
+    #[serde(skip)]
+    pub unclear: Vec<Unread>,
 }
 
-/// A read of a provider's objects that failed, and the targets it may hide a schedule or run of.
+/// What of a provider could not be read or told, and the targets it may be a schedule or run of.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unread {
     /// The provider (module id).
     pub provider: String,
     /// The targets; empty for every target the provider can back up ([`may_cover`]).
     pub targets: Vec<Target>,
-    /// Why the read failed.
+    /// Why.
     pub error: Status,
 }
 
@@ -285,8 +289,8 @@ pub struct Coverage {
     pub points: Vec<Run>,
     /// A finished backup of it exists, by any provider, also one older than `points`.
     pub backed_up: bool,
-    /// Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
-    /// unreadable object may be a schedule or a later run of it.
+    /// Why the schedules and runs that name it could not be read, or do not say whether they hold
+    /// it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
     pub errors: Vec<Status>,
 }
 
@@ -418,7 +422,12 @@ pub fn coverage(targets: &[Target], findings: &[Findings]) -> Vec<Coverage> {
                         .iter()
                         .filter(|u| u.hides(target))
                         .map(|u| u.error.clone());
-                    schedules.chain(runs).chain(unread)
+                    let unclear = f
+                        .unclear
+                        .iter()
+                        .filter(|u| scheduled_by.is_empty() && u.hides(target))
+                        .map(|u| u.error.clone());
+                    schedules.chain(runs).chain(unread).chain(unclear)
                 })
                 .collect::<Vec<_>>();
             let state = state(!scheduled_by.is_empty(), &points, !errors.is_empty());

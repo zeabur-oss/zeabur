@@ -8440,8 +8440,8 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: |-
-            Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
-            unreadable object may be a schedule or a later run of it.
+            Why the schedules and runs that name it could not be read, or do not say whether they hold
+            it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
         points:
           type: array
           items:
@@ -23398,7 +23398,7 @@ components:
           - $ref: "#/components/schemas/ClusterCoverage"
             description: |-
               What the cluster's Velero backups do for the project; absent when Velero could not be
-              read.
+              read, or its backups do not say whether they hold the project.
           - type: "null"
         coverage:
           type: array
