@@ -162,14 +162,31 @@ mod tests {
         assert_eq!(
             body["items"],
             json!([
-                {"namespace": "shop", "workload": {"kind": "StatefulSet", "name": "db"},
-                 "vulnerabilities": {"critical": 2, "high": 0, "medium": 0, "low": 0, "unknown": 0},
-                 "secrets": {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}},
                 {"namespace": "shop", "workload": {"kind": "Deployment", "name": "web"},
                  "vulnerabilities": {"critical": 1, "high": 2, "medium": 0, "low": 0, "unknown": 0},
                  "secrets": {"critical": 1, "high": 0, "medium": 0, "low": 0, "unknown": 0}},
+                {"namespace": "shop", "workload": {"kind": "StatefulSet", "name": "db"},
+                 "vulnerabilities": {"critical": 2, "high": 0, "medium": 0, "low": 0, "unknown": 0},
+                 "secrets": {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}},
             ])
         );
+    }
+
+    #[tokio::test]
+    async fn a_critical_secret_comes_before_a_less_serious_vulnerability() {
+        let cluster = cluster(vec![
+            replica_set("web-1", "1"),
+            secret_report("web-1"),
+            report(("StatefulSet", "db"), "db", &[("HIGH", "zlib")]),
+        ]);
+        let body = get(&cluster, "/api/v1/cluster/vulnerabilities").await;
+        let names: Vec<_> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["workload"]["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["web", "db"]);
     }
 
     #[tokio::test]

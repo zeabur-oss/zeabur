@@ -247,7 +247,11 @@ pub fn by_workload(
             },
         )
         .collect();
-    items.sort_by_key(|item| std::cmp::Reverse((item.vulnerabilities, item.secrets)));
+    items.sort_by_key(|item| {
+        let mut both = item.vulnerabilities;
+        both.add(item.secrets);
+        std::cmp::Reverse(both)
+    });
     items
 }
 
