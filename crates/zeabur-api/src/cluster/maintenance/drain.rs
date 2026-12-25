@@ -151,8 +151,8 @@ pub(crate) async fn preview(
     }))
 }
 
-/// Whether `kubectl drain` evicts the pod: not a DaemonSet's, not a static pod's mirror, not
-/// already being deleted.
+/// Whether draining the node moves or stops the pod: not a DaemonSet's, not a static pod's mirror,
+/// not already being deleted, and not finished.
 fn drained(pod: &Pod) -> bool {
     let meta = &pod.metadata;
     let daemon = controller_of(meta).is_some_and(|o| o.kind == "DaemonSet");
@@ -160,7 +160,9 @@ fn drained(pod: &Pod) -> bool {
         .annotations
         .as_ref()
         .is_some_and(|a| a.contains_key("kubernetes.io/config.mirror"));
-    !daemon && !mirror && meta.deletion_timestamp.is_none()
+    let phase = pod.status.as_ref().and_then(|s| s.phase.as_deref());
+    let finished = matches!(phase, Some("Succeeded" | "Failed"));
+    !daemon && !mirror && !finished && meta.deletion_timestamp.is_none()
 }
 
 fn claims(pod: &Pod) -> Vec<&str> {

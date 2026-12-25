@@ -26,6 +26,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
+import { VulnerableServices } from "@/components/vulnerable-services"
 import { useT } from "@/i18n"
 import { dismissInstall, type Install, installOf, installs, startInstall } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
@@ -261,7 +262,7 @@ function Body({
         <InPlace id={component.id} installation={installation} foreign={install.foreign} />
       ) : null}
       <Settings install={install} fresh={!installation} nameOf={nameOf} />
-      {installation ? <ComponentUsers id={component.id} /> : null}
+      {installation ? <InUse id={component.id} /> : null}
       <ComponentFacts entry={entry} />
       <div className="flex flex-wrap gap-2">
         <a
@@ -282,6 +283,11 @@ function Body({
       </div>
     </>
   )
+}
+
+/** What the component does now: the services it reports on, or the ones that use it. */
+function InUse({ id }: { id: string }) {
+  return id === "trivy-operator" ? <VulnerableServices /> : <ComponentUsers id={id} />
 }
 
 /** Who manages an installed component, and what it does right now. */

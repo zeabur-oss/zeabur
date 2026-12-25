@@ -63,6 +63,7 @@ mod tests {
             }),
             yaml: None,
             generate: BTreeMap::new(),
+            copy_from: None,
         }
     }
 
@@ -124,6 +125,7 @@ mod tests {
             }),
             yaml: None,
             generate: BTreeMap::new(),
+            copy_from: None,
         };
         let error = planned(vec![import(), config_map]).unwrap_err();
         assert_eq!(error.code, "unknown_object");

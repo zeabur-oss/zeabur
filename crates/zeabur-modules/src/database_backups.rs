@@ -4,6 +4,8 @@
 //! the backups are now. Each engine's objects are in its own module's `writes`.
 
 use k8s_openapi::jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
 use zeabur_model::kernel::s3::is_bucket_name;
 
 use crate::backups::Schedule;
@@ -42,14 +44,21 @@ impl Names {
     }
 }
 
-/// When a backup runs, in UTC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The minutes of a day, and of a week.
+const DAY: u32 = 24 * 60;
+const WEEK: u32 = 7 * DAY;
+
+/// When a backup runs, in UTC: daily, or weekly on `day`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[schema(as = BackupTime)]
 pub struct Time {
-    /// Once a week on `day`, else every day.
+    /// Weekly on `day`; daily when false.
     pub weekly: bool,
-    /// The day of the week, 0 for Sunday.
+    /// The day of a weekly backup, Sunday 0.
+    #[schema(maximum = 6)]
     pub day: u32,
-    /// The minute of the day.
+    /// Minutes past midnight.
+    #[schema(maximum = 1439)]
     pub minute: u32,
 }
 
@@ -77,15 +86,26 @@ impl Time {
         }
     }
 
+    /// The time `minutes` later, onto the next day after midnight.
+    #[must_use]
+    pub const fn later(self, minutes: u32) -> Self {
+        let at = (self.day * DAY + self.minute + minutes) % WEEK;
+        Self {
+            weekly: self.weekly,
+            day: at / DAY,
+            minute: at % DAY,
+        }
+    }
+
     /// The first time it runs after `now`.
     #[must_use]
     pub fn next_after(self, now: Timestamp) -> Option<Timestamp> {
-        const DAY: i64 = 24 * 60 * 60;
-        let today = now.as_second().div_euclid(DAY);
+        const SECONDS: i64 = 24 * 60 * 60;
+        let today = now.as_second().div_euclid(SECONDS);
         (today..=today + 7)
             // 1970-01-01 was a Thursday.
             .filter(|day| !self.weekly || (day + 4).rem_euclid(7) == i64::from(self.day))
-            .map(|day| day * DAY + i64::from(self.minute) * 60)
+            .map(|day| day * SECONDS + i64::from(self.minute) * 60)
             .find(|second| *second > now.as_second())
             .and_then(|second| Timestamp::from_second(second).ok())
     }
@@ -175,6 +195,43 @@ impl Target {
     pub fn needs_keys(&self) -> bool {
         self.destination.is_none()
             && (self.access_key.trim().is_empty() || self.secret_key.trim().is_empty())
+    }
+}
+
+/// Where and when a database's backups go now, as the form shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = CurrentDatabaseBackups)]
+pub struct Current {
+    /// The bucket's endpoint; empty for AWS S3.
+    pub endpoint: String,
+    /// The bucket.
+    pub bucket: String,
+    /// The folder in the bucket; empty when the operator names it.
+    pub path: String,
+    /// The region; empty when only the keys Secret holds it.
+    pub region: String,
+    /// When backups run; 03:00 every day when they have no schedule, or one that is neither daily
+    /// nor weekly.
+    pub time: Time,
+    /// How many days of backups stay.
+    pub keep_days: u32,
+}
+
+impl Current {
+    /// The backups of `database`; none when it has nowhere to back up to.
+    #[must_use]
+    pub fn of(database: &Database) -> Option<Self> {
+        database.backups.store.as_ref()?;
+        let target = current_target(database);
+        Some(Self {
+            endpoint: target.endpoint,
+            bucket: target.bucket,
+            path: target.path,
+            region: target.region,
+            time: target.time,
+            keep_days: target.keep_days,
+        })
     }
 }
 

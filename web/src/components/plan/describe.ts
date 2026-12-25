@@ -104,11 +104,16 @@ export interface Description {
   listsRemovals: boolean
 }
 
+export interface SummaryRow {
+  title: string
+  hint?: string
+}
+
 export interface Summary {
   lines: string[]
   action: string
   /** What happens, in rows that take the place of the plan's own list. */
-  rows?: { title: string; hint?: string }[]
+  rows?: SummaryRow[] | ((preview: Schemas.Preview) => SummaryRow[])
 }
 
 /** What a plan of what is left does, object by object: its changes also name what is done. */

@@ -1,11 +1,12 @@
 //! What a plan reads before it edits a Secret: the values of one edited as YAML, read as the
-//! person, and whether the Secrets could be listed.
+//! person, and whether the Secrets could be listed. And the values an apply copies from one
+//! Secret into another.
 
 use std::collections::BTreeMap;
 
-use zeabur_core::problem::Status;
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::{Cluster, ClusterError};
-use zeabur_plan::{Change, DataKind, PlanRequest};
+use zeabur_plan::{Change, DataKind, PlanRequest, SecretValues};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
@@ -62,4 +63,43 @@ pub(super) async fn secret_values(
         }
     }
     Ok(secret_values)
+}
+
+/// The values `copy` names, read as the person.
+///
+/// # Errors
+///
+/// When the person may not read the Secret, or it is gone; `409` when it no longer has a key;
+/// `400` for a value that is not text, which `stringData` cannot hold.
+pub(super) async fn copied_values(
+    cluster: &dyn Cluster,
+    project: &str,
+    copy: &SecretValues,
+) -> Result<Vec<(String, String)>, ApiError> {
+    let name = &copy.secret;
+    let mut found = cluster.reveal_secret(project, name).await.map_err(|e| {
+        read_problem(
+            e,
+            &format!("Secret {name}"),
+            get_read("", "secrets", Some(project), name),
+        )
+    })?;
+    copy.keys
+        .iter()
+        .map(|key| {
+            let value = found.remove(key).ok_or_else(|| {
+                ApiError::from(Problem::new(
+                    Kind::Conflict,
+                    format!("Secret {name} has no key {key} any more. Plan again to see its keys."),
+                ))
+            })?;
+            let value = String::from_utf8(value).ok().ok_or_else(|| {
+                ApiError::from(Problem::new(
+                    Kind::BadRequest,
+                    format!("Key {key} of Secret {name} is not text, so Zeabur does not copy it."),
+                ))
+            })?;
+            Ok((key.clone(), value))
+        })
+        .collect()
 }

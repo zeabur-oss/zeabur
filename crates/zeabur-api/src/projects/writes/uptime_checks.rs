@@ -181,6 +181,7 @@ fn created(project: &str, name: &str, url: &str) -> Result<Change, ApiError> {
         object,
         yaml: None,
         generate: BTreeMap::new(),
+        copy_from: None,
     })
 }
 

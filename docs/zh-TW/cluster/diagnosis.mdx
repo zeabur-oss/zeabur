@@ -76,7 +76,7 @@ kubectl -n shop get events --field-selector involvedObject.name=<副本名稱>
 
 ## 缺少的設定
 
-專案頁和**叢集** → **概覽**的**缺少的設定**，列出現在還沒出事、但容易出事的設定。每一項標**警告**（可能造成停機或資料遺失）或**建議**，附上依據的文件連結，以及**修正**、**安裝**或**設定備份**按鈕。例如：
+**缺少的設定**在專案頁的**需要處理**按**檢視建議**開啟，也在**叢集** → **概覽**。它列出現在還沒出事、但容易出事的設定。每一項標**警告**（可能造成停機或資料遺失）或**建議**，附上依據的文件連結，以及**修正**、**安裝**或**設定備份**按鈕。例如：
 
 - 容器沒有設定 CPU 和記憶體的保留量，或沒有記憶體上限。
 - 服務沒有就緒檢查，「執行中」只代表容器已啟動。
@@ -128,7 +128,7 @@ Kubernetes 預設只保留一小時的事件，更早的事件 kubectl 也查不
 
 ## 執行期警示（Falco）
 
-裝了 Falco 之後，Falco 看到可疑的行為，例如在容器裡開 shell、讀取敏感檔案，就會留下一則警示。服務**概覽**的**執行期警示**列出這個服務的副本的警示，專案頁也看得到。不屬於任何 Namespace 的警示，例如節點本身的程序，會出現在**叢集** → **概覽**的**節點警示**，沒有警示時這個區塊不會出現。
+裝了 Falco 之後，Falco 看到可疑的行為，例如在容器裡開 shell、讀取敏感檔案，就會留下一則警示。服務**概覽**的**執行期警示**列出這個服務的副本的警示，在專案頁，從右上角 **⋯** 選單的**執行期警示**查看。不屬於任何 Namespace 的警示，例如節點本身的程序，會出現在**叢集** → **概覽**的**節點警示**，沒有警示時這個區塊不會出現。
 
 警示存在 falcosidekick 寫的 `PolicyReport`：有 Namespace 的放在那個 Namespace 的 `falco-policy-report`，其他的放在 `ClusterPolicyReport` `falco-cluster-policy-report`。從 Zeabur Catalog 安裝的 Falco 每份報告只留最新的 100 則，所以這裡是近期的警示，不是全部。
 
@@ -140,6 +140,19 @@ kubectl get clusterpolicyreport falco-cluster-policy-report -o yaml
 每則警示在 `results` 裡，`policy` 是 Falco 規則名稱，`severity` 是嚴重程度，`properties` 有副本名稱和 Falco 的原始訊息。誰能讀 `policyreports`，由 Kubernetes 的 RBAC 決定。
 
 要把警示送到 Slack 或信箱，見[把叢集警示送到通知管道](./notifications.mdx)。
+
+## 已知漏洞（Trivy Operator）
+
+裝了 Trivy Operator 之後，它會掃描服務執行的映像檔。服務**概覽**的**漏洞**會依嚴重程度列出找到幾個。按這一列的數字可以看到有漏洞的套件、映像檔裡的版本、修正的版本，以及漏洞公告的連結。不小心留在映像檔裡的密碼和金鑰也會列在這裡。只計算目前這次部署的映像檔。第一次掃描完成之前，這一列不會出現。
+
+想知道該先更新哪些服務，請到**叢集** → **元件**按 **Trivy Operator**，問題最嚴重的服務排在最前面。由 operator 執行的資料庫不在這兩份清單裡。
+
+```sh
+kubectl -n shop get vulnerabilityreports -o wide
+kubectl -n shop get exposedsecretreports -o wide
+```
+
+誰能讀這些報告，由 Kubernetes 的 RBAC 決定。報告滿一天後，Trivy Operator 會重新掃描，所以今天公布的漏洞可能要一天才會出現。
 
 ## 連線檢查
 
