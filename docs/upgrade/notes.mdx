@@ -7,6 +7,121 @@ This page lists each version's breaking changes and what to do before you upgrad
 
 If you're skipping versions, start at the version you run now and read every section up to the version you're moving to. The newest version is at the top.
 
+## v0.3 → v0.4.0
+
+Do these steps in order. Each one says which clusters it's for, and most clusters need only a few.
+
+### Before you upgrade
+
+#### Keep admins on security keys only
+
+Only if you turned on **Security keys only** in **Cluster** → **Settings**. Zeabur Identity no longer reads the old name of this setting. Check whether your cluster still has it:
+
+```sh
+kubectl -n zeabur-identity get configmap zeabur-identity-settings -o jsonpath='{.data.admin-aal3}{"\n"}' --ignore-not-found
+```
+
+If it prints `true`, make sure every admin has a security key or a passkey stored on a single device, then run:
+
+```sh
+kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge -p '{"data":{"admin-sign-in":"device-bound-passkey","admin-aal3":null}}'
+```
+
+Without this step, admins can also sign in with any passkey, or with a password and a code from an authenticator app.
+
+#### Keep a copy of the password of each disk's backups
+
+Only if you back up disks. The password `RESTIC_PASSWORD` in the Secret `<disk>-backup` opens the backups of that disk. In v0.3, setting up a disk's backups again after you stopped them replaced it, and the earlier backups could no longer be opened. v0.4.0 keeps the password.
+
+List the disks that are backed up. Each schedule has the name of its Secret:
+
+```sh
+kubectl get schedules.k8up.io -A
+```
+
+Print each password and store it outside the cluster, for example in a password manager:
+
+```sh
+kubectl -n <project> get secret <disk>-backup -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
+```
+
+### Upgrade Zeabur OSS
+
+Upgrade Zeabur OSS first, as [Upgrade Zeabur OSS](steps.mdx) shows. Then do the steps below.
+
+### After you upgrade
+
+#### Save the projects of each GitHub account once
+
+Only for a cluster that deploys private repositories with a GitHub App. Access to GitHub repositories is now given to a project itself, by its UID. Until you do these steps, builds from private repositories stop. An account that every project can use needs only the first step.
+
+1. Update Zeabur Builder to 0.4.0. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
+2. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**.
+
+If you write `Build` objects yourself, check their repository addresses before you update Zeabur Builder. Version 0.4.0 refuses an address with a user name or password in it. Put them in a Secret, as [Build private repositories](https://github.com/zeabur-oss/builder/blob/main/docs/builds/private-repos.mdx#use-credentialsref) shows.
+
+#### Save the backup settings of each PostgreSQL database once
+
+Only for PostgreSQL databases with backups. A backup now records where it is stored, so you can still find it after you move the backups to another place. Schedules from v0.3 don't record this yet.
+
+In each database, open **Backups** and select **Backup settings** in the header of **Backup history**. Leave everything as it is, select **Change backups**, then check the changes and apply them.
+
+You can still restore the earlier backups, as long as you haven't changed the location since.
+
+#### Limit connections to the log store again
+
+Only if you limited the connections to the log store in v0.3. The old rule also blocks **Request metrics**, so it records no requests. Check whether you have the rule:
+
+```sh
+kubectl -n observability get networkpolicy zeabur-log-store --ignore-not-found
+```
+
+If it's listed, delete it:
+
+```sh
+kubectl -n observability delete networkpolicy zeabur-log-store
+```
+
+Then open **Cluster** → **Overview** and select **Limit connections** under **Suggestions**. Until you do, every replica in the cluster can connect to the log store.
+
+#### Check the sessions of members whose sign-in you reset
+
+Only if you reset the sign-in of a member in v0.3, or removed a member. If Zeabur OSS couldn't read all of their sessions, it reported success and a session could stay open. List the sessions as a cluster administrator:
+
+```sh
+kubectl -n zeabur-identity get grants.identity.zeabur.com \
+  -o custom-columns=NAME:.metadata.name,USER:.spec.user,CREATED:.metadata.creationTimestamp
+```
+
+Look for the member's username with a time before the reset or the removal. To end such a session, delete it:
+
+```sh
+kubectl -n zeabur-identity delete grants.identity.zeabur.com <name>
+```
+
+#### Repair disk backups that you set up twice
+
+Only if you stopped the backups of a disk in v0.3 and set them up again, and they have failed since. The new password doesn't open the storage that the earlier backups are in.
+
+- **You have a copy of the earlier password:** put it back as `RESTIC_PASSWORD` in the Secret `<disk>-backup`. The earlier backups open again, and new ones go to the same folder.
+- **You have no copy:** the earlier backups can't be opened. Stop the backups and set them up again with another folder, so that new backups run.
+
+#### Delete what v0.3 leaves behind
+
+Deleting or stopping something now removes only what Zeabur OSS made for it. Two kinds of objects from v0.3 don't say who made them, so they stay behind:
+
+- **The PodConfig of a disk's backups.** After you stop the backups of a disk that you set up in v0.3, delete it before you set them up again:
+
+  ```sh
+  kubectl -n <project> delete podconfig <disk>-backup
+  ```
+
+- **The Secret of your own certificate**, when you added it together with the service's first domain. After you move that domain to an issuer, delete the Secret that the review says stays:
+
+  ```sh
+  kubectl -n <project> delete secret <secret>
+  ```
+
 ## v0.3.0 → v0.3.2
 
 Only for a cluster with Zeabur Builder. Upgrade Zeabur Builder to 0.3.0 right after you upgrade Zeabur OSS. Until then, folder uploads fail with "Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer", and the image form cannot read built images. Deploys from Git keep working.

@@ -7,6 +7,121 @@ description: 每一版不兼容的变更，以及升级前要先做的事。一�
 
 一次跨好几版升级时，从你当前的版本开始，依次看过到目标版本为止的每一节。新的版本写在最上面。
 
+## v0.3 → v0.4.0
+
+请按顺序操作。每一步都写明了哪些集群需要做，大多数集群只需要做其中几步。
+
+### 升级之前
+
+#### 让管理员继续只能用安全密钥登录
+
+只有在**集群** → **设置**中开启过**只能使用安全密钥**的集群需要做。这项设置换了名称，Zeabur Identity 不再读取旧的名称。先检查集群里还有没有旧的设置：
+
+```sh
+kubectl -n zeabur-identity get configmap zeabur-identity-settings -o jsonpath='{.data.admin-aal3}{"\n"}' --ignore-not-found
+```
+
+如果输出 `true`，先确认每位管理员都有安全密钥，或者只保存在单个设备上的通行密钥，再运行：
+
+```sh
+kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge -p '{"data":{"admin-sign-in":"device-bound-passkey","admin-aal3":null}}'
+```
+
+不做这一步，管理员用任何通行密钥，或者用密码加上验证器 App 的验证码，也能登录。
+
+#### 单独保存每个磁盘的备份密码
+
+只有备份磁盘的集群需要做。磁盘的备份要用 Secret `<磁盘>-backup` 中的 `RESTIC_PASSWORD` 才能打开。在 v0.3 中，停止磁盘备份后再重新设置，这个密码会被换掉，之前的备份就打不开了。v0.4.0 会保留原来的密码。
+
+先列出有备份的磁盘，定时任务的名称就是 Secret 的名称：
+
+```sh
+kubectl get schedules.k8up.io -A
+```
+
+再逐个输出密码，保存到集群以外的地方，例如密码管理工具：
+
+```sh
+kubectl -n <项目> get secret <磁盘>-backup -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
+```
+
+### 升级 Zeabur 开源版
+
+先按照[升级 Zeabur 开源版](steps.mdx)完成升级，再做下面的步骤。
+
+### 升级之后
+
+#### 每个 GitHub 账号的项目列表都要保存一次
+
+只有用 GitHub App 部署私有仓库的集群需要做。把 GitHub 仓库开放给项目时，现在认的是项目的 UID，不是名称。完成下面的步骤之前，私有仓库的构建会停下来。开放给所有项目的账号只需要做第一步。
+
+1. 把 Zeabur Builder 更新到 0.4.0。如果是 Zeabur 开源版安装的，到**集群** → **组件**更新；如果是 Helm、Flux 或 Argo CD 安装的，用那个工具更新。
+2. 打开**集群** → **设置** → **从 GitHub 部署**。账号显示“请确认列表并保存一次”时，点击**选择项目**，确认列表，再点击**检查变更**和**应用**。
+
+如果你自己编写 `Build` 对象，更新 Zeabur Builder 之前，先检查其中的仓库地址。0.4.0 不接受带有用户名或密码的地址，需要改放到 Secret，做法参见[构建私有仓库](https://github.com/zeabur-oss/builder/blob/main/docs/builds/private-repos.mdx#use-credentialsref)。
+
+#### 每个 PostgreSQL 数据库的备份设置都要保存一次
+
+只有开启备份的 PostgreSQL 数据库需要做。备份现在会记录自己存放在哪里，以后更换了存放位置，仍然能找到之前的备份。v0.3 设置的定时备份还不会记录。
+
+到每个数据库的**备份**，在**备份记录**的标题栏点击**备份设置**。什么都不用改，直接点击**更改备份**，看过列出的变更后应用。
+
+更早的备份仍然可以还原，只要之后没有更换过存放位置。
+
+#### 重新限制谁可以连接日志存储服务
+
+只有在 v0.3 中限制过日志存储服务连接的集群需要做。旧的规则也会拦截 **Request metrics**，所以请求数一直没有记录。先检查有没有这条规则：
+
+```sh
+kubectl -n observability get networkpolicy zeabur-log-store --ignore-not-found
+```
+
+如果列出了这条规则，就删除：
+
+```sh
+kubectl -n observability delete networkpolicy zeabur-log-store
+```
+
+接着到**集群** → **概览**，在**建议**中点击**限制连接**。完成之前，集群里的任何副本都能连接日志存储服务。
+
+#### 检查重置过登录的成员还有没有旧的会话
+
+只有在 v0.3 中重置过成员的登录，或移除过成员的集群需要做。那时如果有会话读取不到，Zeabur 开源版仍然会显示成功，旧的会话可能没有结束。用集群管理员的权限列出会话：
+
+```sh
+kubectl -n zeabur-identity get grants.identity.zeabur.com \
+  -o custom-columns=NAME:.metadata.name,USER:.spec.user,CREATED:.metadata.creationTimestamp
+```
+
+找到这位成员的用户名，看有没有创建时间早于重置或移除的会话。如果有，删除后会话就会结束：
+
+```sh
+kubectl -n zeabur-identity delete grants.identity.zeabur.com <名称>
+```
+
+#### 修复设置过两次的磁盘备份
+
+只有在 v0.3 中停止磁盘备份后又重新设置，而且之后备份一直失败时需要做。原因是新的密码打不开存放旧备份的地方。
+
+- **还留着之前的密码：**把密码填回 Secret `<磁盘>-backup` 的 `RESTIC_PASSWORD`。之前的备份就能打开，新的备份也会保存到同一个文件夹。
+- **没有留下密码：**之前的备份已经打不开。先停止备份，再换一个文件夹重新设置，新的备份才会运行。
+
+#### 删除 v0.3 留下的对象
+
+删除或停止一项东西时，现在只会移除 Zeabur 开源版为它创建的对象。v0.3 创建的对象里，有两种没有记录是谁创建的，所以会留下来：
+
+- **磁盘备份的 PodConfig**：停止 v0.3 设置的磁盘备份之后，如果要重新设置，先删除这个对象：
+
+  ```sh
+  kubectl -n <项目> delete podconfig <磁盘>-backup
+  ```
+
+- **你自己的证书的 Secret**：只有和服务的第一个域名一起添加的证书会这样。把这个域名改用签发者的证书之后，删除检查变更时列为保留的 Secret：
+
+  ```sh
+  kubectl -n <项目> delete secret <Secret 名称>
+  ```
+
 ## v0.3.0 → v0.3.2
 
 只有装了 Zeabur Builder 的集群要做。升级 Zeabur 开源版之后，马上把 Zeabur Builder 升到 0.3.0。升级之前，上传文件夹会失败，页面显示“Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer”，镜像表单也读不到构建好的镜像。从 Git 部署不受影响。
