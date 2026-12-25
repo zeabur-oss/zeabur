@@ -82,7 +82,9 @@ test("services can't be paused while it is unknown which databases keep running"
   page,
 }) => {
   await fail(page, "projects/shop/databases")
-  await open(page, "/projects/shop/settings", (main) => expect(failed(main)).toBeVisible())
+  await open(page, "/projects/shop/settings", (main) =>
+    expect(main.getByText(/so the services can't be paused now/)).toBeVisible(),
+  )
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
 })
 
@@ -104,7 +106,7 @@ test("the replicas can't be changed while it is unknown whether a rule sets them
 }) => {
   await fail(page, "projects/shop/scaling")
   await open(page, "/projects/shop/services/Deployment/web?tab=settings", (main) =>
-    expect(failed(main).first()).toBeVisible(),
+    expect(main.getByText(/so the number of replicas can't be changed now/)).toBeVisible(),
   )
   await expect(page.getByRole("textbox", { name: "Replicas" })).toBeDisabled()
 })
@@ -114,7 +116,7 @@ test("the health checks are not shown as unset while the deployments are unread"
 }) => {
   await fail(page, "projects/shop/services/deployment/web/releases")
   await open(page, "/projects/shop/services/Deployment/web?tab=settings", (main) =>
-    expect(failed(main).first()).toBeVisible(),
+    expect(main.getByText("Couldn't read the health checks.")).toBeVisible(),
   )
 })
 
@@ -158,7 +160,7 @@ test("running a task now says that it is unknown whether a run is going", async 
   )
   await page.getByRole("button", { name: "Run now" }).click()
   await expect(page.getByRole("dialog")).toContainText(
-    "Couldn't read whether a run is still going.",
+    "Couldn't check whether the last run has finished.",
   )
 })
 

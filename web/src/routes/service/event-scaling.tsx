@@ -55,8 +55,8 @@ export function useScaling(project: string, service: Service) {
     canCreate: !!data?.canCreate.allowed,
     known: read.state === "known",
     loading: scales(service) && read.state === "loading",
-    /** Why it is not known whether a rule sets the replicas. */
-    error: read.state === "failed" ? read.error : undefined,
+    /** Whether a rule sets the replicas is not known, as the rules could not be read. */
+    unread: read.state === "failed",
   }
 }
 type Rule = ReturnType<typeof useScaling>

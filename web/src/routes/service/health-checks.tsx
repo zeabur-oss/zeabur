@@ -6,7 +6,6 @@ import { releasesQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
-import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import {
   numbered,
@@ -43,11 +42,7 @@ export function HealthCheckRows({
   if (releases.state === "loading")
     return <SettingRow label={t("form.health")} hint={t("common.loading")} />
   if (releases.state === "failed")
-    return (
-      <div className="p-4">
-        <Problem error={releases.error} />
-      </div>
-    )
+    return <SettingRow label={t("form.health")} hint={t("form.healthUnread")} />
   const template = releases.data.items.find((r) => r.current)?.template
   // The first port the Services reach this workload on, for the HTTP and TCP presets.
   const port = endpointsOf(network, service)[0]?.ports[0]

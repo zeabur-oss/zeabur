@@ -2359,6 +2359,8 @@ export const en = {
   "projectSettings.buildInvalid": "Enter a number above 0",
   "projectSettings.pauseAll": "Pause all services",
   "projectSettings.pauseAllHint": "Services stop until you resume them",
+  "projectSettings.pauseUnread":
+    "Couldn't read the databases or object storage, so the services can't be paused now.",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -3035,6 +3037,7 @@ export const en = {
   "releases.compare": "Compare",
   "form.compute": "Compute",
   "form.health": "Health checks",
+  "form.healthUnread": "Couldn't read the health checks.",
   "form.jobs": "Jobs run once. Change their template in YAML.",
   "form.replicas": "Replicas",
   "form.cpuRequest": "Reserved CPU",
@@ -5810,6 +5813,8 @@ export const en = {
   "confirm.servers.useAnother": (service: string, servers: string) =>
     `${service} will run on ${servers} when possible.`,
   "confirm.servers.labels": (labels: string) => `servers labeled ${labels}`,
+  "scaling.unread":
+    "Couldn't read the scaling rules, so the number of replicas can't be changed now.",
   "scaling.title": "By time of day",
   "scaling.none": "For example, more replicas during office hours",
   "scaling.addHours": "Add hours",
@@ -5924,7 +5929,7 @@ export const en = {
   "tasks.resumeTitle": (name: string) => `Resume ${name}`,
   "tasks.settingsHint": "Changes apply from the next run.",
   "tasks.overlapSkips": "A run is still going, and this task is set to skip the new run.",
-  "tasks.runsUnread": "Couldn't read whether a run is still going.",
+  "tasks.runsUnread": "Couldn't check whether the last run has finished.",
   "tasks.replaceStops": (runs: string) =>
     `A run is still going, and this task stops it for a new one: ${runs} stops first.`,
   "confirm.certificateIssuer": (host: string, issuer: string) =>

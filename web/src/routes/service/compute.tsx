@@ -9,7 +9,6 @@ import { GateTip, useGate } from "@/components/gate"
 import { useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { usePlanner } from "@/components/plan/planner"
-import { Problem } from "@/components/problem"
 import { NameRow } from "@/components/rename"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { memoryOf, millicoresOf, type Dimension } from "@/lib/amount"
@@ -57,7 +56,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   const { amount } = useQuantityFormat()
-  const { rule, loading, error } = useScaling(project, service)
+  const { rule, loading, unread } = useScaling(project, service)
   const now = computeOf(service)
   // Two edits, so that a change of an amount does not hold the number of replicas.
   const replicas = useEdit(rule ? String(lowest(rule)) : now.replicas)
@@ -90,11 +89,11 @@ export function ComputeRows({ project, service }: { project: string; service: Se
         <>
           <ReplicasRow
             rule={rule}
-            unknown={loading || error !== undefined}
+            loading={loading}
+            unread={unread}
             replicas={values.replicas}
             onChange={replicas.set}
           />
-          <UnreadRule error={error} />
           <ScalingRow
             project={project}
             service={service}
@@ -120,23 +119,18 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   )
 }
 
-/** Why it is not known whether a rule sets the replicas. */
-const UnreadRule = ({ error }: { error?: Error }) =>
-  error ? (
-    <div className="p-4">
-      <Problem error={error} />
-    </div>
-  ) : null
-
 function ReplicasRow({
   rule,
-  unknown,
+  loading,
+  unread,
   replicas,
   onChange,
 }: {
   rule?: Schemas.ScalingRule
   /** Whether a rule sets the replicas is not known yet, so neither is what an edit changes. */
-  unknown: boolean
+  loading: boolean
+  /** The rules could not be read. */
+  unread: boolean
   replicas: string
   onChange: (replicas: string) => void
 }) {
@@ -145,7 +139,13 @@ function ReplicasRow({
   return (
     <SettingRow
       label={t("form.replicas")}
-      hint={rule ? <OtherwiseHint rule={rule} replicas={replicas} /> : undefined}
+      hint={
+        unread ? (
+          t("scaling.unread")
+        ) : rule ? (
+          <OtherwiseHint rule={rule} replicas={replicas} />
+        ) : undefined
+      }
       error={useProblemWord()(problem)}
       value={replicas}
     >
@@ -154,7 +154,7 @@ function ReplicasRow({
         mono
         inputMode="numeric"
         aria-label={t("form.replicas")}
-        disabled={unknown}
+        disabled={loading || unread}
         aria-invalid={problem !== undefined}
         className="w-full sm:w-28"
         value={replicas}
