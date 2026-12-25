@@ -27,8 +27,8 @@ import {
   type Opening,
 } from "@/model/internet-access"
 import type { ObjectAddress } from "@/api/queries"
+import { Group, GroupRow } from "@/components/group"
 import type { Endpoint } from "@/model/service"
-import { Group, GroupRow } from "@/routes/service/group"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
