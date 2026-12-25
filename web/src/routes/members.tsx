@@ -268,7 +268,7 @@ function MemberList({
             </p>
           ) : (
             <>
-              <ColumnNames className="hidden md:grid md:grid-cols-person">
+              <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
                 <span>{t("members.column.name")}</span>
                 <span>{t("members.column.rights")}</span>
                 <span>{t("members.column.lastSignIn")}</span>

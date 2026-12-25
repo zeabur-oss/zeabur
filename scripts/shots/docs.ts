@@ -94,7 +94,7 @@ test("cluster-components", async ({ page, shot }) => {
 test("notify-channel-add", async ({ page, shot }) => {
   await page.goto("/cluster/settings#cluster-notifications", { waitUntil: "networkidle" })
   await expect(page.locator('#cluster-notifications [data-slot="card"]')).toBeVisible()
-  await page.locator('#cluster-notifications div:has(> p[role="status"]) button').click()
+  await page.locator("#cluster-notifications button").first().click()
   await page.locator('[data-slot="dialog-content"] input[maxlength="30"]').fill("ops-slack")
   await page
     .locator('[data-slot="dialog-content"] input[type="password"]')
@@ -357,14 +357,14 @@ test("project-new", async ({ page, shot }) => {
 // (variables.mdx).
 test("project-details", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  const details = "#project form"
-  await expect(page.locator(details)).toBeVisible()
-  await shot({ clip: details })
+  await page.locator('main button[data-slot="button"]').first().click()
+  await expect(page.locator('[data-slot="dialog-content"] textarea')).toBeVisible()
+  await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("project-network", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  await expect(page.locator("#connections")).toBeVisible()
-  await shot({ clip: "#connections" })
+  await page.locator('main a[href="/cluster/backups"]').waitFor()
+  await shot({ clip: 'main section:has(a[href="/cluster/backups"])' })
 })
 test("shared-variables-use", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {

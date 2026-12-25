@@ -1207,12 +1207,12 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   })
 
   await page.goto(`/projects/${other}/settings`)
-  await page.getByRole("textbox", { name: "Project name" }).fill("Adopted in a test")
-  await page.getByRole("button", { name: "Change icon" }).click()
-  await page.getByRole("button", { name: "Rocket" }).click()
-  await page.keyboard.press("Escape")
-  await page.getByRole("button", { name: "Save details" }).click()
-  await confirmPlan(page, `${other} details`, "Save details")
+  await page.getByRole("button", { name: "Edit", exact: true }).click()
+  const drawer = page.getByRole("dialog", { name: "Name and description" })
+  await drawer.getByRole("textbox", { name: "Name", exact: true }).fill("Adopted in a test")
+  await drawer.getByRole("button", { name: "Rocket" }).click()
+  await drawer.getByRole("button", { name: "Save changes" }).click()
+  await expect(drawer).toHaveCount(0)
   await page.goto(`/projects/${other}`)
   await expect(page.getByRole("navigation", { name: "Project sections" })).toContainText(
     "Adopted in a test",
@@ -1221,12 +1221,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
 
   await page.goto(`/projects/${other}/settings`)
   await page.getByRole("button", { name: "Remove", exact: true }).click()
-  await confirmPlan(
-    page,
-    `Stop showing ${other} as a project`,
-    "Stop showing as a project",
-    "Nothing in it is deleted.",
-  )
+  await confirmPlan(page, `Remove ${other} from Zeabur`, "Remove", "Services keep running")
   await page.goto("/projects")
   await openOthers(page)
   await expect(

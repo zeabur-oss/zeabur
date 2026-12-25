@@ -52,6 +52,8 @@ const backup = (
 ): Schemas.VeleroBackup => ({
   name,
   namespaces: [],
+  excluded: [],
+  fsBackup: false,
   outcome,
   errors: 0,
   warnings: 0,

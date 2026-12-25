@@ -1,6 +1,5 @@
 import { useState } from "react"
 
-import type { Schemas } from "@/api/client"
 import type { SetupLink } from "@/api/members"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { AccessFields, useRoleLine, type Chosen } from "@/components/members/access"
@@ -23,13 +22,10 @@ interface Person {
 export function InviteDrawer({
   members,
   projectRoles,
-  project,
   onClose,
 }: {
   members: readonly Member[]
   projectRoles: boolean
-  /** A project picked to start with, and the role it starts with there. */
-  project?: { name: string; role: Schemas.ProjectRole }
   onClose: () => void
 }) {
   const t = useT()
@@ -37,7 +33,7 @@ export function InviteDrawer({
     username: "",
     displayName: "",
     admin: false,
-    chosen: new Map(project && projectRoles ? [[project.name, project.role]] : []),
+    chosen: new Map(),
   }))
   const [reviewing, setReviewing] = useState(false)
   const [link, setLink] = useState<SetupLink>()

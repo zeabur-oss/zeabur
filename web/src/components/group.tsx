@@ -58,15 +58,18 @@ export function GroupRow({
   title,
   sub,
   mono,
+  lead,
   children,
 }: {
   title: ReactNode
   sub?: ReactNode
   mono?: boolean
+  lead?: ReactNode
   children?: ReactNode
 }) {
   return (
     <div className="flex min-h-14 min-w-0 items-center gap-3 px-4 py-2.5">
+      {lead}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span
           className={cn(

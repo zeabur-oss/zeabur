@@ -268,8 +268,9 @@ test("a domain nobody checked has no mark of health", async ({ page }) => {
 
 test("isolating a project says what it does to other projects", async ({ page }) => {
   await page.goto("/projects/shop/settings")
+  await page.getByRole("button", { name: "Edit: Connections from other projects" }).click()
   await page.getByRole("button", { name: "Isolate", exact: true }).click()
-  const review = page.getByRole("dialog")
+  const review = page.getByRole("dialog").last()
   await expect(review).toContainText("Other projects can then no longer reach")
   await expect(review.getByRole("button", { name: "Isolate", exact: true })).toBeVisible()
 })

@@ -3,9 +3,9 @@ title: Delete a project
 description: Delete a project's namespace and everything in it. Check which data will remain before you confirm.
 ---
 
-A project is a Kubernetes namespace. In the **Danger zone** of a project's **Settings**, click **Delete project**. Zeabur OSS deletes that namespace and everything in it: services, databases, volumes, settings, and secrets, as `kubectl delete namespace` does. Deletion can't be undone; only a backup brings the project back.
+A project is a Kubernetes namespace. At the bottom of a project's **Settings**, click **Delete** in the **Delete project** row. Zeabur OSS deletes that namespace and everything in it: services, databases, volumes, settings, and secrets, as `kubectl delete namespace` does. Deletion can't be undone; only a backup brings the project back.
 
-To stop showing a namespace in Zeabur OSS without deleting anything, use **Remove from Zeabur OSS** in the same place. It removes the project label only.
+To stop showing a namespace in Zeabur OSS without deleting anything, use **Remove from Zeabur** in the same place. It removes the project label only.
 
 ## Before you start
 
@@ -19,21 +19,22 @@ To stop showing a namespace in Zeabur OSS without deleting anything, use **Remov
 
 ### Check what goes with the project
 
-After you click **Delete project**, the review has two sections. **Goes with the project** covers everything in the project, including anything added after you opened the review. It lists:
+The review lists everything in the project. Anything added after you opened it is deleted too.
 
 - The services, by name.
-- Each database, with the time of its last backup.
-- Each volume, with the time of its last backup and whether its data stays. When the volume's PersistentVolume is set to `Retain`, the data stays in that PersistentVolume; `Delete` deletes it. When Zeabur OSS can't read the PersistentVolume, it reads the StorageClass's `reclaimPolicy`. If it can't read either, it says it can't tell.
-- The tool replicas you opened for the project. They run in `zeabur-terminals`; Zeabur OSS deletes them after the namespace.
+- The volumes, and which of them keep their data. When a volume's PersistentVolume is set to `Retain`, the data stays in that PersistentVolume; `Delete` deletes it. When Zeabur OSS can't read the PersistentVolume, it reads the StorageClass's `reclaimPolicy`. If it can't read either, it says it can't tell.
+- Domains, variables, and secrets.
+- The kubectl terminal you opened in the project. Its replica runs in `zeabur-terminals`; Zeabur OSS deletes it after the namespace.
+- The cluster backup the project can be restored from, if there is one.
 
-A database or volume with no successful backup in the last day shows **Back up first**. Click it to review the backup instead. Apply the backup, wait for it to finish, then come back to delete the project. This button uses the same **Back up now** action as the database page and volume backups. It appears only for databases and volumes with backups already configured.
+**Not backed up in the last day** lists the databases and volumes with no successful backup in that time. Click **Back up first** next to one to review the backup instead. Apply the backup, wait for it to finish, then come back to delete the project. This button uses the same **Back up now** action as the database page and volume backups. It appears only for databases and volumes with backups already configured.
 
 </Step>
 <Step>
 
 ### Check what stays
 
-**Stays** lists the backups in S3 and everything outside the project, such as other projects and cluster settings.
+Backups in S3 stay, and the review names the databases and volumes they belong to. If the bucket itself is in this project, a warning says so.
 
 K8up volume backups need their restic password to restore. The password is stored in a secret in the project (for example, `data-redis-0-backup`), which is deleted with the project. To restore those volumes later, save a copy before deleting:
 
@@ -117,7 +118,7 @@ Log and usage history are also kept by project name. In a new project with the s
 
 ## Restore a project from a backup
 
-In **Cluster** → **Backups**, select a backup from before the deletion in the **Backups** list, then click **Restore deleted project** (**New project from backup** while the original project still exists). See [Back up and restore a cluster](../cluster/backups.mdx#restore-from-a-backup) for the steps.
+In **Cluster** → **Backups**, the **Projects** table lists the deleted project while it still has backups. Click **Restore** on its row. See [Back up and restore a cluster](../cluster/backups.mdx#restore-from-a-backup) for the steps.
 
 Databases' and volumes' own S3 backups also remain. In a new project, you can [restore as a new database](../deploy/databases.mdx#restore-to-a-new-database-and-switch-services) or [restore files from a backup](./volumes.mdx#restore-files-from-a-backup).
 

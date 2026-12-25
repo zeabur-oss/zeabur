@@ -12,7 +12,7 @@ import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { failedRunOf } from "@/model/recent"
 import type { Service } from "@/model/service"
-import { Group } from "@/routes/service/group"
+import { Group } from "@/components/group"
 import { parseLine } from "@/routes/service/log-lines"
 
 const LINES = 6

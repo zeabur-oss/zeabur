@@ -11,7 +11,7 @@ import { shortPodName, statusOf, type Event, type Service } from "@/model/servic
 import { activityTone, warningTone } from "@/model/severity"
 import { writerOf } from "@/routes/project/side"
 import { happeningKey, Row } from "@/routes/service/deployment-row"
-import { Group } from "@/routes/service/group"
+import { Group } from "@/components/group"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import {
   Collapsible,
