@@ -50,7 +50,7 @@ Dragonfly 的授權為 `Apache-2.0 AND BUSL-1.1`。選用前閱讀表單顯示�
 
 本機磁碟上的副本只在那個節點執行。節點停機時，那個副本要等節點回來才會再啟動，其他副本繼續運作。節點的磁碟壞掉時，那個副本的資料也一起不見。已經建立的資料庫維持原本的儲存類別。
 
-![新增 PostgreSQL 的表單，填好名稱、版本、副本數與儲存空間，並提醒只有一個副本](../images/shots/database-form.avif)
+![新增 PostgreSQL 的表單，填好版本、儲存空間、位置與名稱，勾選讓 web 使用，並提醒只有一個副本、故障時沒有其他副本接手](../images/shots/database-form.avif)
 
 </Step>
 <Step>
@@ -85,6 +85,8 @@ Dragonfly 的授權為 `Apache-2.0 AND BUSL-1.1`。選用前閱讀表單顯示�
 ![PostgreSQL 資料庫 orders 的概覽](../images/shots/database-overview.avif)
 
 在資料庫**概覽**按**檢視連線資訊**會打開**連線**分頁，**連線資訊**列出叢集內的位址。需要手動設定應用程式時，複製**主機**、**連接埠**、**資料庫**與**使用者名稱**。有讀取機密變數權限時，也可以複製**密碼**，或按**顯示**查看。最後從應用程式寫入並讀回一筆測試資料，確認連線與權限。
+
+![orders 資料庫的連線分頁，列出正在使用它的服務 api，以及從叢集內連線的資訊](../images/shots/database-connection.avif)
 
 ## 設定 S3 備份
 

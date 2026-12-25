@@ -41,7 +41,7 @@
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-rollout-dark.avif"><img src="docs/images/readme-rollout-light.avif" alt="正在更新的服務，有用量，以及一個瀏覽器打不開的網域"></picture><br><b>更新、用量和網域</b>：更新到哪一步、CPU 和記憶體的用量與上限，以及每個網域能不能打開。</td>
 </tr>
 <tr>
-<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-database-dark.avif"><img src="docs/images/readme-database-light.avif" alt="PostgreSQL 資料庫：狀態、只有一個執行個體又沒有備份的警告，以及連線方式"></picture><br><b>資料庫</b>：附上連線資訊，沒有備援時會提醒你。</td>
+<td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-database-dark.avif"><img src="docs/images/readme-database-light.avif" alt="PostgreSQL 資料庫：狀態、私有位址、密碼、備份、已用空間和最近狀況"></picture><br><b>資料庫</b>：附上連線資訊，沒有備援時會提醒你。</td>
 <td width="50%"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-cluster-dark.avif"><img src="docs/images/readme-cluster-light.avif" alt="叢集頁：Kubernetes 版本已停止支援，主機的記憶體和磁碟快用完"></picture><br><b>叢集</b>：Kubernetes 支援期限、主機記憶體和磁碟不足的警告、備份、通知和元件。</td>
 </tr>
 </table>

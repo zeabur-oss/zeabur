@@ -50,7 +50,7 @@ Dragonfly 的许可证为 `Apache-2.0 AND BUSL-1.1`。选用前阅读表单显�
 
 本地磁盘上的副本只在那个节点运行。节点停机时，那个副本要等节点恢复才会再启动，其他副本继续运行。节点的磁盘损坏时，那个副本的数据也一起丢失。已经创建的数据库保持原来的存储类。
 
-![新增 PostgreSQL 的表单，已填写名称、版本、副本数和存储空间，并提醒只有一个副本](../images/shots/database-form.avif)
+![新增 PostgreSQL 的表单，已填写版本、存储空间、位置和名称，勾选让 web 使用，并提醒只有一个副本，故障时没有其他副本接手](../images/shots/database-form.avif)
 
 </Step>
 <Step>
@@ -85,6 +85,8 @@ Dragonfly 的许可证为 `Apache-2.0 AND BUSL-1.1`。选用前阅读表单显�
 ![PostgreSQL 数据库 orders 的概览](../images/shots/database-overview.avif)
 
 在数据库**概览**点击**查看连接信息**会打开**连接**标签页，**连接信息**列出集群内的地址。需要手动配置应用时，复制**主机**、**端口**、**数据库**和**用户名**。有读取机密变量的权限时，也可以复制**密码**，或点击**显示**查看。最后从应用写入并读回一条测试数据，确认连接和权限。
+
+![orders 数据库的连接标签页，列出正在使用它的服务 api，以及从集群内连接的信息](../images/shots/database-connection.avif)
 
 ## 配置 S3 备份
 

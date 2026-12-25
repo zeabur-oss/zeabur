@@ -50,7 +50,7 @@ If the cluster has more than one kind of storage, the form asks for a **Location
 
 A replica on a local disk runs only on that node. When the node is down, that replica starts again only after the node is back, and the other replicas keep running. When the node's disk is lost, that replica's data is lost with it. Databases that already exist keep their storage class.
 
-![New PostgreSQL form with the name, version, replica count, and storage filled in, and a warning about using only one replica](../images/shots/database-form.avif)
+![New PostgreSQL form with the version, storage, location and name filled in, web selected to use it, and a note that nothing takes over if the one replica fails](../images/shots/database-form.avif)
 
 </Step>
 <Step>
@@ -85,6 +85,8 @@ The database's page opens. Wait for **Running**, and check the replica count. If
 ![Overview of the orders PostgreSQL database](../images/shots/database-overview.avif)
 
 **See connection details** in the database's **Overview** opens the **Connection** tab, where **Connection details** shows the address inside the cluster. To configure an app manually, copy the **Host**, **Port**, **Database**, and **Username**. If you have permission to read secrets, copy the **Password** too, or select **Reveal** to see it. Then write a test record from the app and read it back to verify the connection and permissions.
+
+![The Connection tab of the orders database, with the api service that uses it and the connection details inside the cluster](../images/shots/database-connection.avif)
 
 ## Set up S3 backups
 
