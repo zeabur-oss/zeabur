@@ -82,7 +82,7 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use futures_util::StreamExt as _;
-use zeabur_core::names::{LABEL_PROJECT, is_reserved_namespace};
+use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
@@ -152,7 +152,7 @@ pub(crate) async fn list(
             Some(ProjectSummary {
                 id: id::project(&name),
                 origin: ObjectReference::complete("v1", "Namespace", None, &name),
-                system: is_reserved_namespace(&name),
+                system: is_system_namespace(&name),
                 details: ProjectDetails::from_annotations(namespace.metadata.annotations.as_ref()),
                 name,
                 adopted,

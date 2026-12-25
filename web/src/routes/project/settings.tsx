@@ -218,11 +218,7 @@ function ShownRow({ namespace }: { namespace: Schemas.ProjectNamespace }) {
       title={t("projectSettings.shown")}
       sub={namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")}
     >
-      {namespace.adopted ? (
-        <AdoptButton namespace={namespace.name} adopted label={t("projectSettings.removeAction")} />
-      ) : namespace.system ? null : (
-        <AdoptButton namespace={namespace.name} adopted={false} />
-      )}
+      {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
     </GroupRow>
   )
 }

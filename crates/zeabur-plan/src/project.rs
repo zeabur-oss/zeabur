@@ -33,8 +33,7 @@
 //!
 //! The namespaces Kubernetes keeps for itself (`kube-` prefix,
 //! [`zeabur_model::kernel::names::is_system_namespace`]) are never adopted, nor the ones only
-//! cluster administrators may use ([`admin_only_namespace`]): node shells, API tokens and S3
-//! destinations.
+//! cluster administrators may use ([`admin_only_namespace`]): node shells and API tokens.
 //!
 //! [rfc6902-add]: https://www.rfc-editor.org/rfc/rfc6902#section-4.1
 //! [k8s-psa-labels]: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces

@@ -117,14 +117,14 @@ describe("adopting and letting go, as a plan", () => {
   test("a system namespace's refusal is told by its type, and reviewing again cannot help", () => {
     const f = failureOf(english, "en", {
       type: "/problems/system-namespace",
-      title: "This namespace is reserved",
+      title: "Kubernetes keeps this namespace for itself",
       status: 422,
       detail: "kube-system is a namespace Kubernetes keeps for its own components.",
       fix: en["problem.fix.system-namespace"],
       kind: "system-namespace",
       summary: { key: "problem.summary.system-namespace", params: { name: "kube-system" } },
     })
-    expect(f.title).toBe("kube-system is reserved for Kubernetes or Zeabur.")
+    expect(f.title).toBe("kube-system belongs to Kubernetes itself.")
     expect(f.review).toBe(false)
   })
 })

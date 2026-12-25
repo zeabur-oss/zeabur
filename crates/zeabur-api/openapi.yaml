@@ -18528,7 +18528,7 @@ components:
           description: What those pods reserve.
         system:
           type: boolean
-          description: A namespace Kubernetes (`kube-` prefix) or Zeabur keeps for itself.
+          description: A namespace Kubernetes keeps for itself (`kube-` prefix).
         unlimited:
           $ref: "#/components/schemas/Unlimited"
           description: Pods that set no limit.
@@ -22871,7 +22871,7 @@ components:
               Absent when the review failed or is incomplete.
           system:
             type: boolean
-            description: Kubernetes (`kube-` prefix) or Zeabur keeps it for itself; it cannot be adopted.
+            description: Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted.
       description: A project's Namespace.
     ProjectObjectStorage:
       type: object
@@ -23105,8 +23105,8 @@ components:
           system:
             type: boolean
             description: |-
-              The namespace is one Kubernetes (`kube-` prefix) or Zeabur keeps for itself, which cannot
-              be adopted.
+              The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
+              adopted.
           workloads:
             oneOf:
             - $ref: "#/components/schemas/Loaded_ProjectWorkloads"

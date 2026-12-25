@@ -93,16 +93,3 @@ test("the link of a build that ran out of memory opens the build's limits", asyn
   await page.keyboard.press("Escape")
   await expect(drawer).toBeHidden()
 })
-
-test("a project that is a reserved namespace offers only to stop being one", async ({ page }) => {
-  await page.route("**/api/v1/projects/lab/namespace", async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), system: true } })
-  })
-  await page.goto("/projects/lab/settings")
-  const main = page.getByRole("main")
-  await expect(main).toContainText("Kubernetes or Zeabur keeps this namespace for its own use")
-  await expect(main.getByRole("button", { name: "Delete" })).toHaveCount(0)
-  await main.getByRole("button", { name: "Remove", exact: true }).click()
-  await expect(page.getByRole("dialog")).toBeVisible()
-})

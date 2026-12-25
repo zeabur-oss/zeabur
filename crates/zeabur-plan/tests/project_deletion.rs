@@ -407,14 +407,6 @@ mod tests {
                 "zeabur_namespace",
             ),
             (
-                "the S3 destinations'",
-                namespace(
-                    "zeabur-s3-destinations",
-                    &json!({"zeabur.com/project": "true"}),
-                ),
-                "zeabur_namespace",
-            ),
-            (
                 "a component's",
                 namespace(
                     "traefik",

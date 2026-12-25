@@ -154,40 +154,6 @@ mod tests {
         );
     }
 
-    /// The keys of every S3 destination are in this namespace. One that became a project before it
-    /// was reserved still opens, and can stop being one.
-    #[tokio::test]
-    async fn the_s3_destinations_namespace_can_only_stop_being_a_project() {
-        const NAME: &str = "zeabur-s3-destinations";
-        let cluster = cluster();
-        cluster.update(|s| {
-            s.namespaces
-                .push(namespace(NAME, &json!({"zeabur.com/project": "true"})));
-        });
-        let app = app(&cluster);
-        let project = format!("/api/v1/projects/{NAME}");
-        let (status, body) = send(&app, "GET", &project, None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let (status, body) = send(&app, "GET", &format!("{project}/namespace"), None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(
-            (&body["adopted"], &body["system"]),
-            (&json!(true), &json!(true))
-        );
-
-        let (status, applied) = plan_and_apply(&app, NAME, json!([{"op": "unadopt"}])).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        let listed = summary(&app, NAME).await;
-        assert_eq!(
-            (&listed["adopted"], &listed["system"]),
-            (&json!(false), &json!(true))
-        );
-
-        let (status, problem) = plan_and_apply(&app, NAME, json!([{"op": "adopt"}])).await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-        assert_eq!(problem["type"], "/problems/system-namespace");
-    }
-
     #[tokio::test]
     async fn a_refused_patch_names_the_right_to_ask_for() {
         let cluster = cluster();

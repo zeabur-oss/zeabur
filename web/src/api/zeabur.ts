@@ -5504,7 +5504,7 @@ export type NamespaceUsage = {
   pods: number
   /** What those pods reserve. */
   requests: ResourceList
-  /** A namespace Kubernetes (`kube-` prefix) or Zeabur keeps for itself. */
+  /** A namespace Kubernetes keeps for itself (`kube-` prefix). */
   system: boolean
   /** Pods that set no limit. */
   unlimited: Unlimited
@@ -13029,8 +13029,8 @@ export type ProjectSummary = ProjectDetails & {
   /** The namespace. */
   origin: ObjectReference
   /**
-   * The namespace is one Kubernetes (`kube-` prefix) or Zeabur keeps for itself, which cannot
-   * be adopted.
+   * The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
+   * adopted.
    */
   system: boolean
   workloads?: LoadedProjectWorkloads | null
@@ -13106,7 +13106,7 @@ export type ProjectNamespace = ProjectDetails &
      * @nullable
      */
     readOnly?: boolean | null
-    /** Kubernetes (`kube-` prefix) or Zeabur keeps it for itself; it cannot be adopted. */
+    /** Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted. */
     system: boolean
   }
 

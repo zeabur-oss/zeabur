@@ -52,7 +52,7 @@ use crate::handlers::{AppState, Person};
 use crate::writes::{ClusterWrite, WriteTarget};
 
 /// The namespace the destinations are kept in.
-pub const NAMESPACE: &str = zeabur_core::names::S3_DESTINATIONS_NAMESPACE;
+pub const NAMESPACE: &str = "zeabur-s3-destinations";
 pub use zeabur_model::kernel::s3::{KEYS, LABEL};
 const ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
 const SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";

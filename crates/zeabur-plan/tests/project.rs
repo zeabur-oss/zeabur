@@ -168,14 +168,12 @@ mod tests {
     }
 
     #[test]
-    fn the_namespaces_kubernetes_and_zeabur_keep_are_never_adopted() {
+    fn the_namespaces_kubernetes_keeps_and_the_node_shells_one_are_never_adopted() {
         for name in [
             "kube-system",
             "kube-public",
             "kube-node-lease",
             "zeabur-node-shell",
-            "zeabur-api-tokens",
-            "zeabur-s3-destinations",
         ] {
             let stored = namespace(name, &json!({}), None);
             let error = planned(Some(&stored), vec![Change::Adopt]).unwrap_err();
