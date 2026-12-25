@@ -72,6 +72,6 @@ fn removes_host(object: &PlannedObject) -> bool {
 
 /// Whether a policy that let pods in begins to shut them off.
 fn shuts_off(object: &PlannedObject) -> bool {
-    let isolating = |side: &Option<_>| side.as_ref().is_some_and(isolates);
-    isolating(&object.after) && !isolating(&object.before)
+    let isolating = |side: Option<&_>| side.is_some_and(isolates);
+    isolating(object.after.as_ref()) && !isolating(object.before.as_ref())
 }

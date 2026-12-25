@@ -1,5 +1,5 @@
 //! The OpenAPI v3 documents of the in-memory cluster: the built-in kinds as k8s-openapi describes
-//! them, from Kubernetes' published document, and the custom kinds of [`State::definitions`].
+//! them, from Kubernetes' published document, and the custom kinds of `State::definitions`.
 
 use k8s_openapi::Resource;
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
@@ -10,21 +10,21 @@ use k8s_openapi::api::core::v1::{
 };
 use k8s_openapi::api::networking::v1::{Ingress, NetworkPolicy};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
+use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::from_value;
 
-use super::State;
 use crate::kind_schema::{Components, Document, GroupVersionKind, KindSchema, Schema};
 
 /// The schema of `kind`, by the same selection as from kube-apiserver.
 pub(super) fn kind_schema(
-    state: &State,
+    definitions: &[CustomResourceDefinition],
     kind: &GroupVersionKind,
 ) -> Result<Option<KindSchema>, serde_json::Error> {
     let mut document = builtin()?;
-    if let Some(schema) = custom(state, kind)? {
+    if let Some(schema) = custom(definitions, kind)? {
         document
             .components
             .schemas
@@ -84,9 +84,11 @@ fn describe<K: Resource + JsonSchema>(
 }
 
 /// The schema a CustomResourceDefinition gives `wanted`, with the metadata of every object.
-fn custom(state: &State, wanted: &GroupVersionKind) -> Result<Option<Schema>, serde_json::Error> {
-    let described = state
-        .definitions
+fn custom(
+    definitions: &[CustomResourceDefinition],
+    wanted: &GroupVersionKind,
+) -> Result<Option<Schema>, serde_json::Error> {
+    let described = definitions
         .iter()
         .map(|definition| &definition.spec)
         .filter(|spec| spec.group == wanted.group && spec.names.kind == wanted.kind)

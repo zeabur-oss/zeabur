@@ -1080,7 +1080,10 @@ impl Cluster for MemoryCluster {
             if state.forbidden_resources.contains("/openapi/v3") {
                 return Err(forbidden("/openapi/v3"));
             }
-            kind_schemas::kind_schema(&state, kind).map_err(|e| ClusterError::Decode(e.to_string()))
+            let definitions = state.definitions.clone();
+            drop(state);
+            kind_schemas::kind_schema(&definitions, kind)
+                .map_err(|e| ClusterError::Decode(e.to_string()))
         })
     }
 

@@ -68,8 +68,8 @@ pub struct Input<'a> {
 pub fn place(input: &Input<'_>) -> ProjectPlacement {
     let objects = Objects::new(input);
     let links = links(input, &objects);
-    let placer = Placer::new(input.snapshot, &objects, &links);
-    let roots = placer.roots();
+    let reach = Placer::new(input.snapshot, &objects, &links);
+    let roots = reach.roots();
     let mut generated = objects.generated();
     let none = Vec::new();
     let roots_of = |name: &LocalObjectRef| roots.get(name).unwrap_or(&none);
@@ -111,7 +111,7 @@ pub fn place(input: &Input<'_>) -> ProjectPlacement {
                     .map(|owner| ObjectKey::owner(&node.key.namespace, owner))
                     .map(|owner| local(objects.listed(&owner))),
                 generated: generated.remove(name).unwrap_or_default(),
-                unplaced: (!has_place).then(|| placer.unplaced(name, node)),
+                unplaced: (!has_place).then(|| reach.unplaced(name, node)),
             }
         })
         .collect();
@@ -289,25 +289,22 @@ impl<'p, 'a> Placer<'p, 'a> {
         if let Some((object, field_path)) = named(RelationTarget::Missing) {
             return UnplacedReason::Missing { object, field_path };
         }
-        let selects = self.selects(name, node);
-        let names = ties(name, node)
+        let selects_nothing = self.selects_nothing(name, node);
+        let can_name = ties(name, node)
             .iter()
             .any(|tie| tie.field_path.is_some() && tie.kind != RelationKind::Owner);
-        if names && selects.is_none() {
+        if can_name && selects_nothing.is_none() {
             return UnplacedReason::NamesNothing;
         }
         let kinds = self.objects.unread_of(kinds_naming(name, node));
         if !kinds.is_empty() {
             return UnplacedReason::UnreadKinds { kinds };
         }
-        selects.map_or(UnplacedReason::NotReferenced, |field_path| {
-            UnplacedReason::SelectsNothing { field_path }
-        })
+        selects_nothing.unwrap_or(UnplacedReason::NotReferenced)
     }
 
-    /// The field with the selector of `name`, `Some(None)` when its kind selects without one;
-    /// `None` when it selects nothing by design.
-    fn selects(&self, name: &LocalObjectRef, node: &Node<'_>) -> Option<Option<String>> {
+    /// Why `name` has no place when it selects objects; `None` when it selects nothing by design.
+    fn selects_nothing(&self, name: &LocalObjectRef, node: &Node<'_>) -> Option<UnplacedReason> {
         let has_selector = match (name.group.as_str(), name.kind.as_str()) {
             (Service::GROUP, Service::KIND) => self
                 .snapshot
@@ -327,10 +324,14 @@ impl<'p, 'a> Placer<'p, 'a> {
                 return parent
                     .selects
                     .is_some()
-                    .then(|| parent_path(parent).map(str::to_owned));
+                    .then(|| UnplacedReason::SelectsNothing {
+                        field_path: parent_path(parent).map(str::to_owned),
+                    });
             }
         };
-        has_selector.then(|| Some("spec.selector".to_owned()))
+        has_selector.then(|| UnplacedReason::SelectsNothing {
+            field_path: Some("spec.selector".to_owned()),
+        })
     }
 }
 

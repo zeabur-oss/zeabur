@@ -37,7 +37,8 @@ pub struct ListedKind {
     pub kind: &'static str,
     /// Its plural resource name.
     pub resource: &'static str,
-    api_version: &'static str,
+    /// Its API group and version, as an object writes them.
+    pub api_version: &'static str,
 }
 
 const fn listed<K: Resource>() -> ListedKind {

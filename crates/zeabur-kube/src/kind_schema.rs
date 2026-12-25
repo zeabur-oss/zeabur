@@ -10,10 +10,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 
 use crate::port::ClusterError;
 use crate::request;
+
+/// One of the values that a field may have.
+#[expect(clippy::disallowed_types, reason = "a value is of the field's type")]
+pub type EnumValue = serde_json::Value;
 
 /// The path of the index, and of every document it lists.
 const INDEX: &str = "/openapi/v3";
@@ -81,19 +86,15 @@ pub struct Schema {
     /// The format of a string or number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
-    /// What kube-apiserver sets when the field is left out.
-    #[expect(clippy::disallowed_types, reason = "a value is of the field's type")]
+    /// Set when kube-apiserver fills in a field that is left out.
     #[serde(default, skip_serializing)]
-    pub default: Option<serde_json::Value>,
+    pub default: Option<IgnoredAny>,
     /// Whether `null` is a value too, as OpenAPI 3.0 writes it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub nullable: bool,
     /// The only values.
-    ///
-    /// Edge: a value is of the field's type.
-    #[expect(clippy::disallowed_types, reason = "a value is of the field's type")]
     #[serde(rename = "enum", default, skip_serializing_if = "Vec::is_empty")]
-    pub values: Vec<serde_json::Value>,
+    pub values: Vec<EnumValue>,
     /// The fields that a person must write.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub required: Vec<String>,
