@@ -5953,6 +5953,7 @@ export const zhCN: Messages = {
   "preview.pendingRestart": (name) => `${name} 重新启动前会继续使用旧的值。`,
   "preview.downtime": "会有短暂的时间没有副本提供服务。",
   "preview.interrupts": "可能短暂中断。",
+  "plan.loss.understood": "我了解这些数据会丢失",
   "preview.dataLoss": "会丢失的数据",
   "preview.loss.claimDeleted": (claim, paths) =>
     `会删除磁盘 ${claim}${paths ? `，以及 ${paths} 里的数据` : ""}。`,
@@ -5960,8 +5961,8 @@ export const zhCN: Messages = {
     `${name} 把 ${paths || volume} 放在临时空间，替换副本时会清空。`,
   "preview.loss.container": (name, paths) =>
     `${name} 的 ${paths} 里的数据，因为没有存在磁盘上。请先导出。`,
-  "preview.loss.statefulSet": (name, claim) =>
-    `${name} 会一并删除从 ${claim} 创建的磁盘和里面的数据。`,
+  "preview.loss.statefulSet": (name) => `${name} 的磁盘会删除，里面的数据也会丢失。`,
+  "preview.loss.removedReplicas": (name) => `${name} 移除的副本，磁盘会删除，里面的数据也会丢失。`,
   "preview.removals": "会移除的设置",
   "preview.removal": (path, name) => `会从 ${name} 移除 ${path}，当前是`,
   "preview.leftOut": "（你编辑时没有保留）",

@@ -133,6 +133,20 @@ function RefusedPlan({
 const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
   warnings.flatMap((w) => (w.type === "claimDataMayBeLost" ? [w.claim] : []))
 
+/** The rows of the ask's own summary. */
+function AskedRows({ ask, plan }: { ask: PlanAsk; plan: Schemas.PlanResponse }) {
+  const asked = ask.summary?.rows ?? []
+  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
+  if (rows.length === 0) return null
+  return (
+    <Card variant="list">
+      {rows.map(({ title, hint }) => (
+        <GroupRow key={title} title={title} sub={hint} />
+      ))}
+    </Card>
+  )
+}
+
 function PlanSays({
   project,
   ask,
@@ -160,18 +174,13 @@ function PlanSays({
         alerted={!grouped && !description.risk && plan.risk.level === "high"}
       />
     )
-  const asked = ask.summary?.rows ?? []
-  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
+  const losses = <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
+  const first = losesData(plan)
   return (
     <div className="flex flex-col gap-4 empty:hidden">
-      {rows.length > 0 ? (
-        <Card variant="list">
-          {rows.map(({ title, hint }) => (
-            <GroupRow key={title} title={title} sub={hint} />
-          ))}
-        </Card>
-      ) : null}
-      <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
+      {first ? losses : null}
+      <AskedRows ask={ask} plan={plan} />
+      {first ? null : losses}
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )
@@ -232,7 +241,7 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
     : {}
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const confirmation = useConfirmation(project, ask)
+  const confirmation = useConfirmation(project, ask, plan.data)
 
   const confirm = () => {
     const reviewed = plan.data
@@ -318,7 +327,7 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
   const action = (
     <ApplyButton
       plan={plan}
-      calm={!!ask.summary?.rows}
+      high={confirmation.high}
       unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
@@ -327,13 +336,23 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
   return { compact: light || !!intro, title, intro, cancel, conclusion, content, action }
 }
 
-/** What the person does before the plan can be applied: the ask's tick, else the name to type. */
-function useConfirmation(project: string, ask: PlanAsk) {
+/** Whether the plan loses data that is more than scratch space. */
+const losesData = ({ preview }: Schemas.PlanResponse) =>
+  preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
+
+/** What the person does before the plan can be applied: the ask's tick, else the name to type. An
+ * ask with its own summary and no tick gets one when its plan loses data. */
+function useConfirmation(project: string, ask: PlanAsk, plan?: Schemas.PlanResponse) {
+  const t = useT()
   const [ticked, setTicked] = useState(false)
   const [typed, setTyped] = useState("")
-  const { tick } = ask
+  const summed = !!ask.summary?.rows
+  const unsaid = summed && !ask.tick && !!plan && losesData(plan)
+  const high = unsaid || (!summed && cutsOff(plan?.risk))
+  const tick = unsaid ? () => t("plan.loss.understood") : ask.tick
   if (tick)
     return {
+      high,
       missing: !ticked,
       field: (plan: Schemas.PlanResponse) => (
         <label className="mt-4 flex items-start gap-2.5 type-body text-main">
@@ -344,6 +363,7 @@ function useConfirmation(project: string, ask: PlanAsk) {
     }
   const name = typedName(ask.changes, project)
   return {
+    high,
     missing: awaitsName(ask.changes, typed, project),
     field: () =>
       name === undefined ? null : <TypeName name={name} typed={typed} onType={setTyped} />,
@@ -396,14 +416,13 @@ const cutsOff = (risk?: Schemas.Risk) =>
 /** The plan's apply button; none for a plan the cluster refused. */
 function ApplyButton({
   plan,
-  calm,
+  high,
   unconfirmed,
   label,
   onClick,
 }: {
-  plan: { data?: Schemas.PlanResponse; isError: boolean; isFetching: boolean }
-  /** Its rows already say what is at risk. */
-  calm: boolean
+  plan: { data?: unknown; isError: boolean; isFetching: boolean }
+  high: boolean
   unconfirmed: boolean
   label: string
   onClick: () => void
@@ -412,7 +431,7 @@ function ApplyButton({
   return (
     <Button
       size="sm"
-      variant={!calm && cutsOff(plan.data?.risk) ? "destructive" : "default"}
+      variant={high ? "destructive" : "default"}
       disabled={!plan.data || plan.isFetching || unconfirmed}
       onClick={onClick}
     >

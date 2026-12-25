@@ -2389,11 +2389,12 @@ export const en = {
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
   "pauseAll.keeps": "Data and settings stay",
   "pauseAll.keepsHint": "Resume each service on its own page later",
-  "pauseAll.scheduled": (s: string) => `${s} still runs on schedule`,
+  "pauseAll.scheduled": (s: string, n: number) =>
+    `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
   "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings",
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again`,
-  "pauseAll.others": (s: string) => `${s} keeps running`,
+  "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here",
   "unadopt.runs": "Services keep running, and their domains still open.",
   "unadopt.others": "Other members won't see this project either",
@@ -6593,6 +6594,7 @@ export const en = {
   "preview.pendingRestart": (name: string) => `${name} keeps the old value until it restarts.`,
   "preview.downtime": "Nothing serves for a moment.",
   "preview.interrupts": "It may be down briefly.",
+  "plan.loss.understood": "I understand that this data is lost",
   "preview.dataLoss": "Data this loses",
   "preview.loss.claimDeleted": (claim: string, paths: string) =>
     `Deletes the disk ${claim}${paths ? ` and what is in ${paths}` : ""}.`,
@@ -6600,8 +6602,10 @@ export const en = {
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
   "preview.loss.container": (name: string, paths: string) =>
     `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
-  "preview.loss.statefulSet": (name: string, claim: string) =>
-    `${name} deletes the disks it made from ${claim}, with their data.`,
+  "preview.loss.statefulSet": (name: string) =>
+    `The disks of ${name} are deleted with all their data.`,
+  "preview.loss.removedReplicas": (name: string) =>
+    `The disks of the removed replicas of ${name} are deleted with all their data.`,
   "preview.removals": "Settings this removes",
   "preview.removal": (path: string, name: string) => `Removes ${path} from ${name}, now`,
   "preview.leftOut": "(left out of your edit)",
