@@ -55,8 +55,8 @@ describe("objectPlace", () => {
   })
 })
 
-test("deleting an object from its page names the version that was read", () => {
+test("deleting an object from its page names the one on the screen", () => {
   const address = { group: "apps", version: "v1", resource: "deployments", name: "web" }
-  const origin = { kind: "Deployment", name: "web", resourceVersion: "41" }
-  expect(deletionShown(address, { origin })).toMatchObject({ resourceVersion: "41" })
+  const origin = { kind: "Deployment", name: "web", uid: "u-1" }
+  expect(deletionShown(address, { origin })).toMatchObject({ uid: "u-1" })
 })

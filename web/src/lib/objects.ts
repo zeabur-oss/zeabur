@@ -92,6 +92,6 @@ export function deletionShown(
     op: "delete",
     resource: { group, version, resource },
     name,
-    resourceVersion: object.origin.resourceVersion,
+    uid: object.origin.uid,
   }
 }

@@ -490,6 +490,10 @@ pub enum Change {
         /// for an object it just created; when left out, the version the plan reads.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resource_version: Option<String>,
+        /// The `metadata.uid` of the object the person saw, so that one that has its name by now
+        /// is not deleted in its place; when left out, whichever object the plan reads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uid: Option<String>,
         /// For a workload: also delete what only the service uses, its Kubernetes Services,
         /// routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
         /// For any other object, such as a database: also delete what Zeabur made for it and

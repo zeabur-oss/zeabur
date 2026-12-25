@@ -5052,10 +5052,8 @@ export const zhCN: Messages = {
     "在你自己的终端里运行 kubectl 和 helm，使用的是和 Zeabur 同一份 kubeconfig。",
   "sentence.problem.summary.edit.changedSince": (p) => `你开始编辑之后，有人改了 ${p.field}。`,
   "sentence.problem.edit.fix.changedSince": () => "先复制要保留的内容，放弃更改后再编辑一次。",
-  "sentence.problem.summary.delete.changedSince": (p) =>
-    `在这期间，${p.name} 有变动或已经换成另一个。`,
-  "sentence.problem.delete.fix.changedSince": () =>
-    "关闭这个窗口，确认对象目前的状态后再删除一次。",
+  "sentence.problem.summary.delete.replaced": (p) => `${p.name} 已经删除，现在是另一个同名的对象。`,
+  "sentence.problem.delete.fix.replaced": () => "关闭这个窗口，先确认新的对象再决定要不要删除。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已经有名为 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "请刷新页面，此端口可能已经开放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>

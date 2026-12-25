@@ -581,7 +581,7 @@ pub(crate) async fn get(
         failed_condition,
         secret_data,
         origin: ObjectReference {
-            resource_version: object.metadata.resource_version.clone(),
+            uid: object.metadata.uid.clone(),
             ..ObjectReference::complete(
                 &reference.api_version(),
                 &reference.kind,

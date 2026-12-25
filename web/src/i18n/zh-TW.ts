@@ -5070,10 +5070,8 @@ export const zhTW: Messages = {
     "在你自己的終端機執行 kubectl 和 helm，用的是和 Zeabur 同一份 kubeconfig。",
   "sentence.problem.summary.edit.changedSince": (p) => `你開始編輯之後，有人改了 ${p.field}。`,
   "sentence.problem.edit.fix.changedSince": () => "先複製要保留的內容，捨棄變更後再編輯一次。",
-  "sentence.problem.summary.delete.changedSince": (p) =>
-    `在這期間，${p.name} 有變動或已經換成另一個。`,
-  "sentence.problem.delete.fix.changedSince": () =>
-    "關閉這個視窗，確認物件目前的狀態後再刪除一次。",
+  "sentence.problem.summary.delete.replaced": (p) => `${p.name} 已經刪除，現在是另一個同名的物件。`,
+  "sentence.problem.delete.fix.replaced": () => "關閉這個視窗，先確認新的物件再決定要不要刪除。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已經有名為 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "請重新整理頁面，此連接埠可能已經開放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>

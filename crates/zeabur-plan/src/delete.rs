@@ -302,6 +302,31 @@ fn operator_deletes_claims(meta: &ObjectMeta) -> bool {
 }
 
 impl Planner<'_> {
+    /// Refuses the deletion of `name` when it is no longer the object with `uid`, which the person
+    /// saw. A new `resourceVersion` is not enough to tell: each status update makes one.
+    pub(crate) fn refuse_replaced(
+        &self,
+        resource: &ResourceRef,
+        name: &str,
+        uid: &str,
+    ) -> Result<(), PlanError> {
+        let object = self.deletable_object(resource, name)?;
+        if meta_of(&object).is_ok_and(|meta| meta.uid.as_deref() == Some(uid)) {
+            return Ok(());
+        }
+        Err(PlanError {
+            words: Some(Box::new(Words {
+                summary: Message::new("problem.summary.delete.replaced").with("name", name),
+                fix: Message::new("problem.delete.fix.replaced"),
+            })),
+            ..error(
+                ErrorKind::Conflict,
+                "replaced",
+                format!("{name} was deleted, and a new object has its name."),
+            )
+        })
+    }
+
     #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
     #[expect(
         clippy::disallowed_methods,
@@ -370,17 +395,11 @@ impl Planner<'_> {
             && expected != version
             && !done
         {
-            return Err(PlanError {
-                words: Some(Box::new(Words {
-                    summary: Message::new("problem.summary.delete.changedSince").with("name", name),
-                    fix: Message::new("problem.delete.fix.changedSince"),
-                })),
-                ..error(
-                    ErrorKind::Conflict,
-                    "changed_since",
-                    format!("{kind} {name} changed or was replaced after it was read."),
-                )
-            });
+            return Err(error(
+                ErrorKind::Conflict,
+                "changed_since",
+                format!("{kind} {name} changed after version {expected}; review it again."),
+            ));
         }
         let controller = zeabur_graph::controller_of(&meta);
         match controller {

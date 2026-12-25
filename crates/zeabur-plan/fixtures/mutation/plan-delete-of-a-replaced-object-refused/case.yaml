@@ -1,0 +1,9 @@
+description: "A deletion that names the uid of the object on the page is refused once another object has its name."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: networking.k8s.io, version: v1, resource: networkpolicies}
+        name: zeabur-isolate-web
+        uid: np-0
