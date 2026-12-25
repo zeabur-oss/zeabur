@@ -68,7 +68,7 @@ If someone already set another `dedicated` taint on the node with the same effec
 
 ## Label a node
 
-Services can choose nodes by label. Open the server and click **Edit** next to **Labels**. Labels that Kubernetes, K3s, or RKE2 set aren't shown, and a change keeps them. Changing a label doesn't move running replicas. If a service needs a label that you remove, its next replica stays `Pending` until a node has it.
+Services can [choose nodes by label](../configure/service-settings.mdx#choose-the-servers). Open the server and click **Edit** next to **Labels**. Labels that Kubernetes, K3s, or RKE2 set aren't shown, and a change keeps them. Changing a label doesn't move running replicas. If a service needs a label that you remove, its next replica stays `Pending` until a node has it.
 
 ## Take a node down for maintenance
 

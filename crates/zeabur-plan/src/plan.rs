@@ -140,7 +140,7 @@ pub struct ClusterInputs<'a> {
     pub platform_namespaces: bool,
     /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
     /// `None` when the nodes could not be read.
-    pub node_capacity: Option<NodeCapacity>,
+    pub node_capacity: Option<&'a NodeCapacity>,
     /// The nodes a service can be placed on; `None` when they were not read.
     pub servers: Option<&'a [Server]>,
 }

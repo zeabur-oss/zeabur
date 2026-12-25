@@ -283,7 +283,7 @@ mod tests {
         let soft = taint("spot", "true", "PreferNoSchedule");
         let node = json!({"metadata": {"uid": "u"}, "spec": {"podCIDR": "10.0.0.0/24",
                           "taints": [soft]}});
-        let read = std::slice::from_ref(&soft);
+        let read = slice::from_ref(&soft);
         let reserved = with_reservation(read, &own, Some("NoSchedule"));
         let patched = apply_patch(&node, &taint_node(&node, &reserved).unwrap()).unwrap();
         assert_eq!(patched["spec"]["taints"], json!([soft, own]));
@@ -303,7 +303,7 @@ mod tests {
             ..own.clone()
         };
         assert_eq!(
-            with_reservation(std::slice::from_ref(&own), &own, Some("NoExecute")),
+            with_reservation(slice::from_ref(&own), &own, Some("NoExecute")),
             [now]
         );
     }
@@ -372,12 +372,9 @@ mod tests {
         let own = own_taint("vps-3", "u");
         let gpu = taint("nvidia.com/gpu", "present", "NoSchedule");
         let one = vec![toleration_of(&own)];
-        assert!(admitted(
-            std::slice::from_ref(&one),
-            std::slice::from_ref(&own)
-        ));
-        assert!(!admitted(std::slice::from_ref(&one), &[own.clone(), gpu]));
-        assert!(!admitted(&[one, Vec::new()], std::slice::from_ref(&own)));
+        assert!(admitted(slice::from_ref(&one), slice::from_ref(&own)));
+        assert!(!admitted(slice::from_ref(&one), &[own.clone(), gpu]));
+        assert!(!admitted(&[one, Vec::new()], slice::from_ref(&own)));
         assert!(!admitted(&[], &[own]), "a kind without the field is not");
     }
 

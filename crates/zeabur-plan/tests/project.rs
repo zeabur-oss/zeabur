@@ -384,7 +384,7 @@ mod tests {
                     ..Reads::default()
                 },
                 cluster: ClusterInputs {
-                    node_capacity: capacity,
+                    node_capacity: capacity.as_ref(),
                     ..ClusterInputs::default()
                 },
                 ..Input::new(&snapshot, "2026-10-15T00:00:00Z")

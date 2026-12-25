@@ -245,6 +245,7 @@ pub fn places(api_version: &str, kind: &str) -> bool {
 }
 
 /// The choice `object` makes now; `None` when its rules say more than a choice can.
+#[must_use]
 #[expect(
     clippy::disallowed_types,
     reason = "a workload of any kind, as kube-apiserver answered it"
@@ -393,6 +394,10 @@ pub struct ServersChange {
     pub choice: ServerChoice,
 }
 
+#[expect(
+    clippy::multiple_inherent_impl,
+    reason = "the planner's change kinds are split across modules by area"
+)]
 impl Planner<'_> {
     pub(crate) fn servers(&mut self, change: &ServersChange) -> Result<(), PlanError> {
         let ServersChange {
@@ -483,7 +488,7 @@ mod tests {
         }
     }
 
-    fn deployment(pod: Value) -> Value {
+    fn deployment(pod: &Value) -> Value {
         json!({"spec": {"template": {"spec": pod}}})
     }
 
@@ -497,7 +502,7 @@ mod tests {
 
     #[test]
     fn every_choice_reads_back_as_it_was_made_and_leaves_no_trace() {
-        let plain = deployment(json!({"containers": []}));
+        let plain = deployment(&json!({"containers": []}));
         let disk = BTreeMap::from([("disk".to_owned(), "ssd".to_owned())]);
         for choice in [
             ServerChoice::All {
@@ -522,7 +527,7 @@ mod tests {
     #[test]
     fn a_chosen_node_is_named_by_its_host_name_and_its_taint_is_tolerated() {
         let object = placed(
-            &deployment(json!({})),
+            &deployment(&json!({})),
             &on(&["vps-2", "vps-3"], Otherwise::Wait),
         );
         let pod = &object["spec"]["template"]["spec"];
@@ -547,7 +552,7 @@ mod tests {
             "tolerations": [{"key": "elsewhere", "operator": "Exists"}],
             "nodeSelector": {"disk": "ssd"},
         });
-        let object = placed(&deployment(pod.clone()), &on(&["vps-1"], Otherwise::Wait));
+        let object = placed(&deployment(&pod), &on(&["vps-1"], Otherwise::Wait));
         let after = &object["spec"]["template"]["spec"];
         for field in ["topologySpreadConstraints", "tolerations"] {
             assert_eq!(after[field], pod[field]);
@@ -564,10 +569,10 @@ mod tests {
 
     #[test]
     fn a_node_selector_is_a_choice_by_label_and_other_operators_are_none() {
-        let by_label = read(&deployment(json!({"nodeSelector": {"disk": "ssd"}})));
+        let by_label = read(&deployment(&json!({"nodeSelector": {"disk": "ssd"}})));
         assert!(matches!(by_label, Some(ServerChoice::Labels { .. })));
         let term = |expression: Value| {
-            deployment(json!({"affinity": {"nodeAffinity": {
+            deployment(&json!({"affinity": {"nodeAffinity": {
                 "requiredDuringSchedulingIgnoredDuringExecution":
                     {"nodeSelectorTerms": [{"matchExpressions": [expression]}]}}}}))
         };
