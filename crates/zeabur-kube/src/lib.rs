@@ -1009,48 +1009,39 @@ contexts:
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_list_is_bound_per_page_not_in_total() {
-        use tokio::io::AsyncWriteExt as _;
-
         use crate::port::Cluster as _;
-        let (listener, url) = listen().await;
-        let server = tokio::spawn(async move {
-            loop {
-                let (mut socket, _) = listener.accept().await.unwrap();
-                tokio::spawn(async move {
-                    while let Some(request) = request(&mut socket).await {
-                        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-                        let token = if request.contains("continue=b") {
-                            ""
-                        } else if request.contains("continue=a") {
-                            "b"
-                        } else {
-                            "a"
-                        };
-                        let body = format!(r#"{{"metadata":{{"continue":"{token}"}},"items":[]}}"#);
-                        let response = format!(
-                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
-                            body.len()
-                        );
-                        socket.write_all(response.as_bytes()).await.unwrap();
-                    }
-                });
-            }
-        });
-        let mut client = own_pool(kube::Config::new(url), POOL_IDLE);
-        client.deadline = std::time::Duration::from_millis(100);
-        let started = std::time::Instant::now();
-        let pods = tokio::time::timeout(PATIENCE, client.cluster_pods(100))
-            .await
-            .expect("the list hung")
-            .unwrap();
+        let page_time = DEADLINE / 3 * 2;
+        let server = tower::service_fn(
+            move |request: http::Request<kube::client::Body>| async move {
+                tokio::time::sleep(page_time).await;
+                let query = request.uri().query().unwrap_or_default();
+                let next = if query.contains("continue=b") {
+                    ""
+                } else if query.contains("continue=a") {
+                    "b"
+                } else {
+                    "a"
+                };
+                let page = serde_json::json!({"metadata": {"continue": next}, "items": []});
+                Ok::<_, std::convert::Infallible>(http::Response::new(kube::client::Body::from(
+                    page.to_string().into_bytes(),
+                )))
+            },
+        );
+        let client = UserClient {
+            client: kube::Client::new(server, "default"),
+            name: None,
+            deadline: DEADLINE,
+        };
+        let started = tokio::time::Instant::now();
+        let pods = client.cluster_pods(100).await.unwrap();
         assert!(!pods.truncated);
         assert!(
-            started.elapsed() > client.deadline,
-            "the pages were not slow"
+            started.elapsed() > DEADLINE,
+            "the whole list fits in one deadline"
         );
-        server.abort();
     }
 
     fn token(token: &str) -> UserToken {
