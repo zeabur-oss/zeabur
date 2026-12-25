@@ -110,7 +110,10 @@ export function GitForm({ project, start }: { project: string; start: string }) 
       check={check}
       ask={ask}
       deployment={deployment}
-      reading={git.problems.url === "pending" || reading}
+      read={{
+        pending: git.problems.url === "pending" || reading,
+        typed: [...fields.typed, ...github.typed],
+      }}
       action={t("action.deploy")}
       made={[
         { name, detail: t("deploy.fromGit") },

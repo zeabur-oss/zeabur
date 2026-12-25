@@ -289,7 +289,6 @@ mod tests {
         assert_eq!(answer["builds"]["registry"], "zot.zot.svc:5000");
     }
 
-    /// The build options form's answer is a draft whose changes plan.
     /// Given `site`, which runs `image`, and Builds of the same repository, when `site` is planned
     /// to be deleted, then the answer's warnings and what it deletes.
     async fn deletion_with(image: &str, builds: Vec<Value>, with: Value) -> (Value, Vec<String>) {
@@ -382,6 +381,7 @@ mod tests {
         );
     }
 
+    /// The build options form's answer is a draft whose changes plan.
     #[tokio::test]
     async fn the_build_options_are_a_draft_that_plans() {
         let cluster = cluster();

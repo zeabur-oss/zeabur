@@ -877,14 +877,11 @@ impl Change {
                 name,
                 owned,
                 ..
-            } => {
-                let workload = crate::owned::workload_of(resource, name).is_some();
-                ChangeReads {
-                    made: *owned && !workload,
-                    builds: *owned && workload,
-                    ..none
-                }
-            }
+            } => ChangeReads {
+                made: *owned && crate::owned::workload_of(resource, name).is_none(),
+                builds: *owned && crate::owned::workload_of(resource, name).is_some(),
+                ..none
+            },
             Self::Env { .. }
             | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }

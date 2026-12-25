@@ -1143,7 +1143,7 @@ impl<'a> Planner<'a> {
         owned: &mut Owned,
     ) -> Result<(), PlanError> {
         let all = zeabur_graph::workloads(self.input.snapshot);
-        let is_this = |w: &Workload| w.kind() == workload.kind && w.name() == workload.name;
+        let is_this = |w: &Workload<'_>| w.kind() == workload.kind && w.name() == workload.name;
         let this = all.iter().find(|w| is_this(w)).and_then(|w| w.pod_spec());
         for (name, build) in self.builds_read()? {
             let made_for = label(build.0.metadata.labels.as_ref(), LABEL_SERVICE);

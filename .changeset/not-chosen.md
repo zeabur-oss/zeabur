@@ -9,3 +9,4 @@ default: patch
 - Removing a hostname that two routes use now removes it from each route you chose.
 - Ticking every server one by one no longer means **All servers**, which also includes servers that join later.
 - Saving the address for kubectl no longer writes the DNS records again, and the other way around.
+- Changing a field while **Deploy** waits for the image or repository to be read cancels the click. It used to deploy what you typed afterwards.
