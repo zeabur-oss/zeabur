@@ -4,6 +4,7 @@ use kube::Resource;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use utoipa::ToSchema;
+use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_identity_api::credential::{Credential, CredentialKind};
 use zeabur_identity_api::grant::Grant;
@@ -239,6 +240,31 @@ impl Directory {
                     .as_ref()
                     .is_some_and(|d| d.kind == IdentityKind::Credential.kind())
             })
+    }
+
+    /// Refuses when a link, a way to sign in or a session was not read: it could be `username`'s,
+    /// and what removes all of them would leave it.
+    ///
+    /// # Errors
+    ///
+    /// The first read that failed, or the first object that does not decode.
+    pub(crate) fn all_read(&self, namespace: &str, username: &str) -> Result<(), ApiError> {
+        let unread = self
+            .invitations_error
+            .iter()
+            .map(|error| (IdentityKind::Invitation, error))
+            .chain(self.errors.iter().map(|error| (IdentityKind::Grant, error)))
+            .find(|(_, error)| {
+                let details = error.details.as_ref();
+                details.is_none_or(|d| d.kind != IdentityKind::User.kind())
+            });
+        let Some((kind, error)) = unread else {
+            return Ok(());
+        };
+        let ApiError(mut problem) =
+            read_error(ClusterError::Status(error.clone()), namespace, kind);
+        problem.summary = Message::new("members.notAllRead").with("name", username);
+        Err(ApiError::from(*problem))
     }
 
     /// The person's passkeys: what the last-passkey rule counts.
