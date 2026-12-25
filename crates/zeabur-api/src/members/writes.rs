@@ -384,6 +384,11 @@ async fn delete_others(
         {
             delete(cluster, IdentityKind::Invitation, namespace, other).await?;
         }
+        // It could be theirs.
+        if let Some(error) = all.undecoded.into_iter().next() {
+            let error = zeabur_kube::ClusterError::Status(error);
+            return Err(read_error(error, namespace, IdentityKind::Invitation));
+        }
     }
     Ok(())
 }
