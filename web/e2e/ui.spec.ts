@@ -282,11 +282,12 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   ])
   const header = page.locator("main header").first()
   await header.getByRole("button", { name: "More", exact: true }).click()
-  // The menu holds actions; the views are in their tabs.
+  // The menu holds actions and the YAML; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
     /^Refresh/,
     "Copy diagnosis",
     "Copy name for kubectl",
+    "YAML",
     "Delete service",
   ])
   await page.keyboard.press("Escape")
@@ -553,7 +554,8 @@ test("a Secret's YAML has its values in base64; a workload's YAML has none", asy
   await page.goto(`${project}/objects?object=apps/v1/deployments/${healthy}`)
   const workload = page.getByRole("textbox", { name: `YAML of Deployment/${healthy}` })
   await expect(workload).toContainText("kind: Deployment")
-  await expect(workload).toContainText(secret)
+  // The editor draws only the lines in view, and the reference's next line is below them.
+  await expect(workload).toContainText("key: greeting")
   await expect(workload).not.toContainText(secretValue)
 })
 
