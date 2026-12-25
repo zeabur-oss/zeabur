@@ -19,6 +19,7 @@
 //!    ready, warns when fewer replicas are ready than wanted, and is ok otherwise.
 //!
 //! A pod that is being deleted is a replica a release replaces and does not make its service fail.
+//! Nor does the pod of an earlier try once its Job is `Completed`.
 //!
 //! A pod fails by rule 1, is idle once it succeeded, ok when ready, and warns otherwise.
 
@@ -143,7 +144,7 @@ pub fn status(
         && workload.replicas.is_some_and(|r| r.ready > 0);
     if let Some(pod) = pods
         .iter()
-        .find(|pod| !pod.terminating && failing(pod, now))
+        .find(|pod| stage != Stage::Completed && !pod.terminating && failing(pod, now))
     {
         let word = if serving {
             StatusWord::RolloutStuck
@@ -409,6 +410,20 @@ mod tests {
             }),
         }];
         (ready, now)
+    }
+
+    #[test]
+    fn a_job_that_completed_is_not_failing_for_the_pod_of_an_earlier_try() {
+        let tried = |stage| {
+            let mut job = service(WorkloadKind::Job, stage, Some((0, 1)));
+            job.pods = vec![
+                pod("Failed", false, 0, Some("Error")),
+                pod("Succeeded", false, 0, None),
+            ];
+            health(&job)
+        };
+        assert_eq!(tried(Stage::Completed), Health::Idle);
+        assert_eq!(tried(Stage::Progressing), Health::Fail);
     }
 
     #[test]

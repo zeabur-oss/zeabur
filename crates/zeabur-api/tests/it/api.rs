@@ -685,8 +685,19 @@ mod tests {
             "the kind is matched in any case"
         );
         assert_eq!(deployment["totalSize"], 4);
+        let quiet = get(
+            &cluster,
+            "/api/v1/projects/shop/events?regarding=Job/none,Pod/web-1&limit=1",
+        )
+        .await;
+        assert_eq!(names(&quiet), ["e4"], "newer ones of others take no place");
 
-        for bad in ["regarding=web", "limit=0", "limit=x"] {
+        for bad in [
+            "regarding=web",
+            "regarding=pod/web-1,web",
+            "limit=0",
+            "limit=x",
+        ] {
             let (status, ..) = call(
                 app(&cluster),
                 "GET",

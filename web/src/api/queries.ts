@@ -242,6 +242,37 @@ export const eventsQuery = (project: string) =>
     refetchInterval: (query) => soon(query),
   })
 
+/** Encoded length of the objects in one request, so its address stays below the 8 KiB many proxies accept. */
+const OBJECTS_LENGTH = 6000
+
+/** `objects` as comma-separated lists that each fit in one request. */
+function objectLists(objects: readonly string[]): string[] {
+  const lists: string[] = []
+  for (const object of objects) {
+    const longer = [...lists.slice(-1), object].join(",")
+    if (encodeURIComponent(longer).length > OBJECTS_LENGTH) lists.push(object)
+    else lists.splice(-1, 1, longer)
+  }
+  return lists
+}
+
+/** The newest events about `objects` (`Deployment/web`, `Pod/web-1`), the main one first. The server
+ * picks them before it cuts the list, so the project's other events take no place. While a replica
+ * comes or goes, the events of the same main object stay. */
+export const eventsAboutQuery = (project: string, objects: readonly string[]) =>
+  queryOptions({
+    queryKey: ["project", project, "events", objects],
+    queryFn: async ({ signal }) => {
+      const reads = objectLists(objects).map((regarding) =>
+        zeabur.listProjectEvents(project, { regarding }, { signal }),
+      )
+      return (await Promise.all(reads)).flatMap((read) => read.items)
+    },
+    placeholderData: (shown, before) => (before?.queryKey[3][0] === objects[0] ? shown : undefined),
+    refetchInterval: (query) => soon(query),
+    refetchIntervalInBackground: false,
+  })
+
 /** The templates deployed in a project, with what each install was given. */
 export const deployedTemplatesQuery = (project: string) =>
   queryOptions({
@@ -740,9 +771,7 @@ export const objectQuery = (
 /** `kind` is the object's kind (`Deployment`), as events name what they are about. */
 export const objectEventsQuery = (project: string, kind: string, name: string) =>
   queryOptions({
-    queryKey: ["project", project, "events", kind, name],
-    queryFn: async ({ signal }) =>
-      await zeabur.listProjectEvents(project, { regarding: `${kind}/${name}` }, { signal }),
+    ...eventsAboutQuery(project, [`${kind}/${name}`]),
     refetchInterval: POLL,
   })
 

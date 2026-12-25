@@ -58,13 +58,13 @@ import { serviceLink } from "@/lib/place"
 import type { RequestSearch } from "@/model/request-log"
 import {
   serviceTitle,
-  eventsFor,
+  eventObjects,
   serviceId,
   statusOf,
   type Project,
   type Service,
 } from "@/model/service"
-import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
+import { inServiceTabs, refusedPlaces, useEventsAbout } from "@/routes/project/data"
 import {
   podSearch,
   serviceTabs,
@@ -204,9 +204,9 @@ function ServiceView({
   const t = useT()
   const search = route.useSearch()
   const navigate = route.useNavigate()
-  const events = useProjectEvents(project)
   const edges = edgesOf(data)
-  const mine = eventsFor(events, service)
+  const about = eventObjects(service)
+  const events = useEventsAbout(project, about)
   const logs = useLogsReadable(project)
   const tab: Page = search.tab ?? "overview"
   const fresh = useQuery(projectQuery(project))
@@ -318,7 +318,7 @@ function ServiceView({
         services={data.services}
         network={data}
         edges={edges}
-        events={mine}
+        events={events}
         onTab={go}
       />
     ),
@@ -333,7 +333,7 @@ function ServiceView({
         onPreviousChange={setPrevious}
         search={search}
         onSearch={setRequests}
-        events={mine}
+        about={about}
         unreadable={unreadable}
       />
     ),

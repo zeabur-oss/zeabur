@@ -8,6 +8,7 @@ use zeabur_model::{
     TransportProtocol,
 };
 
+use crate::pods::ready;
 use crate::snapshot::{Snapshot, name_of};
 
 /// The application protocol of a Service port.
@@ -193,17 +194,6 @@ pub fn with_node_addresses(endpoints: &mut [Endpoint], nodes: &[Node], snapshot:
             }));
         }
     }
-}
-
-/// Whether a pod is a ready endpoint: its `Ready` condition is `True` and it is not being
-/// deleted.
-fn ready(pod: &Pod) -> bool {
-    pod.metadata.deletion_timestamp.is_none()
-        && pod
-            .status
-            .iter()
-            .flat_map(|s| s.conditions.iter().flatten())
-            .any(|c| c.type_ == "Ready" && c.status == "True")
 }
 
 /// Whether a Service's selector selects a pod. A Service without a selector selects no pod.
