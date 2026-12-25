@@ -3246,10 +3246,10 @@ export const en = {
   "gap.title.claim-lost": (who: string, n: number) =>
     `${who} lost ${n === 1 ? "its" : "their"} disk`,
   "gap.why.claim-lost": "Check the backups before you replace it",
-  "gap.title.dangling-route": (who: string, n: number) =>
-    `${who} ${n === 1 ? "gets" : "get"} no traffic`,
+  "gap.title.dangling-route": (who: string, _n: number) =>
+    `Requests to ${who} don't reach a service`,
   "gap.why.dangling-route":
-    "The service, port or Gateway that the route leads to doesn't exist or doesn't accept it",
+    "The route names a service, port or Gateway that doesn't exist, or no Gateway has accepted it",
   "gap.title.database-without-backup": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no backups`,
   "gap.why.database-without-backup":
@@ -3271,7 +3271,6 @@ export const en = {
     "The cluster's network plugin doesn't support them. Ask a cluster administrator",
   "gap.title.no-network-policy": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
-  "gap.why.no-network-policy": "Choose who can connect in the project's settings",
   "gap.title.paused-rollout": (who: string, _n: number) => `The update of ${who} is paused`,
   "gap.why.paused-rollout": "Some replicas still run the old version",
   "gap.title.pod-security-warn": (_who: string, _n: number) =>
@@ -3280,7 +3279,6 @@ export const en = {
     "Once it's on, the check lists the services that run as root or with other risky permissions",
   "gap.title.project-without-network-policy": (who: string, _n: number) =>
     `The settings of ${who} don't limit connections from other projects`,
-  "gap.why.project-without-network-policy": "Choose who can connect in each project's settings",
   "gap.title.retired-ingress-controller": (who: string, _n: number) =>
     `The controller of ${who} is no longer maintained`,
   "gap.why.retired-ingress-controller": "It gets no more security fixes",
@@ -3292,7 +3290,7 @@ export const en = {
   "gap.why.stateful-service": "The private address they use doesn't exist",
   "gap.title.store-open": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
-  "gap.why.store-open": "It holds the history of every project",
+  "gap.why.store-open": "The metrics or logs of every project are stored there",
   "gap.title.volume-without-backup": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no backups`,
   "gap.why.volume-without-backup":

@@ -26,17 +26,25 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 const outline = buttonVariants({ variant: "outline", size: "sm" })
 
+type Rule = Schemas.GapRule
+type Unexplained = Extract<Rule, "no-network-policy" | "project-without-network-policy">
+
+/** The title says everything about connections, and the button leads to their setting. */
+const explained = (rule: Rule): rule is Exclude<Rule, Unexplained> =>
+  rule !== "no-network-policy" && rule !== "project-without-network-policy"
+
 /** What a row says: what is wrong, and what can happen. */
 export function useRowText() {
   const t = useT()
-  return (row: SuggestionRow): { title: string; why: string } => {
+  return (row: SuggestionRow): { title: string; why?: string } => {
     const { rule, names, noun } = row
     const who = t("gap.who", names, noun)
-    const why = t(`gap.why.${rule}`)
+    const why = explained(rule) ? t(`gap.why.${rule}`) : undefined
     // The title has the count alone when there are many.
+    const all = names.length > 2 ? t("common.list", names) : undefined
     return {
       title: t(`gap.title.${rule}`, who, names.length),
-      why: names.length > 2 ? t("gap.names", t("common.list", names), why) : why,
+      why: all && why ? t("gap.names", all, why) : (all ?? why),
     }
   }
 }
