@@ -8,11 +8,16 @@
     "./e2e/fixtures": "./e2e/fixtures.ts"
   },
   "scripts": {
+    "prepare": "bun run gen:api",
+    "predev": "bun run gen:api",
     "dev": "vite",
+    "prebuild": "bun run gen:api",
     "build": "tsc -b && vite build && bun scripts/postbuild.ts dist",
+    "pretypecheck": "bun run gen:api",
     "typecheck": "tsc -b",
+    "pretest": "bun run gen:api",
     "test": "bun test src/ lint/",
-    "gen:api": "orval && bun scripts/gen-rules.ts ../crates/zeabur-api/openapi.yaml src/api/rules.ts && oxfmt src/api/zeabur.ts src/api/rules.ts",
+    "gen:api": "bun scripts/gen-api.ts",
     "lint": "oxlint --deny-warnings",
     "fallow": "bunx fallow@3.33.1",
     "fmt": "oxfmt",

@@ -96,12 +96,6 @@
       }
     },
     {
-      "files": ["src/api/zeabur.ts"],
-      "rules": {
-        "ui/no-middle-dot": "off"
-      }
-    },
-    {
       "files": ["src/api/**", "**/*.test.ts", "**/*.test.tsx"],
       "rules": {
         "no-restricted-imports": "off"

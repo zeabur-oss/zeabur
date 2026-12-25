@@ -5,10 +5,11 @@
   // scripts/icons.ts requires @svgr/plugin-jsx, which fallow does not follow; unplugin-icons loads
   // the icon set by name; `~icons/…` is its virtual module.
   "ignoreDependencies": ["@svgr/plugin-jsx", "@iconify-json/ph", "~icons"],
-  // zeabur.ts is generated, a function per operation. router.tsx loads each page with
-  // lazyRouteComponent(() => import(…), "<name>"), which fallow does not follow.
+  // src/api/zeabur.ts, which is generated and which Git and fallow ignore, calls zeaburFetch.
+  // router.tsx loads each page with lazyRouteComponent(() => import(…), "<name>"), which fallow does
+  // not follow.
   "ignoreExports": [
-    { "file": "src/api/zeabur.ts", "exports": ["*"] },
+    { "file": "src/api/client.ts", "exports": ["zeaburFetch"] },
     { "file": "src/routes/cluster/backups.tsx", "exports": ["BackupsPage"] },
     { "file": "src/routes/cluster/events.tsx", "exports": ["EventsPage"] },
     { "file": "src/routes/cluster/components.tsx", "exports": ["ComponentsPage"] },
@@ -37,17 +38,16 @@
     { "file": "src/routes/service/page.tsx", "exports": ["ServicePage"] },
     { "file": "src/routes/settings.tsx", "exports": ["SettingsPage"] }
   ],
-  // Generated files and the catalogs, which repeat the same keys in each language.
+  // Texts from the server and the catalogs, which repeat the same keys in each language.
   "duplicates": {
     "ignore": [
-      "src/api/zeabur.ts",
       "src/i18n/server/**",
       "src/i18n/en.ts",
       "src/i18n/zh-CN.ts",
       "src/i18n/zh-TW.ts"
     ]
   },
-  "health": { "ignore": ["src/api/zeabur.ts", "src/i18n/server/**"] },
+  "health": { "ignore": ["src/i18n/server/**"] },
   // Each layer imports only the layers below it.
   "boundaries": {
     "zones": [

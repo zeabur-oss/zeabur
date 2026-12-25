@@ -1,22 +1,14 @@
-//! The API's description and the web client made from it: `zeabur-api`'s test writes
-//! `crates/zeabur-api/openapi.yaml` when `ZEABUR_UPDATE_OPENAPI` is set, and `bun run gen:api`
-//! turns it into `web/src/api/zeabur.ts` and the field rules `web/src/api/rules.ts`. CI fails
-//! when any of them is stale.
+//! The API's description: `zeabur-api`'s test writes `crates/zeabur-api/openapi.yaml` when
+//! `ZEABUR_UPDATE_OPENAPI` is set, and fails when it is stale. The web client is made from it by
+//! `web/scripts/gen-api.ts`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use crate::output;
-use crate::process::{BUILD, Cmd, on_path};
+use crate::process::{BUILD, Cmd};
 
-/// Rewrites both files from the handlers.
+/// Rewrites the description from the handlers.
 pub(crate) fn generate() -> Result<(), String> {
-    if !on_path("bun") {
-        return Err("bun is not on PATH; run this inside `nix develop`".to_owned());
-    }
-    let root = root();
-    if !root.join("web/node_modules").is_dir() {
-        return Err("web/node_modules is missing; run `bun ci` in web/ first".to_owned());
-    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent();
     Cmd::new("cargo", BUILD)
         .args([
             "nextest",
@@ -27,20 +19,6 @@ pub(crate) fn generate() -> Result<(), String> {
             "committed",
         ])
         .env("ZEABUR_UPDATE_OPENAPI", "1")
-        .current_dir(&root)
-        .run()?;
-    Cmd::new("bun", BUILD)
-        .args(["run", "gen:api"])
-        .current_dir(root.join("web"))
-        .run()?;
-    output::say(
-        "updated crates/zeabur-api/openapi.yaml, web/src/api/zeabur.ts and web/src/api/rules.ts",
-    );
-    Ok(())
-}
-
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+        .current_dir(root.unwrap_or_else(|| Path::new(".")))
+        .run()
 }

@@ -1,5 +1,8 @@
 node_modules
 dist
+# Generated from crates/zeabur-api/openapi.yaml (scripts/gen-api.ts).
+src/api/zeabur.ts
+src/api/rules.ts
 *.tsbuildinfo
 # Playwright: the session saved by e2e/launch.setup.ts, results and reports.
 e2e/.auth

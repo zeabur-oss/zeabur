@@ -52,8 +52,7 @@ enum Task {
         #[arg(long)]
         description: String,
     },
-    /// Regenerate `crates/zeabur-api/openapi.yaml` from the handlers, then
-    /// `web/src/api/zeabur.ts` and `web/src/api/rules.ts` from it. Runs inside `nix develop`.
+    /// Regenerate `crates/zeabur-api/openapi.yaml` from the handlers. Runs inside `nix develop`.
     Openapi,
 }
 

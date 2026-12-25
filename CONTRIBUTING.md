@@ -30,8 +30,7 @@ node_modules/.bin/zeabur-oss-levels          # crate levels, modules, pure and i
 ./scripts/build-without-ui.sh                # the API-only build, without bun
 (cd web && bun ci && bun run fmt:check)
 ./scripts/build-ui.sh   # build-ui.sh type-checks too (tsc -b)
-(cd web && bun run lint && bun run fallow dead-code --baseline fallow-baseline.json && bun run fallow audit --base main && bun run test && bun run gen:api)
-git diff --exit-code -- web/src/api/zeabur.ts        # the generated API client is up to date
+(cd web && bun run lint && bun run fallow dead-code --baseline fallow-baseline.json && bun run fallow audit --base main && bun run test)
 ./scripts/ui-budget.sh
 ZEABUR_UI_DIST="$PWD/web/dist" cargo build --release --locked -p zeabur -p zeaburctl
 ```
@@ -45,6 +44,11 @@ checks it and `nix develop .#desktop -c scripts/build-desktop.sh` builds the app
 imports that cross the layers in `web/.fallowrc.json`; `fallow-baseline.json` lists the findings
 that predate it. `fallow audit` fails on new findings in the files a change touches, complexity and
 duplication included. `bun run test` runs the interface's unit tests with `bun test`.
+
+The interface's API client (`web/src/api/zeabur.ts`) and field rules (`web/src/api/rules.ts`) are
+generated from `crates/zeabur-api/openapi.yaml` and are not committed. `bun ci` writes them, and
+`bun run dev`, `build`, `typecheck` and `test` write them again when they are out of date. After a
+change to the description while the dev server runs, run `bun run gen:api`.
 
 The term chosen for each concept and how each interface element reads are in
 [docs/internal/wording.md](docs/internal/wording.md).
