@@ -433,6 +433,10 @@ pub struct Backups {
     /// when no store could be read. Not sent: deleting a project reads it.
     #[serde(skip)]
     pub endpoints: Vec<Option<String>>,
+    /// The bucket as the `Backup` of a MariaDB has it, with its keys and its CA: a backup now and
+    /// a copy take it from here. Not sent.
+    #[serde(skip)]
+    pub mariadb_s3: Option<crate::mariadb_operator::crd::S3>,
     /// The schedules that back it up.
     pub schedules: Vec<Schedule>,
     /// Its backups, newest first.

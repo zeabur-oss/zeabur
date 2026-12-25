@@ -295,12 +295,30 @@ pub struct S3 {
     /// The Secret key with the secret access key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret_access_key_secret_key_ref: Option<SecretKeySelector>,
+    /// The Secret key with the session token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_token_secret_key_ref: Option<SecretKeySelector>,
+    /// Encryption with a key of the person's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ssec: Option<Ssec>,
+}
+
+/// Encryption in the bucket with a key of the person's own.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Ssec {
+    /// The Secret key with it.
+    pub customer_key_secret_key_ref: SecretKeySelector,
 }
 
 /// TLS to an S3 host.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Tls {
     /// Whether it is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
+    /// The Secret key with the CA of the host's certificate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca_secret_key_ref: Option<SecretKeySelector>,
 }

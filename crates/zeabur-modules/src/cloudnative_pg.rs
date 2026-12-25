@@ -755,6 +755,7 @@ pub fn database(
                 .filter(|s| s.destination.is_some())
                 .map(|s| s.endpoint.clone())
                 .collect(),
+            mariadb_s3: None,
             store,
             schedules: found.schedules,
             runs: found.runs,

@@ -10,7 +10,6 @@ use super::crd::{
     S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, Tls,
 };
 use crate::database_backups::{Names, Target};
-use crate::databases::Store;
 use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
 /// The label of a catalogue template's Pods.
@@ -51,9 +50,12 @@ fn storage(
             ),
             tls: Some(Tls {
                 enabled: Some(endpoint.starts_with("https://")),
+                ca_secret_key_ref: None,
             }),
             access_key_id_secret_key_ref: Some(key("AWS_ACCESS_KEY_ID")),
             secret_access_key_secret_key_ref: Some(key("AWS_SECRET_ACCESS_KEY")),
+            session_token_secret_key_ref: None,
+            ssec: None,
         }),
     }
 }
@@ -144,28 +146,10 @@ pub fn scheduled_backup(database: &str, object: &Json, target: &Target, suspend:
     backup
 }
 
-/// One `Backup` of the database `database`, `object` as written, now, named `name`, to `store`.
+/// One `Backup` of the database `database`, `object` as written, now, named `name`, to `s3`.
 #[must_use]
-pub fn backup(database: &str, object: &Json, store: Option<&Store>, name: &str) -> Backup {
-    let (bucket, prefix) =
-        crate::database_backups::split_destination(store.and_then(|s| s.destination.as_deref()));
-    let secret = store
-        .and_then(|s| s.secret_name.clone())
-        .unwrap_or_else(|| Names::of(database).secret);
-    backup_of(
-        database,
-        object,
-        name,
-        storage(
-            &bucket,
-            &prefix,
-            store
-                .and_then(|s| s.endpoint.as_deref())
-                .unwrap_or_default(),
-            store.and_then(|s| s.region.as_deref()).unwrap_or_default(),
-            &secret,
-        ),
-    )
+pub fn backup(database: &str, object: &Json, s3: Option<&S3>, name: &str) -> Backup {
+    backup_of(database, object, name, BackupStorage { s3: s3.cloned() })
 }
 
 /// The fields of a `MariaDB`'s spec Zeabur edits; the others stay as they are.
@@ -233,11 +217,11 @@ pub struct ReplicationEdit {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BootstrapFrom {
-    backup_ref: MariaDbRef,
+    s3: Option<S3>,
     target_recovery_time: String,
 }
 
-/// The spec of the copy that starts from the `Backup` `backup` as it was at `point`.
+/// The spec of the copy that starts from the backup in `s3` that was made at `point`.
 ///
 /// The dump holds the original's `root` password, which the copy reads from the Secret `root`; the
 /// app user's is in `app`.
@@ -248,7 +232,7 @@ struct BootstrapFrom {
 pub fn restore(
     spec: &mut ClusterEdit,
     (root, app): (String, String),
-    backup: &str,
+    s3: Option<S3>,
     point: &str,
 ) -> Result<(), serde_json::Error> {
     spec.rest.remove("suspend");
@@ -268,9 +252,7 @@ pub fn restore(
         &mut spec.rest,
         "bootstrapFrom",
         &BootstrapFrom {
-            backup_ref: MariaDbRef {
-                name: backup.to_owned(),
-            },
+            s3,
             target_recovery_time: point.to_owned(),
         },
     )
@@ -328,22 +310,18 @@ mod tests {
 
     #[test]
     fn a_backup_now_goes_where_the_backups_go() {
-        let store = Store {
-            name: "db-scheduled".to_owned(),
-            destination: Some("s3://backups/db".to_owned()),
-            endpoint: Some("https://s3.test".to_owned()),
-            secret_name: Some("db-backups-s3".to_owned()),
-            region: Some("eu".to_owned()),
-            retention: None,
-            in_use: true,
-        };
+        let s3: S3 = serde_json::from_value(json!({
+            "bucket": "backups", "prefix": "db", "endpoint": "s3.test", "region": "eu",
+            "tls": {"enabled": true, "caSecretKeyRef": {"name": "own-ca", "key": "ca.crt"}},
+            "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+            "secretAccessKeySecretKeyRef": {"name": "own", "key": "secret"}
+        }))
+        .unwrap();
         let spec =
-            to_value(backup("db", &object(), Some(&store), "db-20261023-010203")).unwrap()["spec"]
+            to_value(backup("db", &object(), Some(&s3), "db-20261023-010203")).unwrap()["spec"]
                 .clone();
         assert_eq!(spec["mariaDbRef"], json!({"name": "db"}));
-        assert_eq!(spec["storage"]["s3"]["bucket"], "backups");
-        assert_eq!(spec["storage"]["s3"]["region"], "eu");
-        assert_eq!(spec["storage"]["s3"]["tls"], json!({"enabled": true}));
+        assert_eq!(spec["storage"]["s3"], to_value(&s3).unwrap());
         assert!(spec.get("schedule").is_none());
     }
 }

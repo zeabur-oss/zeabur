@@ -629,23 +629,30 @@ mod tests {
                 {"apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "Backup",
                  "metadata": {"name": "maria-scheduled", "namespace": "shop"},
                  "spec": {"mariaDbRef": {"name": "maria"}, "schedule": {"cron": "0 3 * * *"},
-                          "storage": {"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test"}}}},
+                          "storage": {"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test",
+                              "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+                              "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}}}}},
                 job("maria-scheduled-1", ("CronJob", "maria-scheduled"))
             ]),
             ("maria-root", &[("password", "p4ss")]),
         )
     }
 
-    /// The dump holds `root`'s password, so the copy keeps it; the app user gets a new one. A
-    /// catalogue database owns its workload account, so the copy has its own.
+    /// It names the bucket: the scheduled `Backup` counts as complete only when its last run
+    /// worked, and the operator waits for that. The dump holds `root`'s password, so the copy keeps
+    /// it; the app user gets a new one. A catalogue database owns its workload account, so the copy
+    /// has its own.
     #[tokio::test]
-    async fn mariadb_starts_from_the_scheduled_backup_with_secrets_of_its_own() {
+    async fn mariadb_starts_from_the_bucket_with_secrets_of_its_own() {
         let cluster = mariadb("maria-workload");
         let (bodies, ..) = created(&cluster, "mariadb/maria", backup("maria-scheduled-1")).await;
         let copy = &of_kind(&bodies, "MariaDB")["spec"];
         assert_eq!(
             copy["bootstrapFrom"],
-            json!({"backupRef": {"name": "maria-scheduled"}, "targetRecoveryTime": "2026-10-22T03:01:00Z"})
+            json!({"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test",
+                          "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+                          "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}},
+                   "targetRecoveryTime": "2026-10-22T03:01:00Z"})
         );
         assert!(copy.get("suspend").is_none(), "{copy}");
         assert_eq!(

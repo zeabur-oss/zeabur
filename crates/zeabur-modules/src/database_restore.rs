@@ -343,11 +343,10 @@ fn mariadb(
             from,
             into: root.clone(),
         });
-    let store = source.backups.store.as_ref();
     mariadb_operator::writes::restore(
         &mut spec,
         (root, app.clone()),
-        store.map_or_default(|s| s.name.as_str()),
+        source.backups.mariadb_s3.clone(),
         taken,
     )?;
     let mut objects: Vec<Json> = own
