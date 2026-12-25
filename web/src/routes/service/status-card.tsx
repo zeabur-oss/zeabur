@@ -16,14 +16,7 @@ import { formatAgo, formatTime } from "@/lib/format"
 import { routeOf } from "@/model/address-reach"
 import type { Overview } from "@/model/overview"
 import { sinceOf } from "@/model/recent"
-import {
-  isHealthy,
-  replicaCounts,
-  restartsOf,
-  statusOf,
-  type Health,
-  type Service,
-} from "@/model/service"
+import { isHealthy, replicaCounts, restartsOf, statusOf, type Service } from "@/model/service"
 import { saidNothing } from "@/model/failure"
 import type { ServicePlace } from "@/routes/search"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
@@ -49,14 +42,11 @@ interface Standing {
 export function StatusCard({
   routes,
   problems,
-  domainTrouble,
   ...standing
 }: Standing & {
   routes: Schemas.RouteTraceView[]
   /** What is wrong with the service, worst first; a domain's trouble is shown with the domain. */
   problems: Schemas.Diagnosis[]
-  /** A domain below does not work. */
-  domainTrouble: boolean
 }) {
   const { project, service, said, onTab } = standing
   const word = useStatusWord()
@@ -68,7 +58,7 @@ export function StatusCard({
   const open = opened && (service.diagnoses?.find((d) => sameProblem(d, opened)) ?? opened)
   return (
     <OverviewState
-      health={healthWith(status.health, others.length > 0 || domainTrouble)}
+      health={status.health}
       word={word(status)}
       {...(cause
         ? {
@@ -105,10 +95,6 @@ function useCause(project: string, service: Service) {
   const cause = isHealthy(statusOf(service)) ? undefined : service.diagnoses?.[0]
   return { cause, failure: useFailure(project, service, cause?.causeUnknown === true) }
 }
-
-/** A service that works shows a warning while something beside it does not. */
-const healthWith = (health: Health, trouble: boolean) =>
-  health === "ok" && trouble ? "warn" : health
 
 /** A diagnosis beside the page, with what is known where its cause is not. */
 function Opened({
@@ -258,6 +244,16 @@ function SinceLine({ service, said, rollout }: Standing): ReactNode {
   )
 }
 
+const aside = { variant: "secondary" } as const satisfies ButtonLook
+
+/** What the server worked out, which comes before going back. */
+const hasPlannedFix = (cause: Schemas.Diagnosis, route?: Schemas.RouteTraceView) =>
+  cause.portFix != null || route?.fix != null
+
+/** What goes back from the release that the cause holds. */
+const heldRollback = (said: Overview, rollout?: RolloutProgress) =>
+  said.rollout.as === "line" ? rollout?.rollback : undefined
+
 /** Logs, and the one step that removes the cause. */
 function FixActions({
   cause,
@@ -274,19 +270,25 @@ function FixActions({
   /** What undoes the change that came just before. */
   undo?: Schemas.PlanRequest | null
 }) {
-  const goBack = undo ?? (said.rollout.as === "line" ? rollout?.rollback : undefined)
   const route = routeOf(cause, routes)
-  // What the server worked out comes before going back.
-  const planned = cause.portFix != null || route?.fix != null
+  const planned = hasPlannedFix(cause, route)
+  const goBack = planned ? undefined : (undo ?? heldRollback(said, rollout))
+  // Where the cause is in the logs and there is nothing to change, they are the next step.
+  const readFirst = cause.remedy === "readLogs" && !planned && !goBack
   return (
     <>
       {/* A failing schedule may have to stop, or run again after a fix. */}
       {service.schedule ? (
         <TaskActions project={project} service={service} />
       ) : (
-        <LogsButton project={project} cause={cause} onTab={onTab} />
+        <LogsButton
+          project={project}
+          cause={cause}
+          onTab={onTab}
+          look={readFirst ? nextStep : aside}
+        />
       )}
-      {goBack && !planned ? (
+      {goBack ? (
         <RollBack project={project} service={service} plan={goBack} look={nextStep} />
       ) : (
         <NextFix d={cause} project={project} service={service} route={route} />
@@ -299,10 +301,12 @@ function LogsButton({
   project,
   cause,
   onTab,
+  look = aside,
 }: {
   project: string
   cause?: Schemas.Diagnosis
   onTab: OnTab
+  look?: ButtonLook
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
@@ -310,10 +314,7 @@ function LogsButton({
   if (!logs || cause?.remedy === "setNetworking" || cause?.remedy === "readBuild") return null
   const { tab, pod } = cause ? diagnosisAction(cause) : { tab: "logs", pod: undefined }
   return (
-    <Button
-      variant="secondary"
-      onClick={() => onTab("logs", tab === "logs" ? pod : cause?.pods[0])}
-    >
+    <Button {...look} onClick={() => onTab("logs", tab === "logs" ? pod : cause?.pods[0])}>
       {t("deployments.seeLogs")}
     </Button>
   )
@@ -335,12 +336,7 @@ function PlainActions(standing: Standing) {
     return (
       <>
         <LogsButton project={project} onTab={onTab} />
-        <RollBack
-          project={project}
-          service={service}
-          plan={rollout.rollback}
-          look={{ variant: "secondary" }}
-        />
+        <RollBack project={project} service={service} plan={rollout.rollback} look={aside} />
       </>
     )
   return (

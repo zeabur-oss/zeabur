@@ -39,8 +39,9 @@ function Page() {
   const { project, what } = route.useParams()
   const t = useT()
   const choices = useAddChoices(project)
-  if (!choices) return <LoadingRows label={t("common.loading")} rows={4} />
-  const entry = addEntries(choices, t).find((e) => e.what === what)
+  const entry = choices && addEntries(choices, t).find((e) => e.what === what)
+  if (!choices || (!entry && choices.reading))
+    return <LoadingRows label={t("common.loading")} rows={4} />
   return (
     <>
       <CreateHead
