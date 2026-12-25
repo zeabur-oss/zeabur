@@ -87,9 +87,10 @@ impl std::fmt::Display for PackError {
 fn unreadable(path: &str) -> impl Fn(io::Error) -> PackError {
     let path = if path.is_empty() { "the folder" } else { path };
     move |error| {
-        PackError::Read(match error.kind() {
-            io::ErrorKind::InvalidData => format!("{path}: it isn't UTF-8 text"),
-            _ => format!("{path}: {error}"),
+        PackError::Read(if error.kind() == io::ErrorKind::InvalidData {
+            format!("{path}: it isn't UTF-8 text")
+        } else {
+            format!("{path}: {error}")
         })
     }
 }
