@@ -11950,12 +11950,12 @@ export type UnplacedReason =
        * The selector's field path; absent when its kind selects without one.
        * @nullable
        */
-      field_path?: string | null
+      fieldPath?: string | null
       type: "selectsNothing"
     }
   | {
       /** The field that names it. */
-      field_path: string
+      fieldPath: string
       /** The object it names. */
       object: LocalObjectRef
       type: "missing"
@@ -11967,7 +11967,7 @@ export type UnplacedReason =
     }
   | {
       /** The field that names it. */
-      field_path: string
+      fieldPath: string
       /** The object it names. */
       object: LocalObjectRef
       type: "unreadParent"

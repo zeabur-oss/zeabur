@@ -27304,7 +27304,7 @@ components:
         required:
         - type
         properties:
-          field_path:
+          fieldPath:
             type:
             - string
             - "null"
@@ -27317,10 +27317,10 @@ components:
         description: The object it names does not exist.
         required:
         - object
-        - field_path
+        - fieldPath
         - type
         properties:
-          field_path:
+          fieldPath:
             type: string
             description: The field that names it.
           object:
@@ -27347,10 +27347,10 @@ components:
         description: The object it names was not read, so it is not known whether it has a place.
         required:
         - object
-        - field_path
+        - fieldPath
         - type
         properties:
-          field_path:
+          fieldPath:
             type: string
             description: The field that names it.
           object:

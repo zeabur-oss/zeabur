@@ -172,11 +172,7 @@ pub struct Unplaced {
 /// Why an object belongs to nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(
-    tag = "type",
-    rename_all = "camelCase",
-    rename_all_fields = "camelCase"
-)]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum UnplacedReason {
     /// No other object names it.
     NotReferenced,
@@ -185,7 +181,7 @@ pub enum UnplacedReason {
     /// Its selector matches no object.
     SelectsNothing {
         /// The selector's field path; absent when its kind selects without one.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, rename = "fieldPath", skip_serializing_if = "Option::is_none")]
         field_path: Option<String>,
     },
     /// The object it names does not exist.
@@ -193,6 +189,7 @@ pub enum UnplacedReason {
         /// The object it names.
         object: LocalObjectRef,
         /// The field that names it.
+        #[serde(rename = "fieldPath")]
         field_path: String,
     },
     /// It is tied only to an object that belongs to nothing.
@@ -205,6 +202,7 @@ pub enum UnplacedReason {
         /// The object it names.
         object: LocalObjectRef,
         /// The field that names it.
+        #[serde(rename = "fieldPath")]
         field_path: String,
     },
     /// Kinds that could name it were not read, so it is not known whether one does.
