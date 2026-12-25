@@ -3087,10 +3087,10 @@ export const zhCN: Messages = {
   "gap.title.retired-ingress-controller": (who) => `${who}${latinEnd(who)}的控制器已停止维护`,
   "gap.why.retired-ingress-controller": "不会再有安全修复",
   "gap.title.service-selector": (who) =>
-    `内部地址${latinStart(who)}${who}${latinEnd(who)}没有连到任何副本`,
+    `私有地址${latinStart(who)}${who}${latinEnd(who)}没有连到任何副本`,
   "gap.why.service-selector": "标签匹配不到任何副本",
   "gap.title.stateful-service": (who) => `${who}${latinEnd(who)}的副本找不到彼此`,
-  "gap.why.stateful-service": "副本使用的内部地址不存在",
+  "gap.why.stateful-service": "副本使用的私有地址不存在",
   "gap.title.store-open": (who) => `${who}${latinEnd(who)}没有规则限制谁可以连接`,
   "gap.why.store-open": "里面存有每个项目的指标或日志",
   "gap.title.volume-without-backup": (who) => `${who}${latinEnd(who)}没有备份`,

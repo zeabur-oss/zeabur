@@ -3095,10 +3095,10 @@ export const zhTW: Messages = {
   "gap.title.retired-ingress-controller": (who) => `${who}${latinEnd(who)}的控制器已停止維護`,
   "gap.why.retired-ingress-controller": "不會再有安全性修正",
   "gap.title.service-selector": (who) =>
-    `內部位址${latinStart(who)}${who}${latinEnd(who)}沒有連到任何副本`,
+    `私有位址${latinStart(who)}${who}${latinEnd(who)}沒有連到任何副本`,
   "gap.why.service-selector": "標籤對不上任何副本",
   "gap.title.stateful-service": (who) => `${who}${latinEnd(who)}的副本找不到彼此`,
-  "gap.why.stateful-service": "副本使用的內部位址不存在",
+  "gap.why.stateful-service": "副本使用的私有位址不存在",
   "gap.title.store-open": (who) => `${who}${latinEnd(who)}沒有規則限制誰可以連線`,
   "gap.why.store-open": "裡面存有每個專案的指標或日誌",
   "gap.title.volume-without-backup": (who) => `${who}${latinEnd(who)}沒有備份`,
