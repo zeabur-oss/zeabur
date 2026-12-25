@@ -1,6 +1,6 @@
 [
   {
-    "rule": "degraded-volume",
+    "rule": "faulted-volume",
     "severity": "warning",
     "subject": { "kind": "PersistentVolumeClaim", "name": "data-db-0" },
     "service": "projects/shop/services/statefulset/db",

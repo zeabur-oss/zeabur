@@ -1,0 +1,6 @@
+description: >-
+  A pod template with a nodeName and a claim whose class waits for the scheduler. The pod skips the
+  scheduler, so nothing creates the volume. The diagnosis quotes what the kubelet waits for.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

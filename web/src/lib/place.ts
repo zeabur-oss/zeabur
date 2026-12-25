@@ -2,7 +2,8 @@
 // every page uses to reach a project entry or a place on a service.
 import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/react-router"
 
-import { objectKey } from "@/lib/objects"
+import type { Schemas } from "@/api/client"
+import { addressOf, objectKey, objectPlace } from "@/lib/objects"
 import { servicePlace, type ServicePlace } from "@/routes/search"
 
 export type ProjectEntry = "overview" | "data" | "changes" | "create" | "objects" | "settings"
@@ -31,6 +32,7 @@ const entries: Partial<Record<RouteId, ProjectEntry>> = {
   "/projects/$project/objects": "objects",
   "/projects/$project/data": "data",
   "/projects/$project/changes": "changes",
+  "/projects/$project/suggestions": "overview",
   "/projects/$project/create": "create",
   "/projects/$project/create/$what": "create",
   "/projects/$project/create/template/$template": "create",
@@ -177,6 +179,14 @@ export const podObjectLink = (project: string, pod: string) => ({
     }),
   },
 })
+
+/** The YAML of an object that a finding names. */
+export function yamlLink(project: string, subject: Schemas.ObjectReference) {
+  const address = addressOf(subject.kind, subject.name)
+  const object = objectPlace(subject)?.object ?? (address && objectKey(address))
+  if (!object) return undefined
+  return { to: "/projects/$project/objects" as const, params: { project }, search: { object } }
+}
 
 export const claimObjectLink = (project: string, claim: string) => ({
   to: "/projects/$project/objects" as const,

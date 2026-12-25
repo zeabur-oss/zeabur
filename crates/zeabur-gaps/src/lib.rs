@@ -19,19 +19,16 @@ mod trace;
 pub use diagnose::{
     Namespace, Owner, RECENT, diagnose, failed_job_owners, missing_claim, refused_port, shortage,
 };
-pub use durability::{
-    DATABASE_WITHOUT_OPERATOR, EphemeralData, OPERATORS, Operator, data_in_container,
-    databases_without_operator,
-};
+pub use durability::{EphemeralData, data_in_container};
 pub use event::Event;
 pub use problem::{
     Component, ComponentKind, NodeState, Reach, components, has_problems, node_problem,
     node_states, problems, rank,
 };
 pub use rules::{
-    BUILTIN, ClusterTraits, DanglingRoute, HealthChecks, IngressClassFact, IngressToHttpRoute,
-    Input, NamespaceFact, OpenStore, ProjectPolicy, RETIRED_INGRESS_CONTROLLERS, ResourceLimits,
-    Rule, cluster_gaps, evaluate, pod_security_warn, retired_classes,
+    BUILTIN, ClusterTraits, DanglingRoute, IngressClassFact, Input, NamespaceFact, OpenStore,
+    ProjectPolicy, RETIRED_INGRESS_CONTROLLERS, Rule, cluster_gaps, evaluate, pod_security_warn,
+    policies_not_enforced,
 };
 pub use trace::{
     Certificate, Certificates, Challenge, Resolved, TraceInput, diagnoses as trace_diagnoses,

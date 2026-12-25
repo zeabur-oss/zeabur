@@ -66,15 +66,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use volumes::storage_class;
-use zeabur_apply::{Step, run};
+use zeabur_apply::{Step, run_to_end};
 use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
     Change, ChangeReads, ClusterInputs, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
-    PlanError, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, ResumedObject, Target,
-    Write, class_of,
+    PlanError, PlanRequest, PlanSettings, PlannedObject, Random, RandomEncoding, Reads,
+    ResumedObject, Target, Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
@@ -108,7 +108,7 @@ pub struct PlanResponse {
     pub preview: preview::Preview,
     /// How much the asked changes can hurt, which decides how they are confirmed.
     pub risk: risk::Risk,
-    /// What the workloads it creates miss: resource requests and limits, health checks.
+    /// The databases it creates whose data goes with their container.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<zeabur_model::Gap>,
 }
@@ -414,7 +414,7 @@ async fn compute_any(
         }
         class @ (PlanClass::Namespace | PlanClass::CreateProject) => {
             let creating = class == PlanClass::CreateProject;
-            compute_namespace(cluster, project, request, now, creating).await
+            compute_namespace(cluster, project, request, resume, now, creating).await
         }
         PlanClass::UpgradeTemplate => {
             template_upgrade::compute(
@@ -535,11 +535,15 @@ async fn build_plan(
     // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
     // dry-runs those a step at a time.
     let class = class_of(&opened.changes).map_err(plan_problem)?;
-    if matches!(
+    let in_namespace = matches!(
         class,
         PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
-    ) {
-        resume::leave_out_done(cluster.as_ref(), project, resume, &mut plan).await?;
+    );
+    if in_namespace || matches!(class, PlanClass::CreateProject) {
+        resume::leave_out_done(cluster.as_ref(), project, resume, &mut plan, &mut ownership)
+            .await?;
+    }
+    if in_namespace {
         let dry_run =
             creations::dry_run(cluster.as_ref(), project, &mut plan, &mut ownership).await;
         if matches!(class, PlanClass::UpgradeTemplate) {
@@ -554,9 +558,7 @@ async fn build_plan(
             object.warnings.extend(warnings);
         }
     }
-    if !ownership.is_empty() {
-        claim_edits(&mut plan, ownership);
-    }
+    claim_edits(&mut plan, ownership);
     plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
     let from_yaml = creations::from_yaml(&opened);
@@ -578,15 +580,23 @@ async fn build_plan(
     })
 }
 
+/// The template's object that `object` creates and that is applied as `zeabur-catalog`, so an
+/// upgrade's apply owns what the install wrote. A generated Secret stays a create, so a second
+/// apply is refused instead of giving it other values.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn catalog_creation(object: &PlannedObject) -> Option<&Value> {
+    let Write::Create { body } = &object.write else {
+        return None;
+    };
+    (object.fills.is_empty() && zeabur_apply::of_template(body)).then_some(body)
+}
+
 fn apply_template_creations(plan: &mut Plan) {
-    // A template's objects are applied as `zeabur-catalog`, so an upgrade's apply owns what the
-    // install wrote. A generated Secret stays a create, so a second apply is refused instead of
-    // giving it other values.
     for object in &mut plan.objects {
-        if let Write::Create { body } = &object.write
-            && object.fills.is_empty()
-            && zeabur_apply::of_template(body)
-        {
+        if let Some(body) = catalog_creation(object) {
             object.write = Write::Apply {
                 body: body.clone(),
                 field_manager: FieldManager::Catalog,
@@ -675,8 +685,8 @@ async fn apply_writes(
         let made_at = token::whole_second((state.clock)())?.to_string();
         let plan =
             terminal::compute(&planner, cluster.as_ref(), project, &changes, &made_at).await?;
-        let (namespace, zeabur) = planner.tools_writer()?;
-        return write_plan(zeabur, namespace, &reviewed(&plan)).await;
+        let zeabur = (state.terminals.as_ref()).ok_or_else(terminal::local_mode)?;
+        return write_plan(zeabur, &state.settings.terminal.namespace, &reviewed(&plan)).await;
     }
     if takes_dependents(&changes.changes) {
         let fresh = Box::pin(build_plan(
@@ -694,7 +704,7 @@ async fn apply_writes(
     in_scope(cluster.as_ref(), project, &writes).await?;
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &mut writes).await?;
-    let applied = write_plan(cluster.as_ref(), project, &writes).await?;
+    let applied = write_plan(&cluster, project, &writes).await?;
     if class == PlanClass::DeleteProject {
         project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;
     }
@@ -1006,7 +1016,7 @@ fn random_value(how: Random) -> Result<String, ApiError> {
 
 /// Sends `writes` in order and returns what kube-apiserver confirmed.
 pub(crate) async fn write_plan(
-    cluster: &dyn Cluster,
+    cluster: &Arc<dyn Cluster>,
     namespace: &str,
     writes: &[ReviewedWrite],
 ) -> Result<Vec<Applied>, ApiError> {
@@ -1019,7 +1029,7 @@ pub(crate) async fn write_plan(
             owned: w.fills.contains(&Fill::OwnerUid),
         })
         .collect();
-    let applied = run(cluster, &steps).await?;
+    let applied = run_to_end(cluster, steps).await?;
     Ok(writes
         .iter()
         .zip(applied)
