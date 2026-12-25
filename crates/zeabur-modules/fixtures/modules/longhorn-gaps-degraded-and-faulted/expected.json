@@ -9,9 +9,8 @@
       "params": { "claim": "data-db-0", "ready": "0", "replicas": "2" }
     },
     "fix": {
-      "kind": "plan",
-      "id": "storage.volumeHealth",
-      "params": { "claim": "data-db-0" },
+      "type": "seeVolumeHealth",
+      "claim": "data-db-0",
       "workload": { "kind": "StatefulSet", "name": "db" }
     }
   },
@@ -25,9 +24,8 @@
       "params": { "claim": "uploads", "ready": "2", "replicas": "3" }
     },
     "fix": {
-      "kind": "plan",
-      "id": "storage.volumeHealth",
-      "params": { "claim": "uploads" },
+      "type": "seeVolumeHealth",
+      "claim": "uploads",
       "workload": { "kind": "Deployment", "name": "web" }
     }
   }

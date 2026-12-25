@@ -70,7 +70,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_model::adapters::selector::{is_empty, matches};
 use zeabur_model::kernel::isolation::{PLATFORM_LABEL, PROJECT_POLICY, project_policy};
-use zeabur_model::{Citation, Fix, FixKind, Gap, Message, ObjectReference, Severity, WorkloadKind};
+use zeabur_model::{
+    Citation, Fix, Gap, Message, ObjectReference, Severity, WorkloadKind, WorkloadRef,
+};
 
 use crate::{Module, Read};
 
@@ -1093,7 +1095,7 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
         .into_iter()
         .filter_map(|connection| {
             let (from, to) = (find(&connection.from)?, find(&connection.to)?);
-            let (_, from_name) = kind_and_name(&from.id)?;
+            let (from_kind, from_name) = kind_and_name(&from.id)?;
             let (to_kind, to_name) = kind_and_name(&to.id)?;
             let egress = connection.blocked_at.iter().any(|at| at == "egress");
             let ingress = connection.blocked_at.iter().any(|at| at == "ingress");
@@ -1106,7 +1108,7 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
                 .with("from", from_name)
                 .with("to", to_name)
                 .with("at", at);
-            let fix = if egress {
+            let (kind, name, object) = if egress {
                 let object = policy(
                     namespace,
                     &policy_name(&format!("allow-to-{to_name}"), from),
@@ -1120,26 +1122,28 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
                         ..NetworkPolicySpec::default()
                     },
                 );
-                Fix::new(FixKind::Plan, "networkPolicy.allowEgress")
-                    .with("from", from.id.clone())
-                    .with("to", to.id.clone())
-                    .with("object", serde_json::to_string(&object).ok()?)
+                (from_kind, from_name, object)
             } else {
                 let preset = presets(namespace, to, std::slice::from_ref(from))
                     .into_iter()
                     .find(|p| p.from.as_deref() == Some(from.id.as_str()))?;
-                Fix::new(FixKind::Plan, "networkPolicy.allowFrom")
-                    .with("from", from.id.clone())
-                    .with("to", to.id.clone())
-                    .with("object", serde_json::to_string(&preset.object).ok()?)
+                (to_kind, to_name, preset.object)
             };
             Some(Gap {
                 rule: BLOCKED_CONNECTION.to_owned(),
                 severity: Severity::Warning,
-                subject: ObjectReference::object(to_kind, to_name),
+                subject: ObjectReference::object(to_kind.as_str(), to_name),
                 service: Some(to.id.clone()),
                 message,
-                fix,
+                fix: Fix::AllowConnection {
+                    from: from.id.clone(),
+                    to: to.id.clone(),
+                    workload: WorkloadRef {
+                        kind,
+                        name: name.to_owned(),
+                    },
+                    policy: Box::new(object),
+                },
                 citations: vec![Citation {
                     title: "Network Policies".to_owned(),
                     url:
@@ -1163,10 +1167,10 @@ pub fn dns_gaps(reachability: &Reachability) -> Vec<Gap> {
             Some(Gap {
                 rule: "dns-egress".to_owned(),
                 severity: Severity::Advice,
-                subject: ObjectReference::object(kind, name),
+                subject: ObjectReference::object(kind.as_str(), name),
                 service: Some(s.service.clone()),
                 message: Message::new("gap.dnsEgress").with("name", name),
-                fix: Fix::new(FixKind::Manual, "dns-egress"),
+                fix: Fix::Manual,
                 citations: vec![Citation {
                     title: "Network Policies".to_owned(),
                     url:
@@ -1214,9 +1218,9 @@ pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Gap> {
     if open.is_empty() {
         return None;
     }
-    let objects = vec![project_policy(input.namespace)];
+    let policies = vec![project_policy(input.namespace)];
     let mut applied = input.policies.to_vec();
-    applied.extend(objects.iter().cloned());
+    applied.extend(policies.iter().cloned());
     let after_input = Input {
         policies: &applied,
         ..input
@@ -1237,8 +1241,7 @@ pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Gap> {
                     "cuts",
                     cuts(&before, &after, &open, exposed, after_input).join(","),
                 ),
-            fix: Fix::new(FixKind::Plan, "networkPolicy.isolateProject")
-                .with("objects", serde_json::to_string(&objects).unwrap_or_default()),
+            fix: Fix::CreatePolicies { policies },
             citations: vec![
                 Citation {
                     title: "Network Policies: the two sorts of pod isolation".to_owned(),
@@ -1297,11 +1300,11 @@ fn cuts(
 }
 
 /// The workload kind (`Deployment`) and name of a service id `projects/<p>/services/<kind>/<name>`.
-fn kind_and_name(id: &str) -> Option<(&'static str, &str)> {
+fn kind_and_name(id: &str) -> Option<(WorkloadKind, &str)> {
     let mut parts = id.rsplit('/');
     let name = parts.next()?;
     let kind = WorkloadKind::parse(parts.next()?)?;
-    Some((kind.as_str(), name))
+    Some((kind, name))
 }
 
 /// A ready-made policy for a service, to plan as a new object.
@@ -1677,9 +1680,13 @@ mod tests {
         assert_eq!(gap.message.params["services"], "web,api");
         // Only other projects lose access: the internet, egress and the ingress controller stay.
         assert_eq!(gap.message.params["cuts"], "otherNamespaces");
-        assert_eq!(gap.fix.kind, FixKind::Plan);
-        let applied: Vec<NetworkPolicy> = serde_json::from_str(&gap.fix.params["objects"]).unwrap();
-        assert_eq!(applied, [project_policy("shop")]);
+        let applied = vec![project_policy("shop")];
+        assert_eq!(
+            gap.fix,
+            Fix::CreatePolicies {
+                policies: applied.clone(),
+            }
+        );
         let r = reachability(input(&workloads, &applied, &connections));
         assert!(r.project_policy);
         assert_eq!(r.connections[0].access, Access::Allowed);
@@ -1709,8 +1716,12 @@ mod tests {
         let policies = [deny("deny-web", &json!({"matchLabels": {"app": "web"}}))];
         let gap = unprotected(input(&workloads, &policies, &[]), Exposed::default()).unwrap();
         assert_eq!(gap.message.params["services"], "api");
-        let objects: Vec<NetworkPolicy> = serde_json::from_str(&gap.fix.params["objects"]).unwrap();
-        assert_eq!(objects, [project_policy("shop")]);
+        assert_eq!(
+            gap.fix,
+            Fix::CreatePolicies {
+                policies: vec![project_policy("shop")],
+            }
+        );
     }
 
     fn allow_from(name: &str, from: &Value) -> NetworkPolicy {

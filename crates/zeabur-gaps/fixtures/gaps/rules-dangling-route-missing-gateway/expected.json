@@ -8,6 +8,6 @@
       "key": "gap.danglingRoute.noGateway",
       "params": {"route": "typo", "gateways": "edge,infra-old/public"}
     },
-    "fix": {"kind": "plan", "id": "domains.parent", "params": {"route": "typo"}}
+    "fix": {"type": "editRoute", "kind": "HTTPRoute", "route": "typo"}
   }
 ]

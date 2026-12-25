@@ -50,7 +50,7 @@ export const project = (over: Partial<Schemas.Project> = {}): Schemas.Project =>
 
 export const gap = (over: Partial<Schemas.Gap> = {}): Schemas.Gap => ({
   citations: [],
-  fix: { id: "fix", kind: "plan" },
+  fix: { type: "manual" },
   message: { key: "gap" },
   rule: "r",
   severity: "warning",
