@@ -34,6 +34,8 @@ async function scratch(page: Page, address: string, ...files: string[]) {
 /** Drops files from the desktop on the list. */
 async function drop(page: Page, names: string[], text = "text") {
   if (names.length === 0) return
+  // The list takes no files while an earlier change still runs.
+  await expect(page.getByText(/^(Uploading|Creating)/)).toHaveCount(0)
   const dataTransfer = await page.evaluateHandle(
     ([names, text]) => {
       const data = new DataTransfer()
