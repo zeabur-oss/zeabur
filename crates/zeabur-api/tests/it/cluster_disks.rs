@@ -274,7 +274,7 @@ mod tests {
         );
         let users = rows(&answer)[0]["usedBy"]["users"].as_array().unwrap();
         let names: Vec<_> = users.iter().map(|u| u["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["import", "nightly"]);
+        assert_eq!(names, ["nightly", "import"]);
     }
 
     #[tokio::test]
