@@ -1741,7 +1741,7 @@ export type NewObjectStorage = {
   /** The disk its files are on, a Kubernetes quantity such as `10Gi`. */
   storage: string
   /**
-   * The StorageClass of its disks; the cluster's default when left out.
+   * The `StorageClass` of its disks; the cluster's default when left out.
    * @nullable
    */
   storageClass?: string | null

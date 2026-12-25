@@ -19555,7 +19555,7 @@ components:
           type:
           - string
           - "null"
-          description: The StorageClass of its disks; the cluster's default when left out.
+          description: The `StorageClass` of its disks; the cluster's default when left out.
     NodeAction:
       type: string
       description: What a plan changes on a node.

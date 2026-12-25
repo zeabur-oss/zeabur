@@ -10,11 +10,6 @@ use std::collections::BTreeMap;
 use zeabur_catalog::templates::{InputScalar, InputValue, TemplateInput};
 use zeabur_catalog::{Catalog, Template};
 use zeabur_core::problem::{Kind, Problem};
-#[expect(
-    clippy::disallowed_types,
-    reason = "reads a rendered object as its operator's module does"
-)]
-use zeabur_kube::DynamicObject;
 use zeabur_model::kernel::s3::is_bucket_name;
 use zeabur_modules::databases::{AppUser, Connection, DatabaseProvider, Objects};
 use zeabur_modules::seaweedfs::{self, writes};
@@ -227,7 +222,7 @@ impl Maker<'_> {
     clippy::disallowed_types,
     reason = "reads a rendered object as its operator's module does"
 )]
-fn dynamic(object: serde_json::Value) -> Option<DynamicObject> {
+fn dynamic(object: serde_json::Value) -> Option<zeabur_kube::DynamicObject> {
     serde_json::from_value(object).ok()
 }
 

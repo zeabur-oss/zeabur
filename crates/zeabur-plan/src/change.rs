@@ -1225,7 +1225,7 @@ pub struct NewObjectStorage {
     pub name: String,
     /// The disk its files are on, a Kubernetes quantity such as `10Gi`.
     pub storage: String,
-    /// The StorageClass of its disks; the cluster's default when left out.
+    /// The `StorageClass` of its disks; the cluster's default when left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
     /// The S3 names of its buckets.

@@ -60,6 +60,13 @@ impl Found {
             self.features.push(feature);
         }
     }
+
+    /// The service `template` makes, when the catalog has it.
+    fn made_from(&mut self, templates: &zeabur_catalog::Catalog, template: &str) {
+        if let Some(id) = templates.id(template) {
+            self.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
+        }
+    }
 }
 
 /// The features of a [`Change::Compose`]: its images, and the template of each service an
@@ -74,11 +81,8 @@ fn composed(compose: &ComposeChange, templates: &zeabur_catalog::Catalog, found:
             if service.image.is_some() {
                 found.feature(Feature::ServiceCreated(Source::Image));
             }
-        } else if let Some(id) = service
-            .counterpart
-            .and_then(|c| templates.id(template_of(c)))
-        {
-            found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
+        } else if let Some(counterpart) = service.counterpart {
+            found.made_from(templates, template_of(counterpart));
         }
     }
 }
@@ -89,18 +93,12 @@ fn read(changes: &[Change], templates: &zeabur_catalog::Catalog) -> Found {
     let mut builds = 0;
     for change in changes {
         if let Change::Template(template) = change {
-            if let Some(id) = templates.id(&template.template) {
-                found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
-            }
+            found.made_from(templates, &template.template);
             found.hosts.extend(template.domain.clone());
         } else if let Change::PageServer(_) = change {
-            if let Some(id) = templates.id(PAGE_SERVER_TEMPLATE) {
-                found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
-            }
+            found.made_from(templates, PAGE_SERVER_TEMPLATE);
         } else if let Change::CreateObjectStorage(_) = change {
-            if let Some(id) = templates.id(object_storage::TEMPLATE) {
-                found.feature(Feature::ServiceCreated(Source::Template(id.to_owned())));
-            }
+            found.made_from(templates, object_storage::TEMPLATE);
         } else if let Change::Compose(compose) = change {
             composed(compose, templates, &mut found);
         } else if let Change::CreateBuiltService(service) = change {
