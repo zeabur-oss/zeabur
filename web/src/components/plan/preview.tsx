@@ -145,7 +145,9 @@ export function PlanPreview({
                         loss.volume ?? "",
                         paths,
                       )
-                    : t("preview.loss.statefulSet", loss.workload?.name ?? "", loss.claim ?? "")}
+                    : loss.kind === "container"
+                      ? t("preview.loss.container", loss.workload?.name ?? "", paths)
+                      : t("preview.loss.statefulSet", loss.workload?.name ?? "", loss.claim ?? "")}
               </Line>
             )
           })}

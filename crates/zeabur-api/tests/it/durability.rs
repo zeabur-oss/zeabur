@@ -1,4 +1,5 @@
-//! A database whose data is on the pod alone is a gap of the project, with the volume to add.
+//! A database whose data is on the pod alone is a gap of the project, and adding a volume loses the
+//! data.
 
 #[cfg(test)]
 mod tests {
@@ -13,7 +14,7 @@ mod tests {
     use crate::common::{app, send};
 
     #[tokio::test]
-    async fn a_database_without_a_volume_is_a_gap_with_its_data_directory() {
+    async fn a_database_without_a_volume_is_a_gap_and_a_new_disk_loses_its_data() {
         let namespace: Namespace = from_value(json!({"metadata": {"name": "shop"}})).unwrap();
         let db = json!({
             "apiVersion": "apps/v1", "kind": "Deployment",
@@ -49,12 +50,25 @@ mod tests {
             .unwrap_or_else(|| panic!("no ephemeral-data gap in {body}"));
         assert_eq!(gap["severity"], "warning");
         assert_eq!(gap["message"]["key"], "gap.ephemeralData.none");
+        assert_eq!(gap["fix"], json!({"type": "manual"}));
+
+        // A new disk starts empty and replaces the pod that has the data.
+        let add = json!({"changes": [{"op": "addVolume",
+            "workload": {"kind": "Deployment", "name": "db"}, "container": "mysql",
+            "volume": {"name": "data", "mountPath": "/var/lib/mysql", "size": "1Gi"}}]});
+        let (status, plan) = send(
+            &app(&cluster),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&add),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
         assert_eq!(
-            gap["fix"],
-            json!({"type": "addVolume",
+            plan["preview"]["dataLoss"],
+            json!([{"kind": "container",
                 "workload": {"kind": "Deployment", "name": "db"},
-                "values": {"container": "mysql",
-                    "mountPath": "/var/lib/mysql", "size": "1Gi"}})
+                "mountPaths": ["/var/lib/mysql"]}])
         );
     }
 

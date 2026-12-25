@@ -7242,6 +7242,7 @@ export type DataLossKind = (typeof DataLossKind)[keyof typeof DataLossKind]
 export const DataLossKind = {
   claimDeleted: "claimDeleted",
   emptyDir: "emptyDir",
+  container: "container",
   claimsOfStatefulSet: "claimsOfStatefulSet",
 } as const
 
@@ -9285,18 +9286,6 @@ export type ReadinessValues = {
 }
 
 /**
- * A new disk mounted at a directory.
- */
-export type VolumeValues = {
-  /** The container. */
-  container: string
-  /** Where the container sees the disk. */
-  mountPath: string
-  /** The disk's size, a Kubernetes quantity. */
-  size: string
-}
-
-/**
  * How a gap is closed, and what it is closed on.
  *
  * A case that changes a container carries the values its plan sets. They are absent when a person
@@ -9313,12 +9302,6 @@ export type Fix =
   | {
       type: "addReadinessCheck"
       values?: ReadinessValues | null
-      /** The container's workload. */
-      workload: WorkloadRef
-    }
-  | {
-      type: "addVolume"
-      values?: VolumeValues | null
       /** The container's workload. */
       workload: WorkloadRef
     }

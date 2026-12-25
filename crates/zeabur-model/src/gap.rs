@@ -55,14 +55,6 @@ pub enum Fix {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         values: Option<ReadinessValues>,
     },
-    /// Mount a new disk in a container.
-    AddVolume {
-        /// The container's workload.
-        workload: WorkloadRef,
-        /// What the plan sets.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        values: Option<VolumeValues>,
-    },
     /// Create a NetworkPolicy that lets one service reach another.
     AllowConnection {
         /// The id of the service that connects.
@@ -166,19 +158,6 @@ pub struct ReadinessValues {
     pub port: i32,
     /// Seconds between checks.
     pub period_seconds: i32,
-}
-
-/// A new disk mounted at a directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct VolumeValues {
-    /// The container.
-    pub container: String,
-    /// Where the container sees the disk.
-    pub mount_path: String,
-    /// The disk's size, a Kubernetes quantity.
-    pub size: String,
 }
 
 /// One finding of a rule.
