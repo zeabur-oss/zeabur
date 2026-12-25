@@ -16,7 +16,9 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_model::{Citation, Fix, Gap, Message, ObjectReference, Severity, Status, WorkloadRef};
+use zeabur_model::{
+    Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
+};
 
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
@@ -63,6 +65,18 @@ pub enum Outcome {
     Unknown,
 }
 
+/// Where a backup is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = BackupLocation)]
+pub struct Location {
+    /// The bucket and folder, such as `s3://backups/shop`.
+    pub destination: String,
+    /// The S3 endpoint; absent for the default one of the provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+}
+
 /// One backup run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -89,6 +103,14 @@ pub struct Run {
     /// the time MOCO and mariadb-operator restore to. Absent when it cannot be restored yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore_from: Option<String>,
+    /// Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
+    /// not where the database keeps its backups now. Absent when it is not recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<Location>,
+    /// It finished, and nothing records where it is. A restore finds it only when the database
+    /// still keeps its backups there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub location_unknown: bool,
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectReference>,
@@ -170,7 +192,7 @@ pub struct Findings {
     /// Its runs that covered something of the project, all of them: [`coverage`] cuts them per
     /// target.
     pub runs: Vec<Run>,
-    /// The volumes that a restore finds a backup of, and when the newest one ended.
+    /// The volumes that a restore finds a backup of, and when the newest one was taken.
     #[serde(skip)]
     pub restorable: Vec<(Target, Timestamp)>,
     /// Its reads that failed: the targets they may hide a schedule or run of are unknown.
@@ -251,11 +273,11 @@ pub struct Coverage {
     pub state: CoverageState,
     /// The schedules covering it (`<provider>:<namespace>/<name>`), active ones only.
     pub scheduled_by: Vec<String>,
-    /// When the newest backup that can restore it on its own ended: for a claim, a succeeded
-    /// K8up backup in the storage its K8up schedule names now, its own one or the one that selects
-    /// its label; for the
-    /// namespace, a succeeded Velero backup. Absent without one, and for a database, whose
-    /// standing says it.
+    /// The newest time it can be restored to on its own: for a claim, when its newest K8up
+    /// snapshot was taken, in the storage its K8up schedule names now, its own one or the one that
+    /// selects its label; for the namespace, when its newest succeeded Velero backup ended. Absent
+    /// without one, and for a database, whose standing says it. When `state` is `unknown`, there
+    /// may be one that could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restorable_to: Option<Timestamp>,
     /// Its own backups by any provider, newest first: [`POINTS`] readable ones at most, and
@@ -448,11 +470,6 @@ pub struct Installed {
     pub velero: bool,
 }
 
-/// The id of the rule for volumes no schedule covers.
-pub const VOLUME_WITHOUT_BACKUP: &str = "volume-without-backup";
-/// The id of the rule for databases no schedule covers.
-pub const DATABASE_WITHOUT_BACKUP: &str = "database-without-backup";
-
 /// The rules `volume-without-backup` and `database-without-backup`: claims and databases no active
 /// schedule covers ([`unscheduled`]).
 ///
@@ -477,7 +494,7 @@ pub fn gaps(
             let name = c.target.name.as_str();
             if c.target.kind == TargetKind::Database {
                 Gap {
-                    rule: DATABASE_WITHOUT_BACKUP.to_owned(),
+                    rule: GapRule::DatabaseWithoutBackup,
                     severity: Severity::Warning,
                     subject: ObjectReference::object("Cluster", name),
                     service: None,
@@ -493,7 +510,7 @@ pub fn gaps(
             } else {
                 let fix = volume_fix(name, owner(name), installed);
                 Gap {
-                    rule: VOLUME_WITHOUT_BACKUP.to_owned(),
+                    rule: GapRule::VolumeWithoutBackup,
                     severity: Severity::Advice,
                     subject: ObjectReference::object("PersistentVolumeClaim", name),
                     service: None,
@@ -605,6 +622,8 @@ mod tests {
             finished_at: None,
             message: None,
             restore_from: None,
+            location: None,
+            location_unknown: false,
             object: None,
             error: unreadable.then(|| bad(name)),
         };
@@ -639,6 +658,8 @@ mod tests {
             finished_at: None,
             message: None,
             restore_from: None,
+            location: None,
+            location_unknown: false,
             object: None,
             error: None,
         }

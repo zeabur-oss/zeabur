@@ -59,7 +59,7 @@ export const isOutside = (kind: AddressKind): boolean => KINDS[kind].outside
 
 /** Whether the internet can reach the Service, as far as its type opens it: a port with an
  * address, or a stand-in for one, of a kind outside the cluster. */
-export const outside = (e: Endpoint): boolean =>
+export const reachableOutside = (e: Endpoint): boolean =>
   e.ports.some((p) => addressRows(e, p).some((row) => isOutside(row.kind)))
 
 /** Whether any port of `endpoints` has a node port, and so needs the nodes for its addresses. */

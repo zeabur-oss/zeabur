@@ -1,6 +1,5 @@
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import type { PodsOf } from "@/model/undo"
 import { buildOps } from "@/components/plan/ops/build"
 import { networkOps } from "@/components/plan/ops/network"
 import { objectOps } from "@/components/plan/ops/objects"
@@ -27,10 +26,9 @@ const ops: OpsOf<Op> = {
 export function sentenceOf<O extends Op>(
   t: Translate,
   change: Extract<Change, { op: O }>,
-  podsOf: PodsOf,
   plan?: SentencePlan,
 ): string {
-  return ops[change.op].sentence(t, change, podsOf, plan)
+  return ops[change.op].sentence(t, change, plan)
 }
 
 export function actionOfChange<O extends Op>(

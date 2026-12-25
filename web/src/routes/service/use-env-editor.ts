@@ -14,6 +14,7 @@ import {
   pasteInto,
   problemsOf,
   removedFromEnv,
+  rowsAfter,
   rowState,
   toDotenv,
   type EnvRow,
@@ -90,11 +91,13 @@ const holdOf = (
   changes: Schemas.Change[],
   blocked: string | undefined,
   notes: string[],
+  applied: () => void,
 ) => ({
   changes,
   blocked,
   scope: { ops: ["env" as const], workload },
   notes: notes.length > 0 ? notes : undefined,
+  applied,
 })
 
 /** The service's own variables as rows that are edited in the list or as text. What was typed
@@ -151,7 +154,13 @@ export function useEnvEditor({
     ...envChanges(service, effective, disconnects),
     ...keyChanges(keyEditsOf(effective), exists),
   ]
-  useHold("variables", editing && holdOf(workload, changes(), blocked, notes))
+  const applied = () =>
+    setEditing((now) => {
+      if (!now || now === editing) return undefined
+      // The text stands for every row, also those it added.
+      return { ...now, rows: rowsAfter(now.text === undefined ? now.rows : effective, effective) }
+    })
+  useHold("variables", editing && holdOf(workload, changes(), blocked, notes, applied))
 
   const staged = (draft?.changes ?? []).some((edit) => covers({ ops: ["env"], workload }, edit))
   /** Rows that all stand as in the cluster are not kept, so they follow it again. */

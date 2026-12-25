@@ -53,10 +53,13 @@ test("a health check is set in a drawer and dropped with Discard", async ({ page
     "aria-invalid",
     "true",
   )
-  await check.getByRole("textbox", { name: "Command" }).fill("pg_isready -q")
+  const command = check.getByRole("textbox", { name: "Command" })
+  await command.fill("sh -c 'pg_isready -q")
+  await expect(command).toHaveAccessibleDescription("A quotation mark is missing.")
+  await command.fill("sh -c 'pg_isready -q && true'")
   await check.getByRole("button", { name: "Add to changes" }).click()
   await expect(check).toBeHidden()
-  await expect(settings.locator("#health-checks")).toContainText("pg_isready -q")
+  await expect(settings.locator("#health-checks")).toContainText("pg_isready -q && true")
 
   await page.getByRole("button", { name: "Discard", exact: true }).click()
   await expect(settings.locator("#health-checks")).not.toContainText("pg_isready")

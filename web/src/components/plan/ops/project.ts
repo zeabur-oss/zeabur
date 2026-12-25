@@ -7,6 +7,7 @@ export const projectOps: OpsOf<
   | "deleteProject"
   | "forceDeleteProject"
   | "details"
+  | "skipSuggestion"
   | "warnRestricted"
 > = {
   adopt: fixed("confirm.adopt", "action.adopt"),
@@ -15,5 +16,6 @@ export const projectOps: OpsOf<
   deleteProject: fixed("confirm.deleteProject", "action.deleteProject"),
   forceDeleteProject: fixed("confirm.forceDeleteProject", "action.forceDeleteProject"),
   details: fixed("confirm.details", "action.saveDetails"),
+  skipSuggestion: fixed("confirm.skipSuggestion", "action.saveDetails"),
   warnRestricted: fixed("confirm.warnRestricted", "action.addLabel"),
 }

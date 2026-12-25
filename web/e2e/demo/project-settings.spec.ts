@@ -1,3 +1,4 @@
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 test("the name and description change in a drawer, without a review", async ({ page }) => {
@@ -15,13 +16,52 @@ test("the name and description change in a drawer, without a review", async ({ p
 })
 
 test("pausing says what stops, what stays and what still runs", async ({ page }) => {
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  await page.route("**/api/v1/projects/shop/databases", async (route) => {
+    await answered
+    await route.continue()
+  })
   await page.goto("/projects/shop/settings")
-  await page.getByRole("button", { name: "Pause", exact: true }).click()
+  const pause = page.getByRole("button", { name: "Pause", exact: true })
+  await expect(pause).toBeDisabled()
+  answer()
+  await pause.click()
   const dialog = page.getByRole("dialog", { name: "Pause all services" })
   await expect(dialog).toContainText("their domains won't open")
   await expect(dialog).toContainText("Data and settings stay")
   await expect(dialog).toContainText("nightly-report still runs on schedule")
+  await expect(dialog).toContainText("orders and sessions keep running")
   await expect(dialog.getByRole("button", { name: "Pause all services" })).toBeEnabled()
+})
+
+test("pausing names the disk it deletes first, and waits for the person to confirm it", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = (await response.json()) as Schemas.PlanResponse
+    const dataLoss: Schemas.DataLoss[] = [
+      {
+        kind: "claimsOfStatefulSet",
+        workload: { kind: "StatefulSet", name: "redis" },
+        claim: "data",
+      },
+    ]
+    await route.fulfill({ response, json: { ...plan, preview: { ...plan.preview, dataLoss } } })
+  })
+  await page.goto("/projects/shop/settings")
+  await page.getByRole("button", { name: "Pause", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Pause all services" })
+  await expect(dialog.getByRole("list", { name: "Data this loses" })).toContainText(
+    "The disks of redis are deleted with all their data.",
+  )
+  await expect(dialog).not.toContainText("Data and settings stay")
+  await expect(dialog).toContainText(/The disks of redis are deleted.*nightly-report still runs/)
+  const pause = dialog.getByRole("button", { name: "Pause all services" })
+  await expect(pause).toBeDisabled()
+  await dialog.getByRole("checkbox", { name: "I understand that this data is lost" }).click()
+  await expect(pause).toBeEnabled()
 })
 
 test("a channel that can't send names the reason, and its secret is typed again", async ({

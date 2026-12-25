@@ -1,5 +1,6 @@
 import * as z from "zod/mini"
 
+import type { RowSort, RowType } from "@/model/service-rows"
 import { requestClasses, slowerThan, type RequestSearch } from "@/model/request-log"
 import { ranges, splits, type Range, type Split } from "@/model/usage"
 
@@ -304,6 +305,9 @@ export const objectsSearch = z.object({
 /** `service` is `Kind/name` of the one whose changes are listed. */
 export const changesSearch = z.object({ service: text })
 
+/** `service` is `Kind/name` of the one whose suggestions are listed. */
+export const suggestionsSearch = z.object({ service: text })
+
 /** Cluster → GitHub: what GitHub sends back at the end of its manifest flow, and the project
  * whose Git form led here. */
 export const gitHubAppSearch = z.object({
@@ -342,9 +346,16 @@ export const projectsSearch = z.object({
 })
 export type ProjectsSearch = z.output<typeof projectsSearch>
 
-const statusFilters = ["attention", "healthy"] as const
-const sortKeys = ["name", "status", "ready", "restarts", "kind"] as const
-export type SortKey = (typeof sortKeys)[number]
+const statusFilters = ["unhealthy", "healthy"] as const
+const typeFilters = ["domain", "internal", "data", "jobs"] as const satisfies readonly RowType[]
+const sortKeys = [
+  "name",
+  "status",
+  "domain",
+  "restarts",
+  "cpu",
+  "memory",
+] as const satisfies readonly RowSort[]
 const projectViews = ["map", "list"] as const
 export type ProjectView = (typeof projectViews)[number]
 
@@ -357,7 +368,7 @@ export const projectSearch = z.object({
   events: choice(["all"]),
   q: text,
   status: choice(statusFilters),
-  kind: text,
+  type: choice(typeFilters),
   sort: choice(sortKeys),
   desc: flag,
 })

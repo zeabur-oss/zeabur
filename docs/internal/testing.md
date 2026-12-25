@@ -32,22 +32,8 @@ mode, one cluster-admin person):
 | `files.spec.ts` | a replica's files, also of an image with no shell |
 
 In `web/e2e/demo` (the demo server with the scenes, `scripts/e2e-demo.sh`, in the `demo` job of
-every pull request; each test starts a server of its own, so no test sees what another changed):
-
-| File | Why |
-|---|---|
-| `click-feedback.spec.ts` | a click answers before its data or code arrives |
-| `log-history.spec.ts` | the states of log history, with Zeabur Proxy stubbed |
-| `problems.spec.ts`, `usage-states.spec.ts` | states the demo does not reach on its own, stubbed |
-| `terminal-idle.spec.ts` | a terminal the server closed keeps its tab and reopens |
-| `account-card.spec.ts` | long names stay readable and aligned in the account card |
-| `page-states.spec.ts` | states a project seldom has read right on the page: an address of something that does not exist, a database that starts, a copy the browser refuses |
-| `database-backups.spec.ts` | a restore over a volume waits until nothing uses it and the person confirms that its files go, a copy whose restore is not confirmed offers no move, a list of backups that could not be read never reads as no backup, and each engine offers only what its operator can do |
-| `account.spec.ts` | a member reads what they can do in each project, a right that could not be read never reads as no access, and one way to sign in is named with the step to add another |
-| `api-tokens.spec.ts` | an expired token is renewed from its row and its kubeconfig takes the address, a token needs a project and is not lost by closing before a copy, a change of access says what its programs lose, rights given outside Zeabur are told apart, and the tab opens for a person who may not read the members |
-| `members.spec.ts` | a person who has not joined is on the page once with the state of their link, a role changes without choosing the project first, a reset names what it removes, and a link not yet copied is not lost by closing |
-| `project-members.spec.ts` | a project's settings open its members and API tokens, adding a member leaves their other projects as another admin just changed them, an invitation starts with the project, and a person who may not read the members sees no way to them |
-| `scene.spec.ts` | the pages show the scene `crashloop` as the API reads it: the worker that keeps crashing needs attention, the rolled-back service runs its first image |
+every pull request; each test starts a server of its own, so no test sees what another changed),
+the names of the tests say it.
 
 In `web/e2e/full` (a cluster with Zeabur Identity, real people and roles):
 
@@ -99,6 +85,10 @@ Removing or weakening one of these tests needs another test of the same promise 
   was last seen; cluster tests do it with `zeabur_test_support::wait::until`. Waiting on
   asynchronous work, often with a fixed sleep, is the most common cause
   of flaky tests [flaky] [nondeterminism]; Playwright's `waitForTimeout` is not used [playwright].
+- **Prove that it can happen before you expect that it does not.** A test that expects no line, no
+  request or no change first shows one, with the same reader.
+- **A test about a write ends after the write**, and reads the result from the server. A stub is
+  for a state the demo or the cluster cannot reach.
 - **Everything has a limit.** `Cmd` in `xtask` needs one, `kubectl delete` gets a `--timeout`, and
   nextest and Playwright stop a test, and a run, that takes too long. A job's own limit is the last
   one: it ends the job without saying what hung.

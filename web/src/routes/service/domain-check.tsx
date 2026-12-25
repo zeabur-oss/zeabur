@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import type { Schemas } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas } from "@/api/client"
 import { notificationsQuery, uptimeHistoryQuery, uptimeQuery } from "@/api/queries"
 import { More, Segmented } from "@/components/bits"
 import { gateOf, GateTip, useClusterAdmin, useGate } from "@/components/gate"
@@ -50,7 +50,7 @@ export function DomainCheck(props: Props) {
       action={read?.domain.check ? <StopCheck {...props} {...read} /> : undefined}
     >
       {uptime.isPending ? <Skeleton className="m-4 h-14" /> : null}
-      {uptime.isError ? (
+      {isUnread(uptime) ? (
         <Padded>
           <Problem error={uptime.error} />
         </Padded>
@@ -208,7 +208,7 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
 function History({ project, url, range, onRange }: Props) {
   const t = useT()
   const history = useQuery(uptimeHistoryQuery(project, url, range))
-  const error = history.error ?? history.data?.metricsError
+  const error = unreadWhy(history) ?? history.data?.metricsError
   if (error)
     return (
       <Padded>

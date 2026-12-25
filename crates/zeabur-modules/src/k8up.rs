@@ -65,13 +65,14 @@ use serde_json::Value;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
+use zeabur_model::Status;
 use zeabur_model::adapters::selector::matches;
 
 use self::crd::{
     Backend, Backup, BackupSpec, Condition, ConditionStatus, ConditionType, FolderRestore, Reason,
     Restore, RestoreMethod, RestoreSpec, RunStatus, Schedule as K8upSchedule, Snapshot,
 };
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind};
+use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 /// The module.
@@ -282,7 +283,7 @@ fn unreadable_schedule(
     namespace: &str,
     object: &DynamicObject,
     volumes: &[Volume],
-    error: zeabur_model::Status,
+    error: Status,
 ) -> Schedule {
     let name = object.metadata.name.as_deref().unwrap_or_default();
     Schedule {
@@ -312,7 +313,6 @@ pub fn findings(
     volumes: &[Volume],
 ) -> Findings {
     let mut out = Findings::default();
-    let mut read = Vec::new();
     for object in schedules {
         let schedule = match try_parsed::<K8upSchedule>(object) {
             Ok(schedule) => schedule,
@@ -326,8 +326,6 @@ pub fn findings(
                 continue;
             }
         };
-        // One without a cron makes no backup, and a restore still reads its storage.
-        read.push(schedule.clone());
         let Some(cron) = schedule
             .spec
             .backup
@@ -353,58 +351,93 @@ pub fn findings(
             retention: retention(&schedule),
         });
     }
-    let parsed: Vec<Result<Backup, _>> = backups.iter().map(try_parsed).collect();
-    out.restorable = covered(&[], volumes)
-        .into_iter()
-        .filter_map(|claim| {
-            let from = destination(read.get(position_of(&read, &claim.name)?)?)?;
-            let at = newest_in(&from, &claim, &parsed, volumes)?;
-            Some((claim, at))
-        })
-        .collect();
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    out.runs = backups
-        .iter()
-        .zip(parsed)
-        .map(|(object, backup)| run(namespace, object, backup, volumes))
-        .collect();
+    out.runs = backups.iter().map(|o| run(namespace, o, volumes)).collect();
     out
 }
 
-/// When the newest succeeded `Backup` of `claim` in the repository `from` ended.
-fn newest_in(
-    from: &str,
-    claim: &Target,
-    backups: &[Result<Backup, NotReadable>],
-    volumes: &[Volume],
-) -> Option<Timestamp> {
-    backups
-        .iter()
-        .flatten()
-        .filter(|b| b.spec.backend.as_ref().and_then(repository).as_deref() == Some(from))
-        .filter(|b| covered(&b.spec.label_selectors, volumes).contains(claim))
-        .filter_map(|b| {
-            holds(b.status.as_ref(), ConditionType::Completed)
-                .filter(|c| c.reason == Reason::Succeeded)
-                .map(|c| c.last_transition_time.0)
-        })
-        .max()
-}
-
-/// One `Backup` as a run: `object`, and `backup` as it reads.
+/// When the newest snapshot of each claim was taken, in the storage a restore of the claim reads:
+/// the one its `Schedule` names now ([`schedule_of`]). A schedule without a cron counts too.
 ///
-/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]), so one that does not
-/// read is named.
+/// `snapshots` are the namespace's `Snapshot`s, or why they could not be read. A claim that has
+/// none is unknown when a snapshot could not be read.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone.
+#[must_use]
 #[expect(
     clippy::disallowed_types,
-    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
+    reason = "takes the generic list (`crate::Reading::Objects`)"
 )]
-fn run(
-    namespace: &str,
-    object: &DynamicObject,
-    backup: Result<Backup, NotReadable>,
+pub fn restorable(
+    schedules: &[DynamicObject],
+    snapshots: Result<&[DynamicObject], &Status>,
     volumes: &[Volume],
-) -> Run {
+) -> Findings {
+    // `findings` names a schedule that does not read.
+    let schedules: Vec<K8upSchedule> = each(schedules, &mut Vec::new());
+    let mut unread = Vec::new();
+    let read: Vec<Snapshot> = each(snapshots.unwrap_or_default(), &mut unread);
+    let mut out = Findings::default();
+    let mut without = Vec::new();
+    for volume in volumes {
+        let Some(from) = position_of(&schedules, &volume.name)
+            .and_then(|at| schedules.get(at))
+            .and_then(destination)
+        else {
+            continue;
+        };
+        let target = Target {
+            kind: TargetKind::Volume,
+            name: volume.name.clone(),
+            engine: None,
+        };
+        match taken_of(&read, &from, &volume.name)
+            .map(|s| s.spec.date.0)
+            .max()
+        {
+            Some(at) => out.restorable.push((target, at)),
+            None => without.push(target),
+        }
+    }
+    let error = snapshots
+        .err()
+        .cloned()
+        .or_else(|| unread.first().map(NotReadable::status));
+    if let Some(error) = error
+        && !without.is_empty()
+    {
+        out.unread.push(Unread {
+            provider: MODULE.id.to_owned(),
+            targets: without,
+            error,
+        });
+    }
+    out
+}
+
+/// The snapshots of `claim` in `repository`.
+fn taken_of<'a>(
+    snapshots: &'a [Snapshot],
+    repository: &str,
+    claim: &str,
+) -> impl Iterator<Item = &'a Snapshot> {
+    let path = format!("/data/{claim}");
+    snapshots
+        .iter()
+        .filter(move |o| o.spec.repository == repository)
+        .filter(move |o| o.spec.paths.contains(&path))
+        .filter(|o| !o.spec.id.is_empty())
+}
+
+/// One `Backup` as a run.
+///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
+fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     let name = object.metadata.name.clone().unwrap_or_default();
     let mut row = Run {
         object: Some(BACKUPS.object(namespace, &name)),
@@ -416,9 +449,11 @@ fn run(
         finished_at: None,
         message: None,
         restore_from: None,
+        location: None,
+        location_unknown: false,
         error: None,
     };
-    let backup = match backup {
+    let backup = match try_parsed::<Backup>(object) {
         Ok(backup) => backup,
         Err(error) => {
             row.error = Some(error.status());
@@ -610,14 +645,10 @@ pub fn snapshots(
     let Some(repository) = destination(schedule) else {
         return Vec::new();
     };
-    let path = format!("/data/{claim}");
-    let mut out: Vec<SnapshotView> = each::<Snapshot>(objects, unread)
-        .into_iter()
-        .filter(|o| o.spec.repository == repository)
-        .filter(|o| o.spec.paths.contains(&path))
-        .filter(|o| !o.spec.id.is_empty())
+    let read: Vec<Snapshot> = each(objects, unread);
+    let mut out: Vec<SnapshotView> = taken_of(&read, &repository, claim)
         .map(|o| SnapshotView {
-            id: o.spec.id,
+            id: o.spec.id.clone(),
             taken_at: o.spec.date.0,
         })
         .collect();
@@ -1369,32 +1400,32 @@ mod tests {
     }
 
     #[test]
-    fn a_claim_is_restorable_to_its_newest_backup_in_the_storage_its_schedule_names() {
-        let storage =
-            |bucket: &str| json!({"s3": {"endpoint": "https://s3.test", "bucket": bucket}});
-        let backup_in = |name: &str, bucket: &str, reason: &str, at: &str| {
+    fn a_claim_is_restorable_to_its_newest_snapshot_in_the_storage_its_schedule_names() {
+        let storage = json!({"s3": {"endpoint": "https://s3.test", "bucket": "now"}});
+        let schedules = [schedule(json!({"backend": storage, "backup": {}}))];
+        let snapshot = |id: &str, bucket: &str, claim: &str, at: &str| {
             object(json!({
-                "apiVersion": "k8up.io/v1", "kind": "Backup",
-                "metadata": {"name": name, "namespace": "shop"},
-                "spec": {"backend": storage(bucket)},
-                "status": {"conditions": [{"type": "Completed", "status": "True", "reason": reason,
-                                           "message": "", "lastTransitionTime": at}]}
+                "apiVersion": "k8up.io/v1", "kind": "Snapshot",
+                "metadata": {"name": id, "namespace": "shop"},
+                "spec": {"id": id, "date": at, "repository": format!("s3:https://s3.test/{bucket}"),
+                         "paths": [format!("/data/{claim}")]}
             }))
         };
-        let schedules = [schedule(json!({"backend": storage("now"), "backup": {}}))];
-        let backups = [
-            backup_in("a", "now", "Succeeded", "2026-10-14T02:00:00Z"),
-            backup_in("b", "now", "Failed", "2026-10-15T02:00:00Z"),
-            backup_in("c", "before", "Succeeded", "2026-10-16T02:00:00Z"),
+        let snapshots = [
+            snapshot("a", "now", "uploads", "2026-10-13T02:00:00Z"),
+            snapshot("b", "now", "uploads", "2026-10-14T02:00:00Z"),
+            snapshot("c", "before", "uploads", "2026-10-16T02:00:00Z"),
+            // A restore finds no schedule for it.
+            snapshot("d", "now", "other", "2026-10-15T02:00:00Z"),
         ];
-        // These hold `other` too, but a restore finds no schedule for it.
-        let volumes = ["uploads", "other"].map(claim);
-        let found = findings("shop", &schedules, &backups, &volumes).restorable;
+        let found = restorable(&schedules, Ok(&snapshots), &["uploads", "other"].map(claim));
         let said: Vec<_> = found
+            .restorable
             .iter()
             .map(|(t, at)| (t.name.as_str(), at.to_string()))
             .collect();
         assert_eq!(said, [("uploads", "2026-10-14T02:00:00Z".to_owned())]);
+        assert_eq!(found.unread, []);
     }
 
     #[test]

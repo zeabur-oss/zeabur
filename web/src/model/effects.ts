@@ -1,6 +1,6 @@
 // What an apply that stopped had done, from the members the server sends with its problem, never
 // from the wording of `detail`.
-import type { Problem, Schemas } from "@/api/client"
+import { ApiError, toProblem, type Problem, type Schemas } from "@/api/client"
 
 type Written = Schemas.AppliedObject
 type Named = Pick<Schemas.PlanTarget, "apiVersion" | "kind" | "name">
@@ -20,6 +20,29 @@ export function effectsOf(problem: Problem): Effects | undefined {
   const uncertain = problem.unknown ?? undefined
   if (done.length === 0 && !uncertain) return undefined
   return { done, uncertain, refused: uncertain ? undefined : problem.failed?.object }
+}
+
+/** How an apply ended:
+ * - `done`: every write is made.
+ * - `stopped`: some writes are made, or one may be; the problem says which.
+ * - `refused`: nothing is written.
+ * - `changed`: nothing is written, because the project moved on after the review.
+ * - `unknown`: no answer came, so nothing says what is written. */
+export type Ending = { end: "done"; applied: Schemas.Applied[] } | Unfinished
+
+export interface Unfinished {
+  end: "stopped" | "refused" | "changed" | "unknown"
+  problem: Problem
+}
+
+/** How an apply ended whose request failed with `error`. */
+export function unfinished(error: unknown): Unfinished {
+  const problem = toProblem(error)
+  if (effectsOf(problem)) return { end: "stopped", problem }
+  // A proxy's 5xx and a bug in Zeabur name no write either.
+  if (!(error instanceof ApiError) || (problem.kind === "internal" && !problem.failed))
+    return { end: "unknown", problem }
+  return { end: problem.kind === "changed" ? "changed" : "refused", problem }
 }
 
 /** The verbs the page has words for; a server that sends none, or a new one, wrote it. */
@@ -84,15 +107,22 @@ export function resumeOf(plan: Planned, problem: Problem, earlier: Resume = []):
   return [...before, ...planned]
 }
 
-/** `resume` with `object` taken as created, whoever created it. */
-export const accepted = (resume: Resume, object: Written): Resume =>
-  resume.map((o) => (same(o.target, object) ? { ...o, uid: undefined, done: true } : o))
+/** `resume` with `object` taken as created, whoever created it. The write after it, of what the
+ * person edited in a template's object, is still to do. */
+export function accepted(resume: Resume, object: Written): Resume {
+  const created = resume.findIndex((o) => !o.done && same(o.target, object))
+  return resume.map((o, i) => (i === created ? { ...o, uid: undefined, done: true } : o))
+}
 
-/** The objects `plan` still has to write: a change that already is as asked writes nothing. */
+/** The objects `plan` still has to write: a change that already is as asked writes nothing, but
+ * for what the person edited in a template, which an upgrade keeps only once it is Zeabur's. */
 export const leftOf = ({ objects }: Planned) =>
   objects.filter(
     ({ write, changes }) =>
-      write.type === "create" || write.type === "delete" || changes.length > 0,
+      write.type === "create" ||
+      write.type === "delete" ||
+      (write.type === "apply" && write.fieldManager !== "zeabur-catalog") ||
+      changes.length > 0,
   )
 
 const creations = new Set<Schemas.Change["op"]>([

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import WarningFillIcon from "~icons/ph/warning-fill"
 
+import { isUnread } from "@/api/client"
 import { namespaceAccessQuery } from "@/api/queries"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { YamlBlock } from "@/components/yaml"
@@ -37,7 +38,7 @@ export function NamespaceAccess({
           <AlertDescription>{t("access.alsoLabels")}</AlertDescription>
         </Alert>
       )}
-      {request.error ? <Problem error={request.error} /> : null}
+      {isUnread(request) ? <Problem error={request.error} /> : null}
       {request.data ? (
         <>
           <p className="text-muted-foreground">{t("access.role")}</p>

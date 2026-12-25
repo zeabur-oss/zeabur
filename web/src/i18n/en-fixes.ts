@@ -17,7 +17,6 @@ export const fixes = {
   "problem.fix.changed": "Review again to start from its current state.",
   "problem.fix.managed":
     "Change it where the managing tool reads it, such as Helm values or a Git repository. Restarting still works here.",
-  "problem.fix.plan-expired": "Review the changes again.",
   "problem.fix.system-namespace":
     "Choose another name. Names starting with kube- and Zeabur's own namespaces are reserved.",
   "problem.fix.invalid": "Correct the fields the cluster names in the details, then try again.",

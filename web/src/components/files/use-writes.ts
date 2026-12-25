@@ -28,7 +28,8 @@ interface Step {
 /** One message at a time: an earlier one would offer to take back what a later change is built on. */
 const DONE = "files-done"
 
-const conflict = (error: unknown) => error instanceof ApiError && error.status === 409
+const isTaken = (error: unknown) =>
+  error instanceof ApiError && error.problem.summary?.key === "files.exists"
 
 /** What is in a folder: what was already read, or asked for one by one when it has more. */
 async function namesIn(source: FileSource, folder: string): Promise<Names> {
@@ -190,7 +191,7 @@ export function useWrites(
       try {
         await move(entry, to, false)
       } catch (error) {
-        if (!conflict(error)) throw error
+        if (!isTaken(error)) throw error
         taken = true
         return
       }

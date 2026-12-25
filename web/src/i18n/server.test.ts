@@ -86,12 +86,10 @@ describe("server sentences", () => {
   })
 
   test("a list joins its items with the language's separator", () => {
-    const key = "gap.noNetworkPolicy"
-    expect(say("en", key, { services: "api,web,worker" })).toContain(
-      "protects api, web, worker: any replica in the cluster can reach them.",
-    )
-    expect(say("zh-TW", key, { services: "api,web" })).toContain("保護 api、web：")
-    expect(say("zh-CN", key, { services: "api" })).toContain("保护 api：")
+    const key = "gap.danglingRoute.noService"
+    const params = { kind: "Ingress", route: "shop", services: "api,web" }
+    expect(say("en", key, params)).toContain("Services api, web, which don't exist")
+    expect(say("zh-TW", key, params)).toContain("api、web")
   })
 
   test("a share is the highest of them when it is about several servers", () => {

@@ -137,8 +137,8 @@ pub struct ClusterInputs<'a> {
     /// was not read, and every `create` is refused.
     pub kinds: &'a [ServedKind],
     /// Some namespace carries [`zeabur_model::kernel::isolation::PLATFORM_LABEL`]: a new project
-    /// gets its `NetworkPolicy`.
-    pub platform_namespaces: bool,
+    /// gets its `NetworkPolicy`. `None` when the namespaces could not be read.
+    pub platform_namespaces: Option<bool>,
     /// The largest allocatable memory and CPU of one node, which a build limit may not pass;
     /// `None` when the nodes could not be read.
     pub node_capacity: Option<&'a NodeCapacity>,
@@ -154,7 +154,7 @@ impl Default for ClusterInputs<'_> {
             storage_classes: Some(&[]),
             reloader: None,
             kinds: &[],
-            platform_namespaces: false,
+            platform_namespaces: Some(false),
             node_capacity: None,
             servers: None,
         }
@@ -792,6 +792,11 @@ impl<'a> Planner<'a> {
                 build_cpu,
             } => self.build_limits(build_memory.as_deref(), build_cpu.as_deref()),
             Change::WarnRestricted => self.warn_restricted(),
+            Change::SkipSuggestion {
+                rule,
+                about,
+                skipped,
+            } => self.skip_suggestion(*rule, about, *skipped),
             Change::ScheduleTask {
                 from,
                 container,

@@ -9,11 +9,18 @@ For role details, see [Permissions](./permissions.mdx). For installation setting
 
 ## Sign-in and credentials
 
-Zeabur OSS running in the cluster uses Zeabur Identity for sign-in. Every request to Kubernetes carries the user's own token. Zeabur OSS's ServiceAccount has no Role bindings, and its replica doesn't mount the ServiceAccount token. Sign-in sessions exist only in the server process's memory. Users must sign in again after Zeabur OSS restarts.
+Zeabur OSS running in the cluster uses Zeabur Identity for sign-in. Zeabur OSS stores no server SSH keys, and its own account can't read or change projects. Every read and change of your projects and the cluster runs with the signed-in user's own permissions. Someone who takes over the dashboard can act as anyone signed in at the time, so use a regular account for daily work and your admin account only to manage the cluster.
+
+Zeabur OSS's own account is the ServiceAccount the chart creates, and its replica mounts that account's token. The account has two role bindings, neither of them in a project:
+
+- In the `zeabur-terminals` namespace, it creates, views, and deletes replicas and runs commands in them, to open the [kubectl terminal](#kubectl-terminal). It creates one only after checking that the signed-in user is allowed to.
+- In Zeabur OSS's namespace, it reads and updates the ConfigMap `zeabur-catalog`. This holds the last Zeabur Catalog content it read, so that content is still there after a restart or when Zeabur Catalog can't be reached.
+
+Sign-in sessions exist only in the server process's memory. Users must sign in again after Zeabur OSS restarts.
 
 The only secrets Zeabur OSS itself holds are the OAuth client secret and the plan key. The chart only accepts a client secret created in advance as a Kubernetes Secret. It doesn't accept the client secret as a Helm value. Grant permission to read secrets in Zeabur OSS's namespace or exec into its replica only to administrators.
 
-Admin accounts can only sign in with a passkey. Once signed in, they have full access to the entire cluster, with no further confirmation step. Administrators should use a separate regular account for everyday work. By default, sessions end after 1 hour of inactivity, or 15 minutes for admin accounts when set that way or when AAL3 is on. The default maximum session duration is 12 hours. Tokens refresh automatically until then. For account types, timeouts, and AAL3, see [Permissions](./permissions.mdx#admin-accounts-and-regular-accounts).
+By default, admin accounts sign in with a passkey, or with a password and a code from an authenticator app. You can change this in [Sign-in settings](./permissions.mdx#sign-in-settings). Once signed in, they have full access to the entire cluster, with no further confirmation step. By default, sessions end after 1 hour of inactivity, or 15 minutes for admin accounts when set that way or when AAL3 is on. The default maximum session duration is 12 hours. Tokens refresh automatically until then. For account types, timeouts, and AAL3, see [Permissions](./permissions.mdx#admin-accounts-and-regular-accounts).
 
 ### Zeabur Identity's internal certificate
 
@@ -200,7 +207,7 @@ Existing connections can stay open until they end or the service restarts.
 
 ### Existing projects
 
-Projects created before this feature don't have `zeabur-project`. The `cluster-gaps` check in `zeaburctl doctor` lists these projects, and suggestions on the project page offer an **Isolate** change. You can also apply the YAML above directly with kubectl.
+Projects created before this feature don't have `zeabur-project`. The `cluster-gaps` check in `zeaburctl doctor` lists these projects, and **Limit connections** in the project's suggestions adds it. You can also apply the YAML above directly with kubectl.
 
 **Developer** users can modify or delete connection rules in their own projects. Deleting `zeabur-project` only opens their own project to other projects. `zeaburctl doctor` keeps flagging it.
 
@@ -238,11 +245,11 @@ Only cluster administrators can use the server terminal. Its replica runs in a d
 
 Anyone with `get services/proxy` on a metrics store's Service can also query metrics for other projects in that store. Zeabur OSS in the cluster checks this permission for each user, then reads the default metrics store at its Service address. Stores chosen in Settings, and Zeabur OSS on your computer (`zeaburctl ui`, Zeabur Desktop), read through kube-apiserver's `services/proxy`.
 
-Any replica can connect to the VictoriaMetrics store from Zeabur Catalog until you add a NetworkPolicy. The cluster page offers it under **Missing setup**: press **Fix** to review it. The policy accepts connections only from the store's own vmagent and vmalert, Zeabur OSS, and Zeabur Proxy, so replicas in projects can't query it. Zeabur OSS on your computer still reads through `services/proxy`, so it shows usage history only when the store runs on the node that runs kube-apiserver.
+Any replica can connect to the VictoriaMetrics store from Zeabur Catalog until you add a NetworkPolicy. The cluster page offers it under **Suggestions**: press **Limit connections** to review it. The policy accepts connections only from the store's own vmagent and vmalert, Zeabur OSS, and Zeabur Proxy, so replicas in projects can't query it. Zeabur OSS on your computer still reads through `services/proxy`, so it shows usage history only when the store runs on the node that runs kube-apiserver.
 
 When Zeabur Proxy is enabled, it reads usage history from the default metrics store. Users must have `get metrics.proxy.zeabur.com` in the namespace. Each query also includes VictoriaMetrics' `extra_label=namespace=<Namespace>`, so it only returns series from that namespace. The Proxy exposes only the query, range query, series, label names, and label values APIs. It rejects export, federate, and TSDB status requests.
 
-When Zeabur Proxy is enabled, users must have `get logs.proxy.zeabur.com` in a namespace to read its historical logs, and queries are limited to that namespace. The chart disables the Proxy by default. Turn it on with `proxy.enabled` when VictoriaLogs or VictoriaMetrics is installed. Without VictoriaLogs, set `proxy.logs.enabled` to false, and the Proxy only provides usage history. The same permission covers the list of requests to the services in that namespace. The Proxy writes that query itself and treats a search as plain text. Direct access to VictoriaLogs bypasses these checks. The VictoriaLogs store from Zeabur Catalog gets the same suggestion under **Missing setup** as the metrics store: its NetworkPolicy lets in only the store's own collector and vmagent, Zeabur OSS, and Zeabur Proxy. Without Zeabur Proxy, Zeabur OSS in the cluster checks `get services/proxy` on the store's Service for each user, then reads the store at its Service address.
+When Zeabur Proxy is enabled, users must have `get logs.proxy.zeabur.com` in a namespace to read its historical logs, and queries are limited to that namespace. The chart disables the Proxy by default. Turn it on with `proxy.enabled` when VictoriaLogs or VictoriaMetrics is installed. Without VictoriaLogs, set `proxy.logs.enabled` to false, and the Proxy only provides usage history. The same permission covers the list of requests to the services in that namespace. The Proxy writes that query itself and treats a search as plain text. Direct access to VictoriaLogs bypasses these checks. The VictoriaLogs store from Zeabur Catalog gets the same suggestion under **Suggestions** as the metrics store: its NetworkPolicy lets in only the store's own collector and vmagent, Zeabur OSS, and Zeabur Proxy. Without Zeabur Proxy, Zeabur OSS in the cluster checks `get services/proxy` on the store's Service for each user, then reads the store at its Service address.
 
 ## Secret encryption and access logs
 

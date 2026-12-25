@@ -24,17 +24,6 @@ pub(crate) struct Planner<'a> {
     pub(crate) zeabur: Option<&'a dyn Cluster>,
 }
 
-impl<'a> Planner<'a> {
-    /// The namespace and the cluster a tools pod's plan writes with: the terminal namespace and
-    /// Zeabur's service account.
-    pub(crate) fn tools_writer(&self) -> Result<(&'a str, &'a dyn Cluster), ApiError> {
-        Ok((
-            &self.settings.namespace,
-            self.zeabur.ok_or_else(local_mode)?,
-        ))
-    }
-}
-
 /// The plan for a request with a terminal change, which must be its only change.
 #[expect(
     clippy::wildcard_enum_match_arm,

@@ -5,7 +5,7 @@ import { useState } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 import { toast } from "sonner"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { crowdSecQuery, queryClient } from "@/api/queries"
 import { allowAddress } from "@/api/zeabur"
 import { FilterField } from "@/components/filter-field"
@@ -41,12 +41,13 @@ const hasHealth = (standing: Standing): standing is keyof typeof healthOf => sta
 
 export function CrowdSec() {
   const t = useT()
-  const { data, error } = useQuery(crowdSecQuery)
-  if (error)
+  const read = useQuery(crowdSecQuery)
+  const { data } = read
+  if (isUnread(read))
     return (
       <section aria-labelledby="crowdsec-blocked" className="flex flex-col gap-2">
         <BlockedTitle />
-        <Problem error={error} />
+        <Problem error={read.error} />
       </section>
     )
   if (!data) return <LoadingRows label={t("common.loading")} rows={2} />

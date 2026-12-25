@@ -1113,11 +1113,11 @@ export const ProbeHandler = {
 } as const
 
 /**
- * A probe as a person asks for it.
+ * The fields of a probe that a person changes. The probe keeps each field left out.
  */
 export type ProbeRequest = {
   /**
-   * The command, for exec.
+   * The command and its arguments, for exec. No shell reads them.
    * @nullable
    */
   command?: string[] | null
@@ -1126,15 +1126,14 @@ export type ProbeRequest = {
    * @nullable
    */
   failureThreshold?: number | null
-  /** How it checks. */
-  handler: ProbeHandler
+  handler?: ProbeHandler | null
   /**
    * Seconds before the first check.
    * @nullable
    */
   initialDelaySeconds?: number | null
   /**
-   * The path, for HTTP.
+   * The path, for HTTP; `/` for a new handler.
    * @nullable
    */
   path?: string | null
@@ -1144,7 +1143,7 @@ export type ProbeRequest = {
    */
   periodSeconds?: number | null
   /**
-   * The port, for HTTP and TCP.
+   * The port, for HTTP, TCP and gRPC. A new handler of these needs it.
    * @nullable
    */
   port?: number | null
@@ -1833,6 +1832,33 @@ export const ProjectIcon = {
 } as const
 
 /**
+ * The rule a gap comes from. It is in the API by its name in kebab case.
+ */
+export type GapRule = (typeof GapRule)[keyof typeof GapRule]
+
+export const GapRule = {
+  "blocked-connection": "blocked-connection",
+  "claim-lost": "claim-lost",
+  "dangling-route": "dangling-route",
+  "database-without-backup": "database-without-backup",
+  "degraded-volume": "degraded-volume",
+  "dns-egress": "dns-egress",
+  "ephemeral-data": "ephemeral-data",
+  "faulted-volume": "faulted-volume",
+  "hpa-metric": "hpa-metric",
+  "network-policy-not-enforced": "network-policy-not-enforced",
+  "no-network-policy": "no-network-policy",
+  "paused-rollout": "paused-rollout",
+  "pod-security-warn": "pod-security-warn",
+  "project-without-network-policy": "project-without-network-policy",
+  "retired-ingress-controller": "retired-ingress-controller",
+  "service-selector": "service-selector",
+  "stateful-service": "stateful-service",
+  "store-open": "store-open",
+  "volume-without-backup": "volume-without-backup",
+} as const
+
+/**
  * A CronJob's `concurrencyPolicy` [k8s-concurrency].
  *
  * [k8s-concurrency]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy
@@ -2140,10 +2166,10 @@ export type Change =
        */
       container?: string | null
       /** Limits, the same way. */
-      limits?: { [key: string]: string }
+      limits?: { [key: string]: string | null }
       op: "resources"
       /** Requests, by resource (`cpu`, `memory`, `ephemeral-storage`). */
-      requests?: { [key: string]: string }
+      requests?: { [key: string]: string | null }
       /** The workload. */
       workload: WorkloadRef
     }
@@ -2291,6 +2317,15 @@ export type Change =
     }
   | {
       op: "warnRestricted"
+    }
+  | {
+      /** The services or objects, as `Kind/name` (`about` in the project's gaps). */
+      about: string[]
+      op: "skipSuggestion"
+      /** The rule. */
+      rule: GapRule
+      /** `false` lists it again. */
+      skipped: boolean
     }
   | {
       /** The command, run by `/bin/sh -c`. */
@@ -2711,6 +2746,19 @@ export type Status = {
 }
 
 /**
+ * Where a backup is stored.
+ */
+export type BackupLocation = {
+  /** The bucket and folder, such as `s3://backups/shop`. */
+  destination: string
+  /**
+   * The S3 endpoint; absent for the default one of the provider.
+   * @nullable
+   */
+  endpoint?: string | null
+}
+
+/**
  * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
  *
  * Every value the API returns carries one, so a client can always show which object to open,
@@ -2819,6 +2867,12 @@ export type BackupRun = {
    * @nullable
    */
   finishedAt?: string | null
+  location?: BackupLocation | null
+  /**
+   * It finished, and nothing records where it is. A restore finds it only when the database
+   * still keeps its backups there.
+   */
+  locationUnknown?: boolean
   /**
    * The provider's message, for a failure.
    * @nullable
@@ -2876,11 +2930,11 @@ export type BackupCoverage = {
    */
   points: BackupRun[]
   /**
-   * When the newest backup that can restore it on its own ended: for a claim, a succeeded
-   * K8up backup in the storage its K8up schedule names now, its own one or the one that selects
-   * its label; for the
-   * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
-   * standing says it.
+   * The newest time it can be restored to on its own: for a claim, when its newest K8up
+   * snapshot was taken, in the storage its K8up schedule names now, its own one or the one that
+   * selects its label; for the namespace, when its newest succeeded Velero backup ended. Absent
+   * without one, and for a database, whose standing says it. When `state` is `unknown`, there
+   * may be one that could not be read.
    * @nullable
    */
   restorableTo?: string | null
@@ -3143,6 +3197,8 @@ export const VerdictState = {
   locationUnavailable: "locationUnavailable",
   noSchedule: "noSchedule",
   paused: "paused",
+  scheduleRefused: "scheduleRefused",
+  missed: "missed",
   waiting: "waiting",
   failed: "failed",
   running: "running",
@@ -3163,8 +3219,19 @@ export type BackupVerdict = {
   /** How it shows. */
   health: Health
   /**
+   * Velero's own words, for `scheduleRefused`.
+   * @nullable
+   */
+  reason?: string | null
+  /**
+   * The schedule it is about, for `scheduleRefused`, `missed` and an `unknown` time.
+   * @nullable
+   */
+  schedule?: string | null
+  /**
    * For `failed` and `locationUnavailable`: when the first backup of the current run of
-   * failures started. Absent when none has failed yet.
+   * failures started. Absent when none has failed yet. For `missed`: the first time without a
+   * backup.
    * @nullable
    */
   since?: string | null
@@ -4787,6 +4854,22 @@ export type ListedVeleroRestore =
     }
 
 /**
+ * Whether an active schedule makes its backups at its times.
+ */
+export type VeleroScheduleTiming =
+  | {
+      type: "onTime"
+    }
+  | {
+      /** The first of them. */
+      since: string
+      type: "missed"
+    }
+  | {
+      type: "unknown"
+    }
+
+/**
  * When backups run and what they take.
  */
 export type VeleroSchedule = {
@@ -4814,7 +4897,7 @@ export type VeleroSchedule = {
    */
   lastBackup?: string | null
   /**
-   * When its newest backup that left a copy in the store finished.
+   * When its newest backup that left nothing out finished.
    * @nullable
    */
   lastSuccess?: string | null
@@ -4838,12 +4921,14 @@ export type VeleroSchedule = {
   object: ObjectReference
   /** No backups run while paused. */
   paused: boolean
+  /** Whether it makes its backups at its times. */
+  timing: VeleroScheduleTiming
   /**
    * How long each backup is kept, as Velero writes it (`168h0m0s`).
    * @nullable
    */
   ttl?: string | null
-  /** Why Velero refused it (`status.validationErrors`). */
+  /** Why Velero refused it (`status.validationErrors`). It then makes no backups. */
   validationErrors: string[]
   /** It is the schedule Zeabur sets up ([`SCHEDULE`]). */
   zeabur: boolean
@@ -5280,17 +5365,11 @@ export type VolumeDeletion = {
   /** The PersistentVolumeClaim. */
   claim: string
   /**
-   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy` when the
-   * person could read it, else the `StorageClass`'s `reclaimPolicy` (`Delete` when it sets
-   * none); absent when neither could be read.
+   * What happens to the data: the PersistentVolume's `persistentVolumeReclaimPolicy`; absent
+   * when the person could not read it.
    * @nullable
    */
   reclaimPolicy?: string | null
-  /**
-   * Its `StorageClass`; absent when it names none and no default is known.
-   * @nullable
-   */
-  storageClass?: string | null
   /**
    * Its PersistentVolume; absent while the claim is not bound.
    * @nullable
@@ -5308,6 +5387,8 @@ export type ProjectDeletion = {
   databases: DatabaseDeletion[]
   /** The project's Namespace. */
   namespace: string
+  /** Whether a cluster backup holds the project is not known: one could not be read. */
+  projectBackupUnknown?: boolean
   /** Its services: workloads no other object controls. */
   services: WorkloadRef[]
   /** The namespace of tools pods. */
@@ -5412,6 +5493,9 @@ export type PlanWarning =
     }
   | {
       type: "nodeCapacityUnknown"
+    }
+  | {
+      type: "networkPolicyUnknown"
     }
   | {
       type: "configNotRolledBack"
@@ -7501,6 +7585,11 @@ export type DatabaseBackupStanding = {
    * @nullable
    */
   anyTimeFrom?: string | null
+  /**
+   * Nothing records where the backups that these times need are. A restore finds them only when
+   * the database still keeps its backups there.
+   */
+  anyTimeLocationUnknown?: boolean
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]
   /**
@@ -7983,6 +8072,20 @@ export type DatabaseOperator = {
 }
 
 /**
+ * The services that read a database.
+ */
+export type DatabaseReaders = {
+  /** The kinds of workload that could not be read: `items` may miss some of them. */
+  errors: Status[]
+  /**
+   * Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
+   * host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
+   * database's operator are left out.
+   */
+  items: WorkloadRef[]
+}
+
+/**
  * What a new database starts from.
  */
 export type DatabaseRestoreFrom =
@@ -8159,7 +8262,6 @@ export const Kind = {
   expired: "expired",
   changed: "changed",
   managed: "managed",
-  "plan-expired": "plan-expired",
   "system-namespace": "system-namespace",
   invalid: "invalid",
   refused: "refused",
@@ -9000,7 +9102,7 @@ export type EventList = {
  * A service's evidence, as Markdown.
  */
 export type EvidenceBundle = {
-  /** Reads the person was refused; the text names them too. */
+  /** What could not be read; the text names it too. */
   errors: Status[]
   /** When it was read. */
   generatedAt: string
@@ -9389,65 +9491,13 @@ export type Files = {
 }
 
 /**
- * Limits, the same way.
- */
-export type ResourceValuesLimits = { [key: string]: string }
-
-/**
- * Requests, by resource (`cpu`, `memory`).
- */
-export type ResourceValuesRequests = { [key: string]: string }
-
-/**
- * CPU and memory requests and limits: what the container sets, and starting values for what it
- * does not.
- */
-export type ResourceValues = {
-  /** The container. */
-  container: string
-  /** Limits, the same way. */
-  limits: ResourceValuesLimits
-  /** Requests, by resource (`cpu`, `memory`). */
-  requests: ResourceValuesRequests
-}
-
-/**
- * A TCP readiness check on the port the Service sends traffic to.
- */
-export type ReadinessValues = {
-  /** The container. */
-  container: string
-  /** Seconds between checks. */
-  periodSeconds: number
-  /** The port. */
-  port: number
-}
-
-/**
- * How a gap is closed, and what it is closed on.
- *
- * A case that changes a container carries the values its plan sets. They are absent when a person
- * must choose them on the workload's page.
+ * Where a gap is closed, and on which object. It holds no value that a person would have to
+ * check: the form that it opens asks for those.
  */
 export type Fix =
   | {
-      type: "setResources"
-      /** What the plan sets. */
-      values: ResourceValues
-      /** The container's workload. */
-      workload: WorkloadRef
-    }
-  | {
-      type: "addReadinessCheck"
-      values?: ReadinessValues | null
-      /** The container's workload. */
-      workload: WorkloadRef
-    }
-  | {
       /** The id of the service that connects. */
       from: string
-      /** The policy to create. */
-      policy: KubeObject
       /** The id of the service it connects to. */
       to: string
       type: "allowConnection"
@@ -9455,9 +9505,7 @@ export type Fix =
       workload: WorkloadRef
     }
   | {
-      /** The policies to create. */
-      policies: KubeObject[]
-      type: "createPolicies"
+      type: "limitConnections"
     }
   | {
       type: "warnRestricted"
@@ -9466,13 +9514,6 @@ export type Fix =
       /** The store, by the name of its policy. */
       store: string
       type: "fenceStore"
-    }
-  | {
-      /** The component of Zeabur Catalog that runs it. */
-      component: string
-      /** The engine, as the create form names it. */
-      engine: string
-      type: "createDatabase"
     }
   | {
       /** The database's `Cluster`. */
@@ -9498,11 +9539,6 @@ export type Fix =
       /** The component's id. */
       component: string
       type: "installComponent"
-    }
-  | {
-      /** The Ingress. */
-      ingress: string
-      type: "moveToHttpRoute"
     }
   | {
       /** `Ingress` or `HTTPRoute`. */
@@ -9538,8 +9574,8 @@ export type Gap = {
   fix: Fix
   /** What is missing, in one sentence. */
   message: Message
-  /** The rule's stable id, such as `resource-limits`. */
-  rule: string
+  /** The rule that found it. */
+  rule: GapRule
   /**
    * The service it concerns, by id, when it concerns one.
    * @nullable
@@ -9552,13 +9588,36 @@ export type Gap = {
 }
 
 /**
+ * What a person avoids by acting on a gap, or that it already happened.
+ */
+export type GapGroup = (typeof GapGroup)[keyof typeof GapGroup]
+
+export const GapGroup = {
+  broken: "broken",
+  dataLoss: "dataLoss",
+  security: "security",
+} as const
+
+/**
+ * One finding, and where it is listed.
+ */
+export type ListedGap = Gap & {
+  /** What a person skips the rule for, as `Kind/name`: the service, else the object. */
+  about: string
+  /** What acting on it avoids, or `broken` when it is a problem of now. */
+  group: GapGroup
+  /** A person skipped it for the project. */
+  skipped: boolean
+}
+
+/**
  * What a project or the cluster is missing.
  */
 export type GapList = {
   /** Reads the person was refused; rules that need them did not run on their facts. */
   errors: Status[]
   /** The findings: warnings first, then by rule and subject. */
-  items: Gap[]
+  items: ListedGap[]
 }
 
 /**
@@ -10958,12 +11017,14 @@ export type ProjectWorkloads = {
   changedAt?: string | null
   /**
    * The hosts its Ingresses and `HTTPRoute`s serve, the main one first: the one with the fewest
-   * labels, then the shortest. A wildcard is not listed.
+   * labels, then the shortest. A wildcard is not listed. Not read: none was found, and the
+   * Ingresses or the `HTTPRoute`s could not be read.
    */
   domains: ListedProjectDomain
   /**
-   * What `health` does not count, because it could not be read: a kind of workload, the
-   * pods, the builds or the databases.
+   * What could not be read. `health` does not count it: a kind of workload, the pods, the
+   * builds or the databases. Or `domains` has only the others: the Ingresses, the
+   * `HTTPRoute`s.
    */
   errors: Status[]
   /** How many of its services and databases are healthy, rolling out, warning or failing. */
@@ -11851,7 +11912,7 @@ export type NodeService = {
  * The services on a node.
  */
 export type NodeServices = {
-  /** What else could not be read. */
+  /** What else could not be read, such as a project whose services are then missing here. */
   errors: Status[]
   /** `cluster/nodes/<node>/services`. */
   id: string
@@ -12582,7 +12643,7 @@ export type Risk = {
  * A plan: the writes it makes, as the person reviews them and as `apply` takes them back.
  */
 export type PlanResponse = Plan & {
-  /** What the workloads it creates miss: resource requests and limits, health checks. */
+  /** The databases it creates whose data goes with their container. */
   gaps?: Gap[]
   /**
    * What the plan does once applied: the pods it replaces, whether new ones fit, the data
@@ -13469,7 +13530,8 @@ export type ProjectNamespace = ProjectDetails &
     /**
      * Whether the person may adopt it or let it go: patch it, and where the admission policy
      * guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
-     * limits needs the same.
+     * limits needs the same. Nobody may adopt a namespace that never is a project, such as
+     * `kube-system`.
      */
     canAdopt: AccessReview
     /** Whether the person may patch the Namespace: change its details. */
@@ -14691,7 +14753,8 @@ export type ServiceRequestLog = {
   limit: number
   /**
    * The requests, the last to end first. Not read: `404` when there is no log store, a refusal
-   * when the person may not read it (as in `GET …/logs/history`), else what did not answer.
+   * when the person may not read it (as in `GET …/logs/history`), else what did not answer; or
+   * why the project's Services, which tell whose requests they are, could not be read.
    */
   requests: ListedServiceRequest
   /** The log store. */
@@ -14725,7 +14788,8 @@ export type ServiceRequests = {
   /**
    * One point per step in which requests were counted, oldest first. A counted step without a
    * request has a point with 0; one that was not counted has none. Not read: `404` when there
-   * is no store, a refusal, else that it did not answer.
+   * is no store, a refusal, else that it did not answer; or why the project's Services, which
+   * tell whose requests they are, could not be read.
    */
   points: ListedRequestPoint
   /** The range. */
@@ -14777,11 +14841,13 @@ export type ServiceServer = {
 export type ServiceServers = {
   choice?: ServerChoice | null
   /**
-   * The one node that has its data, so it cannot run on another. Absent when the data can move,
-   * is on several nodes, or could not be read.
+   * The one node that has its data, so it cannot run on another. Absent when the data can move
+   * or is on several nodes, and when `errors` says that it is not known.
    * @nullable
    */
   dataOn?: string | null
+  /** What could not be read: its replicas, or the volumes that tell where its data is. */
+  errors: Status[]
   /** Its replicas tolerate every taint, so it may use every reserved node whatever the choice. */
   everywhere: boolean
   /** `projects/{project}/servers/{resource}/{name}`. */
@@ -15923,6 +15989,8 @@ export type DownloadBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type UploadBucketObjectParams = {
@@ -15934,6 +16002,8 @@ export type UploadBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type PreviewBucketObjectParams = {
@@ -15945,6 +16015,8 @@ export type PreviewBucketObjectParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type ListBucketObjectsParams = {
@@ -15956,6 +16028,8 @@ export type ListBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type DeleteBucketObjectsParams = {
@@ -15967,6 +16041,8 @@ export type DeleteBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type CountBucketObjectsParams = {
@@ -15978,6 +16054,8 @@ export type CountBucketObjectsParams = {
   after?: string
   /** Shows an image in the page instead of downloading it. */
   inline?: boolean
+  /** An upload replaces the object that has the key. */
+  replace?: boolean
 }
 
 export type ListObjectsParams = {
@@ -18301,6 +18379,25 @@ export const planPerThreadCaches = async (
   })
 }
 
+export const getGetDatabaseReadersUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/readers`
+}
+
+/**
+ * @summary The services that read a database, read as the person.
+ */
+export const getDatabaseReaders = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DatabaseReaders> => {
+  return zeaburFetch<DatabaseReaders>(getGetDatabaseReadersUrl(project, engine, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getPlanDatabaseRestoreUrl = (project: ProjectName, engine: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/restore/plan`
 }
@@ -18791,8 +18888,8 @@ export const getCopyBucketObjectUrl = (project: ProjectName, store: string, buck
 }
 
 /**
- * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
-with `replace`.
+ * @summary Copies one object inside its bucket. An object that has the key `to` is a `409`
+(`files.exists`), or is replaced with `replace`.
  */
 export const copyBucketObject = async (
   project: ProjectName,
@@ -18853,7 +18950,8 @@ export const getMoveBucketObjectUrl = (project: ProjectName, store: string, buck
 /**
  * It answers when both are done.
  * @summary Moves or renames one object: copies it to the new key, then deletes the old one. An object that
-has the key `to` is a `409`, or is replaced with `replace`.
+has the key `to` is a `409` (`files.exists`), or is replaced with `replace`. One that changes
+during the move stays, and is a `409` (`files.changed`).
  */
 export const moveBucketObject = async (
   project: ProjectName,
@@ -18927,8 +19025,9 @@ export const getUploadBucketObjectUrl = (
 }
 
 /**
- * @summary Uploads an object, replacing one with its key. An object larger than [`PART`] bytes goes to
-the gateway in parts.
+ * An object larger than [`PART`] bytes goes to the gateway in parts.
+ * @summary Uploads an object. One that has its key is a `409` (`files.exists`), or is replaced with
+`replace=true`.
  */
 export const uploadBucketObject = async (
   project: ProjectName,
@@ -19540,7 +19639,7 @@ export const getDeleteFileUrl = (project: ProjectName, pod: string, params?: Del
 }
 
 /**
- * @summary Deletes a file, or a folder with everything in it.
+ * @summary Deletes a file, or a folder with everything in it. One that is already gone counts as deleted.
  */
 export const deleteFile = async (
   project: ProjectName,

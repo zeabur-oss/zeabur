@@ -24,6 +24,7 @@ import {
   lowest,
   mostDuring,
   overnight,
+  sameHours,
   scalingChanges,
   scalingOf,
   scalingProblems,
@@ -43,7 +44,7 @@ const scales = (service: Service) => service.kind === "Deployment" || service.ki
 
 /** The rule that sets the service's replicas, and what the person can do without one. */
 export function useScaling(project: string, service: Service) {
-  const { data } = useQuery({ ...scalingQuery(project), enabled: scales(service) })
+  const { data, isLoading } = useQuery({ ...scalingQuery(project), enabled: scales(service) })
   const items = data?.items ?? []
   return {
     rule: items.find((r) => r.workload.kind === service.kind && r.workload.name === service.name),
@@ -52,6 +53,7 @@ export function useScaling(project: string, service: Service) {
     refused: !!data?.error && !isNotInstalled(data.error),
     canCreate: !!data?.canCreate.allowed,
     known: data !== undefined,
+    loading: isLoading,
   }
 }
 type Rule = ReturnType<typeof useScaling>
@@ -83,33 +85,55 @@ export function ScalingRow({
   project,
   service,
   replicas,
+  onApplied,
 }: {
   project: string
   service: Service
   /** The replicas at other times, as the row above has them. */
   replicas: string
+  /** The replicas at other times are applied with the hours. */
+  onApplied: () => void
 }) {
   const t = useT()
   const readOnly = useReadOnly()
   const scaling = useScaling(project, service)
   const mayInstall = usePages(["components"]).open
   if (!scales(service) || !scaling.known) return null
-  if (scaling.rule) return <ScalingSetting {...{ project, service, scaling, replicas }} />
+  const setting = <ScalingSetting {...{ service, scaling, replicas, onApplied }} />
+  if (scaling.rule) return setting
   if (readOnly || scaling.refused) return null
   if (scaling.missing && !mayInstall)
     return <SettingRow label={t("scaling.title")} hint={t("scaling.askInstall")} />
   if (!scaling.canCreate)
     return <SettingRow label={t("scaling.title")} hint={t("scaling.askCreate")} />
-  return <ScalingSetting {...{ project, service, scaling, replicas }} />
+  return setting
 }
 
 /** The rule as edited, which waits in the draft once it differs. */
-function useScalingEdit(service: Service, { rule, names, missing }: Rule, otherwise: string) {
+function useScalingEdit(
+  service: Service,
+  { rule, names, missing }: Rule,
+  otherwise: string,
+  onApplied: () => void,
+) {
   const t = useT()
   const readOnly = useReadOnly()
   const now = service.replicas?.desired ?? 1
-  const { value: edited, set } = useEdit(scalingOf(rule, now))
-  const value = { ...edited, otherwise: otherwise.trim() }
+  const stored = scalingOf(rule, now)
+  // One edit for each field, so that the others follow the cluster.
+  const hours = useEdit(stored.hours)
+  const maximum = useEdit(stored.maximum)
+  const value = {
+    ...stored,
+    hours: hours.value,
+    maximum: maximum.value,
+    otherwise: otherwise.trim(),
+  }
+  /** Takes over what differs from `shown`, the values that the person started from. */
+  const set = (next: Scaling, shown: Scaling) => {
+    if (!sameHours(next.hours, shown.hours)) hours.set(next.hours)
+    if (next.maximum !== shown.maximum) maximum.set(next.maximum)
+  }
   const workload = { kind: service.kind, name: service.name }
   const changes = readOnly ? [] : scalingChanges(workload, rule, now, value, names)
   const words = scalingWords(t, value)
@@ -125,6 +149,11 @@ function useScalingEdit(service: Service, { rule, names, missing }: Rule, otherw
           // The server knows the kind of object only once the component runs.
           blocked: missing ? t("scaling.waiting") : invalidWords(t, value),
           scope: { ops: ["create", "edit", "delete", "scale"], workload },
+          applied: () => {
+            hours.applied()
+            maximum.applied()
+            onApplied()
+          },
         }
       : undefined,
   )
@@ -139,17 +168,19 @@ function ScalingSetting({
   service,
   scaling,
   replicas,
+  onApplied,
 }: {
   service: Service
   scaling: Rule
   replicas: string
+  onApplied: () => void
 }) {
   const t = useT()
   const readOnly = useReadOnly()
   const { rule } = scaling
-  const { value, set, words, changed } = useScalingEdit(service, scaling, replicas)
+  const { value, set, words, changed } = useScalingEdit(service, scaling, replicas, onApplied)
   const install = useInstallAlong(...KEDA)
-  const [open, setOpen] = useState(false)
+  const [opened, setOpened] = useState<Scaling>()
   const label = t("scaling.title")
   const some = isScaled(value)
   return (
@@ -169,20 +200,20 @@ function ScalingSetting({
       {readOnly ? null : (
         <SettingButton
           label={some ? `${t("common.edit")} ${label}` : undefined}
-          onClick={() => setOpen(true)}
+          onClick={() => setOpened(value)}
         >
           {t(some ? "common.edit" : "scaling.addHours")}
         </SettingButton>
       )}
-      {open ? (
+      {opened ? (
         <ScalingDrawer
-          initial={some ? value : { ...value, hours: [newHours(value.otherwise)] }}
+          initial={isScaled(opened) ? opened : { ...opened, hours: [newHours(opened.otherwise)] }}
           installs={scaling.missing}
           onSave={(next) => {
-            set(next)
+            set(next, opened)
             if (scaling.missing && isScaled(next)) install()
           }}
-          onClose={() => setOpen(false)}
+          onClose={() => setOpened(undefined)}
         />
       ) : null}
     </SettingRow>

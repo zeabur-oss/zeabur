@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { clusterToolsQuery } from "@/api/cluster-tools"
 import {
   applyNodeMaintenance,
@@ -203,7 +203,7 @@ function Affected({ node }: { node: string }) {
     <DrawerSection title={t("maint.affects")}>
       {preview.isPending ? (
         <LoadingRows label={t("maint.checking")} rows={3} />
-      ) : preview.isError ? (
+      ) : isUnread(preview) ? (
         <Problem error={preview.error} />
       ) : (
         <>

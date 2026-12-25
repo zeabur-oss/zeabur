@@ -24,10 +24,11 @@ import { ChangedFields } from "@/components/plan/changed-fields"
 import { PlanGroups } from "@/components/plan/groups-view"
 import { KubeWarnings, warnedObject } from "@/components/plan/kube-warnings"
 import { carryOut } from "@/components/plan/outcome"
-import type { PlanAsk, PlanHooks } from "@/components/plan/planner"
+import type { PlanAsk } from "@/components/plan/planner"
+import type { Open } from "@/components/plan/shell"
 import { DescribeYaml } from "@/components/describe-yaml"
 import { plannedObjects } from "@/components/plan/planned-objects"
-import { PlanPreview } from "@/components/plan/preview"
+import { DataLosses, PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
@@ -73,19 +74,12 @@ interface Said {
 }
 
 interface PlanProps {
-  project: string
-  ask: PlanAsk
-  /** The plan an apply refused because the project moved on since: this one is made afresh. */
-  reviewed?: Reviewed
-  /** The write of `reviewed` whose answer was lost. */
-  uncertain?: Schemas.AppliedObject
+  open: Open
   onClose: () => void
   /** After the apply starts; `onClose` when left out. */
   onConfirmed?: () => void
-  onApplied?: () => void
   reopen: (ask: PlanAsk, reviewed?: Reviewed) => void
   onRefused?: (problem: ProblemBody) => void
-  hooks?: PlanHooks
 }
 
 /** What the review says. A form that says it in rows, and a project's deletion, have a sentence
@@ -135,6 +129,24 @@ function RefusedPlan({
   )
 }
 
+/** The deleted claims whose data a warning speaks of. */
+const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
+  warnings.flatMap((w) => (w.type === "claimDataMayBeLost" ? [w.claim] : []))
+
+/** The rows of the ask's own summary. */
+function AskedRows({ ask, plan }: { ask: PlanAsk; plan: Schemas.PlanResponse }) {
+  const asked = ask.summary?.rows ?? []
+  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
+  if (rows.length === 0) return null
+  return (
+    <Card variant="list">
+      {rows.map(({ title, hint }) => (
+        <GroupRow key={title} title={title} sub={hint} />
+      ))}
+    </Card>
+  )
+}
+
 function PlanSays({
   project,
   ask,
@@ -147,7 +159,7 @@ function PlanSays({
   ask: PlanAsk
   plan: Schemas.PlanResponse
   description: Description
-  /** The rows and the warnings say it all. */
+  /** The rows, the data it loses and the warnings say it all. */
   brief: boolean
   grouped: boolean
 }) {
@@ -162,17 +174,13 @@ function PlanSays({
         alerted={!grouped && !description.risk && plan.risk.level === "high"}
       />
     )
-  const asked = ask.summary?.rows ?? []
-  const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
+  const losses = <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
+  const first = losesData(plan)
   return (
     <div className="flex flex-col gap-4 empty:hidden">
-      {rows.length > 0 ? (
-        <Card variant="list">
-          {rows.map(({ title, hint }) => (
-            <GroupRow key={title} title={title} sub={hint} />
-          ))}
-        </Card>
-      ) : null}
+      {first ? losses : null}
+      <AskedRows ask={ask} plan={plan} />
+      {first ? null : losses}
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )
@@ -202,29 +210,16 @@ function useAskedPlan(project: string, given: PlanAsk) {
 function undoAsk(
   t: Translate,
   ask: PlanAsk,
-  podsOf: PodsOf,
-  applied: Parameters<typeof undoOf>[2],
+  plan: Schemas.PlanResponse,
+  applied: Schemas.Applied[],
 ) {
-  const changes = ask.resume ? undefined : undoOf(ask.changes, podsOf, applied)
+  const changes = ask.resume ? undefined : undoOf(ask.changes, plan, applied)
   return changes ? { changes, title: undoTitle(t, changes, ask.changes) } : undefined
 }
 
 /** The plan of an ask: what it says, and its buttons. */
-function usePlan(
-  {
-    project,
-    ask: given,
-    reviewed,
-    uncertain,
-    onClose,
-    onConfirmed,
-    onApplied,
-    reopen,
-    onRefused,
-    hooks,
-  }: PlanProps,
-  bare = false,
-) {
+function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, bare = false) {
+  const { project, ask: given, reviewed, uncertain, onApplied, hooks } = open
   const t = useT()
   const { locale } = useI18n()
   const navigate = useNavigate()
@@ -246,10 +241,11 @@ function usePlan(
     : {}
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const confirmation = useConfirmation(project, ask)
+  const confirmation = useConfirmation(project, ask, plan.data)
 
   const confirm = () => {
-    if (!plan.data) return
+    const reviewed = plan.data
+    if (!reviewed) return
     if (finished) {
       onApplied?.()
       onClose()
@@ -257,15 +253,14 @@ function usePlan(
     }
     void carryOut({
       project,
-      plan: plan.data,
+      plan: reviewed,
       ask,
       t,
       locale,
-      view: ask.view ?? destinationOf(project, ask.changes, plan.data, ask.service),
-      undo: (applied) => undoAsk(t, ask, podsOf, applied),
+      view: ask.view ?? destinationOf(project, ask.changes, reviewed, ask.service),
+      undo: (applied) => undoAsk(t, ask, reviewed, applied),
       navigate: (href) => void navigate({ href }),
       reopen,
-      reviewed: plan.data,
       onApplied,
       hooks,
     })
@@ -332,7 +327,7 @@ function usePlan(
   const action = (
     <ApplyButton
       plan={plan}
-      high={level === "high" && !ask.summary?.rows}
+      high={confirmation.high}
       unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
@@ -341,13 +336,23 @@ function usePlan(
   return { compact: light || !!intro, title, intro, cancel, conclusion, content, action }
 }
 
-/** What the person does before the plan can be applied: the ask's tick, else the name to type. */
-function useConfirmation(project: string, ask: PlanAsk) {
+/** Whether the plan loses data that is more than scratch space. */
+const losesData = ({ preview }: Schemas.PlanResponse) =>
+  preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
+
+/** What the person does before the plan can be applied: the ask's tick, else the name to type. An
+ * ask with its own summary and no tick gets one when its plan loses data. */
+function useConfirmation(project: string, ask: PlanAsk, plan?: Schemas.PlanResponse) {
+  const t = useT()
   const [ticked, setTicked] = useState(false)
   const [typed, setTyped] = useState("")
-  const { tick } = ask
+  const summed = !!ask.summary?.rows
+  const unsaid = summed && !ask.tick && !!plan && losesData(plan)
+  const high = unsaid || (!summed && plan?.risk.level === "high")
+  const tick = unsaid ? () => t("plan.loss.understood") : ask.tick
   if (tick)
     return {
+      high,
       missing: !ticked,
       field: (plan: Schemas.PlanResponse) => (
         <label className="mt-4 flex items-start gap-2.5 type-body text-main">
@@ -358,6 +363,7 @@ function useConfirmation(project: string, ask: PlanAsk) {
     }
   const name = typedName(ask.changes, project)
   return {
+    high,
     missing: awaitsName(ask.changes, typed, project),
     field: () =>
       name === undefined ? null : <TypeName name={name} typed={typed} onType={setTyped} />,
@@ -433,6 +439,7 @@ function ApplyButton({
 export function PlanDialog(props: PlanProps) {
   const t = useT()
   const { compact, title, intro, cancel, conclusion, content, action } = usePlan(props)
+  const { first } = props.open.ask
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>
       <DialogContent variant={compact ? "compact" : "wide"}>
@@ -454,9 +461,9 @@ export function PlanDialog(props: PlanProps) {
             <Button variant="ghost" size="sm" onClick={cancel}>
               {t("plan.cancel")}
             </Button>
-            {props.ask.first ? (
-              <Button variant="outline" size="sm" onClick={props.ask.first.onClick}>
-                {props.ask.first.label}
+            {first ? (
+              <Button variant="outline" size="sm" onClick={first.onClick}>
+                {first.label}
               </Button>
             ) : null}
             {action}
@@ -757,9 +764,7 @@ function PlanBody({
       ) : null}
       <PlanPreview
         preview={plan.preview}
-        warnedClaims={plan.warnings.flatMap((w) =>
-          w.type === "claimDataMayBeLost" ? [w.claim] : [],
-        )}
+        warnedClaims={warnedClaims(plan)}
         said={description.said}
         rollouts={!description.outcomes}
         removals={description.listsRemovals}
@@ -858,6 +863,15 @@ function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
   return { text: warningSentence(t, warning), names: cut ? all : undefined }
 }
 
+type UnreadWarning = Extract<
+  Schemas.PlanWarning,
+  { type: "nodeCapacityUnknown" | "networkPolicyUnknown" }
+>
+
+/** Part of the plan was not decided, because what decides it could not be read. */
+const isUnread = (warning: Schemas.PlanWarning): warning is UnreadWarning =>
+  warning.type === "nodeCapacityUnknown" || warning.type === "networkPolicyUnknown"
+
 function warningText(
   t: Translate,
   warning: Exclude<
@@ -866,6 +880,7 @@ function warningText(
   >,
 ): Said {
   if (workloadCodes.has(warning.type)) return workloadsText(t, warning as WorkloadsWarning)
+  if (isUnread(warning)) return { text: t(`warn.${warning.type}`), health: "warn" }
   switch (warning.type) {
     case "deletesDependents":
       return namedText(
@@ -891,8 +906,6 @@ function warningText(
         warning.rights.map((r) => `${r.verb} ${r.group ? `${r.resource}.${r.group}` : r.resource}`),
         (list) => t("warn.rightsMissing", list),
       )
-    case "nodeCapacityUnknown":
-      return { text: t("warn.nodeCapacityUnknown"), health: "warn" }
     default:
       return { text: warningSentence(t, warning), health: healthOf(warning) }
   }
@@ -949,7 +962,7 @@ function warningSentence(
         | "recreated"
         | "deletesProject"
         | "removesFinalizers"
-        | "nodeCapacityUnknown"
+        | UnreadWarning["type"]
     }
   >,
 ): string {
