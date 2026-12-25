@@ -50,6 +50,14 @@ export function ReserveFields({
           description={t("reserve.chosen.hint")}
         />
       </RadioGroup>
+      {others.length > 0 ? (
+        <div className="flex flex-col gap-1 type-meta text-secondary">
+          <p className="text-pretty">{t(limited ? "reserve.limited.hint" : "reserve.others")}</p>
+          <p className="type-mono wrap-anywhere" translate="no">
+            {others.map(taintText).join(", ")}
+          </p>
+        </div>
+      ) : null}
       {form.who === "chosen" ? (
         <>
           <Services services={services} form={form} onChange={onChange} />
@@ -59,14 +67,6 @@ export function ReserveFields({
             onChange={(now) => onChange({ ...form, now })}
           />
         </>
-      ) : null}
-      {others.length > 0 ? (
-        <div className="flex flex-col gap-1 type-meta text-secondary">
-          <p className="text-pretty">{t(limited ? "reserve.limited.hint" : "reserve.others")}</p>
-          <p className="type-mono wrap-anywhere" translate="no">
-            {others.map(taintText).join(", ")}
-          </p>
-        </div>
       ) : null}
     </>
   )
