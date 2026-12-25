@@ -210,6 +210,7 @@ const followers = [
   "timeline",
   "trace",
   "usage",
+  "volume-restores",
 ]
 const stores = ["databases", "object-storage"]
 

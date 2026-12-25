@@ -6,6 +6,8 @@ import {
   ZEABUR_EVERY,
   buildsQuery,
   projectQuery,
+  queryClient,
+  refreshFollowers,
   soon,
   starting,
   volumeRestoresQuery,
@@ -154,4 +156,12 @@ test("the restores of a disk are read again only while one runs", async () => {
   }
   expect(await every("running")).toBe(5_000)
   expect(await every("succeeded")).toBe(false)
+})
+
+test("the backups that a disk can be restored from are read again when the project changed", async () => {
+  const { queryKey } = volumeRestoresQuery("shop", "data")
+  queryClient.setQueryData(queryKey, { errors: [], restores: [], snapshots: [] })
+  await refreshFollowers("shop", false)
+  expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true)
+  queryClient.clear()
 })
