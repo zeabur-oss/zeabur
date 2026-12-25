@@ -48,8 +48,6 @@ import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
-import { writeBundle } from "@/model/bundle"
-import { buildDeletions } from "@/model/builds"
 import type { RequestSearch } from "@/model/request-log"
 import {
   serviceTitle,
