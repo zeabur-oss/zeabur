@@ -98,6 +98,7 @@ async fn created(
             object,
             yaml: None,
             generate: BTreeMap::new(),
+            copy_from: None,
         });
     }
     Ok(out)

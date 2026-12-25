@@ -1,18 +1,17 @@
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
-import { toast } from "sonner"
 
-import { membersQuery } from "@/api/members"
+import { membersQuery, type MemberChange } from "@/api/members"
 import { projectsQuery } from "@/api/queries"
+import { FilterField } from "@/components/filter-field"
 import { Frame } from "@/components/members/frame"
-import { MemberPlan, useProjectMention } from "@/components/members/member-plan"
+import { useProjectMention } from "@/components/members/member-plan"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import {
   accessGains,
   accessLosses,
   accessSummary,
-  chosenOf,
   grantableProjects,
   grantsOf,
   memberName,
@@ -25,13 +24,18 @@ import {
 import { projectTitle } from "@/model/project"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
-import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 export type Chosen = ReadonlyMap<string, ProjectRole>
+
+/** The access a person chose in a form. */
+export interface Wanted {
+  admin: boolean
+  chosen: Chosen
+}
 
 /** A project by its title, with its namespace after it when the two differ. */
 export function ProjectLabel({ name, title }: { name: string; title: string }) {
@@ -64,9 +68,10 @@ export function useProjectTitle(): (project: string) => string {
 }
 
 /** A member's rights in a few words, a line per role: admin, each role with up to three projects
- * named, or none. */
+ * named, none, or that Zeabur could not read them. */
 export function useAccessLines(): (member: Pick<Member, "role" | "projects">) => string[] {
   const t = useT()
+  const projectRoles = useQuery(membersQuery).data?.projectRoles
   const title = useProjectTitle()
   return (member) => {
     const summary = accessSummary(member, title)
@@ -74,7 +79,7 @@ export function useAccessLines(): (member: Pick<Member, "role" | "projects">) =>
       case "admin":
         return [t("members.role.admin")]
       case "unknown":
-        return [t("members.role.member")]
+        return [t(projectRoles ? "roles.unread" : "members.role.member")]
       case "none":
         return [t("roles.none")]
       case "projects":
@@ -87,7 +92,7 @@ export function useAccessLines(): (member: Pick<Member, "role" | "projects">) =>
   }
 }
 
-/** Admin, or a role in each chosen project. Without the member roles, admin or nothing. */
+/** Admin, or a role in each project. Without the member roles, admin or nothing. */
 export function AccessFields({
   projectRoles,
   admin,
@@ -107,7 +112,7 @@ export function AccessFields({
   const adminId = useId()
   if (!projectRoles)
     return (
-      <div className="flex items-start gap-2.5">
+      <div className="flex items-start gap-2.5 text-sm">
         <Checkbox
           id={adminId}
           checked={admin}
@@ -116,13 +121,13 @@ export function AccessFields({
         />
         <div className="flex flex-col gap-0.5">
           <Label htmlFor={adminId}>{t("invite.admin")}</Label>
-          <span className="type-meta text-muted-foreground">{t("members.adminHint")}</span>
+          <span className="type-meta text-secondary">{t("members.adminHint")}</span>
         </div>
       </div>
     )
   return (
-    <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="mb-1.5 text-sm font-medium">{t("roles.legend")}</legend>
+    <fieldset className="flex min-w-0 flex-col gap-3 text-sm">
+      <legend className="mb-3 text-sm font-medium">{t("roles.legend")}</legend>
       <RadioGroup
         value={admin ? "admin" : "projects"}
         onValueChange={(value) => onAdmin(value === "admin")}
@@ -134,7 +139,14 @@ export function AccessFields({
         />
         <RadioOption value="admin" label={t("invite.admin")} description={t("members.adminHint")} />
       </RadioGroup>
-      {admin ? null : <ProjectPicker chosen={chosen} onChosen={onChosen} held={held} />}
+      {admin ? null : (
+        <ProjectPicker
+          chosen={chosen}
+          onChosen={onChosen}
+          held={held}
+          none={t("roles.noneChosen")}
+        />
+      )}
     </fieldset>
   )
 }
@@ -150,21 +162,22 @@ function useRoles() {
   }))
 }
 
-/** Every project with a box to pick it and, once picked, its role; a filter once there are many. */
+/** Every project with the role in it, "No access" by default; a filter once there are many. */
 export function ProjectPicker({
   chosen,
   onChosen,
   held,
+  none,
 }: {
   chosen: Chosen
   onChosen: (chosen: Chosen) => void
   held: string[]
+  /** What it means to choose no project. */
+  none: string
 }) {
   const t = useT()
-  const id = useId()
   const projects = useQuery(projectsQuery)
   const roles = useRoles()
-  const defaultRole = useQuery(membersQuery).data?.defaultRole
   const [query, setQuery] = useState("")
   const [first] = useState(() => new Set(chosen.keys()))
   const [others, setOthers] = useState(false)
@@ -177,62 +190,54 @@ export function ProjectPicker({
       name,
     )
   const shown = pickerProjects(names, chosen, query, first, title)
-  const pick = (name: string, role: ProjectRole | undefined) => {
+  const pick = (name: string, role: ProjectRole | typeof NO_ACCESS) => {
     const next = new Map(chosen)
-    if (role) next.set(name, role)
-    else next.delete(name)
+    if (role === NO_ACCESS) next.delete(name)
+    else next.set(name, role)
     onChosen(next)
   }
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <RoleHints roles={roles} />
+    <div className="flex min-w-0 flex-col gap-3">
+      <dl className="flex flex-col gap-1 type-meta">
+        {roles.map(({ value, label, hint }) => (
+          <div key={value} className="flex gap-3">
+            <dt className="shrink-0 font-medium text-main">{label}</dt>
+            <dd className="min-w-0 text-secondary">{hint}</dd>
+          </div>
+        ))}
+      </dl>
       {names.length === 0 ? (
-        <p className="text-muted-foreground">{t("roles.noProjects")}</p>
+        <p className="text-secondary">{t("roles.noProjects")}</p>
       ) : (
         <>
           {pickerHasFilter(names.length) ? (
-            <Input
-              type="search"
-              value={query}
-              aria-label={t("roles.filter")}
-              placeholder={t("roles.filter")}
-              onChange={(event) => setQuery(event.target.value)}
-            />
+            <FilterField value={query} onChange={setQuery} label={t("roles.filter")} wide />
           ) : null}
           <ul
             aria-label={t("roles.projects")}
-            className="max-h-64 divide-y divide-main overflow-y-auto rounded-lg border border-main"
+            className="max-h-96 divide-y divide-v2-border overflow-y-auto rounded-xl border border-v2-border bg-card"
           >
             {shown.length === 0 ? (
-              <li className="px-3 py-2 text-muted-foreground">{t("roles.noMatch")}</li>
+              <li className="px-4 py-3 text-secondary">{t("roles.noMatch")}</li>
             ) : (
-              shown.map((name) => {
-                const role = chosen.get(name)
-                return (
-                  <li key={name} className="flex h-10 min-w-0 items-center gap-2.5 px-3">
-                    <Checkbox
-                      id={`${id}-${name}`}
-                      checked={role !== undefined}
-                      onCheckedChange={(checked) => pick(name, checked ? defaultRole : undefined)}
-                    />
-                    <Label htmlFor={`${id}-${name}`} className="min-w-0 flex-1">
-                      <ProjectLabel name={name} title={title(name)} />
-                    </Label>
-                    {role ? (
-                      <Select
-                        size="sm"
-                        items={roles}
-                        value={role}
-                        onValueChange={(next) => pick(name, next)}
-                        aria-label={t("roles.roleIn", title(name))}
-                      />
-                    ) : null}
-                  </li>
-                )
-              })
+              shown.map((name) => (
+                <li key={name} className="flex min-h-11 min-w-0 items-center gap-3 px-4 py-1.5">
+                  <span className="flex min-w-0 flex-1">
+                    <ProjectLabel name={name} title={title(name)} />
+                  </span>
+                  <Select
+                    size="sm"
+                    className="w-28 shrink-0"
+                    items={[{ value: NO_ACCESS, label: t("roles.noAccess") }, ...roles]}
+                    value={chosen.get(name) ?? NO_ACCESS}
+                    onValueChange={(role) => pick(name, role)}
+                    aria-label={t("roles.roleIn", title(name))}
+                  />
+                </li>
+              ))
             )}
           </ul>
-          <ChosenCount size={chosen.size} />
+          {chosen.size === 0 ? <p className="type-meta text-secondary">{none}</p> : null}
         </>
       )}
       <ShowOthers
@@ -243,24 +248,7 @@ export function ProjectPicker({
   )
 }
 
-function RoleHints({ roles }: { roles: { value: ProjectRole; hint: string }[] }) {
-  return (
-    <ul className="flex flex-col gap-1 type-meta text-muted-foreground">
-      {roles.map(({ value, hint }) => (
-        <li key={value}>{hint}</li>
-      ))}
-    </ul>
-  )
-}
-
-function ChosenCount({ size }: { size: number }) {
-  const t = useT()
-  return (
-    <p className="type-meta text-muted-foreground">
-      {size === 0 ? t("roles.noneChosen") : t("roles.chosen", size)}
-    </p>
-  )
-}
+const NO_ACCESS = "none"
 
 function ShowOthers({ hidden, onShow }: { hidden: number; onShow: () => void }) {
   const t = useT()
@@ -283,81 +271,49 @@ export function useRoleLine(): (grants: readonly ProjectGrant[]) => string {
     )
 }
 
-/** Change a member's access, then review its plan: what they lose first, then what they get. */
-export function AccessDialog({
-  member,
-  projectRoles,
-  onClose,
-}: {
-  member: Member
-  projectRoles: boolean
-  onClose: () => void
-}) {
+/** A change of a member's access as its plan: what they lose first, then what they get. */
+export function useAccessChange(): (
+  member: Member,
+  wanted: Wanted,
+) => {
+  change: MemberChange
+  consequence?: string
+  lines: string[]
+  destructive: boolean
+} {
   const t = useT()
-  const name = memberName(member)
-  const [admin, setAdmin] = useState(member.role === "admin")
-  const [chosen, setChosen] = useState<Chosen>(() => chosenOf(member))
-  const [reviewing, setReviewing] = useState(false)
-  const held = (member.projects ?? []).map((p) => p.project)
   const title = useProjectMention()
   const roleLine = useRoleLine()
   const titles = (names: string[]) => t("common.list", names.map(title))
-  if (reviewing) {
+  return (member, { admin, chosen }) => {
+    const name = memberName(member)
     const lost = accessLosses(member, admin, chosen)
     const gained = accessGains(member, admin, chosen)
-    const consequences = [
+    const losses = [
       lost.admin ? t("roles.losesAdmin", name) : "",
       lost.removed.length > 0 ? t("roles.losesProjects", name, titles(lost.removed)) : "",
       lost.lowered.length > 0 ? t("roles.losesChanges", name, titles(lost.lowered)) : "",
     ].filter(Boolean)
-    const consequence =
-      consequences.length > 0
-        ? t("common.sentences", [...consequences, t("roles.openTerminals")])
-        : gained.admin
-          ? t("roles.becomesAdmin", name)
-          : undefined
-    const lines = [
-      gained.added.length > 0 ? t("members.plan.gets", name, roleLine(gained.added)) : "",
-      gained.raised.length > 0 ? t("members.plan.raised", name, titles(gained.raised)) : "",
-    ].filter(Boolean)
-    return (
-      <MemberPlan
-        title={t("roles.title", name)}
-        change={{
-          op: "access",
-          username: member.username,
-          admin,
-          projects: admin || !projectRoles ? [] : grantsOf(chosen),
-        }}
-        consequence={consequence}
-        lines={lines}
-        action={t("roles.save")}
-        destructive={consequences.length > 0}
-        onBack={() => setReviewing(false)}
-        onClose={onClose}
-        onApplied={() => {
-          toast.success(t("roles.saved", name))
-          onClose()
-        }}
-      />
-    )
+    return {
+      change: {
+        op: "access",
+        username: member.username,
+        admin,
+        projects: admin ? [] : grantsOf(chosen),
+      },
+      consequence:
+        losses.length > 0
+          ? t("common.sentences", [...losses, t("roles.openTerminals")])
+          : gained.admin
+            ? t("roles.becomesAdmin", name)
+            : undefined,
+      lines: [
+        gained.added.length > 0 ? t("members.plan.gets", name, roleLine(gained.added)) : "",
+        gained.raised.length > 0 ? t("members.plan.raised", name, titles(gained.raised)) : "",
+      ].filter(Boolean),
+      destructive: losses.length > 0,
+    }
   }
-  return (
-    <ReviewFrame
-      title={t("roles.title", name)}
-      onClose={onClose}
-      onReview={() => setReviewing(true)}
-    >
-      <AccessFields
-        projectRoles={projectRoles}
-        admin={admin}
-        onAdmin={setAdmin}
-        chosen={chosen}
-        onChosen={setChosen}
-        held={held}
-      />
-    </ReviewFrame>
-  )
 }
 
 /** A form in a wide dialog, with Cancel and Review changes. */

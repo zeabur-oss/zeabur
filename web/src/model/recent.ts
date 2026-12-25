@@ -2,7 +2,7 @@
 // axis on its Overview: deployments, restarts, memory and CPU.
 import type { Schemas } from "@/api/client"
 import { listItems } from "@/lib/status"
-import { lastStop, type Health, type Pod, type Service } from "@/model/service"
+import { failedBefore, lastStop, type Health, type Pod, type Service } from "@/model/service"
 import type { ServiceMetrics } from "@/model/usage"
 
 type Release = Schemas.WorkloadRelease
@@ -130,8 +130,8 @@ export function sinceOf(service: {
 }
 
 /** The run of a failing service to read the last lines of: a replica the cause names first, and
- * the run before the restart when its container has not started again. `stop` changes when it
- * stops again. */
+ * the run before the restart when the error is in that one. `stop` changes when it stops
+ * again. */
 export function failedRunOf(
   service: Pick<Service, "pods" | "status" | "diagnoses">,
 ): { pod: string; container: string; previous: boolean; stop: string } | undefined {
@@ -145,8 +145,10 @@ export function failedRunOf(
   for (const pod of pods) {
     const containers = pod.containerStatuses ?? []
     // An init container that ended well stays terminated beside the one that fails.
+    const before = (c: Schemas.ContainerStatusSummary) =>
+      Boolean(c.waiting && c.lastTermination) || failedBefore(pod, c.name)
     const stopped = containers.filter((c) =>
-      c.terminated ? !(c.init && c.terminated.exitCode === 0) : c.waiting && c.lastTermination,
+      c.terminated ? !(c.init && c.terminated.exitCode === 0) : before(c),
     )
     const container =
       stopped.find((c) => blamed.has(c.name)) ??
@@ -156,7 +158,7 @@ export function failedRunOf(
       return {
         pod: pod.name,
         container: container.name,
-        previous: Boolean(container.waiting && container.lastTermination),
+        previous: before(container),
         stop: `${container.restarts} ${container.terminated?.finishedAt ?? ""}`,
       }
   }

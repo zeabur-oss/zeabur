@@ -429,6 +429,10 @@ pub enum Change {
         /// key. The plan shows a stand-in for each.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         generate: BTreeMap<String, Random>,
+        /// For a Secret: the values it copies from another Secret of the project. The apply reads
+        /// them as the person, so they never travel through the browser or the plan.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy_from: Option<SecretValues>,
     },
     /// Create a service whose image Zeabur Builder builds from a Git repository or an uploaded
     /// folder: its `Build`, the credentials and variables it reads, and the objects of the service
@@ -892,6 +896,17 @@ impl Change {
             | Self::ClusterTools => none,
         }
     }
+}
+
+/// Values of a Secret that another one copies.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct SecretValues {
+    /// The Secret they are read from, in the project.
+    pub secret: String,
+    /// The keys; the copy has the same ones.
+    pub keys: Vec<String>,
 }
 
 /// The Secret of a [`Change::CopyS3Keys`].
@@ -1791,6 +1806,8 @@ pub enum Fill {
     DeployKey,
     /// The keys of an S3 destination, under the names the change gives.
     S3Keys(S3Keys),
+    /// Values of another Secret of the project, under the same keys.
+    SecretValues(SecretValues),
     /// The keys of an S3 destination as an AWS shared credentials file under `key`, the file
     /// Velero's AWS plugin reads.
     #[serde(rename_all = "camelCase")]

@@ -57,7 +57,7 @@ use edits::edited_objects;
 use namespace::compute_namespace;
 pub(super) use namespace::node_capacity;
 use releases::releases_to_roll_back;
-use secrets::secret_values;
+use secrets::{copied_values, secret_values};
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,
@@ -855,11 +855,13 @@ async fn check_takes(
 }
 
 /// Writes into the Secrets of `writes` the values the plan left to the apply: a new deploy key,
-/// the keys of an S3 destination read as the person, and new random values.
+/// the keys of an S3 destination and the values of another Secret read as the person, and new
+/// random values.
 ///
 /// # Errors
 ///
-/// What [`deploy_keys::private_key`], [`s3_destinations::keys`] and [`random_value`] refuse;
+/// What [`deploy_keys::private_key`], [`s3_destinations::keys`], [`copied_values`] and
+/// [`random_value`] refuse;
 /// `400` for a fill on a write without `stringData`.
 async fn fill(
     cluster: &dyn Cluster,
@@ -879,6 +881,9 @@ async fn fill(
                         s3_destinations::keys(cluster, &copy.destination).await?;
                     values.push((copy.access_key_id.clone(), access));
                     values.push((copy.secret_access_key.clone(), secret));
+                }
+                Fill::SecretValues(copy) => {
+                    values.extend(copied_values(cluster, project, copy).await?);
                 }
                 Fill::Random { values: random } => {
                     for (key, how) in random {
