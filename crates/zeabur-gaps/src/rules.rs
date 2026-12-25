@@ -35,15 +35,6 @@ pub struct Input<'a> {
     pub cluster: &'a ClusterTraits,
 }
 
-impl<'a> Input<'a> {
-    /// The project's services without the runs of a schedule: the settings of a run are those of
-    /// its `CronJob`.
-    pub fn services(&self) -> impl Iterator<Item = &'a Service> {
-        let services = self.project.services.iter();
-        services.filter(|service| !OwnerGraph::is_owned_job(&service.workload))
-    }
-}
-
 /// Facts about the cluster that rules depend on, found by whoever builds the [`Input`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClusterTraits {
@@ -95,13 +86,20 @@ pub static BUILTIN: [&dyn Rule; 22] = [
 ];
 
 /// Every finding of `rules` in `input`, and the gaps the modules `found` from their own reads:
-/// warnings first, then by rule, subject and service.
+/// warnings first, then by rule, subject and service. A Job that another object controls has none:
+/// its settings are those of that object, such as the `CronJob` of a run.
 #[must_use]
 pub fn evaluate(rules: &[&dyn Rule], input: &Input<'_>, found: Vec<Gap>) -> Vec<Gap> {
+    let services = input.project.services.iter();
+    let runs: BTreeSet<&str> = services
+        .filter(|service| OwnerGraph::is_owned_job(&service.workload))
+        .map(|service| service.id.as_str())
+        .collect();
     let mut gaps: Vec<Gap> = rules
         .iter()
         .flat_map(|rule| rule.check(input))
         .chain(found)
+        .filter(|gap| gap.service.as_deref().is_none_or(|id| !runs.contains(id)))
         .collect();
     gaps.sort_by(|a, b| {
         (a.severity, &a.rule, &a.subject, &a.service)
@@ -272,7 +270,7 @@ impl Rule for ResourceLimits {
 
     fn check(&self, input: &Input<'_>) -> Vec<Gap> {
         let mut gaps = Vec::new();
-        for service in input.services() {
+        for service in &input.project.services {
             for container in service.containers.iter().filter(|c| !c.init) {
                 let resources = container.resources.clone().unwrap_or_default();
                 let missing: Vec<&str> = [
@@ -1081,13 +1079,14 @@ mod tests {
             snapshot.insert(object).unwrap();
         }
         let project = zeabur_graph::project(&snapshot);
-        rule.check(&Input {
+        let input = Input {
             project: &project,
             snapshot: &snapshot,
             http_routes: &[],
             services_readable: true,
             cluster: &ClusterTraits::default(),
-        })
+        };
+        evaluate(&[rule], &input, Vec::new())
     }
 
     #[test]

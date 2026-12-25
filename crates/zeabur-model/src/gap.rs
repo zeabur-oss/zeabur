@@ -409,7 +409,8 @@ impl Gap {
 pub struct SkippedSuggestions(BTreeSet<String>);
 
 impl SkippedSuggestions {
-    /// What the Namespace's annotations hold.
+    /// What the Namespace's annotations hold. Text that is not `rule/Kind/name` is left out, and
+    /// the next change of the annotation removes it.
     #[must_use]
     pub fn from_annotations(annotations: Option<&BTreeMap<String, String>>) -> Self {
         let kept = annotations.and_then(|a| a.get(ANNOTATION_SKIPPED_SUGGESTIONS));
@@ -417,7 +418,7 @@ impl SkippedSuggestions {
             kept.into_iter()
                 .flat_map(|entries| entries.split(','))
                 .map(str::trim)
-                .filter(|entry| !entry.is_empty())
+                .filter(|entry| entry.split('/').filter(|part| !part.is_empty()).count() == 3)
                 .map(str::to_owned)
                 .collect(),
         )

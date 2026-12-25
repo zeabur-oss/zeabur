@@ -559,7 +559,7 @@ fn is_object(text: &str) -> bool {
     !text.contains(',')
         && text
             .split_once('/')
-            .is_some_and(|(kind, name)| !kind.is_empty() && !name.is_empty())
+            .is_some_and(|(kind, name)| !(kind.is_empty() || name.is_empty() || name.contains('/')))
 }
 
 fn bytes_text(bytes: u64) -> String {

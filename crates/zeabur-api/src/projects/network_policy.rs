@@ -30,8 +30,8 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
 /// The project's services as reachability sees them: their ids, pod template labels and ports, and
-/// the ports of the Kubernetes Services that select their pods. A run of a schedule is left out:
-/// its pods have the labels of its `CronJob`.
+/// the ports of the Kubernetes Services that select their pods. A Job that another object
+/// controls, such as a run of a `CronJob`, is left out: it is no service.
 pub(crate) fn services(snapshot: &Snapshot) -> Vec<Workload> {
     let is_run = |w: &zeabur_graph::Workload<'_>| {
         w.kind() == WorkloadKind::Job

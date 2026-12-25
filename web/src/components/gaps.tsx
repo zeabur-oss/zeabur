@@ -25,6 +25,7 @@ import {
   skipChange,
   stepOf,
   warningsAbout,
+  type Step,
   type SuggestionRow,
 } from "@/model/suggestions"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -73,22 +74,16 @@ export function GapRow({ row, project, document, editable, health }: RowProps) {
   )
 }
 
-function RowButton({
-  row,
-  title,
-  project,
-  document,
-}: {
+interface ButtonProps {
   row: SuggestionRow
   title: string
   project: string
   document?: Schemas.Project
-}) {
+}
+
+function RowButton(props: ButtonProps) {
   const t = useT()
-  const planner = usePlanner(project)
-  const [open, setOpen] = useState(false)
-  const close = () => setOpen(false)
-  const step = stepOf(row, document, t)
+  const step = stepOf(props.row, props.document, t)
   switch (step.as) {
     case "none":
       return null
@@ -96,7 +91,7 @@ function RowButton({
       return (
         <Link
           to="/projects/$project/data"
-          params={{ project }}
+          params={{ project: props.project }}
           search={{ tab: "backups" }}
           className={outline}
         >
@@ -116,52 +111,63 @@ function RowButton({
         </OpenComponentButton>
       )
     case "plan":
-      return (
-        <>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => planner.plan({ ...step.ask, via: "suggestion" })}
-          >
-            {t(planWords[step.type] ?? "gap.do.look")}
-          </Button>
-          {planner.dialog}
-        </>
-      )
+      return <PlanButton step={step} project={props.project} />
     case "set":
-      return (
-        <>
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-            {t(onlyRequests(row) ? "gap.do.requests" : `gap.do.${step.type}`)}
-          </Button>
-          {open && document ? (
-            <SetDrawer
-              step={step}
-              requests={onlyRequests(row)}
-              project={document}
-              onClose={close}
-            />
-          ) : null}
-        </>
-      )
+      return <SetButton step={step} {...props} />
     case "look":
-      return (
-        <>
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
-            {t("gap.do.look")}
-          </Button>
-          {open ? (
-            <LookDrawer
-              title={title}
-              gaps={row.gaps}
-              project={project}
-              document={document}
-              onClose={close}
-            />
-          ) : null}
-        </>
-      )
+      return <LookButton {...props} />
   }
+}
+
+function PlanButton({ step, project }: { step: Extract<Step, { as: "plan" }>; project: string }) {
+  const t = useT()
+  const planner = usePlanner(project)
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => planner.plan({ ...step.ask, via: "suggestion" })}
+      >
+        {t(planWords[step.type] ?? "gap.do.look")}
+      </Button>
+      {planner.dialog}
+    </>
+  )
+}
+
+function SetButton({ step, row, document }: ButtonProps & { step: Extract<Step, { as: "set" }> }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const requests = onlyRequests(row)
+  return (
+    <>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        {t(requests ? "gap.do.requests" : `gap.do.${step.type}`)}
+      </Button>
+      {open && document ? (
+        <SetDrawer
+          step={step}
+          requests={requests}
+          project={document}
+          onClose={() => setOpen(false)}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function LookButton({ row, ...props }: ButtonProps) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        {t("gap.do.look")}
+      </Button>
+      {open ? <LookDrawer {...props} gaps={row.gaps} onClose={() => setOpen(false)} /> : null}
+    </>
+  )
 }
 
 const planWords: Partial<

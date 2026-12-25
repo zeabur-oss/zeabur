@@ -13183,7 +13183,8 @@ export type ProjectNamespace = ProjectDetails &
     /**
      * Whether the person may adopt it or let it go: patch it, and where the admission policy
      * guards its labels, also `zeabur-manage` it. Changing its Pod Security level or its build
-     * limits needs the same.
+     * limits needs the same. Nobody may adopt a namespace that never is a project, such as
+     * `kube-system`.
      */
     canAdopt: AccessReview
     /** Whether the person may patch the Namespace: change its details. */

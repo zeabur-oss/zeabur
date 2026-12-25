@@ -162,23 +162,31 @@ function SettingRow({
 function useDetail() {
   const t = useT()
   const { amount, memory } = useQuantityFormat()
-  return ({ fix }: Schemas.Gap, asksMemory: boolean): string => {
-    if (fix.type === "setResources") {
-      const { memoryUsedBytes, requests } = fix.values
-      if (asksMemory)
-        return memoryUsedBytes == null
-          ? t("gap.notMeasured")
-          : t("gap.uses", memory(memoryUsedBytes))
+  const resources = (
+    { memoryUsedBytes, requests }: Schemas.ResourceValues,
+    asksMemory: boolean,
+  ) => {
+    if (!asksMemory)
       return t(
         "gap.reserves",
         amount(requests.cpu ?? "", "cpu"),
         amount(requests.memory ?? "", "bytes"),
       )
+    return memoryUsedBytes == null ? t("gap.notMeasured") : t("gap.uses", memory(memoryUsedBytes))
+  }
+  return ({ fix }: Schemas.Gap, asksMemory: boolean): string => {
+    switch (fix.type) {
+      case "setResources":
+        return resources(fix.values, asksMemory)
+      case "addReadinessCheck":
+        return fix.values ? t("gap.port", fix.values.port) : ""
+      case "addVolume":
+        return fix.values
+          ? t("gap.disk", fix.values.mountPath, amount(fix.values.size, "bytes"))
+          : ""
+      default:
+        return ""
     }
-    if (fix.type === "addReadinessCheck" && fix.values) return t("gap.port", fix.values.port)
-    if (fix.type === "addVolume" && fix.values)
-      return t("gap.disk", fix.values.mountPath, amount(fix.values.size, "bytes"))
-    return ""
   }
 }
 
