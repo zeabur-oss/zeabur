@@ -90,7 +90,9 @@ test("security keys only is turned on by an administrator who has one", async ({
 
 test("the address for kubectl leaves the DNS records as they are", async ({ page }) => {
   const records = [{ type: "ALIAS", value: "lb.example.org" }]
-  const byHand = await page.request.put("/api/v1/settings/public-addresses", { data: { records } })
+  const byHand = await page.request.patch("/api/v1/settings/public-addresses", {
+    data: { records },
+  })
   expect(byHand.ok()).toBe(true)
   await page.goto("/cluster/settings")
   await expect(row(page, "Addresses and HTTPS")).toContainText("lb.example.org, set by hand")
