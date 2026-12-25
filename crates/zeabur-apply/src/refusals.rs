@@ -64,7 +64,7 @@ pub async fn refused(
         cluster,
         &write.target.namespace,
         what,
-        write_problem(error, what, write),
+        write_problem(error, what, write, &answered),
         &answered,
         values,
     )
@@ -113,7 +113,8 @@ fn moved_on(what: &str) -> Problem {
     problem
 }
 
-/// The problem for a refused `write` of the object `what`.
+/// The problem for a refused `write` of the object `what`. `answered` is the message of `error` as
+/// it came, before values were hidden in it.
 ///
 /// A create whose name is taken is answered `409 AlreadyExists`: the object is named as existing,
 /// whoever made it, since a plan made again would create it again. A plan's other preconditions
@@ -124,7 +125,7 @@ fn moved_on(what: &str) -> Problem {
 /// that was refused ([`denied`]).
 ///
 /// [k8s-patch]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
-fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Problem {
+fn write_problem(error: ClusterError, what: &str, write: &WriteRequest, answered: &str) -> Problem {
     if let ClusterError::Status(status) = &error
         && status.code == 409
         && status.reason == "AlreadyExists"
@@ -143,7 +144,7 @@ fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Probl
                         WriteBody::JsonPatch(_) | WriteBody::EphemeralContainers(_)
                     )
                     && !status.names_invalid_field()
-                    && !admission::denies(&status.message))
+                    && !admission::denies(answered))
         }
         ClusterError::Transport(_) | ClusterError::Decode(_) | ClusterError::InvalidName(_) => {
             false
@@ -247,7 +248,7 @@ mod tests {
     }
 
     fn write_problem(error: ClusterError) -> zeabur_core::problem::Problem {
-        super::write_problem(error, WEB, &patch())
+        super::write_problem(error, WEB, &patch(), "")
     }
 
     fn answer(code: u16, reason: &str, message: &str) -> ClusterError {
@@ -291,6 +292,7 @@ mod tests {
             answer(409, "AlreadyExists", "deployments \"web\" already exists"),
             WEB,
             &create,
+            "",
         );
         assert_eq!(problem.kind, Kind::AlreadyExists);
         assert_eq!(problem.summary.key, "problem.summary.already-exists");
@@ -310,6 +312,15 @@ mod tests {
         let busy = write_problem(answer(429, "TooManyRequests", "too many requests"));
         assert_eq!(busy.kind, Kind::TooManyRequests);
         assert_eq!(busy.denied, None);
+    }
+
+    #[test]
+    fn a_policys_refusal_stays_one_when_a_hidden_value_is_a_word_of_it() {
+        let answered = "admission webhook \"images.example.com\" denied the request: no";
+        let hidden = answered.replace("admission", "<hidden>");
+        let problem =
+            super::write_problem(answer(422, "Invalid", &hidden), WEB, &patch(), answered);
+        assert_eq!(problem.kind, Kind::Invalid);
     }
 
     /// The refused request comes from what Zeabur sent, whatever kube-apiserver's message says.
@@ -332,7 +343,7 @@ mod tests {
             body: WriteBody::Create(json!({})),
             ..patch()
         };
-        let denied = super::write_problem(forbidden(), WEB, &create)
+        let denied = super::write_problem(forbidden(), WEB, &create, "")
             .denied
             .unwrap();
         assert_eq!((denied.verb.as_str(), denied.name), ("create", None));
@@ -340,7 +351,7 @@ mod tests {
             target: ResourceRef::of::<Pod>().target("shop", "web"),
             ..patch()
         };
-        let denied = super::write_problem(forbidden(), WEB, &core)
+        let denied = super::write_problem(forbidden(), WEB, &core, "")
             .denied
             .unwrap();
         assert_eq!(denied.group, "");
