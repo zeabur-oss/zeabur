@@ -51,6 +51,5 @@ tokio.workspace = true
 
 [dev-dependencies]
 serde-saphyr.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
 zeabur-kube = { workspace = true, features = ["memory"] }
 zeabur-test-support = { workspace = true, features = ["sandbox", "allocations"] }
