@@ -48,10 +48,10 @@
 //! - Another instance becomes the primary (`status.currentPrimaryTimestamp`). The old primary
 //!   archives what it still has only when it starts again [cnpg-startup].
 //! - Backups are turned off and on. With no archiver enabled, CloudNativePG reports success for a
-//!   segment it archives nowhere [cnpg-archiver], and the condition stays true. Zeabur pauses the
-//!   `ScheduledBackup` with the plugin and resumes it with the plugin, so its last write is never
-//!   before the archive started again. A new hour for the backups counts too, as the object does
-//!   not say which field changed.
+//!   segment it archives nowhere [cnpg-archiver], and the condition stays true. Zeabur turns the
+//!   plugin on and resumes the `ScheduledBackup` in one change, so the last write of that object
+//!   says when. A new hour for the backups counts too, as the object does not say which field
+//!   changed. A plugin that another tool turned off and on is not seen.
 //!
 //! A base backup that finished after such an event starts a complete archive, since it waits for
 //! its own segments. So the times start at the end of the first one that began after the last
