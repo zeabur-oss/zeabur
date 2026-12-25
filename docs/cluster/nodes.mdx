@@ -90,7 +90,7 @@ Click **Maintain** and select **Move the replicas to other servers**. The drawer
 
 - A service whose volume is only on this server can't move. It stays stopped until the server is back.
 - A service that needs node labels stays `Pending` when no other server that takes new replicas has them, until one does.
-- A service whose PodDisruptionBudget allows no disruption now holds the move up. `drain` waits until the budget allows it.
+- A service that can't lose another replica now, because of its PodDisruptionBudget, holds the move up. `drain` waits until its other replicas are back. If the budget allows some to stop, `drain` moves the replicas in turns.
 - A replica that isn't managed by a controller doesn't come back. `drain` stops at it unless you allow the deletion in the options.
 - A service with all its replicas on this server stops for a short time.
 - Every other service keeps running on its replicas elsewhere.

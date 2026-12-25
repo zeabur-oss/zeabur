@@ -32,8 +32,9 @@ test("a move names what it stops and what cannot move, and shows its command", a
 
   await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
   await expect(drawer).toContainText("Its volume data-db-0 is only on vps-3.")
-  await expect(drawer).toContainText("lets none of its replicas stop now")
+  await expect(drawer).toContainText("cannot lose another replica now")
   await expect(drawer).toContainText("analytics/collector")
+  await expect(drawer).not.toContainText(/DaemonSet|PodDisruptionBudget/)
   const command = drawer.getByText("kubectl drain vps-3")
   await expect(command).not.toContainText("--force")
   await drawer.getByRole("button", { name: "Change options" }).click()

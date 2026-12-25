@@ -71,19 +71,20 @@ pub enum DrainEffect {
     /// No other node that takes new pods matches its required node selector or node affinity, or
     /// there is no such node.
     NoOtherNode,
-    /// A `PodDisruptionBudget` refuses the eviction now, so the drain waits.
-    #[serde(rename_all = "camelCase")]
-    Held {
-        /// The `PodDisruptionBudget`.
-        budget: String,
-        /// The budget's `status.disruptionsAllowed`.
-        disruptions_allowed: i32,
-    },
     /// Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
     /// it gets `--force`.
     Unmanaged,
     /// No replica on another node is ready, so the service stops until a new one is.
     Interrupted,
+    /// A `PodDisruptionBudget` allows fewer disruptions now than the service has running pods on
+    /// the node, so the drain waits for replicas that come back.
+    #[serde(rename_all = "camelCase")]
+    Held {
+        /// The `PodDisruptionBudget`.
+        budget: String,
+        /// The budget's `status.disruptionsAllowed`; zero when no pod may stop now.
+        disruptions_allowed: i32,
+    },
 }
 
 /// What draining the node would do to each service on it: which one stops, waits or cannot start
@@ -188,13 +189,22 @@ struct Around {
 fn judge(node: &Node, pods: &[Pod], around: &Around) -> Result<Vec<DrainedService>, ClusterError> {
     let mut services: BTreeMap<NodeWorkload, (Vec<String>, BTreeSet<DrainEffect>)> =
         BTreeMap::new();
+    let mut read = Vec::new();
+    let mut running: BTreeMap<NodeWorkload, i32> = BTreeMap::new();
     for pod in pods {
         let workload = NodeWorkload::of(&ClusterPod::of(pod)?);
+        if is_running(pod) {
+            *running.entry(workload.clone()).or_default() += 1;
+        }
+        read.push((workload, pod));
+    }
+    for (workload, pod) in read {
         let alone = around
             .elsewhere
             .as_ref()
             .is_some_and(|counts| !counts.contains_key(&workload));
-        let effects = effects(node, pod, alone, around);
+        let here = running.get(&workload).copied().unwrap_or_default();
+        let effects = effects(node, pod, alone, here, around);
         let (names, all) = services.entry(workload).or_default();
         names.push(pod.metadata.name.clone().unwrap_or_default());
         all.extend(effects);
@@ -215,8 +225,8 @@ fn judge(node: &Node, pods: &[Pod], around: &Around) -> Result<Vec<DrainedServic
 }
 
 /// What evicting `pod` from `node` does to its service. `alone` when the service has no ready
-/// replica on another node.
-fn effects(node: &Node, pod: &Pod, alone: bool, around: &Around) -> Vec<DrainEffect> {
+/// replica on another node; `here` is how many of its pods run on this one.
+fn effects(node: &Node, pod: &Pod, alone: bool, here: i32, around: &Around) -> Vec<DrainEffect> {
     let namespace = pod.metadata.namespace.as_deref().unwrap_or_default();
     let host = hostname(node);
     let local = around.volumes.as_ref().and_then(|volumes| {
@@ -241,7 +251,7 @@ fn effects(node: &Node, pod: &Pod, alone: bool, around: &Around) -> Vec<DrainEff
     let held = around
         .budgets
         .as_ref()
-        .and_then(|budgets| refusing(pod, budgets))
+        .and_then(|budgets| refusing(pod, here, budgets))
         .map(|(budget, disruptions_allowed)| DrainEffect::Held {
             budget,
             disruptions_allowed,
@@ -254,14 +264,18 @@ fn effects(node: &Node, pod: &Pod, alone: bool, around: &Around) -> Vec<DrainEff
     [stuck, held, last].into_iter().flatten().collect()
 }
 
-/// The `PodDisruptionBudget` that refuses evicting `pod` now, with its `disruptionsAllowed`. The
-/// eviction API checks budgets only for a running pod; a budget with no selector selects nothing,
-/// one with an empty selector every pod of its namespace [k8s-pdb].
+fn is_running(pod: &Pod) -> bool {
+    pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Running")
+}
+
+/// The `PodDisruptionBudget` that refuses evicting `pod` and the service's other pods here at
+/// once, `here` in all, with its `disruptionsAllowed`. The eviction API checks budgets only for a
+/// running pod; a budget with no selector selects nothing, one with an empty selector every pod of
+/// its namespace [k8s-pdb].
 ///
 /// [k8s-pdb]: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#arbitrary-controllers-and-selectors
-fn refusing(pod: &Pod, budgets: &[PodDisruptionBudget]) -> Option<(String, i32)> {
-    let running = pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Running");
-    if !running {
+fn refusing(pod: &Pod, here: i32, budgets: &[PodDisruptionBudget]) -> Option<(String, i32)> {
+    if !is_running(pod) {
         return None;
     }
     let labels = pod.metadata.labels.clone().unwrap_or_default();
@@ -271,7 +285,7 @@ fn refusing(pod: &Pod, budgets: &[PodDisruptionBudget]) -> Option<(String, i32)>
         }
         let selector = budget.spec.as_ref()?.selector.as_ref()?;
         let allowed = budget.status.as_ref().map_or(0, |s| s.disruptions_allowed);
-        (selector::matches(selector, &labels) && allowed < 1)
+        (selector::matches(selector, &labels) && allowed < here)
             .then(|| (budget.metadata.name.clone().unwrap_or_default(), allowed))
     })
 }
@@ -383,6 +397,20 @@ mod tests {
                 ("db".to_owned(), vec![held("db-budget")]),
                 ("web".to_owned(), vec![])
             ]
+        );
+    }
+
+    #[test]
+    fn a_budget_that_allows_fewer_than_the_replicas_here_makes_the_drain_take_turns() {
+        let budgets = vec![budget("web-budget", "web", 1)];
+        let pods = [owned(plain("web"), "web"), owned(plain("web"), "web")];
+        let turns = DrainEffect::Held {
+            budget: "web-budget".to_owned(),
+            disruptions_allowed: 1,
+        };
+        assert_eq!(
+            effects_on(&pods, &around(budgets)),
+            [("web".to_owned(), vec![turns])]
         );
     }
 

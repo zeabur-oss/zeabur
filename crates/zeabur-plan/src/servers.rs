@@ -15,7 +15,7 @@ use k8s_openapi::api::core::v1::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeabur_model::node_match::HOSTNAME;
-use zeabur_model::tolerations::{restricts, tolerated, tolerates_everything, toleration_lists};
+use zeabur_model::tolerations::{self, restricts, tolerated, toleration_lists};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
 use crate::checks::ResourceRef;
@@ -280,7 +280,7 @@ pub fn goes_everywhere(object: &Value, api_version: &str, kind: &str) -> bool {
     let parts = parts(api_version, kind, object);
     !parts.is_empty()
         && parts.iter().all(|part| {
-            tolerations_at(object, part).is_ok_and(|list| list.iter().any(tolerates_everything))
+            tolerations_at(object, part).is_ok_and(|list| tolerations::goes_everywhere(&list))
         })
 }
 

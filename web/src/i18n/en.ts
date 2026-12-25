@@ -700,8 +700,12 @@ export const en = {
     `Its volume ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
   "maint.effect.noOtherNode":
     "No other server meets the server labels it needs. It stays stopped until one does.",
-  "maint.effect.held": (budget: string, n: number) =>
-    `The PodDisruptionBudget ${budget} lets ${n === 0 ? "none" : n} of its replicas stop now, so the move waits for it.`,
+  "maint.effect.held":
+    "It cannot lose another replica now. The move waits until its other replicas are back.",
+  "maint.effect.turns": (n: number) =>
+    n === 1
+      ? "Only 1 of its replicas can stop at a time. The move takes them in turns."
+      : `Only ${n} of its replicas can stop at a time. The move takes them in turns.`,
   "maint.effect.unmanaged":
     "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
   "maint.effect.interrupted":
@@ -718,7 +722,7 @@ export const en = {
   "maint.options": "Change options",
   "maint.remove": "Remove server",
   "maint.title.remove": (node: string) => `Remove ${node}`,
-  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas on this server",
+  "maint.drain.ignoreDaemonsets": "Keep the services that run on every server",
   "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
   "maint.drain.force":
     "Also delete replicas that no controller manages; they are not created again",
@@ -936,6 +940,7 @@ export const en = {
   "services.noMatch": "No services match.",
   "services.showAll": (n: number) => `Show all ${n}`,
   "services.showFewer": "Show fewer",
+  "names.show": "Show names",
   "attention.services": (n: number) => plural(n, "service", "services"),
   "attention.eachOne": "Each one",
   "attention.more": (n: number) => `+${n}`,

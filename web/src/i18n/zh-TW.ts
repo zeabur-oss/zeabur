@@ -641,8 +641,8 @@ export const zhTW: Messages = {
   "maint.effect.localVolume": (claim, node) =>
     `磁碟區 ${claim} 只在 ${node} 上，所以服務無法移動，${node} 恢復前會停止運作。`,
   "maint.effect.noOtherNode": "其他伺服器都沒有它要求的標籤，要等到有符合的伺服器才會啟動。",
-  "maint.effect.held": (budget, n) =>
-    `PodDisruptionBudget ${budget} 目前${n === 0 ? "不允許中斷任何副本" : `只允許中斷 ${n} 個副本`}，移走時會在這裡等待。`,
+  "maint.effect.held": "這個服務目前不能再少任何副本，移走時會等其他副本恢復。",
+  "maint.effect.turns": (n) => `這個服務一次最多只能少 ${n} 個副本，會分批移走。`,
   "maint.effect.unmanaged": "刪除後不會重建。除非在選項中允許刪除，否則指令會停在這裡。",
   "maint.effect.interrupted": "其他伺服器上沒有可用的副本，會短暫中斷。",
   "maint.brief": (n) => `${n} 個服務會短暫中斷`,
@@ -654,7 +654,7 @@ export const zhTW: Messages = {
   "maint.options": "變更選項",
   "maint.remove": "移除伺服器",
   "maint.title.remove": (node) => `移除 ${node}`,
-  "maint.drain.ignoreDaemonsets": "把 DaemonSet 的副本留在這台伺服器",
+  "maint.drain.ignoreDaemonsets": "保留每台伺服器都要執行的服務",
   "maint.drain.deleteEmptydirData": "也移走使用暫存空間的副本，暫存資料會遺失",
   "maint.drain.force": "也刪除沒有控制器管理的副本，刪除後不會重建",
   "maint.drain.timeout": "最多等待（選填）",
@@ -845,6 +845,7 @@ export const zhTW: Messages = {
   "services.noMatch": "沒有符合的服務。",
   "services.showAll": (n) => `顯示全部 ${n} 個`,
   "services.showFewer": "收合",
+  "names.show": "顯示名稱",
   "attention.services": (n) => `${n} 個服務`,
   "attention.eachOne": "各個服務",
   "attention.more": (n) => `+${n}`,

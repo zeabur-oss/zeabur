@@ -38,7 +38,7 @@ use zeabur_kube::{
 };
 use zeabur_model::WorkloadKind;
 use zeabur_model::kernel::tool::Tool;
-use zeabur_model::tolerations::{restricts, tolerated, tolerates_everything};
+use zeabur_model::tolerations::{goes_everywhere, restricts, tolerated};
 use zeabur_modules::{
     cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb, seaweedfs,
 };
@@ -407,7 +407,7 @@ fn sorted(
             && workload
                 .tolerations
                 .iter()
-                .all(|list| list.iter().any(tolerates_everything));
+                .all(|list| goes_everywhere(list));
         let fixed = if everywhere {
             Some(ReservationFixed::Everywhere)
         } else if let Some((kind, name)) = workload.owner {

@@ -640,8 +640,8 @@ export const zhCN: Messages = {
   "maint.effect.localVolume": (claim, node) =>
     `卷 ${claim} 只在 ${node} 上，所以服务无法迁移，${node} 恢复前会停止运行。`,
   "maint.effect.noOtherNode": "其他服务器都没有它要求的标签，要等到有符合的服务器才会启动。",
-  "maint.effect.held": (budget, n) =>
-    `PodDisruptionBudget ${budget} 目前${n === 0 ? "不允许中断任何副本" : `只允许中断 ${n} 个副本`}，迁移时会在这里等待。`,
+  "maint.effect.held": "这个服务目前不能再少任何副本，迁移时会等其他副本恢复。",
+  "maint.effect.turns": (n) => `这个服务一次最多只能少 ${n} 个副本，会分批迁移。`,
   "maint.effect.unmanaged": "删除后不会重建。除非在选项中允许删除，否则命令会停在这里。",
   "maint.effect.interrupted": "其他服务器上没有可用的副本，会短暂中断。",
   "maint.brief": (n) => `${n} 个服务会短暂中断`,
@@ -653,7 +653,7 @@ export const zhCN: Messages = {
   "maint.options": "更改选项",
   "maint.remove": "移除服务器",
   "maint.title.remove": (node) => `移除 ${node}`,
-  "maint.drain.ignoreDaemonsets": "把 DaemonSet 的副本留在这台服务器",
+  "maint.drain.ignoreDaemonsets": "保留每台服务器都要运行的服务",
   "maint.drain.deleteEmptydirData": "也迁移使用临时存储的副本，临时数据会丢失",
   "maint.drain.force": "也删除没有控制器管理的副本，删除后不会重建",
   "maint.drain.timeout": "最长等待（可选）",
@@ -844,6 +844,7 @@ export const zhCN: Messages = {
   "services.noMatch": "没有匹配的服务。",
   "services.showAll": (n) => `显示全部 ${n} 个`,
   "services.showFewer": "收起",
+  "names.show": "显示名称",
   "attention.services": (n) => `${n} 个服务`,
   "attention.eachOne": "各个服务",
   "attention.more": (n) => `+${n}`,

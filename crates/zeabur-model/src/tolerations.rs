@@ -53,9 +53,22 @@ fn matches(toleration: &Toleration, taint: &Taint) -> bool {
         && (exists || (equal && text(toleration.value.as_ref()) == text(taint.value.as_ref())))
 }
 
-/// Whether `toleration` matches every taint.
+/// Whether a pod with `tolerations` stays on every node, whatever taint someone gives it.
+///
+/// An earlier toleration that only delays an eviction counts, because the first match does
+/// ([`tolerated`]).
 #[must_use]
-pub fn tolerates_everything(toleration: &Toleration) -> bool {
+pub fn goes_everywhere(tolerations: &[Toleration]) -> bool {
+    let delays = |t: &Toleration| {
+        t.toleration_seconds.is_some() && !text(t.key.as_ref()).starts_with("node.kubernetes.io/")
+    };
+    tolerations
+        .iter()
+        .find(|t| delays(t) || tolerates_everything(t))
+        .is_some_and(tolerates_everything)
+}
+
+fn tolerates_everything(toleration: &Toleration) -> bool {
     text(toleration.key.as_ref()).is_empty()
         && text(toleration.effect.as_ref()).is_empty()
         && toleration.operator.as_deref() == Some("Exists")
@@ -196,6 +209,24 @@ mod tests {
 
     fn toleration(value: Value) -> Toleration {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_pod_goes_everywhere_unless_an_earlier_toleration_ends() {
+        let all = json!({"operator": "Exists"});
+        let ends = json!({"operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 30});
+        let not_ready = json!({"key": "node.kubernetes.io/not-ready", "operator": "Exists",
+            "effect": "NoExecute", "tolerationSeconds": 300});
+        for (list, everywhere) in [
+            (vec![], false),
+            (vec![all.clone()], true),
+            (vec![ends.clone(), all.clone()], false),
+            (vec![all.clone(), ends], true),
+            (vec![not_ready, all], true),
+        ] {
+            let list: Vec<Toleration> = list.into_iter().map(toleration).collect();
+            assert_eq!(goes_everywhere(&list), everywhere, "{list:?}");
+        }
     }
 
     #[test]
