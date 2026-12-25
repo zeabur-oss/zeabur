@@ -108,7 +108,7 @@ function useScalingEdit(service: Service, { rule, names, missing }: Rule, otherw
   const t = useT()
   const readOnly = useReadOnly()
   const now = service.replicas?.desired ?? 1
-  const { value: edited, set } = useEdit(scalingOf(rule, now))
+  const { value: edited, set, applied } = useEdit(scalingOf(rule, now))
   const value = { ...edited, otherwise: otherwise.trim() }
   const workload = { kind: service.kind, name: service.name }
   const changes = readOnly ? [] : scalingChanges(workload, rule, now, value, names)
@@ -125,6 +125,7 @@ function useScalingEdit(service: Service, { rule, names, missing }: Rule, otherw
           // The server knows the kind of object only once the component runs.
           blocked: missing ? t("scaling.waiting") : invalidWords(t, value),
           scope: { ops: ["create", "edit", "delete", "scale"], workload },
+          applied,
         }
       : undefined,
   )

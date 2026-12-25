@@ -38,20 +38,31 @@ test("a copy whose restore is not confirmed offers no way to move services to it
   page,
 }) => {
   let stage: Schemas.DatabaseRestoreStage = "restored"
-  await page.route("**/api/v1/projects/lab/databases", async (route) => {
+  await page.route("**/api/v1/projects/shop/databases", async (route) => {
     const response = await route.fetch()
     const list = (await response.json()) as Schemas.ProjectDatabases
     const copies = list.items
-      .filter((db) => db.name === "pg")
-      .map((db): Schemas.Database => ({ ...db, name: "pg-copy", restored: { from: "pg", stage } }))
+      .filter((db) => db.name === "orders")
+      .map((db): Schemas.Database => ({
+        ...db,
+        name: "orders-copy",
+        status: { health: "ok", word: "ready" },
+        app: db.app && { ...db.app, secretName: "orders-copy-app" },
+        connection: { ...db.connection, secretName: "orders-copy-app" },
+        restored: { from: "orders", stage },
+      }))
     await route.fulfill({ response, json: { ...list, items: [...list.items, ...copies] } })
   })
-  await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
-  await expect(page.getByText("pg-copy is restored. Check its data")).toBeVisible()
+  const move = page.getByRole("button", { name: "Switch api" })
+  await page.goto("/projects/shop/databases/postgresql/orders?tab=backups")
+  await expect(page.getByText("orders-copy is restored. Check its data")).toBeVisible()
+  await expect(move).toBeVisible()
   stage = "unknown"
   await page.reload()
-  await expect(page.getByText("Couldn't confirm that pg-copy has the restored data")).toBeVisible()
-  await expect(page.getByRole("button", { name: /^Switch/ })).toHaveCount(0)
+  await expect(
+    page.getByText("Couldn't confirm that orders-copy has the restored data"),
+  ).toBeVisible()
+  await expect(move).toHaveCount(0)
 })
 
 test("backups that could not be read do not read as no backup", async ({ page }) => {

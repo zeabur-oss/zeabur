@@ -1,15 +1,19 @@
 import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { cleanupOf, undoOf, type Pods, type PodsOf } from "@/model/undo"
+import { cleanupOf, undoOf } from "@/model/undo"
 
 type Change = Schemas.Change
 
 const api = { kind: "Deployment", name: "api" } as const
-const pods =
-  (known: Record<string, Pods>): PodsOf =>
-  (workload) =>
-    known[workload.name]
+/** A plan that scales api from `replicas`. */
+const from = (replicas: number) => ({
+  preview: {
+    rollouts: [
+      { workload: api, actions: ["scale" as const], downtime: false, fromReplicas: replicas },
+    ],
+  },
+})
 
 const policies = { group: "networking.k8s.io", version: "v1", resource: "networkpolicies" }
 const remove: Change = { op: "delete", resource: policies, name: "zeabur-isolate-api" }
@@ -22,9 +26,8 @@ const isolate = {
 }
 
 describe("undoOf", () => {
-  test("scaling is undone by scaling back to the pods there were", () => {
-    const known = pods({ api: { desired: 2, ready: 2 } })
-    expect(undoOf([{ op: "scale", workload: api, replicas: 4 }], known)).toStrictEqual([
+  test("scaling is undone by scaling back to the replicas its plan scales from", () => {
+    expect(undoOf([{ op: "scale", workload: api, replicas: 4 }], from(2))).toStrictEqual([
       { op: "scale", workload: api, replicas: 2 },
     ])
   })
@@ -41,29 +44,29 @@ describe("undoOf", () => {
         resourceVersion: "812",
       },
     ]
-    expect(undoOf([{ op: "create", object: isolate }], pods({}), applied)).toStrictEqual([
+    expect(undoOf([{ op: "create", object: isolate }], {}, applied)).toStrictEqual([
       { ...remove, resourceVersion: "812" },
     ])
     // Without the version the creation returned there is nothing safe to delete.
-    expect(undoOf([{ op: "create", object: isolate }], pods({}))).toBe(undefined)
+    expect(undoOf([{ op: "create", object: isolate }], {})).toBe(undefined)
     expect(
-      undoOf([{ op: "create", object: isolate }], pods({}), [
+      undoOf([{ op: "create", object: isolate }], {}, [
         { ...applied[0], resourceVersion: undefined },
       ]),
     ).toBe(undefined)
   })
 
-  test("nothing else is, nor a scale without a known count", () => {
-    expect(undoOf([remove], pods({}))).toBe(undefined)
-    expect(undoOf([{ op: "restart", workload: api }], pods({}))).toBe(undefined)
-    expect(undoOf([{ op: "scale", workload: api, replicas: 4 }], pods({}))).toBe(undefined)
+  test("nothing else is, nor a scale whose plan does not say from how many", () => {
+    expect(undoOf([remove], {})).toBe(undefined)
+    expect(undoOf([{ op: "restart", workload: api }], {})).toBe(undefined)
+    expect(undoOf([{ op: "scale", workload: api, replicas: 4 }], {})).toBe(undefined)
     expect(
       undoOf(
         [
           { op: "scale", workload: api, replicas: 4 },
           { op: "resources", workload: api },
         ],
-        pods({ api: { desired: 2, ready: 2 } }),
+        from(2),
       ),
     ).toBe(undefined)
   })

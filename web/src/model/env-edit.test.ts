@@ -4,11 +4,13 @@ import type { Schemas } from "@/api/client"
 import {
   changesOf,
   fromDotenv,
+  keyEditsOf,
   parseDotenv,
   pastedLines,
   pasteInto,
   problemsOf,
   quote,
+  rowsAfter,
   toDotenv,
   variableEdits,
   type EnvRow,
@@ -169,4 +171,36 @@ test("the edits of a draft name each variable that is added, changed or removed"
   expect(variableEdits([edit], service)).toEqual({ added: ["C"], changed: ["A"], removed: ["B"] })
   const scale = { op: "scale", workload: edit.workload, replicas: 2 } satisfies Schemas.Change
   expect(variableEdits([edit, scale], service)).toBeUndefined()
+})
+
+describe("the rows after an apply", () => {
+  const editsAfter = (now: EnvRow[], applied: EnvRow[]) => changesOf(rowsAfter(now, applied))
+  const added = row("NEW", "1", { was: undefined })
+  const changed = row("PORT", "9090", { was: { name: "PORT", value: "8080" } })
+  const removed = row("OLD", "1", { removed: true })
+  const moved = row("TOKEN", "s3cret", {
+    from: { kind: "Secret", name: "api", key: "token" },
+    moved: true,
+  })
+
+  test("hold no edit when nothing was typed since", () => {
+    const rows = [added, changed, removed, moved]
+    expect(editsAfter(rows, rows)).toEqual([])
+    expect(keyEditsOf(rowsAfter(rows, rows))).toEqual([])
+  })
+
+  test("hold only what was typed since", () => {
+    const later = row("LATER", "1", { was: undefined })
+    const now = [later, { ...added, value: "2" }, changed, { ...removed, removed: false }]
+    expect(editsAfter(now, [added, changed, removed])).toEqual([
+      {
+        container: "app",
+        changes: [
+          { name: "LATER", op: "set", value: "1" },
+          { name: "NEW", op: "set", value: "2" },
+          { name: "OLD", op: "set", value: "1" },
+        ],
+      },
+    ])
+  })
 })
