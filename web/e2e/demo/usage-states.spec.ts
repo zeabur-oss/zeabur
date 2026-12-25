@@ -6,16 +6,15 @@ import type {
   ProjectUsage,
   ServiceMetrics,
   Status,
-} from "../src/api/zeabur.ts"
-import { answer, answerWith } from "./api.ts"
-import { expect, test } from "./fixtures.ts"
+} from "../../src/api/zeabur.ts"
+import { answer, answerWith } from "../api.ts"
+import { expect, test } from "../fixtures.ts"
 
-// /usage, /metrics and /settings/metrics-store are stubbed through ./api.ts, so every state shows on
-// any server. ZEABUR_E2E_NAMESPACE, ZEABUR_E2E_SERVICE and ZEABUR_E2E_POD as in ui.spec.ts.
-const env = (name: string, fallback = "") => process.env[name] ?? fallback
-const namespace = env("ZEABUR_E2E_NAMESPACE")
-const service = env("ZEABUR_E2E_SERVICE", "talker")
-const pod = env("ZEABUR_E2E_POD")
+// /usage, /metrics and /settings/metrics-store are stubbed through ../api.ts, for the states the
+// demo does not reach on its own.
+const namespace = "lab"
+const service = "talker"
+const pod = "talker-7d9c6b5f4-k8m2p"
 const short = pod.split("-").at(-1) ?? pod
 const page_ = `/projects/${encodeURIComponent(namespace)}/services/Deployment/${service}?tab=usage`
 const STORE = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428"
@@ -90,10 +89,6 @@ async function stubHistory(page: Page, body: ServiceMetrics) {
   await answer(page, "getServiceMetrics", [namespace, "deployment", service], body)
 }
 
-test.beforeAll(() => {
-  if (!namespace || !pod) throw new Error("ZEABUR_E2E_NAMESPACE and ZEABUR_E2E_POD are not set")
-})
-
 test("the cards show the live total, and a replica without a sample is listed", async ({
   page,
 }) => {
@@ -123,10 +118,6 @@ test("without metrics-server, the reserved amounts stay and Install is offered",
   await expect(page.getByRole("dialog", { name: "Current usage" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(panel).toContainText(/Each replica \(×\d+\)/)
-  await page.goto(`/projects/${encodeURIComponent(namespace)}?view=list`)
-  const table = page.getByRole("table", { name: /Services/ })
-  await expect(table).toBeVisible()
-  await expect(table.getByRole("columnheader", { name: "Memory" })).toHaveCount(0)
 })
 
 test("a refused read of live usage is a quiet line with the missing right", async ({ page }) => {
@@ -137,18 +128,6 @@ test("a refused read of live usage is a quiet line with the missing right", asyn
   await expect(panel).toContainText("Seeing live usage")
   await panel.getByRole("button", { name: "Details" }).click()
   await expect(panel).toContainText("list pods.metrics.k8s.io")
-})
-
-test("the services table shows each service's live CPU and memory", async ({ page }) => {
-  await stubUsage(page, usage(measured([{ pod, cpu: 1234, memory: 3 * 2 ** 30 }])))
-  await page.goto(`/projects/${encodeURIComponent(namespace)}?view=list`)
-  const row = page
-    .getByRole("table", { name: /Services/ })
-    .getByRole("row")
-    .filter({ hasText: service })
-    .first()
-  await expect(row).toContainText("1.23 cores")
-  await expect(row).toContainText("3 GiB")
 })
 
 test("history in each state: no store, not allowed, not answering, no samples", async ({

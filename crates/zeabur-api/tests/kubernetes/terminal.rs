@@ -25,8 +25,10 @@ use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
+use zeabur_test_support::wait::until;
 
 use crate::common::{apply_body, send};
+use crate::waits::answered;
 
 /// Long enough for a node to pull an image.
 const WAIT: Duration = Duration::from_secs(180);
@@ -131,22 +133,6 @@ async fn plan_and_apply(app: &Router, project: &str, change: Value) -> (Value, V
     (planned, applied)
 }
 
-/// Asks `uri` until `done` holds of the answer.
-async fn until(app: &Router, uri: &str, done: impl Fn(&Value) -> bool) -> Value {
-    let poll = async {
-        loop {
-            let (_, answer) = send(app, "GET", uri, None).await;
-            if done(&answer) {
-                return answer;
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-    };
-    tokio::time::timeout(WAIT, poll)
-        .await
-        .unwrap_or_else(|_| panic!("{uri} never got there"))
-}
-
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -212,22 +198,19 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
                         "containers": [{"name": "pause", "image": "registry.k8s.io/pause:3.10"}]}}),
     )
     .await;
-    let running = async {
-        while pods
+    until("the pod to run", WAIT, async || {
+        let phase = pods
             .get("paused")
             .await
             .unwrap()
             .status
-            .and_then(|s| s.phase)
-            .as_deref()
-            != Some("Running")
-        {
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            .and_then(|s| s.phase);
+        match phase.as_deref() {
+            Some("Running") => Ok(()),
+            other => Err(format!("{other:?}")),
         }
-    };
-    tokio::time::timeout(WAIT, running)
-        .await
-        .expect("the pod runs");
+    })
+    .await;
     let app = app(&sandbox);
     let status_uri = format!("/api/v1/projects/{ns}/pods/paused/debug");
 
@@ -236,7 +219,10 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
     let stays = &planned["warnings"][0];
     assert_eq!(stays["type"], "debugContainerStays", "{planned}");
     let name = stays["container"].as_str().unwrap().to_owned();
-    let status = until(&app, &status_uri, |s| s["container"]["state"] == "running").await;
+    let status = answered(&app, &status_uri, WAIT, |s| {
+        s["container"]["state"] == "running"
+    })
+    .await;
     assert_eq!(status["container"]["name"], name.as_str());
 
     let stored = serde_json::to_value(pods.get("paused").await.unwrap()).unwrap();
@@ -311,7 +297,7 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
     );
 
     let tools_uri = format!("/api/v1/projects/{ns}/tools");
-    until(&app, &tools_uri, |t| t["pods"][0]["ready"] == true).await;
+    answered(&app, &tools_uri, WAIT, |t| t["pods"][0]["ready"] == true).await;
     let (ready, shown) = session(
         app.clone(),
         &format!("/api/v1/projects/{ns}/tools/{name}/terminal"),
@@ -336,12 +322,13 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
     );
     assert!(!shown.contains(sandbox.token()));
 
-    let gone = async {
-        while pods.get_opt(&name).await.unwrap().is_some() {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-    };
-    tokio::time::timeout(WAIT, gone)
-        .await
-        .expect("the tools pod is deleted after its terminal closes");
+    until(
+        "the tools pod to go with its terminal",
+        WAIT,
+        async || match pods.get_opt(&name).await.unwrap() {
+            None => Ok(()),
+            Some(left) => Err(format!("{:?}", left.status)),
+        },
+    )
+    .await;
 }

@@ -1,21 +1,15 @@
 import type { Page } from "@playwright/test"
 
-import type { PodSummary, Problem, ServiceStatus } from "../src/api/zeabur.ts"
-import { answer, change, hold, refuse } from "./api.ts"
-import { expect, openReplicas, test } from "./fixtures.ts"
-import crashing from "./server/crashing.json" with { type: "json" }
+import type { PodSummary, Problem, ServiceStatus } from "../../src/api/zeabur.ts"
+import { answer, change, hold, refuse } from "../api.ts"
+import { expect, openReplicas, test } from "../fixtures.ts"
+import crashing from "../server/crashing.json" with { type: "json" }
 
-// States a test cluster does not reach on its own, stubbed through ./api.ts. ZEABUR_E2E_NAMESPACE
-// and ZEABUR_E2E_SERVICE as in ui.spec.ts.
-const env = (name: string, fallback = "") => process.env[name] ?? fallback
-const namespace = env("ZEABUR_E2E_NAMESPACE")
-const service = env("ZEABUR_E2E_SERVICE", "talker")
+// States the demo does not reach on its own, stubbed through ../api.ts.
+const namespace = "lab"
+const service = "talker"
 const project = `/projects/${encodeURIComponent(namespace)}`
 const servicePage = `${project}/services/Deployment/${service}`
-
-test.beforeAll(() => {
-  if (!namespace) throw new Error("ZEABUR_E2E_NAMESPACE is not set")
-})
 
 const quota: Problem = {
   type: "/problems/quota-exceeded",
@@ -157,7 +151,6 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
 })
 
 test("project settings say who to ask where the hint says no", async ({ page }) => {
-  test.skip(namespace.startsWith("kube-"), "a system namespace is never a project")
   await change(page, "getProjectNamespace", [namespace], (body) => ({
     ...body,
     adopted: true,
@@ -195,10 +188,10 @@ test("the project page shows its services while the suggestions are still being 
     .getByRole("table", { name: "Services" })
     .or(page.getByRole("list", { name: "Services" }))
   await expect(services).toBeVisible()
-  const waiting = page.locator("main header").first().getByText("Looking for suggestions…")
-  await expect(waiting).toBeVisible()
+  const suggestions = page.getByRole("button", { name: "View suggestions" })
+  await expect(suggestions).toHaveCount(0)
   release()
-  await expect(waiting).toHaveCount(0)
+  await expect(suggestions).toBeVisible()
 })
 
 test("a folder whose files cannot be counted can still be left undeleted", async ({ page }) => {

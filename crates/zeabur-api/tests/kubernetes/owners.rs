@@ -4,8 +4,6 @@
 //!
 //! The bare profile has no K8up, so stand-ins for its CRDs are made and deleted with the sandbox.
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use kube::api::{Api, DynamicObject, PostParams};
 use kube::core::GroupVersionKind;
@@ -15,6 +13,7 @@ use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_test_support::sandbox::{Sandbox, create};
 
 use crate::common::{app, send};
+use crate::waits::served;
 
 const GROUP: &str = "k8up.io";
 
@@ -26,13 +25,11 @@ fn api(group: &str, kind: &str) -> ApiResource {
 async fn k8up_kind(sandbox: &Sandbox, kind: &str) {
     let admin = sandbox.admin().clone();
     let plural = format!("{}s", kind.to_lowercase());
-    let served = |admin: kube::Client, plural: String| async move {
-        admin
-            .list_api_group_resources("k8up.io/v1")
-            .await
-            .is_ok_and(|list| list.resources.iter().any(|r| r.name == plural))
-    };
-    if served(admin.clone(), plural.clone()).await {
+    if admin
+        .list_api_group_resources(&format!("{GROUP}/v1"))
+        .await
+        .is_ok_and(|list| list.resources.iter().any(|r| r.name == plural))
+    {
         return;
     }
     let name = format!("{plural}.{GROUP}");
@@ -56,14 +53,7 @@ async fn k8up_kind(sandbox: &Sandbox, kind: &str) {
     .unwrap();
     sandbox.delete_crd(&name);
     let _exists = crds.create(&PostParams::default(), &crd).await;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while !served(admin.clone(), plural.clone()).await {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the stand-in CRD {name} is not served"
-        );
-        tokio::time::sleep(Duration::from_millis(500)).await;
-    }
+    served(&admin, GROUP, &plural).await;
 }
 
 fn owned_by(kind: &str, object: &DynamicObject) -> Value {

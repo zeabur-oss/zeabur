@@ -8,14 +8,10 @@ export type Passkey = Schemas.PasskeyView
 export type Invitation = Schemas.InvitationView
 export type SetupLinks = Schemas.SetupLinks
 
-/** Above this many members the list is a table with a filter. */
-const TABLE_FROM = 11
+/** From this many members the list has a filter. */
+const FILTER_FROM = 11
 
-/** How the list is laid out: one line per member, or a filterable table. */
-export function membersLayout(count: number): "empty" | "list" | "table" {
-  if (count === 0) return "empty"
-  return count >= TABLE_FROM ? "table" : "list"
-}
+export const membersHaveFilter = (count: number): boolean => count >= FILTER_FROM
 
 /** You first, then admins, then everyone by name. */
 export function sortMembers(members: readonly Member[]): Member[] {
@@ -52,18 +48,25 @@ export function signInMethods(member: Pick<Member, "passkeys" | "linked" | "pass
   return member.passkeys.length + member.linked.length + (member.password ? 1 : 0)
 }
 
-/** Whether a member cannot sign in yet, or is one lost sign-in method away from that. */
-export function signInWarning(
-  member: Pick<Member, "passkeys" | "linked" | "password">,
-): "cannot" | "single" | undefined {
-  const count = signInMethods(member)
-  if (count === 0) return "cannot"
-  return count === 1 ? "single" : undefined
-}
+/** The links made for a member. */
+export const linksOf = (
+  member: Pick<Member, "username">,
+  links: readonly Invitation[],
+): Invitation[] => links.filter((link) => link.username === member.username)
 
-/** One passkey is one lost device away from being locked out. */
-export function needsBackup(member: Pick<Member, "passkeys">): boolean {
-  return member.passkeys.length === 1
+/** Members who cannot sign in and have no link to set it up. A disabled account cannot use one. */
+export const needLink = (members: readonly Member[], links: readonly Invitation[]): Member[] =>
+  sortMembers(members).filter(
+    (m) => !m.disabled && signInMethods(m) === 0 && linksOf(m, links).length === 0,
+  )
+
+/** Links for names that no member has. */
+export function strangers(
+  members: readonly Pick<Member, "username">[],
+  links: readonly Invitation[],
+): Invitation[] {
+  const known = new Set(members.map((m) => m.username))
+  return links.filter((link) => !known.has(link.username))
 }
 
 /** Why a passkey may not be removed by the person asking, or nothing when it may. Your own last
@@ -93,10 +96,16 @@ export function inviteTarget(
 }
 
 /** What a reset or a removal takes away from a member, for its confirmation. */
-export function losses(member: Member): { passkeys: number; linked: number; sessions: number } {
+export function losses(member: Member): {
+  passkeys: number
+  linked: number
+  password: boolean
+  sessions: number
+} {
   return {
     passkeys: member.passkeys.length,
     linked: member.linked.length,
+    password: member.password != null,
     sessions: member.sessions,
   }
 }
@@ -191,6 +200,18 @@ export function grantsOf(chosen: ReadonlyMap<string, ProjectRole>): ProjectGrant
 /** A member's current roles, to start a change from. */
 export function chosenOf(member: Pick<Member, "projects">): Map<string, ProjectRole> {
   return new Map((member.projects ?? []).map((p) => [p.project, p.role]))
+}
+
+/** Whether `admin` and `chosen` differ from what the member has. */
+export function accessChanged(
+  member: Pick<Member, "role" | "projects">,
+  admin: boolean,
+  chosen: ReadonlyMap<string, ProjectRole>,
+): boolean {
+  if (admin !== (member.role === "admin")) return true
+  if (admin) return false
+  const held = member.projects ?? []
+  return held.length !== chosen.size || held.some((p) => chosen.get(p.project) !== p.role)
 }
 
 /** What a change of access takes away, for its warning: admin rights, every role in `removed`, and

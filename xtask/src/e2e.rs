@@ -1,5 +1,5 @@
 //! Zeabur in a cluster, end to end, on the development cluster: installed from its chart with
-//! Zeabur Identity, used in a browser (`web/e2e/full`), checked from outside ([`installed`]),
+//! Zeabur Identity, used in a browser (`web/e2e/full`), checked from outside (`installed`),
 //! measured when idle and removed again.
 
 #[cfg(test)]
@@ -76,7 +76,7 @@ fn restarted(dev: &DevCluster) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs the tests of [`installed`]; those of `installed::builds` need the full profile.
+/// Runs the tests of `installed`; those of `installed::builds` need the full profile.
 fn from_outside(dev: &DevCluster, profile: Profile) -> Result<(), String> {
     let filter = if profile == Profile::Full {
         dev.cmd("cargo", BUILD)

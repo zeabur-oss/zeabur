@@ -17,7 +17,7 @@ export KUBECONFIG=$PWD/target/dev-cluster/kubeconfig   # never your normal conte
 nix run .#dev-cluster -- down
 ```
 `scripts/dev-cluster.sh` (`cargo xtask dev-cluster`, `xtask/src/dev_cluster.rs`) is the one
-cluster setup: the `cluster` and `e2e` jobs,
+cluster setup: the `cluster`, `cluster-ui` and `e2e` jobs,
 `cargo xtask e2e` and `release-smoke.sh` all use it. It installs Zeabur Identity (the signed
 release of the chart's `identity` dependency, or built from `--identity-src`) and Zeabur
 from its chart with `helm upgrade --install` (values in `xtask/src/dev_cluster/zeabur.rs`;
@@ -27,7 +27,7 @@ Catalog gives), the test S3, and Zeabur Builder's chart from `xtask/pins/zeabur-
 anonymously to zot. The node pulls `zot.zot.svc:5000` through a mirror to
 zot's fixed ClusterIP 10.43.0.50, checked against zot's CA.
 `--profile bare` is the cluster alone: run `binary(kubernetes)` and `e2e-ui.sh` there (the
-`cluster` job does), since Zeabur's ValidatingAdmissionPolicy `zeabur-project-namespace` stops
+`cluster` and `cluster-ui` jobs do), since Zeabur's ValidatingAdmissionPolicy `zeabur-project-namespace` stops
 their non-admin people from changing namespace labels. To run a whole
 job as CI does, use `scripts/ci-local.sh cluster` (see `zeabur-ci`).
 

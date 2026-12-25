@@ -1,5 +1,7 @@
 import { expect, test as base, type Page } from "@playwright/test"
 
+import { startDemo } from "./demo-server.ts"
+
 declare global {
   interface Window {
     reportCspViolation: (text: string) => void
@@ -10,7 +12,17 @@ declare global {
 // and a test that saw one fails: a page that injects a style or a script the policy refuses
 // breaks in the browser while every assertion about its text still passes. Fixtures marked
 // `auto` run for every test (https://playwright.dev/docs/test-fixtures#automatic-fixtures).
+//
+// With ZEABUR_E2E_DEMO, each test has a demo server of its own (playwright.demo.config.ts), so no
+// test sees what another changed.
 export const test = base.extend<{ cspViolations: string[] }>({
+  baseURL: async ({ baseURL }, use) => {
+    const program = process.env.ZEABUR_E2E_DEMO
+    if (!program) return use(baseURL)
+    const demo = await startDemo(program)
+    await use(demo.url)
+    await demo.stop()
+  },
   cspViolations: [
     async ({ page }, use) => {
       const seen: string[] = []

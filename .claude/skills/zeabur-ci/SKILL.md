@@ -13,9 +13,9 @@ test or the code rather than retrying.
 ## Jobs
 
 The jobs of `.github/workflows/ci.yml` and `.github/workflows/nightly.yml`, each `nix develop -c scripts/ci/<job>.sh`: `lint`
-(format, clippy, docs, cargo-deny, unsafe-report, levels, chart in a row), `test` and `ui` on every
-pull request; `no-ui`, `wording`, `cluster` (cluster tests, `zeaburctl doctor`,
-browser tests in local mode) and `e2e` (Zeabur and Zeabur Identity in a cluster,
+(format, clippy, docs, cargo-deny, unsafe-report, levels, chart in a row), `test`, `ui`, `demo` and
+`cluster-ui` (browser tests in local mode on a cluster) on every pull request; `no-ui`, `wording`,
+`cluster` (cluster tests, `zeaburctl doctor`) and `e2e` (Zeabur and Zeabur Identity in a cluster,
 `cargo xtask e2e`) only in the merge queue, nightly and by hand; `fuzz`, `canary` (Zeabur Proxy
 against VictoriaLogs, `scripts/e2e-proxy.sh`) and `e2e-full` (`cargo xtask e2e` on the full profile) only
 nightly and by hand, where a failure opens or updates the issue "Nightly <job> failing"

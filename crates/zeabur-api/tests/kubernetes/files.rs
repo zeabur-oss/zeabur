@@ -16,8 +16,10 @@ use tower::ServiceExt as _;
 use zeabur_api::access::SingleCluster;
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod, Secret};
 use zeabur_test_support::sandbox::{Sandbox, create};
+use zeabur_test_support::wait::until;
 
 use crate::common::{apply_body, send};
+use crate::waits::answered;
 
 /// Long enough for a node to pull an image and provision a volume.
 const WAIT: Duration = Duration::from_secs(180);
@@ -83,22 +85,23 @@ async fn pod(sandbox: &Sandbox, name: &str, image: &str, command: Option<Value>,
                         "containers": [container], "volumes": volumes}}),
     )
     .await;
-    let running = async {
-        loop {
-            let pod = pods.get(name).await.unwrap();
-            let ready = pod
-                .status
-                .and_then(|s| s.container_statuses)
-                .is_some_and(|c| c.iter().all(|c| c.ready));
-            if ready {
-                return;
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+    until("the pod to be ready", WAIT, async || {
+        let containers = pods
+            .get(name)
+            .await
+            .unwrap()
+            .status
+            .and_then(|s| s.container_statuses);
+        if containers
+            .as_ref()
+            .is_some_and(|c| c.iter().all(|c| c.ready))
+        {
+            Ok(())
+        } else {
+            Err(format!("{containers:?}"))
         }
-    };
-    tokio::time::timeout(WAIT, running)
-        .await
-        .expect("the pod runs");
+    })
+    .await;
 }
 
 fn query(pairs: &[(&str, &str)]) -> String {
@@ -458,18 +461,10 @@ async fn an_image_without_tar_has_its_volume_read_through_a_debug_container() {
     .await;
     assert_eq!(status, StatusCode::OK, "{applied}");
 
-    let ready = async {
-        loop {
-            let (_, files) = send(&app, "GET", &base, None).await;
-            if files["reader"]["kind"] == "debugContainer" {
-                return files;
-            }
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-    };
-    let files = tokio::time::timeout(WAIT, ready)
-        .await
-        .expect("the debug container runs");
+    let files = answered(&app, &base, WAIT, |files| {
+        files["reader"]["kind"] == "debugContainer"
+    })
+    .await;
     let via = files["reader"]["via"].as_str().unwrap().to_owned();
 
     let content = b"written through the debug container\n";

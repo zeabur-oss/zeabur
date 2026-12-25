@@ -162,7 +162,7 @@ fn identity_object(
     let metadata = json!({"name": name, "namespace": "zeabur-identity",
         "uid": format!("identity-{name}"), "creationTimestamp": created,
         "labels": labels, "annotations": annotations});
-    let status = extra.get("status").cloned().unwrap_or_else(|| json!({}));
+    let status = extra.get("status");
     from(
         json!({"apiVersion": "identity.zeabur.com/v1alpha1", "kind": kind,
         "metadata": metadata, "spec": spec, "status": status}),
@@ -170,7 +170,8 @@ fn identity_object(
 }
 
 /// Zeabur Identity's people: Alice (an admin with two passkeys), Bob (one passkey and a link
-/// that adds another), Carol (GitHub and a passkey), and Dan, invited and not yet signed in.
+/// that adds another), Carol (GitHub and a passkey), Dan, invited and not yet signed in, and Frank,
+/// whose link ended unused.
 fn people() -> Vec<DynamicObject> {
     let now = clock().as_second();
     let passkey = |name: &str, user: &str, created: &str, label: &str, extra: &Value| {
@@ -202,7 +203,8 @@ fn people() -> Vec<DynamicObject> {
             "2026-10-01T00:00:00Z",
             &json!({"user": user,
             "client": "zeabur", "audience": "zeabur", "authTime": now - ago,
-            "expiresAt": now + 86_400}),
+            "expiresAt": now + 86_400, "initialIdleExpiresAt": now + 3_600,
+            "initialHash": "sha256:0000"}),
             &json!({}),
         )
     };
@@ -221,6 +223,7 @@ fn people() -> Vec<DynamicObject> {
         user("bob", "Bob Chen", false, "2026-05-11T10:30:00Z"),
         user("carol", "Carol Lin", false, "2026-07-21T04:12:00Z"),
         user("dan", "", false, "2026-10-20T09:00:00Z"),
+        user("frank", "Frank Wu", false, "2026-10-02T09:00:00Z"),
         passkey(
             "cred-alice-mac",
             "alice",
@@ -4019,10 +4022,17 @@ const UPLOAD_TOKEN_REQUEST: &str = "builder.zeabur.com/upload-token-request";
 /// Zeabur Builder's controller as far as uploaded folders go: it answers a token request with the
 /// upload Secret, then runs a build for the digest the `Build` names.
 fn upload_controller(cluster: MemoryCluster, registry: String) {
+    controller(cluster, 400, move |s| answer_uploads(s, &registry));
+}
+
+/// Runs `pass` before it returns, so that the first page already shows what it does, then every
+/// `millis` milliseconds.
+fn controller(cluster: MemoryCluster, millis: u64, pass: impl Fn(&mut State) + Send + 'static) {
+    cluster.update(&pass);
     tokio::spawn(async move {
         loop {
-            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-            cluster.update(|s| answer_uploads(s, &registry));
+            tokio::time::sleep(std::time::Duration::from_millis(millis)).await;
+            cluster.update(&pass);
         }
     });
 }
@@ -4197,17 +4207,12 @@ fn finish_builds(s: &mut State, now: Timestamp) {
 }
 
 fn kubelet(cluster: MemoryCluster) {
-    tokio::spawn(async move {
-        loop {
-            tokio::time::sleep(std::time::Duration::from_millis(700)).await;
-            let now = clock().to_string();
-            cluster.update(|s| {
-                for objects in s.objects.values_mut() {
-                    for pod in &mut objects.pods {
-                        start(pod, &now);
-                    }
-                }
-            });
+    controller(cluster, 700, |s| {
+        let now = clock().to_string();
+        for objects in s.objects.values_mut() {
+            for pod in &mut objects.pods {
+                start(pod, &now);
+            }
         }
     });
 }

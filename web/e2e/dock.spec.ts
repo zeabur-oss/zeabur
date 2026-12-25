@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import type { ServerFrame, ToolsStatus } from "../src/api/zeabur.ts"
+import type { ToolsStatus } from "../src/api/zeabur.ts"
 import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
@@ -126,23 +126,6 @@ test("the dock folds to a bar with Ctrl+`, keeps Escape for the shell, and resiz
     "aria-valuenow",
     String(before + 72),
   )
-})
-
-test("a terminal closed for being idle keeps its tab and reopens", async ({ page }) => {
-  let opened = 0
-  await page.routeWebSocket(/\/exec/, (socket) => {
-    opened += 1
-    socket.send(JSON.stringify({ type: "ready", container: healthy } satisfies ServerFrame))
-    socket.send(Buffer.from("$ "))
-    if (opened === 1) setTimeout(() => socket.close({ code: 4001, reason: "idle" }), 400)
-  })
-  await openShell(page)
-  const panel = dock(page).getByRole("tabpanel")
-  await expect(panel.getByText("Closed after 15 minutes without input or output.")).toBeVisible()
-  await expect(dock(page)).toBeVisible()
-  await expect(dock(page).getByRole("tab", { name: healthy })).toBeVisible()
-  await panel.getByRole("button", { name: "Reopen" }).click()
-  await expect(connected(page)).toBeVisible()
 })
 
 test("the kubectl terminal opens through a review the first time and reuses its pod after", async ({

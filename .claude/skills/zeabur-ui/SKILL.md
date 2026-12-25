@@ -16,7 +16,8 @@ metadata:
   follows the operating system (`src/theme.ts` sets shadcn's `.dark` class; pass its `useTheme()`
   to the design system's `Toaster`). Embedding and serving: `crates/zeabur-ui`.
 - **Build and check.** `FALLOW_AUDIT_BASE=main nix develop -c scripts/ci/ui.sh` runs what CI runs
-  for both interfaces; `scripts/ci/lint.sh static` checks their format (`bun run fmt` fixes it).
+  for both interfaces, and `nix develop -c scripts/ci/demo.sh` the browser tests of the demo
+  server; `scripts/ci/lint.sh static` checks their format (`bun run fmt` fixes it).
   The build output (`web/dist`) is never committed. Develop with `bun run dev` in `web/` and
   `cargo run -p zeabur-api --example demo` (an in-memory cluster; Vite forwards `/api`).
 - **CSP rules.** No inline `<script>`, `<style>`, `style=""` in HTML or `on*=` handlers

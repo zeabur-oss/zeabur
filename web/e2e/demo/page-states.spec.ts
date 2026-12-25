@@ -59,6 +59,14 @@ test("Home reads the problems again when the person comes back to it, not on a t
   }).toPass()
 })
 
+/** Opens a project and waits until all of its page is there: a part that arrives after the clock
+ * moved reads what is by then old again. */
+async function openWhole(page: Page, project: string) {
+  await page.goto(`/projects/${project}`)
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await page.waitForLoadState("networkidle")
+}
+
 /** Counts the reads of a project and of its problems, and serves the project with `change`. */
 async function countReads(
   page: Page,
@@ -175,8 +183,7 @@ test("a database restorable to any time does not keep an idle page reading", asy
     }))
     await route.fulfill({ json: { ...list, items } })
   })
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
   await expect.poll(() => asked).toBeGreaterThan(0)
   await comeBack(page)
   await expect.poll(() => reads.project).toBe(2)
@@ -190,9 +197,10 @@ test("a project's page where nothing moves reads again when the person comes bac
 }) => {
   await page.clock.install()
   const reads = await countReads(page, "internal-tools", () => ({}))
-  await page.goto("/projects/internal-tools")
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await openWhole(page, "internal-tools")
   await expect.poll(() => reads.problems).toBe(1)
+  // A part that mounts later would read again by itself.
+  await page.waitForLoadState("networkidle")
   await page.clock.runFor("02:00")
   expect(reads).toEqual({ project: 1, problems: 1 })
 
@@ -260,7 +268,8 @@ test("a database whose backups have no storage does not deny the ones listed", a
 
 test("a domain nobody checked has no mark of health", async ({ page }) => {
   await page.goto("/projects/shop?view=list")
-  await page.getByRole("button", { name: /^Domains/ }).click()
+  await page.getByRole("button", { name: "More actions for this project" }).click()
+  await page.getByRole("menuitem", { name: "Domains" }).click()
   const row = page.getByRole("dialog").getByRole("listitem").first()
   await expect(row).toContainText("example.com")
   await expect(row.locator(".text-ok, .bg-ok")).toHaveCount(0)
@@ -289,11 +298,11 @@ test("a copy the browser refuses shows its text selected", async ({ page }) => {
 test("an invitation whose copy the browser refuses is copied by hand", async ({ page }) => {
   await refuseCopies(page)
   await page.goto("/members")
-  await page.getByRole("button", { name: "Invite", exact: true }).click()
+  await page.getByRole("button", { name: "Invite member" }).click()
   await page.getByRole("textbox", { name: "User name" }).fill("erin")
   await page.getByRole("button", { name: "Review changes" }).click()
   await page.getByRole("button", { name: "Invite erin" }).click()
-  const invitation = page.getByRole("dialog", { name: "Invite a member" })
+  const invitation = page.getByRole("dialog", { name: "Link for erin" })
   await invitation.getByRole("button", { name: "Copy link" }).click()
   const field = page.getByRole("textbox", { name: "Text to copy" })
   await expect(field).toBeFocused()

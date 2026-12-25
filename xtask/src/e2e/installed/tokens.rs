@@ -1,7 +1,7 @@
 //! An API token does what the docs show automation do, in its project and nowhere else.
 
 use std::io::{BufRead as _, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
 use super::{ApiToken, Project, TOKENS};
@@ -127,6 +127,8 @@ fn an_api_token_forwards_a_port_to_its_service() {
 #[derive(Debug)]
 struct Forward {
     kubectl: Child,
+    /// It prints a line for each connection, and a closed pipe would end it.
+    _output: BufReader<ChildStdout>,
     port: u16,
 }
 
@@ -140,14 +142,17 @@ impl Forward {
             .spawn()
             .unwrap();
         // `Forwarding from 127.0.0.1:41233 -> 80`, once it listens.
+        let mut output = BufReader::new(kubectl.stdout.take().unwrap());
         let mut line = String::new();
-        BufReader::new(kubectl.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
+        output.read_line(&mut line).unwrap();
         let port = line
             .strip_prefix("Forwarding from 127.0.0.1:")
             .and_then(|rest| rest.split(' ').next()?.parse().ok());
-        let mut forward = Self { kubectl, port: 0 };
+        let mut forward = Self {
+            kubectl,
+            _output: output,
+            port: 0,
+        };
         forward.port = port.expect(&line);
         forward
     }
