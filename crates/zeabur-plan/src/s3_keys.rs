@@ -349,7 +349,7 @@ mod tests {
         let [copied] = planned.objects.as_slice() else {
             panic!("{planned:?}");
         };
-        let crate::Write::MergePatch { body } = &copied.write else {
+        let crate::Write::MergePatch { body, .. } = &copied.write else {
             panic!("{:?}", copied.write);
         };
         let secret: k8s_openapi::api::core::v1::Secret =

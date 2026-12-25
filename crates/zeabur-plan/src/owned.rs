@@ -14,8 +14,10 @@
 //!   Service that stays. An object with an `ownerReference` is not offered: what leads to the
 //!   workload goes with it through the garbage collector, and the deletion lists it already; what
 //!   another object or controller owns (a database's Secrets) stays, as do the objects Helm, Argo
-//!   CD or Flux manage. A Zeabur Builder `Build` and its Git credentials are deleted by their own
-//!   changes.
+//!   CD or Flux manage.
+//! - **Builds.** A Zeabur Builder `Build` is the service's when Zeabur labelled it for the service
+//!   or when the service runs its newest image, by repository and by digest or tag. An image of the
+//!   same repository alone does not count. Its Git credentials go with it.
 //! - **The person chooses.** An offered object Zeabur made is chosen by default: one labelled
 //!   `zeabur.com/service: <service>`, which "Deploy an image", "Deploy from Git", "Add domain" and
 //!   Zeabur's other writes for a service put on what they create, or one a template's install
@@ -67,6 +69,32 @@ pub struct Owned {
 }
 
 impl Owned {
+    /// Offers the object of `meta`, chosen by default when Zeabur `made` it, or says why it
+    /// stays: `users` use it, or a tool or another object manages it.
+    pub(crate) fn offer(
+        &mut self,
+        resource: ResourceRef,
+        meta: &ObjectMeta,
+        name: &str,
+        made: bool,
+        users: Vec<WorkloadRef>,
+    ) {
+        let kind = kind_of(&resource);
+        let at = Stay::new(kind, name);
+        if !users.is_empty() {
+            self.stays.push(at.shared(users, Vec::new()));
+        } else if let Some(tool) = detect_tool(meta) {
+            self.stays.push(at.managed(tool));
+        } else if let Some(owner) = controller_of(meta) {
+            self.stays.push(at.controlled(&owner.kind, &owner.name));
+        } else {
+            if made {
+                self.made.insert(ObjectName::of(kind, name));
+            }
+            self.offered.push((resource, name.to_owned()));
+        }
+    }
+
     /// The offered objects `with` chooses, and what stays: a [`KeptReason::NotSelected`]
     /// warning for each other offered object, a [`KeptReason::UsedByRoute`] warning for a chosen
     /// certificate Secret of an Ingress that is not chosen, then [`Owned::stays`] but an object a
@@ -149,6 +177,7 @@ pub(crate) fn kind_of(resource: &ResourceRef) -> &'static str {
         "configmaps" => "ConfigMap",
         "secrets" => "Secret",
         "networkpolicies" => "NetworkPolicy",
+        "builds" => "Build",
         _ => "PersistentVolumeClaim",
     }
 }

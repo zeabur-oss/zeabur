@@ -39,7 +39,7 @@ export const networkOps: OpsOf<
     action: (t) => t("action.renameDomain"),
   },
   removeDomain: {
-    sentence: (t, c) => t("confirm.removeDomain", c.hostname),
+    sentence: (t, c) => t("confirm.removeDomain", c.hostname, c.route.name),
     action: (t) => t("action.removeDomain"),
   },
   redirect: {

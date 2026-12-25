@@ -143,6 +143,7 @@ export function useBuiltFields<F extends BuiltForm>(project: string, initial: ()
     setEnv,
     buildEnv,
     setBuildEnv,
+    typed: [form, choices, env, buildEnv],
     domains: cluster?.domains ?? {},
     options: imageOptions(rightsOf(useQuery(creatableQuery(project)).data)),
     taken: useTakenNames(project),

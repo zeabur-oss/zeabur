@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api.ts"
 import { expect, test } from "../fixtures"
 
 test("a deleted project is restored from its row, without naming a backup", async ({ page }) => {
@@ -57,6 +58,33 @@ test("without Velero the S3 destinations of other backups can still be managed",
   await page.goto("/cluster/backups")
   const destinations = page.getByRole("region", { name: "S3 destinations" })
   await expect(destinations.getByRole("button", { name: "Add destination" })).toBeEnabled()
+})
+
+test("a chosen backup that is gone is not replaced by another", async ({ page }) => {
+  let gone = ""
+  await change(page, "listClusterBackupProjects", [], (body) => ({
+    ...body,
+    items: body.items.map((row) => ({
+      ...row,
+      points: row.points.filter((point) => point.backup !== gone),
+    })),
+  }))
+  await page.clock.install()
+  await page.goto("/cluster/backups")
+  const projects = page.getByRole("region", { name: "Projects" })
+  await projects.getByRole("button", { name: "Restore shop" }).click()
+  const form = page.getByRole("dialog")
+  const backup = form.getByRole("combobox", { name: "Restore to when" })
+  await backup.click()
+  await page.getByRole("option").last().click()
+  await expect(form.getByRole("button", { name: "Start restore" })).toBeEnabled()
+
+  const { items } = await (await page.request.get("/api/v1/cluster/backups/projects")).json()
+  gone = items.find((row: { project: string }) => row.project === "shop").points.at(-1).backup
+  await page.clock.fastForward(61_000)
+  await expect(form).toContainText("This backup is gone. Choose another one.")
+  await expect(backup).toContainText("Choose a backup")
+  await expect(form.getByRole("button", { name: "Start restore" })).toBeDisabled()
 })
 
 /** The page with the project `lab` restored as a copy of `blog`. */

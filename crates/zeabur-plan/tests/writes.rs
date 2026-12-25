@@ -606,7 +606,7 @@ mod tests {
                     .values()
                     .find(|o| o["kind"] == object.target.kind.as_str() && o["metadata"]["name"] == object.target.name.as_str())
                     .unwrap();
-                let Write::Patch { operations } = &object.write else {
+                let Write::Patch { operations, .. } = &object.write else {
                     return Err(TestCaseError::fail(format!("{} is not patched", object.target.name)));
                 };
                 let written = apply_patch(stored, operations).map_err(|e| TestCaseError::fail(e.to_string()))?;

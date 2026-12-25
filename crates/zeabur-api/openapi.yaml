@@ -7648,12 +7648,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-    put:
+    patch:
       tags:
       - settings
       summary: |-
-        Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
-        records and no address go back to the records the Ingresses' status gives. Writes the settings
+        Changes the DNS records a domain should have, kube-apiserver's address, or both; what is left
+        out stays. No records go back to those the Ingresses' status gives. Writes the settings
         ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
         Zeabur's namespace.
       operationId: setPublicAddresses
@@ -7661,7 +7661,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PublicAddresses"
+              $ref: "#/components/schemas/PublicAddressesChange"
         required: true
       responses:
         "200":
@@ -22534,10 +22534,12 @@ components:
             - create
       - type: object
         description: |-
-          An RFC 6902 JSON Patch whose first operation tests `metadata.generation` (or, for an
-          object without one, `metadata.resourceVersion`), and whose
-          `test` operations check every value it replaces or removes.
+          An RFC 6902 JSON Patch of the object with this `uid`, made with [`Write::patch`]. Its
+          first operation tests `metadata.generation` (or, for an object without one,
+          `metadata.resourceVersion`), and its `test` operations check every value it replaces or
+          removes.
         required:
+        - uid
         - operations
         - type
         properties:
@@ -22550,10 +22552,13 @@ components:
             type: string
             enum:
             - patch
+          uid:
+            type: string
+            description: The `metadata.uid` of the object as read; the apply tests it first.
       - type: object
         description: |-
           An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
-          it tests nothing, so the last write to a key wins.
+          it tests no value, so the last write to a key wins.
         required:
         - body
         - type
@@ -22567,6 +22572,13 @@ components:
             type: string
             enum:
             - mergePatch
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object as read; absent when an earlier write of the plan
+              makes the object.
       - type: object
         description: |-
           A `DELETE`, refused (`409`) unless the object still has this `uid` and, when given,
@@ -22592,9 +22604,9 @@ components:
             description: The object's `metadata.uid`.
       - type: object
         description: |-
-          A server-side apply of the whole object as `field_manager`. A field another manager owns
-          with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless `take`
-          lists it: then the apply is forced, and the apply checks first that every conflict is
+          A server-side apply of an object that exists, as `field_manager`. A field another manager
+          owns with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless
+          `take` lists it: then the apply is forced, and the apply checks first that every conflict is
           listed.
 
           [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
@@ -22617,6 +22629,13 @@ components:
             type: string
             enum:
             - apply
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object as read; absent when an earlier write of the plan
+              makes the object.
       - type: object
         description: |-
           An RFC 6902 JSON Patch of a Pod's `ephemeralcontainers` subresource that adds one
@@ -24479,6 +24498,22 @@ components:
           description: "kube-apiserver's `https` URL; absent: not known."
         records:
           type: array
+          items:
+            $ref: "#/components/schemas/DnsRecord"
+          description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
+    PublicAddressesChange:
+      type: object
+      description: The addresses to change; the ones left out stay as they are.
+      properties:
+        apiServer:
+          type:
+          - string
+          - "null"
+          description: "kube-apiserver's `https` URL; empty: not known."
+        records:
+          type:
+          - array
+          - "null"
           items:
             $ref: "#/components/schemas/DnsRecord"
           description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."

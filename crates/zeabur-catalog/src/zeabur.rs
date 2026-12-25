@@ -7,7 +7,8 @@
 use std::collections::BTreeMap;
 
 use sha2::{Digest as _, Sha256};
-use zeabur_catalog_engine::objects::{FIELD_MANAGER, SOURCE_DIGEST};
+use zeabur_catalog_engine::objects::FIELD_MANAGER;
+pub use zeabur_catalog_engine::objects::SOURCE_DIGEST;
 use zeabur_catalog_engine::snapshot::Snapshot;
 use zeabur_catalog_engine::steps::{Desired, Step, label_release};
 use zeabur_kube::{DynamicObject, ResourceRef};

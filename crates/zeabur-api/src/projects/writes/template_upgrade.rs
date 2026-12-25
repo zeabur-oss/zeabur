@@ -222,11 +222,16 @@ async fn plan_object(
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version,
-        uid,
-        write: Write::Apply {
-            body,
-            field_manager: FieldManager::Catalog,
-            take,
+        uid: uid.clone(),
+        write: if uid.is_some() {
+            Write::Apply {
+                uid,
+                body,
+                field_manager: FieldManager::Catalog,
+                take,
+            }
+        } else {
+            Write::Create { body }
         },
         change: None,
         warnings: Vec::new(),
@@ -272,9 +277,9 @@ fn generated_write(
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version,
-        uid,
+        uid: uid.clone(),
         write: if exists {
-            Write::MergePatch { body }
+            Write::MergePatch { uid, body }
         } else {
             Write::Create { body }
         },
