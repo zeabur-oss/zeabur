@@ -91,11 +91,11 @@ export const refreshHistories = () =>
   })
 
 /** The plan of a change to a project; writes nothing. */
-export const projectPlanQuery = (project: string, ask: { changes: Schemas.Change[] }) =>
+export const projectPlanQuery = (project: string, ask: Schemas.ProjectPlanRequest) =>
   queryOptions({
     queryKey: ["plan", project, ask],
     queryFn: async ({ signal }) =>
-      await zeabur.planProject(project, { changes: ask.changes }, { signal }),
+      await zeabur.planProject(project, { changes: ask.changes, resume: ask.resume }, { signal }),
     ...reviewOnce,
   })
 

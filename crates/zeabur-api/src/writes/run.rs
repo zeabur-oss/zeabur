@@ -335,7 +335,7 @@ async fn write_once(
 
 /// The object `request` writes, with what `written` answers. An object kube-apiserver named, one
 /// whose body has only a `metadata.generateName`, has that name.
-fn effect(request: &WriteRequest, written: Option<Written>) -> AppliedObject {
+pub(crate) fn effect(request: &WriteRequest, written: Option<Written>) -> AppliedObject {
     let target = &request.target;
     let written = written.unwrap_or_default();
     let named = written

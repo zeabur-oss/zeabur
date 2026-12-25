@@ -40,6 +40,7 @@ mod release_changes;
 pub mod releases;
 mod reload;
 pub mod reservation;
+mod resume;
 mod route;
 mod route_backend;
 pub mod rules;
@@ -76,7 +77,7 @@ pub use ip_limits::egress_limit_name;
 pub use owned::{Owned, owned, workload_of};
 pub use plan::{
     ClusterInputs, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
-    Reads, StorageClassInfo, Words, class_of, plan, plan_with,
+    Reads, StorageClassInfo, Words, class_of, plan, plan_left, plan_with,
 };
 pub use project::{DEFAULT_ACCOUNT, checked_display_name, project_namespace};
 pub use project_deletion::{
@@ -86,6 +87,7 @@ pub use project_deletion::{
 pub use public_port::public_service_name;
 pub use release_changes::Difference;
 pub use releases::{Release, ReleasePods};
+pub use resume::{ResumedObject, left_deletions};
 pub use rules::{EnvEdit, EnvValueFrom, FieldChange, LABEL_SERVICE, SERVICE_LABEL, service_labels};
 pub use tasks::{KEPT_RUNS_MAX, TASK_NAME_MAX};
 pub use zeabur_model::TaskConcurrency;

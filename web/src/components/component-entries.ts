@@ -1,9 +1,11 @@
 // The components of the cluster as the components page and the component drawer show them.
 import { useQuery } from "@tanstack/react-query"
 
+import type { Schemas } from "@/api/client"
 import { capabilitiesQuery, componentHealthQuery } from "@/api/queries"
+import { useI18n } from "@/i18n"
 import { installs } from "@/lib/installs"
-import { type ComponentEntry, entriesOf, type Job, partsOf } from "@/model/component-list"
+import { entriesOf, type Job } from "@/model/component-list"
 
 /** The installs and removals of this tab, without the ones that ended well. */
 const useJobs = (): ReadonlyMap<string, Job> =>
@@ -26,6 +28,8 @@ export function useComponentEntries() {
   return { entries, error: capabilities.error, unread: health.isError }
 }
 
-/** The product names of the components installed with `id`. */
-export const partNames = (entries: ComponentEntry[], id: string) =>
-  entries.filter((e) => partsOf(id).includes(e.component.id)).map((e) => e.component.displayName)
+/** What Zeabur Catalog says a component is for, in the person's language. */
+export function useSummaryOf() {
+  const { locale } = useI18n()
+  return ({ summary }: Schemas.Component) => summary[locale] ?? summary.en
+}

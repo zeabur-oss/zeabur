@@ -147,7 +147,7 @@ kubectl get clusterpolicyreport falco-cluster-policy-report -o yaml
 
 安装 Trivy Operator 后，它会扫描服务运行的镜像。服务**概览**的**漏洞**会按严重程度列出找到几个。点击这一行的数字可以看到有漏洞的软件包、镜像中的版本、修复的版本，以及漏洞公告的链接。不小心留在镜像中的密码和密钥也会列在这里。只计算当前这次部署的镜像。第一次扫描完成之前，这一行不会显示。
 
-想知道应该先更新哪些服务，请到**集群** → **组件**点击**查找镜像的漏洞**，问题最严重的服务排在最前面。由 operator 运行的数据库不在这两份列表中。
+想知道应该先更新哪些服务，请到**集群** → **组件**点击 **Trivy Operator**，问题最严重的服务排在最前面。由 operator 运行的数据库不在这两份列表中。
 
 ```sh
 kubectl -n shop get vulnerabilityreports -o wide

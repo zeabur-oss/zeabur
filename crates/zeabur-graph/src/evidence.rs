@@ -52,8 +52,10 @@ pub enum Controller {
     Workload(WorkloadRef),
     /// To no workload: the pod has no controller, or a controller of another kind.
     NoWorkload,
-    /// To an object the snapshot does not hold: a ReplicaSet or Job that could not be read, or a
-    /// workload deleted or made again with a new uid. The visibility is partial.
+    /// To a workload of this uid that the snapshot does not hold: deleted, or made again with a
+    /// new uid.
+    Absent(String),
+    /// To a ReplicaSet or Job that the snapshot does not hold. The visibility is partial.
     Unresolved,
 }
 
@@ -69,9 +71,10 @@ pub fn evidence(snapshot: &Snapshot) -> Evidence {
             Chain::Workload(kind, uid) => all
                 .iter()
                 .find(|w| w.kind() == kind && w.meta().uid.as_deref() == Some(uid))
-                .map_or(Controller::Unresolved, |w| {
-                    Controller::Workload(w.reference())
-                }),
+                .map_or_else(
+                    || Controller::Absent(uid.to_owned()),
+                    |w| Controller::Workload(w.reference()),
+                ),
             Chain::Other => Controller::NoWorkload,
             Chain::Unread => Controller::Unresolved,
         };

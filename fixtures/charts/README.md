@@ -6,7 +6,7 @@ input the projection covers. One file per component of the
 `<component>.yaml`, each holding every release of the component in install
 order as one multi-document YAML stream.
 
-- Source: `zeabur-oss/catalog` at commit `c87eec5fc2ac3030d947e28d2351d98d7042c3f5`.
+- Source: `zeabur-oss/catalog` at commit `a7056234db21d12b9ae2ee42931d62db2caafd71`.
 - Kubernetes version `1.37.0` (the newest in its
   `config/kubernetes.yaml`).
 - Rendered by the catalogue's own `zeabur-catalog render`: `helm template --include-crds`
@@ -51,7 +51,7 @@ nix develop -c scripts/render-chart-corpus.sh
 | moco | `moco.yaml` | moco@0.29.0 | [Apache-2.0](https://github.com/cybozu-go/moco/blob/main/LICENSE) | 20 | 17121 |
 | percona-mongodb | `percona-mongodb.yaml` | psmdb-operator-crds@1.24.0, psmdb-operator@1.24.0 | [Apache-2.0](https://github.com/percona/percona-helm-charts/blob/main/LICENSE) | 4 | 6905 |
 | reloader | `reloader.yaml` | reloader@2.2.21 | [Apache-2.0](https://github.com/stakater/Reloader/blob/master/LICENSE) | 6 | 6888 |
-| request-metrics | `request-metrics.yaml` | rules@inline | [Apache-2.0](https://github.com/zeabur-oss/catalog/blob/main/LICENSE) (catalogue) | 2 | 2981 |
+| request-metrics | `request-metrics.yaml` | rules@inline | [Apache-2.0](https://github.com/zeabur-oss/catalog/blob/main/LICENSE) (catalogue) | 3 | 3982 |
 | seaweedfs-operator | `seaweedfs-operator.yaml` | seaweedfs-operator@0.2.2 | [Apache-2.0](https://github.com/seaweedfs/seaweedfs-operator/blob/master/LICENSE) | 14 | 13667 |
 | system-upgrade-controller | `system-upgrade-controller.yaml` | crds@v0.21.1, controller@v0.21.1 | [Apache-2.0](https://github.com/rancher/system-upgrade-controller/blob/master/LICENSE) | 10 | 6856 |
 | tailscale-operator | `tailscale-operator.yaml` | tailscale-operator@1.106.5 | [BSD-3-Clause](https://github.com/tailscale/tailscale/blob/main/LICENSE) | 8 | 8113 |
@@ -64,4 +64,4 @@ nix develop -c scripts/render-chart-corpus.sh
 | victoria-metrics | `victoria-metrics.yaml` | k8s-stack@0.100.2, alertmanager-access@inline | [Apache-2.0](https://github.com/VictoriaMetrics/helm-charts/blob/master/LICENSE) | 28 | 45101 |
 | zeabur-builder | `zeabur-builder.yaml` | network-policies@inline, tls@inline, zot@0.2.2, builder@0.3.9 | tls: [Apache-2.0](https://github.com/zeabur-oss/catalog/blob/main/LICENSE) (catalogue); zot: [Apache-2.0](https://github.com/project-zot/helm-charts/blob/main/LICENSE); builder: [Apache-2.0](https://github.com/zeabur-oss/builder/blob/main/LICENSE) | 39 | 120162 |
 
-Total: 721871 bytes.
+Total: 722872 bytes.

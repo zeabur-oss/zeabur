@@ -17,6 +17,7 @@ use kube::core::response::{Status as KubeStatus, StatusCause, StatusDetails, Sta
 use kube::core::{ApiResource, DynamicObject};
 use zeabur_catalog_engine::cluster::{Cluster, ClusterError, Written};
 use zeabur_catalog_engine::objects::{FIELD_MANAGER, SETTINGS_FIELD_MANAGER, ServedResource};
+use zeabur_catalog_engine::plan::{Op, Write};
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
@@ -28,26 +29,13 @@ use zeabur_model::status::{self, Status};
 #[derive(Clone, Copy)]
 pub struct PersonCluster<'a> {
     cluster: &'a dyn zeabur_kube::Cluster,
-    confirmed: Option<&'a WriteObserver<'a>>,
 }
-
-type WriteObserver<'a> = dyn Fn(&ObjectTarget, &Written) + Send + Sync + 'a;
 
 impl<'a> PersonCluster<'a> {
     /// Use the caller's cluster for catalog operations.
     #[must_use]
-    pub fn new(cluster: &'a dyn zeabur_kube::Cluster) -> Self {
-        Self {
-            cluster,
-            confirmed: None,
-        }
-    }
-
-    /// Observe only acknowledged writes. A later error can discard the engine's step result.
-    #[must_use]
-    pub fn observing(mut self, confirmed: &'a WriteObserver<'a>) -> Self {
-        self.confirmed = Some(confirmed);
-        self
+    pub const fn new(cluster: &'a dyn zeabur_kube::Cluster) -> Self {
+        Self { cluster }
     }
 }
 
@@ -80,16 +68,12 @@ impl PersonCluster<'_> {
             self.cluster.write(&request).await
         }
         .map_err(from_zeabur)?;
-        let result = Written {
+        Ok(Written {
             uid: written.uid,
             resource_version: written.resource_version,
             generation: written.generation,
             warnings: written.warnings,
-        };
-        if !dry_run && let Some(confirmed) = self.confirmed {
-            confirmed(&request.target, &result);
-        }
-        Ok(result)
+        })
     }
 
     async fn apply_as(
@@ -104,18 +88,7 @@ impl PersonCluster<'_> {
             ClusterError::Decode(format!("{} has no metadata.name", resource.kind))
         })?;
         let namespace = object.metadata.namespace.as_deref();
-        let object =
-            serde_json::to_value(object).map_err(|e| ClusterError::Decode(e.to_string()))?;
-        // Zeabur's client applies as `zeabur` by default.
-        let body = if field_manager == FIELD_MANAGER && !force {
-            WriteBody::Apply(object)
-        } else {
-            WriteBody::ApplyAs {
-                field_manager,
-                object,
-                force,
-            }
-        };
+        let body = apply_body(object, field_manager, force)?;
         self.send(resource, namespace, name, body, dry_run).await
     }
 }
@@ -248,6 +221,49 @@ impl Cluster for PersonCluster<'_> {
         self.send(resource, namespace, name, body, params.dry_run)
             .await
     }
+}
+
+/// The engine's `write` as a request, to name it in a problem; `None` for one the engine does not
+/// send: an object whose kind the cluster does not serve, or that is already gone.
+#[must_use]
+pub fn request(write: &Write) -> Option<WriteRequest> {
+    let place = write.place.as_ref()?;
+    let body = match &write.op {
+        Op::Apply { force } => apply_body(&write.object, FIELD_MANAGER, *force).ok()?,
+        Op::ApplySettings => apply_body(&write.object, SETTINGS_FIELD_MANAGER, true).ok()?,
+        Op::Delete(preconditions) => {
+            let preconditions = preconditions.as_ref()?;
+            WriteBody::Delete(Preconditions {
+                uid: preconditions.uid.clone(),
+                resource_version: preconditions.resource_version.clone(),
+                ..Preconditions::default()
+            })
+        }
+    };
+    Some(WriteRequest {
+        target: target(&place.resource, place.namespace.as_deref(), &place.name),
+        body,
+        dry_run: false,
+    })
+}
+
+/// The server-side apply of `object` as `field_manager`.
+fn apply_body(
+    object: &DynamicObject,
+    field_manager: &'static str,
+    force: bool,
+) -> Result<WriteBody, ClusterError> {
+    let object = serde_json::to_value(object).map_err(|e| ClusterError::Decode(e.to_string()))?;
+    // Zeabur's client applies as `zeabur` by default.
+    Ok(if field_manager == FIELD_MANAGER && !force {
+        WriteBody::Apply(object)
+    } else {
+        WriteBody::ApplyAs {
+            field_manager,
+            object,
+            force,
+        }
+    })
 }
 
 /// The `key=value` terms of a label selector, the only form the engine sends.
