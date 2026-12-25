@@ -446,10 +446,8 @@ export const zhTW: Messages = {
   "reserve.lost": (n) => `${n} 個副本會永久移除`,
   "reserve.lost.why": "這些副本不屬於任何服務，移除後不會重新啟動。",
   "reserve.stuck": (n) => `${n} 個服務的副本無法移到其他伺服器`,
-  "reserve.stuck.now": (node) =>
-    `磁碟只在 ${node} 上，或目前沒有其他伺服器可以執行這些副本。套用後，這些副本會立即停止，而且無法重新啟動。沒有其他副本的服務會停止運作。`,
-  "reserve.stuck.later": (node) =>
-    `磁碟只在 ${node} 上，或目前沒有其他伺服器可以執行這些副本。這些副本停止後就無法重新啟動，沒有其他副本的服務會停止運作。`,
+  "reserve.stuck.why": (node) =>
+    `磁碟只在 ${node} 上，或目前沒有其他伺服器可以執行這些副本。套用後，這些副本可能會停止，停止後就無法重新啟動。沒有其他副本的服務會停止運作。`,
   "reserve.stuck.confirm": "我了解這些副本停止後可能無法恢復。",
   "reserve.stops": (n) => `${n} 個服務會短暫中斷`,
   "reserve.stops.why": "新的副本就緒之前，沒有其他副本可以接手。",

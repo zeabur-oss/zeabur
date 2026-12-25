@@ -210,16 +210,9 @@ function Consequences({
       <Effect
         warn
         every
-        services={names(stuck.filter((e) => e.stops))}
+        services={stuck}
         title={(n) => t("reserve.stuck", n)}
-        why={t("reserve.stuck.now", node)}
-      />
-      <Effect
-        warn
-        every
-        services={steady(stuck)}
-        title={(n) => t("reserve.stuck", n)}
-        why={t("reserve.stuck.later", node)}
+        why={t("reserve.stuck.why", node)}
       />
       <Effect
         warn

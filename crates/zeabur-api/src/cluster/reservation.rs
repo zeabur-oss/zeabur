@@ -185,10 +185,9 @@ pub struct ReservationPlan {
     /// template replaces none.
     pub staying: Vec<NodeWorkload>,
     /// The services that lose the node while a replica on it cannot start on another one: its
-    /// volume is only here, or no other node takes it now. With `stops` that replica goes at once,
-    /// else it runs until it ends; a service without a replica on another node stops with it. In
-    /// none of the lists above.
-    pub stuck: Vec<ReservationEffect>,
+    /// volume is only here, or no other node takes it now. The write can end that replica, and a
+    /// service without a replica on another node stops with it. In none of the lists above.
+    pub stuck: Vec<NodeWorkload>,
     /// What runs on the node outside the projects and does not tolerate the taint: it leaves at
     /// once with `now`, else it does not start here again.
     pub system: Vec<NodeWorkload>,
@@ -202,7 +201,7 @@ pub struct ReservationPlan {
 pub struct ReservationEffect {
     /// The service.
     pub workload: NodeWorkload,
-    /// A replica goes before a new one is ready.
+    /// It stops for a short time.
     pub stops: bool,
 }
 
@@ -546,9 +545,10 @@ pub(crate) async fn plan(
     let changes = changes(&now, &chosen, &taints)?;
 
     let edited = edit(cluster, changes.edits).await?;
-    let restarts: BTreeMap<&NodeWorkload, bool> = edited
+    let restarted: BTreeSet<&NodeWorkload> = edited
         .iter()
-        .filter_map(|(workload, _, stops)| Some((workload, (*stops)?)))
+        .filter(|(.., stops)| stops.is_some())
+        .map(|(workload, ..)| workload)
         .collect();
     let taint = NodeTaint {
         effect: effect.to_owned(),
@@ -557,30 +557,25 @@ pub(crate) async fn plan(
     let keeps = |service: &NodeWorkload, pod: &Pod| {
         chosen.contains(service)
             || changes.still_allowed.contains(service)
-            || evict && !restarts.contains_key(service) && pod_tolerates(pod, &taint)
+            || evict && !restarted.contains(service) && pod_tolerates(pod, &taint)
     };
-    let mut stuck: BTreeMap<NodeWorkload, bool> = BTreeMap::new();
-    for (service, pod) in stuck_pods(cluster, &now, keeps).await? {
-        // A rolling update that keeps every replica until a new one is ready waits instead.
-        let goes = evict && !pod_tolerates(&pod, &taint) || restarts.get(&service) == Some(&true);
-        *stuck.entry(service).or_default() |= goes;
-    }
+    let stuck = stuck(cluster, &now, keeps).await?;
     let mut edits = Vec::new();
     let mut replaced = Vec::new();
     for (workload, write, stops) in edited {
         edits.extend(write);
-        if !stuck.contains_key(&workload) {
+        if !stuck.contains(&workload) {
             replaced.extend(stops.map(|stops| ReservationEffect { workload, stops }));
         }
     }
     let told: BTreeSet<&NodeWorkload> = chosen
         .iter()
         .chain(&changes.still_allowed)
-        .chain(stuck.keys())
+        .chain(&stuck)
         .chain(replaced.iter().map(|effect| &effect.workload))
         .collect();
     let mut on_node = On::the_node(cluster, &name, &now, &chosen, &told, effect).await?;
-    on_node.leaving.retain(|e| !stuck.contains_key(&e.workload));
+    on_node.leaving.retain(|e| !stuck.contains(&e.workload));
     let mut writes = on_node.pods;
     writes.extend(edits);
     writes.extend(node_write(&name, &now.node, &taints));
@@ -591,10 +586,7 @@ pub(crate) async fn plan(
         lost: on_node.lost,
         still_allowed: changes.still_allowed,
         staying: on_node.staying,
-        stuck: stuck
-            .into_iter()
-            .map(|(workload, stops)| ReservationEffect { workload, stops })
-            .collect(),
+        stuck: stuck.into_iter().collect(),
         system: on_node.system,
         zeabur: on_node.zeabur,
     }))
@@ -740,14 +732,13 @@ fn stops_when_replaced(kind: &str, object: &Value) -> Result<Option<bool>, ApiEr
     Ok(replaces.then_some(stops))
 }
 
-/// The pods of projects on the node that cannot start on another one, each with its service, but
-/// for those `keeps` leaves on the node. A DaemonSet runs a pod for each node, so none of its pods
-/// moves.
-async fn stuck_pods(
+/// The services of projects with a pod on the node that cannot start on another one, but for those
+/// `keeps` leaves on the node. A DaemonSet runs a pod for each node, so none of its pods moves.
+async fn stuck(
     cluster: &dyn Cluster,
     now: &Now,
     keeps: impl Fn(&NodeWorkload, &Pod) -> bool,
-) -> Result<Vec<(NodeWorkload, Pod)>, ApiError> {
+) -> Result<BTreeSet<NodeWorkload>, ApiError> {
     let mut leaving = Vec::new();
     for pod in &now.pods {
         let service = now.service_of(pod)?;
@@ -757,7 +748,7 @@ async fn stuck_pods(
         }
     }
     if leaving.is_empty() {
-        return Ok(Vec::new());
+        return Ok(BTreeSet::new());
     }
     let (services, pods): (Vec<_>, Vec<_>) = leaving.into_iter().unzip();
     let (nodes, volumes) =
@@ -770,8 +761,9 @@ async fn stuck_pods(
     let places = Places::of(&typed(now.node.clone())?, Some(nodes), Some(volumes));
     Ok(services
         .into_iter()
-        .zip(pods)
+        .zip(&pods)
         .filter(|(_, pod)| places.stuck(pod).is_some())
+        .map(|(service, _)| service)
         .collect())
 }
 

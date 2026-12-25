@@ -25313,7 +25313,7 @@ components:
       properties:
         stops:
           type: boolean
-          description: A replica goes before a new one is ready.
+          description: It stops for a short time.
         workload:
           $ref: "#/components/schemas/NodeWorkload"
           description: The service.
@@ -25406,12 +25406,11 @@ components:
         stuck:
           type: array
           items:
-            $ref: "#/components/schemas/ReservationEffect"
+            $ref: "#/components/schemas/NodeWorkload"
           description: |-
             The services that lose the node while a replica on it cannot start on another one: its
-            volume is only here, or no other node takes it now. With `stops` that replica goes at once,
-            else it runs until it ends; a service without a replica on another node stops with it. In
-            none of the lists above.
+            volume is only here, or no other node takes it now. The write can end that replica, and a
+            service without a replica on another node stops with it. In none of the lists above.
         system:
           type: array
           items:
