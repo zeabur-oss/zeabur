@@ -195,10 +195,10 @@ test("the project page shows its services while the suggestions are still being 
     .getByRole("table", { name: "Services" })
     .or(page.getByRole("list", { name: "Services" }))
   await expect(services).toBeVisible()
-  const waiting = page.locator("main header").first().getByText("Looking for suggestions…")
-  await expect(waiting).toBeVisible()
+  const suggestions = page.getByRole("button", { name: "View suggestions" })
+  await expect(suggestions).toHaveCount(0)
   release()
-  await expect(waiting).toHaveCount(0)
+  await expect(suggestions).toBeVisible()
 })
 
 test("a folder whose files cannot be counted can still be left undeleted", async ({ page }) => {

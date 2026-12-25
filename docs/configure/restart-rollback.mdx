@@ -3,7 +3,7 @@ title: Restart, roll back, and pause services
 description: Restart a service, roll back to an earlier version, or pause or restart all services in a project.
 ---
 
-If a service is stuck, click **Restart** at the top of its page to replace its replicas. If a new version has problems, open **Deployments**, choose an earlier version, and click **Roll back**. To act on an entire project, go to **Settings** → **Batch actions** in the project. Each action opens a review screen before you confirm and apply it.
+If a service is stuck, click **Restart** at the top of its page to replace its replicas. If a new version has problems, open **Deployments**, choose an earlier version, and click **Roll back**. To pause an entire project, go to **Settings** → **Batch actions** in the project. To restart all its services, open the **⋯** menu at the top right of the project page. Each action opens a review screen before you confirm and apply it.
 
 ## Before you start
 
@@ -85,10 +85,8 @@ A service that runs an image from a registry, such as PostgreSQL or Redis, can m
 
 ## Pause or restart an entire project
 
-Go to **Settings** → **Batch actions** in the project:
-
-- **Pause all services**: Click **Pause** to set the replica count to 0 for all running Deployments and StatefulSets in the project. Services, configuration, and data on volumes are preserved. Services managed by Helm, Argo CD, or Flux are skipped because those tools would revert the change on their next sync. The review screen lists the services that will be skipped.
-- **Restart all services**: Click **Restart** to replace replicas in batches for every Deployment, StatefulSet, and DaemonSet in the project.
+- **Pause all services**: Go to **Settings** → **Batch actions** and click **Pause** to set the replica count to 0 for all running Deployments and StatefulSets in the project. Services, configuration, and data on volumes are preserved. Services managed by Helm, Argo CD, or Flux are skipped because those tools would revert the change on their next sync. The review screen lists the services that will be skipped.
+- **Restart all services**: On the project page, open the **⋯** menu and choose **Restart all services** to replace the replicas of every Deployment, StatefulSet, and DaemonSet in the project. The dialog names the services that may be down for a short time.
 
 After you apply the pause, click **Undo** in the notification to restore each service's original replica count. If you miss the notification, open **Settings** → **Replicas and resources** for each service and restore its **Replicas** value. Zeabur OSS doesn't otherwise save the original counts.
 

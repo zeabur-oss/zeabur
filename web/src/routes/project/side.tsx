@@ -1,9 +1,8 @@
-// The project's facts beside its services: domains, object storage and what happened lately.
+// What the project's menu opens: activity, domains and runtime alerts; and its object storage.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import ArrowRightIcon from "~icons/ph/arrow-right"
-import CaretRightIcon from "~icons/ph/caret-right"
 import GlobeIcon from "~icons/ph/globe"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
@@ -14,7 +13,7 @@ import { AlertList, AlertsRefused, RecentNote } from "@/components/alerts"
 import { Ago } from "@/components/bits"
 import { refusedAmong, RefusedKinds, Unusable } from "@/components/refused"
 import { StatusDot } from "@/components/status"
-import { Drawer } from "@zeabur-oss/design-system/components/drawer"
+import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import {
@@ -26,7 +25,6 @@ import {
 import { useSentence, useT, type Translate } from "@/i18n"
 import { isRefused, reasonOf } from "@/lib/status"
 import { podEventsLink, serviceLink } from "@/lib/place"
-import { cn } from "@/lib/utils"
 import {
   serviceTitle,
   healthRank,
@@ -35,43 +33,14 @@ import {
   statusOf,
   projectDomains,
   type Domain,
-  type Health,
   type Event,
   type Project,
   type Service,
 } from "@/model/service"
-import { folded, serviceOf, type Alert } from "@/model/alerts"
+import { serviceOf, type Alert } from "@/model/alerts"
 import { activityTone, warningTone } from "@/model/severity"
 import { refusedPlaces } from "@/routes/project/data"
 import { FilterBox } from "@/routes/project/filter-box"
-
-function Heading({
-  id,
-  title,
-  count,
-  children,
-  className,
-}: {
-  id: string
-  title: ReactNode
-  count?: ReactNode
-  children?: ReactNode
-  className?: string
-}) {
-  return (
-    <div className={cn("flex flex-wrap items-center gap-x-2.5 gap-y-2", className)}>
-      <h2 id={id} className="type-heading">
-        {title}
-      </h2>
-      {count !== undefined ? (
-        <span className="type-meta text-muted-foreground">{count}</span>
-      ) : null}
-      {children ? <div className="ml-auto flex items-center">{children}</div> : null}
-    </div>
-  )
-}
-
-const ACTIVITY_SHOWN = 12
 
 type Entry = Schemas.TimelineEntry
 
@@ -89,53 +58,40 @@ const isTrouble = (entry: Entry) => entry.kind === "warning" || entry.kind === "
 /**
  * What changed in the project, newest first: releases, writes and who made them. Warnings and
  * crashes are left out; Needs attention and each service's status carry them. Before the timeline
- * loads, or where it cannot be read, the events that are not warnings stand in. `framed` holds the
- * list in a frame of its own height.
+ * loads, or where it cannot be read, the events that are not warnings stand in.
  */
 export function Activity({
   project,
   services,
   events,
   unreadable,
-  framed = false,
 }: {
   project: string
   services: Service[]
   events: Event[]
   unreadable: Schemas.Status[]
-  framed?: boolean
 }) {
   const t = useT()
-  const timeline = useQuery(projectTimelineQuery(project))
-  const items = timeline.data?.items
-  const limit = framed ? undefined : ACTIVITY_SHOWN
-  const list = items ? (
-    <TimelineEntries
-      project={project}
-      services={services}
-      entries={items.filter((entry) => !isTrouble(entry)).slice(0, limit)}
-      empty={t("timeline.empty")}
-    />
-  ) : (
-    <EventEntries
-      project={project}
-      services={services}
-      events={events.filter((event) => !isWarning(event)).slice(0, limit)}
-      empty={t("events.empty")}
-    />
-  )
+  const items = useQuery(projectTimelineQuery(project)).data?.items
   return (
-    <section aria-labelledby="project-activity" className="flex flex-col gap-3">
-      <Heading id="project-activity" title={t("project.activity")} />
+    <div className="flex flex-col gap-3">
       <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.events)} line />
-      {framed ? (
-        <div className="max-h-120 overflow-y-auto rounded-xl border border-v2-border bg-card px-4 py-3">
-          {list}
-        </div>
+      {items ? (
+        <TimelineEntries
+          project={project}
+          services={services}
+          entries={items.filter((entry) => !isTrouble(entry))}
+          empty={t("timeline.empty")}
+        />
       ) : (
-        list
+        <EventEntries
+          project={project}
+          services={services}
+          events={events.filter((event) => !isWarning(event))}
+          empty={t("events.empty")}
+        />
       )}
-    </section>
+    </div>
   )
 }
 
@@ -483,7 +439,7 @@ function UnreadRoutes({ routes }: { routes: Schemas.Route[] }) {
 }
 
 /** Every domain, with a filter: the Domains drawer. */
-function Domains({
+export function Domains({
   project,
   data,
   refused,
@@ -506,26 +462,20 @@ function Domains({
   )
 }
 
-/** The project's object storage, when there is some or the operator is installed to make it. */
-export function ObjectStorageSection({
-  project,
-  bare = false,
-}: {
-  project: string
-  bare?: boolean
-}) {
+/** The object storage of a project with no service yet. */
+export function ObjectStorageSection({ project }: { project: string }) {
   const t = useT()
   const data = useObjectStorage(project).data
   if (!data) return null
   if (data.items.length === 0 && data.error && !isRefused(data.error)) return null
   return (
-    <StoreSection
-      bare={bare}
-      id="project-object-storage"
-      title={t("s3.title")}
-      count={data.items.length}
-      button={(size) => <NewObjectStorageButton project={project} data={data} size={size} />}
-    >
+    <section aria-labelledby="project-object-storage" className="flex flex-col gap-1">
+      <SectionHeader
+        id="project-object-storage"
+        title={t("s3.title")}
+        count={data.items.length || undefined}
+        action={<NewObjectStorageButton project={project} data={data} />}
+      />
       {data.items.length === 0 && !data.error ? (
         <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
           {t("s3.empty")}
@@ -538,52 +488,19 @@ export function ObjectStorageSection({
         </ul>
       )}
       <ObjectStorageNotes data={data} />
-    </StoreSection>
-  )
-}
-
-/** A side section of what operators run; `bare` in a drawer, which has the title. */
-function StoreSection({
-  bare,
-  id,
-  title,
-  count,
-  button,
-  children,
-}: {
-  bare: boolean
-  id: string
-  title: string
-  count: number
-  button: (size: "xs" | "sm") => ReactNode
-  children: ReactNode
-}) {
-  if (bare)
-    return (
-      <div className="flex flex-col gap-1">
-        <div className="flex">{button("sm")}</div>
-        {children}
-      </div>
-    )
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-1">
-      <Heading id={id} title={title} count={count || undefined}>
-        {button("xs")}
-      </Heading>
-      {children}
     </section>
   )
 }
 
 /** What Falco saw in the project's containers, when there is something to say. */
-function useProjectAlerts(project: string) {
+export function useProjectAlerts(project: string) {
   const data = useQuery(projectAlertsQuery(project)).data
   const said = isRefused(data?.error) || (!data?.error && (data?.items.length ?? 0) > 0)
   return said ? data : undefined
 }
 
 /** Every runtime alert, newest first: the Runtime alerts drawer. */
-function Alerts({ project, services }: { project: string; services: Service[] }) {
+export function Alerts({ project, services }: { project: string; services: Service[] }) {
   const data = useProjectAlerts(project)
   if (!data) return null
   const place = (alert: Alert) => {
@@ -609,136 +526,8 @@ function Alerts({ project, services }: { project: string; services: Service[] })
   )
 }
 
-type Part = "alerts" | "domains" | "objectStorage"
-
-interface Line {
-  part: Part
-  title: string
-  /** The count or fraction beside the title. */
-  count: ReactNode
-  /** What it comes to, when there is more to say than the count. */
-  detail?: string
-  /** A dot when something is wrong: domains without HTTPS. */
-  health?: Health
-}
-
-const alertsLine = (t: Translate, alerts: Schemas.RuntimeAlerts): Line => ({
-  part: "alerts",
-  title: t("alerts.title"),
-  count: isRefused(alerts.error) ? "—" : folded(alerts.items).length,
-  ...(alerts.items.length > 0 ? { health: "warn" as const } : {}),
-})
-
-function domainsLine(t: Translate, domains: Domain[]): Line {
-  const insecure = domains.filter((d) => d.https === false).length
-  return {
-    part: "domains",
-    title: t("common.domains"),
-    count: domains.length,
-    ...(insecure > 0
-      ? { detail: t("domains.withoutHttps", insecure), health: "warn" as const }
-      : {}),
-  }
-}
-
-/** Whether a route was listed but could not be read whole: its domains may be missing. */
-const hasUnreadRoutes = (data: Project) => data.routes.some((r) => (r.errors?.length ?? 0) > 0)
-
-const storesLine = (
-  t: Translate,
-  stores: { items: readonly unknown[]; error?: Schemas.Status | null } | undefined,
-): Line[] =>
-  stores && (stores.items.length > 0 || isRefused(stores.error))
-    ? [{ part: "objectStorage", title: t("s3.title"), count: stores.items.length }]
-    : []
-
-/** The lines of the resource summary, in order, each only when its part has something or
- * Zeabur could not read it. */
-function useResourceLines(project: string, data: Project, refusedRoutes: boolean): Line[] {
-  const t = useT()
-  const alerts = useProjectAlerts(project)
-  const stores = useObjectStorage(project).data
-  const domains = projectDomains(data)
-  const routesShown = domains.length > 0 || refusedRoutes || hasUnreadRoutes(data)
-  return [
-    ...(alerts ? [alertsLine(t, alerts)] : []),
-    ...(routesShown ? [domainsLine(t, domains)] : []),
-    ...storesLine(t, stores),
-  ]
-}
-
-function ResourceButton({ line, onOpen }: { line: Line; onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      className="flex w-full items-center gap-2.5 py-2.75 text-left hover:text-foreground"
-      onClick={onOpen}
-    >
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-baseline gap-2">
-          <span className="font-medium">{line.title}</span>
-          <span className="type-meta text-muted-foreground tabular-nums">{line.count}</span>
-        </span>
-        {line.detail ? (
-          <span className="flex items-center gap-1.5 type-meta text-muted-foreground">
-            {line.health ? <StatusDot health={line.health} className="size-1.5" /> : null}
-            <span className="truncate">{line.detail}</span>
-          </span>
-        ) : null}
-      </div>
-      {line.health && !line.detail ? <StatusDot health={line.health} /> : null}
-      <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-tertiary" />
-    </button>
-  )
-}
-
-/**
- * The project's resources as one summary: runtime alerts, domains and object storage, a line each with its count and what is wrong, opening the whole list in a drawer.
- * Problems themselves are in Needs attention; a line only marks that its part has one.
- */
-export function Resources({
-  project,
-  data,
-  unreadable,
-}: {
-  project: string
-  data: Project
-  unreadable: Schemas.Status[]
-}) {
-  const t = useT()
-  const [open, setOpen] = useState<Part>()
-  const refused = (resources: readonly string[]) => refusedAmong(unreadable, resources)
-  const lines = useResourceLines(project, data, refused(refusedPlaces.routes).length > 0)
-  if (lines.length === 0) return null
-  const bodies: Record<Part, () => ReactNode> = {
-    alerts: () => <Alerts project={project} services={data.services} />,
-    domains: () => (
-      <Domains project={project} data={data} refused={refused(refusedPlaces.routes)} />
-    ),
-    objectStorage: () => <ObjectStorageSection project={project} bare />,
-  }
-  const titles = Object.fromEntries(lines.map((line) => [line.part, line.title]))
-  return (
-    <section aria-labelledby="project-resources" className="flex flex-col gap-1">
-      <Heading id="project-resources" title={t("project.resources")} />
-      <ul className="flex flex-col">
-        {lines.map((line) => (
-          <li key={line.part} className="border-t border-rule first:border-t-0">
-            <ResourceButton line={line} onOpen={() => setOpen(line.part)} />
-          </li>
-        ))}
-      </ul>
-      <Drawer
-        open={open !== undefined}
-        onOpenChange={(next) => {
-          if (!next) setOpen(undefined)
-        }}
-        title={open ? titles[open] : undefined}
-        closeLabel={t("common.close")}
-        size="xl"
-      >
-        {open ? bodies[open]() : null}
-      </Drawer>
-    </section>
-  )
-}
+/** Whether there is something to show under Domains: a domain, or a route that did not read. */
+export const hasDomains = (data: Project, refused: Schemas.Status[]) =>
+  refused.length > 0 ||
+  projectDomains(data).length > 0 ||
+  data.routes.some((r) => (r.errors?.length ?? 0) > 0)

@@ -92,9 +92,12 @@ pub struct NodeShellView {
 
 /// The node shell pods.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct NodeShells {
     /// The namespace the shells run in, never a project's.
     pub namespace: String,
+    /// How long a shell runs at most, in seconds.
+    pub deadline_seconds: i64,
     /// Oldest first.
     pub shells: Vec<NodeShellView>,
 }
@@ -226,6 +229,7 @@ pub(crate) async fn list(Person(cluster): Person) -> Result<Json<NodeShells>, Ap
         .collect();
     Ok(Json(NodeShells {
         namespace: NAMESPACE.to_owned(),
+        deadline_seconds: shell::DEADLINE_SECONDS,
         shells,
     }))
 }

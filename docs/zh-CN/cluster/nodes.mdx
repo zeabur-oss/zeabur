@@ -138,7 +138,9 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 
 ## 打开服务器终端
 
-**服务器终端**会在主机上打开一个具有完整 root 权限的 shell。用管理员账号登录，在服务器上点击**终端**，查看即将创建的终端副本和时限，再点击**打开终端**。
+**服务器终端**会在主机上打开一个具有完整 root 权限的 shell。用管理员账号登录，点击服务器上的**终端**，就会在下方的面板中打开。也可以从侧边栏打开面板，在**服务器**中选择一台。
+
+第一次打开时会创建 `zeabur-node-shell` 这个 Namespace。如果它已经存在，但不允许 privileged 副本，Zeabur 开源版会先列出需要更改的设置，确认后才会打开终端。
 
 <Callout type="warn">
 服务器终端可以修改主机上的所有文件、进程和网络接口。在终端中执行的操作不经过 Zeabur 开源版和 Kubernetes 的权限检查，也无法撤销。

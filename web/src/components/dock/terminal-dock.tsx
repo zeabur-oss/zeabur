@@ -8,7 +8,7 @@ import { ControlsSlot } from "@/components/dock/controls"
 import { NodeShellTab } from "@/components/dock/node-shell-tab"
 import { TerminalPicker } from "@/components/dock/picker"
 import { KubectlTab, ShellTab } from "@/components/dock/tabs"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import {
   closePicker,
   closeTab,
@@ -134,7 +134,7 @@ function Terminals({ state, mounted }: { state: DockState; mounted: boolean }) {
             <DockTab
               key={tab.id}
               value={tab.id}
-              closeLabel={t("dock.close", tabName(tab, t("clusterTools.tab")))}
+              closeLabel={t("dock.close", tabName(tab, t))}
               onClose={() => closeTab(tab.id)}
             >
               <TerminalWindowIcon aria-hidden="true" />
@@ -241,21 +241,18 @@ function TabBody({ tab, ...rest }: { tab: Tab; shown: boolean; focus: number }) 
   return <KubectlTab tab={tab} {...rest} />
 }
 
-function tabParts(tab: Tab, cluster: string): [string, string | undefined] {
-  if (tab.kind === "node") return [tab.node, "root"]
-  if (tab.kind === "kubectl") return ["kubectl", tab.project ?? cluster]
+function tabParts(tab: Tab, t: Translate): [string, string | undefined] {
+  if (tab.kind === "node") return [t("nodeShell.tab"), tab.node]
+  if (tab.kind === "kubectl") return ["kubectl", tab.project ?? t("clusterTools.tab")]
   const replica = tab.pod && shortPodName(tab.service, { name: tab.pod })
   return [tab.service.name, [replica, tab.container].filter(Boolean).join(" ")]
 }
 
-function tabName(tab: Tab, cluster: string): string {
-  if (tab.kind === "node") return `root@${tab.node}`
-  return tabParts(tab, cluster).filter(Boolean).join(" ")
-}
+const tabName = (tab: Tab, t: Translate) => tabParts(tab, t).filter(Boolean).join(" ")
 
 function TabLabel({ tab }: { tab: Tab }) {
   const t = useT()
-  const [main, detail] = tabParts(tab, t("clusterTools.tab"))
+  const [main, detail] = tabParts(tab, t)
   return (
     <span className="flex min-w-0 items-baseline gap-1.5" translate="no">
       <span className="truncate">{main}</span>
