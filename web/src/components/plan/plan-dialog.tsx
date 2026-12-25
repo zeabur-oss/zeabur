@@ -29,6 +29,7 @@ import { DescribeYaml } from "@/components/describe-yaml"
 import { plannedObjects } from "@/components/plan/planned-objects"
 import { DataLosses, PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
+import { deletesService } from "@/model/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
 import { RefusedAgain, UncertainNow } from "@/components/plan/stopped"
@@ -312,7 +313,12 @@ function usePlan(
           grouped={grouped}
         />
       ) : null}
-      <OwnedChoice offered={offered} disabled={plan.isFetching} onChoose={choose} />
+      <OwnedChoice
+        service={deletesService(ask.changes)}
+        offered={offered}
+        disabled={plan.isFetching}
+        onChoose={choose}
+      />
       {plan.data && !plan.isFetching ? (
         <>
           <Readers

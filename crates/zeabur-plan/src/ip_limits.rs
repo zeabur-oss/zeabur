@@ -11,9 +11,10 @@
 //!   that selects the pods by the labels of the workload's pod template. It allows the pods of the
 //!   project, cluster DNS in `kube-system` (port 53, UDP and TCP) and the addresses given as
 //!   `ipBlock`. A policy with `Egress` and no other rule blocks everything, so a limit without
-//!   addresses leaves only the project and DNS. The policy is not owned by an object, has no
-//!   finalizer, and `kubectl delete` removes the limit. The project's `zeabur-project` policy is
-//!   not read or written. Only a network plugin that enforces `NetworkPolicy` applies the limit.
+//!   addresses leaves only the project and DNS. The workload owns the policy, so the garbage
+//!   collector deletes it with the workload. A policy of that name that Zeabur did not make is not
+//!   changed. The project's `zeabur-project` policy is not read or written. Only a network plugin
+//!   that enforces `NetworkPolicy` applies the limit.
 //!
 //! [traefik-ipallow]: https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/ipallowlist/
 //! [k8s-netpol]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
@@ -25,17 +26,18 @@ use k8s_openapi::api::networking::v1::{
     IPBlock, NetworkPolicy, NetworkPolicyEgressRule, NetworkPolicyPeer, NetworkPolicyPort,
     NetworkPolicySpec,
 };
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde_json::json;
 use zeabur_model::WorkloadRef;
 use zeabur_model::adapters::traefik;
 
 use crate::access::{middleware_resource, owner_of};
-use crate::change::{Change, EgressLimitChange, RouteKind, RouteRef, Target};
+use crate::change::{Change, EgressLimitChange, ObjectName, RouteKind, RouteRef, Target};
 use crate::checks::ResourceRef;
 use crate::json::{add, meta_of, replace, test};
 use crate::objects::MiddlewareSpec;
+use crate::owned::{Owned, made_for};
 use crate::plan::{ErrorKind, PlanError, Planner, error, ingress_target, to_json};
 use crate::route_backend::{Feature, backend, unsupported};
 
@@ -64,17 +66,43 @@ pub fn egress_limit_name(workload: &str) -> String {
     format!("{workload}-egress-limit")
 }
 
-/// The egress policy of workload `workload` as read, which deleting the workload with what it
-/// made also deletes.
-pub(crate) fn owned_policy(planner: &Planner<'_>, workload: &str) -> Option<String> {
+/// The metadata of the policy named like the egress limit of workload `workload`, as read.
+pub(crate) fn policy_of(planner: &Planner<'_>, workload: &str) -> Option<ObjectMeta> {
     let name = egress_limit_name(workload);
     planner
         .input
         .reads
         .objects
         .iter()
-        .any(|f| f.resource == policy_resource() && f.name == name)
-        .then_some(name)
+        .find(|f| f.resource == policy_resource() && f.name == name)
+        .and_then(|f| meta_of(&f.object).ok())
+}
+
+/// Whether Zeabur made the egress policy of `meta` for the workload with `uid`.
+fn is_limit_of(meta: &ObjectMeta, uid: Option<&str>) -> bool {
+    made_for(meta, uid, Some((MANAGED_BY, "zeabur")))
+}
+
+/// Adds to `owned` the policy named like the egress limit of `workload`, which is deleted. One the
+/// workload owns goes with it through the garbage collector.
+pub(crate) fn offer_policy(
+    planner: &Planner<'_>,
+    workload: &WorkloadRef,
+    owned: &mut Owned,
+) -> Result<(), PlanError> {
+    let Some(meta) = policy_of(planner, &workload.name) else {
+        return Ok(());
+    };
+    let found = planner.workload(workload)?;
+    if made_for(&meta, found.meta().uid.as_deref(), None) {
+        return Ok(());
+    }
+    let name = egress_limit_name(&workload.name);
+    if is_limit_of(&meta, None) {
+        owned.made.insert(ObjectName::of("NetworkPolicy", &name));
+    }
+    owned.offered.push((policy_resource(), name));
+    Ok(())
 }
 
 /// The Traefik `Middleware` a change reads first, if any.
@@ -94,12 +122,7 @@ pub(crate) fn middleware_read(change: &Change) -> Option<(ResourceRef, String)> 
 pub(crate) fn policy_read(change: &Change) -> Option<(ResourceRef, String)> {
     let name = if let Change::EgressLimit(limit) = change {
         &limit.workload.name
-    } else if let Change::Delete {
-        resource,
-        name,
-        owned: true,
-        ..
-    } = change
+    } else if let Change::Delete { resource, name, .. } = change
         && crate::owned::workload_of(resource, name).is_some()
     {
         name
@@ -327,7 +350,18 @@ impl Planner<'_> {
             .find(|f| f.resource == policy_resource() && f.name == name)
             .map(|f| f.object.clone());
         if let Some(object) = &existing {
-            Self::refuse_managed(&meta_of(object)?, "NetworkPolicy", &name)?;
+            let meta = meta_of(object)?;
+            Self::refuse_managed(&meta, "NetworkPolicy", &name)?;
+            if !is_limit_of(&meta, found.meta().uid.as_deref()) {
+                return Err(error(
+                    ErrorKind::Conflict,
+                    "not_made_by_zeabur",
+                    format!(
+                        "Zeabur did not make NetworkPolicy {name}, so it does not change it. \
+                         Rename or delete it with kubectl first."
+                    ),
+                ));
+            }
         }
         self.impact.insert(reference.clone());
         if !change.enabled {
@@ -378,6 +412,15 @@ impl Planner<'_> {
                     MANAGED_BY.to_owned(),
                     "zeabur".to_owned(),
                 )])),
+                owner_references: found.meta().uid.clone().map(|uid| {
+                    vec![OwnerReference {
+                        api_version: reference.kind.api_version().to_owned(),
+                        kind: reference.kind.as_str().to_owned(),
+                        name: reference.name.clone(),
+                        uid,
+                        ..OwnerReference::default()
+                    }]
+                }),
                 ..ObjectMeta::default()
             },
             spec: Some(spec),

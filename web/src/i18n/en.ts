@@ -2547,6 +2547,9 @@ export const en = {
   "plan.ownedChoice": "Delete with the service",
   "plan.ownedChoiceHint":
     "Only this service uses these objects. Zeabur selected the ones it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
+  "plan.namedDisks": "Also delete these disks",
+  "plan.namedDisksHint":
+    "Their names fit, but this one uses none of them. They may hold the data of an older one with the same name, so none is selected.",
   "plan.ownedChoiceData": "holds data",
   "plan.alsoRestart": (count: number): string =>
     count === 1 ? "Restart it too" : "Restart them too",
@@ -3391,8 +3394,8 @@ export const en = {
   "backups.volume.openSecurity": "Open security settings",
   "backups.volume.stop": "Stop backups",
   "backups.volume.planStop": (claim: string) => `Stop backups of ${claim}`,
-  "backups.volume.stopSaid": (claim: string, secret: string) =>
-    `${claim} is no longer backed up. The backups taken stay in the bucket, and secret ${secret} keeps the password that restores them.`,
+  "backups.volume.stopSaid": (claim: string) =>
+    `${claim} is no longer backed up. The backups taken stay in the bucket, and the secret with the password that restores them stays too.`,
   "backups.volume.long": "This disk can't be backed up: its name is longer than 63 characters.",
   "backups.volume.notInstalled":
     "This cluster can't back up disks yet. An administrator can install what it needs.",

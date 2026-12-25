@@ -100,6 +100,14 @@ pub const BACKUPS: Read = Read {
     kind: "Backup",
 };
 
+/// `k8up.io/v1` `PodConfig`, in the project's namespace.
+pub const POD_CONFIGS: Read = Read {
+    group: "k8up.io",
+    version: "v1",
+    resource: "podconfigs",
+    kind: "PodConfig",
+};
+
 /// `k8up.io/v1` `Snapshot`, in the project's namespace.
 pub const SNAPSHOTS: Read = Read {
     group: "k8up.io",
@@ -155,6 +163,23 @@ fn schedule_selectors(schedule: &K8upSchedule) -> &[LabelSelector] {
         .backup
         .as_ref()
         .map_or(&[], |b| b.run.label_selectors.as_slice())
+}
+
+/// The claim that [`VOLUME_LABEL`] of `labels` names.
+fn labelled_volume(labels: Option<&BTreeMap<String, String>>) -> Option<&str> {
+    labels?.get(VOLUME_LABEL).map(String::as_str)
+}
+
+/// The one claim `schedule`'s backups select: their only selector is [`VOLUME_LABEL`] with the
+/// claim's name.
+fn only_volume(schedule: &K8upSchedule) -> Option<&str> {
+    let [selector] = schedule_selectors(schedule) else {
+        return None;
+    };
+    let labels = selector.match_labels.as_ref();
+    let alone = labels.is_some_and(|l| l.len() == 1)
+        && selector.match_expressions.iter().flatten().next().is_none();
+    labelled_volume(labels).filter(|_| alone)
 }
 
 /// The backend a `Schedule`'s backups use: the backup's own, else the schedule's.
@@ -258,10 +283,72 @@ pub fn backup(schedule: &K8upSchedule, name: &str) -> Backup {
     }
 }
 
-/// The `PodConfig` that `schedule`'s backups use, when it names one.
+/// What stopping the backups of one claim deletes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stop {
+    /// The `Schedule` that backs the claim up alone.
+    pub schedule: String,
+    /// The `PodConfig` its backups use, when every other schedule reads and none names it.
+    pub pod_config: Option<String>,
+}
+
+/// What stopping the backups of `claim` deletes. `None` when no schedule backs it up alone.
+///
+/// The selector decides, not the name. A schedule that does not read is the claim's when it has
+/// [`VOLUME_LABEL`] with the claim's name.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone.
 #[must_use]
-pub fn pod_config(schedule: &K8upSchedule) -> Option<String> {
-    Inherited::of(schedule).pod_config_ref.map(|r| r.name)
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
+pub fn stop(schedules: &[DynamicObject], claim: &str) -> Option<Stop> {
+    let read: Vec<(&DynamicObject, Option<K8upSchedule>)> = schedules
+        .iter()
+        .map(|object| (object, try_parsed(object).ok()))
+        .collect();
+    let at = read.iter().position(|(object, schedule)| {
+        schedule.as_ref().map_or_else(
+            || labelled_volume(object.metadata.labels.as_ref()),
+            only_volume,
+        ) == Some(claim)
+    })?;
+    let (object, own) = read.get(at)?;
+    let pod_config = own
+        .as_ref()
+        .and_then(|s| Inherited::of(s).pod_config_ref)
+        .map(|r| r.name)
+        .filter(|name| {
+            read.iter()
+                .enumerate()
+                .filter(|(i, _)| *i != at)
+                .all(|(_, (other, schedule))| {
+                    schedule.is_some() && !uses_pod_config(&other.data, name)
+                })
+        });
+    Some(Stop {
+        schedule: object.metadata.name.clone()?,
+        pod_config,
+    })
+}
+
+/// Whether a `podConfigRef` anywhere in `value` names `name`: each job of a `Schedule` can have one
+/// of its own.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a job Zeabur does not read can name the `PodConfig` too"
+)]
+fn uses_pod_config(value: &Value, name: &str) -> bool {
+    match value {
+        Value::Array(items) => items.iter().any(|v| uses_pod_config(v, name)),
+        Value::Object(fields) => fields.iter().any(|(key, v)| {
+            (key == "podConfigRef" && v.get("name").and_then(Value::as_str) == Some(name))
+                || uses_pod_config(v, name)
+        }),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
+    }
 }
 
 /// The condition of `kind` in `status` that is true.
@@ -291,6 +378,7 @@ fn unreadable_schedule(
         name: format!("{namespace}/{name}"),
         provider: MODULE.id.to_owned(),
         targets: covered(&[], volumes),
+        only_volume: labelled_volume(object.metadata.labels.as_ref()).map(str::to_owned),
         error: Some(error),
         ..Schedule::default()
     }
@@ -343,6 +431,7 @@ pub fn findings(
             cron,
             paused: false,
             targets: covered(schedule_selectors(&schedule), volumes),
+            only_volume: only_volume(&schedule).map(str::to_owned),
             note: None,
             destination: destination(&schedule),
             endpoint: backend(&schedule)
@@ -566,7 +655,6 @@ pub fn schedule_name(claim: &str) -> String {
     reason = "takes the generic list (`crate::Reading::Objects`)"
 )]
 pub fn covering_schedule(schedules: &[DynamicObject], volume: &Volume) -> Option<K8upSchedule> {
-    let own = schedule_name(&volume.name);
     let mut covering: Vec<K8upSchedule> = each::<K8upSchedule>(schedules, &mut Vec::new())
         .into_iter()
         .filter(|s| {
@@ -581,7 +669,7 @@ pub fn covering_schedule(schedules: &[DynamicObject], volume: &Volume) -> Option
     covering.sort_by(|a, b| a.metadata.name.cmp(&b.metadata.name));
     let at = covering
         .iter()
-        .position(|s| s.metadata.name.as_deref() == Some(own.as_str()));
+        .position(|s| only_volume(s) == Some(volume.name.as_str()));
     covering.into_iter().nth(at.unwrap_or(0))
 }
 
@@ -952,7 +1040,7 @@ mod tests {
                 }
             })
         );
-        assert_eq!(pod_config(&parsed), None);
+        assert_eq!(Inherited::of(&parsed).pod_config_ref, None);
     }
 
     #[test]
@@ -979,7 +1067,13 @@ mod tests {
                 "resources": {"limits": {"memory": "1Gi"}}
             })
         );
-        assert_eq!(pod_config(&parsed).as_deref(), Some("pod-config"));
+        assert_eq!(
+            Inherited::of(&parsed)
+                .pod_config_ref
+                .map(|r| r.name)
+                .as_deref(),
+            Some("pod-config")
+        );
         let uploads: PersistentVolumeClaim =
             serde_json::from_value(json!({"metadata": {"name": "uploads", "uid": "uid-uploads"}}))
                 .unwrap();
@@ -1426,6 +1520,54 @@ mod tests {
             .collect();
         assert_eq!(said, [("uploads", "2026-10-14T02:00:00Z".to_owned())]);
         assert_eq!(found.unread, []);
+    }
+
+    #[test]
+    fn a_schedule_is_for_one_volume_only_when_its_selector_says_so() {
+        let alone = json!({"matchLabels": {VOLUME_LABEL: "uploads"}});
+        for (case, selectors, only) in [
+            ("its label alone", json!([alone]), Some("uploads")),
+            ("no selector", json!([]), None),
+            ("two selectors", json!([alone, alone]), None),
+            (
+                "another label too",
+                json!([{"matchLabels": {VOLUME_LABEL: "uploads", "tier": "db"}}]),
+                None,
+            ),
+            (
+                "an expression",
+                json!([{"matchLabels": {VOLUME_LABEL: "uploads"},
+                    "matchExpressions": [{"key": "tier", "operator": "Exists"}]}]),
+                None,
+            ),
+        ] {
+            let schedules = [schedule(json!({"backup": {"schedule": "0 3 * * *",
+                "labelSelectors": selectors}}))];
+            let found = findings("shop", &schedules, &[], &[claim("uploads")]);
+            assert_eq!(found.schedules[0].only_volume.as_deref(), only, "{case}");
+            assert_eq!(
+                stop(&schedules, "uploads").is_some(),
+                only.is_some(),
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_schedule_that_does_not_read_is_for_the_volume_its_label_names() {
+        let mut broken = schedule(json!({"backup": {"labelSelectors": 3}}));
+        assert_eq!(stop(std::slice::from_ref(&broken), "uploads"), None);
+        broken.metadata.labels = Some(BTreeMap::from([(
+            VOLUME_LABEL.to_owned(),
+            "uploads".to_owned(),
+        )]));
+        assert_eq!(
+            stop(&[broken], "uploads"),
+            Some(Stop {
+                schedule: "uploads-backup".to_owned(),
+                pod_config: None,
+            })
+        );
     }
 
     #[test]

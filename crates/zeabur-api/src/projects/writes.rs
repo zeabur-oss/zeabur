@@ -51,7 +51,7 @@ use axum::extract::State;
 use creations::served_kinds;
 use deletions::{
     deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
-    still_deleted, takes_dependents, with_plurals,
+    still_deleted, takes_dependents, unread_users, with_plurals,
 };
 use edits::edited_objects;
 use namespace::compute_namespace;
@@ -333,6 +333,7 @@ async fn compute_changes(
                 issuers: &issuers,
                 certificates: &certificates,
                 known_hosts: &deploy_keys::host_lines(request)?,
+                users_unread: !unread_users(&unreadable).is_empty(),
                 made: made.as_ref(),
             },
             cluster: ClusterInputs {

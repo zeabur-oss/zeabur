@@ -18,7 +18,8 @@
         "body": {
           "metadata": {
             "name": "web-egress-limit",
-            "namespace": "demo"
+            "namespace": "demo",
+            "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "web", "uid": "d-web"}]
           },
           "spec": {
             "podSelector": {

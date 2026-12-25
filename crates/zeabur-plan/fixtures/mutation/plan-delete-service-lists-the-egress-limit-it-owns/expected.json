@@ -1,0 +1,28 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Deployment",
+        "name": "web"
+      },
+      "write": {
+        "type": "delete"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "Deployment",
+        "name": "web"
+      },
+      "dependents": [
+        {
+          "kind": "NetworkPolicy",
+          "name": "web-egress-limit"
+        }
+      ]
+    }
+  ]
+}

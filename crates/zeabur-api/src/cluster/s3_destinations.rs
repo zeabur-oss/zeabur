@@ -673,6 +673,19 @@ fn rotate(copy: &Copy, access: &str, key: &str) -> Result<ClusterWrite, CopyKept
     ))
 }
 
+/// `found` when it is `ours`, else whether another object has the name.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the cluster port answers the ConfigMap and Secret as objects"
+)]
+fn split(
+    found: Option<DynamicObject>,
+    ours: impl Fn(&ObjectMeta) -> bool,
+) -> (Option<DynamicObject>, bool) {
+    let another = found.as_ref().is_some_and(|o| !ours(&o.metadata));
+    (found.filter(|_| !another), another)
+}
+
 /// What a plan reads: the namespace, and the destination's ConfigMap and Secret.
 #[expect(
     clippy::disallowed_types,
@@ -682,6 +695,9 @@ struct Current {
     namespace: Option<DynamicObject>,
     config_map: Option<DynamicObject>,
     secret: Option<DynamicObject>,
+    /// The kind of an object that has the destination's name and is not part of a destination. A
+    /// plan neither changes nor deletes it.
+    taken: Option<&'static str>,
 }
 
 impl Current {
@@ -698,10 +714,22 @@ impl Current {
                     )
                 })
         };
+        let namespace = find(namespaces(), None, NAMESPACE).await?;
+        let found = find(config_maps(), Some(NAMESPACE), name).await?;
+        let (config_map, other_map) = split(found, labelled);
+        let found = find(secrets(), Some(NAMESPACE), name).await?;
+        let (secret, other_secret) = split(found, |meta| {
+            zeabur_plan::made_for(meta, None, Some((LABEL, name)))
+        });
         Ok(Self {
-            namespace: find(namespaces(), None, NAMESPACE).await?,
-            config_map: find(config_maps(), Some(NAMESPACE), name).await?,
-            secret: find(secrets(), Some(NAMESPACE), name).await?,
+            namespace,
+            config_map,
+            secret,
+            taken: if other_map {
+                Some("ConfigMap")
+            } else {
+                other_secret.then_some("Secret")
+            },
         })
     }
 
@@ -713,6 +741,16 @@ impl Current {
     ) -> Result<Vec<ClusterWrite>, ApiError> {
         if let Some(problem) = fields_problem(fields) {
             return Err(invalid(problem));
+        }
+        if let Some(kind) = self.taken {
+            return Err(ApiError::from(Problem::new(
+                Kind::Conflict,
+                format!(
+                    "Namespace {NAMESPACE} has a {kind} named {} that is not part of an S3 \
+                     destination. Choose another name.",
+                    fields.name
+                ),
+            )));
         }
         let keys = match (fields.access_key_id.trim(), fields.secret_access_key.trim()) {
             ("", "") if self.secret.is_some() => None,

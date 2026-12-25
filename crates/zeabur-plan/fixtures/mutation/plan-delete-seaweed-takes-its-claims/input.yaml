@@ -3,6 +3,7 @@ kind: Seaweed
 metadata:
   name: files
   namespace: demo
+  uid: u-files
   resourceVersion: "2"
 spec:
   master: {replicas: 1, persistence: {enabled: true}}
@@ -28,3 +29,49 @@ metadata: {name: files-other-0, namespace: demo, resourceVersion: "5"}
 spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: files-volume
+  namespace: demo
+  uid: u-files-volume
+  resourceVersion: "6"
+  ownerReferences:
+    - {apiVersion: seaweed.seaweedfs.com/v1, kind: Seaweed, name: files, uid: u-files, controller: true}
+spec:
+  replicas: 1
+  serviceName: files-volume
+  selector: {matchLabels: {app: files-volume}}
+  template:
+    metadata: {labels: {app: files-volume}}
+    spec:
+      containers: [{name: weed, image: example/weed:1}]
+  volumeClaimTemplates:
+    - metadata: {name: mount0}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: files-master
+  namespace: demo
+  uid: u-files-master
+  resourceVersion: "6"
+  ownerReferences:
+    - {apiVersion: seaweed.seaweedfs.com/v1, kind: Seaweed, name: files, uid: u-files, controller: true}
+spec:
+  replicas: 1
+  serviceName: files-master
+  selector: {matchLabels: {app: files-master}}
+  template:
+    metadata: {labels: {app: files-master}}
+    spec:
+      containers: [{name: weed, image: example/weed:1}]
+  volumeClaimTemplates:
+    - metadata: {name: files-master}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
