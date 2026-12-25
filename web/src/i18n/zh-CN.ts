@@ -3407,6 +3407,7 @@ export const zhCN: Messages = {
   "clusterBackups.copyName": "新项目名称",
   "clusterBackups.problem.intoTaken": "已有项目使用此名称，请改用其他名称。",
   "clusterBackups.openCopy": "打开项目",
+  "clusterBackups.openOriginal": "打开原来的项目",
   "clusterBackups.plan.copy": (source) => `从备份还原 ${source}`,
   "clusterBackups.copy.into": (source, into) =>
     `备份会还原到新项目 ${into}，服务、卷和数据库都是另外一份。${source} 不会变动。`,
@@ -3414,34 +3415,21 @@ export const zhCN: Messages = {
   "clusterBackups.copy.webhooks": (source) => `自动部署和 Git webhook 仍然会发到 ${source}。`,
   "clusterBackups.copy.sameName": (source) =>
     `${source} 已经不存在，备份会用原来的名称还原。如果应用前又有人创建了同名项目，里面已有的内容会保留，只还原缺少的部分。`,
+  "clusterBackups.copy.domainsStay": (source, into) =>
+    `域名会留在 ${source}，${into} 的服务也可能还在用原项目的地址。还原后，可以到各个服务的页面修改域名和地址。`,
   "clusterBackups.copy.domainsLast": (routes) =>
     `域名不会跟着还原（${routes}）。确认项目无误后，再点“接回域名”。`,
   "clusterBackups.copy.domainsLastAny": "域名不会跟着还原。确认项目无误后，再点“接回域名”。",
   "clusterBackups.copy.cronJobs": (n) =>
     `${n} 个定时任务会先暂停，避免同一个任务运行两次。确认新项目无误后，到各自的页面恢复：`,
-  "clusterBackups.copy.services": (source, into, example) =>
-    `使用这些服务地址的值（例如 ${example}.${source}.svc）仍会连接到 ${source}。还原完成后，用“改写地址”改为 ${into}：`,
-  "clusterBackups.copy.secrets": (source) =>
-    `这些机密变量也可能包含 ${source} 的地址，“改写地址”会一并读取并修改：`,
   "clusterBackups.copy.unread": (reason) => `无法读取备份内容，所以无法在此列出：${reason}`,
-  "clusterBackups.move.action": "移动域名",
   "clusterBackups.attach.action": "接回域名",
   "clusterBackups.attach.title": (to) => `把域名接回 ${to}`,
   "clusterBackups.attach.hosts": (hosts, to) => `会从备份把 ${hosts} 接回 ${to}。`,
   "clusterBackups.attach.brief": "这些域名的证书会重新申请。",
-  "clusterBackups.attach.held": (hosts, project, to) =>
-    `${project} 目前正在使用 ${hosts}，请改为从 ${project} 移到 ${to}。`,
-  "clusterBackups.attach.move": (project) => `从 ${project} 移动域名`,
+  "clusterBackups.attach.held": (hosts, project) =>
+    `${project} 正在使用 ${hosts}。先到那里移除，再接回域名。`,
   "clusterBackups.thing.ConfigMap": (name) => `暂停定时任务的规则 ${name}`,
-  "clusterBackups.move.title": (into) => `把域名移到 ${into}`,
-  "clusterBackups.move.hosts": (hosts, from, to) => `${hosts} 会从 ${from} 移到 ${to}。`,
-  "clusterBackups.move.managed": (routes) => `这些路由由工具管理，不会移动：${routes}。`,
-  "clusterBackups.move.brief": "移动时每个域名会短暂无法访问，新项目会重新获取证书。",
-  "clusterBackups.rewrite.action": "改写地址",
-  "clusterBackups.rewrite.title": (into) => `改写 ${into} 的地址`,
-  "clusterBackups.rewrite.note": (source, into) => `含有 ${source}.svc 的值会改为 ${into}.svc。`,
-  "clusterBackups.rewrite.none": (source) =>
-    `新项目中没有任何变量、配置文件或机密变量含有 ${source}。`,
   "clusterBackups.thing.Restore": (name) => `还原 ${name}，会立即开始`,
   "clusterBackups.plan.location": "设置备份存放位置",
   "clusterBackups.plan.schedule": "设置备份定时",
@@ -3459,7 +3447,6 @@ export const zhCN: Messages = {
   "clusterBackups.thing.Schedule": "定时",
   "clusterBackups.thing.Backup": (name) => `备份 ${name}，会立即开始`,
   "clusterBackups.thing.Namespace": (name) => `项目 ${name}`,
-  "clusterBackups.thing.route": (namespace, name) => `${namespace} 的路由 ${name}`,
   "clusterBackups.kube.keys": "密钥",
   "clusterBackups.advanced": "高级",
   "clusterBackups.cause.accessDenied": (name) => `${name} 拒绝访问`,
@@ -3522,7 +3509,7 @@ export const zhCN: Messages = {
   "clusterBackups.form.copy": "还原服务、设置和磁盘里的文件",
   "clusterBackups.form.copyNoFiles": "还原服务和设置",
   "clusterBackups.form.pause": (step) => `${step}，定时任务先暂停`,
-  "clusterBackups.form.domains": "域名留在原项目，等你检查后再移过去",
+  "clusterBackups.form.domains": "域名留在原项目",
   "clusterBackups.form.domainsGone": "域名先不接上，等你检查后再接回",
   "clusterBackups.form.missing": (names) => `${names} 的数据不会还原`,
   "clusterBackups.form.missingBody": "这些数据没有备份，新项目里会是空的",
@@ -3533,12 +3520,11 @@ export const zhCN: Messages = {
   "clusterBackups.done.title": (name) => `${name} 已还原完成`,
   "clusterBackups.done.partial": "有些项目没有还原",
   "clusterBackups.done.failed": (name) => `${name} 还原失败`,
-  "clusterBackups.done.variables": (source) => `变量可能仍连接到 ${source}`,
-  "clusterBackups.done.variablesBody": "改写连接地址后，新项目才会使用自己的服务",
   "clusterBackups.done.cron": "定时任务已暂停",
   "clusterBackups.done.cronBody": "避免两个项目重复执行，检查后到新项目恢复",
-  "clusterBackups.done.domains": (source) => `域名仍在 ${source}`,
-  "clusterBackups.done.domainsBody": "确认新项目正常后再移动，期间会短暂无法访问",
+  "clusterBackups.done.domains": (source) => `域名留在 ${source}`,
+  "clusterBackups.done.domainsBody": (into) =>
+    `${into} 的服务可能还在用它的地址。域名和地址都在各个服务的页面修改`,
   "clusterBackups.done.domainsGone": "域名还没接上",
   "clusterBackups.done.domainsGoneBody": "确认项目正常后再接回",
   "clusterBackups.settings.allProjects": "包含所有项目",
@@ -5039,6 +5025,10 @@ export const zhCN: Messages = {
   "sentence.problem.edit.fix.changedSince": () => "先复制要保留的内容，放弃更改后再编辑一次。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已经有名为 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "请刷新页面，此端口可能已经开放。",
+  "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
+    `端口 ${p.port} 已经开放，而且用了这个端口需要的名称。`,
+  "sentence.problem.publicPort.fix.otherProtocolOpen": (p) =>
+    `请先关闭端口 ${p.port}，再重新开放两者，名称就会分开。`,
   "sentence.problem.summary.publicPort.nameTooLong": (p) =>
     `${p.name} 超过了 Service 名称 63 个字符的上限。`,
   "sentence.problem.publicPort.fix.nameTooLong": () => "改用名称较短的 Service，然后重试。",

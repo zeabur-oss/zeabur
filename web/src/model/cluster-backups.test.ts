@@ -197,10 +197,7 @@ describe("a plan's lines", () => {
     )
   })
 
-  test("name a route by its namespace and a project by its name", () => {
-    expect(writeThing(t, write("HTTPRoute", "web", "shop"))).toBe(
-      "clusterBackups.thing.route(shop, web)",
-    )
+  test("name a project by its name", () => {
     expect(writeThing(t, write("Namespace", "shop"))).toBe("clusterBackups.thing.Namespace(shop)")
   })
 })

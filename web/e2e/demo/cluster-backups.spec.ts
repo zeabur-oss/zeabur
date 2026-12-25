@@ -107,31 +107,19 @@ test("a restore that failed in part is not said to have restored the project", a
   await expect(history).not.toContainText("Restored lab from")
 })
 
-const refusal = (group: string, kind: string) => ({
-  code: 403,
-  reason: "Forbidden",
-  message: `${kind} is forbidden`,
-  details: { group, kind },
+test("a finished copy leaves the domains and addresses to the person", async ({ page }) => {
+  await restoredCopy(page)
+  await page.goto("/cluster/backups")
+  const restored = page.getByRole("region", { name: "Restore", exact: true })
+  await expect(restored).toContainText("Domains stay on blog")
+  await expect(restored).toContainText("Services in lab may still use its addresses")
+  await expect(restored.getByRole("button", { name: "Bring domains back" })).toHaveCount(0)
+  await restored.getByRole("link", { name: "Open original project" }).click()
+  await expect(page).toHaveURL(/\/projects\/blog$/)
 })
 
-for (const [what, path, answer] of [
-  ["Deployments", "**/api/v1/projects/lab", { errors: [refusal("apps", "deployments")] }],
-  ["Secrets", "**/api/v1/projects/lab/objects?*", { errors: [refusal("", "secrets")] }],
-  ["ConfigMaps", "**/api/v1/projects/lab/configmaps", undefined],
-] as const)
-  test(`a copy whose ${what} were not read is not said to name nothing`, async ({ page }) => {
-    await restoredCopy(page)
-    await page.route(path, async (route) => {
-      if (!answer)
-        return route.fulfill({ status: 403, json: { detail: "configmaps is forbidden" } })
-      const response = await route.fetch()
-      await route.fulfill({ response, json: { ...(await response.json()), ...answer } })
-    })
-    await page.goto("/cluster/backups")
-    const main = page.getByRole("main")
-    await main.getByRole("button", { name: "Rewrite addresses" }).click()
-    await expect(main).toContainText(
-      answer ? `Seeing ${what} needs more rights` : "The request failed",
-    )
-    await expect(main).not.toContainText("in the new project names blog")
-  })
+test("a project back under its own name can bring its domains back", async ({ page }) => {
+  await page.goto("/cluster/backups")
+  await page.getByRole("button", { name: "Bring domains back" }).click()
+  await expect(page.getByRole("dialog", { name: "Bring domains back to blog" })).toBeVisible()
+})

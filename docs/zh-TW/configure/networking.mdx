@@ -131,7 +131,7 @@ spec:
 
 ### 對外連接埠
 
-Zeabur 開源版開放連接埠時建立 `<Service 名稱>-public-<連接埠>`，複製來源 Service 的 `selector` 和那個連接埠，類型改成 `LoadBalancer`，並設 `allocateLoadBalancerNodePorts: true`，叢集預設不同時也有節點連接埠。標籤 `app.kubernetes.io/name` 是服務名稱，刪除服務時會一起刪掉。開放 `db` 的 5432：
+Zeabur 開源版開放連接埠時建立 `<Service 名稱>-public-<連接埠>`，不是 TCP 時在後面加上 `-udp` 或 `-sctp`。它複製來源 Service 的 `selector` 和那個連接埠，類型改成 `LoadBalancer`，並設 `allocateLoadBalancerNodePorts: true`，叢集預設不同時也有節點連接埠。標籤 `app.kubernetes.io/name` 是服務名稱，刪除服務時會一起刪掉。開放 `db` 的 5432：
 
 ```yaml
 apiVersion: v1

@@ -95,9 +95,10 @@ for (const { page: at, path, kept, none } of reads) {
     await untilCounted(page, () => expect(notice(page)).toBeVisible({ timeout: 500 }))
     await expect(main).toContainText(kept)
 
-    await page.unrouteAll()
+    // While reads still fail, the notice can't go away by itself before the click.
     await notice(page).getByRole("button", { name: "Refresh" }).click()
-    await expect(notice(page)).toHaveCount(0)
+    await page.unrouteAll()
+    await untilCounted(page, () => expect(notice(page)).toHaveCount(0, { timeout: 500 }))
   })
 }
 

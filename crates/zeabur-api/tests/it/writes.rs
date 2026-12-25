@@ -1097,15 +1097,16 @@ mod tests {
         let planned = plan(
             &app,
             &json!({"changes": [{"op": "publicPort",
-                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080}]}),
+                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080,
+                "protocol": "TCP"}]}),
         )
         .await;
         assert_eq!(
             planned["warnings"],
             json!([
-                {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 8080, "health": "warn"},
+                {"type": "publicPort", "workload": {"kind": "Deployment", "name": "web"}, "port": 8080, "protocol": "TCP", "health": "warn"},
                 {"type": "publicPortBlocked", "workload": {"kind": "Deployment", "name": "web"},
-                    "port": 8080, "policies": ["web-isolate"]}
+                    "port": 8080, "protocol": "TCP", "policies": ["web-isolate"]}
             ]),
             "{planned}"
         );
@@ -1144,7 +1145,8 @@ mod tests {
             app.clone(),
             "/api/v1/projects/shop/plan",
             &json!({"changes": [{"op": "publicPort",
-                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080}]}),
+                "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080,
+                "protocol": "TCP"}]}),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
