@@ -187,6 +187,53 @@ fn private_addresses_recognize_native_sidecar_ports() {
 }
 
 #[test]
+fn a_domain_that_one_gateway_serves_has_not_failed_because_another_refuses_it() {
+    let snapshot = snapshot();
+    let project = zeabur_graph::project(&snapshot);
+    let status = |gateway: &str, accepted: &str, resolved: &str| {
+        let condition = |kind: &str, status: &str| {
+            json!({"type": kind, "status": status, "reason": "NoMatchingParent", "message": "",
+                "lastTransitionTime": "2026-01-01T00:00:00Z"})
+        };
+        json!({"parentRef": {"name": gateway}, "controllerName": "x",
+            "conditions": [condition("Accepted", accepted), condition("ResolvedRefs", resolved)]})
+    };
+    let resolved = BTreeMap::new();
+    for (second, hop, diagnosed) in [
+        (status("private", "True", "True"), HopStatus::Ok, false),
+        (status("private", "True", "False"), HopStatus::Failed, true),
+        (status("private", "False", "True"), HopStatus::Failed, true),
+    ] {
+        let routes = [serde_json::from_value(json!({
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"parentRefs": [{"name": "public"}, {"name": "private"}],
+                "hostnames": ["api.example.test"],
+                "rules": [{"backendRefs": [{"name": "web", "port": 80}]}]},
+            "status": {"parents": [status("public", "False", "True"), second]}
+        }))
+        .unwrap()];
+        let input = input(&snapshot, &routes, Certificates::NotInstalled, &resolved);
+        let service = &project.services[0];
+        let traces = trace(&input, service);
+        let route = traces
+            .iter()
+            .filter(|t| t.address == "api.example.test")
+            .flat_map(|t| &t.hops)
+            .find(|h| h.step == HopStep::Route)
+            .unwrap();
+        assert_eq!(route.status, hop, "{routes:?}");
+        let found = crate::diagnose(service, &snapshot, &[], &routes);
+        assert_eq!(
+            found
+                .iter()
+                .any(|d| d.kind == DiagnosisKind::RouteNotAccepted),
+            diagnosed,
+            "{routes:?}"
+        );
+    }
+}
+
+#[test]
 fn an_http_route_a_gateway_refused_fails_its_route_hop() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);

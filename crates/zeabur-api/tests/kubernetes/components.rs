@@ -68,18 +68,15 @@ async fn call(app: &Router, verb: &str, request: &Value) -> (StatusCode, Value) 
 /// Applies the plan until it is done; any failed step fails the test.
 async fn apply_all(app: &Router, action: &str) -> Value {
     let request = json!({"action": action});
-    let mut plan = until(
-        "the ClusterRoleBinding to count",
-        Duration::from_secs(30),
-        async || {
-            let (status, plan) = call(app, "plan", &request).await;
-            if status == StatusCode::FORBIDDEN {
-                return Err(plan);
-            }
-            assert_eq!(status, StatusCode::OK, "{plan}");
-            Ok(plan)
-        },
-    )
+    // The first plan downloads the Catalog, file by file, before it answers.
+    let mut plan = until("the first plan", WAIT, async || {
+        let (status, plan) = call(app, "plan", &request).await;
+        if status == StatusCode::FORBIDDEN {
+            return Err(plan);
+        }
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        Ok(plan)
+    })
     .await;
     until("the plan to be done", WAIT, async || {
         let steps = plan["steps"].as_array().unwrap();

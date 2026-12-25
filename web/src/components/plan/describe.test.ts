@@ -857,3 +857,42 @@ group("a deleted claim's data", () => {
     )
   })
 })
+
+test("what several YAML edits put at risk is said once, above the lines", () => {
+  const edit = (name: string): Schemas.Change => ({
+    op: "edit",
+    resource: { group: "", version: "v1", resource: "configmaps" },
+    name,
+    yaml: "",
+  })
+  const { risk, lines } = describe(
+    t,
+    { changes: [edit("shop-config"), edit("web-config")] },
+    plan({ risk: { level: "high", reasons: [{ reason: "yamlEdit" }] } }),
+    pods({}),
+  )
+  expect(risk).toContain("confirm.yamlAsIs")
+  expect(lines).not.toContain("confirm.yamlAsIs")
+})
+
+test("a workload whose YAML is edited is not one that the plan also affects", () => {
+  const edited = plannedObject({
+    target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name: "api" },
+    changes: [{ path: "spec.replicas", before: "3", after: "2" }],
+    after: kubeObject({ metadata: { name: "api" } }),
+    write: { type: "patch", uid: "uid", operations: [] },
+    change: 0,
+  })
+  const changes: Schemas.Change[] = [
+    {
+      op: "edit",
+      resource: { group: "apps", version: "v1", resource: "deployments" },
+      name: "api",
+      yaml: "",
+    },
+  ]
+  const lines = (impact: Plan["impact"]) =>
+    describe(t, { changes }, plan({ objects: [edited], impact }), pods({})).lines
+  expect(lines([api])).toStrictEqual(lines([]))
+  expect(lines([api, web]).join()).toContain("confirm.alsoAffects")
+})

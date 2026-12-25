@@ -376,6 +376,15 @@ fn api(
     )
 }
 
+/// The path of the collection of `resource`.
+pub(crate) fn list_path(
+    client: &kube::Client,
+    resource: &ResourceRef,
+    namespace: Option<&str>,
+) -> String {
+    api(client, resource, namespace).resource_url().to_owned()
+}
+
 /// `Ok(None)` for a `404` (the resource is not served after all), the error otherwise.
 fn absent<T>(error: kube::Error) -> Result<Option<T>, ClusterError> {
     match ClusterError::from(error) {

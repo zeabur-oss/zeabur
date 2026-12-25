@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
 import { taskRunsQuery } from "@/api/queries"
-import { isUnread, type Schemas } from "@/api/client"
+import { reading, type Reading, isUnread, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { EmptyLine } from "@/components/empty-page"
 import { Ago, DayTime, More } from "@/components/bits"
@@ -49,12 +49,11 @@ const BARS = 14
 export function TaskActions({ project, service }: { project: string; service: Service }) {
   const gate = useGate(project, "changeServices")
   const planner = usePlanner(project, undefined, true)
-  const runs = useQuery(taskRunsQuery(project, service.name))
-  const going = (runs.data?.runs ?? []).filter((run) => run.status === "running")
+  const runs = reading(useQuery(taskRunsQuery(project, service.name)))
   return (
     <>
       <PauseButton service={service} gate={gate} planner={planner} />
-      <RunNowButton service={service} going={going} gate={gate} planner={planner} />
+      <RunNowButton service={service} runs={runs} gate={gate} planner={planner} />
       {planner.dialog}
     </>
   )
@@ -302,27 +301,38 @@ function PauseButton({
   )
 }
 
+/** What the task's overlap rule does with the runs that are going. */
+function overlapOf(service: Service, runs: Reading<Schemas.TaskRuns>) {
+  const rule = service.schedule?.concurrency
+  const going = runs.state === "known" ? runs.data.runs.filter((r) => r.status === "running") : []
+  return {
+    going,
+    skipped: rule === "forbid" && going.length > 0,
+    stops: rule === "replace" && going.length > 0,
+    waits: rule !== "allow" && runs.state === "loading",
+    unread: rule !== "allow" && runs.state === "failed",
+  }
+}
+
 /** Run now, as the task's overlap rule lets it: not while a run is going when it skips, and
  * saying which runs stop when it replaces. */
 function RunNowButton({
   service,
-  going,
+  runs,
   gate,
   planner,
 }: {
   service: Service
-  going: Run[]
+  runs: Reading<Schemas.TaskRuns>
   gate: Gate
   planner: Planner
 }) {
   const t = useT()
-  const concurrency = service.schedule?.concurrency
-  const skipped = concurrency === "forbid" && going.length > 0
-  const stops = concurrency === "replace" && going.length > 0
+  const { going, skipped, stops, waits, unread } = overlapOf(service, runs)
   const button = (
     <Button
       variant="secondary"
-      disabled={!gate.open || skipped}
+      disabled={!gate.open || skipped || waits}
       onClick={() =>
         planner.plan({
           title: t("tasks.runTitle", service.name),
@@ -338,7 +348,9 @@ function RunNowButton({
                   ),
                 ),
               ]
-            : undefined,
+            : unread
+              ? [t("tasks.runsUnread")]
+              : undefined,
         })
       }
     >

@@ -1,6 +1,7 @@
-//! A project's Other resources: a K8up `Schedule` that selects a volume is not one of them, and
-//! besides the project's own lists only the kinds the catalog declares are read. An object in
-//! Other resources has the columns `kubectl get` prints for its kind.
+//! A project's placement: a K8up `Schedule` that selects a volume is not in Other resources, and
+//! besides the project's own lists only the kinds the catalog declares and those of databases are
+//! read. An object in Other resources has the columns `kubectl get` prints for its kind. What a
+//! person may not read is unknown, not absent.
 
 #[cfg(test)]
 mod tests {
@@ -13,6 +14,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, PrinterColumn, State};
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
+    use zeabur_model::placement::{KindRef, ProjectPlacement, RootKind, UnplacedReason};
 
     use crate::common::send;
 
@@ -215,5 +217,64 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{placement}");
         assert_eq!(placement["columns"][0]["columns"][1]["name"], "Age");
         assert_eq!(placement["other"][0]["cells"], json!(["daily", "5h"]));
+    }
+
+    /// A database without dependents is listed, and a Secret that a workload the person may not
+    /// list could read has an unknown place.
+    #[tokio::test]
+    async fn objects_say_what_they_belong_to_and_what_could_not_be_read() {
+        let cluster = MemoryCluster::new(State {
+            served: vec![ServedResource::readable(
+                "postgresql.cnpg.io",
+                "v1",
+                "clusters",
+                "Cluster",
+                true,
+            )],
+            dynamic: vec![object(
+                json!({"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                       "metadata": {"name": "pg", "namespace": "shop", "uid": "u-pg"}}),
+            )],
+            forbidden_in_namespaces: ["cronjobs.batch".to_owned()].into(),
+            ..State::default()
+        });
+        cluster.update(|s| {
+            s.objects.insert(
+                "shop".to_owned(),
+                NamespaceObjects {
+                    namespace: "shop".to_owned(),
+                    config_maps: vec![
+                        serde_json::from_value(json!({
+                            "metadata": {"name": "settings", "namespace": "shop", "uid": "u-s"}
+                        }))
+                        .unwrap(),
+                    ],
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let app = zeabur_api::router(Arc::new(SingleCluster(Arc::new(cluster))));
+
+        let (status, body) = send(&app, "GET", "/api/v1/projects/shop/placement", None).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["errors"][0]["details"]["kind"], "cronjobs", "{body}");
+        let placement: ProjectPlacement = serde_json::from_value(body).unwrap();
+        let find = |name: &str| {
+            placement
+                .objects
+                .iter()
+                .find(|o| o.object.name == name)
+                .unwrap()
+        };
+        let database = find("pg");
+        assert_eq!(database.resource.as_deref(), Some("clusters"));
+        assert_eq!(database.roots[0].kind, RootKind::Database);
+        assert_eq!(
+            find("settings").unplaced.as_ref().unwrap().reason,
+            UnplacedReason::UnreadKinds {
+                kinds: vec![KindRef::new("batch", "CronJob")]
+            }
+        );
     }
 }

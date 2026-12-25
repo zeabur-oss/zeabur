@@ -408,6 +408,11 @@ pub enum Change {
         name: String,
         /// The edited object, YAML (JSON is YAML too).
         yaml: String,
+        /// The object as it was read when the edit began. What changed since stays, and the plan
+        /// is refused (`changed_since`) where that is a field the edit changes too. Without it,
+        /// the copy replaces the object as it is now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
         /// Take only `spec` from the copy, merged into the object's spec as a JSON merge patch
         /// (RFC 7386: a null removes a field), and keep the rest of the object, its metadata too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -446,8 +451,9 @@ pub enum Change {
     /// method and paths.
     SetBuild(SetBuildChange),
     /// Stop building a service (see the `built_service` module): delete the `Build` of its name
-    /// and the credentials Secret only it reads, pin each container that runs what it built to
-    /// that image's digest, and stop Keel when no other `Build` makes the service's images.
+    /// and the Secrets of its credentials and variables that only it reads, pin each container that
+    /// runs what it built to that image's digest, and stop Keel when no other `Build` makes the
+    /// service's images.
     #[serde(rename_all = "camelCase")]
     RemoveBuild {
         /// The service.
@@ -494,7 +500,8 @@ pub enum Change {
         /// With `owned`, for a workload: the objects to delete with it, from those the plan
         /// offers. When left out, the offered objects Zeabur made for the service, but a
         /// PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-        /// plan names it.
+        /// plan names it. For a MongoDB or an object store: the claims to delete with it, from
+        /// those that only have the name of one of its data claims.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with: Option<Vec<ObjectName>>,
     },
@@ -1745,7 +1752,8 @@ pub struct PlannedObject {
     pub uid: Option<String>,
     /// The write.
     pub write: Write,
-    /// For an object a `create` makes, the index of that change in the request.
+    /// For an object a `create` makes or an `edit` writes, the index of that change in the
+    /// request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<usize>,
     /// What kube-apiserver warned about when the plan dry-ran the write, or a Pod the write
@@ -2189,10 +2197,10 @@ pub enum Warning {
         reclaim_policy: Option<String>,
     },
     /// Deleting the service also deletes these objects: it made them and nothing else uses
-    /// them.
+    /// them, or the person chose them.
     #[serde(rename_all = "camelCase")]
     DeletesOwned {
-        /// The deleted workload.
+        /// The deleted workload, database or object store.
         target: ObjectName,
         /// The objects, in the order they are deleted.
         objects: Vec<ObjectName>,

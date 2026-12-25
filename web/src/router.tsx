@@ -70,8 +70,9 @@ import { route as settings } from "@/routes/settings.route"
 //   /projects/$project/settings/members        who can use the project, and with which API tokens
 //   /projects/$project/changes                 who changed what, by day; ?service=Kind/name
 //   /projects/$project/suggestions             settings the services lack; ?service=Kind/name
-//   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
-//                                              its YAML
+//   /projects/$project/objects                 Kubernetes objects by service, ?of=group/Kind/name
+//                                              the map of one, ?object=… a YAML, ?view=kinds the
+//                                              list by kind
 //   /projects/$project/create                  every way to deploy a service, with one search
 //   /projects/$project/create/template/$template
 //                                              the form that deploys or upgrades a template
@@ -82,8 +83,7 @@ import { route as settings } from "@/routes/settings.route"
 //                                              as #anchors
 //   /projects/$project/databases/$engine/$name one database an operator runs: ?tab=logs|
 //                                              connection|backups|files|settings (Overview when
-//                                              absent), its events (?tab=logs&source=events),
-//                                              and Settings' YAML view (?mode=yaml)
+//                                              absent), its events (?tab=logs&source=events)
 //   /projects/$project/object-storage/$name    one object store: ?tab=logs|connection|files|
 //                                              settings, Files with ?bucket= and ?prefix=
 //   /settings                                  personal preferences: language and theme

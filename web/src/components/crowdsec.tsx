@@ -36,7 +36,7 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 const FEW = 5
 const TIMES = ["always", "1", "30"] as const
 
-const healthOf = { works: "ok", noVisits: "ok", notAsked: "ok", recording: "warn" } as const
+const healthOf = { works: "ok", noVisits: "idle", notAsked: "idle", recording: "warn" } as const
 const hasHealth = (standing: Standing): standing is keyof typeof healthOf => standing in healthOf
 
 export function CrowdSec() {
@@ -73,7 +73,9 @@ function StandingRow({ state }: { state: Schemas.CrowdSec }) {
       ? t("crowdsec.works.why", new Intl.NumberFormat(locale).format(state.reading.lines))
       : standing === "notBlocking" && pulled
         ? t("crowdsec.notBlocking.since", formatAgo(pulled, locale))
-        : t(`crowdsec.${standing}.why`)
+        : standing === "unread"
+          ? t("crowdsec.unread.why", state.reading.answered, state.reading.nodes)
+          : t(`crowdsec.${standing}.why`)
   return (
     <Sheet>
       <Entry

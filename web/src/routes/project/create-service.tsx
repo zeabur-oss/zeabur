@@ -48,7 +48,12 @@ export function CreateServicePage() {
         <Viewer project={project} />
       ) : (
         <>
-          <Ways project={project} entries={addEntries(choices, t)} mayDeploy={choices.image} />
+          <Ways
+            project={project}
+            entries={addEntries(choices, t)}
+            unread={choices.unread}
+            mayDeploy={choices.image}
+          />
           {choices.yaml ? <FromYaml project={project} /> : null}
         </>
       )}
@@ -61,10 +66,12 @@ export function CreateServicePage() {
 function Ways({
   project,
   entries,
+  unread,
   mayDeploy,
 }: {
   project: string
   entries: AddEntry[]
+  unread?: Error
   mayDeploy: boolean
 }) {
   const t = useT()
@@ -97,7 +104,13 @@ function Ways({
       {target ? (
         <PastedTile project={project} entry={target} pasted={address} />
       ) : (
-        <Found project={project} entries={entries} mayDeploy={mayDeploy} query={query.trim()} />
+        <Found
+          project={project}
+          entries={entries}
+          unread={unread}
+          mayDeploy={mayDeploy}
+          query={query.trim()}
+        />
       )}
     </>
   )
@@ -125,11 +138,14 @@ function PastedTile({
 function Found({
   project,
   entries,
+  unread,
   mayDeploy,
   query,
 }: {
   project: string
   entries: AddEntry[]
+  /** Why databases or object storage may be missing among the entries. */
+  unread?: Error
   mayDeploy: boolean
   query: string
 }) {
@@ -144,7 +160,8 @@ function Found({
   )
   const services = found.filter((entry) => entry.group === "service")
   const data = found.filter((entry) => entry.group !== "service")
-  const nothing = found.length === 0 && templates.items.length === 0 && !templates.waiting
+  const nothing =
+    found.length === 0 && !unread && templates.items.length === 0 && !templates.waiting
   return (
     <>
       {services.length > 0 ? (
@@ -157,24 +174,7 @@ function Found({
           </div>
         </Group>
       ) : null}
-      {data.length > 0 ? (
-        <Group id="create-data" title={t("add.group.data")}>
-          <ClosedNote entries={data} />
-          <Cards>
-            {data.map((entry) => (
-              <ChoiceCard
-                key={entry.what}
-                testid={`${entryTestid(entry.what)}-tile`}
-                title={entry.label}
-                onClick={choose(entry)}
-              >
-                <span className="type-meta text-secondary">{t(`add.card.${entry.what}`)}</span>
-                {entry.why ? <Lacks>{entry.why}</Lacks> : null}
-              </ChoiceCard>
-            ))}
-          </Cards>
-        </Group>
-      ) : null}
+      <DataGroup project={project} entries={data} unread={unread} />
       {templates.items.length > 0 || templates.error ? (
         <Group id="create-apps" title={t("createService.apps")} count={templates.items.length}>
           {templates.error ? <Problem error={templates.error} /> : null}
@@ -185,6 +185,40 @@ function Found({
         {nothing ? t("createService.nothing", query) : null}
       </p>
     </>
+  )
+}
+
+/** The databases and object storage, with why some may be missing. */
+function DataGroup({
+  project,
+  entries,
+  unread,
+}: {
+  project: string
+  entries: AddEntry[]
+  unread?: Error
+}) {
+  const t = useT()
+  const choose = useChoose(project)
+  if (entries.length === 0 && !unread) return null
+  return (
+    <Group id="create-data" title={t("add.group.data")}>
+      <ClosedNote entries={entries} />
+      {unread ? <Problem error={unread} /> : null}
+      <Cards>
+        {entries.map((entry) => (
+          <ChoiceCard
+            key={entry.what}
+            testid={`${entryTestid(entry.what)}-tile`}
+            title={entry.label}
+            onClick={choose(entry)}
+          >
+            <span className="type-meta text-secondary">{t(`add.card.${entry.what}`)}</span>
+            {entry.why ? <Lacks>{entry.why}</Lacks> : null}
+          </ChoiceCard>
+        ))}
+      </Cards>
+    </Group>
   )
 }
 

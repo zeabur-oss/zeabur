@@ -15,6 +15,7 @@ use base64::Engine as _;
 use futures_util::StreamExt as _;
 use serde_json::{Value, json};
 use zeabur_core::problem::Status;
+use zeabur_kube::kind_schema::{Additional, GroupVersionKind, KindSchema, Schema};
 use zeabur_kube::{
     Cluster, ClusterError, ClusterExt as _, ObjectTarget, Preconditions, ResourceRef, WriteBody,
     WriteRequest,
@@ -663,4 +664,53 @@ pub(crate) async fn an_apply_conflicts_on_a_field_another_manager_owns_until_it_
         .write(&write(&target, WriteBody::Apply(body("slower")), false))
         .await
         .expect("Zeabur owns the field now");
+}
+
+/// The names of the schemas that `schema` refers to, itself and inside it.
+fn references(schema: &Schema) -> Vec<&str> {
+    let additional = match &schema.additional_properties {
+        Some(Additional::Schema(schema)) => Some(schema.as_ref()),
+        Some(Additional::Allowed(_)) | None => None,
+    };
+    schema
+        .properties
+        .values()
+        .chain(additional)
+        .chain(schema.items.as_deref())
+        .chain(&schema.all_of)
+        .chain(&schema.any_of)
+        .chain(&schema.one_of)
+        .flat_map(references)
+        .chain(schema.reference.as_deref())
+        .collect()
+}
+
+/// The cluster describes a kind with every schema it refers to, by the names of Kubernetes'
+/// published OpenAPI document, and says so when it does not know a kind.
+pub(crate) async fn a_kind_is_described_with_every_schema_it_refers_to(cluster: &impl Cluster) {
+    let kind = |kind: &str| GroupVersionKind {
+        group: "apps".to_owned(),
+        version: "v1".to_owned(),
+        kind: kind.to_owned(),
+    };
+    let KindSchema { root, defs } = cluster
+        .kind_schema(&kind("Deployment"))
+        .await
+        .expect("read the schema")
+        .expect("Deployment is described");
+
+    assert!(root.properties.contains_key("spec"), "{root:?}");
+    let container = &defs["io.k8s.api.core.v1.Container"];
+    assert_eq!(container.required, ["name"]);
+    assert_eq!(
+        container.properties["image"].type_.as_deref(),
+        Some("string")
+    );
+    assert!(container.properties["image"].description.is_some());
+    for reference in defs.values().chain([&root]).flat_map(references) {
+        let name = reference.strip_prefix("#/$defs/").expect(reference);
+        assert!(defs.contains_key(name), "{name} is not in $defs");
+    }
+    let unknown = cluster.kind_schema(&kind("Deploiement")).await;
+    assert_eq!(unknown.expect("read the schema"), None);
 }

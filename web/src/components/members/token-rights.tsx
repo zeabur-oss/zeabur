@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
-import { isStatus } from "@/api/client"
+import { isStatus, isUnread } from "@/api/client"
 import { tokenRightsQuery } from "@/api/members"
 import { bounded } from "@/components/plan/groups"
 import { Problem } from "@/components/problem"
@@ -10,12 +10,18 @@ import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { rightsLines, type TokenPlace } from "@/model/api-tokens"
 
-/** Nothing while the rights agree with the roles, or for a person who may not ask the cluster
- * what others can do. */
+/** Nothing while the rights agree with the roles. */
 export function TokenRights({ name }: { name: string }) {
   const t = useT()
-  const { data, error } = useQuery(tokenRightsQuery(name))
-  if (!data) return !error || isStatus(error, 403) ? null : <Problem error={error} />
+  const query = useQuery(tokenRightsQuery(name))
+  if (isUnread(query))
+    return isStatus(query.error, 403) ? (
+      <p className="text-sm text-secondary">{t("tokenRights.unread")}</p>
+    ) : (
+      <Problem error={query.error} />
+    )
+  const { data } = query
+  if (!data) return null
   if (data.places.length === 0 && data.notChecked === 0) return null
   return (
     <section aria-label={t("tokenRights.title")} className="flex flex-col gap-3 text-sm">
@@ -38,6 +44,7 @@ function Line({ names, place }: { names: string[]; place: TokenPlace }) {
   const where = names.length > 0 ? bounded(t, names).text : t("tokenRights.cluster")
   const acts = (list: TokenPlace["more"]) => list.map((act) => t(`tokenRights.${act}`))
   const outside = place.outside.map(({ kind, name }) => `${kind} ${name}`)
+  const groups = place.groups.map(({ kind, name }) => `${kind} ${name}`)
   const from = outside.length > 0 ? "outside" : "changed"
   return (
     <li className="flex items-start gap-2">
@@ -56,6 +63,11 @@ function Line({ names, place }: { names: string[]; place: TokenPlace }) {
         {outside.length > 0 ? (
           <span className="break-words text-secondary" translate="no">
             {bounded(t, outside).text}
+          </span>
+        ) : null}
+        {groups.length > 0 ? (
+          <span className="break-words text-secondary">
+            {t("tokenRights.groups", bounded(t, groups).text)}
           </span>
         ) : null}
       </div>

@@ -1,0 +1,75 @@
+// What the objects of a project belong to, as people know it: its services, databases and object
+// stores with their names, states and replicas.
+import { useQuery } from "@tanstack/react-query"
+import type { LinkProps } from "@tanstack/react-router"
+import { useMemo, type ReactNode } from "react"
+import DatabaseIcon from "~icons/ph/database"
+import HardDrivesIcon from "~icons/ph/hard-drives"
+
+import { databasesQuery, objectStorageQuery, projectQuery } from "@/api/queries"
+import { ServiceIcon } from "@/components/service-icon"
+import { refId, workloadRef, type Ref } from "@/lib/objects"
+import { databaseLink, objectStorageLink, serviceLink } from "@/lib/place"
+import { databaseRef, type Database } from "@/model/databases"
+import { storeRef, type ObjectStorage } from "@/model/object-storage"
+import { storeTitle } from "@/model/rename"
+import { serviceTitle, statusOf, type Health, type Service } from "@/model/service"
+
+export interface Root {
+  ref: Ref
+  title: string
+  icon: ReactNode
+  link: LinkProps
+  health: Health
+  pods: string[]
+}
+
+const names = (pods: readonly { name: string }[]) => pods.map((pod) => pod.name)
+
+const ofService = (project: string, service: Service): Root => ({
+  ref: workloadRef(service),
+  title: serviceTitle(service),
+  icon: <ServiceIcon service={service} />,
+  link: serviceLink(project, service),
+  health: statusOf(service).health,
+  pods: names(service.pods),
+})
+
+const ofDatabase = (project: string, database: Database): Root => ({
+  ref: databaseRef(database),
+  title: storeTitle(database),
+  icon: <DatabaseIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />,
+  link: databaseLink(project, database),
+  health: database.status.health,
+  pods: names(database.pods),
+})
+
+const ofStore = (project: string, store: ObjectStorage): Root => ({
+  ref: storeRef(store),
+  title: storeTitle(store),
+  icon: <HardDrivesIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />,
+  link: objectStorageLink(project, store),
+  health: store.status.health,
+  pods: names(store.pods),
+})
+
+export type Roots = Map<string, Root>
+
+/** The services, databases and object stores of the project by `refId`. */
+export function useRoots(project: string): Roots {
+  const services = useQuery({ ...projectQuery(project), select: undefined }).data?.services
+  const databases = useQuery(databasesQuery(project)).data?.items
+  const stores = useQuery(objectStorageQuery(project)).data?.items
+  return useMemo(() => {
+    const all = [
+      ...(services ?? []).map((service) => ofService(project, service)),
+      ...(databases ?? []).map((database) => ofDatabase(project, database)),
+      ...(stores ?? []).map((store) => ofStore(project, store)),
+    ]
+    return new Map(all.map((root) => [refId(root.ref), root]))
+  }, [project, services, databases, stores])
+}
+
+/** What runs a replica. */
+export const rootOf = (roots: Roots, pod: string): Root | undefined =>
+  [...roots.values()].find(({ pods }) => pods.includes(pod))

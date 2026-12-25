@@ -17,7 +17,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 };
 use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, ResourceRef};
 use zeabur_model::WorkloadKind;
-use zeabur_model::node_match::selector_matches;
+use zeabur_model::node_match::usable_on;
 use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco};
 use zeabur_plan::json::read_at;
 use zeabur_plan::servers::{Server, ServerChoice, choice_of, goes_everywhere};
@@ -418,22 +418,10 @@ async fn data_on(
             volumes.insert(name, volume);
         }
     }
-    let empty = BTreeMap::new();
-    let fits = |volume: &PersistentVolume, node: &Node| {
-        let required = volume
-            .spec
-            .as_ref()
-            .and_then(|s| s.node_affinity.as_ref()?.required.as_ref());
-        required.is_none_or(|selector| {
-            let labels = node.metadata.labels.as_ref().unwrap_or(&empty);
-            let name = node.metadata.name.as_deref().unwrap_or_default();
-            selector_matches(selector, labels, name)
-        })
-    };
     let mut with_data = nodes.iter().filter(|node| {
         replicas.iter().any(|claims| {
             let mut volumes = claims.iter().filter_map(|c| volumes.get(c));
-            volumes.all(|volume| fits(volume, node))
+            volumes.all(|volume| usable_on(volume, node))
         })
     });
     let only = with_data.next().filter(|_| nodes.len() > 1);

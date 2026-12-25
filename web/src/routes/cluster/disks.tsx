@@ -1,26 +1,34 @@
 // Cluster → Disks: which server runs out of space, and which disks are on it.
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate, useSearch } from "@tanstack/react-router"
+import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { nodesQuery } from "@/api/queries"
-import { useGate } from "@/components/gate"
+import { isUnread, shownData, type Schemas } from "@/api/client"
+import { clusterDisksQuery, nodesQuery, projectsQuery } from "@/api/queries"
+import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RefusedKinds } from "@/components/refused"
+import { UnreadKinds } from "@/components/refused"
+import { FoldedRows, Section } from "@/components/section"
 import { VolumeUseMissing } from "@/components/volume-use"
 import { useT } from "@/i18n"
+import { unreadError } from "@/lib/status"
+import { clusterDisks, type ClusterDisk } from "@/model/cluster-disks"
 import { isOn } from "@/model/disk"
-import { diskName, sharedServer } from "@/model/project-disks"
+import { projectTitle, readable } from "@/model/project"
+import { diskName, sharedServer, withoutPod } from "@/model/project-disks"
 import { serviceTitle } from "@/model/service"
+import { missingReason } from "@/model/volume-use"
 import { DiskFilters } from "@/routes/cluster/disk-filters"
+import { DiskOfProject } from "@/routes/cluster/disk-of-project"
 import { DiskWarnings, ServerRooms, serverDisks } from "@/routes/cluster/disks-head"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { useClusterDisks, type ClusterDisk } from "@/routes/cluster/use-cluster-disks"
 import { DiskList } from "@/routes/project/disk-list"
-import { OpenedDisk } from "@/routes/project/disk-opened"
 import { DiskResults } from "@/routes/project/disks"
 import type { ClusterDisksSearch } from "@/routes/search"
+
+/** More projects than this fold. */
+const PROJECTS = 10
 
 export function ClusterDisksPage() {
   return (
@@ -34,15 +42,17 @@ const nameOf = (shown: Parameters<typeof diskName>[0]) => diskName(shown, servic
 
 function Disks() {
   const nodes = useQuery(nodesQuery)
+  const disks = shownData(useQuery(clusterDisksQuery))?.disks
   const navigate = useNavigate({ from: "/cluster/disks" })
   const servers = serverDisks(nodes.data?.items ?? [])
   const choose = (server: string) => {
-    void navigate({ search: (s) => ({ ...s, server, unused: undefined }), replace: true })
+    void navigate({ search: (s) => ({ ...s, server, withoutPod: undefined }), replace: true })
     document.getElementById("disk-all")?.scrollIntoView({ block: "start" })
   }
+  const chooses = servers.length > 1 && !unreadError(disks)
   return (
     <>
-      <DiskWarnings choose={servers.length > 1 ? choose : undefined} />
+      <DiskWarnings choose={chooses ? choose : undefined} />
       <ServerRooms servers={servers} />
       <AllDisks servers={servers.map((s) => s.name)} />
     </>
@@ -59,41 +69,62 @@ const searched = (shown: ClusterDisk) =>
     .join(" ")
     .toLowerCase()
 
-function matching(disks: ClusterDisk[], { q, server, unused }: ClusterDisksSearch) {
+/** Whether it is known of each disk without a service or database if a Pod mounts it. */
+const podsRead = (disks: readonly ClusterDisk[]) =>
+  disks.every((d) => d.component || d.kind !== "other" || d.mounted !== undefined)
+
+function matching(disks: ClusterDisk[], { q, server, ...only }: ClusterDisksSearch) {
   const needle = q?.trim().toLowerCase()
   return disks.filter(
     (d) =>
       (!needle || searched(d).includes(needle)) &&
       (!server || isOn(d.disk.place, server)) &&
-      (!unused || d.kind === "unused"),
+      (!only.withoutPod || withoutPod(d)),
   )
 }
 
 function AllDisks({ servers }: { servers: string[] }) {
   const t = useT()
-  const read = useClusterDisks()
+  const query = useQuery(clusterDisksQuery)
+  if (query.isPending) return <LoadingRows label={t("common.loading")} rows={4} />
+  if (isUnread(query)) return <Problem error={query.error} />
+  const { data } = query
+  return "error" in data.disks ? (
+    <ByProject />
+  ) : (
+    <DiskTable servers={servers} read={data} rows={data.disks.items} />
+  )
+}
+
+function DiskTable({
+  servers,
+  read,
+  rows,
+}: {
+  servers: string[]
+  read: Schemas.ClusterDisks
+  rows: Schemas.ClusterDisk[]
+}) {
+  const t = useT()
   const search = useSearch({ from: "/cluster/disks" })
   const navigate = useNavigate()
   const [selected, setSelected] = useState<{ disk: ClusterDisk; open: boolean }>()
-  if (read.pending) return <LoadingRows label={t("common.loading")} rows={4} />
-  const { disks } = read
+  const disks = clusterDisks(rows, read.classes)
   const found = matching(disks, search)
-  // The drawer follows what is read now, not what was read when it opened.
-  const opened = disks.find(
-    (d) => d.project === selected?.disk.project && d.key === selected.disk.key,
-  )
+  const measurable = disks.filter(({ disk }) => !disk.unlimited).map(({ disk }) => disk.fill)
+  const usage = read.usageError ? { error: read.usageError } : { items: [] }
   return (
     <section aria-labelledby="disk-all" className="flex min-w-0 flex-col gap-3">
       <DiskFilters
         servers={servers}
-        unused={disks.filter((d) => d.kind === "unused").length}
+        withoutPod={podsRead(disks) ? disks.filter(withoutPod).length : undefined}
         search={search}
       />
       <Unread read={read} />
       <DiskResults
         total={disks.length}
         found={found.length}
-        complete={read.complete}
+        complete={!read.partial}
         none={{ title: t("disk.cluster.none") }}
         query={search.q}
         onClear={() => void navigate({ to: "/cluster/disks", replace: true })}
@@ -111,28 +142,26 @@ function AllDisks({ servers }: { servers: string[] }) {
           onOpen={(disk) => setSelected({ disk, open: true })}
         />
       </DiskResults>
-      {disks.length > 0 ? <VolumeUseMissing reason={read.missing} /> : null}
-      {opened && selected ? (
-        <Opened
-          key={`${opened.project}/${opened.key}`}
-          shown={opened}
-          read={read}
+      {disks.length > 0 ? <VolumeUseMissing reason={missingReason(usage, measurable)} /> : null}
+      {selected ? (
+        <DiskOfProject
+          key={`${selected.disk.project}/${selected.disk.key}`}
+          shown={selected.disk}
+          name={nameOf(selected.disk)}
           open={selected.open}
-          onClose={() => setSelected({ disk: selected.disk, open: false })}
+          onClose={() => setSelected({ ...selected, open: false })}
         />
       ) : null}
     </section>
   )
 }
 
-/** A read that failed is said, so that a short list is not taken for all of them. */
-function Unread({ read }: { read: ReturnType<typeof useClusterDisks> }) {
+/** A list that was refused or cut is said. */
+function Unread({ read }: { read: Schemas.ClusterDisks }) {
   const t = useT()
   return (
     <>
-      {read.error ? <Problem error={read.error} /> : null}
-      <RefusedKinds errors={read.refusals} line />
-      {read.complete ? null : <p className="type-body text-secondary">{t("data.unread")}</p>}
+      <UnreadKinds errors={read.errors} />
       {read.partial ? (
         <p className="type-body text-secondary">{t("disk.cluster.partial")}</p>
       ) : null}
@@ -140,28 +169,33 @@ function Unread({ read }: { read: ReturnType<typeof useClusterDisks> }) {
   )
 }
 
-function Opened({
-  shown,
-  read,
-  open,
-  onClose,
-}: {
-  shown: ClusterDisk
-  read: ReturnType<typeof useClusterDisks>
-  open: boolean
-  onClose: () => void
-}) {
-  const gate = useGate(shown.project, "changeServices")
-  const mine = read.of(shown.project)
+/** For someone who may not list the disks of every project at once: the way to each project's. */
+function ByProject() {
+  const t = useT()
+  const projects = readable(useQuery(projectsQuery).data?.items ?? []).filter((p) => p.adopted)
   return (
-    <OpenedDisk
-      shown={shown}
-      project={shown.project}
-      storage={mine?.storage}
-      missing={mine?.missing}
-      mayChange={gate.open}
-      open={open}
-      onClose={onClose}
-    />
+    <>
+      <p className="type-body text-secondary">{t("disk.cluster.refused")}</p>
+      {projects.length > 0 ? (
+        <Section id="disk-projects" title={t("disk.cluster.byProject")}>
+          <FoldedRows items={projects} limit={PROJECTS} keyOf={(project) => project.name}>
+            {(project) => (
+              <GroupRow
+                title={
+                  <Link
+                    to="/projects/$project/data"
+                    params={{ project: project.name }}
+                    className="hover:underline"
+                    translate="no"
+                  >
+                    {projectTitle(project, project.name)}
+                  </Link>
+                }
+              />
+            )}
+          </FoldedRows>
+        </Section>
+      ) : null}
+    </>
   )
 }

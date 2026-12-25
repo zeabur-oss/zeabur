@@ -56,3 +56,29 @@ export function parseObjectKey(key: string): ObjectAddress | undefined {
   const [group, version, resource, name] = parts as [string, string, string, string]
   return { group: group === "core" ? "" : group, version, resource, name }
 }
+
+/** An object by its kind, as the server's placement names it. */
+export interface Ref {
+  group: string
+  kind: string
+  name: string
+}
+
+export const refId = (ref: Ref) => `${ref.group}/${ref.kind}/${ref.name}`
+export const sameRef = (a: Ref, b: Ref) => refId(a) === refId(b)
+
+/** `group/Kind/name` (`core` for the core group), the Objects page's `?of=`. */
+export const refKey = (ref: Ref) => [ref.group || "core", ref.kind, ref.name].join("/")
+
+export function parseRefKey(key: string): Ref | undefined {
+  const [group, kind, name, ...more] = key.split("/")
+  if (!group || !kind || !name || more.length > 0) return undefined
+  return { group: group === "core" ? "" : group, kind, name }
+}
+
+/** A service by its workload. */
+export const workloadRef = ({ kind, name }: { kind: string; name: string }): Ref => ({
+  group: addressOf(kind, name)?.group ?? "",
+  kind,
+  name,
+})

@@ -503,6 +503,12 @@ pub fn accepted(status: &HttpRouteStatusParents) -> Option<&HttpRouteCondition> 
         .find(|c| c.r#type == "Accepted")
 }
 
+/// The condition with which the parent refuses the route or one of its backends.
+fn refused_by(status: &HttpRouteStatusParents) -> Option<&HttpRouteCondition> {
+    let mut conditions = status.conditions.iter().flatten();
+    conditions.find(|c| c.refuses(&["Accepted", "ResolvedRefs"]))
+}
+
 /// What Zeabur asks of an `HTTPRoute`.
 pub trait HttpRouteExt {
     /// The route's name; empty when it has none (kube-apiserver never returns such an object).
@@ -534,6 +540,19 @@ pub trait HttpRouteExt {
     /// nothing about where the route attaches
     /// (<https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#routeparentstatus>).
     fn gateway_parent_statuses(&self) -> impl Iterator<Item = &HttpRouteStatusParents>;
+
+    /// Why no Gateway serves the route: the first condition that refuses it. `None` when one
+    /// Gateway accepts it with all its backends, whatever another says, or when none refuses it.
+    fn refusal(&self) -> Option<&HttpRouteCondition> {
+        let serves = |status: &HttpRouteStatusParents| {
+            accepted(status).is_some_and(|c| c.status == ConditionStatus::True)
+                && refused_by(status).is_none()
+        };
+        if self.gateway_parent_statuses().any(serves) {
+            return None;
+        }
+        self.gateway_parent_statuses().find_map(refused_by)
+    }
 
     /// Whether the route sends to a Service of its own namespace that `is_one` accepts by name.
     fn routes_to(&self, is_one: impl FnMut(&str) -> bool) -> bool {
