@@ -225,7 +225,7 @@ pub(crate) async fn run(args: &DoctorArgs, format: Format) -> Result<ExitCode, F
         .await
         .map_err(|error| Failure::cannot_check(format!("cannot use the kubeconfig: {error}")))?;
     let api = InProcess::with_client(cluster.clone(), zeabur_api::Settings::default());
-    let report = examine(&api, &cluster)
+    let report = examine(&api, &cluster, &kubectl(args.context.as_deref()))
         .await
         .map_err(|problem| examine_failure(&problem))?;
     match format {
@@ -239,9 +239,22 @@ pub(crate) async fn run(args: &DoctorArgs, format: Format) -> Result<ExitCode, F
     Ok(ExitCode::from(report.exit_code()))
 }
 
+/// `kubectl` for the cluster of `context`, in single quotes for a shell. Without a context it is
+/// the current one, as for this command.
+fn kubectl(context: Option<&str>) -> String {
+    context.map_or_else(
+        || "kubectl".to_owned(),
+        |context| format!("kubectl --context '{}'", context.replace('\'', r"'\''")),
+    )
+}
+
 /// Every check; `Err` with the API's problem when the cluster does not even say who the person
-/// is.
-async fn examine(api: &InProcess, cluster: &dyn Cluster) -> Result<Report, Box<Problem>> {
+/// is. The commands of a fix start with `kubectl`.
+async fn examine(
+    api: &InProcess,
+    cluster: &dyn Cluster,
+    kubectl: &str,
+) -> Result<Report, Box<Problem>> {
     let whoami: WhoAmI = api.get("/api/v1/whoami").await?;
     let zeabur_identity_kinds = format!(
         "/api/v1/projects/{ZEABUR_IDENTITY_NAMESPACE}/objects?kinds={ZEABUR_IDENTITY_GROUP}/oauthclients"
@@ -255,7 +268,7 @@ async fn examine(api: &InProcess, cluster: &dyn Cluster) -> Result<Report, Box<P
         api.get::<ObjectList>(&zeabur_identity_kinds),
         api.get::<ProjectNamespace>(&zeabur_identity_namespace),
         zeabur_dashboard(api),
-        setup_rights(cluster),
+        setup_rights(cluster, kubectl),
     );
     let client_kind = kinds.as_ref().ok().and_then(|list| {
         list.items
@@ -293,7 +306,7 @@ async fn examine(api: &InProcess, cluster: &dyn Cluster) -> Result<Report, Box<P
         let identity = zeabur_identity_user(&whoami, installed.status == Status::Ok);
         checks.extend([
             installed,
-            zeabur_identity_client(client.as_ref()),
+            zeabur_identity_client(client.as_ref(), kubectl),
             identity,
             zeabur_identity_issuer_trust(),
         ]);
@@ -558,7 +571,7 @@ type SetupBinding = zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRoleBinding;
 ///
 /// The Job deletes its `ClusterRoleBinding` as its last step. The binding stays when the Job
 /// fails, and Zeabur has no right to delete it, so the person does.
-async fn setup_rights(cluster: &dyn Cluster) -> Check {
+async fn setup_rights(cluster: &dyn Cluster, kubectl: &str) -> Check {
     const NAME: &str = "setup-rights";
     let bindings = match cluster.list::<SetupBinding>(None).await {
         Ok(bindings) => bindings,
@@ -587,7 +600,7 @@ async fn setup_rights(cluster: &dyn Cluster) -> Check {
                 "ClusterRoleBinding {name} is left over from the installation: Job \
                  {namespace}/{name} {ended}"
             ));
-            check.add_fix(&format!("kubectl delete clusterrolebinding {name}"));
+            check.add_fix(&format!("{kubectl} delete clusterrolebinding {name}"));
         } else {
             check.findings.push(format!(
                 "the installation is not done yet: Job {namespace}/{name} is still running"
@@ -739,7 +752,10 @@ fn zeabur_identity_installed(
 }
 
 /// The `OAuthClient` `zeabur` exists and gets tokens for kube-apiserver.
-fn zeabur_identity_client(answer: Option<&Result<ObjectDocument, Box<Problem>>>) -> Check {
+fn zeabur_identity_client(
+    answer: Option<&Result<ObjectDocument, Box<Problem>>>,
+    kubectl: &str,
+) -> Check {
     const NAME: &str = "zeabur-identity-client";
     let mut check = Check::new(NAME);
     let document = match answer {
@@ -758,7 +774,7 @@ fn zeabur_identity_client(answer: Option<&Result<ObjectDocument, Box<Problem>>>)
             check.add_fix(&format!(
                 "zeabur-identityctl client create {ZEABUR_CLIENT} --type confidential \
                  --audience {KUBERNETES_AUDIENCE} --redirect-uri https://<Zeabur's host>/auth/callback \
-                 | kubectl apply -f -"
+                 | {kubectl} apply -f -"
             ));
             return check;
         }
@@ -1002,7 +1018,7 @@ mod tests {
     }
 
     async fn report(cluster: &MemoryCluster) -> Report {
-        examine(&api(cluster), cluster).await.unwrap()
+        examine(&api(cluster), cluster, "kubectl").await.unwrap()
     }
 
     fn check<'a>(report: &'a Report, name: &str) -> &'a Check {
@@ -1075,7 +1091,7 @@ mod tests {
 
         let cluster = cluster("v1.33.9+k3s1");
         refuse_capabilities(&cluster);
-        let report = examine(&api(&cluster), &cluster).await.unwrap();
+        let report = examine(&api(&cluster), &cluster, "kubectl").await.unwrap();
         assert_eq!(status(&report, "cluster-version"), Status::Critical);
         assert_eq!(report.exit_code(), 2);
     }
@@ -1437,6 +1453,20 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_command_of_a_fix_names_the_context_that_was_examined() {
+        let cluster = installed(vec![setup_binding("zeabur", "zeabur-components")]);
+        let report = examine(&api(&cluster), &cluster, &kubectl(Some("it's production")))
+            .await
+            .unwrap();
+        assert_eq!(
+            check(&report, "setup-rights").fix.as_deref(),
+            Some(
+                r"kubectl --context 'it'\''s production' delete clusterrolebinding zeabur-components"
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn a_set_up_job_that_runs_keeps_its_rights() {
         let cluster = installed(vec![
             setup_binding("zeabur", "zeabur-components"),
@@ -1503,7 +1533,7 @@ mod tests {
 
         // No answer to who the person is: the cluster cannot be reached.
         assert!(
-            examine(&InProcess::new(Router::new()), &cluster)
+            examine(&InProcess::new(Router::new()), &cluster, "kubectl")
                 .await
                 .is_err()
         );
