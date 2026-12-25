@@ -286,6 +286,7 @@ function DiagnosisActions({
 /** Whether the replicas' logs can say more; they know nothing of a build or of the way to them. */
 const aboutReplicas = (d: Diagnosis) => d.remedy !== "setNetworking" && d.remedy !== "readBuild"
 
+/** Copies the diagnosis, in a row that wraps: what is in the text goes under the row's buttons. */
 function CopyDiagnosis({
   d,
   service,
@@ -298,18 +299,25 @@ function CopyDiagnosis({
   const t = useT()
   const write = useSentence()
   return (
-    <CopyText
-      {...look}
-      value={async () => {
-        try {
-          const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
-          return writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence))
-        } catch {
-          return diagnosisText(t, write, d, service, project)
-        }
-      }}
-      label={t("diagnosis.copy")}
-    />
+    <>
+      <CopyText
+        {...look}
+        value={async () => {
+          try {
+            const bundle = await queryClient.query(
+              evidenceQuery(project, service.kind, service.name),
+            )
+            return writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence))
+          } catch {
+            return diagnosisText(t, write, d, service, project)
+          }
+        }}
+        label={t("diagnosis.copy")}
+      />
+      <span className="order-last w-32 min-w-full type-meta text-muted-foreground">
+        {t("diagnosis.copyNote")}
+      </span>
+    </>
   )
 }
 

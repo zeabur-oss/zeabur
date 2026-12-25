@@ -83,6 +83,31 @@ test("the evidence of a cause opens beside the page", async ({ page }) => {
   await expect(drawer.getByRole("button", { name: "Terminal" })).toBeVisible()
 })
 
+test("wherever the diagnosis can be copied, the page says that logs come with it", async ({
+  page,
+}) => {
+  const note = "logs are copied as they are"
+  await page.route(
+    "**/api/v1/projects/shop",
+    change<Schemas.ProjectDocument>((body) => {
+      for (const s of body.services)
+        for (const d of s.diagnoses ?? []) {
+          d.causeUnknown = false
+          d.fault.fixer = "clusterAdmin"
+        }
+    }),
+  )
+  await page.goto(service("worker"))
+  await expect(status(page).getByRole("button", { name: "Copy diagnosis" })).toBeVisible()
+  await expect(status(page)).toContainText(note)
+  await status(page).getByRole("button", { name: "Why and what to do" }).click()
+  const drawer = page.getByRole("dialog", { name: "worker keeps crashing and restarting." })
+  await expect(drawer).toContainText(note)
+  await page.keyboard.press("Escape")
+  await page.locator("main header").first().getByRole("button", { name: "More" }).click()
+  await expect(page.getByRole("menuitem", { name: /^Copy diagnosis/ })).toContainText(note)
+})
+
 test("a failure without a known cause shows the change before it and offers to undo it", async ({
   page,
 }) => {

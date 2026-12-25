@@ -4919,6 +4919,7 @@ export const zhCN: Messages = {
   "fixer.clusterAdmin": "这需要集群管理员处理。",
   "fixer.clusterAdmin.lead": "这需要集群管理员处理：",
   "diagnosis.copy": "复制诊断",
+  "diagnosis.copyNote": "设置里的变量值会隐藏，但日志会原样复制，粘贴前先看一遍。",
   "diagnosis.copyFailed": "无法复制诊断，请重试。",
   "wrongPort.use": (port) => `改用端口 ${port}`,
   "wrongPort.plan": (service, port) => `${service} 改用端口 ${port}`,

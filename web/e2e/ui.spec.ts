@@ -286,7 +286,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   // The menu holds actions; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
     /^Refresh/,
-    "Copy diagnosis",
+    /^Copy diagnosis/,
     "Copy name for kubectl",
     "Delete service",
   ])

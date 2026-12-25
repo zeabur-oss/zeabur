@@ -511,7 +511,12 @@ function ServiceActions({
           <RefreshItem project={project} updatedAt={updatedAt} />
           <MenuItem onClick={onCopyDiagnosis}>
             <CopyIcon aria-hidden="true" />
-            {t("diagnosis.copy")}
+            <span className="flex min-w-0 flex-col gap-0.5">
+              {t("diagnosis.copy")}
+              <span className="max-w-64 type-meta whitespace-normal">
+                {t("diagnosis.copyNote")}
+              </span>
+            </span>
           </MenuItem>
           <MenuItem onClick={onCopyName}>
             <CopyIcon aria-hidden="true" />
