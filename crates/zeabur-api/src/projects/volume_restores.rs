@@ -508,6 +508,24 @@ mod tests {
     }
 
     #[test]
+    fn a_pod_uses_the_claim_of_its_generic_ephemeral_volume() {
+        let pod = json!({ "metadata": { "name": "job-0", "namespace": "shop" },
+            "spec": { "containers": [], "volumes": [
+                { "name": "scratch", "ephemeral": { "volumeClaimTemplate": { "spec": {} } } },
+            ] } });
+        let snapshot = zeabur_graph::Snapshot {
+            pods: vec![serde_json::from_value(pod).unwrap()],
+            ..zeabur_graph::Snapshot::default()
+        };
+        let users = |claim: &str| -> Vec<String> {
+            let users = users_of(&snapshot, claim);
+            users.into_iter().map(|user| user.name).collect()
+        };
+        assert_eq!(users("job-0-scratch"), ["job-0"]);
+        assert!(users("scratch").is_empty());
+    }
+
+    #[test]
     fn only_a_job_that_runs_or_can_run_blocks_a_restore() {
         let ended = |kind: &str| json!({ "conditions": [{ "type": kind, "status": "True" }] });
         for (kind, object, expected) in [

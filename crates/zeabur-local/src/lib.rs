@@ -13,6 +13,7 @@ pub mod telemetry;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 /// A kubeconfig file, read with `Kubeconfig::read_from`, for [`start_from`].
@@ -28,6 +29,9 @@ use zeabur_core::crypto::RandomError;
 use zeabur_kube::{Cluster, ClusterError, ConnectError, UserClient};
 
 use crate::telemetry::Local;
+
+/// How long a stop waits for open connections. A log stream never closes by itself.
+const STOP_LIMIT: Duration = Duration::from_secs(5);
 
 /// Why the local service did not start, or stopped with an error.
 #[derive(Debug, thiserror::Error)]
@@ -74,7 +78,7 @@ impl Running {
         &self.username
     }
 
-    /// Stops the service and waits until its open connections close.
+    /// Stops the service and waits until its open connections close, for at most 5 seconds.
     ///
     /// # Errors
     ///
@@ -82,9 +86,10 @@ impl Running {
     pub async fn stop(self) -> Result<(), ServiceError> {
         let Self { shutdown, task, .. } = self;
         drop(shutdown);
-        match task.await {
-            Ok(served) => served.map_err(ServiceError::Serve),
-            Err(join) => Err(ServiceError::Serve(io::Error::other(join))),
+        match tokio::time::timeout(STOP_LIMIT, task).await {
+            Ok(Ok(served)) => served.map_err(ServiceError::Serve),
+            Ok(Err(join)) => Err(ServiceError::Serve(io::Error::other(join))),
+            Err(_elapsed) => Ok(()),
         }
     }
 }
@@ -256,6 +261,40 @@ mod tests {
 
         running.stop().await.unwrap();
         assert!(TcpStream::connect(&authority).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn stop_ends_while_a_request_is_open() {
+        let cluster = MemoryCluster::new(State::default());
+        let running = start_with(Arc::new(cluster), Settings::default(), &Local::default())
+            .await
+            .unwrap();
+        let (authority, launch) = running
+            .url()
+            .strip_prefix("http://")
+            .and_then(|rest| rest.split_once('/'))
+            .unwrap();
+        let (_, answer) = get(authority, &format!("/{launch}"), None).await;
+        let cookie = session_cookie(&answer);
+        // The server asks for the body once the handler reads it, and the body never comes.
+        let request = format!(
+            "POST /api/v1/cluster/store-fences/zeabur-log-store/apply HTTP/1.1\r\n\
+             Host: {authority}\r\nOrigin: http://{authority}\r\nCookie: {cookie}\r\n\
+             Zeabur-Request: 1\r\n\
+             Content-Type: application/json\r\nContent-Length: 2\r\n\
+             Expect: 100-continue\r\n\r\n"
+        );
+        let mut open = TcpStream::connect(authority).await.unwrap();
+        open.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = [0; 12];
+        open.read_exact(&mut answer).await.unwrap();
+        assert_eq!(String::from_utf8_lossy(&answer), "HTTP/1.1 100");
+
+        tokio::time::pause();
+        tokio::time::timeout(Duration::from_secs(60), running.stop())
+            .await
+            .expect("the service still waits for the open request")
+            .unwrap();
     }
 
     #[tokio::test]
