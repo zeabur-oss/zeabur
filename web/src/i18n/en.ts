@@ -360,6 +360,73 @@ export const en = {
   "node.words": (words: string[]) => capital(words.join(", ").toLowerCase()),
   "node.view": (node: string) => `View ${node}`,
   "node.notFound": (node: string) => `The cluster has no server named ${node}.`,
+  "addServer.title": "Add server",
+  "addServer.waiting": "Waiting for the new server to join",
+  "addServer.starting": (name: string) => `${name} has joined and is starting`,
+  "addServer.joined": (name: string) => `${name} has joined the cluster`,
+  "addServer.done": "Done",
+  "addServer.kubesolo":
+    "KubeSolo runs on one server. To use more servers, set up a K3s or RKE2 cluster and move your services to it.",
+  "addServer.provider":
+    "Add the server with the tool that set up this cluster. If a cloud provider runs the cluster, add a node in the provider's console. The new server shows here once it joins.",
+  "addServer.way": "How to add it",
+  "addServer.way.commands": "Run commands",
+  "addServer.way.agent": "AI agent",
+  "addServer.way.other": "Not set up by Zeatend",
+  "addServer.other": (distribution: string) =>
+    `If you didn't set up this cluster with Zeatend, follow ${distribution}'s own steps. The new server shows here once it joins.`,
+  "addServer.other.docs": (distribution: string) => `Add a server to ${distribution}`,
+  "addServer.prepare": "Prepare the new server",
+  "addServer.near": "Use the same provider and region as your other servers",
+  "addServer.near.why": "Servers that are far apart make the cluster slow.",
+  "addServer.ports": "Open these ports between the servers",
+  "addServer.ports.toServers": (server: string, ports: string) => `To ${server}: ${ports}`,
+  "addServer.ports.toManagers": (ports: string) =>
+    `To each server that manages the cluster, the new one included: ${ports}`,
+  "addServer.ports.everyNode": (ports: string) => `Between all servers: ${ports}`,
+  "addServer.ports.managers": (ports: string) =>
+    `Between the servers that manage the cluster: ${ports}`,
+  "addServer.ports.overlay": (port: string) => `Don't open ${port} to the internet`,
+  "addServer.existing": (server: string) => `SSH address of ${server}`,
+  "addServer.addressUse": "Only fills in the text below. Zeabur doesn't store it.",
+  "addServer.next": "SSH address of the new server",
+  "addServer.badAddress":
+    "Enter an address such as root@203.0.113.20, or a name from your SSH config",
+  "addServer.role": "What it is for",
+  "addServer.role.worker": "Run services",
+  "addServer.role.worker.hint": "Right for most cases.",
+  "addServer.role.server": "Run services and manage the cluster",
+  "addServer.role.server.hint":
+    "With three of these, the cluster can still start and move services when one goes down.",
+  "addServer.etcd": "Move the cluster's data to etcd first",
+  "addServer.etcd.why":
+    "This cluster keeps its data in SQLite, so only one server can manage it. The move can't be undone, so back up first.",
+  "addServer.etcd.docs": "How to move it",
+  "addServer.etcd.anchor": "add-k3s-servers",
+  "addServer.prompt": "Paste into Claude Code or Codex",
+  "addServer.prompt.where": "Run it on a computer that can reach both servers over SSH.",
+  "addServer.run": "Run these on your computer",
+  "addServer.install": "Install Zeatend on the new server",
+  "addServer.install.note": (server: string, arch: string) =>
+    `This copies the same version from ${server}. The new server needs the same kind of processor (${arch}).`,
+  "addServer.install.docs": "Different processor? Download Zeatend instead",
+  "addServer.send": "Send the join settings",
+  "addServer.send.note":
+    "The settings hold a token. They go straight to the new server and don't show on the screen.",
+  "addServer.join": "Check, then join",
+  "addServer.join.note":
+    "The first command only checks the ports and the system. Run the second one if nothing failed.",
+  "addServer.size": (cores: string, memory: string) => `${cores} cores and ${memory} of memory`,
+  "addServer.after": "What comes next",
+  "addServer.revoke": "Revoke the join token",
+  "addServer.revoke.how":
+    "Run the revoke command that step 2 printed. If you don't, the token expires after 1 hour.",
+  "addServer.stay": "Running services stay where they are",
+  "addServer.stay.how": (name: string) =>
+    `New replicas can use ${name}. A service may also move there when you restart it.`,
+  "addServer.loss": "Services can still stop when a server goes down",
+  "addServer.loss.how":
+    "To lower the risk, run at least 2 replicas on different servers, and keep a copy of the volume on another server.",
   "server.noNew": "No new replicas are placed here",
   "server.kept": "The running ones stay.",
   "server.leaving": (n: number) =>
@@ -772,13 +839,10 @@ export const en = {
   "resource.unusedCount": (n: number) => `${n} unused`,
 
   // Services table
-  "table.service": "Service",
   "table.status": "Status",
-  "table.restarts": "Restarts",
   "table.domain": "Domain",
   "table.actions": "Actions",
   "table.kind": "Kind",
-  "table.pods": "Replicas",
   "services.search": "Filter services",
   "services.attention": "Needs attention",
   "services.healthy": "Healthy",
@@ -793,7 +857,6 @@ export const en = {
   "attention.more": (n: number) => `+${n}`,
   "attention.moreOf": (n: number) => `Show ${plural(n, "more service", "more services")}`,
   "events.warningsCount": (n: number) => plural(n, "warning", "warnings"),
-  "domains.withoutHttps": (n: number) => `${n} without HTTPS`,
   "domains.filter": "Filter domains",
   "domains.unreadable": (route: string, fields: string) =>
     `Can't tell which domains ${route} serves: ${fields} can't be read`,
@@ -2032,7 +2095,6 @@ export const en = {
   "reach.some": "Only allowed projects",
   "reach.someHint": "Domains and connections inside this project keep working",
   "title.pauseAll": (ns: string) => `Pause every service in ${ns}`,
-  "title.restartAll": (ns: string) => `Restart every service in ${ns}`,
   "confirm.createProject":
     "Creates the project's namespace. Services in it may run as root but can't reach the host.",
   "confirm.adopt": "Adds the project label to the namespace. Nothing in it changes.",
@@ -2179,9 +2241,19 @@ export const en = {
   "projectSettings.pauseAllHint": "Services stop. Data and settings stay.",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
+  "project.menu": "More actions for this project",
+  "project.viewBackups": "View backups",
+  "project.viewSuggestions": "View suggestions",
+  "project.backupsFailing": (n: number) =>
+    n === 1 ? "A backup is failing" : `${n} backups are failing`,
+  "project.andWholeProject": "the whole project",
+  "project.lastRun": (time: string) => `last attempt ${time}`,
+  "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
+  "restartAll.count": (n: number) => (n === 1 ? "Restarts 1 service" : `Restarts ${n} services`),
+  "restartAll.interrupts": (names: string) => `${names} may be down for a short time`,
+  "restartAll.others": "The other services replace their replicas one at a time",
+  "restartAll.rolling": "Every service replaces its replicas one at a time",
   "projectSettings.restartAll": "Restart all services",
-  "projectSettings.restartAllHint":
-    "Replaces the replicas of every service that can restart, in batches",
   "projectSettings.remove": "Remove from Zeabur",
   "projectSettings.removeHint": "Services keep running. They just stop showing here.",
   "projectSettings.removeAction": "Remove",
@@ -3052,6 +3124,33 @@ export const en = {
   "reach.via": "Rule",
   "reach.allow": "Allow",
   "reach.noMatch": "No service matches.",
+  "vuln.row": "Vulnerabilities",
+  "vuln.label": "Known vulnerabilities",
+  "vuln.none": "None found",
+  "vuln.partly": "Some reports couldn't be read",
+  "vuln.count.critical": (n: number) => `${n} critical`,
+  "vuln.count.high": (n: number) => `${n} high`,
+  "vuln.count.medium": (n: number) => `${n} medium`,
+  "vuln.count.low": (n: number) => `${n} low`,
+  "vuln.count.unknown": (n: number) => `${n} not rated`,
+  "vuln.severity.critical": "Critical",
+  "vuln.severity.high": "High",
+  "vuln.severity.medium": "Medium",
+  "vuln.severity.low": "Low",
+  "vuln.severity.unknown": "Not rated",
+  "vuln.title": (name: string) => `Known vulnerabilities in ${name}`,
+  "vuln.lead":
+    "Trivy Operator found these in the images this service runs. To fix one, use an image with the fixed version.",
+  "vuln.scanned": "Last scan:",
+  "vuln.fixed": (now: string, fixed: string) => `Version ${now}, fixed in ${fixed}`,
+  "vuln.unfixed": (now: string) => `Version ${now}, no fix yet`,
+  "vuln.container": (name: string) => `Container: ${name}`,
+  "vuln.secrets": "Secrets in the image",
+  "vuln.secretsNext":
+    "Anyone who can pull the image can read these. Replace the secret where it is used, then build the image without it.",
+  "vuln.secretCount": (n: number) =>
+    n === 1 ? "1 secret in the image" : `${n} secrets in the image`,
+  "vuln.services": "Services with known vulnerabilities",
   "alerts.title": "Runtime alerts",
   "alerts.nodes": "Server alerts",
   "alerts.severity.critical": "Critical",
@@ -4598,6 +4697,10 @@ export const en = {
   "usage.requestsSoon": "No requests have been counted yet.",
   "usage.requestsSoonWhat":
     "The first numbers appear within 5 minutes of installing Request metrics. If they do not, install the component again to update its rules.",
+  "usage.requestsAsk":
+    "Counting requests needs the Request metrics component. Ask a cluster administrator whether it is installed.",
+  "usage.rangeEnds": (time: string) =>
+    `The 7-day chart updates every 30 minutes and currently ends at ${time}. Choose a shorter range to see newer data.`,
   "usage.viewComponent": "View component",
   "usage.noDomain": "This service has no domain, so there are no requests to count.",
   "usage.noDomainWhat":
@@ -5756,10 +5859,8 @@ export const en = {
   "project.viewMap": "Map",
   "project.viewList": "List",
   "project.suggestions": (n: number) => plural(n, "suggestion", "suggestions"),
-  "project.suggestionsLoading": "Looking for suggestions…",
   "project.suggestionsBody":
     "Settings these services run without. None of them stops a service now, but each makes a problem easier to catch or avoid.",
-  "project.resources": "Resources",
   "project.activity": "Activity",
   "project.next.title": "Deploy the first service",
   "freshness.failed": "Couldn't refresh",

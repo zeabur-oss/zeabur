@@ -28,7 +28,7 @@ pub struct TableColumnDefinition {
     pub priority: i32,
 }
 
-/// The rows of a Table, each with its object's name and uid.
+/// The rows of a Table, each with what identifies its object.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Table {
@@ -44,10 +44,26 @@ pub struct Table {
 pub struct TableRow {
     /// The object's name.
     pub name: String,
+    /// The object's namespace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
     /// The object's uid.
     pub uid: String,
+    /// The object that controls it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller: Option<RowController>,
     /// One cell per column, as `kubectl get` prints it; `None` for `<none>`.
     pub cells: Vec<Option<String>>,
+}
+
+/// The owner of a [`TableRow`]'s object that has `controller: true`, in the same namespace.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RowController {
+    /// Its kind.
+    pub kind: String,
+    /// Its name.
+    pub name: String,
 }
 
 impl Table {

@@ -359,6 +359,23 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_finished_job_is_not_interrupted() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let mut done = pod("nightly-1", Some("Job"));
+            done.status.as_mut().unwrap().phase = Some("Succeeded".to_owned());
+            s.objects.get_mut("shop").unwrap().pods.push(done);
+        });
+        let app = app(&cluster);
+        let (_, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
+        let services = body["services"].as_array().unwrap();
+        assert!(
+            services.iter().all(|s| s["workload"]["kind"] != "Job"),
+            "{body}"
+        );
+    }
+
     async fn services(app: &axum::Router, node: &str) -> Value {
         let path = format!("/api/v1/cluster/nodes/{node}/services");
         let (status, body) = send(app, "GET", &path, None).await;

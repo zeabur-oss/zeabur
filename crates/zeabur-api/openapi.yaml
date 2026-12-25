@@ -1908,6 +1908,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/vulnerabilities:
+    get:
+      tags:
+      - cluster
+      summary: >-
+        How many findings each service's images have, the most serious first, read as
+        the person.
+      operationId: getClusterVulnerabilities
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterVulnerabilities"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/zeabur:
     get:
       tags:
@@ -2970,6 +2989,60 @@ paths:
         required: true
         schema:
           type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/restore/plan":
+    post:
+      tags:
+      - projects
+      summary: >-
+        The changes that make a new database from a backup of this one, read as the
+        person.
+      operationId: planDatabaseRestore
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql` or `mariadb`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseRestoreForm"
+        required: true
       responses:
         "200":
           content:
@@ -6155,6 +6228,40 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/vulnerabilities":
+    get:
+      tags:
+      - services
+      summary: What Trivy Operator found in the images of one service, read as the person.
+      operationId: getServiceVulnerabilities
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: deployment, statefulset, daemonset, job or cronjob; any case
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceVulnerabilities"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/storage":
     get:
       tags:
@@ -7699,7 +7806,8 @@ components:
           format: date-time
           description: |-
             When the newest backup that can restore it on its own ended: for a claim, a succeeded
-            K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+            K8up backup in the storage its K8up schedule names now, its own one or the one that selects
+            its label; for the
             namespace, a succeeded Velero backup. Absent without one, and for a database, whose
             standing says it.
         scheduledBy:
@@ -10056,6 +10164,13 @@ components:
         required:
         - op
         properties:
+          copyFrom:
+            oneOf:
+            - $ref: "#/components/schemas/SecretValues"
+              description: |-
+                For a Secret: the values it copies from another Secret of the project. The apply reads
+                them as the person, so they never travel through the browser or the plan.
+            - type: "null"
           generate:
             type: object
             description: |-
@@ -11326,6 +11441,28 @@ components:
           - string
           - "null"
           description: The window CPU is averaged over, as metrics-server writes it (`15s`).
+    ClusterVulnerabilities:
+      type: object
+      description: The services whose images have a finding.
+      required:
+      - items
+      - errors
+      properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why nothing could be read, as in `ServiceVulnerabilities`.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read, so its findings are not known.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrivyWorkload"
+          description: The most serious first.
     ClusterWrite:
       type: object
       description: "One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged."
@@ -12595,6 +12732,39 @@ components:
         reading:
           $ref: "#/components/schemas/LogReading"
           description: "The first step: reading the visits."
+    CurrentDatabaseBackups:
+      type: object
+      description: Where and when a database's backups go now, as the form shows them.
+      required:
+      - endpoint
+      - bucket
+      - path
+      - region
+      - time
+      - keepDays
+      properties:
+        bucket:
+          type: string
+          description: The bucket.
+        endpoint:
+          type: string
+          description: The bucket's endpoint; empty for AWS S3.
+        keepDays:
+          type: integer
+          format: int32
+          description: How many days of backups stay.
+          minimum: 0
+        path:
+          type: string
+          description: The folder in the bucket; empty when the operator names it.
+        region:
+          type: string
+          description: The region; empty when only the keys Secret holds it.
+        time:
+          $ref: "#/components/schemas/BackupTime"
+          description: |-
+            When backups run; 03:00 every day when they have no schedule, or one that is neither daily
+            nor weekly.
     DataEdit:
       type: object
       description: One requested change to a ConfigMap or Secret key.
@@ -12687,7 +12857,6 @@ components:
       - claims
       - connection
       - backups
-      - object
       - pods
       properties:
         apiGroup:
@@ -12782,11 +12951,6 @@ components:
         name:
           type: string
           description: Its name.
-        object:
-          type: object
-          description: |-
-            The object as written, without `status` and `managedFields`: what an edit (turning
-            backups on) starts from, so the edit changes only what it adds.
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The object it is read from.
@@ -12795,6 +12959,13 @@ components:
           - string
           - "null"
           description: A newer patch release of this line available from the catalog, on request.
+        perThreadCaches:
+          oneOf:
+          - $ref: "#/components/schemas/PerThreadCaches"
+            description: |-
+              Whether each replica set of a MongoDB 8 that Zeabur manages has per-thread caches; absent
+              for another database.
+          - type: "null"
         phase:
           type:
           - string
@@ -13057,6 +13228,13 @@ components:
               The archive of the write-ahead log fails; absent when it works or has not started.
               `ready` is false then, and this tells it apart from a database that is still starting.
           - type: "null"
+        current:
+          oneOf:
+          - $ref: "#/components/schemas/CurrentDatabaseBackups"
+            description: |-
+              Where and when they go, worked out by [`crate::database_backups::Current::of`] when the
+              project's databases are listed; absent while there is no store.
+          - type: "null"
         errors:
           type: array
           items:
@@ -13239,6 +13417,49 @@ components:
           description: |-
             Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
             restore or export them.
+    DatabaseRestoreForm:
+      type: object
+      description: A new database from a backup of another.
+      required:
+      - from
+      - name
+      properties:
+        from:
+          $ref: "#/components/schemas/DatabaseRestoreFrom"
+          description: What it starts from.
+        name:
+          $ref: "#/components/schemas/DatabaseName"
+          description: The new database's name.
+    DatabaseRestoreFrom:
+      oneOf:
+      - type: object
+        description: A finished backup.
+        required:
+        - name
+        - type
+        properties:
+          name:
+            type: string
+            description: Its name, of the database's `backups.runs`.
+          type:
+            type: string
+            enum:
+            - backup
+      - type: object
+        description: A time, for an engine that archives its log.
+        required:
+        - at
+        - type
+        properties:
+          at:
+            type: string
+            format: date-time
+            description: The time, between `anyTimeFrom` and `restorableTo` of `backups.standing`.
+          type:
+            type: string
+            enum:
+            - time
+      description: What a new database starts from.
     DatabaseRestoreStage:
       type: string
       description: How far a restore into a new database is.
@@ -14966,6 +15187,18 @@ components:
               enum:
               - s3Keys
         description: The keys of an S3 destination, under the names the change gives.
+      - allOf:
+        - $ref: "#/components/schemas/SecretValues"
+          description: Values of another Secret of the project, under the same keys.
+        - type: object
+          required:
+          - type
+          properties:
+            type:
+              type: string
+              enum:
+              - secretValues
+        description: Values of another Secret of the project, under the same keys.
       - type: object
         description: |-
           The keys of an S3 destination as an AWS shared credentials file under `key`, the file
@@ -20030,6 +20263,14 @@ components:
           description: |-
             When the object was last written by a field manager that owns the key (for an `envFrom`
             import, any key).
+    PerThreadCaches:
+      type: string
+      description: >-
+        Whether a MongoDB 8 has the per-thread caches it needs to start on Linux 6.19
+        and later.
+      enum:
+      - set
+      - missing
     PhaseName:
       type: string
       description: A phase of a run, in the order they run.
@@ -25065,6 +25306,21 @@ components:
         value:
           type: string
           description: "The value: text as is, binary data as base64."
+    SecretValues:
+      type: object
+      description: Values of a Secret that another one copies.
+      required:
+      - secret
+      - keys
+      properties:
+        keys:
+          type: array
+          items:
+            type: string
+          description: The keys; the copy has the same ones.
+        secret:
+          type: string
+          description: The Secret they are read from, in the project.
     SeenAttack:
       type: object
       description: An attack that CrowdSec saw.
@@ -25378,7 +25634,8 @@ components:
           format: date-time
           description: |-
             When requests were last counted in the project, whether or not there was one. Absent when
-            they never were in the last 7 days: the Request metrics component is not installed.
+            they never were in the last 7 days: the Request metrics component is not installed. It may
+            be after `end`, by less than a step.
         latency:
           $ref: "#/components/schemas/RequestLatency"
           description: How fast the range's requests were answered.
@@ -25575,6 +25832,46 @@ components:
         size:
           type: string
           description: The size, a Kubernetes quantity such as `1Gi`.
+    ServiceVulnerabilities:
+      type: object
+      description: What the images of a service hold.
+      required:
+      - id
+      - vulnerabilities
+      - secrets
+      - errors
+      properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why nothing could be read: `404 NotFound` when the reports are not served, the refusal when
+              the person may not read them.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read, so its findings are not known.
+        id:
+          type: string
+          description: "`projects/{project}/services/{kind}/{name}/vulnerabilities`."
+        scannedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When its images were last scanned; absent while the first scan has not finished.
+        secrets:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrivySecret"
+          description: The secrets in the images' files, the most serious first.
+        vulnerabilities:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrivyVulnerability"
+          description: The known vulnerabilities, the most serious first.
     SessionView:
       type: object
       description: How the person is signed in to Zeabur.
@@ -26873,6 +27170,131 @@ components:
         name:
           type: string
           description: Its name.
+    TrivyCounts:
+      type: object
+      description: How many findings of each severity, compared by the most serious one first.
+      required:
+      - critical
+      - high
+      - medium
+      - low
+      - unknown
+      properties:
+        critical:
+          type: integer
+          format: int32
+          description: Critical.
+          minimum: 0
+        high:
+          type: integer
+          format: int32
+          description: High.
+          minimum: 0
+        low:
+          type: integer
+          format: int32
+          description: Low.
+          minimum: 0
+        medium:
+          type: integer
+          format: int32
+          description: Medium.
+          minimum: 0
+        unknown:
+          type: integer
+          format: int32
+          description: Without a severity.
+          minimum: 0
+    TrivySecret:
+      type: object
+      description: A password, key or token in a file of a service's image.
+      required:
+      - severity
+      - title
+      - file
+      - container
+      properties:
+        container:
+          type: string
+          description: The container whose image has it.
+        file:
+          type: string
+          description: The file in the image.
+        severity:
+          $ref: "#/components/schemas/TrivySeverity"
+          description: How serious it is.
+        title:
+          type: string
+          description: What it is (`AWS Access Key ID`).
+    TrivySeverity:
+      type: string
+      description: How serious a finding is, the least serious first.
+      enum:
+      - UNKNOWN
+      - LOW
+      - MEDIUM
+      - HIGH
+      - CRITICAL
+    TrivyVulnerability:
+      type: object
+      description: A known vulnerability of a package in a service's image.
+      required:
+      - severity
+      - id
+      - package
+      - installedVersion
+      - title
+      - container
+      properties:
+        container:
+          type: string
+          description: The container whose image has it.
+        fixedVersion:
+          type:
+          - string
+          - "null"
+          description: The versions that have the fix; absent while there is none.
+        id:
+          type: string
+          description: Its number (`CVE-2026-1234`).
+        installedVersion:
+          type: string
+          description: The package's version in the image.
+        link:
+          type:
+          - string
+          - "null"
+          description: The advisory; an `https` address.
+        package:
+          type: string
+          description: The package.
+        severity:
+          $ref: "#/components/schemas/TrivySeverity"
+          description: How serious it is.
+        title:
+          type: string
+          description: What it is about, in the advisory's words.
+    TrivyWorkload:
+      type: object
+      description: What the images of one workload hold.
+      required:
+      - namespace
+      - workload
+      - vulnerabilities
+      - secrets
+      properties:
+        namespace:
+          type: string
+          description: Its project.
+        secrets:
+          $ref: "#/components/schemas/TrivyCounts"
+          description: Exposed secrets.
+        vulnerabilities:
+          $ref: "#/components/schemas/TrivyCounts"
+          description: Known vulnerabilities.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: The workload.
     TrustedHostKey:
       type: object
       description: A host key a deploy key's Secret trusts.

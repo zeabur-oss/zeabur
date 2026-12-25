@@ -48,6 +48,7 @@ pub mod builds;
 pub mod compose;
 pub mod database_changes;
 pub mod database_export;
+pub mod database_restores;
 pub mod databases;
 pub mod deploy_keys;
 pub(crate) mod events;
