@@ -60,6 +60,7 @@ import { generatedSecrets } from "@/model/app-templates"
 import { destinationOf } from "@/model/destination"
 import { leftOf } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
+import { portName } from "@/model/public-ports"
 import { projectDeletionOf, restoreAfterDeletion } from "@/model/project-deletion"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
@@ -1124,9 +1125,13 @@ function accessWarning(
     case "publicPort":
       return warning.dataStore
         ? t("warn.publicDatabase", warning.workload.name)
-        : t("warn.publicPort", warning.port)
+        : t("warn.publicPort", portName(warning.port, warning.protocol))
     case "publicPortBlocked":
-      return t("warn.publicPortBlocked", warning.port, t("common.list", warning.policies))
+      return t(
+        "warn.publicPortBlocked",
+        portName(warning.port, warning.protocol),
+        t("common.list", warning.policies),
+      )
     default:
       return routeWarning(t, warning)
   }

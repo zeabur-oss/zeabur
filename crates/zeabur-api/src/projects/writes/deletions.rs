@@ -344,6 +344,7 @@ pub(super) async fn public_ports_blocked(
             Some(zeabur_plan::Warning::PublicPortBlocked {
                 workload: public.workload.clone(),
                 port: public.port,
+                protocol: public.protocol,
                 policies,
             })
         })

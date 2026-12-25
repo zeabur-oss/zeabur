@@ -4913,6 +4913,10 @@ export const zhCN: Messages = {
     "在你自己的终端里运行 kubectl 和 helm，使用的是和 Zeabur 同一份 kubeconfig。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已经有名为 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "请刷新页面，此端口可能已经开放。",
+  "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
+    `端口 ${p.port} 已经开放，而且用了这个端口需要的名称。`,
+  "sentence.problem.publicPort.fix.otherProtocolOpen": (p) =>
+    `请先关闭端口 ${p.port}，再重新开放两者，名称就会分开。`,
   "sentence.problem.summary.publicPort.nameTooLong": (p) =>
     `${p.name} 超过了 Service 名称 63 个字符的上限。`,
   "sentence.problem.publicPort.fix.nameTooLong": () => "改用名称较短的 Service，然后重试。",
