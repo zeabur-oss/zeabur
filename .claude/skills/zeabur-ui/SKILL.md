@@ -35,8 +35,8 @@ metadata:
   (`components/shell/project-sidebar.tsx`) replaces the global one. Home is "What needs you"
   (the server's list of problems, worst first, each with cause, fixer and fix). A project is one page:
   Needs attention, then its map or list (`?view`) with Activity, gaps behind "N suggestions". A
-  service page is a header and seven segmented `Tabs` named as hosted Zeabur names them (Overview,
-  Logs, Deployments, Usage, Networking, Variables, Settings) in `max-w-content`; Settings is one
+  service page is a header and eight segmented `Tabs` named as hosted Zeabur names them (Overview,
+  Logs, Deployments, Usage, Networking, Variables, Files, Settings) in `max-w-content`; Settings is one
   page with a `SectionNav`, and edits in Networking, Variables and Settings collect in one
   `DraftBar`. The Kubernetes view of a tab is a second segment inside it (`?mode=`: Logs'
   Terminal, Deployments' Events, Settings' YAML). The header's ⋯ menu holds actions only (Copy

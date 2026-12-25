@@ -192,6 +192,7 @@ test("someone who may only view the project sees why it is closed", async ({ pag
 test("a new database is used by the services picked, and opens its own page", async ({ page }) => {
   await page.goto(create)
   await page.getByRole("button", { name: /^PostgreSQL Relational/ }).click()
+  await expect(main(page).getByRole("radio", { name: /A copy on each of 2/ })).toBeChecked()
   await field(page, "Name").fill("ledger")
   await main(page).getByRole("checkbox", { name: "api", exact: true }).click()
   await expect(main(page)).toContainText("api will get ")

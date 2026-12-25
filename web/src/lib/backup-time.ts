@@ -54,6 +54,12 @@ export function shiftTime(time: BackupTime, minutes: number): BackupTime {
 /** The browser's offset from UTC now, in minutes east. */
 export const browserOffset = (now = new Date()) => -now.getTimezoneOffset()
 
+/** Whether the browser's clocks change in the year of `now`, which a time kept in UTC does not follow. */
+export function clocksChange(now = new Date(), offsetOf = browserOffset): boolean {
+  const year = now.getFullYear()
+  return offsetOf(new Date(year, 0, 1)) !== offsetOf(new Date(year, 6, 1))
+}
+
 /** "03:00" for `minute` minutes past midnight. */
 export const clock = (minute: number) =>
   `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`

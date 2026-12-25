@@ -1,26 +1,9 @@
 import type { Schemas } from "@/api/client"
-import * as zeabur from "@/api/zeabur"
-import type { Place } from "@/api/files"
+import type { FileAction, Mark } from "@/components/files/source"
+import { within } from "@/api/paths"
 
 export type Files = Schemas.Files
 export type Mount = Schemas.FileMount
-export type Entry = Schemas.FileEntry
-
-/** The container and reader of a place, as the files endpoints take them. */
-export const reader = (p: Place) => ({
-  ...(p.container ? { container: p.container } : {}),
-  ...(p.via ? { via: p.via } : {}),
-})
-
-export const contentUrl = (p: Place, path: string) =>
-  zeabur.getDownloadFileUrl(p.project, p.pod, { ...reader(p), path })
-
-export const join = (folder: string, name: string) =>
-  folder === "/" ? `/${name}` : `${folder}/${name}`
-export const parentOf = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/"
-export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1)
-export const within = (path: string, folder: string) =>
-  folder === "/" || path === folder || path.startsWith(`${folder}/`)
 
 /** The mount a path is in: the deepest that holds it. */
 export function mountOf(mounts: Mount[], path: string): Mount | undefined {
@@ -28,3 +11,79 @@ export function mountOf(mounts: Mount[], path: string): Mount | undefined {
     .filter((m) => within(path, m.path))
     .reduce<Mount | undefined>((a, m) => (!a || m.path.length > a.path.length ? m : a), undefined)
 }
+
+/** Where the files open: a database at its disk, anything else where its program starts. */
+export function startFolder(files: Files, database: boolean): string {
+  const folders = files.mounts.filter((m) => !m.file && m.kind !== "image")
+  // A debug container has its own files where the image's are, so only the volumes are read.
+  if (files.reader.kind === "debugContainer") return folders[0]?.path ?? "/"
+  const disk = folders.find((m) => m.kind === "claim")
+  return database && disk ? disk.path : (files.workingDir ?? "/")
+}
+
+/** Whether the reader cannot reach a path: a debug container has its own files where the image's
+ * are, so it reads only what is mounted. */
+export const outOfReach = (files: Files, path: string) =>
+  files.reader.kind === "debugContainer" &&
+  (mountOf(files.mounts, path)?.kind ?? "image") === "image"
+
+/** The ConfigMap or Secret behind a mount, for its editor. */
+export interface Source {
+  kind: "ConfigMap" | "Secret"
+  name: string
+}
+
+export function sourceOf(mount: Mount | undefined): Source | undefined {
+  if (!mount?.object) return undefined
+  if (mount.kind === "configMap") return { kind: "ConfigMap", name: mount.object }
+  if (mount.kind === "secret") return { kind: "Secret", name: mount.object }
+  return undefined
+}
+
+/** The key of the ConfigMap or Secret behind `mount` that a file is made of, when known. */
+export function keyOf(mount: Mount, path: string): string | undefined {
+  const inMount = path.slice(mount.path.length + 1)
+  const inVolume = [mount.subPath, inMount].filter(Boolean).join("/")
+  return mount.items ? new Map(Object.entries(mount.items)).get(inVolume) : inVolume
+}
+
+const marks: Record<Schemas.FileMountKind, Mark | undefined> = {
+  claim: "disk",
+  configMap: "config",
+  secret: "secret",
+  emptyDir: "temp",
+  image: undefined,
+  other: "volume",
+}
+export const markOf = (mount: Mount) => marks[mount.kind]
+
+/** A mount point, or a folder that holds one, stays where the pod mounts it. */
+const holdsMount = (mounts: Mount[], path: string) =>
+  path === "/" || mounts.some((m) => m.path !== "/" && within(m.path, path))
+
+/** What the server lets the person do at a path. */
+export function allowedAt(
+  { mounts }: Files,
+  { path, folder }: { path: string; folder: boolean },
+): ReadonlySet<FileAction> {
+  const mount = mountOf(mounts, path)
+  const takes = mount === undefined || !mount.readOnly
+  const whole = !holdsMount(mounts, path)
+  const secret = mount?.kind === "secret"
+  const allowed: [FileAction, boolean][] = [
+    ["add", folder && takes],
+    ["move", whole && takes],
+    ["delete", whole && takes],
+    ["copy", whole && !secret],
+    ["preview", !folder && !secret],
+    // A save replaces the file, and a file that is itself a mount cannot be replaced.
+    ["edit", !folder && takes && !mount?.file],
+  ]
+  return new Set(allowed.flatMap(([action, may]) => (may ? [action] : [])))
+}
+
+/** Whether a folder downloads as an archive: not a Secret's, nor one with a mount below it. */
+export const packs = ({ mounts }: Files, path: string) =>
+  path !== "/" &&
+  mountOf(mounts, path)?.kind !== "secret" &&
+  !mounts.some((m) => m.path !== path && within(m.path, path))

@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use futures_util::FutureExt as _;
+
 use crate::files::{self, FilePath};
 use crate::port::ExitStatus;
 
@@ -178,7 +180,7 @@ impl MemoryFiles {
         clippy::too_many_lines,
         reason = "one arm per command the files module builds, read side by side"
     )]
-    pub(crate) async fn run(
+    pub(crate) fn run(
         &mut self,
         command: &[String],
         input: &[u8],
@@ -342,8 +344,8 @@ impl MemoryFiles {
                         "tar: can't change directory to '{folder}': No such file or directory"
                     ));
                 }
-                match files::read_archive(&mut &*input).await {
-                    Ok((name, data)) => {
+                match files::read_archive(&mut &*input).now_or_never() {
+                    Some(Ok((name, data))) => {
                         let path = if *folder == "/" {
                             format!("/{name}")
                         } else {
@@ -355,7 +357,8 @@ impl MemoryFiles {
                         self.nodes.insert(path, MemoryNode::File(data));
                         ok(Vec::new())
                     }
-                    Err(e) => fail(format!("tar: {e}")),
+                    Some(Err(e)) => fail(format!("tar: {e}")),
+                    None => fail("tar: the archive is not all there".to_owned()),
                 }
             }
             ["mkdir", "--", path] => {
