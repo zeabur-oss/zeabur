@@ -75,12 +75,14 @@ test("the edits of several objects are reviewed together, line by line", async (
   await listed(page, "api")
     .getByRole("link", { name: /Service\/api/ })
     .click()
+  await expect(page.getByRole("button", { name: "Discard", exact: true })).toBeVisible()
   await editor(page, "Service/api").getByText("spec").first().click()
   await page.keyboard.press("End")
   await page.keyboard.press("Enter")
   await page.keyboard.type("sessionAffinity: ClientIP")
   await page.keyboard.press("Escape")
   await expect(listed(page, "api").getByText("Edited")).toHaveCount(2)
+  await expect(page.getByRole("button", { name: "Discard all" })).toBeVisible()
 
   await reviewButton(page).click()
   const review = page.getByRole("dialog", { name: "Edit 2 objects" })
@@ -98,7 +100,7 @@ test("a replica is read-only and leads to what makes it", async ({ page }) => {
   await openObject(page, "api", "core/v1/pods/api-5f6b7-k2m4p")
   const main = page.locator("main")
   await expect(main).toContainText("Read-only")
-  await main.getByRole("link", { name: "Go to api" }).click()
+  await main.getByRole("link", { name: "Go to Run settings" }).click()
   await expect(editor(page, "Deployment/api")).toContainText("kind: Deployment")
 })
 

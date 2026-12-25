@@ -12,7 +12,7 @@ import { refId, sameRef, type Ref } from "@/lib/objects"
 import { objectLink } from "@/lib/place"
 import { alsoUsedBy, keyOf, type Placed, type Placement } from "@/model/object-map"
 import type { Roots } from "@/routes/objects/roots"
-import { label, unplacedWords } from "@/routes/objects/words"
+import { label, objectWords, unplacedWords } from "@/routes/objects/words"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 interface About {
@@ -73,14 +73,15 @@ function Generated({
   const name = roots.get(refId(maker))?.title ?? label(maker)
   const made = placement?.objects.find((o) => sameRef(o.object, maker))
   const key = made && keyOf(made)
-  const link = key ? (
-    <Link
-      {...objectLink(project, key, root ?? maker)}
-      className={buttonVariants({ variant: "outline", size: "xs" })}
-    >
-      {t("objects.goTo", name)}
-    </Link>
-  ) : undefined
+  const link =
+    placement && made && key ? (
+      <Link
+        {...objectLink(project, key, root ?? maker)}
+        className={buttonVariants({ variant: "outline", size: "xs" })}
+      >
+        {t("objects.goTo", objectWords(t, placement, made, name).title)}
+      </Link>
+    ) : undefined
   return <Notice action={link}>{t("objects.generated.banner", name)}</Notice>
 }
 

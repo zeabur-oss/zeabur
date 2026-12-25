@@ -746,6 +746,77 @@ mod tests {
     /// Two people edit one ConfigMap. The second one's review keeps the first one's change, or is
     /// refused at the field that both changed.
     #[tokio::test]
+    async fn an_edit_of_yaml_says_what_it_shuts_off_or_removes() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let map = json!({"metadata": {"name": "flags", "namespace": "shop"},
+                "data": {"A": "1", "B": "1"}});
+            objects
+                .config_maps
+                .push(serde_json::from_value(map).unwrap());
+            let ingress = json!({"metadata": {"name": "web", "namespace": "shop"},
+                "spec": {"rules": [{"host": "a.test"}]}});
+            objects
+                .ingresses
+                .push(serde_json::from_value(ingress).unwrap());
+        });
+        let reasons = async |group: &str, resource: &str, name: &str, object: Value| {
+            let change = json!({"op": "edit", "name": name, "yaml": object.to_string(),
+                "resource": {"group": group, "version": "v1", "resource": resource}});
+            let request = json!({"changes": [change]});
+            let (status, planned) =
+                post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
+            let reasons = planned["risk"]["reasons"].as_array().unwrap().clone();
+            reasons
+                .iter()
+                .map(|r| r["reason"].clone())
+                .collect::<Vec<_>>()
+        };
+        let scaled = |replicas: i32| {
+            let mut web = serde_json::to_value(deployment("web", &json!({"app": "web"}))).unwrap();
+            web["spec"]["replicas"] = json!(replicas);
+            web
+        };
+        let flags = |data: Value| {
+            json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "flags"},
+                "data": data})
+        };
+        let ingress = |host: &str| {
+            json!({"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+                "metadata": {"name": "web"}, "spec": {"rules": [{"host": host}]}})
+        };
+
+        assert_eq!(
+            reasons("apps", "deployments", "web", scaled(4)).await,
+            ["yamlEdit"]
+        );
+        assert_eq!(
+            reasons("apps", "deployments", "web", scaled(0)).await,
+            ["yamlEdit", "scaleToZero"]
+        );
+        assert_eq!(
+            reasons(
+                "",
+                "configmaps",
+                "flags",
+                flags(json!({"A": "2", "B": "1"}))
+            )
+            .await,
+            ["yamlEdit"]
+        );
+        assert_eq!(
+            reasons("", "configmaps", "flags", flags(json!({"A": "1"}))).await,
+            ["yamlEdit", "deletesKeys"]
+        );
+        assert_eq!(
+            reasons("networking.k8s.io", "ingresses", "web", ingress("b.test")).await,
+            ["yamlEdit", "removesDomain"]
+        );
+    }
+
+    #[tokio::test]
     async fn an_edit_begun_before_another_change_keeps_that_change() {
         let cluster = cluster();
         cluster.update(|s| {

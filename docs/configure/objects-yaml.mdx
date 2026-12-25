@@ -124,9 +124,9 @@ If the connection drops before the cluster answers, the object is marked **May h
 
 ## View objects
 
-The **Kubernetes objects** page starts with the project's services, databases, and object storage. Select one to see the objects it's made of. The top row follows traffic from the domain and the internal address to the replicas. Below it are the settings, secrets, and disks in use, and a line shows which object uses which. To open the same map from the **Settings** of a service, database, or object storage, select **Open YAML** on the **YAML** row.
+The **Kubernetes objects** page starts with the project's services, databases, and object storage. Select one to see the objects it's made of. The top row follows traffic from the domain and the private address to the replicas. Below it are the settings, secrets, and disks in use, and a line shows which object uses which. To open the same map from the **Settings** of a service, database, or object storage, select **Open YAML** on the **YAML** row.
 
-![The objects of the api service, from two domains through the internal address and the run settings to 3 replicas, with shared and secret variables below and two objects marked as missing](../images/shots/objects-map.avif)
+![The objects of the api service, from two domains through the private address and the run settings to 3 replicas, with shared and secret variables below and two objects marked as missing](../images/shots/objects-map.avif)
 
 Objects with a dashed border, such as replicas, are created automatically and are read-only. **Doesn't exist** means that a setting names an object that isn't in the project.
 

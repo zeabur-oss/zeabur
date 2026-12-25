@@ -134,7 +134,7 @@ function Lines({
 const borders: Record<BoxView["border"], string> = {
   solid: "border-v2-border",
   dashed: "border-dashed border-foreground/25",
-  none: "border-dashed border-warn/60",
+  none: "border-warn/60",
 }
 
 function BoxCard({

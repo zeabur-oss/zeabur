@@ -332,7 +332,7 @@ function usePlan(
   const action = (
     <ApplyButton
       plan={plan}
-      high={level === "high" && !ask.summary?.rows}
+      high={!ask.summary?.rows && cutsOff(plan.data?.risk)}
       unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
@@ -402,6 +402,10 @@ const keepsData = ({ warnings }: Schemas.PlanResponse) => {
   const claims = warnings.filter((w) => w.type === "claimDataMayBeLost")
   return claims.length > 0 && claims.every((w) => w.reclaimPolicy === "Retain")
 }
+
+/** Whether the plan deletes or shuts something off, not only writes an edited YAML as it is. */
+const cutsOff = (risk?: Schemas.Risk) =>
+  risk?.level === "high" && risk.reasons.some(({ reason }) => reason !== "yamlEdit")
 
 /** The plan's apply button; none for a plan the cluster refused. */
 function ApplyButton({

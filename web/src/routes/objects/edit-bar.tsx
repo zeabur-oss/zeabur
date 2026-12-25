@@ -44,6 +44,7 @@ export function EditBar({
   const t = useT()
   const [only] = edits.list
   if (!only) return null
+  const count = edits.list.length
   const matter = matterOf(edits, objectKey)
   const bar = (
     title: ReactNode,
@@ -56,7 +57,7 @@ export function EditBar({
       actions={
         <>
           <Button variant="ghost" size="sm" onClick={edits.discard}>
-            {t("draft.discard")}
+            {t(count > 1 ? "draft.discardAll" : "draft.discard")}
           </Button>
           {action}
         </>
@@ -78,7 +79,6 @@ export function EditBar({
     return bar(t("yaml.lineIs", line, t("yaml.refused")), goTo(key, line), { blocked: message })
   }
   if (matter.type === "ready") {
-    const count = edits.list.length
     return bar(t("objects.editedCount", count), review, {
       detail: t(
         "common.list",
@@ -89,7 +89,8 @@ export function EditBar({
   const { object, problem, error } = matter
   const { is, hint } = problemWords(t, problem)
   const title = t("yaml.lineIs", problem.line, is)
-  if (!error) return bar(title, review, { blocked: hint })
+  // It stops no review, and may be older than the edits, so the count stays.
+  if (!error) return bar(t("objects.editedCount", count), review, { blocked: title })
   if (object !== objectKey) {
     const ref = edits.edits[object]?.ref
     return bar(ref ? t("objects.errorIn", label(ref)) : title, goTo(object, problem.line), {
