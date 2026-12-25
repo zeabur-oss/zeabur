@@ -155,9 +155,9 @@ test("the kubectl terminal opens through a review the first time and reuses its 
     await expect(page.getByRole("option", { name: "Open kubectl terminal" })).toHaveCount(0)
     await page.keyboard.press("Escape")
     await toggle(page).click()
-    const services = dock(page).getByRole("navigation", { name: "Services" })
-    await expect(services.getByRole("button", { name: healthy })).toBeVisible()
-    await expect(services.getByRole("button", { name: "kubectl", exact: true })).toHaveCount(0)
+    const places = dock(page).getByRole("navigation", { name: "Where to open a terminal" })
+    await expect(places.getByRole("button", { name: healthy })).toBeVisible()
+    await expect(places.getByRole("button", { name: "kubectl", exact: true })).toHaveCount(0)
     return
   }
 

@@ -18767,8 +18767,13 @@ components:
       description: The node shell pods.
       required:
       - namespace
+      - deadlineSeconds
       - shells
       properties:
+        deadlineSeconds:
+          type: integer
+          format: int64
+          description: How long a shell runs at most, in seconds.
         namespace:
           type: string
           description: The namespace the shells run in, never a project's.
