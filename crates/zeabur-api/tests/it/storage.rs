@@ -153,6 +153,50 @@ mod tests {
         body
     }
 
+    /// KEDA makes a ScaledJob's Jobs on demand, so it uses its disk while it has no Pods.
+    #[tokio::test]
+    async fn a_claim_an_idle_scaled_job_names_is_mounted_and_not_known_when_those_are_refused() {
+        let cluster = cluster();
+        assert_eq!(mounted(&storage(&cluster).await, "web-data"), json!(false));
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "keda.sh",
+                "v1alpha1",
+                "scaledjobs",
+                "ScaledJob",
+                true,
+            ));
+            s.dynamic.push(
+                from_value(
+                    json!({"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledJob",
+                    "metadata": {"name": "import", "namespace": "shop"},
+                    "spec": {"triggers": [], "jobTargetRef": {"template": {"spec": {
+                        "containers": [{"name": "c", "image": "busybox"}],
+                        "volumes": [{"name": "d",
+                            "persistentVolumeClaim": {"claimName": "web-data"}}]}}}}}),
+                )
+                .unwrap(),
+            );
+        });
+        let read = storage(&cluster).await;
+        assert_eq!(mounted(&read, "web-data"), json!(true));
+        assert_eq!(mounted(&read, "files"), json!(false));
+
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("scaledjobs.keda.sh".to_owned());
+        });
+        let read = storage(&cluster).await;
+        assert_eq!(mounted(&read, "web-data"), Value::Null);
+        assert_eq!(read["errors"][0]["details"]["kind"], "scaledjobs");
+    }
+
+    fn mounted(storage: &Value, claim: &str) -> Value {
+        let claims = storage["claims"]["items"].as_array().unwrap();
+        let found = claims.iter().find(|c| c["claim"] == claim).unwrap();
+        found["mounted"].clone()
+    }
+
     #[tokio::test]
     async fn classes_come_default_first_with_what_kind_of_disk_each_gives() {
         let body = storage(&cluster()).await;

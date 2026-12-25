@@ -10,7 +10,7 @@
 //! unused. The claims are read before their users: a disk made in between is not listed yet,
 //! rather than listed as unused.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use axum::extract::State;
 use futures_util::future::{join, join_all};
@@ -38,7 +38,7 @@ use crate::error::{ApiError, Problems, list_of};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::projects::disks::{
-    self as rules, Claim, DatabaseDisk, Disk, DiskUse, Meta, Workload, WorkloadObject,
+    self as rules, Claim, DatabaseDisk, Disk, DiskUse, Workload, WorkloadObject,
 };
 use crate::projects::storage::{self, ClaimStorage, StorageClassView};
 use crate::projects::usage::{VolumeUsage, volume_usage};
@@ -144,7 +144,7 @@ pub(crate) async fn list(
 
     let query = disks::volume_query(None);
     let resource = ResourceRef::of::<Namespace>();
-    let (mut users, namespaces, volumes, asked) = futures_util::join!(
+    let (mut users, namespaces, (volumes, unplaced), asked) = futures_util::join!(
         Users::read(cluster),
         read(cluster, &resource, None, Place::of),
         volumes(cluster),
@@ -156,7 +156,7 @@ pub(crate) async fn list(
     let errors = (read_classes.error.into_iter())
         .chain(std::mem::take(&mut users.errors))
         .chain(namespaces.error)
-        .chain(volumes.errors)
+        .chain(unplaced)
         .collect();
     let (usage, usage_error) = match asked.samples {
         Ok(samples) => (volume_usage(&samples), None),
@@ -164,7 +164,7 @@ pub(crate) async fn list(
     };
     for claim in &mut claims.items {
         let volume = claim.storage.volume.as_ref();
-        if let Some(volume) = volume.and_then(|name| volumes.by_name.get(name)) {
+        if let Some(volume) = volume.and_then(|name| volumes.get(name)) {
             claim.storage.pinned = Some(volume.pinned);
             claim.storage.node.clone_from(&volume.node);
             claim.storage.longhorn.clone_from(&volume.longhorn);
@@ -237,9 +237,9 @@ fn row(
 }
 
 /// What a list gave, and why it is not all of it.
-struct Read<K> {
-    items: Vec<K>,
-    error: Option<Status>,
+pub(crate) struct Read<K> {
+    pub items: Vec<K>,
+    pub error: Option<Status>,
 }
 
 /// The objects of `resource`, each reduced by `keep`; none when its API is not installed.
@@ -264,6 +264,25 @@ async fn read<T: DeserializeOwned, K: Send>(
             items: Vec::new(),
             error: Some(unread(resource.listed_in(namespace), error)),
         },
+    }
+}
+
+/// Each claim that a KEDA `ScaledJob` names, with its namespace; none without KEDA. A `ScaledJob`
+/// uses its disk while it runs no pod.
+pub(crate) async fn scaled_job_claims(
+    cluster: &dyn Cluster,
+    namespace: Option<&str>,
+) -> Read<(String, String)> {
+    let read = read(
+        cluster,
+        &SCALED_JOBS.resource(),
+        namespace,
+        WorkloadObject::scaled_job_claims,
+    )
+    .await;
+    Read {
+        items: read.items.into_iter().flatten().collect(),
+        error: read.error,
     }
 }
 
@@ -295,15 +314,12 @@ struct Place {
 }
 
 impl Place {
-    fn of(object: NamespaceObject) -> (String, Self) {
-        let Meta {
-            name,
-            labels,
-            annotations,
-            ..
-        } = object.metadata;
+    fn of(namespace: Namespace) -> (String, Self) {
+        let metadata = namespace.metadata;
+        let labels = metadata.labels.unwrap_or_default();
+        let name = metadata.name.unwrap_or_default();
         let project = labels.contains_key(LABEL_PROJECT);
-        let shown = ProjectDetails::from_annotations(Some(&annotations)).display_name;
+        let shown = ProjectDetails::from_annotations(metadata.annotations.as_ref()).display_name;
         let place = Self {
             project,
             component: is_system_namespace(&name) || labels.contains_key(PLATFORM_LABEL),
@@ -313,17 +329,12 @@ impl Place {
     }
 }
 
-#[derive(serde::Deserialize)]
-struct NamespaceObject {
-    metadata: Meta,
-}
-
 /// Everything that can use a claim, over the whole cluster.
 struct Users {
     pods: Vec<ClusterPod>,
     workloads: Vec<Workload>,
     /// The claims `ScaledJob`s name, by namespace.
-    scaled: BTreeSet<(String, String)>,
+    scaled: Vec<(String, String)>,
     databases: Vec<DatabaseDisk>,
     errors: Vec<Status>,
 }
@@ -337,7 +348,6 @@ impl Users {
             (WorkloadKind::Job, ResourceRef::of::<Job>()),
             (WorkloadKind::StatefulSet, ResourceRef::of::<StatefulSet>()),
         ];
-        let scaled_jobs = SCALED_JOBS.resource();
         let (pods, workloads, scaled, databases) = futures_util::join!(
             cluster.cluster_pods(WIDE_LIMIT),
             join_all(kinds.iter().map(|(kind, resource)| {
@@ -345,12 +355,7 @@ impl Users {
                     Workload::of(*kind, &resource.group, object)
                 })
             })),
-            read(
-                cluster,
-                &scaled_jobs,
-                None,
-                WorkloadObject::scaled_job_claims
-            ),
+            scaled_job_claims(cluster, None),
             join_all(
                 PROVIDERS
                     .iter()
@@ -374,14 +379,12 @@ impl Users {
         Self {
             pods,
             workloads,
-            scaled: scaled.into_iter().flatten().collect(),
+            scaled,
             databases,
             errors,
         }
     }
-}
 
-impl Users {
     /// What the rules read of each namespace, but for its claims.
     fn by_namespace(&self) -> BTreeMap<&str, rules::Namespace<'_>> {
         let mut all: BTreeMap<&str, rules::Namespace<'_>> = BTreeMap::new();
@@ -407,7 +410,9 @@ impl Users {
             }
         }
         for namespace in all.values_mut() {
-            namespace.workloads.sort_by_key(|w| (w.kind, &w.key.name));
+            namespace
+                .workloads
+                .sort_by_key(|w| (w.user.kind, &w.key.name));
         }
         all
     }
@@ -436,17 +441,12 @@ struct Volume {
     longhorn: Option<longhorn::Volume>,
 }
 
-struct Volumes {
-    by_name: BTreeMap<String, Volume>,
-    errors: Vec<Status>,
-}
-
 /// The PersistentVolumes, and Longhorn's volumes when it provides one of them.
 #[expect(
     clippy::disallowed_types,
     reason = "`longhorn` reads its objects from the generic list"
 )]
-async fn volumes(cluster: &dyn Cluster) -> Volumes {
+async fn volumes(cluster: &dyn Cluster) -> (BTreeMap<String, Volume>, Vec<Status>) {
     let resource = ResourceRef::of::<PersistentVolume>();
     let read_all = read(cluster, &resource, None, |volume: PersistentVolume| {
         let (pinned, node) = storage::placement(&volume);
@@ -478,20 +478,16 @@ async fn volumes(cluster: &dyn Cluster) -> Volumes {
         errors.extend(volumes.error);
         errors.extend(replicas.error);
     }
-    let by_name = found
-        .items
-        .into_iter()
+    let by_name = (found.items.into_iter())
         .map(|(name, handle, pinned, node)| {
             let longhorn = handle.and_then(|handle| copies.get(&handle).cloned());
-            (
-                name,
-                Volume {
-                    pinned,
-                    node,
-                    longhorn,
-                },
-            )
+            let volume = Volume {
+                pinned,
+                node,
+                longhorn,
+            };
+            (name, volume)
         })
         .collect();
-    Volumes { by_name, errors }
+    (by_name, errors)
 }

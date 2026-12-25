@@ -4273,8 +4273,9 @@ export type ClaimStorage = {
   ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
-   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
-   * person may not list the project's Pods.
+   * A Pod that has not finished mounts it, also a Pod that no service runs, or a KEDA
+   * `ScaledJob` names it; absent when the person may not list the project's Pods, or when
+   * none is known to and the `ScaledJobs` could not be read.
    * @nullable
    */
   mounted?: boolean | null

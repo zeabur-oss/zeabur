@@ -36,6 +36,7 @@ use zeabur_model::node_match::HOSTNAME;
 use zeabur_model::{Listed, ObjectReference};
 use zeabur_modules::{Reading, longhorn};
 
+use crate::cluster::disk_list::scaled_job_claims;
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
@@ -139,8 +140,9 @@ pub struct ClaimStorage {
     /// Another object owns it (`metadata.ownerReferences`), such as a database that its operator
     /// runs. It is that object's to delete.
     pub owned: bool,
-    /// A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
-    /// person may not list the project's Pods.
+    /// A Pod that has not finished mounts it, also a Pod that no service runs, or a KEDA
+    /// `ScaledJob` names it; absent when the person may not list the project's Pods, or when
+    /// none is known to and the `ScaledJobs` could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mounted: Option<bool>,
     /// `spec.storageClassName`; absent when it names none.
@@ -244,7 +246,7 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
     })
 }
 
-/// Fills in whether a Pod mounts each of `claims`; the refusal when the person may not list Pods.
+/// Fills in whether a Pod or a `ScaledJob` uses each of `claims`; why one of them was not read.
 async fn mounts(
     cluster: &dyn Cluster,
     project: &str,
@@ -254,15 +256,18 @@ async fn mounts(
         Ok(pods) => pods,
         Err(error) => return refused(error, list_of::<Pod>(Some(project))).map(Some),
     };
+    let scaled = scaled_job_claims(cluster, Some(project)).await;
     let mounted: BTreeSet<&str> = pods
         .iter()
         .filter(|pod| !finished(pod))
         .flat_map(claims_of)
+        .chain(scaled.items.iter().map(|(_, claim)| claim.as_str()))
         .collect();
     for claim in claims {
-        claim.mounted = Some(mounted.contains(claim.claim.as_str()));
+        let known = mounted.contains(claim.claim.as_str());
+        claim.mounted = (known || scaled.error.is_none()).then_some(known);
     }
-    Ok(None)
+    Ok(scaled.error)
 }
 
 /// Whether every container of `pod` has ended for good, which releases its volumes.

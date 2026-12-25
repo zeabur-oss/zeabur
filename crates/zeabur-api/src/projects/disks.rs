@@ -24,9 +24,9 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
     PersistentVolumeClaim, PersistentVolumeClaimVolumeSource, VolumeMount,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
+use zeabur_model::adapters::Conventions;
 use zeabur_model::adapters::images::{DataStore, data_store_image};
 use zeabur_model::adapters::operators::database_engine;
-use zeabur_model::adapters::{Conventions, api_group};
 use zeabur_model::{WorkloadKind, display_name};
 use zeabur_modules::databases::{Database, Engine};
 
@@ -93,40 +93,22 @@ pub(crate) struct Disk<'a> {
     pub node: Option<String>,
 }
 
-/// The parts of an object's metadata that the rules read.
-#[derive(Deserialize, Default)]
-#[serde(default, rename_all = "camelCase")]
-pub(crate) struct Meta {
-    pub name: String,
-    pub namespace: String,
-    pub uid: String,
-    pub labels: BTreeMap<String, String>,
-    pub annotations: BTreeMap<String, String>,
-    pub owner_references: Vec<OwnerReference>,
-}
-
-impl Meta {
-    fn key(&self, group: &str, kind: &str) -> ObjectKey {
-        ObjectKey {
-            namespace: self.namespace.clone(),
-            group: group.to_owned(),
-            kind: kind.to_owned(),
-            name: self.name.clone(),
-            uid: self.uid.clone(),
-        }
-    }
-}
-
 /// The controller among `owners` of an object in `namespace`.
 fn controller(namespace: &str, owners: &[OwnerReference]) -> Option<ObjectKey> {
     let owner = owners.iter().find(|o| o.controller == Some(true))?;
-    Some(ObjectKey {
-        namespace: namespace.to_owned(),
-        group: api_group(&owner.api_version).to_owned(),
-        kind: owner.kind.clone(),
-        name: owner.name.clone(),
-        uid: owner.uid.clone(),
-    })
+    Some(ObjectKey::owner(namespace, owner))
+}
+
+/// The parts of a workload's metadata that the rules read.
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Meta {
+    name: String,
+    namespace: String,
+    uid: String,
+    labels: BTreeMap<String, String>,
+    annotations: BTreeMap<String, String>,
+    owner_references: Vec<OwnerReference>,
 }
 
 /// A workload, or a KEDA `ScaledJob`, as far as it says which claims its pods use.
@@ -140,9 +122,9 @@ pub(crate) struct WorkloadObject {
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct WorkloadSpec {
-    template: PodTemplate,
+    template: Spec<PodSpec>,
     /// A CronJob's.
-    job_template: JobTemplate,
+    job_template: Spec<JobSpec>,
     /// A `ScaledJob`'s.
     job_target_ref: JobSpec,
     volume_claim_templates: Vec<PersistentVolumeClaim>,
@@ -150,20 +132,14 @@ struct WorkloadSpec {
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
-struct JobTemplate {
-    spec: JobSpec,
+struct Spec<T> {
+    spec: T,
 }
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct JobSpec {
-    template: PodTemplate,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct PodTemplate {
-    spec: PodSpec,
+    template: Spec<PodSpec>,
 }
 
 #[derive(Deserialize, Default)]
@@ -208,9 +184,8 @@ fn claimed(volumes: Vec<Volume>) -> impl Iterator<Item = (String, String)> {
 /// A workload, reduced to what the rules read.
 pub(crate) struct Workload {
     pub key: ObjectKey,
-    pub kind: WorkloadKind,
+    pub user: DiskUser,
     owner: Option<ObjectKey>,
-    user: DiskUser,
     /// The claims its volumes name, by volume.
     volumes: BTreeMap<String, String>,
     /// The size and class of its claim templates, by name.
@@ -235,8 +210,13 @@ impl Workload {
         // A StatefulSet has a row here only for a disk, which makes it a data store.
         let by_storage = (kind == WorkloadKind::StatefulSet).then_some(DataStore::Other);
         Self {
-            key: metadata.key(group, kind.as_str()),
-            kind,
+            key: ObjectKey {
+                namespace: metadata.namespace.clone(),
+                group: group.to_owned(),
+                kind: kind.as_str().to_owned(),
+                name: metadata.name.clone(),
+                uid: metadata.uid,
+            },
             owner: controller(&metadata.namespace, &metadata.owner_references),
             user: DiskUser {
                 kind,
@@ -353,9 +333,8 @@ pub(crate) fn disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
     let mut owned: BTreeMap<&ObjectKey, Vec<&Claim>> = BTreeMap::new();
     for claim in namespace.claims {
         let owner = claim.owner.as_ref().or_else(|| namespace.maker(claim));
-        if let Some(top) = namespace
-            .top(owner)
-            .filter(|_| !covered.contains(claim.name()))
+        if !covered.contains(claim.name())
+            && let Some(top) = namespace.top(owner)
         {
             owned.entry(top).or_default().push(claim);
         }
@@ -376,15 +355,13 @@ pub(crate) fn disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
             claims,
         });
     }
-    let left = namespace
-        .claims
-        .iter()
+    let left = (namespace.claims.iter())
         .filter(|claim| !covered.contains(claim.name()))
         .map(|claim| {
-            let unused = namespace.complete && !namespace.uses(claim);
+            let known = namespace.complete && !namespace.uses(claim);
             loose(
                 claim,
-                if unused {
+                if known {
                     DiskUse::Unused
                 } else {
                     DiskUse::Other
@@ -403,10 +380,7 @@ pub(crate) fn loose(claim: &Claim, used_by: DiskUse) -> Disk<'_> {
         names: vec![storage.claim.clone()],
         claims: vec![claim],
         storage_class: storage.storage_class.clone(),
-        size: storage
-            .capacity
-            .clone()
-            .or_else(|| storage.requested.clone()),
+        size: (storage.capacity.clone()).or_else(|| storage.requested.clone()),
         node: None,
     }
 }
@@ -422,7 +396,7 @@ fn service_disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
             continue;
         }
         let set =
-            (workload.kind == WorkloadKind::StatefulSet).then_some(workload.key.name.as_str());
+            (workload.user.kind == WorkloadKind::StatefulSet).then_some(workload.key.name.as_str());
         let mut seen = BTreeSet::new();
         for (volume, mount_path) in &workload.mounts {
             let template = workload.templates.get(volume);
@@ -469,7 +443,7 @@ fn service_disks<'a>(namespace: &Namespace<'a>) -> Vec<Disk<'a>> {
                 storage_class,
                 size,
                 node: (namespace.nodes)
-                    .get(&(workload.kind.as_str(), workload.key.name.as_str()))
+                    .get(&(workload.key.kind.as_str(), workload.key.name.as_str()))
                     .filter(|_| set.is_none())
                     .map(|node| (*node).to_owned()),
             });
