@@ -379,7 +379,7 @@ To discard storage changes you haven't applied, click **Discard** at the bottom 
 
 To stop backups, click **Stop backups** next to the disk in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret also remains, with the password needed to restore those backups. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
 
-To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says whether the files can be restored from a backup. If there is no backup, click **Back up first**. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
+To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
 
 <Callout type="warn">
 The dialog also says whether the data is deleted with the disk (reclaim policy `Delete`) or stays in the cluster (`Retain`). Data that stays must be handled by an administrator, through the remaining PersistentVolume.

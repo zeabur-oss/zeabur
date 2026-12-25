@@ -311,7 +311,7 @@ test("a deletion lists what was made for the service, not that nothing else uses
   await page.goto("/projects/shop/services/Deployment/web?tab=settings")
   await page.getByRole("button", { name: "Delete service" }).click()
   const review = page.getByRole("dialog")
-  await expect(review).toContainText("Also deletes what was made for orders: secret orders-app.")
+  await expect(review).toContainText("Also deletes what was made for orders: Secret orders-app.")
   await expect(review).toContainText("Zeabur selected the objects it made.")
   await expect(review).not.toContainText(/nothing else uses|Only this service uses/)
 })
