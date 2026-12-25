@@ -12925,8 +12925,8 @@ export type ProjectSummary = ProjectDetails & {
   /** The namespace. */
   origin: ObjectReference
   /**
-   * Kubernetes (`kube-` prefix) or Zeabur (API tokens, node shells) keeps the namespace for
-   * itself; it cannot be adopted.
+   * It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+   * platform component's (label `zeabur.com/platform`).
    */
   system: boolean
   workloads?: LoadedProjectWorkloads | null
@@ -13003,8 +13003,8 @@ export type ProjectNamespace = ProjectDetails &
      */
     readOnly?: boolean | null
     /**
-     * Kubernetes (`kube-` prefix) or Zeabur (API tokens, node shells) keeps it for itself; it
-     * cannot be adopted.
+     * It holds the cluster's own components: Kubernetes' (`kube-` prefix), Zeabur's, or a
+     * platform component's (label `zeabur.com/platform`).
      */
     system: boolean
   }
