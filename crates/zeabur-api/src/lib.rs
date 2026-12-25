@@ -71,7 +71,6 @@ pub mod resolve;
 pub mod resources;
 mod role_yaml;
 pub mod rules;
-pub mod sealing;
 pub mod services;
 pub mod settings;
 pub mod timeline;
@@ -91,10 +90,10 @@ pub use settings::Settings;
 use utoipa::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+pub use zeabur_apply::sealing;
 pub use zeabur_catalog::api::DEFAULT_URL as CATALOG_URL;
 
 use crate::access::ClusterAccess;
-use crate::sealing::PlanKey;
 
 /// The description of the API that is not attached to a route.
 #[derive(OpenApi)]
@@ -494,7 +493,7 @@ pub struct Options {
     /// The time now.
     pub clock: fn() -> zeabur_kube::k8s_openapi::jiff::Timestamp,
     /// The key values a plan carries are sealed with; a key read from a file outlives a restart.
-    pub plan_key: Option<Arc<PlanKey>>,
+    pub plan_key: Option<Arc<sealing::PlanKey>>,
     /// How long a terminal may idle before the server closes it.
     pub terminal_idle: std::time::Duration,
     /// How domains are looked up for a route's trace.
@@ -534,7 +533,7 @@ impl Default for Options {
         Self {
             settings: Settings::default(),
             clock: zeabur_kube::k8s_openapi::jiff::Timestamp::now,
-            plan_key: PlanKey::random().ok().map(Arc::new),
+            plan_key: sealing::PlanKey::random().ok().map(Arc::new),
             terminal_idle: pods::exec::IDLE,
             resolver: Arc::new(resolve::System),
             sign_in: Arc::new(account::Fixed(None)),

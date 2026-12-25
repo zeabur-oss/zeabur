@@ -10,6 +10,9 @@ use std::collections::BTreeMap;
     reason = "a plan write carries the raw object of any kind"
 )]
 use serde_json::Value;
+use zeabur_apply::effect;
+use zeabur_apply::redact::{body_values, is_secret, scrub_text, scrubbed, written_values};
+use zeabur_apply::refusals::{already_exist, refused, refused_field};
 use zeabur_core::problem::{FailedWrite, Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, ClusterError, ServedResource, WriteRequest};
 use zeabur_model::Gap;
@@ -17,9 +20,6 @@ use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, RouteKind, ServedKin
 
 use super::shown;
 use crate::error::{ApiError, get_read, read_problem};
-use crate::writes::effect;
-use crate::writes::redact::{body_values, is_secret, scrub_text, scrubbed, written_values};
-use crate::writes::refusals::{already_exist, refused, refused_field};
 
 /// Whether `request` creates an object, from YAML, as a client built it, or as a new service.
 pub(super) fn creates(request: &PlanRequest) -> bool {
@@ -291,7 +291,7 @@ fn secret_values(plan: &Plan) -> Vec<String> {
         if let Some(before) = &object.raw_before {
             body_values(before, &mut values);
         }
-        written_values(&crate::writes::body(&object.write), &mut values);
+        written_values(&zeabur_apply::body(&object.write), &mut values);
     }
     values.retain(|v| !v.is_empty());
     values.sort_by_key(|v| std::cmp::Reverse(v.len()));

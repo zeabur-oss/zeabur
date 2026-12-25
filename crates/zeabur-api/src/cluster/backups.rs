@@ -2023,7 +2023,7 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Json(request): Json<BackupsPlanRequest>,
 ) -> Result<Json<BackupsPlan>, ApiError> {
-    let sealer = Sealer::new(&state, cluster.as_ref()).await?;
+    let sealer = crate::writes::sealer(&state, cluster.as_ref()).await?;
     let namespace = installed_velero(cluster.as_ref()).await?;
     let Found::Read(objects) = objects(cluster.as_ref(), &namespace).await? else {
         return Err(not_installed());

@@ -34,6 +34,7 @@ zeabur-plan = 3
 zeabur-release = 3
 zeabur-catalog = 3
 zeabur-timeline = 4
+zeabur-apply = 4
 zeabur-api = 5
 zeabur = 6
 zeabur-local = 6
@@ -78,6 +79,7 @@ zeabur-catalog = { path = "crates/zeabur-catalog" }
 zeabur-modules = { path = "crates/zeabur-modules" }
 zeabur-release = { path = "crates/zeabur-release" }
 zeabur-plan = { path = "crates/zeabur-plan" }
+zeabur-apply = { path = "crates/zeabur-apply" }
 zeabur-timeline = { path = "crates/zeabur-timeline" }
 zeabur-api = { path = "crates/zeabur-api" }
 zeabur-local = { path = "crates/zeabur-local" }

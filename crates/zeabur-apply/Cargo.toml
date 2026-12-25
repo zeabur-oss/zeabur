@@ -1,0 +1,32 @@
+[package]
+name = "zeabur-apply"
+description = "zeabur: sending the reviewed writes of a plan to the cluster"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+zeabur-catalog.workspace = true
+zeabur-core.workspace = true
+zeabur-graph.workspace = true
+zeabur-kube.workspace = true
+zeabur-model.workspace = true
+zeabur-plan = { workspace = true, features = ["openapi"] }
+base64.workspace = true
+json-patch.workspace = true
+kube.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+utoipa.workspace = true
+
+[dev-dependencies]
+zeabur-kube = { workspace = true, features = ["memory"] }
+tokio.workspace = true
