@@ -225,8 +225,8 @@ test("the project page puts the failing service first, with a link to its failin
   await page.goto(project)
   await expect(page.getByRole("heading", { level: 1, name: namespace })).toBeVisible()
   const attention = page.getByRole("region", { name: "Needs attention" })
-  const row = attention.getByRole("listitem").filter({ hasText: failing })
-  await expect(row).toContainText("keeps crashing")
+  // The suggestions, last in the list, can name the service too.
+  const row = attention.getByRole("listitem").filter({ hasText: `${failing} keeps crashing` })
   await row.getByRole("link", { name: "Open logs" }).click()
   await expect(page).toHaveURL(new RegExp(`/services/Deployment/${failing}\\?`))
   await expect(page).toHaveURL(tabUrl("logs"))
