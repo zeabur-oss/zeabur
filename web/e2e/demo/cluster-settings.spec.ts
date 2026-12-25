@@ -69,6 +69,18 @@ test("changing the idle time keeps the way to sign in that was set by hand", asy
   expect(saved).toEqual([{ teams: "multiple" }])
 })
 
+test("changing the idle time leaves a choice that is not in effect for later", async ({ page }) => {
+  const saved = await setting<SignInSetting>(page, "sign-in", () => ({ adminAal3Unread: true }))
+  await page.goto("/cluster/settings")
+  await page.getByRole("button", { name: "Edit: How administrators are protected" }).click()
+  const form = page.getByRole("dialog", { name: "How administrators are protected" })
+  await form.getByRole("combobox").click()
+  await page.getByRole("option", { name: "15 minutes" }).click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+  await expect(form).toBeHidden()
+  expect(saved).toEqual([{ teams: "multiple" }])
+})
+
 test("a choice of an older version that is not in effect can be turned on", async ({ page }) => {
   const saved = await setting<SignInSetting>(page, "sign-in", () => ({
     adminAal3Unread: true,

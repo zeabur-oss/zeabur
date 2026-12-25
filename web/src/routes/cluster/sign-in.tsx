@@ -14,6 +14,7 @@ import { GroupRow } from "@/components/group"
 import { SettingsGroup } from "@/components/setting-rows"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
+import { signInChange } from "@/model/sign-in"
 import { mayChange, SaveDrawer, SettingLine, useUnread } from "@/routes/cluster/setting-row"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
@@ -60,16 +61,11 @@ export function SignIn() {
   )
 }
 
-/** Only what the form changed: a way to sign in that was set by hand stays. */
-const changeOf = (setting: Setting, teams: Schemas.Teams, keys: boolean): Schemas.SignInChange => ({
-  ...(teams === setting.teams ? {} : { teams }),
-  ...(keys === setting.adminAal3 && !setting.adminAal3Unread ? {} : { adminAal3: keys }),
-})
-
 function SignInDrawer({ setting, onClose }: { setting: Setting; onClose: () => void }) {
   const t = useT()
-  const [teams, setTeams] = useState(setting.teams)
-  const [keys, setKeys] = useState(setting.adminAal3)
+  const [chose, setChose] = useState<Schemas.SignInChange>({})
+  const teams = chose.teams ?? setting.teams
+  const keys = chose.adminAal3 ?? setting.adminAal3
   const save = useMutation({
     mutationFn: async (body: Schemas.SignInChange) => await zeabur.setSignInSetting(body),
     onSuccess: (next) => {
@@ -82,26 +78,16 @@ function SignInDrawer({ setting, onClose }: { setting: Setting; onClose: () => v
   return (
     <SaveDrawer
       title={t("clusterSettings.admins")}
-      value={locksOut ? undefined : changeOf(setting, teams, keys)}
+      value={locksOut ? undefined : signInChange(setting, chose)}
       save={save}
       note={t("clusterSettings.admins.when")}
       onClose={onClose}
     >
-      <FormField
-        label={t("clusterSettings.idle")}
-        hint={t(keys ? "clusterSettings.idle.fixed" : "clusterSettings.idle.hint")}
-      >
-        <Select
-          className="w-full"
-          disabled={keys}
-          value={keys ? "multiple" : teams}
-          onValueChange={(next) => setTeams(next as Schemas.Teams)}
-          items={(["single", "multiple"] as const).map((value) => ({
-            value,
-            label: t(`settings.teams.${value}`),
-          }))}
-        />
-      </FormField>
+      <IdleTime
+        teams={keys ? "multiple" : teams}
+        fixed={keys}
+        onChange={(teams) => setChose({ ...chose, teams })}
+      />
       <Card variant="list">
         <CardRow
           label={t("clusterSettings.keysOnly")}
@@ -110,13 +96,42 @@ function SignInDrawer({ setting, onClose }: { setting: Setting; onClose: () => v
           <Switch
             aria-label={t("clusterSettings.keysOnly")}
             checked={keys}
-            onCheckedChange={setKeys}
+            onCheckedChange={(adminAal3) => setChose({ ...chose, adminAal3 })}
           />
         </CardRow>
         {keys ? null : <KeptNote setting={setting} />}
       </Card>
       {locksOut ? <NoKeyYet /> : null}
     </SaveDrawer>
+  )
+}
+
+function IdleTime({
+  teams,
+  fixed,
+  onChange,
+}: {
+  teams: Schemas.Teams
+  fixed: boolean
+  onChange: (next: Schemas.Teams) => void
+}) {
+  const t = useT()
+  return (
+    <FormField
+      label={t("clusterSettings.idle")}
+      hint={t(fixed ? "clusterSettings.idle.fixed" : "clusterSettings.idle.hint")}
+    >
+      <Select
+        className="w-full"
+        disabled={fixed}
+        value={teams}
+        onValueChange={(next) => onChange(next as Schemas.Teams)}
+        items={(["single", "multiple"] as const).map((value) => ({
+          value,
+          label: t(`settings.teams.${value}`),
+        }))}
+      />
+    </FormField>
   )
 }
 
