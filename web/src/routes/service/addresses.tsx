@@ -1,5 +1,6 @@
 // The domains of a service on its Overview: one line each, with what is wrong in a few words.
 import type { UseQueryResult } from "@tanstack/react-query"
+import { getRouteApi } from "@tanstack/react-router"
 import { useState } from "react"
 import ArrowUpRightIcon from "~icons/ph/arrow-up-right"
 
@@ -16,6 +17,8 @@ import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 type Route = Schemas.RouteTraceView
 type OnTab = (place: ServicePlace) => void
+
+const page = getRouteApi("/projects/$project/services/$kind/$name")
 
 const SHOWN = 3
 
@@ -72,8 +75,9 @@ export function Domains({
   )
 }
 
-function DomainLine({ route, service, waiting, problems, onTab }: Standing & { route: Route }) {
+function DomainLine({ route, service, waiting, problems }: Standing & { route: Route }) {
   const t = useT()
+  const navigate = page.useNavigate()
   const words = waitingWords(t, waiting.get(route.address), service)
   const { ref, said } = useAddressState(route, words)
   const problem = problems.get(route.address)
@@ -87,7 +91,9 @@ function DomainLine({ route, service, waiting, problems, onTab }: Standing & { r
           address={route.address}
           text={fine ? undefined : said?.text}
           problem={problem}
-          onOpen={() => onTab("networking")}
+          onOpen={() =>
+            void navigate({ search: { tab: "networking", domain: route.address }, hash: "" })
+          }
         />
       </div>
       {route.address.includes("*") ? null : (

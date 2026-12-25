@@ -4,7 +4,14 @@ import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
-import { formatDate, formatDay, formatDayTime, formatTime, updatedWords } from "@/lib/format"
+import {
+  formatDate,
+  formatDay,
+  formatDayTime,
+  formatDuration,
+  formatTime,
+  updatedWords,
+} from "@/lib/format"
 import { timeZoneChoice } from "@/lib/stores"
 
 const at = Date.UTC(2026, 9, 21, 12)
@@ -101,5 +108,25 @@ describe("formatDay", () => {
   test("gives any other day its date, and keeps what is not a time", () => {
     expect(day("2026-10-13T02:00:00Z", "UTC")).toBe("10/13")
     expect(day("soon", "UTC")).toBe("soon")
+  })
+})
+
+describe("formatDuration", () => {
+  const minute = 60_000
+
+  test("names the two largest units and leaves out an empty one", () => {
+    expect(formatDuration(4 * minute, "en")).toBe("4 minutes")
+    expect(formatDuration(65 * minute, "en")).toBe("1 hour 5 minutes")
+    expect(formatDuration(120 * minute, "en")).toBe("2 hours")
+    expect(formatDuration((25 * 60 + 7) * minute, "en")).toBe("1 day 1 hour")
+  })
+
+  test("anything shorter than a minute is one", () => {
+    expect(formatDuration(5_000, "en")).toBe("1 minute")
+  })
+
+  test("Chinese has a space after a number", () => {
+    expect(formatDuration(65 * minute, "zh-TW")).toBe("1 小時 5 分鐘")
+    expect(formatDuration(4 * minute, "zh-CN")).toBe("4 分钟")
   })
 })

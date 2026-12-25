@@ -14,6 +14,8 @@ import {
   recordType,
   traceOf,
   wildcardFor,
+  domainPlace,
+  entryAt,
 } from "@/model/domains"
 import type { PublicRoute } from "@/model/service"
 
@@ -251,5 +253,32 @@ describe("the record type of a public address", () => {
 
   test("a type written by hand stays", () => {
     expect(recordType("ALIAS", "lb.example.com")).toBe("ALIAS")
+  })
+})
+
+describe("the address of a domain's page", () => {
+  const entries = domainEntries([
+    { host: "a.example.com", ingress: "one", backend: "web" },
+    { host: "a.example.com", ingress: "two", backend: "web" },
+    { host: "b.example.com", ingress: "one", backend: "web" },
+    { ingress: "one", backend: "web" },
+  ])
+
+  test("leads back to each domain, with the route only where two serve one host", () => {
+    for (const entry of entries) {
+      const { domain, route } = domainPlace(entry, entries)
+      expect(entryAt(entries, domain, route)).toBe(entry)
+    }
+    expect(entries.map((entry) => domainPlace(entry, entries).route)).toEqual([
+      "one",
+      "two",
+      undefined,
+      undefined,
+    ])
+  })
+
+  test("a domain the service does not have opens none", () => {
+    expect(entryAt(entries, "c.example.com")).toBeUndefined()
+    expect(entryAt(entries)).toBeUndefined()
   })
 })

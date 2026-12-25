@@ -3,11 +3,11 @@ title: Restrict inbound and outbound IPs
 description: Allow only specified IPs to access a service's domains, and restrict which IPs its replicas can connect to.
 ---
 
-Both settings are on the service's **Networking** tab. **Password and allowed IPs** in a domain's **⋯** menu can let in only some IPs or CIDR ranges on an Ingress's domains, and **Limit where this service can connect** under **Connection rules** restricts which IPs the service's replicas can connect to. The settings are independent. Zeabur OSS writes them to the cluster only after you review and apply the changes.
+Both settings start from the service's **Networking** tab. **Allowed IP addresses** on a domain's page can let in only some IPs or CIDR ranges on an Ingress's domains, and **Limit where this service can connect** under **Connection rules** restricts which IPs the service's replicas can connect to. The settings are independent. Zeabur OSS writes them to the cluster only after you review and apply the changes.
 
 ## Before you start
 
-- Letting in only some IPs: The domain must use an Ingress served by Traefik. Gateway domains (HTTPRoute) have no equivalent setting, and their **⋯** menu doesn't have **Password and allowed IPs**.
+- Letting in only some IPs: The domain must use an Ingress served by Traefik. Gateway domains (HTTPRoute) have no equivalent setting, and their **Allowed IP addresses** row has no **Edit** button.
 - Limiting where replicas can connect: The cluster's network plugin must support NetworkPolicy; K3s's built-in controller does. If the plugin doesn't, Kubernetes still creates the objects, but they block nothing.
 - You need permission to modify the project's domains and NetworkPolicy objects. If Helm, Argo CD, or Flux manages the service, make changes in the original values or Git repository.
 - These settings are separate from **Connections from other projects** in the project settings. That setting controls whether other projects can connect to the project. IP restrictions apply to a single service and don't change the project's `zeabur-project` rules.
@@ -19,9 +19,9 @@ Both settings are on the service's **Networking** tab. **Password and allowed IP
 
 ### Enter the allowed IPs
 
-In the **⋯** menu of one of the Ingress's domains, click **Password and allowed IPs**, turn on **Only let in these IP addresses**, and enter one IP or CIDR range per line, such as `203.0.113.0/24`. Both IPv4 and IPv6 are supported.
+Open the page of one of the Ingress's domains and click **Edit** on the **Allowed IP addresses** row. Select **Only these IP addresses** and enter one IP or CIDR range in each field, such as `203.0.113.0/24`; **Add an address** adds a field. Both IPv4 and IPv6 are supported. The panel marks your current address and warns you if the list would lock you out.
 
-![The password and allowed IPs panel of an Ingress, with Only let in these IP addresses turned on and two IP ranges entered](../images/shots/ip-limit-form.avif)
+![The Allowed IP addresses panel of an Ingress, with Only these IP addresses selected and two IP ranges entered](../images/shots/ip-limit-form.avif)
 
 </Step>
 <Step>
@@ -35,7 +35,7 @@ Other IPs receive a 403 when they access a domain. The restriction runs first in
 </Step>
 </Steps>
 
-To remove the restriction, return to the same panel and turn off the switch. Each change replaces the entire previous list. An Ingress with a list shows **Some IPs only** in its row. If Zeabur OSS can't read the list, the panel shows the error in place of the switch, and the list stays as it is.
+To remove the restriction, return to the same panel and select **Everyone**. Each change replaces the entire previous list. An Ingress with a list shows **Some IPs only** in its row. If Zeabur OSS can't read the list, the panel shows the error in place of the choices, and the list stays as it is.
 
 ### The IP Traefik sees
 

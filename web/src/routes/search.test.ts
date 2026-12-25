@@ -38,6 +38,14 @@ describe("the logs of the previous run", () => {
   })
 })
 
+describe("a domain's page", () => {
+  test("is on Networking only", () => {
+    const place = { domain: "a.example.com", route: "web" }
+    expect(serviceSearch.parse({ tab: "networking", ...place })).toMatchObject(place)
+    expect(serviceSearch.parse({ tab: "usage", ...place }).domain).toBeUndefined()
+  })
+})
+
 describe("an open file", () => {
   const open = { container: "web", path: "/app", file: "server.js" }
   test("belongs to Files, and its path is a full one", () => {
