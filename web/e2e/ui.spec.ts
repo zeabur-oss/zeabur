@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
+import type { ObjectList, PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
 import { comeBack, expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
@@ -564,6 +564,17 @@ async function confirmPlan(
 const review = (page: Page) =>
   page.getByRole("button", { name: "Review changes", exact: true }).click()
 
+/** The names of the project's PersistentVolumeClaims. */
+async function claims(page: Page): Promise<string[]> {
+  const answer = await page.request.get(
+    `/api/v1/projects/${namespace}/objects?kinds=core/persistentvolumeclaims`,
+  )
+  const { items } = (await answer.json()) as ObjectList
+  return items
+    .filter((kind) => kind.resource === "persistentvolumeclaims")
+    .flatMap((kind) => kind.items.map((claim) => claim.name))
+}
+
 async function editorReplicas(page: Page): Promise<number | undefined> {
   const answer = await page.request.get(`/api/v1/projects/${namespace}`)
   const body = (await answer.json()) as ProjectDocument
@@ -590,6 +601,16 @@ async function applyNow(page: Page, change: Record<string, unknown>) {
     data: { changes: [change], writes },
   })
   expect(applied.status()).toBe(200)
+}
+
+/** Sets variables of `editor` past the page. */
+async function setVariables(page: Page, values: Record<string, string>) {
+  await page.goto(project)
+  await applyNow(page, {
+    op: "env",
+    workload: { kind: "Deployment", name: editor },
+    changes: Object.entries(values).map(([name, value]) => ({ name, op: "set", value })),
+  })
 }
 
 /** Pastes text into the focused field, as a clipboard paste does. */
@@ -631,16 +652,16 @@ test("variables are edited, added by pasting lines, and saved as one plan", asyn
 })
 
 test("variables are removed with an undo and rewritten as .env, in one plan", async ({ page }) => {
+  await setVariables(page, { E2E_REMOVED: "removed", E2E_KEPT: "kept" })
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await expect(panel).toContainText("E2E_FIXED", { timeout: 15_000 })
-  await panel.getByRole("button", { name: "Remove E2E_ADDED" }).click()
-  await panel.getByRole("button", { name: "Remove E2E_FIXED" }).click()
+  await panel.getByRole("button", { name: "Remove E2E_REMOVED" }).click()
+  await panel.getByRole("button", { name: "Remove E2E_KEPT" }).click()
   await panel.getByRole("button", { name: "Undo" }).last().click()
-  await expect(page.getByText("Remove E2E_ADDED", { exact: true })).toBeVisible()
+  await expect(page.getByText("Remove E2E_REMOVED", { exact: true })).toBeVisible()
   await panel.getByText(".env", { exact: true }).click()
   const text = panel.getByRole("textbox", { name: "Variables as .env" })
-  await expect(text).not.toHaveValue(/E2E_ADDED/)
+  await expect(text).not.toHaveValue(/E2E_REMOVED/)
   await text.fill(
     `${await text.inputValue()}\n# from a file\nexport E2E_DOTENV='a # b'\nE2E_MULTI="one\\ntwo"\n`,
   )
@@ -650,10 +671,11 @@ test("variables are removed with an undo and rewritten as .env, in one plan", as
     page,
     `Save changes to ${editor}`,
     "Save variables",
-    `Remove E2E_ADDED and add E2E_DOTENV and E2E_MULTI on ${editor}.`,
+    `Remove E2E_REMOVED and add E2E_DOTENV and E2E_MULTI on ${editor}.`,
   )
   await expect(panel).toContainText("E2E_DOTENV", { timeout: 15_000 })
-  await expect(panel).not.toContainText("E2E_ADDED")
+  await expect(panel).not.toContainText("E2E_REMOVED")
+  await expect(panel).toContainText("E2E_KEPT")
 })
 
 test("leaving with unsaved variables asks first", async ({ page }) => {
@@ -674,12 +696,12 @@ test("leaving with unsaved variables asks first", async ({ page }) => {
 test("a variable moved to a new Secret keeps its place in env and is edited in the Secret", async ({
   page,
 }) => {
+  await setVariables(page, { E2E_MOVED: "a secret value" })
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await expect(panel).toContainText("E2E_DOTENV", { timeout: 15_000 })
-  await panel.getByRole("button", { name: "Actions for E2E_DOTENV" }).click()
+  await panel.getByRole("button", { name: "Actions for E2E_MOVED" }).click()
   await page.getByRole("menuitem", { name: "Move to a secret" }).click()
-  const move = page.getByRole("dialog", { name: "Move E2E_DOTENV to a secret" })
+  const move = page.getByRole("dialog", { name: "Move E2E_MOVED to a secret" })
   await move.getByRole("combobox", { name: "Secret" }).click()
   await page.getByRole("option", { name: "New secret" }).click()
   await expect(move.getByRole("textbox", { name: "Name of the new secret" })).toHaveValue(
@@ -689,21 +711,21 @@ test("a variable moved to a new Secret keeps its place in env and is edited in t
   await expect(panel.getByText(`secret ${editor}-env`)).toBeVisible()
   await panel.getByText(".env", { exact: true }).click()
   await expect(panel.getByRole("textbox", { name: "Variables as .env" })).not.toHaveValue(
-    /E2E_DOTENV/,
+    /E2E_MOVED/,
   )
   await panel.getByText("List", { exact: true }).click()
   await review(page)
   await confirmPlan(page, `Save changes to ${editor}`, /^Apply/, `${editor}-env`)
   const group = panel.locator(`#vars-secret-${editor}-env`)
-  await expect(group).toContainText("E2E_DOTENV", { timeout: 15_000 })
-  await expect(panel).not.toContainText("a # b")
+  await expect(group).toContainText("E2E_MOVED", { timeout: 15_000 })
+  await expect(panel).not.toContainText("a secret value")
 
-  await group.getByRole("button", { name: "Actions for E2E_DOTENV" }).click()
+  await group.getByRole("button", { name: "Actions for E2E_MOVED" }).click()
   await expect(page.getByRole("menuitem", { name: "Move back to the service" })).toBeDisabled()
   await page.keyboard.press("Escape")
-  await group.getByRole("button", { name: "Edit E2E_DOTENV" }).click()
+  await group.getByRole("button", { name: "Edit E2E_MOVED" }).click()
   const sheet = page.getByRole("dialog").filter({ hasText: `${editor}-env` })
-  await expect(sheet.getByRole("textbox", { name: "E2E_DOTENV", exact: true })).toBeVisible()
+  await expect(sheet.getByRole("textbox", { name: "E2E_MOVED", exact: true })).toBeVisible()
 })
 
 test("a Secret's key editor hides each value until its eye is pressed", async ({ page }) => {
@@ -842,6 +864,8 @@ test("disks are added, changed and unmounted from their rows in Settings", async
   await data.getByRole("button", { name: "Advanced" }).click()
   await data.getByRole("switch", { name: "Read-only" }).click()
   await data.getByRole("button", { name: "Add to changes" }).click()
+  const added = await claims(page)
+  expect(added).toHaveLength(2)
   await part.getByRole("button", { name: "Edit /e2e-cache" }).click()
   const cache = page.getByRole("dialog")
   await cache.getByRole("button", { name: "Unmount disk" }).click()
@@ -851,6 +875,8 @@ test("disks are added, changed and unmounted from their rows in Settings", async
   await expect(part.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
   await expect(part.getByText("/e2e-data")).toBeVisible()
   await expect(part).toContainText("Read-only")
+  // The disk that is no longer mounted stays, with its data.
+  expect(await claims(page)).toEqual(added)
 })
 
 test("Deployments lists the releases and rolls back to one through a plan", async ({ page }) => {

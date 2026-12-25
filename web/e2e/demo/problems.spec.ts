@@ -114,7 +114,9 @@ test("a policy's refusal quotes the policy's own words and offers no apply", asy
 test("a pod that runs again after a recent crash keeps the service failing, in plain words", async ({
   page,
 }) => {
-  const finished = new Date(Date.now() - 4 * 60_000).toISOString()
+  const now = new Date("2026-10-26T09:00:00Z")
+  await page.clock.setFixedTime(now)
+  const finished = new Date(now.getTime() - 4 * 60_000).toISOString()
   // What the server sends for a Ready pod whose last run ended with an error, checked against
   // services.rs by its tests.
   const server = crashing as { status: ServiceStatus }

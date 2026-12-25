@@ -90,6 +90,7 @@ test("a claim's files are listed, previewed, downloaded, changed and taken back"
   await action(page, "--upload me.txt", "Copy")
   await row(page, "reports 2024").dblclick()
   await expect(panel(page).getByRole("button", { name: "Choose files" })).toBeVisible()
+  await filesIdle(page)
   await panel(page).getByRole("grid", { name: "Files" }).press("ControlOrMeta+v")
   await expect(row(page, "--upload me.txt")).toBeVisible({ timeout: 30_000 })
   await panel(page).getByRole("button", { name: "Up one folder" }).click()

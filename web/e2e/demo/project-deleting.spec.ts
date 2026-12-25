@@ -59,6 +59,23 @@ test("Force delete is offered only once the deletion stalls", async ({ page }) =
   await expect(page.getByRole("button", { name: "Force delete" })).toHaveCount(0)
 })
 
+test("a project is deleted from its settings once its name is typed", async ({ page }) => {
+  await page.goto("/projects/lab/settings")
+  await page.getByRole("main").getByRole("button", { name: "Delete", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Delete project lab" })
+  const confirm = dialog.getByRole("button", { name: "Delete project" })
+  await expect(confirm).toBeDisabled()
+  await dialog.getByRole("textbox", { name: "Type lab to confirm" }).fill("lab")
+  await confirm.click()
+  await expect(dialog).toHaveCount(0)
+  const { items } = (await (
+    await page.request.get("/api/v1/projects")
+  ).json()) as Schemas.ProjectList
+  const left = items.map((project) => project.name)
+  expect(left).toContain("shop")
+  expect(left).not.toContain("lab")
+})
+
 test("the page says the project is deleted when it has left the list", async ({ page }) => {
   const cluster = await deleting(page, held)
   await page.goto("/projects/lab")

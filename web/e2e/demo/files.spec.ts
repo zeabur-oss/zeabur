@@ -109,9 +109,11 @@ test("the keyboard finds, opens, renames, copies and takes back", async ({ page 
   await page.keyboard.press("Enter")
   await expect(row(page, "gamma.txt")).toHaveAttribute("aria-selected", "true")
 
+  await filesIdle(page)
   await page.keyboard.press("ControlOrMeta+z")
   await expect(row(page, "beta.txt")).toBeVisible()
 
+  await filesIdle(page)
   await row(page, "beta.txt").click()
   await page.keyboard.press("ControlOrMeta+c")
   await page.keyboard.press("ControlOrMeta+v")
@@ -238,6 +240,7 @@ test("a move can be taken back, and a copy keeps what is put in it", async ({ pa
   await undo.click()
   await expect(row(page, "moved.txt")).toBeVisible()
 
+  await filesIdle(page)
   await row(page, "new-folder").click()
   await page.keyboard.press("ControlOrMeta+c")
   await page.keyboard.press("ControlOrMeta+v")
@@ -245,6 +248,7 @@ test("a move can be taken back, and a copy keeps what is put in it", async ({ pa
   await drop(page, ["later.txt"])
   await expect(row(page, "later.txt")).toBeVisible()
   await expect(undo).toHaveCount(0)
+  await filesIdle(page)
   await row(page, "later.txt").click()
   await page.keyboard.press("ControlOrMeta+z")
   await panel(page).getByRole("button", { name: "Up one folder" }).click()
