@@ -16462,6 +16462,38 @@ components:
             enum:
             - createDatabase
       - type: object
+        description: |-
+          Change the workload in the tool that manages it. The tool would undo a change made here, so
+          a plan with one is refused.
+        required:
+        - tool
+        - workload
+        - type
+        properties:
+          tool:
+            $ref: "#/components/schemas/Tool"
+            description: The tool.
+          type:
+            type: string
+            enum:
+            - editInTool
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The workload.
+      - type: object
+        description: Create the Job again. Its pod template cannot change.
+        required:
+        - workload
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - recreateJob
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The Job.
+      - type: object
         description: Give the cluster a network plugin that enforces NetworkPolicies.
         required:
         - type
@@ -16482,8 +16514,9 @@ components:
       description: |-
         How a gap is closed, and what it is closed on.
 
-        A case that changes a container carries the values its plan sets. They are absent when a person
-        must choose them on the workload's page.
+        A case that changes a container carries the values its plan sets, and such a plan is never
+        refused because of what the workload is: that is [`Fix::EditInTool`] or [`Fix::RecreateJob`].
+        The values are absent when a person must choose them on the workload's page.
     Fixer:
       type: string
       description: Who can remove the cause.
@@ -19013,6 +19046,28 @@ components:
           username:
             type: string
             description: The member.
+      - type: object
+        description: Change a member's role in one project. Their other projects stay as they are.
+        required:
+        - username
+        - project
+        - op
+        properties:
+          op:
+            type: string
+            enum:
+            - project
+          project:
+            type: string
+            description: The project (its namespace).
+          role:
+            oneOf:
+            - $ref: "#/components/schemas/ProjectRole"
+              description: The role there; left out, the member loses the project.
+            - type: "null"
+          username:
+            type: string
+            description: The member, not an admin.
       - type: object
         description: |-
           Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked

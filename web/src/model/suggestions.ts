@@ -68,12 +68,11 @@ export const warningsAbout = (gaps: Listed[], object: { kind: string; name: stri
 
 /** Whether the container has no memory limit. One that has it keeps it as it is written. */
 export const lacksMemoryLimit = (gap: Gap) =>
-  gap.fix.type === "setResources" &&
-  (gap.message.params?.missing?.split(",").includes("limits.memory") ?? false)
+  gap.message.params?.missing?.split(",").includes("limits.memory") ?? false
 
 /** Whether the only thing missing is what the container reserves. */
 export const onlyRequests = (row: SuggestionRow) =>
-  row.gaps.every((gap) => gap.fix.type === "setResources" && !lacksMemoryLimit(gap))
+  row.rule === "resource-limits" && !row.gaps.some(lacksMemoryLimit)
 
 /** A finding that the row's drawer can change with one value. */
 export interface Setting {
@@ -87,7 +86,7 @@ type SetType = "setResources" | "addReadinessCheck"
 
 /** What the button of a row does. */
 export type Step =
-  /** Sets every service at once in a drawer. */
+  /** Sets every service at once in a drawer; `rest` has a value to choose or another way. */
   | { as: "set"; type: SetType; settings: Setting[]; rest: Listed[] }
   | { as: "plan"; type: Gap["fix"]["type"]; ask: PlanAsk }
   | { as: "open"; form: FixForm }
@@ -98,7 +97,9 @@ export type Step =
   /** A person decides: what was found, with the ways to change it. */
   | { as: "look" }
 
-const setTypes: readonly string[] = ["setResources", "addReadinessCheck"] satisfies SetType[]
+const settable = (gap: Listed, project: Project, t: Translate) =>
+  (gap.fix.type === "setResources" || gap.fix.type === "addReadinessCheck") &&
+  fixPlan(gap, project, t) !== undefined
 const backupTypes: readonly string[] = [
   "backUpDatabase",
   "backUpVolume",
@@ -115,19 +116,14 @@ export function stepOf(row: SuggestionRow, project: Project | undefined, t: Tran
   if (component && gaps.every((gap) => componentOf(gap) === component))
     return { as: "install", component }
   if (gaps.length > 1 && every(backupTypes)) return { as: "backups" }
-  if (every(setTypes)) {
-    const [settable, rest] = [
-      gaps.filter((gap) => fixPlan(gap, project, t)),
-      gaps.filter((gap) => !fixPlan(gap, project, t)),
-    ]
-    if (settable.length > 0)
-      return {
-        as: "set",
-        type: first.fix.type as SetType,
-        settings: settable.map((gap) => settingOf(gap, project)),
-        rest,
-      }
-  }
+  const set = gaps.filter((gap) => settable(gap, project, t))
+  if (set.length > 0)
+    return {
+      as: "set",
+      type: row.rule === "resource-limits" ? "setResources" : "addReadinessCheck",
+      settings: set.map((gap) => settingOf(gap, project)),
+      rest: gaps.filter((gap) => !set.includes(gap)),
+    }
   if (gaps.length > 1 || first.fix.type === "createDatabase" || cutsPublicPorts(first))
     return { as: "look" }
   const { ask, form } = fixOf(first, project, t)

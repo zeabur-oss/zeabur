@@ -15,10 +15,7 @@ import { listedGap, project as projectOf, service } from "@/test/fixtures"
 const t: Translate = (key, ..._args: unknown[]) => key
 
 const project = projectOf({
-  services: [
-    ...["api", "worker", "report"].map((name) => service({ name })),
-    service({ name: "chart", provenance: { tool: "Helm" } }),
-  ],
+  services: ["api", "worker", "report", "chart", "import"].map((name) => service({ name })),
 })
 
 const limits = (name: string, memory = "256Mi", requests = "128Mi") =>
@@ -107,13 +104,26 @@ describe("stepOf", () => {
     expect(ask.changes[1]).toMatchObject({ limits: { memory: "500M" } })
   })
 
-  test("a service that another tool manages is listed apart, because the plan would be refused", () => {
-    expect(step(limits("api"), limits("chart"))).toMatchObject({
-      as: "set",
-      settings: [{ gap: { about: "Deployment/api" } }],
-      rest: [{ about: "Deployment/chart" }],
+  test("what a plan cannot change is listed apart and leaves the rest settable", () => {
+    const elsewhere = (name: string, fix: Schemas.Fix) => ({ ...limits(name), fix })
+    const chart = elsewhere("chart", {
+      type: "editInTool",
+      tool: "Helm",
+      workload: { kind: "Deployment", name: "chart" },
     })
-    expect(step(limits("chart"))).toMatchObject({ as: "open" })
+    const job = elsewhere("import", {
+      type: "recreateJob",
+      workload: { kind: "Job", name: "import" },
+    })
+    // The first finding of the row does not decide for the others.
+    expect(step(chart, job, limits("api"))).toMatchObject({
+      as: "set",
+      type: "setResources",
+      settings: [{ gap: { about: "Deployment/api" } }],
+      rest: [chart, job],
+    })
+    expect(step(chart)).toStrictEqual({ as: "look" })
+    expect(step(job)).toStrictEqual({ as: "look" })
   })
 
   test("several findings that need one component install it", () => {

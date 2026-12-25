@@ -10,7 +10,7 @@ import { projectGapsQuery } from "@/api/queries"
 import { AttentionRow } from "@/components/attention-row"
 import { OpenComponentButton } from "@/components/component-installs"
 import { Citations } from "@/components/citations"
-import { SetDrawer } from "@/components/gap-settings"
+import { OtherWay, SetDrawer } from "@/components/gap-settings"
 import { useDeploy } from "@/components/plan/deploy"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { usePlanner } from "@/components/plan/planner"
@@ -306,6 +306,7 @@ function Finding({ gap }: { gap: Schemas.Gap }) {
   return (
     <div className="flex flex-col items-start gap-1.5">
       <p className="type-body text-pretty text-secondary">{write(gap.message)}</p>
+      <OtherWay fix={gap.fix} />
       <Citations gap={gap} />
     </div>
   )
@@ -328,7 +329,8 @@ function Ways({
   const planner = usePlanner(project)
   const { ask, form } = fixOf(gap, document, t)
   const main = buttonVariants({ variant: primary ? "default" : "outline", size: "sm" })
-  const yaml = yamlLink(project, gap.subject)
+  const elsewhere = gap.fix.type === "editInTool" || gap.fix.type === "recreateJob"
+  const yaml = elsewhere ? undefined : yamlLink(project, gap.subject)
   return (
     <>
       {yaml ? (

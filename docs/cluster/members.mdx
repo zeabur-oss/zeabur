@@ -133,7 +133,7 @@ This deletes their passkeys, linked accounts, password, sessions, setup links, a
 
 ## Do the same with kubectl
 
-A member is a Zeabur Identity `User` in the `zeabur-identity` namespace. Permissions use standard role bindings, all named `zeabur-member-<username>`: one ClusterRoleBinding binds to `zeabur-member` so the person can sign in and see nodes and project names. Each assigned project also has a RoleBinding that binds to `zeabur-project-developer` or `zeabur-project-viewer`. Kubernetes sees the username as `zeabur:<username>`.
+A member is a Zeabur Identity `User` in the `zeabur-identity` namespace. Permissions use standard role bindings: one ClusterRoleBinding, `zeabur-member-<username>`, binds to `zeabur-member` so the person can sign in and see nodes and project names. Each assigned project also has a RoleBinding, `zeabur-member-<username>:developer` or `zeabur-member-<username>:viewer`, that binds to `zeabur-project-developer` or `zeabur-project-viewer`. Kubernetes sees the username as `zeabur:<username>`.
 
 The following gives `erin` a regular account with the Developer role in `shop`:
 
@@ -170,7 +170,7 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: zeabur-member-erin
+  name: zeabur-member-erin:developer
   namespace: shop
   labels:
     app.kubernetes.io/managed-by: zeabur

@@ -3365,7 +3365,9 @@ export const en = {
   "gap.applyTo": (n: number) => `Apply to ${plural(n, "service", "services")}`,
   "gap.happens": "What happens when you apply it",
   "gap.nextRun": (names: string) => `The next run of ${names} uses it`,
-  "gap.byHand": "Set these on their own pages",
+  "gap.byHand": "Set these separately",
+  "gap.editInTool": (tool: string) => `Managed by ${tool}, so change it there`,
+  "gap.recreateJob": "A Job can't be changed once it exists. Create it again with this setting.",
   "gap.editYaml": "Edit YAML",
   "gap.actionsFor": (title: string) => `More actions for “${title}”`,
   "gap.skip": "Skip",
@@ -5551,6 +5553,8 @@ export const en = {
     "Add a passkey from your account instead, or ask another admin.",
   "sentence.members.removeSelf": () => "You can't remove yourself",
   "sentence.members.removeSelf.fix": () => "Ask another admin to remove you.",
+  "sentence.members.notAllRead": (p: P) =>
+    `Couldn't read everything ${p.name} can sign in with, so nothing was removed`,
   "sentence.members.olderLink": (p: P) =>
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",

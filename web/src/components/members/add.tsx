@@ -3,21 +3,14 @@ import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
-import { useAccessChange, useRoles } from "@/components/members/access"
+import { useRoleLine, useRoles } from "@/components/members/access"
 import { StepDrawer } from "@/components/members/frame"
 import { InviteDrawer } from "@/components/members/invite"
 import { useMemberPlan } from "@/components/members/member-plan"
 import { ReviewFooter } from "@/components/plan/plan-drawer"
 import { useT } from "@/i18n"
 import { listItems } from "@/lib/status"
-import {
-  addableTo,
-  chosenOf,
-  linkState,
-  memberName,
-  type Member,
-  type ProjectRole,
-} from "@/model/members"
+import { addableTo, linkState, memberName, type Member, type ProjectRole } from "@/model/members"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Combobox,
@@ -44,19 +37,18 @@ export function AddMemberDrawer({
   onClose: () => void
 }) {
   const t = useT()
-  const accessChange = useAccessChange()
+  const roleLine = useRoleLine()
   const members = listItems(data.items) ?? []
   const [member, setMember] = useState<Member | null>(null)
   const [role, setRole] = useState<ProjectRole>(data.defaultRole)
   const [reviewing, setReviewing] = useState(false)
   const [inviting, setInviting] = useState(false)
-  const wanted =
-    member &&
-    accessChange(member, { admin: false, chosen: new Map([...chosenOf(member), [project, role]]) })
   const plan = useMemberPlan(
-    reviewing && wanted ? wanted.change : undefined,
+    reviewing && member ? { op: "project", username: member.username, project, role } : undefined,
     {
-      lines: wanted?.lines ?? [],
+      lines: member
+        ? [t("members.plan.gets", memberName(member), roleLine([{ project, role }]))]
+        : [],
       action: t("projectMembers.add"),
       onBack: () => setReviewing(false),
       onApplied: () => {
