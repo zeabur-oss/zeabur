@@ -71,13 +71,18 @@ function OneCopy({ project, store }: Shown) {
   return <p className="type-meta text-secondary">{t("s3.oneCopy", onlyServer(place))}</p>
 }
 
+/** Whether a full disk stops the uploads of a store whose parts all run. */
+function useDiskFull(project: string, store: ObjectStorage): boolean {
+  const { fill } = useOwnedDisk(project, store)
+  return store.status.word === "ready" && fill !== undefined && isFull(fill)
+}
+
 /** The state in words. A full disk stops uploads while every part runs. */
 function Standing(shown: Shown) {
   const t = useT()
   const { project, store } = shown
-  const { fill } = useOwnedDisk(project, store)
+  const full = useDiskFull(project, store)
   const ready = store.status.word === "ready"
-  const full = ready && fill !== undefined && isFull(fill)
   const since = !ready && store.message ? store.message : <Since of={store} />
   return (
     <OverviewState
@@ -126,17 +131,19 @@ function Endpoint({ store: { connection } }: { store: ObjectStorage }) {
   )
 }
 
-/** How full its disk is, or its size while that is not measured. */
+/** How full its disk is, or its size while that is not measured. The state already says when
+ * it is full. */
 function Space({ project, store, onTab }: Shown) {
   const t = useT()
   const { room, health, detail, note } = useRoom()(useOwnedDisk(project, store))
+  const full = useDiskFull(project, store)
   return (
     <OverviewFact label={t("disk.fact.room")}>
       <LineButton onClick={() => onTab("settings")}>
         {health === "idle" ? null : <StatusDot health={health} />}
         <span className="tabular-nums">{detail ?? room}</span>
       </LineButton>
-      {note ? <p className="type-meta text-warn-strong">{note}</p> : null}
+      {note && !full ? <p className="type-meta text-warn-strong">{note}</p> : null}
     </OverviewFact>
   )
 }

@@ -1554,7 +1554,7 @@ export const zhTW: Messages = {
   "storage.onDefault": "新磁碟會放在叢集的預設儲存類別上。",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
-      ? `${name} 不能擴充磁碟。需要更多空間時，先在可擴充的儲存類別上建立新磁碟，把資料複製過去，再移除此磁碟。`
+      ? `${name} 不能擴充磁碟。需要更多空間時，先在可擴充的儲存類別上建立新磁碟，把資料複製過去，再移除這個磁碟。`
       : `${name} 不能擴充磁碟，此叢集也沒有可擴充的儲存類別。需要更多空間時，請叢集管理員新增一個，例如 Longhorn。`,
   "common.view": "檢視",
   "project.entry.data": "資料",

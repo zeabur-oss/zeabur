@@ -415,9 +415,7 @@ function Compute({
       <SettingRows id="compute">
         <SettingRow
           label={t("form.replicas")}
-          hint={
-            single ? <span className="text-warn-strong">{t("db.singleReplica")}</span> : undefined
-          }
+          hint={single ? t("db.singleReplica") : undefined}
           value={values.members}
         >
           <Select
