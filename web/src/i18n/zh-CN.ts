@@ -2112,6 +2112,8 @@ export const zhCN: Messages = {
   "effects.left.create": (names) => `创建${latinStart(names)}${names}。`,
   "effects.left.change": (names) => `修改${latinStart(names)}${names}。`,
   "effects.left.delete": (names) => `删除${latinStart(names)}${names}。`,
+  "effects.leftTitle": (title) => `还没完成的部分：${title}`,
+  "effects.apply": "应用剩下的变更",
   "effects.nothingLeft": "没有剩下的变更了。",
   "effects.finish": "完成",
   "effects.now.made": (name) => `${name} 的变更其实已经生效，所以这次不会再做一次。`,

@@ -201,7 +201,7 @@ function usePlan(
   const navigate = useNavigate()
   const { ask: asked, plan, offered, choose } = useOwnedPlan(project, given)
   const left = asked.resume && plan.data ? leftOf(plan.data) : undefined
-  const ask = left ? { ...asked, summary: sayLeft(t, asked, left) } : asked
+  const ask = left ? { ...asked, summary: sayLeft(t, left) } : asked
   const finished = left?.length === 0
   const document = useQuery({
     ...projectQuery(project),
@@ -416,13 +416,14 @@ function ApplyButton({
 
 export function PlanDialog(props: PlanProps) {
   const t = useT()
+  const { ask } = props
   const { compact, intro, cancel, conclusion, content, action } = usePlan(props)
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>
       <DialogContent variant={compact ? "compact" : "wide"}>
         <div className="flex items-center gap-2 border-b px-5 py-3">
           <div className="min-w-0 flex-1 truncate">
-            <DialogTitle>{props.ask.title}</DialogTitle>
+            <DialogTitle>{ask.resume ? t("effects.leftTitle", ask.title) : ask.title}</DialogTitle>
             {intro ? <DialogDescription>{intro}</DialogDescription> : null}
           </div>
           <DialogClose

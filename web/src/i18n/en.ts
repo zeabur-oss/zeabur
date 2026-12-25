@@ -2324,6 +2324,8 @@ export const en = {
   "effects.left.create": (names: string) => `Create ${names}.`,
   "effects.left.change": (names: string) => `Change ${names}.`,
   "effects.left.delete": (names: string) => `Delete ${names}.`,
+  "effects.leftTitle": (title: string) => `Left to do: ${title}`,
+  "effects.apply": "Apply the rest",
   "effects.nothingLeft": "Nothing is left to change.",
   "effects.finish": "Done",
   "effects.now.made": (name: string) =>

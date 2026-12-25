@@ -197,6 +197,7 @@ test("a new plan says whether the change with the lost answer reached the cluste
   const again = page.getByRole("dialog", { name: "Save changes to api" })
   await (await saveVariable(page, true)).click()
   await expect(again).toContainText("The change to Deployment api did reach the cluster")
+  await expect(again).toContainText("Nothing is left to change.")
 
   await page.unrouteAll()
   await (await saveVariable(page, false)).click()
@@ -204,7 +205,7 @@ test("a new plan says whether the change with the lost answer reached the cluste
 
   // The page that asked learns that its edit is saved.
   await page.unrouteAll()
-  await again.getByRole("button", { name: "Save variables", exact: true }).click()
+  await again.getByRole("button", { name: "Apply the rest", exact: true }).click()
   await expect(page.getByText("Applied", { exact: true })).toBeVisible()
   await expect(again).toBeHidden()
   await expect(page.getByRole("button", { name: "Review changes", exact: true })).toBeHidden()

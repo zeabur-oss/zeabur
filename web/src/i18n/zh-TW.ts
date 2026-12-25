@@ -2117,6 +2117,8 @@ export const zhTW: Messages = {
   "effects.left.create": (names) => `建立${latinStart(names)}${names}。`,
   "effects.left.change": (names) => `修改${latinStart(names)}${names}。`,
   "effects.left.delete": (names) => `刪除${latinStart(names)}${names}。`,
+  "effects.leftTitle": (title) => `還沒完成的部分：${title}`,
+  "effects.apply": "套用剩下的變更",
   "effects.nothingLeft": "沒有剩下的變更了。",
   "effects.finish": "完成",
   "effects.now.made": (name) => `${name} 的變更其實已經生效，所以這次不會再做一次。`,
