@@ -68,11 +68,7 @@ export function OverviewTab({
   onTab: OnTab
 }) {
   const runsOn = hasUsage(service)
-  const { rollout, trace, said, problems, ofDomains, unreached } = useStanding(
-    project,
-    service,
-    events,
-  )
+  const { rollout, trace, said, problems, ofDomains } = useStanding(project, service, events)
   const task = isTask(service.kind)
   const recent = useRecentHistory(
     project,
@@ -90,7 +86,6 @@ export function OverviewTab({
           rollout={rollout}
           routes={trace.data?.routes ?? []}
           problems={problems}
-          domainTrouble={ofDomains.size + unreached.size > 0}
           onTab={onTab}
         />
         <OverviewFacts>
