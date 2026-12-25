@@ -186,7 +186,7 @@ services:
         from_secret("S3_SECRET_ACCESS_KEY", "minio-app", "secretKey"),
         json!({"name": "S3_BUCKET", "value": "uploads"}),
     ] {
-        assert!(variables.contains(&expected), "{expected} in {variables:?}");
+        assert!(variables.contains(&expected));
     }
 }
 

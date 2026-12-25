@@ -107,7 +107,7 @@ pub(super) async fn open(
     wait_image: &str,
     request: PlanRequest,
 ) -> Result<PlanRequest, ApiError> {
-    let mut changes = Vec::with_capacity(request.changes.len());
+    let mut changes = Vec::new();
     for (index, change) in request.changes.into_iter().enumerate() {
         if let Change::Compose(compose) = change {
             let conversion = read(&compose.file(), wait_image)?;
