@@ -149,6 +149,8 @@ zeabur-identity-api = { git = "https://github.com/zeabur-oss/identity", tag = "v
 # How Zeabur Identity reads its settings ConfigMap; tests only.
 zeabur-identity-core = { git = "https://github.com/zeabur-oss/identity", tag = "v0.3.16", default-features = false }
 kube = { version = "5.2", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs", "ws", "jsonpatch", "runtime"] }
+# The customer key's checksum of an S3 request; rusty-s3 ships it.
+md-5 = { version = "0.11", default-features = false }
 # RFC 6902 patches: the one kube-core already depends on (feature `jsonpatch`).
 json-patch = { version = "5", default-features = false, features = ["diff"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
