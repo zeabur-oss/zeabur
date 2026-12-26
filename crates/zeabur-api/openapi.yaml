@@ -15111,7 +15111,7 @@ components:
           - integer
           - "null"
           format: int32
-          description: Current release revision, when the project keeps release records.
+          description: Active revision in the release index, used for upgrades and restores.
           minimum: 0
         releaseUnreadable:
           type: boolean
@@ -15131,6 +15131,13 @@ components:
         template:
           type: string
           description: The template's id (`miniflux`).
+        workloadRevision:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Revision on the workload, preferring the template's main workload.
+          minimum: 0
     DeployedTemplates:
       type: object
       description: The templates of Zeabur Catalog deployed in a project.

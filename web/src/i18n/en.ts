@@ -2440,8 +2440,13 @@ export const en = {
   "projectSettings.buildInvalid": "Enter a number above 0.",
   "projectSettings.pauseAll": "Pause all services",
   "projectSettings.pauseAllHint": "Services stop until you resume them.",
-  "projectSettings.pauseUnread":
-    "Couldn't read the databases or object storage, so the services can't be paused now.",
+  "projectSettings.pauseUnread": (what: string) =>
+    `Couldn't read ${what}, so the services can't be paused now.`,
+  "projectSettings.restartUnread": (what: string) => `Couldn't read ${what}.`,
+  "projectSettings.unreadServices": "services",
+  "projectSettings.unreadDatabases": "databases",
+  "projectSettings.unreadStores": "object storage",
+  "projectSettings.unreadScaling": "scaling rules",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -2476,8 +2481,6 @@ export const en = {
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
   "pauseAll.scaled": (names: string) =>
     `Can't pause ${names} here because scaling rules control the replica count.`,
-  "pauseAll.rulesUnread":
-    "Couldn't read all the scaling rules, so services can't be paused together now.",
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again.`,
   "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here.",
@@ -4343,6 +4346,8 @@ export const en = {
   "add.recordRelease": "Save deployment history",
   "add.recordNote":
     "Keep the settings and YAML edits of each deployment, so you can go back to an earlier one.",
+  "add.releaseDifference": (workload: string, recorded: string) =>
+    `v${workload} is running, but the last recorded deployment is v${recorded}.`,
   "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
   "add.releaseAction": "Deployment action",
   "add.replayNote": "An upgrade keeps the YAML edits you made.",

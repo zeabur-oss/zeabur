@@ -6,12 +6,13 @@ import { AdoptButton } from "@/components/adopt"
 import { GateTip, useGates } from "@/components/gate"
 import { bounded } from "@/components/plan/groups"
 import { usePlanner } from "@/components/plan/planner"
+import { refusedAmong, resourceName } from "@/components/refused"
 import { SettingsGroup } from "@/components/setting-rows"
-import { UnreadKinds } from "@/components/refused"
-import { isNotInstalled, resourceOf } from "@/lib/status"
 import { useT, type Translate } from "@/i18n"
-import { rulesUnread } from "@/model/scaling"
+import { isNotInstalled } from "@/lib/status"
 import { pausingOf } from "@/model/project"
+import { rulesUnread } from "@/model/scaling"
+import { pauseKinds } from "@/routes/project/data"
 import { GroupRow } from "@/components/group"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -29,85 +30,66 @@ export function StopProject({ project }: { project: string }) {
   )
 }
 
-/** The names of the project's databases and object storage, once both are read. */
-function useStores(project: string): Reading<{ names: string[]; errors: Schemas.Status[] }> {
-  const databases = reading(useQuery(databasesQuery(project)))
-  const objects = reading(useQuery(objectStorageQuery(project)))
-  if (databases.state === "failed") return databases
-  if (objects.state === "failed") return objects
-  if (databases.state === "loading" || objects.state === "loading") return { state: "loading" }
-  const providers = [objects.data.error, ...databases.data.operators.map((o) => o.error)]
-  return {
-    state: "known",
-    data: {
-      names: [...databases.data.items, ...objects.data.items].map((s) => s.name),
-      errors: [
-        ...databases.data.errors,
-        ...objects.data.errors,
-        ...providers.filter((e): e is Schemas.Status => !!e && !isNotInstalled(e)),
-      ],
-    },
-    stale: databases.stale || objects.stale,
-  }
+/** What of a list did not read. A component that isn't installed has nothing to read. */
+function missingOf<T>(
+  read: Reading<T>,
+  name: string,
+  errors: (data: T) => (Schemas.Status | null | undefined)[],
+): string[] {
+  if (read.state !== "known") return read.state === "failed" ? [name] : []
+  return errors(read.data).flatMap((e) =>
+    e && !isNotInstalled(e) ? [resourceName(e) || name] : [],
+  )
 }
 
-/** What pausing every service does, once its services, databases and scaling rules are read. */
-function usePausing(project: string) {
-  const view = useQuery(projectQuery(project))
-  const stores = useStores(project)
+/** Pause also names what keeps running. A database's backup permissions do not affect that list. */
+function usePause(project: string) {
+  const t = useT()
+  const workloads = reading(useQuery(projectQuery(project)))
+  const databases = reading(useQuery(databasesQuery(project)))
+  const objects = reading(useQuery(objectStorageQuery(project)))
   const scaling = useQuery(scalingQuery(project))
-  const { names, errors: missing } =
-    stores.state === "known" ? stores.data : { names: [], errors: [] }
-  const errors = [
-    ...(view.data?.errors ?? []).filter((e) =>
-      ["deployments.apps", "statefulsets.apps", "daemonsets.apps", "cronjobs.batch"].includes(
-        resourceOf(e),
-      ),
+  const rules = reading(scaling)
+  const missing = [
+    ...missingOf(workloads, t("projectSettings.unreadServices"), (d) =>
+      refusedAmong(d.errors, pauseKinds),
     ),
-    ...missing,
+    ...missingOf(databases, t("projectSettings.unreadDatabases"), (d) =>
+      d.operators.map((o) => o.error),
+    ),
+    ...missingOf(objects, t("projectSettings.unreadStores"), (d) => [d.error]),
+    ...(rulesUnread(rules) ? [t("projectSettings.unreadScaling")] : []),
   ]
-  const storesFailed = stores.state === "known" ? stores.stale : stores.state === "failed"
-  const inventory = view.isSuccess && stores.state === "known" && !storesFailed && !errors.length
-  const selection = (rules: Reading<Schemas.ProjectScaling>) => {
-    const { others, ...rest } = pausingOf(
-      view.data?.services ?? [],
-      rules.state === "known" ? rules.data : undefined,
-    )
-    const unread = rulesUnread(rules)
-    const complete = inventory && rules.state === "known" && !unread
-    return {
-      ...rest,
-      running: [...others, ...names],
-      domains: !!view.data?.routes.length,
-      none: complete && rest.pausable.length === 0,
-      storesFailed,
-      viewFailed: view.isError,
-      errors,
-      rulesUnread: unread,
-      ready: complete && rest.pausable.length > 0,
-    }
-  }
+  const stores =
+    databases.state === "known" && objects.state === "known"
+      ? [...databases.data.items, ...objects.data.items].map((s) => s.name)
+      : undefined
+  const view = workloads.state === "known" ? workloads.data : undefined
+  const pausing = (read: typeof rules) =>
+    view && stores && read.state === "known" && !rulesUnread(read)
+      ? { ...pausingOf(view.services, read.data), stores, domains: view.routes.length > 0 }
+      : undefined
   return {
-    current: selection(reading(scaling)),
-    refresh: async () => selection(reading(await scaling.refetch())),
+    missing,
+    pausing: missing.length === 0 ? pausing(rules) : undefined,
+    /** A rule made since would start the services again. */
+    refresh: async () => pausing(reading(await scaling.refetch())),
     checking: scaling.isFetching,
   }
 }
-type Pausing = ReturnType<typeof usePausing>["current"]
+type Pausing = NonNullable<ReturnType<typeof usePause>["pausing"]>
 
-const pauseHint = (t: Translate, pausing: Pausing) => {
-  if (pausing.errors.length) return <UnreadKinds errors={pausing.errors} />
-  if (pausing.viewFailed) return t("clusterUsage.servicesUnreadable")
-  if (pausing.rulesUnread) return t("pauseAll.rulesUnread")
-  if (pausing.none)
-    return pausing.scaled.length > 0
-      ? t("pauseAll.scaled", bounded(t, pausing.scaled).text)
-      : t("projectSettings.nothingToPause")
-  return t(pausing.storesFailed ? "projectSettings.pauseUnread" : "projectSettings.pauseAllHint")
+function pauseHint(t: Translate, missing: string[], pausing?: Pausing) {
+  if (missing.length) return t("projectSettings.pauseUnread", t("common.list", missing))
+  if (!pausing || pausing.pausable.length) return t("projectSettings.pauseAllHint")
+  return pausing.scaled.length
+    ? t("pauseAll.scaled", bounded(t, pausing.scaled).text)
+    : t("projectSettings.nothingToPause")
 }
 
 /** The services that a pause doesn't stop, and why. */
-function leftRunning(t: Translate, { scheduled, scaled, managed, running }: Pausing) {
+function leftRunning(t: Translate, { scheduled, scaled, managed, others, stores }: Pausing) {
+  const running = [...others, ...stores]
   const names = (list: string[]) => bounded(t, list).text
   const row = (list: string[], title: string, hint: string) =>
     list.length > 0 ? [{ title, hint }] : []
@@ -128,36 +110,40 @@ function leftRunning(t: Translate, { scheduled, scaled, managed, running }: Paus
 
 function PauseRow({ project }: { project: string }) {
   const t = useT()
-  const { current, refresh, checking } = usePausing(project)
+  const { missing, pausing, refresh, checking } = usePause(project)
   const planner = usePlanner(project)
   const gate = useGates(project)("scale")
   const pause = async () => {
-    const pausing = await refresh()
-    if (!pausing.ready) return
-    const { pausable, domains } = pausing
+    const now = await refresh()
+    if (!now?.pausable.length) return
     planner.plan({
       title: t("projectSettings.pauseAll"),
-      changes: pausable.map((s) => ({
+      changes: now.pausable.map((s) => ({
         op: "scale" as const,
         workload: { kind: s.kind, name: s.name },
         replicas: 0,
       })),
       summary: {
-        lines: [t(domains ? "pauseAll.stopsDomains" : "pauseAll.stops", pausable.length)],
+        lines: [t(now.domains ? "pauseAll.stopsDomains" : "pauseAll.stops", now.pausable.length)],
         action: t("projectSettings.pauseAll"),
         rows: ({ dataLoss }) => [
           ...(dataLoss.length === 0
             ? [{ title: t("pauseAll.keeps"), hint: t("pauseAll.keepsHint") }]
             : []),
-          ...leftRunning(t, pausing),
+          ...leftRunning(t, now),
         ],
       },
     })
   }
   return (
-    <GroupRow title={t("projectSettings.pauseAll")} sub={pauseHint(t, current)}>
+    <GroupRow title={t("projectSettings.pauseAll")} sub={pauseHint(t, missing, pausing)}>
       <GateTip gate={gate}>
-        <Button variant="outline" size="sm" disabled={!current.ready || checking} onClick={pause}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!pausing?.pausable.length || checking}
+          onClick={pause}
+        >
           {t("projectSettings.pause")}
         </Button>
       </GateTip>

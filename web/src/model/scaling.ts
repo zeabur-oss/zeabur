@@ -3,6 +3,10 @@
 import type { Reading, Schemas } from "@/api/client"
 import { isNotInstalled } from "@/lib/status"
 
+type Rule = Schemas.ScalingRule
+type Trigger = Schemas.ScaleTrigger
+
+/** Whether some rule or autoscaler may be missing from what was read. */
 export function rulesUnread(read: Reading<Schemas.ProjectScaling>) {
   if (read.state !== "known") return read.state === "failed"
   const { error, errors } = read.data
@@ -17,8 +21,11 @@ export function scalingFor(data: Schemas.ProjectScaling | undefined, service: Sc
   }
 }
 
-type Rule = Schemas.ScalingRule
-type Trigger = Schemas.ScaleTrigger
+/** What sets a service's replicas. Another service's rule may be unread when this one is known. */
+export function scalingRule(read: Reading<Schemas.ProjectScaling>, service: Schemas.WorkloadRef) {
+  const found = scalingFor(read.state === "known" ? read.data : undefined, service)
+  return { ...found, unread: !found.rule && !found.horizontal && rulesUnread(read) }
+}
 
 /** The days a schedule starts on, as cron has them, and the days it ends on after midnight. */
 const DAYS = {

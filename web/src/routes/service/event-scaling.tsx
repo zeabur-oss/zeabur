@@ -25,9 +25,8 @@ import {
   mostDuring,
   overnight,
   sameHours,
-  rulesUnread,
-  scalingFor,
   scalingChanges,
+  scalingRule,
   scalingOf,
   scalingProblems,
   scalingValid,
@@ -48,16 +47,19 @@ const scales = (service: Service) => service.kind === "Deployment" || service.ki
 export function useScaling(project: string, service: Service) {
   const read = reading(useQuery({ ...scalingQuery(project), enabled: scales(service) }))
   const data = read.state === "known" ? read.data : undefined
-  const items = data?.items ?? []
+  const { rule, horizontal, unread } = scalingRule(read, service)
+  const loading = scales(service) && read.state === "loading"
   return {
-    ...scalingFor(data, service),
-    names: items.map((r) => r.name),
+    rule,
+    horizontal,
+    names: data?.items.map((r) => r.name) ?? [],
     missing: isNotInstalled(data?.error),
     canCreate: !!data?.canCreate.allowed,
     known: read.state === "known",
-    loading: scales(service) && read.state === "loading",
-    /** Whether a rule sets the replicas is not known, as the rules could not be read. */
-    unread: rulesUnread(read),
+    loading,
+    unread,
+    /** Only a known absence of a rule permits a manual scale. */
+    manual: !rule && !horizontal && !unread && !loading,
   }
 }
 type Rule = ReturnType<typeof useScaling>
@@ -102,10 +104,10 @@ export function ScalingRow({
   const readOnly = useReadOnly()
   const scaling = useScaling(project, service)
   const mayInstall = usePages(["components"]).open
-  if (!scales(service) || !scaling.known || scaling.unread) return null
+  if (!scales(service) || !scaling.known) return null
   const setting = <ScalingSetting {...{ service, scaling, replicas, onApplied }} />
   if (scaling.rule) return setting
-  if (readOnly || scaling.horizontal) return null
+  if (readOnly || scaling.horizontal || scaling.unread) return null
   if (scaling.missing && !mayInstall)
     return <SettingRow label={t("scaling.title")} hint={t("scaling.askInstall")} />
   if (!scaling.canCreate)

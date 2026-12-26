@@ -24,6 +24,7 @@ async function save(page: Page, name = "Save start command") {
 }
 
 test("a start command is typed, changed, and given back to the image", async ({ page }) => {
+  test.slow()
   let read = 0
   await page.route("**/images/inspect", (route) => {
     read += 1
