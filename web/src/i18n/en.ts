@@ -4628,7 +4628,6 @@ export const en = {
   "db.notInstalled": (engine: string) => `${engine} is not installed in this cluster.`,
   "db.notFound": "This database isn't in the project",
   "db.state.ready": "Running",
-  "db.state.progressing": "Starting",
   "db.state.degraded": "Degraded",
   "db.state.failed": "Failing",
   "db.state.paused": "Paused",

@@ -4203,7 +4203,6 @@ export const zhCN: Messages = {
   "db.notInstalled": (engine) => `此集群没有安装 ${engine}。`,
   "db.notFound": "这个项目没有这个数据库",
   "db.state.ready": "运行中",
-  "db.state.progressing": "正在启动",
   "db.state.degraded": "部分异常",
   "db.state.failed": "故障",
   "db.state.paused": "已暂停",

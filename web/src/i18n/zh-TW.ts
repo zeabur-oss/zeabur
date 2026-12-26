@@ -4215,7 +4215,6 @@ export const zhTW: Messages = {
   "db.notInstalled": (engine) => `此叢集沒有安裝 ${engine}。`,
   "db.notFound": "這個專案沒有這個資料庫",
   "db.state.ready": "運作中",
-  "db.state.progressing": "正在啟動",
   "db.state.degraded": "部分異常",
   "db.state.failed": "故障",
   "db.state.paused": "已暫停",

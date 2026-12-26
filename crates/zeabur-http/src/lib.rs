@@ -360,9 +360,11 @@ pub const fn allowed(reach: Reach, ip: IpAddr) -> bool {
     }
 }
 
-/// The address that a check of `ip` looks at, which the connection leads to: the IPv4 address in an
-/// IPv4-mapped address and in one with the well-known prefix `64:ff9b::/96` of NAT64
-/// (RFC 6052, sections 2.1 to 2.3 [rfc6052]). A network's own prefix looks like any other address.
+/// The address that a check of `ip` looks at, which the connection leads to.
+///
+/// This is the IPv4 address in an IPv4-mapped address and in one with the well-known prefix
+/// `64:ff9b::/96` of NAT64 (RFC 6052, sections 2.1 to 2.3 [rfc6052]). A network's own prefix looks
+/// like any other address.
 ///
 /// Section 3.1 forbids that prefix for a private address, and has translators drop it. The check
 /// does not rest on the translator.

@@ -149,9 +149,6 @@ where
 
 /// Whether KEDA wrote `autoscaler` for `object`.
 fn is_controlled_by(autoscaler: &HorizontalPodAutoscaler, object: &ScaledObject) -> bool {
-    let owners = autoscaler.metadata.owner_references.iter().flatten();
-    object.metadata.uid.is_some()
-        && owners
-            .filter(|owner| owner.controller == Some(true))
-            .any(|owner| Some(&owner.uid) == object.metadata.uid.as_ref())
+    zeabur_graph::controller_of(&autoscaler.metadata)
+        .is_some_and(|owner| Some(&owner.uid) == object.metadata.uid.as_ref())
 }

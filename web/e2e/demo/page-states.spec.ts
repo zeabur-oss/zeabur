@@ -265,7 +265,7 @@ test("a database that starts says so once", async ({ page }) => {
     status: { health: "progress", word: "rollingOut" },
   }))
   const main = page.getByRole("main")
-  await expect(main.getByText(/^Starting/)).toHaveCount(1)
+  await expect(main.getByText(/^Rolling out/)).toHaveCount(1)
 })
 
 test("a database whose backups have no storage does not deny the ones listed", async ({ page }) => {

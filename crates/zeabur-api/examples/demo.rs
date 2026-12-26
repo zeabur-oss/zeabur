@@ -1626,6 +1626,8 @@ fn state() -> State {
                     "resources": {"requests": {"cpu": "100m", "memory": "512Mi"},
                         "limits": {"cpu": "1", "memory": "512Mi"}}},
                 "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
+                    "conditions": [{"type": "Ready", "status": "True", "message": "",
+                        "reason": "ClusterIsReady", "lastTransitionTime": created("orders")}],
                     "currentPrimary": "orders-1", "writeService": "orders-rw"}
             })),
             // Orders' backups: one done, and one the plugin never wrote back, stuck in `started`.
