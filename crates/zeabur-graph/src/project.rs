@@ -632,10 +632,7 @@ fn service<'a>(
     let me = workload.reference();
     let summary = summarise_with(snapshot, workload, conventions);
     let pods = summaries(snapshot, pods);
-    let violations = workload
-        .pod_spec()
-        .map(pod_security::violations)
-        .unwrap_or_default();
+    let violations = workload.pod_spec().map_or_default(pod_security::violations);
     let pod_security = workload
         .pod_spec()
         .and_then(|spec| security_profile(spec, &violations));
