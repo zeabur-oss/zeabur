@@ -49,7 +49,7 @@ test("no store, a store that does not answer and an empty range each say so", as
 
   await history(page, { error: { code: 503, reason: "", message: "no endpoints" } })
   await page.reload()
-  await expect(reason).toContainText("The metrics store did not respond.")
+  await expect(reason).toContainText("The metrics store didn't respond.")
 
   await history(page, { items: [] })
   await page.reload()

@@ -465,7 +465,7 @@ mod tests {
         assert!(
             report
                 .text()
-                .contains("warning  shop: StatefulSet db: db keeps its postgres data in "),
+                .contains("warning  shop: StatefulSet db: db stores postgres data at "),
             "{}",
             report.text()
         );

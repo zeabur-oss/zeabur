@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 use url::Url;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_graph::controller_of;
-use zeabur_kube::Cluster;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::{Cluster, DynamicObject};
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_modules::Reading;
 use zeabur_modules::blackbox_exporter::crd::VMProbe;
@@ -18,6 +19,7 @@ use zeabur_plan::{Change, Plan, PlanRequest, ResourceRef, ResumedObject, Write};
 use super::plan_problem;
 use crate::cluster::modules;
 use crate::error::{ApiError, project_read, read_problem};
+use crate::projects::database_changes::unread;
 use crate::projects::uptime::target;
 
 /// The changes for the checks of the domains that `plan`, made from `request`, removes or
@@ -41,11 +43,17 @@ pub(super) async fn follow(
         Ok(Reading::NotInstalled(_) | Reading::Refused(_)) => return Ok(Vec::new()),
         Err(error) => return Err(ApiError::from(error.into_problem("the VMProbes"))),
     };
-    let checks: Vec<Check> = probes
-        .iter()
-        .filter_map(|object| zeabur_modules::try_parsed(object).ok())
-        .filter_map(|probe| Check::of(&probe))
-        .collect();
+    // The request may delete or change a check itself.
+    let written = |name: &str| {
+        plan.objects
+            .iter()
+            .any(|o| o.target.kind == PROBES.kind && o.target.name == name)
+    };
+    let checks = checks(
+        probes
+            .iter()
+            .filter(|probe| !probe.metadata.name.as_deref().is_some_and(written)),
+    )?;
     if checks.is_empty() {
         return Ok(Vec::new());
     }
@@ -56,16 +64,10 @@ pub(super) async fn follow(
     let hosts = plan
         .unrouted_hosts(&routes.ingresses, &routes.http_routes)
         .map_err(plan_problem)?;
-    let written = |name: &str| {
-        plan.objects
-            .iter()
-            .any(|o| o.target.kind == PROBES.kind && o.target.name == name)
-    };
     let may_create = may(cluster, "create", project).await;
     let mut out = Vec::new();
     for check in &checks {
-        // The request may delete or change the check itself.
-        if written(&check.name) || !check.url.host_str().is_some_and(|h| hosts.contains(h)) {
+        if !check.url.host_str().is_some_and(|h| hosts.contains(h)) {
             continue;
         }
         out.push(Change::Delete {
@@ -114,10 +116,9 @@ pub(super) async fn left(
         Ok(Reading::NotInstalled(_) | Reading::Refused(_)) => return Ok(Vec::new()),
         Err(error) => return Err(ApiError::from(error.into_problem("the VMProbes"))),
     };
-    probes
+    checks(&probes)?
         .iter()
-        .filter_map(|object| zeabur_modules::try_parsed(object).ok())
-        .filter_map(|probe| Check::of(&probe)?.renamed(request))
+        .filter_map(|check| check.renamed(request))
         .filter(|(_, name)| left(name))
         .map(|(url, name)| created(project, &name, &url))
         .collect()
@@ -130,6 +131,27 @@ pub(super) fn delete_last(plan: &mut Plan) {
         .sort_by_key(|o| o.target.kind == PROBES.kind && matches!(o.write, Write::Delete { .. }));
 }
 
+/// The checks among `probes`. A probe Zeabur made that does not read fails the plan: it may check
+/// a domain the plan removes, and its alert would fire for ever.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`Reading::Objects`) and reads each as a VMProbe"
+)]
+fn checks<'a>(probes: impl IntoIterator<Item = &'a DynamicObject>) -> Result<Vec<Check>, ApiError> {
+    probes
+        .into_iter()
+        .filter(|object| follows_domain(&object.metadata))
+        .map(|object| zeabur_modules::try_parsed(object).map(|probe| Check::of(&probe)))
+        .filter_map(Result::transpose)
+        .collect::<Result<_, _>>()
+        .map_err(|e| unread(e.status()))
+}
+
+/// Whether Zeabur made the probe, and no tool or controller manages it.
+fn follows_domain(metadata: &ObjectMeta) -> bool {
+    is_ours(metadata) && detect_tool(metadata).is_none() && controller_of(metadata).is_none()
+}
+
 /// A probe Zeabur made, for one URL.
 struct Check {
     name: String,
@@ -137,14 +159,8 @@ struct Check {
 }
 
 impl Check {
-    /// `None` for a probe a person wrote, or one a tool or a controller manages.
+    /// `None` for a probe of no URL or of more than one.
     fn of(probe: &VMProbe) -> Option<Self> {
-        if !is_ours(probe)
-            || detect_tool(&probe.metadata).is_some()
-            || controller_of(&probe.metadata).is_some()
-        {
-            return None;
-        }
         let [url] = targets(probe) else {
             return None;
         };

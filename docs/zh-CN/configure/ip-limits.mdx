@@ -3,7 +3,7 @@ title: 限制入站和出站 IP
 description: 只允许指定的 IP 访问服务的域名，并限制服务的副本能连接哪些 IP。
 ---
 
-两项设置都从服务的**网络**进入：域名页面的**允许的 IP** 可以只让指定 IP 或 CIDR 范围打开某个 Ingress 上的域名，**连接规则**中的**限制此服务能连到哪里**则限制服务的副本能主动连接哪些 IP。两项配置相互独立，检查后应用，Zeabur 开源版才会把配置写入集群。
+两项设置都从服务的**网络**进入：域名页面的**允许的 IP** 可以只让指定 IP 或 CIDR 范围打开某个 Ingress 上的域名，**连接规则**中的**限制这个服务能连接到哪里**则限制服务的副本能主动连接哪些 IP。两项配置相互独立，检查后应用，Zeabur 开源版才会把配置写入集群。
 
 ## 开始前
 
@@ -68,7 +68,7 @@ spec:
 
 ### 输入允许连接的 IP
 
-在**连接规则**中打开**添加规则**，选择**限制此服务能连到哪里**，再开启**只允许连到这些 IP**，每行输入一个 IP 或 CIDR 范围。单个 IP 会写成 `/32`（IPv6 为 `/128`）。
+在**连接规则**中打开**添加规则**，选择**限制这个服务能连接到哪里**，再开启**只允许连到这些 IP**，每行输入一个 IP 或 CIDR 范围。单个 IP 会写成 `/32`（IPv6 为 `/128`）。
 
 列表可以留空。留空时，服务只能连接同一项目中的服务和 DNS。
 
@@ -107,7 +107,7 @@ kubectl -n shop delete middleware api-ip-allow
 
 上面的 annotation 命令会移除整个列表。Ingress 还有重定向、密码验证等其他中间件时，改用 `kubectl edit`，只移除这一项。
 
-**限制此服务能连到哪里**：NetworkPolicy 名称为 `<服务名称>-egress-limit`，`policyTypes` 只有 `Egress`。删除这个 NetworkPolicy 即可解除限制：
+**限制这个服务能连接到哪里**：NetworkPolicy 名称为 `<服务名称>-egress-limit`，`policyTypes` 只有 `Egress`。删除这个 NetworkPolicy 即可解除限制：
 
 ```sh
 kubectl -n shop delete networkpolicy api-egress-limit

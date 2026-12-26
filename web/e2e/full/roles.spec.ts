@@ -69,7 +69,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       timeout: 30_000,
     })
     await expect(
-      main.getByText(/^You do not have permission to view \d+ more projects?\.$/),
+      main.getByText(/^You don't have permission to view \d+ more projects?\.$/),
     ).toBeVisible()
     await expect(main.getByText(await shownName(developer, second), { exact: true })).toHaveCount(0)
 
@@ -91,7 +91,9 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       timeout: 30_000,
     })
     await expect(
-      developer.getByText("An admin can give you a role in it on the Members page."),
+      developer.getByText(
+        "Ask a cluster administrator to assign you a role for this project on the Members page.",
+      ),
     ).toBeVisible()
   })
 
@@ -113,7 +115,9 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     })
 
     await developer.getByRole("button", { name: "Remove", exact: true }).click()
-    const help = developer.getByRole("dialog", { name: `You can't change ${first}` })
+    const help = developer.getByRole("dialog", {
+      name: `You don't have permission to change ${first}`,
+    })
     await expect(help).toContainText("zeabur-manage")
     await help.getByRole("button", { name: "Close" }).click()
 
@@ -216,9 +220,9 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
 
     await viewer.goto("/cluster")
     const usage = viewer.getByRole("region", { name: "Project usage" })
-    await expect(usage.getByText("Seeing what each namespace uses needs more rights.")).toBeVisible(
-      { timeout: 30_000 },
-    )
+    await expect(
+      usage.getByText("Viewing what each namespace uses needs more permissions."),
+    ).toBeVisible({ timeout: 30_000 })
     await viewer
       .getByRole("button", { name: /^Cluster .*, signed in as / })
       .first()

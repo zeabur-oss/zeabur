@@ -4,7 +4,7 @@ import { expect, openMore, test } from "../fixtures"
 
 const api = "/projects/shop/services/Deployment/api"
 const web = "/projects/shop/services/Deployment/web"
-const readable = "Zeabur can read this image."
+const readable = "This image can be read."
 
 async function review(page: Page) {
   const response = page.waitForResponse("**/projects/shop/plan")
@@ -35,7 +35,7 @@ test("type a new version and add a registry login, then remove it", async ({ pag
 
   await section.getByRole("button", { name: "Add login" }).click()
   const login = page.getByRole("dialog")
-  await expect(login.getByLabel("Registry", { exact: true })).toHaveValue("ghcr.io")
+  await expect(login.getByLabel("Image registry address", { exact: true })).toHaveValue("ghcr.io")
   await login.getByLabel("Username").fill("tester")
   await login.getByLabel("Password").fill("demo-password")
   await login.getByRole("button", { name: "Add to changes" }).click()
@@ -81,7 +81,7 @@ stringData: {.dockerconfigjson: '{"auths": {"ghcr.io": {}}}'}
   await form.getByRole("textbox", { name: "Image", exact: true }).fill("ghcr.io/example/jobs:1")
   await form.getByRole("button", { name: "More settings" }).click()
   await form.getByRole("textbox", { name: "Port" }).fill("3000")
-  await form.getByRole("switch", { name: "Private registry" }).click()
+  await form.getByRole("switch", { name: "Private image registry" }).click()
   await form.getByRole("combobox", { name: "Registry login" }).click()
   await page.getByRole("option", { name: "api-registry" }).click()
   const request = page.waitForRequest("**/projects/shop/plan")

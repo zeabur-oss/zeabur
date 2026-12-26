@@ -39,6 +39,7 @@ use zeabur_plan::{
 };
 
 use super::backups::read_all;
+use super::database_changes::unread;
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -474,12 +475,7 @@ async fn schedules(cluster: &dyn Cluster, project: &str) -> Result<Vec<DynamicOb
     let [schedules] = read_all(cluster, [&k8up::SCHEDULES], Some(project), &mut Vec::new())
         .await
         .map_err(|e| ApiError::from(e.into_problem(&format!("backups of {project}"))))?
-        .map_err(|status| {
-            ApiError::from(Problem::new(
-                Kind::from_status(&status.reason, status.code),
-                status.message,
-            ))
-        })?;
+        .map_err(unread)?;
     Ok(schedules)
 }
 
@@ -507,12 +503,14 @@ pub(crate) async fn stop(
     Path((project, claim)): Path<(String, String)>,
 ) -> Result<Json<Draft>, ApiError> {
     let schedules = schedules(cluster.as_ref(), &project).await?;
-    let stop = k8up::stop(&schedules, &claim).ok_or_else(|| {
-        missing(
-            &project,
-            &format!("backup schedule for claim {claim} alone"),
-        )
-    })?;
+    let stop = k8up::stop(&schedules, &claim)
+        .map_err(|e| unread(e.status()))?
+        .ok_or_else(|| {
+            missing(
+                &project,
+                &format!("backup schedule for claim {claim} alone"),
+            )
+        })?;
     let mut changes = vec![deleted(k8up::SCHEDULES.resource, stop.schedule)];
     if let Some(name) = stop.pod_config
         && made_pod_config(cluster.as_ref(), &project, &name, &claim).await
@@ -551,13 +549,15 @@ pub(crate) async fn now(
             )
         })?
         .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
-    let schedules = schedules(cluster, &project).await?;
+    let schedules = k8up::schedules(&schedules(cluster, &project).await?)
+        .complete()
+        .map_err(|e| unread(e.status()))?;
     let volume = k8up::Volume {
         name: claim.clone(),
         labels: source.metadata.labels.unwrap_or_default(),
         annotations: source.metadata.annotations.unwrap_or_default(),
     };
-    let schedule = k8up::covering_schedule(&schedules, &volume)
+    let schedule = k8up::covering_schedule(schedules, &volume)
         .ok_or_else(|| missing(&project, &format!("backup schedule of claim {claim}")))?;
     let backup = k8up::backup(&schedule, &backup_name(&claim, (state.clock)()));
     Ok(Json(Draft::of(vec![created(&backup, "K8up Backup")?])))

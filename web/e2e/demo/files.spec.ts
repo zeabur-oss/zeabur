@@ -283,7 +283,7 @@ test("a file is edited in place, and typed text is not lost by leaving", async (
   const text = `console.log(${Date.now()})`
   await contents.fill(text)
   await page.getByRole("tab", { name: "Overview" }).click()
-  const leave = dialog(page, "server.js is not saved")
+  const leave = dialog(page, "server.js hasn't been saved")
   await leave.getByRole("button", { name: "Stay" }).click()
   await expect(contents).toHaveText(text)
   await panel(page).getByRole("button", { name: "Save changes" }).click()
@@ -380,7 +380,7 @@ test("a replica that is not running offers its config files and a running replic
   await page.goto(
     "/projects/shop/services/Deployment/worker?tab=files&pod=worker-84c2d-w2e5r&path=/app",
   )
-  await expect(panel(page).getByText(/^Replica w2e5r is not running/)).toBeVisible()
+  await expect(panel(page).getByText(/^Replica w2e5r isn't running/)).toBeVisible()
   await panel(page)
     .getByRole("button", { name: /^config/ })
     .click()
@@ -393,7 +393,7 @@ test("a replica that is not running offers its config files and a running replic
 
 test("an image without tar says so, and an empty folder says something else", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/error-pages?tab=files")
-  await expect(panel(page).getByText("The files of this image can't be shown")).toBeVisible()
+  await expect(panel(page).getByText("Can't show the files in this image")).toBeVisible()
   await expect(panel(page).getByRole("button", { name: "Add a debug container" })).toBeEnabled()
   await page.goto(`${web}?tab=files&path=/app/node_modules`)
   await expect(panel(page).getByRole("button", { name: "Choose files" })).toBeVisible()

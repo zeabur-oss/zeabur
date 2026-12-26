@@ -282,6 +282,6 @@ test("a store page names the list right it is missing", async ({ page }) => {
   })
   await page.goto(`${project}/object-storage/files?tab=files&bucket=uploads`)
   await expect(
-    page.getByText("Seeing buckets.seaweed.seaweedfs.com needs more rights."),
+    page.getByText("Viewing buckets.seaweed.seaweedfs.com needs more permissions."),
   ).toBeVisible()
 })

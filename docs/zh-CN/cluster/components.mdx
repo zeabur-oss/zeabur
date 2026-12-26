@@ -7,7 +7,7 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 ![已安装的组件，以及可以安装的组件](../images/shots/cluster-components.avif)
 
-内存的数字来自 Zeabur Catalog 在新集群上测得的 Pod 用量。会做工作的组件，例如构建，数字包含一次这种工作：Zeabur Builder 的数字是运行一次构建的用量。Zeabur 开源版不检查集群有没有这么多空闲内存，请和**集群** → **节点**上的剩余内存比较。
+内存的数字来自 Zeabur Catalog 在新集群上测得的 Pod 用量。会做工作的组件，例如构建，数字包含一次这种工作：Zeabur Builder 的数字是运行一次构建的用量。Zeabur 开源版不检查集群有没有这么多空闲内存，请和**集群** → **服务器**上的剩余内存比较。
 
 ## 开始之前
 
@@ -21,12 +21,12 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 | --- | --- | --- |
 | **已停止运行** | 组件有工作负载没有任何就绪的 Pod，这一行会写出是哪一个。 | **查看日志** |
 | **安装未完成** | 安装进行到一半停了下来。 | **继续安装** |
-| **有更改要应用** | 这个版本的 Zeabur 开源版会写入不同的设置。 | **应用更改** |
+| **有变更待应用** | 这个版本的 Zeabur 开源版会写入不同的设置。 | **应用变更** |
 | **可更新** | 组件是 Zeabur 开源版安装的，而 Zeabur Catalog 测试过更新的版本。 | **更新** |
 | **运行中** | Pod 已就绪。 | 无 |
 | **已安装** | 已经安装，但 Zeabur 开源版无法得知 Pod 是否就绪。 | 无 |
 
-点击组件，可以查看版本、安装来源（K3s、HelmChart 或 Helm）、许可证和检测依据。跨大版本的更新会标为**大版本**，版本比 Zeabur Catalog 测试过的更新时会标为**比已测试版本新**。
+点击组件，可以查看版本、安装来源（K3s、HelmChart 或 Helm）、许可证和检测依据。跨大版本的更新会标为**主版本更新**，版本比 Zeabur Catalog 测试过的更新时会标为**比已测试版本新**。
 
 **可以安装**按名称列出其他组件。上方的搜索栏可以按名称或用途查找组件。
 
@@ -67,7 +67,7 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 ## 修改组件的设置值
 
-要修改 Zeabur 开源版安装的组件的设置值，请点击组件，改好后点击**保存更改**；或用 `kubectl` 修改 `kube-system` 中与 chart 同名的 `HelmChartConfig` 的 `spec.values`：
+要修改 Zeabur 开源版安装的组件的设置值，请点击组件，改好后点击**保存变更**；或用 `kubectl` 修改 `kube-system` 中与 chart 同名的 `HelmChartConfig` 的 `spec.values`：
 
 ```sh
 kubectl edit helmchartconfig <chart> -n kube-system
@@ -75,7 +75,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。Zeabur OSS 不会改掉这个 `HelmChartConfig`：在那里设置的值，Zeabur OSS 安装或升级组件时会保留，表单也会显示它。
 
-不要直接修改组件的 `HelmChart`。下次安装或升级时，Zeabur 开源版会用 Zeabur Catalog 的设置值重新写入它。如果 kubectl 或其他工具改过 Zeabur 开源版要写入的字段，面板会列出每个字段、设置它的工具、当前的值和更改后的值。想保留的修改，请先移到 `HelmChartConfig`，再点击**改用 Zeabur 的设置**。如果字段是 Flux 或 Argo CD 设置的，它同步时会再写回去，请修改它同步的仓库。
+不要直接修改组件的 `HelmChart`。下次安装或升级时，Zeabur 开源版会用 Zeabur Catalog 的设置值重新写入它。如果 kubectl 或其他工具改过 Zeabur 开源版要写入的字段，面板会列出每个字段、设置它的工具、当前的值和更改后的值。想保留的修改，请先移到 `HelmChartConfig`，再点击**改用 Zeabur 开源版的设置**。如果字段是 Flux 或 Argo CD 设置的，它同步时会再写回去，请修改它同步的仓库。
 
 ## 用 zeaburctl 安装
 
@@ -103,6 +103,10 @@ zeaburctl components export velero --format argocd
 一次要装多个时，把 ID 都写上，例如 `zeaburctl components export zeabur-builder keel`，内容会依次接在一起。
 
 默认输出 K3s/RKE2 的 `HelmChart`，由集群内置的 helm-controller 安装。其他集群用 `--format` 改成 `helm`、`flux` 或 `argocd`。组件要填的值会留成 `<名称>`，先换成实际的值，再用 `kubectl apply --server-side --field-manager zeabur -f` 应用，或提交到 GitOps 仓库。命令说明见 [zeaburctl](../reference/zeaburctl.mdx#components-export)。
+
+组件需要密码或密钥时，文件开头会有创建它们的 `kubectl create secret` 命令。第一次应用文件之前执行一次即可。文件里没有这些 Secret，所以再次应用时，现有的密钥不会变。
+
+要更新组件，用新版的 `zeaburctl` 再导出一次，然后应用新文件，或者在仓库里用它替换旧文件。开头的命令不用再执行：Secret 已经存在时，`kubectl create` 会拒绝。如果 Argo CD 开了 prune，而仓库里有旧版导出的 Secret，请把这个 Secret 和真正的值留在仓库，因为从仓库消失的对象会被 Argo CD 删除。
 
 保留导出内容中的 Namespace 对象，不要自己创建组件的 Namespace。`zeabur.com/platform: "true"` 标签让组件可以通过项目的连接规则，`pod-security.kubernetes.io/*` 标签设置组件的 Pod Security 级别。如果 Namespace 已存在，应用导出内容时会补上这些标签。
 

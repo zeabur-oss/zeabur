@@ -80,7 +80,7 @@ test("when the Pods could not be read, the page says so and not that a disk has 
   })
   await page.goto("/cluster/disks")
   const main = page.getByRole("main")
-  await expect(main).toContainText("Seeing Pods needs more rights.")
+  await expect(main).toContainText("Viewing Pods needs more permissions.")
   const row = main.getByRole("table").getByRole("row", { name: /old-uploads/ })
   await expect(row).toBeVisible()
   await expect(row).not.toContainText("No Pod using it")

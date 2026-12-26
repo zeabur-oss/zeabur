@@ -190,7 +190,7 @@ test("deployments that could not be read do not look like none", async ({ page }
     route.fulfill({ status: 500, json: { title: "Internal", status: 500 } }),
   )
   await page.goto(service("web"))
-  await expect(recent(page)).toContainText("The deployments could not be read.", {
+  await expect(recent(page)).toContainText("Couldn't read the deployment history.", {
     timeout: 30_000,
   })
 })
