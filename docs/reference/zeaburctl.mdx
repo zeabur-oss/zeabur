@@ -42,7 +42,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `doctor` | Checks the cluster version, components, and Zeabur Identity settings | Reads only; doesn't change settings |
 | `lint` | Lists what a namespace and the cluster are missing, and why services fail | Reads only |
 | `up` | Uploads a folder to a service created from a folder and starts a build | Updates the service's Build and pushes the folder to the registry |
-| `ai-builder` | Review AI builder settings and project access | Saves or removes settings and project keys with `--apply` |
+| `ai-builder` | Shows the AI builder's settings and which projects can use it | Saves or removes the settings and project keys with `--apply` |
 | `components export` | Prints manifests or Helm commands to install Zeabur Catalog components | Doesn't connect to the cluster or change anything |
 | `templates export` | Prints the objects that deploying a Zeabur Catalog template into a project writes | Reads the cluster only to check the components the template needs; changes nothing |
 | `telemetry status` | Shows whether `zeaburctl ui` sends events, and which setting decides it | Doesn't connect to the cluster or change anything |
@@ -228,7 +228,9 @@ The command then waits up to 60 seconds for the BuildRun that builds this digest
 
 ## `ai-builder`
 
-Use Zeabur Builder 0.4 or later. Replace `MODEL` with the model name and put the API key in `./key`. To read the key from standard input, use `--key-file -`.
+Choose the model that writes a Dockerfile for projects without one, and which projects can use it. This needs Zeabur Builder 0.4 or later.
+
+In the example, replace `MODEL` with the model's name and put the API key in the file `./key`. To pipe the key in instead, use `--key-file -`.
 
 ```sh
 zeaburctl ai-builder get
@@ -236,13 +238,13 @@ zeaburctl ai-builder set --provider openai --model MODEL --project blog --projec
 zeaburctl ai-builder remove
 ```
 
-List every project to keep on with `set`. Saving deletes keys managed by Zeabur in the other projects. Use `--no-projects` to turn them all off. If another tool manages sign-in, change access there or supply a key with `--use-api-key` and `--key-file`.
+With `set`, list every project that can use the AI builder. When you save, Zeabur OSS turns off all others and deletes the keys it stored there. To turn off every project, use `--no-projects`. If the AI builder signs in another way, such as with a service account, change access there, or switch to an API key with `--use-api-key` and `--key-file`.
 
-Review the changes shown by `set` or `remove`. To proceed, repeat the command with `--apply`. It checks the cluster again, prints the latest changes and applies them immediately.
+`set` and `remove` only show the changes. To save them, run the same command with `--apply`. It checks the cluster again, prints the changes and applies them right away.
 
-- The builder switches only after every selected project has the new key. If the save stops, some projects may already have a copy. Check `get` before retrying. Fix any problems listed or leave those projects out.
-- If the settings were saved but a project still has an unused key or stays on, save again without a key to finish cleanup. Supply the key again when a project lacks it, when adding a project or when changing provider or address.
-- `remove` lists affected services and flags projects it couldn't check fully. Project keys stay until Zeabur confirms the builder is gone. Run `remove --apply` again to delete any remaining keys.
+- The AI builder uses the new key only after every listed project has it. If saving stops before that, the previous settings stay in use. Run `get`, fix the problem or leave that project out, then try again.
+- If the settings were saved but the result names a project with an unused key, or one that is still on, run `set --apply` again without `--key-file`. You need the key again when you add a project, change the provider or address, or a project has no key.
+- `remove` lists the services that can't build afterward and the projects it couldn't fully check. Zeabur OSS deletes the projects' keys only after the AI builder is gone. If keys remain, run `remove --apply` again.
 
 ### Take over settings kept by Helm
 

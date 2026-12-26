@@ -43,7 +43,8 @@ enum Action {
         model: Option<String>,
         #[arg(long)]
         base_url: Option<String>,
-        /// Repeat for each project to keep on. All others lose their key.
+        /// A project that can use the AI builder. Repeat it for each one; all others are turned
+        /// off.
         #[arg(long, required_unless_present_any = ["file", "no_projects"])]
         project: Vec<String>,
         /// Turn off every project.
@@ -232,7 +233,7 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
             text(
                 lang,
                 "Can't read the AI builder settings.",
-                "無法查看 AI 建置設定。",
+                "無法檢視 AI 建置設定。",
                 "无法查看 AI 构建设置。",
             )
             .to_owned(),
@@ -242,7 +243,7 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
             text(
                 lang,
                 "Zeabur Builder isn't installed.",
-                "尚未安裝 Zeabur Builder。",
+                "還沒安裝 Zeabur Builder。",
                 "还没安装 Zeabur Builder。",
             )
             .to_owned(),
@@ -275,7 +276,7 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
             text(
                 lang,
                 "The AI builder isn't set up.",
-                "尚未設定 AI 建置。",
+                "還沒設定 AI 建置。",
                 "还没设置 AI 构建。",
             )
             .to_owned(),
@@ -292,7 +293,7 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
         let state = match p.state {
             AiState::On => text(lang, "On", "已開啟", "已开启"),
             AiState::Off => text(lang, "Off", "已關閉", "已关闭"),
-            AiState::NotSetUp => text(lang, "Not set up", "尚未設定", "还没设置"),
+            AiState::NotSetUp => text(lang, "Not set up", "還沒設定", "还没设置"),
             AiState::Unknown => text(lang, "Unknown", "無法確認", "无法确认"),
         };
         lines.push(format!("{}  {state}", p.project));
@@ -307,8 +308,8 @@ fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
         text(
             lang,
             "Review the changes. Add --apply to save.",
-            "請確認變更，加上 --apply 才會儲存。",
-            "请核对更改，加上 --apply 后才会保存。",
+            "請檢查變更，加上 --apply 才會儲存。",
+            "请检查变更，加上 --apply 才会保存。",
         )
         .to_owned()
     }];
@@ -339,7 +340,7 @@ fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
                 lang,
                 "Delete unused keys",
                 "刪除不再使用的金鑰",
-                "删除不用的密钥",
+                "删除不再使用的密钥",
             ),
             AiChange::KeepOn => text(lang, "Keep on", "維持開啟", "保持开启"),
             AiChange::KeepOff => text(lang, "Keep off", "維持關閉", "保持关闭"),
@@ -370,7 +371,7 @@ fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
                 lang,
                 "Couldn't check all the services.",
                 "無法確認所有受影響的服務。",
-                "没能查完所有服务。"
+                "无法确认所有受影响的服务。"
             )
         ));
     }
@@ -399,8 +400,8 @@ fn results(done: &AiBuilderApplied, lang: Lang, removing: bool) -> Vec<String> {
                     text(
                         lang,
                         "The AI builder hasn't changed.",
-                        "AI 建置設定維持原樣。",
-                        "AI 构建设置没有变化。",
+                        "AI 建置設定沒有變更。",
+                        "AI 构建设置没有变更。",
                     )
                     .to_owned(),
                 );
@@ -413,8 +414,8 @@ fn results(done: &AiBuilderApplied, lang: Lang, removing: bool) -> Vec<String> {
                     text(
                         lang,
                         "AI builder removed.",
-                        "已移除 AI 建置工具。",
-                        "已移除 AI 构建工具。",
+                        "已移除 AI 建置設定。",
+                        "已移除 AI 构建设置。",
                     )
                 } else {
                     text(
@@ -430,11 +431,24 @@ fn results(done: &AiBuilderApplied, lang: Lang, removing: bool) -> Vec<String> {
                 row.problem
                     .is_some_and(|e| !matches!(e, AiIssue::ForeignSecret))
             }) {
-                lines.push(if removing {
-                    text(lang, "Run remove again to finish deleting keys.", "請再執行一次 remove，刪除剩下的金鑰。", "请重新运行 remove 删除剩余密钥。")
-                } else {
-                    text(lang, "Save again to finish deleting unused keys. You can leave the key blank.", "請再儲存一次，刪除不再使用的金鑰。金鑰欄可留白。", "再次保存即可继续删除不用的密钥，无需重新输入密钥。")
-                }.to_owned());
+                lines.push(
+                    if removing {
+                        text(
+                            lang,
+                            "Run remove again to finish deleting keys.",
+                            "請再執行一次 remove，刪除剩下的金鑰。",
+                            "请重新运行 remove 删除剩余密钥。",
+                        )
+                    } else {
+                        text(
+                            lang,
+                            "Run set again without --key-file to finish deleting unused keys.",
+                            "請再執行一次 set，不用加 --key-file，就會刪除不再使用的金鑰。",
+                            "请再运行一次 set，不用加 --key-file，就会删除不再使用的密钥。",
+                        )
+                    }
+                    .to_owned(),
+                );
             }
         }
     }
@@ -442,21 +456,21 @@ fn results(done: &AiBuilderApplied, lang: Lang, removing: bool) -> Vec<String> {
         let result = match row.outcome {
             AiOutcome::Staged => text(
                 lang,
-                "New key stored. Check the AI builder before retrying.",
-                "已存入新金鑰，重試前請確認 AI 建置設定。",
-                "已存入新密钥。重试前请检查 AI 构建设置。",
+                "New key stored, but it may not be in use yet. Run get before you try again.",
+                "已存入新金鑰，但可能還沒開始使用。重試前請先執行 get。",
+                "已存入新密钥，但可能还没开始使用。重试前请先运行 get。",
             ),
             AiOutcome::Kept => text(lang, "Key kept", "已保留金鑰", "已保留密钥"),
             AiOutcome::Updated => text(lang, "Key updated", "已更新金鑰", "已更新密钥"),
             AiOutcome::OldKey => text(
                 lang,
                 "Still has an unused key",
-                "仍保留未使用的金鑰",
-                "还有不用的密钥",
+                "還有不再使用的金鑰",
+                "还有不再使用的密钥",
             ),
             AiOutcome::StillOff => text(lang, "Still off", "仍未開啟", "仍未开启"),
             AiOutcome::TurnedOff => text(lang, "Turned off", "已關閉", "已关闭"),
-            AiOutcome::StillOn => text(lang, "Still on", "仍開啟", "仍在使用"),
+            AiOutcome::StillOn => text(lang, "Still on", "仍然開啟", "仍然开启"),
             AiOutcome::Unknown => text(lang, "Unknown", "無法確認", "无法确认"),
         };
         lines.push(format!(

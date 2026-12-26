@@ -405,9 +405,9 @@ pub(crate) async fn project(
                     localized(
                         Lang::of(&headers),
                         [
-                            "Can't view this project.",
-                            "沒有權限查看這個專案。",
-                            "无权查看这个项目。",
+                            "You don't have permission to view this project.",
+                            "你沒有檢視這個專案的權限。",
+                            "你没有查看这个项目的权限。",
                         ],
                     ),
                 )
@@ -591,49 +591,49 @@ impl AiIssue {
     pub const fn message(self, lang: Lang) -> &'static str {
         let texts = match self {
             Self::ForeignSecret => [
-                "Zeabur doesn't manage the secret with this name. It was left unchanged.",
-                "同名的機密變數不屬於 Zeabur，已保留原樣。",
-                "同名的密钥不归 Zeabur 管理，已保留。",
+                "A secret with this name already exists and Zeabur OSS didn't create it. It was left unchanged.",
+                "已經有同名的機密變數，而且不是 Zeabur 開源版建立的，所以沒有修改。",
+                "已经有同名的机密变量，而且不是 Zeabur 开源版创建的，所以没有修改。",
             ],
             Self::CantRead => [
                 "Can't check whether this project has the key or service account the builder needs.",
                 "無法確認這個專案是否有建置時需要的金鑰或服務帳號。",
-                "无法检查这个项目里有没有构建所需的密钥或服务账号。",
+                "无法确认这个项目是否有构建时需要的密钥或服务账号。",
             ],
             Self::Forbidden => [
                 "You don't have permission to make this change.",
-                "沒有權限做這項變更。",
-                "没有权限进行这项更改。",
+                "你沒有進行這項修改的權限。",
+                "你没有进行这项修改的权限。",
             ],
             Self::Changed => [
                 "The settings changed. Review them again.",
-                "設定有變動，請重新確認。",
-                "设置有变动，请重新核对。",
+                "設定有變動，請重新檢查。",
+                "设置有变动，请重新检查。",
             ],
             Self::InvalidSettings => [
                 "Zeabur Builder refused these settings. Check them and update Zeabur Builder if it's older than 0.4.",
-                "Zeabur Builder 不接受這些設定。請檢查設定，若版本低於 0.4，請更新 Zeabur Builder。",
-                "Zeabur Builder 拒绝了这组设置。请核对设置。如果版本低于 0.4，请升级 Zeabur Builder。",
+                "Zeabur Builder 不接受這些設定。請檢查設定；如果版本低於 0.4，請更新 Zeabur Builder。",
+                "Zeabur Builder 不接受这些设置。请检查设置；如果版本低于 0.4，请更新 Zeabur Builder。",
             ],
             Self::StagingFailed => [
                 "Couldn't save the key in every selected project. The AI builder hasn't changed.",
-                "部分勾選的專案無法儲存金鑰，AI 建置設定維持原樣。",
-                "有些选中的项目没能保存密钥，AI 构建设置保持不变。",
+                "有些選取的專案無法儲存金鑰，AI 建置設定沒有變更。",
+                "有些选中的项目无法保存密钥，AI 构建设置没有变更。",
             ],
             Self::RemovalPending => [
                 "The AI builder is still there. Try removing it again later.",
-                "AI 建置工具還在，請稍後再試著移除。",
-                "AI 构建工具还没移除，请稍后重试。",
+                "AI 建置設定還沒移除，請稍後再試一次。",
+                "AI 构建设置还没移除，请稍后重试。",
             ],
             Self::WriteFailed => [
                 "Couldn't save this change. Try again.",
-                "變更沒能儲存，請再試一次。",
-                "没能保存更改，请重试。",
+                "無法儲存這項修改，請再試一次。",
+                "无法保存这项修改，请重试。",
             ],
             Self::Unknown => [
                 "Can't tell whether the change was saved. Check again.",
-                "無法確認是否已儲存，請再查看一次。",
-                "无法确认是否保存成功，请重新查看。",
+                "無法確認修改是否已儲存，請重新查看。",
+                "无法确认修改是否已保存，请重新查看。",
             ],
         };
         localized(lang, texts)
@@ -687,9 +687,9 @@ fn checked_model(
         return Err(invalid(
             lang,
             [
-                "Enter an HTTP or HTTPS address of up to 2,048 characters. Leave out sign-in details, spaces and anything starting with ? or #.",
-                "請填寫 HTTP 或 HTTPS 網址，最多 2,048 個字元。不要包含帳密、空格或從 ? 或 # 開始的部分。",
-                "请填写 HTTP 或 HTTPS 地址，长度不超过 2,048 个字符。去掉登录信息、空格以及从 ? 或 # 开始的内容。",
+                "Enter an HTTP or HTTPS address of up to 2,048 characters. Leave out user names, passwords, spaces, and everything from ? or # on.",
+                "請輸入 HTTP 或 HTTPS 網址，最多 2,048 個字元。不要包含帳號、密碼、空格，以及 ? 或 # 之後的內容。",
+                "请输入 HTTP 或 HTTPS 地址，最多 2,048 个字符。不要包含账号、密码、空格，以及 ? 或 # 之后的内容。",
             ],
         ));
     }
@@ -709,17 +709,17 @@ fn external_access(auth: &AgentCredential, lang: Lang) -> ApiError {
         AgentCredential::ServiceAccount { name } => (
             name,
             [
-                "The service account {name} controls which projects can sign in. Change access there or choose “Use an API key”.",
-                "哪些專案能登入由服務帳號 {name} 決定。請修改帳號權限，或選「使用 API 金鑰」。",
-                "项目能否登录取决于服务账号 {name}。请修改账号权限，或选择“使用 API 密钥”。",
+                "The service account {name} controls which projects can sign in. Change access there, or switch to an API key.",
+                "哪些專案能登入由服務帳號 {name} 決定。請修改帳號權限，或改用 API 金鑰。",
+                "项目能否登录取决于服务账号 {name}。请修改账号权限，或改用 API 密钥。",
             ],
         ),
         AgentCredential::Secret { name, .. } => (
             name,
             [
-                "The key named {name} is managed outside Zeabur. Change access there or choose “Use an API key”.",
-                "金鑰 {name} 由 Zeabur 以外的工具管理。請到原本的工具修改權限，或選「使用 API 金鑰」。",
-                "密钥 {name} 由其他工具管理。请在原来的工具里修改权限，或选择“使用 API 密钥”。",
+                "The secret {name} is managed outside Zeabur OSS. Change access there, or switch to an API key.",
+                "機密變數 {name} 由其他工具管理。請到那個工具修改權限，或改用 API 金鑰。",
+                "机密变量 {name} 由其他工具管理。请在那个工具中修改权限，或改用 API 密钥。",
             ],
         ),
     };
@@ -792,9 +792,9 @@ fn desired_model(
         return Err(invalid(
             lang,
             [
-                "Choose “Use an API key” to replace the current sign-in.",
-                "要取代原本的登入方式，請選「使用 API 金鑰」。",
-                "要更换登录方式，请选择“使用 API 密钥”。",
+                "The AI builder signs in another way. Switch to an API key to use one.",
+                "AI 建置目前用其他方式登入。要使用金鑰，請先改用 API 金鑰登入。",
+                "AI 构建目前用其他方式登录。要使用密钥，请先改用 API 密钥登录。",
             ],
         ));
     }
@@ -808,9 +808,9 @@ fn desired_model(
         return Err(invalid(
             lang,
             [
-                "Enter the API key again for all selected projects. Zeabur can't copy a key from another project.",
-                "請重新輸入 API 金鑰，套用到所有勾選的專案。Zeabur 無法從其他專案複製金鑰。",
-                "请重新输入 API 密钥，所有选中的项目都会用它。Zeabur 无法从其他项目复制密钥。",
+                "Enter the API key again for all selected projects. A key can't be copied from another project.",
+                "請重新輸入 API 金鑰，套用到所有選取的專案。金鑰無法從其他專案複製。",
+                "请重新输入 API 密钥，应用到所有选中的项目。密钥无法从其他项目复制。",
             ],
         ));
     }
@@ -1017,11 +1017,12 @@ fn check_access(settings: &AiBuilderSettings, removing: bool, lang: Lang) -> Res
             localized(
                 lang,
                 [
-                    "Change the AI builder in the tool that manages it.",
-                    "請到管理 AI 建置工具的地方修改設定。",
-                    "请通过原来管理 AI 构建工具的方式修改设置。",
+                    "{tool} manages the AI builder. Change it there.",
+                    "AI 建置由 {tool} 管理，請到 {tool} 修改。",
+                    "AI 构建由 {tool} 管理，请在 {tool} 中修改。",
                 ],
-            ),
+            )
+            .replace("{tool}", tool.name()),
         );
         problem.managed_by = Some(tool);
         return Err(problem.into());
@@ -1043,8 +1044,8 @@ fn check_access(settings: &AiBuilderSettings, removing: bool, lang: Lang) -> Res
     if removing && !settings.can_remove {
         return Err(Problem::new(Kind::Forbidden, localized(lang, [
             "Can't remove the AI builder. Check your permissions. The project keys were kept.",
-            "無法移除 AI 建置工具，請確認權限。已保留專案金鑰。",
-            "无法移除 AI 构建工具，请检查权限。项目密钥已保留。",
+            "無法移除 AI 建置設定，請檢查權限。專案的金鑰已保留。",
+            "无法移除 AI 构建设置，请检查权限。项目的密钥已保留。",
         ])).into());
     }
     if !removing && !settings.can_change {
@@ -1172,9 +1173,9 @@ async fn review(
                 return Err(invalid(
                     lang,
                     [
-                        "Choose projects you can see.",
-                        "請選擇你看得到的專案。",
-                        "请选择你能查看的项目。",
+                        "You don't have permission to view some of these projects. Choose others.",
+                        "你沒有檢視其中部分專案的權限，請選擇其他專案。",
+                        "你没有查看其中部分项目的权限，请选择其他项目。",
                     ],
                 ));
             }
@@ -1490,8 +1491,8 @@ fn blocked(plan: &AiBuilderPlan, request: &AiBuilderRequest, lang: Lang) -> Resu
         lang,
         [
             "The AI builder hasn't changed. Leave these projects out or fix the problems and try again.",
-            "AI 建置設定維持原樣。請取消勾選這些專案，或解決問題後再試一次。",
-            "AI 构建设置没有变化。请取消选择这些项目，或解决问题后重试。",
+            "AI 建置設定沒有變更。請取消選取這些專案，或解決問題後再試一次。",
+            "AI 构建设置没有变更。请取消选择这些项目，或解决问题后重试。",
         ],
     );
     Err(Problem::new(Kind::Invalid, format!("{message} {}", problems.join(" "))).into())

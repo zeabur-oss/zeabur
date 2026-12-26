@@ -42,7 +42,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `doctor` | 检查集群版本、组件和 Zeabur Identity 配置 | 仅读取，不修改配置 |
 | `lint` | 列出 Namespace 和集群缺少什么，以及服务为什么出问题 | 仅读取 |
 | `up` | 将文件夹上传到通过文件夹创建的服务，并开始构建 | 修改该服务的 Build，将文件夹推送到 registry |
-| `ai-builder` | 查看 AI 构建设置和项目权限 | 加上 `--apply` 后保存设置或移除 AI 构建工具 |
+| `ai-builder` | 显示 AI 构建的设置，以及哪些项目可以使用 | 加上 `--apply` 才会保存或移除设置和项目的密钥 |
 | `components export` | 输出安装 Zeabur Catalog 组件的 manifest 或 Helm 命令 | 不连接集群，不做任何修改 |
 | `templates export` | 输出部署 Zeabur Catalog 模板时写入项目的对象 | 只读取集群来检查模板需要的组件，不做任何修改 |
 | `telemetry status` | 显示 `zeaburctl ui` 是否发送事件，以及由哪个设置决定 | 不连接集群，不做任何修改 |
@@ -228,7 +228,9 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 
 ## `ai-builder`
 
-需要 Zeabur Builder 0.4 或更高版本。将 `MODEL` 换成模型名称，把 API 密钥放在 `./key` 文件里。也可以用 `--key-file -` 从标准输入读取密钥。
+选择由哪个模型为没有 Dockerfile 的项目编写 Dockerfile，以及哪些项目可以使用。需要 Zeabur Builder 0.4 或更高版本。
+
+请将示例中的 `MODEL` 换成模型名称，并把 API 密钥保存到 `./key` 文件。也可以用 `--key-file -` 通过管道传入密钥。
 
 ```sh
 zeaburctl ai-builder get
@@ -236,13 +238,13 @@ zeaburctl ai-builder set --provider openai --model MODEL --project blog --projec
 zeaburctl ai-builder remove
 ```
 
-运行 `set` 时，请列出所有需要开启的项目。保存后，Zeabur 会删除自己在其他项目里管理的密钥。要全部关闭，请用 `--no-projects`。如果登录方式由其他工具管理，请在原来的工具中修改权限，或用 `--use-api-key` 和 `--key-file` 改用 API 密钥。
+运行 `set` 时，请列出所有可以使用 AI 构建的项目。保存后，其他项目都会关闭，Zeabur 开源版存放在那里的密钥也会删除。要关闭所有项目，请用 `--no-projects`。如果 AI 构建用其他方式登录，例如服务账号，请在那里修改权限，或用 `--use-api-key` 和 `--key-file` 改用 API 密钥。
 
-先核对 `set` 或 `remove` 显示的变更。确认后，在原命令末尾加上 `--apply` 再运行一次。命令会重新检查集群，列出最新变更并立即应用。
+`set` 和 `remove` 只会列出变更。确认后，在同一个命令中加上 `--apply` 再运行一次，就会重新检查集群、列出变更并立即应用。
 
-- 只有每个选中的项目都存好新密钥，AI 构建工具才会切换设置。如果保存中断，部分项目可能已经有了新密钥。请先用 `get` 查看当前设置，解决问题或取消选择相关项目后再试。
-- 如果设置已保存，但有项目仍保留旧密钥或仍处于开启状态，请再保存一次，无需提供密钥。新增项目、更换提供商或地址，以及项目缺少密钥时，需要重新输入密钥。
-- `remove` 会列出受影响的服务，并标出没能查完的项目。确认 AI 构建工具已移除后，才会删除项目密钥。如果还有密钥没删掉，请再次运行 `remove --apply`。
+- 列出的项目全都存入新密钥后，AI 构建才会改用新密钥。如果在那之前中断，会继续使用原来的设置。请运行 `get`，解决问题或不列出那个项目，再试一次。
+- 如果设置已保存，但结果指出某个项目还有不再使用的密钥，或仍然开启，请再运行一次 `set --apply`，不用加 `--key-file`。添加项目、更换提供商或地址，或项目里没有密钥时，才需要再次提供密钥。
+- `remove` 会列出移除后无法构建的服务，以及无法完整检查的项目。AI 构建移除后，Zeabur 开源版才会删除项目里的密钥。如果还有密钥留着，请再运行一次 `remove --apply`。
 
 ### 接管 Helm 保留的设置
 
