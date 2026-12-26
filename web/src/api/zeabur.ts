@@ -15468,8 +15468,10 @@ export const SiteFailure = {
 } as const
 
 /**
- * What a service's public address answered. Without `status` and `failed`, nothing was measured:
- * Zeabur does not connect to its address, or does not know whether it is served over HTTPS.
+ * What a service's public address answered.
+ *
+ * Without `status` and `failed`, nothing was measured: Zeabur does not connect to its address, the
+ * proxy that Zeabur uses did not, or Zeabur does not know whether it is served over HTTPS.
  */
 export type SiteResponse = {
   failed?: SiteFailure | null

@@ -47,8 +47,10 @@ impl Sites for zeabur_http::Sites {
     }
 }
 
-/// What a service's public address answered. Without `status` and `failed`, nothing was measured:
-/// Zeabur does not connect to its address, or does not know whether it is served over HTTPS.
+/// What a service's public address answered.
+///
+/// Without `status` and `failed`, nothing was measured: Zeabur does not connect to its address, the
+/// proxy that Zeabur uses did not, or Zeabur does not know whether it is served over HTTPS.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SiteResponse {
@@ -166,7 +168,7 @@ fn no_address(document: &ProjectDocument, name: &str) -> Problem {
 /// whether the site is known to be served on the port that was asked.
 const fn failure(why: Unanswered, scheme_known: bool) -> Option<SiteFailure> {
     match why {
-        Unanswered::NotAllowed => None,
+        Unanswered::NotAllowed | Unanswered::Proxy => None,
         Unanswered::Certificate => Some(SiteFailure::Certificate),
         Unanswered::Timeout | Unanswered::Refused | Unanswered::Other if !scheme_known => None,
         Unanswered::Timeout => Some(SiteFailure::Timeout),

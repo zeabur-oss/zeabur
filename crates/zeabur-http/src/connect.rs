@@ -17,6 +17,7 @@ use rustls::pki_types::ServerName;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use crate::site::private;
 use crate::{DEADLINE, Reach, allowed, counted};
@@ -56,6 +57,32 @@ impl Proxies {
     #[must_use]
     pub fn all(proxy: &str, no_proxy: &str) -> Self {
         Self(Arc::new(Matcher::builder().all(proxy).no(no_proxy).build()))
+    }
+}
+
+/// How long a tunnel has to open, with the target's name resolved. Less than [`DEADLINE`], so that
+/// a proxy that is late is known as the reason.
+const TUNNEL: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// The proxy did not open a tunnel, which says nothing about the target.
+#[derive(Debug)]
+pub(crate) struct ProxyFailure(io::Error);
+
+impl ProxyFailure {
+    fn error(error: io::Error) -> io::Error {
+        io::Error::other(Self(error))
+    }
+}
+
+impl std::fmt::Display for ProxyFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for ProxyFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
     }
 }
 
@@ -214,22 +241,12 @@ impl Connector {
     /// A `CONNECT` tunnel through `proxy`. The proxy hop is not checked, since an administrator
     /// chose it. For [`Reach::Public`] the tunnel is asked for the checked address of the target
     /// and not for its name, so the proxy cannot resolve the name to somewhere else.
+    ///
+    /// # Errors
+    ///
+    /// A [`ProxyFailure`], or why the target has no address to ask for.
     async fn tunnel(&self, proxy: &Intercept, host: &str, port: u16) -> io::Result<TcpStream> {
-        let uri = proxy.uri();
-        if uri.scheme_str() != Some("http") {
-            return Err(io::Error::other(
-                "only an http:// proxy is supported, which tunnels with CONNECT",
-            ));
-        }
-        let proxy_host = uri
-            .host()
-            .map(|h| h.trim_start_matches('[').trim_end_matches(']'))
-            .ok_or_else(|| io::Error::other("the proxy URL has no host"))?;
-        let proxy_port = uri.port_u16().unwrap_or(80);
-        let hop = match proxy_host.parse::<IpAddr>() {
-            Ok(ip) => vec![SocketAddr::new(ip, proxy_port)],
-            Err(_) => (self.resolve)(proxy_host.to_owned(), proxy_port).await?,
-        };
+        let start = Instant::now();
         let authorities: Vec<String> = match self.reach {
             Reach::Public => self
                 .targets(host, port)
@@ -242,20 +259,51 @@ impl Connector {
                 |ip| SocketAddr::new(ip, port).to_string(),
             )],
         };
-        // Each checked address gets its share of the deadline, so one the proxy cannot reach
-        // does not use it all.
-        let share = DEADLINE / u32::try_from(authorities.len().max(1)).unwrap_or(1);
+        self.open(proxy, &authorities, start + TUNNEL)
+            .await
+            .map_err(ProxyFailure::error)
+    }
+
+    /// A tunnel through `proxy` to the first of `authorities` that it reaches before `end`.
+    async fn open(
+        &self,
+        proxy: &Intercept,
+        authorities: &[String],
+        end: Instant,
+    ) -> io::Result<TcpStream> {
+        let uri = proxy.uri();
+        if uri.scheme_str() != Some("http") {
+            return Err(io::Error::other(
+                "only an http:// proxy is supported, which tunnels with CONNECT",
+            ));
+        }
+        let proxy_host = uri
+            .host()
+            .map(|h| h.trim_start_matches('[').trim_end_matches(']'))
+            .ok_or_else(|| io::Error::other("the proxy URL has no host"))?;
+        let proxy_port = uri.port_u16().unwrap_or(80);
+        let hop = if let Ok(ip) = proxy_host.parse::<IpAddr>() {
+            vec![SocketAddr::new(ip, proxy_port)]
+        } else {
+            let found = (self.resolve)(proxy_host.to_owned(), proxy_port);
+            tokio::time::timeout_at(end, found)
+                .await
+                .map_err(|_elapsed| late(format!("{proxy_host} did not resolve in time")))??
+        };
+        // Each checked address gets its share of the time, so one the proxy cannot reach does not
+        // use it all.
+        let share = end.saturating_duration_since(Instant::now())
+            / u32::try_from(authorities.len().max(1)).unwrap_or(1);
         let mut last = None;
-        for authority in &authorities {
+        for authority in authorities {
             let attempt = tokio::time::timeout(share, open_tunnel(proxy, &hop, authority)).await;
             match attempt {
                 Ok(Ok(stream)) => return Ok(stream),
                 Ok(Err(error)) => last = Some(error),
                 Err(_elapsed) => {
-                    last = Some(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        format!("the proxy did not open a tunnel to {authority} in time"),
-                    ));
+                    last = Some(late(format!(
+                        "the proxy did not open a tunnel to {authority} in time"
+                    )));
                 }
             }
         }
@@ -269,8 +317,7 @@ async fn open_tunnel(
     hop: &[SocketAddr],
     authority: &str,
 ) -> io::Result<TcpStream> {
-    // Its kind would say that the target refused the connection.
-    let mut stream = first(hop.to_vec()).await.map_err(io::Error::other)?;
+    let mut stream = first(hop.to_vec()).await?;
     let mut head = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
     if let Some(authorization) = proxy.basic_auth().and_then(|v| v.to_str().ok()) {
         head.push_str("Proxy-Authorization: ");
@@ -330,6 +377,10 @@ async fn first(addresses: Vec<SocketAddr>) -> io::Result<TcpStream> {
         }
     }
     Err(last.unwrap_or_else(|| io::Error::other("no address to connect to")))
+}
+
+fn late(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, message)
 }
 
 fn refused(message: String) -> io::Error {

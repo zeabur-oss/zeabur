@@ -16,7 +16,7 @@ use http::{Request, Uri};
 use http_body_util::Full;
 use tokio::time::Instant;
 
-use crate::connect::Resolver;
+use crate::connect::{ProxyFailure, Resolver};
 use crate::{Connector, DEADLINE, IDLE, Proxies, Reach, connector_with, counted, pooled};
 
 /// How a site answered. What it said is not here: the site writes that.
@@ -33,6 +33,8 @@ pub struct Answered {
 pub enum Unanswered {
     /// Nothing was sent: Zeabur does not connect to its addresses.
     NotAllowed,
+    /// The proxy did not open a tunnel, so nothing was sent.
+    Proxy,
     /// No answer within [`DEADLINE`].
     Timeout,
     /// Its address refused the connection.
@@ -110,11 +112,15 @@ fn why(error: &(dyn Error + 'static)) -> Unanswered {
 }
 
 fn why_io(error: &io::Error) -> Unanswered {
-    let tls = error
-        .get_ref()
-        .and_then(|inner| inner.downcast_ref::<rustls::Error>());
+    let inner = error.get_ref();
+    if inner
+        .and_then(|inner| inner.downcast_ref::<ProxyFailure>())
+        .is_some()
+    {
+        return Unanswered::Proxy;
+    }
     if matches!(
-        tls,
+        inner.and_then(|inner| inner.downcast_ref::<rustls::Error>()),
         Some(rustls::Error::InvalidCertificate(_) | rustls::Error::NoCertificatesPresented)
     ) {
         return Unanswered::Certificate;
