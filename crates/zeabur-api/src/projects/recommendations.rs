@@ -12,11 +12,11 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_kube::{Cluster, ClusterExt as _, Listed};
 use zeabur_model::{ObjectReference, WorkloadKind, WorkloadRef};
-use zeabur_modules::Reading;
 use zeabur_modules::vertical_pod_autoscaler::crd::VerticalPodAutoscaler;
 use zeabur_modules::vertical_pod_autoscaler::{self as vpa, AUTOSCALERS};
+use zeabur_modules::{NotReadable, Reading, try_parsed};
 
 use crate::cluster::modules;
 use crate::error::{ApiError, Problems, list_of};
@@ -121,9 +121,14 @@ pub(crate) async fn get(
             return Ok(Json(out));
         }
     };
-    out.measured = objects
+    let (autoscalers, unread) = objects
         .iter()
-        .filter_map(|object| zeabur_modules::try_parsed::<VerticalPodAutoscaler>(object).ok())
+        .map(try_parsed::<VerticalPodAutoscaler>)
+        .collect::<Listed<_, _>>()
+        .partial();
+    out.errors.extend(unread.iter().map(NotReadable::status));
+    out.measured = autoscalers
+        .into_iter()
         .filter_map(|autoscaler| {
             Some(MeasuredWorkload {
                 workload: vpa::target(&autoscaler)?,

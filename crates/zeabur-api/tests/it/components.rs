@@ -2691,6 +2691,16 @@ mod tests {
             "{plan}"
         );
 
+        // Nothing says whether a store that does not read restarts.
+        let mut odd = dynamic(&cluster, "Dragonfly", "cache").unwrap();
+        let read = odd.clone();
+        odd["spec"]["replicas"] = json!("one");
+        put(&cluster, odd);
+        let (status, refused) = call_for(&app, "dragonfly-operator", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{refused}");
+        assert!(refused.to_string().contains("Dragonfly cache"), "{refused}");
+        put(&cluster, read);
+
         let image = &release_of(&plan, "dragonfly-operator")["catalog"]["dragonflyImage"];
         assert!(image.is_string());
         let mut chart = dynamic(&cluster, "HelmChart", "dragonfly-operator").unwrap();
@@ -2769,6 +2779,12 @@ mod tests {
             })),
             "{plan}"
         );
+
+        // Nothing says whether a database that does not read restarts.
+        put(&cluster, postgres("odd", json!({"instances": "one"})));
+        let (status, refused) = call_for(&app, "cloudnative-pg", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{refused}");
+        assert!(refused.to_string().contains("Cluster odd"), "{refused}");
     }
 
     /// A HelmChart Zeabur wrote for `release` of cloudnative-pg.
