@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import { en } from "@/i18n/en"
-import { titleParts } from "@/lib/title"
+import { titleParts } from "@/model/title"
 import { zhTW } from "@/i18n/zh-TW"
 import type { Translate } from "@/i18n"
 
