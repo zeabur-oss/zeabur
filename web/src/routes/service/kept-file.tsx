@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import type { Schemas } from "@/api/client"
 import { nameOf, join } from "@/api/paths"
 import { usePlanner } from "@/components/plan/planner"
@@ -233,6 +233,92 @@ function useNewFileSave(
   return { busy, error, save, clearError: () => setError(undefined) }
 }
 
+function Contents({
+  name,
+  text,
+  onText,
+  file,
+  onFile,
+}: {
+  name: string
+  text: string
+  onText: (text: string) => void
+  file?: File
+  onFile: (file?: File) => void
+}) {
+  const t = useT()
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {file ? (
+        <div className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="min-w-0 wrap-anywhere">{file.name}</span>
+          <Button variant="ghost" size="sm" onClick={() => onFile(undefined)}>
+            {t("files.unpick")}
+          </Button>
+        </div>
+      ) : (
+        <Textarea
+          mono
+          aria-label={t("files.contents", name)}
+          rows={8}
+          value={text}
+          spellCheck={false}
+          autoFocus
+          onChange={(event) => onText(event.target.value)}
+        />
+      )}
+      <input
+        ref={input}
+        type="file"
+        hidden
+        onChange={(event) => {
+          onFile(event.target.files?.[0])
+          event.target.value = ""
+        }}
+      />
+      <Button
+        variant="outline"
+        size="sm"
+        className="self-start"
+        onClick={() => input.current?.click()}
+      >
+        {t("files.fromComputer")}
+      </Button>
+    </div>
+  )
+}
+
+function PathField({
+  value,
+  onChange,
+  onDone,
+}: {
+  value: string
+  onChange: (path: string) => void
+  onDone: () => void
+}) {
+  const t = useT()
+  return (
+    <label className="flex flex-col gap-1 text-sm">
+      {t("files.location")}
+      <Input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && nameOf(value)) onDone()
+        }}
+      />
+    </label>
+  )
+}
+
+function Hint({ replacing, writing }: { replacing: boolean; writing: boolean }) {
+  const t = useT()
+  if (replacing) return <DialogDescription>{t("files.replaceForever")}</DialogDescription>
+  return writing ? null : <DialogDescription>{t("files.newHint")}</DialogDescription>
+}
+
 function NewFile(props: NewFileProps) {
   const { folder, replaceSecret, source, close } = props
   const t = useT()
@@ -277,36 +363,19 @@ function NewFile(props: NewFileProps) {
       <DialogContent>
         <DialogHeader closeLabel={t("common.close")}>
           <DialogTitle className="wrap-anywhere">{writing ? path : t("files.newFile")}</DialogTitle>
-          <DialogDescription>
-            {t(replacing ? "files.replaceForever" : "files.newHint")}
-          </DialogDescription>
+          <Hint replacing={replacing} writing={writing} />
         </DialogHeader>
         <DialogBody>
           {writing ? (
-            <div className="flex min-w-0 flex-col gap-3">
-              <Textarea
-                aria-label={t("files.contents", nameOf(path))}
-                rows={8}
-                value={text}
-                disabled={!!file}
-                onChange={(e) => setText(e.target.value)}
-              />
-              <label className="flex flex-col gap-1 text-sm">
-                {t("files.fromComputer")}
-                <Input type="file" onChange={(e) => setFile(e.target.files?.[0])} />
-              </label>
-            </div>
+            <Contents
+              name={nameOf(path)}
+              text={text}
+              onText={setText}
+              file={file}
+              onFile={setFile}
+            />
           ) : (
-            <label className="flex flex-col gap-1 text-sm">
-              {t("files.location")}
-              <Input
-                value={path}
-                onChange={(e) => setPath(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && nameOf(path)) setWriting(true)
-                }}
-              />
-            </label>
+            <PathField value={path} onChange={setPath} onDone={() => setWriting(true)} />
           )}
           {error ? <Problem error={error} /> : null}
         </DialogBody>

@@ -6817,9 +6817,9 @@ export const en = {
   "files.keepHint": "Use this version after a restart too",
   "files.moreSaves": "More ways to save",
   "files.saveSecret": "Save as a secret",
-  "files.secretHint": "Keep a file with a password or key",
+  "files.secretHint": "For a file with a password or key. It's kept too",
   "files.once": "Change only this replica",
-  "files.onceHint": "Changes take effect now and go away on restart",
+  "files.onceHint": "Takes effect now, lost after a restart",
   "files.restore": "Restore the original file",
   "files.restoreReview": (path: string) =>
     `Remove the saved copy of ${path}. New replicas use the file from the image again.`,
@@ -6832,11 +6832,12 @@ export const en = {
     "The file will belong to root. The program can't change it and may fail to start if it tries. You can undo this in Files.",
   "files.passwordReview": "If the file contains a password or key, choose Save as a secret.",
   "files.unknownReview":
-    "Without a running replica, we can't tell whether the image has a file here or whether the path goes through a link.",
+    "Without a running replica, Zeabur OSS can't tell whether the image has a file here or whether the path goes through a link.",
   "files.noReplica": "You can add a file now. Browse the other files once a replica starts.",
-  "files.newHint": "Enter a full path, then add the contents for the next time the service starts.",
+  "files.newHint": "Enter the full path, including the file name.",
   "files.newFile.next": "Continue",
-  "files.fromComputer": "Or choose a file from your computer",
+  "files.fromComputer": "Choose a file from your computer",
+  "files.unpick": "Type the contents instead",
   "files.keepManaged": (tool: string) =>
     `${tool} manages this service. To keep a file, change it in ${tool}.`,
   "files.notHere": (path: string) => `This replica hasn't picked up ${path} yet.`,
