@@ -8,4 +8,4 @@ A project's suggestions have a page of their own. It lists what can lose data an
 
 A suggestion that doesn't apply can be skipped for the whole project, and restored later. What is already broken shows under **Needs attention**.
 
-General advice is gone, such as a missing memory limit, a missing health check or how an autoscaler is set up. `GET /api/v1/projects/{project}/gaps` and `zeaburctl lint` no longer return it. The page of each setting shows what is set.
+General advice is gone, such as a missing memory limit, a missing health check or how an autoscaler is set up. `GET /api/v1/projects/{project}/gaps` no longer returns it. The page of each setting shows what is set.
