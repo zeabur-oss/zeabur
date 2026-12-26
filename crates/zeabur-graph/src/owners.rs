@@ -107,7 +107,7 @@ fn health_of(readiness: Option<Readiness>) -> Health {
     }
 }
 
-pub(crate) fn run_order(created: Option<Timestamp>, name: &str) -> (Option<Timestamp>, &str) {
+pub(crate) const fn run_order(created: Option<Timestamp>, name: &str) -> (Option<Timestamp>, &str) {
     (created, name)
 }
 

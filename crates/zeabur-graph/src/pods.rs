@@ -38,8 +38,9 @@ pub(crate) fn summaries(snapshot: &Snapshot, pods: &[&Pod]) -> Vec<PodSummary> {
     pods
 }
 
-/// The pods of each workload, by its kind and uid (the module documentation), in the snapshot's
-/// order. A pod of a Job a CronJob made belongs to both: the Job is a service of its own, one run
+/// The pods of each workload, by its kind and uid, in the snapshot's order.
+///
+/// A pod of a Job a CronJob made belongs to both: the Job is a service of its own, one run
 /// of the CronJob.
 #[derive(Debug)]
 pub struct WorkloadPods<'a>(BTreeMap<(WorkloadKind, &'a str), Vec<&'a Pod>>);

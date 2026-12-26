@@ -254,7 +254,7 @@ pub fn of_persistent_volume<'a>(
     volumes
         .binary_search_by(|v| v.name.as_str().cmp(handle))
         .ok()
-        .map(|i| &volumes[i])
+        .and_then(|i| volumes.get(i))
 }
 
 /// A claim of the project, its Longhorn volume and the workloads that mount it.
