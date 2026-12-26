@@ -483,7 +483,7 @@ pub fn database(
     let claim = replset
         .and_then(|r| r.volume_spec.as_ref())
         .and_then(|v| v.persistent_volume_claim.as_ref());
-    let restored = restored(cluster, state(word, members, ready), backups, restores);
+    let source = restored(cluster, state(word, members, ready), backups, restores);
     let backups = backups_of(namespace, cluster, &parsed, &name, backups);
     let caches = per_thread_caches(spec, version.as_deref().or(image.as_deref()));
     Ok(Database {
@@ -545,7 +545,7 @@ pub fn database(
         per_thread_caches: caches,
         object: databases::written(cluster),
         pods: Vec::new(),
-        restored,
+        restored: source,
         unmanaged: false,
         errors: Vec::new(),
         name,
