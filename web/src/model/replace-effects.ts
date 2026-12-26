@@ -30,9 +30,7 @@ export function replaceEffects(t: Translate, rollouts: Rollouts) {
       warn: true,
       hint: t(`restartAll.${reason}`),
     })),
-    ...(rolling.length
-      ? [{ title: t("restartAll.rolling", names(rolling)), hint: t("restartAll.available") }]
-      : []),
+    ...(rolling.length ? [{ title: t("restartAll.rolling", names(rolling)) }] : []),
     ...waiting.map((r) => ({ title: t("preview.roll.onDelete", r.workload.name) })),
   ]
 }

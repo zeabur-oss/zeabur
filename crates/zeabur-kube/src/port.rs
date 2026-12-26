@@ -773,6 +773,8 @@ pub struct PodWorkload {
 /// The requests and limits of one container, as Kubernetes quantities (`250m`, `512Mi`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ContainerResources {
+    /// Empty for pod-level resources.
+    pub name: String,
     /// `resources.requests`.
     pub requests: BTreeMap<String, String>,
     /// `resources.limits`.

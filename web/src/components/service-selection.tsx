@@ -6,19 +6,31 @@ import { editing, rangeOf, toggled } from "@/components/row-selection"
 import { useServiceMenus } from "@/components/service-menu"
 import { ServiceIcon } from "@/components/service-icon"
 import { useT } from "@/i18n"
-import { type MenuService as Service, restartable } from "@/model/service-actions"
+import {
+  type MenuService as Service,
+  restartable,
+  serviceKey,
+  menuName,
+} from "@/model/service-actions"
 import { serviceTitle } from "@/model/service"
 
 export function useServiceSelection(services: Service[], matching: Service[], shown = matching) {
-  const { change } = useServiceMenus()
+  const { change, current } = useServiceMenus()
   const [{ ids, anchor }, set] = useState<{ ids: string[]; anchor?: string }>({ ids: [] })
   const allowed = (s: Service) => ("canChange" in s ? s.canChange && restartable(s) : change)
-  const visible = shown.filter(allowed).map((s) => s.id)
+  const live = new Set(services.filter(allowed).map(serviceKey))
+  if (ids.some((id) => !live.has(id)) || (anchor && !live.has(anchor)))
+    set(retained(ids, anchor, (id) => live.has(id)))
+  const restarted = (done: Service[]) => {
+    const removed = new Set(done.map(serviceKey))
+    set(({ ids, anchor }) => retained(ids, anchor, (id) => !removed.has(id)))
+  }
+  const visible = shown.filter(allowed).map(serviceKey)
   const selected = new Set(ids)
-  const chosen = services.filter((s) => allowed(s) && selected.has(s.id))
+  const chosen = services.filter((s) => allowed(s) && selected.has(serviceKey(s)))
   const clear = () => set({ ids: [] })
   const all = () =>
-    set({ ids: [...new Set([...ids, ...matching.filter(allowed).map((s) => s.id)])] })
+    set({ ids: [...new Set([...ids, ...matching.filter(allowed).map(serviceKey)])] })
   const toggle = (id: string, shift = false) => {
     if (shift && anchor && visible.includes(anchor)) {
       set({ ids: [...new Set([...ids, ...rangeOf(visible, anchor, id)])], anchor })
@@ -42,10 +54,13 @@ export function useServiceSelection(services: Service[], matching: Service[], sh
   }, [active])
   const row = (service: Service) => {
     const change = allowed(service)
-    const id = service.id
+    const id = serviceKey(service)
+    const item = current(service) ?? service
+    const name = menuName(item, serviceTitle(item))
+    const control = item.showKind && "canChange" in item ? item.namespace + "/" + name : name
     const checked = change && selected.has(id)
     const select = change && !checked ? () => toggle(id) : undefined
-    const target = { services: checked ? chosen : [service], select }
+    const target = { services: checked ? chosen : [service], select, restarted }
     const click = (event: ReactMouseEvent) => {
       if (!change || !event.shiftKey || event.metaKey || event.ctrlKey) return
       event.preventDefault()
@@ -53,11 +68,14 @@ export function useServiceSelection(services: Service[], matching: Service[], sh
     }
     return {
       checked,
+      name,
+      control,
       target,
       click,
       icon: (
         <SelectionIcon
           service={service}
+          label={control}
           active={active}
           checked={checked}
           change={change}
@@ -82,7 +100,8 @@ export function useServiceSelection(services: Service[], matching: Service[], sh
     bar: active ? (
       <SelectionBar
         chosen={chosen}
-        hidden={chosen.filter((s) => !visible.includes(s.id)).length}
+        restarted={restarted}
+        hidden={chosen.filter((s) => !visible.includes(serviceKey(s))).length}
         all={all}
         clear={clear}
       />
@@ -90,13 +109,19 @@ export function useServiceSelection(services: Service[], matching: Service[], sh
   }
 }
 
+function retained(ids: string[], anchor: string | undefined, keep: (id: string) => boolean) {
+  return { ids: ids.filter(keep), anchor: anchor && keep(anchor) ? anchor : undefined }
+}
+
 function SelectionIcon({
+  label,
   service,
   active,
   checked,
   change,
   choose,
 }: {
+  label: string
   service: Service
   active: boolean
   checked: boolean
@@ -115,7 +140,7 @@ function SelectionIcon({
         }
       >
         <Checkbox
-          aria-label={serviceTitle(service)}
+          aria-label={label}
           checked={checked}
           onCheckedChange={(_, details) =>
             choose(details.event instanceof MouseEvent && details.event.shiftKey)
@@ -132,11 +157,13 @@ function SelectionIcon({
 }
 
 function SelectionBar({
+  restarted,
   chosen,
   hidden,
   all,
   clear,
 }: {
+  restarted: (done: Service[]) => void
   chosen: Service[]
   hidden: number
   all: () => void
@@ -144,7 +171,7 @@ function SelectionBar({
 }) {
   const t = useT()
   const { items } = useServiceMenus()
-  const actions = items({ services: chosen })
+  const actions = items({ services: chosen, restarted })
     .filter((a) => a.id === "move" || a.id === "restart")
     .reverse()
   return (

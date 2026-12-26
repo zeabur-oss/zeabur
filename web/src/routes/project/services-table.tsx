@@ -549,7 +549,7 @@ function ServiceLine({
             className="min-w-0 font-medium after:absolute after:inset-0 hover:underline"
           >
             <span className="block truncate" translate="no">
-              {serviceTitle(service)}
+              {row.name}
             </span>
           </Link>
         </div>
@@ -557,7 +557,7 @@ function ServiceLine({
       {children}
       <DomainCell hosts={domainsOf(data, service).map((d) => d.host)} />
       <td className="pr-2">
-        <ServiceMenuButton name={serviceTitle(service)} onClick={menu.button} />
+        <ServiceMenuButton name={row.control} onClick={menu.button} />
       </td>
     </tr>
   )

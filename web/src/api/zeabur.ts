@@ -12339,9 +12339,17 @@ export type NodeServiceActions = {
   canChange: boolean
   /** The person may read logs. */
   canReadLogs: boolean
+  /**
+   * When the workload was created.
+   * @nullable
+   */
+  createdAt?: string | null
   dataStore?: DataStore | null
-  /** A replica runs on another node. */
-  elsewhere: boolean
+  /**
+   * A replica runs on another node. Unknown for an incomplete scan.
+   * @nullable
+   */
+  elsewhere?: boolean | null
   /** The service's resource name. */
   id: string
   /** Its kind. */
@@ -12397,6 +12405,7 @@ export type NodeServices = {
    * @minimum 0
    */
   nearLimitPercent: number
+  nodeUsage?: ResourceList | null
   /**
    * `unreadable` when the person may not list pods in all namespaces: `items` then has only
    * the projects they may open.

@@ -25,14 +25,19 @@ import { logsReadable } from "@/api/logs-access"
 import { namespaceQuery } from "@/api/queries"
 import { useGates } from "@/components/gate"
 import { useOpenTerminal } from "@/components/open-terminal"
-import { usePlanner } from "@/components/plan/planner"
+import { useRestart } from "@/components/plan/restart-projects"
 import { contextPoint, PointMenu, useLongPress, type Point } from "@/components/point-menu"
 import { MoveServices } from "@/components/shell/move-services"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import type { Service } from "@/model/service"
-import { serviceActions, type MenuService, type ActionId } from "@/model/service-actions"
-import { restartAll } from "@/components/plan/restart"
+import {
+  serviceActions,
+  serviceKey,
+  collidingNames,
+  type MenuService,
+  type ActionId,
+} from "@/model/service-actions"
 
 const icons = {
   logs: LogsIcon,
@@ -51,15 +56,19 @@ interface Target {
   services: MenuService[]
   group?: string
   select?: () => void
+  databases?: string[]
+  restarted?: (done: MenuService[]) => void
 }
 interface Opening extends Point, Target {
   focus: HTMLElement
   align: "start" | "end"
 }
 
-type RestartProjects = (services: MenuService[]) => void
-
-function useActions(project?: string, restartProjects?: RestartProjects) {
+function useActions(
+  current: (s: MenuService) => MenuService | undefined,
+  project?: string,
+  node?: string,
+) {
   const t = useT()
   const gates = useGates(project)
   const namespace = useQuery({ ...namespaceQuery(project ?? ""), enabled: !!project })
@@ -70,10 +79,12 @@ function useActions(project?: string, restartProjects?: RestartProjects) {
   }
   const router = useRouter()
   const terminal = useOpenTerminal()
-  const planner = usePlanner(project ?? "", undefined, true)
+  const restart = useRestart(node)
   const [moving, move] = useState<Target>()
   const items = (target: Target) => {
-    const { services, group, select } = target
+    const { group, select } = target
+    const services = target.services.flatMap((s) => current(s) ?? [])
+    if (services.length !== target.services.length) return []
     const [one] = services
     if (!one) return []
     const name = project ?? one.namespace
@@ -93,16 +104,13 @@ function useActions(project?: string, restartProjects?: RestartProjects) {
       terminal: () => "pods" in one && terminal.service(name, one),
       limits: () => go("compute"),
       restart: (event) => {
-        if (restartProjects && services.some((s) => s.namespace !== name))
-          return restartProjects(services)
-        const ask = restartAll(t, services, true)
         const { left, top, width, height } = event.currentTarget.getBoundingClientRect()
         const point = event.detail
           ? { x: event.clientX, y: event.clientY }
           : { x: left + width / 2, y: top + height / 2 }
-        planner.plan({ ...ask, project: name, point })
+        restart.open({ services, point, restarted: target.restarted })
       },
-      move: () => move(target),
+      move: () => move({ ...target, services }),
       rename: () => move(target),
       yaml: () => go("yaml"),
       tab: () =>
@@ -116,10 +124,11 @@ function useActions(project?: string, restartProjects?: RestartProjects) {
       takesFocus: action.section === "change" && action.id !== "yaml" && action.id !== "limits",
     }))
   }
-  return { items, change: rights.change, moving, move, planner }
+  return { items, change: rights.change, moving, move, restart }
 }
 
 const MenuContext = createContext<{
+  current: (s: MenuService) => MenuService | undefined
   show: (opening: Opening) => void
   change: boolean
   items: ReturnType<typeof useActions>["items"]
@@ -127,23 +136,30 @@ const MenuContext = createContext<{
 
 export function ServiceMenus({
   project,
-  services = [],
-  restartProjects,
+  services,
+  node,
   children,
 }: {
   project?: string
-  services?: Service[]
-  restartProjects?: RestartProjects
+  services: MenuService[]
+  node?: string
   children: ReactNode
 }) {
   const [opened, show] = useState<Opening>()
-  const { items, change, moving, move, planner } = useActions(project, restartProjects)
+  const collision = collidingNames(services)
+  const byKey = new Map(
+    services.map((s) => [serviceKey(s), collision(s) ? { ...s, showKind: true } : s]),
+  )
+  const current = (s: MenuService) => byKey.get(serviceKey(s))
+  const { items, change, moving, move, restart } = useActions(current, project, node)
   const actions = opened && items(opened)
+  if (opened && !actions?.length) show(undefined)
+  const projectServices = services.filter((s): s is Service => "pods" in s)
   const groups = ["view", "change", "open"].map(
     (section) => actions?.filter((a) => a.section === section) ?? [],
   )
   return (
-    <MenuContext value={{ show, change, items }}>
+    <MenuContext value={{ show, change, items, current }}>
       {children}
       <PointMenu
         opened={opened && actions?.length ? { ...opened, groups } : undefined}
@@ -153,13 +169,18 @@ export function ServiceMenus({
       {project && moving && change ? (
         <MoveServices
           project={project}
-          services={services}
-          selected={moving.services.filter((s) => "pods" in s)}
+          services={projectServices}
+          selected={
+            moving.group
+              ? projectServices.filter((s) => s.group === moving.group)
+              : moving.services.filter((s): s is Service => "pods" in s)
+          }
+          databases={moving.databases}
           rename={moving.group}
           close={() => move(undefined)}
         />
       ) : null}
-      {planner.dialog}
+      {restart.dialog}
     </MenuContext>
   )
 }

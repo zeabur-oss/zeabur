@@ -2,9 +2,26 @@ import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { isTask, podRuns, type Service } from "@/model/service"
 
-export type MenuService = Service | Schemas.NodeServiceActions
+export type MenuService = (Service | Schemas.NodeServiceActions) & { showKind?: boolean }
 
-export const restartable = (s: MenuService) => !isTask(s.kind) && s.replicas?.desired !== 0
+export const serviceKey = (s: MenuService) => s.id + "@" + (s.createdAt ?? "")
+
+export function collidingNames(workloads: Schemas.NodeWorkload[]) {
+  const key = (s: Schemas.NodeWorkload) => s.namespace + "/" + s.name
+  const seen = new Set<string>()
+  const repeated = new Set<string>()
+  for (const workload of workloads) {
+    const name = key(workload)
+    if (seen.has(name)) repeated.add(name)
+    seen.add(name)
+  }
+  return (s: Schemas.NodeWorkload) => repeated.has(key(s))
+}
+
+export const menuName = (s: { name: string; kind: string; showKind?: boolean }, name = s.name) =>
+  s.showKind ? name + " (" + s.kind + ")" : name
+
+export const restartable = (s: MenuService) => !isTask(s.kind)
 
 interface Rights {
   logs: boolean
@@ -20,6 +37,7 @@ export function serviceActions(
   group?: string,
 ) {
   const single = group === undefined && services.length === 1 ? services[0] : undefined
+  const running = single && restartable(single)
   const server = services[0] && "canChange" in services[0]
   const actions: {
     id:
@@ -38,17 +56,17 @@ export function serviceActions(
     fits: boolean
   }[] = [
     { id: "logs", section: "view", label: t("components.logs"), fits: !!single && rights.logs },
-    { id: "usage", section: "view", label: t("serviceMenu.usage"), fits: !!single },
+    {
+      id: "usage",
+      section: "view",
+      label: t("serviceMenu.usage"),
+      fits: !!running,
+    },
     {
       id: "terminal",
       section: "view",
       label: t("logs.openTerminal"),
-      fits:
-        rights.terminal &&
-        !!single &&
-        "pods" in single &&
-        !isTask(single.kind) &&
-        single.pods.some(podRuns),
+      fits: rights.terminal && !!running && "pods" in single && single.pods.some(podRuns),
     },
     {
       id: "restart",

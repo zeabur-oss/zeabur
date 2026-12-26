@@ -390,7 +390,8 @@ function GroupMenu({ group, children }: { group: ListedGroup; children: React.Re
   const services = group.items.flatMap(({ root }) =>
     !root ? [] : root.owner ? root.entries.map((e) => e.service) : [root.lead],
   )
-  const target = { services, group: group.key }
+  const databases = group.items.flatMap(({ database }) => (database ? [storeTitle(database)] : []))
+  const target = { services, group: group.key, databases }
   const menu = useServiceMenu(target)
   const { items } = useServiceMenus()
   if (!services.length || !items(target).length) return <>{children}</>

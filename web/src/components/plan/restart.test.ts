@@ -25,7 +25,8 @@ const preview = (...rollouts: Schemas.Rollout[]): Schemas.Preview => ({
 })
 const risk: Schemas.Risk = { level: "low", reasons: [] }
 
-test("the review names each outcome and leaves jobs and paused services out of the write", () => {
+test("the review leaves jobs and services without replicas out of the write", () => {
+  const rollouts = [roll(web), roll(db, true, "Recreate"), roll(agent, false, "OnDelete")]
   const ask = restartAll(
     t,
     [
@@ -36,36 +37,39 @@ test("the review names each outcome and leaves jobs and paused services out of t
       service({ kind: "CronJob", name: "daily" }),
       service({ name: "idle", replicas: { desired: 0, ready: 0 } }),
     ],
-    true,
+    {
+      preview: preview(...rollouts, { ...roll({ kind: "Deployment", name: "idle" }), replicas: 0 }),
+      objects: [],
+      risk,
+      impact: [],
+      warnings: [],
+    },
   )
   expect(ask.changes).toEqual(
     [web, db, agent].map(({ kind, name }) => ({ op: "restart", workload: { kind, name } })),
   )
-  const rows = ask.summary?.rows
-  if (typeof rows !== "function") throw new Error("Missing restart review")
-  const text = rows(preview(roll(web), roll(db, true, "Recreate"), roll(agent, false, "OnDelete")))
-    .map((r) => [r.title, r.hint].join(" "))
+  const text = [...replaceEffects(t, rollouts), ...ask.skipped]
+    .map((r) => [r.title, "hint" in r ? r.hint : ""].join(" "))
     .join("\n")
-  expect(ask.title).toBe("Restart 3 services")
   expect(text).toMatch(/^db may be down.*All replicas stop/)
-  expect(text).toContain("web will replace replicas one at a time")
+  expect(text).toContain("web will replace its replicas step by step")
+  expect(text).not.toContain("Connections keep working")
   expect(text).toMatch(/agent.*delet/i)
   expect(text).toContain("daily won't restart It still runs on schedule")
-  expect(text).toContain("once Runs once")
-  expect(text).toContain("idle Paused")
+  expect(text).toContain("once won't restart Runs once")
+  expect(text).toContain("idle won't restart No replicas")
 })
 
 test("only an uninterrupted single restart can go ahead", () => {
-  const ask = restartAll(t, [web], true)
-  expect(uninterrupted(ask, { risk, preview: preview(roll(web)) })).toBe(true)
-  expect(uninterrupted(ask, { risk, preview: preview(roll(web, true)) })).toBe(false)
-  expect(uninterrupted(ask, { risk, preview: preview(roll(db)) })).toBe(false)
-  expect(uninterrupted(ask, { risk, preview: preview() })).toBe(false)
+  expect(uninterrupted(web, { risk, preview: preview(roll(web)) })).toBe(true)
+  expect(uninterrupted(web, { risk, preview: preview(roll(web, true)) })).toBe(false)
+  expect(uninterrupted(web, { risk, preview: preview(roll(db)) })).toBe(false)
+  expect(uninterrupted(web, { risk, preview: preview() })).toBe(false)
   expect(
-    uninterrupted(ask, { risk: { level: "high", reasons: [] }, preview: preview(roll(web)) }),
+    uninterrupted(web, { risk: { level: "high", reasons: [] }, preview: preview(roll(web)) }),
   ).toBe(false)
-  const mixed = restartAll(t, [web, service({ kind: "CronJob" })], true)
-  expect(uninterrupted(mixed, { risk, preview: preview(roll(web)) })).toBe(false)
+  expect(uninterrupted(db, { risk, preview: preview(roll(db, false, "OnDelete")) })).toBe(false)
+  expect(uninterrupted(web, { risk, preview: preview(roll(web), roll(db)) })).toBe(false)
 })
 
 test("services that stop for the same reason share a row, and scratch space has its own", () => {

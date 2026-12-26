@@ -6,11 +6,10 @@ import DotsThreeIcon from "~icons/ph/dots-three"
 import type { Schemas } from "@/api/client"
 import { projectQuery } from "@/api/queries"
 import { GatedMenuItem, useGates } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { useRestart } from "@/components/plan/restart-projects"
 import { refusedAmong } from "@/components/refused"
 import { useT } from "@/i18n"
 import { restartable } from "@/model/service-actions"
-import { restartAll } from "@/components/plan/restart"
 import type { Project } from "@/model/service"
 import { refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import { Activity, Domains, hasDomains } from "@/routes/project/side"
@@ -35,7 +34,7 @@ export function ProjectMenu({
   const routes = refusedAmong(unreadable, refusedPlaces.routes)
   // With the workloads of databases, which restart too.
   const services = useQuery(projectQuery(project)).data?.services ?? []
-  const planner = usePlanner(project)
+  const restart = useRestart()
   const gate = useGates(project)("changeServices")
   const parts: { part: Part; title: string; body: () => ReactNode }[] = [
     ...(hasDomains(data, routes)
@@ -71,7 +70,7 @@ export function ProjectMenu({
         </MenuTrigger>
         <MenuContent align="end">
           {services.some(restartable) ? (
-            <GatedMenuItem gate={gate} onClick={() => planner.plan(restartAll(t, services))}>
+            <GatedMenuItem gate={gate} onClick={() => restart.open({ services, all: true })}>
               {t("projectSettings.restartAll")}
             </GatedMenuItem>
           ) : null}
@@ -93,7 +92,7 @@ export function ProjectMenu({
       >
         {shown?.body()}
       </Drawer>
-      {planner.dialog}
+      {restart.dialog}
     </>
   )
 }

@@ -63,6 +63,11 @@
             "value": 2
           },
           {
+            "op": "test",
+            "path": "/metadata/resourceVersion",
+            "value": "7"
+          },
+          {
             "op": "add",
             "path": "/metadata/annotations",
             "value": {

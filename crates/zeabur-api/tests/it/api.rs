@@ -2027,6 +2027,12 @@ mod tests {
         let cluster = with_nodes();
         cluster.update(|s| {
             let shop = s.objects.get_mut("shop").unwrap();
+            shop.deployments
+                .first_mut()
+                .unwrap()
+                .metadata
+                .creation_timestamp =
+                Some(serde_json::from_value(json!("2026-01-02T03:04:05Z")).unwrap());
             let first = shop.pods.first_mut().unwrap();
             first
                 .metadata
@@ -2049,6 +2055,30 @@ mod tests {
         assert_eq!(actions.get("canChange"), Some(&json!(false)));
         assert_eq!(actions.get("canReadLogs"), Some(&json!(false)));
         assert!(data.pointer("/items/0/usage").is_none());
+        assert_eq!(
+            actions.get("createdAt"),
+            Some(&json!("2026-01-02T03:04:05Z"))
+        );
+    }
+
+    #[tokio::test]
+    async fn incomplete_placement_is_unknown() {
+        let cluster = with_nodes();
+        cluster.update(|s| {
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.pods
+                .first_mut()
+                .unwrap()
+                .metadata
+                .labels
+                .as_mut()
+                .unwrap()
+                .insert("pod-template-hash".to_owned(), "5d8f".to_owned());
+            s.forbidden_resources.insert("pods".to_owned());
+        });
+        let data = get(&cluster, "/api/v1/cluster/nodes/vps-1/services").await;
+        let actions = data.pointer("/items/0/actions").unwrap();
+        assert!(actions.get("elsewhere").is_none(), "{actions}");
     }
 
     #[tokio::test]

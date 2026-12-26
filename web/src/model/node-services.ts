@@ -2,6 +2,8 @@ import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
 
+import { collidingNames, menuName } from "@/model/service-actions"
+
 export type ServerColumn = "name" | "replicas" | "cpu" | "memory"
 export interface ServerRow {
   key: string
@@ -22,12 +24,12 @@ function sum(rows: ServerRow[], column: "cpu" | "memory") {
   return total
 }
 
-function row(item: Schemas.NodeService): ServerRow {
+function row(item: Schemas.NodeService & { showKind?: boolean }): ServerRow {
   const { workload, replicas, usage } = item
   const complete = usage && podsOf(usage) === replicas ? usage : undefined
   return {
     key: [workload.namespace, workload.kind, workload.name].join("/"),
-    name: workload.name,
+    name: menuName({ ...workload, showKind: item.showKind }),
     item,
     replicas,
     cpu: millicoresOf(complete),
@@ -35,12 +37,22 @@ function row(item: Schemas.NodeService): ServerRow {
   }
 }
 
-export function serverRows(
-  t: Translate,
-  data: Schemas.NodeServices,
-  usage?: Schemas.NodeView["usage"],
-): ServerRow[] {
-  const services = data.items.filter((i) => !i.component).map(row)
+export function serverServices(data: Schemas.NodeServices) {
+  const items = data.items.filter((i) => !i.component)
+  const collision = collidingNames(items.map((i) => i.workload))
+  return items.map((item) => {
+    const showKind = collision(item.workload)
+    const actions = item.actions && {
+      ...item.actions,
+      showKind,
+      elsewhere: data.podScan === "complete" ? item.actions.elsewhere : undefined,
+    }
+    return { ...item, showKind, actions }
+  })
+}
+
+export function serverRows(t: Translate, data: Schemas.NodeServices): ServerRow[] {
+  const services = serverServices(data).map(row)
   const parts = data.items.filter((i) => i.component).map(row)
   const complete = data.podScan === "complete" && !data.errors.length && !data.usageError
   const components: ServerRow = {
@@ -52,15 +64,15 @@ export function serverRows(
   const rows = [...services, components]
   const left = (column: "cpu" | "memory", total?: number) => {
     const used = sum(rows, column)
-    return total === undefined || used === undefined ? undefined : Math.max(0, total - used)
+    return total === undefined || used === undefined || used > total ? undefined : total - used
   }
   return [
     ...rows,
     {
       key: "system",
       name: t("node.system"),
-      cpu: left("cpu", millicoresOf(usage)),
-      memory: left("memory", memoryOf(usage)),
+      cpu: left("cpu", millicoresOf(data.nodeUsage)),
+      memory: left("memory", memoryOf(data.nodeUsage)),
     },
   ]
 }

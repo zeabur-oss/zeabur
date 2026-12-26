@@ -14,7 +14,8 @@ use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Denied, Status};
 use zeabur_core::quantity;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
-use zeabur_kube::{Cluster, ClusterPod};
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::{Cluster, ClusterPod, ContainerResources};
 use zeabur_model::{DataStore, ObjectReference, Replicas, ResourceList, ServiceRole, WorkloadKind};
 use zeabur_modules::metrics_server::PodUsage;
 
@@ -70,6 +71,9 @@ pub struct NodeServiceActions {
     pub kind: WorkloadKind,
     /// Its name.
     pub name: String,
+    /// When the workload was created.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<Timestamp>,
     /// The service icon.
     pub role: ServiceRole,
     /// The data store it runs, which decides the icon too.
@@ -82,8 +86,9 @@ pub struct NodeServiceActions {
     pub can_read_logs: bool,
     /// The person may change services.
     pub can_change: bool,
-    /// A replica runs on another node.
-    pub elsewhere: bool,
+    /// A replica runs on another node. Unknown for an incomplete scan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elsewhere: Option<bool>,
 }
 
 /// A service with a replica on the node.
@@ -127,6 +132,9 @@ pub struct NodeServices {
     /// `unreadable` when the person may not list pods in all namespaces: `items` then has only
     /// the projects they may open.
     pub pod_scan: PodScan,
+    /// The node's usage read alongside its replicas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node_usage: Option<ResourceList>,
     /// Why nothing has `usage`: `404` when metrics-server is not installed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usage_error: Option<Status>,
@@ -162,6 +170,12 @@ fn count(node: &str, pods: &[ClusterPod]) -> BTreeMap<NodeWorkload, Count> {
     counts
 }
 
+fn running_containers(pod: &ClusterPod) -> impl Iterator<Item = &ContainerResources> {
+    pod.containers
+        .iter()
+        .chain(pod.init_containers.iter().filter(|c| c.sidecar))
+}
+
 fn memory_limit(pod: &ClusterPod) -> Option<u64> {
     if let Some(limit) = pod
         .pod_resources
@@ -170,28 +184,25 @@ fn memory_limit(pod: &ClusterPod) -> Option<u64> {
     {
         return quantity::bytes(limit);
     }
-    pod.containers
-        .iter()
-        .chain(pod.init_containers.iter().filter(|c| c.sidecar))
-        .try_fold(0_u64, |sum, c| {
-            sum.checked_add(quantity::bytes(c.limits.get("memory")?)?)
-        })
+    running_containers(pod).try_fold(0_u64, |sum, c| {
+        sum.checked_add(quantity::bytes(c.limits.get("memory")?)?)
+    })
 }
 
 impl Count {
     fn record(&mut self, sample: &PodUsage, pod: &ClusterPod) {
-        let sidecars = pod.init_containers.iter().filter(|c| c.sidecar).count();
-        if sample.containers.is_empty() || sample.containers.len() < pod.containers.len() + sidecars
-        {
+        if pod.containers.is_empty() {
             return;
         }
-        let cpu = sample.containers.iter().try_fold(0_u64, |sum, c| {
-            sum.checked_add(quantity::millicores(&c.cpu)?)
-        });
-        let memory = sample
-            .containers
-            .iter()
-            .try_fold(0_u64, |sum, c| sum.checked_add(quantity::bytes(&c.memory)?));
+        let mut cpu = Some(0_u64);
+        let mut memory = Some(0_u64);
+        for container in running_containers(pod) {
+            let Some(reading) = sample.containers.iter().find(|c| c.name == container.name) else {
+                return;
+            };
+            cpu = cpu.and_then(|sum| sum.checked_add(quantity::millicores(&reading.cpu)?));
+            memory = memory.and_then(|sum| sum.checked_add(quantity::bytes(&reading.memory)?));
+        }
         self.near_limit |= memory.zip(memory_limit(pod)).is_some_and(|(used, limit)| {
             limit > 0
                 && u128::from(used) * 100 >= u128::from(limit) * u128::from(near_limit_percent())
@@ -220,15 +231,26 @@ impl Count {
 }
 
 /// Adds what the pods on the node use to their workloads, from one read of metrics-server, or one
-/// for each of `namespaces` when the person may not read all of them.
+/// per namespace when the person may not read all of them.
 async fn measure(
     cluster: &dyn Cluster,
-    namespaces: Option<BTreeSet<String>>,
-    here: &BTreeMap<(&str, &str), &ClusterPod>,
+    node: &str,
+    pods: &[ClusterPod],
+    everywhere: bool,
     counts: &mut BTreeMap<NodeWorkload, Count>,
 ) -> Option<Status> {
-    let scopes: Vec<Option<String>> =
-        namespaces.map_or_else(|| vec![None], |names| names.into_iter().map(Some).collect());
+    let here: BTreeMap<_, _> = pods
+        .iter()
+        .filter(|p| unfinished(p) && p.node_name.as_deref() == Some(node))
+        .map(|p| ((p.namespace.as_str(), p.name.as_str()), p))
+        .collect();
+    let scopes: BTreeSet<_> = if everywhere {
+        BTreeSet::from([None])
+    } else {
+        here.keys()
+            .map(|(namespace, _)| Some((*namespace).to_owned()))
+            .collect()
+    };
     let reads: Vec<_> = futures_util::stream::iter(scopes)
         .map(|scope| async move {
             modules::read_metrics(
@@ -270,6 +292,7 @@ async fn measure(
 async fn actions(
     cluster: &dyn Cluster,
     reads: Vec<Arc<ProjectRead>>,
+    scan: PodScan,
     counts: &BTreeMap<NodeWorkload, Count>,
 ) -> BTreeMap<NodeWorkload, NodeServiceActions> {
     let mut projects = futures_util::stream::iter(reads)
@@ -307,12 +330,13 @@ async fn actions(
                     namespace: project.namespace.clone(),
                     kind: w.kind,
                     name: w.name.clone(),
+                    created_at: w.created_at,
                     role: service.role,
                     data_store: service.data_store,
                     replicas: w.replicas,
                     can_change,
                     can_read_logs,
-                    elsewhere: count.elsewhere,
+                    elsewhere: (scan == PodScan::Complete).then_some(count.elsewhere),
                 },
             );
         }
@@ -385,10 +409,12 @@ pub(crate) async fn list(
     let (pods, namespaces) =
         futures_util::join!(cluster.cluster_pods(WIDE_LIMIT), cluster.namespaces());
     let namespaces = optional(namespaces, list_read("", "namespaces", None), &mut errors)
-        .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?
-        .unwrap_or_default();
+        .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?;
     let wide = optional(pods, list_read("", "pods", None), &mut errors)
-        .map_err(|e| ApiError::from(e.into_problem("the cluster's pods")))?;
+        .map_err(|e| ApiError::from(e.into_problem("the cluster's pods")))?
+        // Without namespace labels only the project reads can confirm a pod belongs here.
+        .filter(|_| namespaces.is_some());
+    let namespaces = namespaces.unwrap_or_default();
     let mut pod_scan = PodScan::of(wide.as_ref());
     let everywhere = wide.is_some();
     let (projects, components) = places(&state, &namespaces);
@@ -433,18 +459,14 @@ pub(crate) async fn list(
         }
         true
     });
-    let here: BTreeMap<_, _> = pods
-        .iter()
-        .filter(|p| unfinished(p) && p.node_name.as_deref() == Some(node.as_str()))
-        .map(|p| ((p.namespace.as_str(), p.name.as_str()), p))
-        .collect();
-    let scopes = (!everywhere).then(|| {
-        here.keys()
-            .map(|(namespace, _)| (*namespace).to_owned())
-            .collect()
-    });
-    let mut actions = actions(cluster.as_ref(), reads.read, &counts).await;
-    let usage_error = measure(cluster.as_ref(), scopes, &here, &mut counts).await;
+    let mut actions = actions(cluster.as_ref(), reads.read, pod_scan, &counts).await;
+    let (usage_error, metrics) = futures_util::join!(
+        measure(cluster.as_ref(), &node, &pods, everywhere, &mut counts),
+        super::node_metrics(cluster.as_ref())
+    );
+    let node_usage = modules::measured(metrics, super::node_usage)
+        .ok()
+        .and_then(|usage| super::usage_by_node(usage).remove(&node));
     let mut items: Vec<NodeService> = counts
         .into_iter()
         .map(|(workload, count)| {
@@ -473,6 +495,7 @@ pub(crate) async fn list(
         items,
         near_limit_percent: near_limit_percent(),
         pod_scan,
+        node_usage,
         usage_error,
         errors,
     }))

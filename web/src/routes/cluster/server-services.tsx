@@ -15,12 +15,12 @@ import { useServiceSelection } from "@/components/service-selection"
 import { useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
+import { providerState } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { serverRows, sortedRows, type ServerColumn, type ServerRow } from "@/model/node-services"
-import type { MenuService } from "@/model/service-actions"
+import { Forbidden } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
 import { NotMeasured } from "@/routes/cluster/server-parts"
-import { RestartProjects } from "@/routes/cluster/restart-projects"
 
 function scanNote(t: Translate, scan: Schemas.NodeServices["podScan"]) {
   if (scan === "unreadable") return t("server.services.ownProjects")
@@ -30,7 +30,6 @@ function scanNote(t: Translate, scan: Schemas.NodeServices["podScan"]) {
 export function RunningServices({ node }: { node: Schemas.NodeView }) {
   const t = useT()
   const read = useQuery(nodeServicesQuery(node.name))
-  const [restart, setRestart] = useState<MenuService[]>()
   return (
     <Section
       id="server-services"
@@ -42,17 +41,41 @@ export function RunningServices({ node }: { node: Schemas.NodeView }) {
       ) : isUnread(read) ? (
         <Problem error={read.error} />
       ) : (
-        <ServiceMenus restartProjects={setRestart}>
-          <Services rows={serverRows(t, read.data, node.usage)} />
+        <>
+          <Services rows={serverRows(t, read.data)} node={node.name} />
+          <UsageNote error={read.data.usageError} />
           <UnreadKinds errors={read.data.errors} />
-        </ServiceMenus>
+        </>
       )}
-      {restart ? <RestartProjects services={restart} close={() => setRestart(undefined)} /> : null}
     </Section>
   )
 }
 
-function Services({ rows }: { rows: ServerRow[] }) {
+function UsageNote({ error }: { error: Schemas.NodeServices["usageError"] }) {
+  const t = useT()
+  const state = providerState(error)
+  if (state === "installed") return null
+  if (state === "refused")
+    return (
+      <Forbidden
+        what={t("clusterUsage.whatUsage")}
+        missing={[{ group: "metrics.k8s.io", resources: ["pods"], verbs: ["list"] }]}
+        role="overview"
+      />
+    )
+  return <p>{t(state === "not-installed" ? "cluster.noMetrics" : "cluster.metricsUnavailable")}</p>
+}
+
+function Services({ rows, node }: { rows: ServerRow[]; node: string }) {
+  const services = rows.flatMap((r) => r.item?.actions ?? [])
+  return (
+    <ServiceMenus node={node} services={services}>
+      <Table rows={rows} />
+    </ServiceMenus>
+  )
+}
+
+function Table({ rows }: { rows: ServerRow[] }) {
   const t = useT()
   const [{ column, descending }, sort] = useState<{ column: ServerColumn; descending: boolean }>({
     column: "memory",
@@ -144,7 +167,8 @@ function ServiceLine({
   selected: ReturnType<ReturnType<typeof useServiceSelection>["row"]>
 }) {
   const menu = useServiceMenu(selected.target)
-  const { name, namespace: project } = service
+  const { namespace: project } = service
+  const { name } = selected
   return (
     <tr
       {...menu.handlers}
@@ -176,7 +200,7 @@ function ServiceLine({
       </td>
       <Values row={row} />
       <td className="pr-1 sm:pr-2">
-        <ServiceMenuButton name={name} onClick={menu.button} />
+        <ServiceMenuButton name={selected.control} onClick={menu.button} />
       </td>
     </tr>
   )

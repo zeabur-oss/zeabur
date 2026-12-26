@@ -1,0 +1,15 @@
+{
+  "objects": [
+    {
+      "write": {
+        "operations": [
+          {"op": "test", "path": "/metadata/generation", "value": 2},
+          {"op": "test", "path": "/metadata/labels", "value": {"app": "web"}},
+          {"op": "add", "path": "/metadata/labels/zeabur.com~1group", "value": "shop"}
+        ],
+        "type": "patch"
+      }
+    }
+  ],
+  "warnings": []
+}

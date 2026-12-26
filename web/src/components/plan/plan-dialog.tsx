@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
+import { Fragment, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import ArrowsClockwiseIcon from "~icons/ph/arrows-clockwise"
 import CaretLeftIcon from "~icons/ph/caret-left"
@@ -25,7 +25,6 @@ import { bounded, type MountsOf } from "@/components/plan/groups"
 import { ChangedFields } from "@/components/plan/changed-fields"
 import { PlanGroups } from "@/components/plan/groups-view"
 import { KubeWarnings, warnedObject } from "@/components/plan/kube-warnings"
-import { uninterrupted } from "@/components/plan/restart"
 import { carryOut } from "@/components/plan/outcome"
 import type { PlanAsk } from "@/components/plan/planner"
 import type { Open } from "@/components/plan/shell"
@@ -81,7 +80,6 @@ interface Said {
 }
 
 interface PlanProps {
-  pending?: ReactNode
   open: Open
   onClose: () => void
   /** After the apply starts; `onClose` when left out. */
@@ -257,8 +255,7 @@ function useConfirm(
     void carryOut({
       project,
       plan: reviewed,
-      // A later “Review again” always waits for confirmation.
-      ask: ask.restartIfUninterrupted ? { ...ask, restartIfUninterrupted: false } : ask,
+      ask,
       t,
       locale,
       view: ask.view ?? destinationOf(project, ask.changes, reviewed, ask.service),
@@ -294,7 +291,6 @@ function usePlan(props: PlanProps, bare = false) {
   }
   const ready = plan.isSuccess && !plan.isFetching && description
 
-  const immediate = useImmediateRestart(asked, props, confirmation.missing, confirm)
   const conclusion = ready ? (
     <Conclusion
       replanned={sinceReviewed(ask, plan.data, reviewed, uncertain)}
@@ -328,8 +324,6 @@ function usePlan(props: PlanProps, bare = false) {
     />
   )
   return {
-    immediate,
-    checking: !!props.pending && !plan.isError && !ready,
     compact: light || intro !== undefined,
     title,
     intro,
@@ -534,33 +528,9 @@ function ApplyButton({
   )
 }
 
-function useImmediateRestart(
-  { ask, plan }: ReturnType<typeof useAskedPlan>,
-  { open }: PlanProps,
-  missing: boolean,
-  confirm: () => void,
-) {
-  const ready =
-    plan.isSuccess &&
-    !plan.isFetching &&
-    !missing &&
-    !open.reviewed &&
-    uninterrupted(ask, plan.data)
-  const started = useRef(false)
-  const apply = useEffectEvent(confirm)
-  useEffect(() => {
-    if (!ready || started.current) return
-    started.current = true
-    apply()
-  }, [ready])
-  return ready
-}
-
 export function PlanDialog(props: PlanProps) {
   const t = useT()
-  const { immediate, checking, compact, title, intro, cancel, conclusion, content, action } =
-    usePlan(props)
-  if (checking || immediate) return props.pending ?? null
+  const { compact, title, intro, cancel, conclusion, content, action } = usePlan(props)
   const { first } = props.open.ask
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>

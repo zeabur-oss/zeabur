@@ -14,6 +14,10 @@ test("jobs can move but have no restart or terminal", () => {
   expect(ids).toContain("move")
   expect(ids).not.toContain("restart")
   expect(ids).not.toContain("terminal")
+  for (const kind of ["Job", "CronJob"] as const)
+    expect(serviceActions(t, [service({ kind })], rights, true).map((a) => a.id)).not.toContain(
+      "usage",
+    )
 })
 test("a viewer sees only available actions", () => {
   const actions = serviceActions(t, [web], { logs: false, change: false, terminal: false }, true)

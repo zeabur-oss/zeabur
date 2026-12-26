@@ -138,3 +138,157 @@ for (const kind of ["changed", "forbidden"] as const) {
     }
   })
 }
+
+test("a partial scan asks before restarting", async ({ page }) => {
+  await change(page, "listNodeServices", ["vps-2"], (body) => {
+    body.podScan = "partial"
+    for (const row of body.items) if (row.actions) row.actions.elsewhere = false
+    return body
+  })
+  await page.goto(url)
+  await box(page, "api").click()
+  await page.getByRole("button", { name: "Restart", exact: true }).click()
+  await expect(page.getByRole("dialog")).toContainText("Replicas on other servers may restart too.")
+})
+
+test("a metrics refusal names the missing permission", async ({ page }) => {
+  await change(page, "listNodeServices", ["vps-2"], (body) => ({
+    ...body,
+    usageError: { code: 403, message: "", reason: "Forbidden" },
+  }))
+  await page.goto(url)
+  await page.getByRole("button", { name: "Details", exact: true }).click()
+  await expect(page.getByRole("main")).toContainText("list pods.metrics.k8s.io")
+})
+
+test("only matching names need a kind", async ({ page }) => {
+  await change(page, "listNodeServices", ["vps-2"], (body) => {
+    const api = body.items.find((i) => i.actions?.name === "api")
+    if (!api?.actions) throw Error("Missing api")
+    body.items.push({
+      ...api,
+      workload: { ...api.workload, kind: "StatefulSet" },
+      actions: { ...api.actions, id: "copy", kind: "StatefulSet" },
+    })
+    return body
+  })
+  await page.goto(url)
+  await expect(box(page, "dashboard")).toBeAttached()
+  await expect(table(page).getByRole("link", { name: "api (StatefulSet)" })).toBeVisible()
+  await box(page, "shop/api (Deployment)").click()
+  await table(page).getByRole("button", { name: "More actions for shop/api (Deployment)" }).click()
+  await item(page, "Restart").click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("api (Deployment)")
+  const applied = page.waitForResponse("**/projects/shop/apply")
+  await dialog.getByRole("button", { name: "Restart", exact: true }).click()
+  expect((await applied).ok()).toBe(true)
+  await expect(dialog).toBeHidden()
+  await expect(page.locator("[data-sonner-toast]")).toContainText("shop/api (Deployment)")
+})
+
+test("a conflict reviews only untouched services", async ({ page }) => {
+  await change(page, "listNodeServices", ["vps-2"], (body) => {
+    const api = body.items.find((i) => i.actions?.name === "api")
+    if (!api?.actions) throw Error("Missing api")
+    body.items = body.items.filter((i) => i.actions?.name === "dashboard")
+    for (const name of ["api", "web", "worker"])
+      body.items.push({
+        ...api,
+        usage: { memory: "40Gi", pods: String(api.replicas) },
+        workload: { ...api.workload, name },
+        actions: { ...api.actions, id: name, name },
+      })
+    return body
+  })
+  const target = (name: string) => ({
+    name,
+    namespace: "shop",
+    kind: "Deployment",
+    apiVersion: "apps/v1",
+    verb: "patch",
+  })
+  await page.route("**/projects/shop/apply", (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/problem+json",
+      json: {
+        kind: "changed",
+        status: 409,
+        type: "/problems/changed",
+        title: "",
+        detail: "",
+        fix: "Review again",
+        summary: { key: "problem.summary.changed" },
+        applied: [target("api")],
+        unknown: target("web"),
+      },
+    }),
+  )
+  await page.goto(url)
+  for (const name of ["api", "web", "worker", "dashboard"]) await box(page, name).click()
+  await page.getByRole("button", { name: "Restart", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("button", { name: "Restart", exact: true }).click()
+  await expect(dialog).toContainText("Review it again")
+  await expect(dialog).toContainText("Couldn't tell whether shop/web restarted.")
+  await expect(dialog).toContainText("shop/worker")
+  await expect(dialog).toContainText("analytics/dashboard")
+  await expect(dialog).toHaveAccessibleName("Restart 2 services")
+  await dialog.getByRole("button", { name: "Close" }).click()
+  await expect(box(page, "api")).not.toBeChecked()
+  await expect(box(page, "worker")).toBeChecked()
+})
+
+async function conflict(page: Page) {
+  await page.route("**/projects/*/apply", (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/problem+json",
+      json: {
+        kind: "changed",
+        status: 409,
+        type: "/problems/changed",
+        summary: { key: "problem.summary.changed" },
+        title: "",
+        detail: "",
+        fix: "Review again",
+      },
+    }),
+  )
+}
+
+test("a fresh review skips a service scaled to zero", async ({ page }) => {
+  const confirm = await review(page)
+  for (const project of ["shop", "analytics"])
+    await change(page, "planProject", [project, { changes: [] }], (plan) => {
+      for (const rollout of plan.preview.rollouts) rollout.replicas = 0
+      return plan
+    })
+  await conflict(page)
+  await confirm.click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("No services left to restart")
+  await expect(dialog).toContainText("shop/api won't restart")
+  await expect(dialog).toContainText("No replicas")
+  await expect(dialog.getByRole("button")).toHaveAccessibleName("Close")
+})
+
+test("a new review leaves out a replacement on the server", async ({ page }) => {
+  const confirm = await review(page)
+  await change(page, "listNodeServices", ["vps-2"], (body) => {
+    for (const { actions } of body.items)
+      if (actions?.name === "api") actions.createdAt = "2026-10-26T06:00:00Z"
+    body.podScan = "partial"
+    return body
+  })
+  await conflict(page)
+  await confirm.click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("Replicas on other servers may restart too.")
+  await expect(dialog).toHaveAccessibleName("Restart 1 service")
+  await expect(dialog).toContainText("analytics/dashboard")
+  await dialog.getByRole("button", { name: "Close" }).click()
+  await expect(box(page, "api")).not.toBeChecked()
+  await expect(box(page, "dashboard")).toBeChecked()
+})

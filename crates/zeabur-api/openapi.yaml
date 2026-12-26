@@ -20693,7 +20693,6 @@ components:
       - role
       - canReadLogs
       - canChange
-      - elsewhere
       properties:
         canChange:
           type: boolean
@@ -20701,14 +20700,22 @@ components:
         canReadLogs:
           type: boolean
           description: The person may read logs.
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When the workload was created.
         dataStore:
           oneOf:
           - $ref: "#/components/schemas/DataStore"
             description: The data store it runs, which decides the icon too.
           - type: "null"
         elsewhere:
-          type: boolean
-          description: A replica runs on another node.
+          type:
+          - boolean
+          - "null"
+          description: A replica runs on another node. Unknown for an incomplete scan.
         id:
           type: string
           description: The service's resource name.
@@ -20760,6 +20767,11 @@ components:
           description: Percentage of a replica's memory limit at which to warn.
           default: 90
           minimum: 0
+        nodeUsage:
+          oneOf:
+          - $ref: "#/components/schemas/ResourceList"
+            description: The node's usage read alongside its replicas.
+          - type: "null"
         podScan:
           $ref: "#/components/schemas/PodScan"
           description: |-

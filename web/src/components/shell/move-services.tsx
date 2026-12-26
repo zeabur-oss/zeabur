@@ -23,12 +23,14 @@ export function MoveServices({
   project,
   services,
   selected,
+  databases,
   rename,
   close,
 }: {
   project: string
   services: Service[]
   selected: Service[]
+  databases?: string[]
   rename?: string
   close: () => void
 }) {
@@ -60,6 +62,9 @@ export function MoveServices({
           <p className="mb-3 type-body wrap-anywhere" translate="no">
             {t("common.list", selected.map(serviceTitle))}
           </p>
+          {rename && databases?.length ? (
+            <p>{t("serviceMenu.stays", t("common.list", databases), rename)}</p>
+          ) : null}
           {rename ? null : (
             <GroupChoices
               label={title}
@@ -109,7 +114,7 @@ function useGroupChange(selected: Service[], taken: string[], rename?: string) {
     type,
     entering,
     errors: entering ? groupErrors(t, name, rename, taken) : [],
-    changes: movesTo(selected, name),
+    changes: name === rename ? [] : movesTo(selected, name),
   }
 }
 

@@ -30,7 +30,7 @@ const t = translator(en)
 const node = { cpu: "350m", memory: "70Mi" }
 const mib = 2 ** 20
 test("components and the rest sort with services", () => {
-  const rows = serverRows(t, data, node)
+  const rows = serverRows(t, { ...data, nodeUsage: node })
   expect(sortedRows(rows, "memory", true).map((r) => [r.name, r.memory])).toEqual([
     ["System", 50 * mib],
     ["Cluster components", 10 * mib],
@@ -45,9 +45,12 @@ test("components and the rest sort with services", () => {
 })
 test("missing samples affect only their column", () => {
   const half = { ...part, usage: { memory: "5Mi", pods: "2" } }
-  const rows = serverRows(t, { ...data, items: [half, service] }, node)
+  const rows = serverRows(t, { ...data, items: [half, service], nodeUsage: node })
   expect(rows.at(-1)).toMatchObject({ cpu: undefined, memory: 55 * mib })
-  expect(serverRows(t, data, { cpu: "1m" }).at(-1)).toMatchObject({ cpu: 0, memory: undefined })
+  expect(serverRows(t, { ...data, nodeUsage: { cpu: "1m" } }).at(-1)).toMatchObject({
+    cpu: undefined,
+    memory: undefined,
+  })
   expect(serverRows(t, data).at(-1)).toMatchObject({ cpu: undefined, memory: undefined })
 })
 test("partial lists and partial measurements leave the rest unknown", () => {
@@ -57,14 +60,14 @@ test("partial lists and partial measurements leave the rest unknown", () => {
     { podScan: "partial" as const },
     { items: [{ ...service, usage: undefined }] },
   ]) {
-    const rows = serverRows(t, { ...data, ...changed }, node)
+    const rows = serverRows(t, { ...data, ...changed, nodeUsage: node })
     expect(rows.at(-1)).toMatchObject({ cpu: undefined, memory: undefined })
     expect(rows[0]?.name).toBe("web")
   }
 })
 test("a service outside projects has a row of its own and isn't counted as System", () => {
   const outside = { ...service, project: false, workload: { ...service.workload, name: "agent" } }
-  const rows = serverRows(t, { ...data, items: [service, outside, part] }, node)
+  const rows = serverRows(t, { ...data, items: [service, outside, part], nodeUsage: node })
   expect(rows.map((r) => r.name)).toEqual(["web", "agent", "Cluster components", "System"])
   expect(rows.at(-1)).toMatchObject({ memory: 45 * mib })
 })
