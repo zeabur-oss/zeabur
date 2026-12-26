@@ -1,0 +1,51 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Dragonfly",
+        "name": "cache"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "df-cache-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "4"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "Dragonfly",
+        "name": "cache"
+      },
+      "dependents": [
+        {
+          "kind": "StatefulSet",
+          "name": "cache"
+        }
+      ]
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "df-cache-0"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "df-cache-1"
+      },
+      "reason": "notSelected"
+    }
+  ]
+}

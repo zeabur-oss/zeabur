@@ -1,0 +1,37 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "MariaDB",
+        "name": "shop"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "MariaDB",
+        "name": "shop"
+      },
+      "dependents": [
+        {
+          "kind": "StatefulSet",
+          "name": "shop"
+        },
+        {
+          "kind": "PersistentVolumeClaim",
+          "name": "storage-shop-0"
+        },
+        {
+          "kind": "PersistentVolumeClaim",
+          "name": "storage-shop-1"
+        }
+      ]
+    }
+  ]
+}
