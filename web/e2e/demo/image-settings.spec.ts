@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import { expect, test } from "../fixtures"
+import { expect, openMore, test } from "../fixtures"
 
 const api = "/projects/shop/services/Deployment/api"
 const web = "/projects/shop/services/Deployment/web"
@@ -22,7 +22,7 @@ async function apply(page: Page) {
 
 test("type a new version and add a registry login, then remove it", async ({ page }) => {
   await page.goto(web)
-  await page.getByRole("button", { name: "Update image", exact: true }).click()
+  await (await openMore(page)).getByRole("menuitem", { name: "Update image" }).click()
   await expect(page).toHaveURL(/#images$/)
   await page.goto(`${api}?tab=settings#images`)
   const section = page.locator("#images")

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { ObjectList, PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { comeBack, expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
+import { comeBack, expect, openReplicas, openTerminalFromLogs, pageBar, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -274,6 +274,8 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   // The menu holds actions and the YAML; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
     /^Refresh/,
+    "Update image",
+    "Rename",
     "Copy diagnosis",
     "Copy name for kubectl",
     "YAML",
@@ -282,7 +284,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await page.keyboard.press("Escape")
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
-  await expect(overview.getByRole("term").filter({ hasText: "Last deployment" })).toBeVisible()
+  await expect(overview.getByRole("region", { name: "Service details" })).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
@@ -468,8 +470,7 @@ test("a service with no traffic check reads Running in the list and on its page"
   await expect(row.first()).not.toContainText("traffic check")
 
   await page.goto(`${project}/services/${unchecked}`)
-  const status = page.getByRole("region", { name: "Status" })
-  await expect(status.getByRole("heading", { name: "Running" })).toBeVisible()
+  await expect(pageBar(page).getByRole("status")).toHaveText("Running")
 })
 
 // The writes touch only `editor` and its ConfigMap, so the tests above see the same project.
@@ -945,7 +946,7 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   const status = page
     .getByRole("tabpanel", { name: "Overview" })
     .getByRole("region", { name: "Status" })
-  await expect(status).toContainText("No cause found yet.", {
+  await expect(status.getByRole("button", { name: "See the diagnosis" })).toBeVisible({
     timeout: 60_000,
   })
   await status.getByRole("button", { name: "See the diagnosis" }).click()

@@ -9,12 +9,14 @@
 //! [keda]: https://keda.sh/docs/2.21/concepts/scaling-deployments/
 
 pub mod crd;
+mod queue;
 
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
 use self::crd::{ScaleTrigger, ScaledObject};
+pub use self::queue::waiting;
 use crate::{Module, Read};
 
 /// The module.
@@ -69,6 +71,11 @@ pub struct Rule {
     pub idle: Option<i32>,
     /// What asks for replicas, as the object has them.
     pub triggers: Vec<ScaleTrigger>,
+    /// Whether a trigger counts the work that waits in a queue.
+    pub queue: bool,
+    /// The work that waits in its queues; absent when it is not known, such as at zero replicas.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<u64>,
     /// Whether it works.
     pub state: State,
     /// Why it does not, in KEDA's words.
@@ -97,27 +104,20 @@ pub fn target(object: &ScaledObject) -> Option<WorkloadRef> {
     })
 }
 
-/// The rule `object` holds; `None` when its target is not a workload Zeabur shows.
+/// The rule `object` holds, without the waiting work; `None` when its target is not a workload
+/// Zeabur shows.
 #[must_use]
 pub fn rule(object: &ScaledObject) -> Option<Rule> {
     let workload = target(object)?;
     let spec = &object.spec;
-    let condition = |type_: &str| {
-        object
-            .status
-            .iter()
-            .flat_map(|status| &status.conditions)
-            .find(|c| c.type_ == type_)
-    };
-    let holds = |type_: &str| condition(type_).is_some_and(|c| c.status == "True");
-    let ready = condition("Ready").filter(|c| c.status != "Unknown");
-    let state = if holds("Paused") {
+    let ready = object.condition("Ready").filter(|c| c.status != "Unknown");
+    let state = if object.holds("Paused") {
         State::Paused
     } else if ready.is_none() {
         State::Pending
-    } else if !holds("Ready") {
+    } else if !object.holds("Ready") {
         State::Failed
-    } else if holds("Active") {
+    } else if object.holds("Active") {
         State::Active
     } else {
         State::Idle
@@ -129,6 +129,8 @@ pub fn rule(object: &ScaledObject) -> Option<Rule> {
         maximum: spec.max_replica_count.unwrap_or(100),
         idle: spec.idle_replica_count,
         triggers: spec.triggers.clone(),
+        queue: queue::scales_on_queue(object),
+        waiting: None,
         state,
         message: ready
             .filter(|_| state == State::Failed)

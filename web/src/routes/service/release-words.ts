@@ -12,9 +12,9 @@ export function useReleaseWords() {
     const changed = release.changed ?? []
     if (changed.length === 0) return undefined
     const more = changed.length - NAMED
-    return [
+    return t("common.changes", [
       ...changed.slice(0, NAMED).map(write),
       ...(more > 0 ? [t("deployments.andMore", more)] : []),
-    ].join(t("common.sep"))
+    ])
   }
 }
