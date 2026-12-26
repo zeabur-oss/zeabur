@@ -17,7 +17,7 @@ description: 依作業系統選擇 Zeabur 開源版發行檔，驗證 checksum�
 | 成品 digest | `digests.txt` | 每個映像檔的 image index、各平台映像檔與 chart |
 | 檔案 checksum 與簽章 | `SHA256SUMS`、`SHA256SUMS.sigstore.json` | 同一份 release 的 assets |
 
-每個 archive 裡有執行檔和 `LICENSE`。macOS 只有 Apple silicon（`arm64`）版本，沒有 Intel Mac 版本。`zeabur` 只在 Linux 執行，macOS 和 Windows 上只需要 `zeaburctl`。v0.3.4 以前的版本沒有 Windows 版本，Windows 請在 WSL 裡用 Linux 版 `zeaburctl`。
+每個 archive 裡有執行檔和 `LICENSE`。macOS 只有 Apple silicon（`arm64`）版本，沒有 Intel Mac 版本。`zeabur` 只在 Linux 執行，macOS 和 Windows 上只需要 `zeaburctl`。早於 v0.3.5 的版本沒有 Windows 版 `zeaburctl`，Windows 請在 WSL 裡用 Linux 版 `zeaburctl`。
 
 發行時，chart 的 `image.digest` 和 `proxy.image.digest` 會釘在這次發布的 image index 上，用 chart 預設值安裝就會拿到同一批映像檔。Image tag 和 chart version 沒有開頭的 `v`，GitHub release tag 和 archive 檔名有。
 
@@ -40,7 +40,7 @@ gh release download "v$version" --repo zeabur-oss/zeabur \
 
 `platform` 可以換成 `linux-amd64` 或 `linux-arm64`。Windows 請在 Git Bash 裡執行這些步驟，設定 `platform=windows-amd64`，把 `.tar.gz` 改成 `.zip`，最後在檔案總管裡解壓縮。
 
-每個版本都由本 repository 的 release workflow（`.github/workflows/release.yml`）建置與簽署，所以簽署者是那個 workflow（下面的 `signer`）。v0.2.0 以前的版本由 [zeabur-oss/.github](https://github.com/zeabur-oss/.github) 裡共用的 release workflow 簽署，`signer` 也接受這個 workflow。憑證上另外記著這次執行是為了哪個 repository、哪個 tag。進入下載目錄，依序驗證 checksum 清單的簽署者、檔案內容和建置來源：
+每個版本都由本 repository 的 release workflow（`.github/workflows/release.yml`）建置與簽署，所以簽署者是那個 workflow（下面的 `signer`）。v0.2.0 及更早的版本由 [zeabur-oss/.github](https://github.com/zeabur-oss/.github) 裡共用的 release workflow 簽署，`signer` 也接受這個 workflow。憑證上另外記著這次執行是為了哪個 repository、哪個 tag。進入下載目錄，依序驗證 checksum 清單的簽署者、檔案內容和建置來源：
 
 ```sh
 cd "zeabur-$version"
@@ -114,7 +114,7 @@ chart  ghcr.io/zeabur-oss/charts/zeabur@sha256:...
 
 ```sh
 gh release download "v$version" --repo zeabur-oss/zeabur \
-  --dir "zeabur-$version" --pattern digests.txt
+  --dir . --pattern digests.txt
 ```
 
 ```sh
@@ -137,7 +137,7 @@ cosign verify \
 
 ## 把映像檔複製到自己的 registry
 
-要把映像檔複製到私有 registry，或依名稱放行，就以 `digests.txt` 為清單。清單列出 Zeabur 開源版與 chart 會用到的映像檔，包含 `debug` 和 `tools`。印出各映像檔的 image index：
+要把映像檔複製到私有 registry，或依名稱放行，先看 `digests.txt`。裡面列出 Zeabur 開源版、Zeabur Proxy、`debug` 和 `tools` 的映像檔。預設會啟用隨附的 Identity（`identity.enabled=true`），這時還要另外列入 Identity chart 的映像檔。若設定 `helmController.enabled=true`，也要列入控制器和 Job 的映像檔。印出各映像檔的 image index：
 
 ```sh
 awk '$(NF-1) == "index" { print $NF }' digests.txt

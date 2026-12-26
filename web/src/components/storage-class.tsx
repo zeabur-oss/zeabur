@@ -17,7 +17,8 @@ import {
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { isRefused, unreadError } from "@/lib/status"
 
-export const useStorage = (project: string) => useQuery(storageQuery(project)).data
+export const useStorage = (project: string, enabled = true) =>
+  useQuery({ ...storageQuery(project), enabled }).data
 
 /** The size a new disk starts at, once the project's storage is read. */
 export const newDiskSize = (storage: ProjectStorage | undefined) => storage?.newDiskSize ?? ""

@@ -18,7 +18,7 @@ description: 了解登入、機密、變更套用、終端機與主機的權限�
 
 登入工作階段只存在伺服器程序的記憶體裡，Zeabur 開源版重新啟動後要重新登入。
 
-Zeabur 開源版自己持有的機密只有 OAuth client secret 和 plan key。Chart 只接受事先建立好的 client Secret，不接受把 client secret 寫成 Helm value。能讀 Zeabur 開源版 Namespace 的 Secret，或能 exec 進 Zeabur 開源版副本的權限，只給管理員。
+Zeabur 開源版自己持有的機密只有 OAuth client secret 和 plan key。用內建的 Zeabur Identity 時，client secret 由 chart 建立；用外部簽發者時，要先自己建立成 Secret。Chart 不接受把 client secret 寫成 Helm value。能讀 Zeabur 開源版 Namespace 的 Secret，或能 exec 進 Zeabur 開源版副本的權限，只給管理員。
 
 管理員帳號預設用通行密鑰登入，或用密碼加上驗證器 App 的驗證碼登入，可以在[登入設定](./permissions.mdx#登入設定)調整。登入後就有整個叢集的完整權限，中間沒有再確認的步驟。工作階段預設閒置 1 小時後結束，管理員帳號可改成 15 分鐘，開啟 AAL3 時也是 15 分鐘；預設最長 12 小時。在這之前權杖會自動更新。帳號類型、時間和 AAL3 見[權限](./permissions.mdx#管理員帳號和一般帳號)。
 
@@ -58,7 +58,7 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 
 想讓只有團隊成員連得到面板，可以用 Tailscale 或 Cloudflare Zero Trust 擋在前面。登入和 Kubernetes 權限照舊檢查，VPN 只決定誰連得到登入頁。
 
-登入要用到兩個網域，也就是設定檔 `access.zeabur` 和 `access.identity` 的值（例如 `zeabur.example.com` 和 `login.example.com`）。成員的瀏覽器兩個都要連得到。
+登入要用到兩個網域，也就是 `publicUrl` 和 `identity.issuer` 的主機名稱（例如 `zeabur.example.com` 和 `login.example.com`）。成員的瀏覽器兩個都要連得到。
 
 **Tailscale**
 
@@ -79,12 +79,12 @@ TCP 443 維持開放，服務的公開網域照常使用。
 
 有幾個連線不能關：
 
-- `access.mode: domain` 時，Let's Encrypt 用 HTTP-01 驗證，TCP 80 要對網際網路開放。改用 DNS-01 簽發憑證就可以關掉，見[建立萬用字元網域的簽發者](../configure/domains.mdx#建立萬用字元網域的簽發者)。
+- Let's Encrypt 用 HTTP-01 驗證時，TCP 80 要對網際網路開放。改用 DNS-01 簽發憑證就可以關掉，見[建立萬用字元網域的簽發者](../configure/domains.mdx#建立萬用字元網域的簽發者)。
 - RKE2 的節點加入用 TCP 9345，和 Kubernetes API 一樣不經過面板，只開給節點。
 
 ## Kubernetes API
 
-Zeabur 開源版讓 kube-apiserver 直接連得到（TCP 6443）。每個請求都由 kube-apiserver 自己驗證，接受 Zeabur Identity 權杖和 ServiceAccount 權杖，匿名存取已關閉。
+Zeabur 開源版不會在 kube-apiserver（通常是 TCP 6443）前面加任何東西。每個請求都由 kube-apiserver 自己驗證，接受 Zeabur Identity 權杖和 ServiceAccount 權杖。
 
 6443 只開給需要用到 API 的對象：
 
@@ -127,7 +127,7 @@ K3s 的工作節點也是透過 6443 加入。對網際網路關閉 6443 時，�
 
 既有服務切換**嚴格**或**相容**時，變更只影響該服務，不改 Namespace 標籤，也不需要管理員權限。套用後服務副本會替換。Chart 的 `zeabur-project-namespace` 政策仍禁止開發者修改 Namespace 標籤，包括任何 Pod Security 標籤。
 
-管理員刻意設為 `restricted` 的專案仍會拒絕 root 容器。服務設定會顯示「這個專案只允許『嚴格』的服務，『相容』的服務無法啟動。請管理員把專案的 Pod Security 等級改為 baseline。」管理員對這些專案的 Namespace 各執行一次：
+管理員刻意設為 `restricted` 的專案仍會拒絕 root 容器。選擇**相容**時，服務設定會顯示「這個專案只允許『嚴格』的服務，因此『相容』的服務無法啟動。請管理員把專案的 Pod Security 等級改為 baseline。」管理員對這些專案的 Namespace 各執行一次：
 
 ```sh
 kubectl label namespace <ns> \
@@ -187,7 +187,7 @@ NetworkPolicy 要叢集的網路外掛（CNI）支援才會生效。K3s 內建�
 
 ### 讓另一個專案連進來
 
-在專案的**設定** → **網路**選**允許其他專案連入**，或用 kubectl 加一個 NetworkPolicy。以下讓 `blog` 的所有副本連到 `shop` 的所有服務：
+到專案的**設定** → **進階**，按**來自其他專案的連線**旁的**編輯**，選**只限允許的專案**，勾選那個專案再儲存。也可以用 kubectl 加一個 NetworkPolicy。以下讓 `blog` 的所有副本連到 `shop` 的所有服務：
 
 ```yaml
 apiVersion: networking.k8s.io/v1
@@ -214,7 +214,7 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 ### 既有的專案
 
-這項功能之前建立的專案沒有 `zeabur-project`。`zeaburctl doctor` 的 `cluster-gaps` 會列出這些專案，也可以在專案頁的建議按**限制連線**。也可以直接用 kubectl 套用上面的 YAML。
+這項功能之前建立的專案沒有 `zeabur-project`。`zeaburctl doctor` 的 `cluster-gaps` 會列出這些專案。在同一個設定裡選**只限允許的專案**，不要勾選任何專案，然後儲存。也可以用 kubectl 套用「新專案裡有什麼」裡的 `zeabur-project` YAML。
 
 **開發者**可以修改或刪除自己專案的 NetworkPolicy。刪掉 `zeabur-project` 只會讓自己的專案對其他專案開放，`zeaburctl doctor` 會繼續提醒。
 
@@ -228,7 +228,7 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 容器終端機用你自己的 `pods/exec` 權限，能讀到這個容器掛載的磁碟區、Secret 和 ServiceAccount token。
 
-沒有 shell 的容器，Zeabur 開源版會加一個除錯容器。副本或容器有指定使用者時，除錯容器用同一個使用者執行，移除所有 capabilities，用 `targetContainerName` 共享目標容器的程序空間，並在相同路徑掛上目標容器的磁碟區。Kubernetes 不會移除 ephemeral container，關閉終端機後，副本替換之前除錯容器都會留在副本裡。
+沒有 shell 的容器，Zeabur 開源版會加一個除錯容器。副本或容器有指定使用者時，除錯容器用同一個使用者執行，移除所有 capabilities，用 `targetContainerName` 共享目標容器的程序空間，並在相同路徑掛上目標容器的磁碟區（用 `subPath` 或 `subPathExpr` 掛載的除外）。Kubernetes 不會移除 ephemeral container，關閉終端機後，副本替換之前除錯容器都會留在副本裡。
 
 ### kubectl 終端機
 
@@ -256,7 +256,7 @@ Zeabur Catalog 裝的 VictoriaMetrics store 在加上 NetworkPolicy 之前，任
 
 Zeabur Proxy 啟用後，用量歷史改由 Proxy 讀取預設的 metrics store。使用者要能在該 Namespace `get metrics.proxy.zeabur.com`，每個查詢也會加上 VictoriaMetrics 的 `extra_label=namespace=<Namespace>`，所以只拿得到這個 Namespace 的 series。Proxy 只開放查詢、範圍查詢、series、label 名稱和 label 值這幾個 API，匯出、federate 和 TSDB 狀態都拒絕。
 
-Zeabur Proxy 啟用後（chart 預設關閉，裝了 VictoriaLogs 或 VictoriaMetrics 時用 `proxy.enabled` 打開；沒裝 VictoriaLogs 時，把 `proxy.logs.enabled` 設為 false，Proxy 只提供用量歷史），使用者要能在該 Namespace `get logs.proxy.zeabur.com`，才讀得到這個 Namespace 的歷史日誌，查詢也只限於這個 Namespace。這個 Namespace 的服務收到的請求清單，也是同一項權限。這個查詢由 Proxy 自己寫，搜尋的內容只會當成純文字。VictoriaLogs 本身如果能直接連線，就能繞過這層檢查。Zeabur Catalog 裝的 VictoriaLogs store 和 metrics store 一樣，**建議**會提供 NetworkPolicy，套用後只有 store 自己的收集器和 vmagent、Zeabur 開源版和 Zeabur Proxy 能連線。沒有 Zeabur Proxy 時，叢集裡的 Zeabur 開源版會替每位使用者檢查 store 的 Service 的 `get services/proxy` 權限，再直接連到 Service 位址讀取。
+Zeabur Proxy 啟用後（chart 預設關閉，裝了 VictoriaLogs 或 VictoriaMetrics 時用 `proxy.enabled` 打開；沒裝 VictoriaLogs 時，把 `proxy.logs.enabled` 設為 false，Proxy 只提供用量歷史），使用者要能在該 Namespace `get logs.proxy.zeabur.com`，才讀得到這個 Namespace 的歷史日誌，查詢也只限於這個 Namespace。這個 Namespace 的服務收到的請求清單，也是同一項權限。這個查詢由 Proxy 自己寫，搜尋的內容只會當成純文字。VictoriaLogs 本身如果能直接連線，就能繞過這層檢查。Zeabur Catalog 裝的 VictoriaLogs store 和 metrics store 一樣，**建議**會提供 NetworkPolicy，套用後只有 store 自己的收集器、vmagent、vmalert、Zeabur 開源版和 Zeabur Proxy 能連線。沒有 Zeabur Proxy 時，叢集裡的 Zeabur 開源版會替每位使用者檢查 store 的 Service 的 `get services/proxy` 權限，再直接連到 Service 位址讀取。
 
 ## 機密的加密與存取紀錄
 
@@ -337,7 +337,7 @@ sudo grep '"resource":"secrets"' /var/lib/rancher/k3s/server/logs/audit.log \
 
 RKE2 把路徑裡的 `k3s` 換成 `rke2`。`watch` 開始時記一筆 `ResponseStarted`，結束時才有 `ResponseComplete`。一次 `list` 或 `watch` 整個 Namespace 的 Secret 時，紀錄裡沒有名稱，要拿掉名稱那一行，改用 Namespace 篩選。
 
-套用下面的稽核政策後，K3s 或 RKE2 會在每台 server 上記錄，只有 root 能讀。
+設定稽核政策後，K3s 和 RKE2 才會在每台控制平面伺服器上分別記錄。這一頁以下面的路徑和政策為例，紀錄只有 root 能讀。
 
 | | K3s | RKE2 |
 |---|---|---|

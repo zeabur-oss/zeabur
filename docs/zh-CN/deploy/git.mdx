@@ -11,8 +11,8 @@ GitHub Actions 可以替你构建镜像，不必升级服务器或另外买编�
 
 ## 开始前
 
-- 已有项目，并具备在项目中创建服务、Kubernetes Service 和 Build 的权限。使用私有仓库或构建变量时，还需要创建机密变量的权限。
-- 集群已安装 Zeabur Builder 和 Keel。从组件目录安装 Zeabur Builder 时，zot 会一并安装。缺少组件时，**创建服务**页会在**从 Git 部署**下方写出缺少哪些，点击后会在**集群** → **组件**打开第一个组件的安装对话框，见[查看与安装集群组件](../cluster/components.mdx)。
+- 已有项目，并具备在项目中创建服务、Kubernetes Service 和 Build 的权限。服务有端口或变量，或者使用部署密钥、访问令牌时，还需要创建机密变量的权限。
+- 集群已安装 Zeabur Builder 和 Keel。从组件目录安装 Zeabur Builder 时，zot 会一并安装。缺少组件时，**创建服务**页会在**从 Git 部署**下方写出缺少哪些，点击后会打开第一个组件的安装界面，见[查看与安装集群组件](../cluster/components.mdx)。
 - 构建完成的镜像会推送到 Zeabur 开源版 chart 的 `builds.registry`，默认是和 Zeabur Builder 一起安装的 Zot（`zot.zot.svc:5000`）。改用 Harbor 或外部 registry 时，管理员需要在 chart 中配置 `builds.registry`，并确保 Builder 和节点能访问这个 registry。
 - 构建要有空闲内存。Zeabur Builder 运行一次构建时约用 600 MiB 内存：Zeabur Catalog 测得的 Pod 空闲用量，加上 catalog 给一次构建的内存。**集群** → **组件**的 Zeabur Builder 卡片显示你这个版本的 Zeabur 开源版所带 catalog 的数字，没有取整。Next.js 这类大型构建会用得更多，最多到一次构建默认的上限 1 GiB，见[构建节点](https://oss.zeabur.com/zh-CN/docs/builder/builds/build-nodes/)。实测 2 GiB 内存的服务器运行着 Zeabur 开源版、Zeabur Builder 和一次小型构建时，还剩约 600 到 700 MiB。这么小的服务器上，构建量大的应用请改用[现成镜像](./image.mdx)部署。要从 Git 构建，每台服务器至少需要 4 GiB 内存；经常构建或运行 CI/CD 时，8 GiB 更宽裕。
 - 随 Zeabur Builder 安装的 Zot 只允许 Builder、构建用的副本和节点连接。项目中的其他副本无法连接 Zot，因此遭入侵的应用无法拉取其他项目的镜像。
@@ -33,9 +33,9 @@ GitHub Actions 可以替你构建镜像，不必升级服务器或另外买编�
   - App 尚未安装到仓库所属的账号：在 GitHub 选择账号和仓库并安装，返回此标签页后，页面会自动更新。
   - App 已安装，但尚未向此项目开放：检查变更后点击**应用**，即可向当前项目开放此账号。有多个账号时，先从菜单选择账号。
 
-  应用变更后，表单会切换为 GitHub 仓库列表。这些步骤需要修改 `builder-system` 中的机密变量和配置文件，通常只有集群管理员有此权限。其他成员会看到“请集群管理员向此项目开放 GitHub”。
+  应用变更后，表单会切换为 GitHub 仓库列表。这些步骤需要修改 `builder-system` 中的机密变量和配置文件，通常只有集群管理员有此权限。其他成员会看到“要直接选择 GitHub 仓库，请集群管理员把 GitHub 开放给这个项目。”
 
-不使用 GitHub 时，将来源设为 **Git 地址**，在**仓库**中填写 HTTPS 或 SSH 地址，例如 `https://gitlab.com/acme/web`。如果填写的是已向项目开放的 GitHub 仓库地址，仍会通过 GitHub App 读取。
+不使用 GitHub 时，如果页面上有**来源**，就选择 **Git 地址**，再在**仓库**中填写 HTTPS 或 SSH 地址，例如 `https://gitlab.com/acme/web`。如果填写的是已向项目开放的 GitHub 仓库地址，仍会通过 GitHub App 读取。
 
 ![从 GitHub 部署，来源为 GitHub，通过搜索选择仓库，访问方式显示通过集群的 GitHub App 读取](../images/shots/git-github.avif)
 
@@ -71,14 +71,14 @@ GitHub 上的公开仓库，Zeabur 开源版会自行决定如何构建：有 Do
 
 ### 不使用 GitHub 时，允许读取私有仓库
 
-从 GitHub 列表选择仓库后，**仓库访问**会显示“通过集群的 GitHub App 读取，无需单独配置。”，可跳过此步。
+从 GitHub 列表选择仓库后，**仓库访问**会显示“使用集群的 GitHub App 读取，无需另外设置。”，可跳过此步。
 
 使用 **Git 地址**时，在**仓库访问**中选择符合仓库的方式。Zeabur 开源版自己读不到仓库时，这一项会直接显示在表单上，其他时候在**更多设置**里：
 
 | 选项 | 操作 |
 | --- | --- |
 | **公开仓库** | 不添加凭证。 |
-| **部署密钥** | 点击**部署**时 Zeabur 开源版才生成密钥。接着从页面复制**公钥**，通过旁边的链接将其添加到该仓库的部署密钥中，保留只读权限。仓库加上密钥后，服务就会开始构建。 |
+| **部署密钥** | 点击**部署**时 Zeabur 开源版才生成密钥。接着从页面复制**公钥**，将其添加到仓库的部署密钥中，保留只读权限。使用 GitHub.com 或 GitLab.com 时，点击旁边的链接就能打开设置页面。仓库加上密钥后，服务就会开始构建。 |
 | **访问令牌** | 填写能读取仓库的**用户名**和**令牌**，通过 HTTPS 访问。GitHub 预填 `x-access-token`，GitLab 预填 `oauth2`。 |
 
 部署密钥适用于任何支持 SSH 连接的 Git 主机。Zeabur 开源版内置了 GitHub 和 GitLab 的主机密钥，其他主机需要先粘贴其主机密钥：
@@ -96,7 +96,7 @@ GitHub 上的公开仓库，Zeabur 开源版会自行决定如何构建：有 Do
 
 表单旁的**将会创建**列出这次会创建的内容，想先看完整内容可以点击**查看 YAML**。确认后点击**部署**。有需要你决定的事，例如高风险或集群的警告时，会先列出变更，等你确认后才应用。
 
-接着会打开服务页面。在**部署记录**标签页查看构建状态，点击**展开详细信息**查看每次构建的步骤：每个步骤用了多久、是否使用缓存、哪一步失败；展开步骤可以看它的输出，**原始日志**则是完整记录。首次构建完成前，服务的镜像标签为 `pending`，还没有可运行的版本。构建结束十分钟后，构建用的副本和日志会一起删除，之后只剩步骤列表，不含输出。
+如果使用部署密钥，先把密钥添加到仓库，再点击**打开服务页面**。其他情况下，服务页面会自动打开。在**部署记录**标签页查看构建状态，点击**展开详细信息**查看每次构建的步骤：每个步骤用了多久、是否使用缓存、哪一步失败；展开步骤可以看它的输出，**原始日志**则是完整记录。首次构建完成前，服务的镜像标签为 `pending`，还没有可运行的版本。构建结束十分钟后，构建用的副本和日志会一起删除，之后只剩步骤列表，不含输出。
 
 </Step>
 </Steps>
@@ -113,7 +113,7 @@ kubectl -n shop get buildruns
 kubectl -n shop get deployment web -o jsonpath='{.spec.template.spec.containers[0].image}'
 ```
 
-Build 的 `READY` 为 `True`，`REVISION` 是此次构建使用的提交，`-o wide` 额外显示的 `IMAGE` 是最新镜像。每次构建对应一个 BuildRun，`PHASE` 依次经过 `Pending`、`Planning`、`Building`，最终为 `Succeeded` 或 `Failed`，失败原因在 `REASON` 中。Deployment 的镜像从 `:pending` 变为 Build 推送的 tag，表示 Keel 已部署新版本。
+Build 的 `READY` 为 `True`，`REVISION` 是此次构建使用的提交，`-o wide` 额外显示的 `IMAGE` 是最新镜像。每次构建对应一个 BuildRun，`PHASE` 依次经过 `Pending`、`Planning`、`Building`，最终为 `Succeeded`、`Failed` 或 `Cancelled`，失败原因在 `REASON` 中。Deployment 的镜像从 `:pending` 变为 Build 推送的 tag，表示 Keel 已部署新版本。
 
 ![服务的部署记录标签页，列出当前版本、来源和之前的构建](../images/shots/git-builds.avif)
 
@@ -209,7 +209,7 @@ spec:
                 name: web-env
           resources:
             requests:
-              cpu: 100m
+              cpu: 20m
               memory: 128Mi
             limits:
               memory: 256Mi
@@ -296,7 +296,7 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 
 | 界面上的情况 | 下一步 |
 | --- | --- |
-| **从 Git 部署**下方写着**需要…，目前还没安装** | 点击这行字，按弹窗列出的命令一次装好。改用其他 registry 时，管理员在 Zeabur 开源版 chart 中配置 `builds.registry`，改用 Zeabur Builder 自己的 Helm chart 安装，见 [Zeabur Builder 文档](https://oss.zeabur.com/docs/builder/)。 |
+| **从 Git 部署**下方写着**需要…，目前还没安装** | 点击它安装第一个缺少的组件，再用同样的方式安装其他的。改用其他 registry 时，管理员在 Zeabur 开源版 chart 中配置 `builds.registry`，改用 Zeabur Builder 自己的 Helm chart 安装，见 [Zeabur Builder 文档](https://oss.zeabur.com/docs/builder/)。 |
 | 仓库访问遭拒 | 使用部署密钥时，在**部署记录**中点击**显示部署密钥**，确认已将其添加到正确的仓库。使用令牌时，检查读取范围和有效期。修正后**重新构建**。 |
 | 找不到分支或构建器 | 根据构建页面显示的原因，检查仓库分支和集群中对应的 Railpack 或 Dockerfile 构建器。 |
 | 构建成功，服务仍使用旧镜像 | 检查**新构建完成后自动部署**和 Keel 状态，或点击**部署最新镜像**手动应用。 |
@@ -310,6 +310,6 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 
 ## 删除服务
 
-如果要停止构建并继续运行当前镜像，在**设置** → **来源与版本**下找到**停止从源代码构建**，点击**停止构建**，检查后应用。要删除服务，在**设置** → **名称与删除**下点击**删除服务**。检查将要删除和保留的对象后再应用。如果没有其他服务使用同一个 Build，删除流程也会将其删除。表单创建的 Git 凭证机密变量，只有在没有其他 Build 使用时才会一并删除。
+如果要停止构建并继续运行当前镜像，在**设置** → **来源与版本**下找到**停止从源代码构建**，点击**停止构建**，检查后应用。要删除服务，在**设置** → **名称与删除**下点击**删除服务**。检查将要删除和保留的对象后再应用。没有其他服务使用同一个 Build 时，窗口也会列出这个 Build，由你决定要不要一起删除。表单创建的 Git 凭证机密变量，只有在没有其他 Build 使用时才会一并删除。
 
 如果使用部署密钥，还需到 Git 主机移除本次添加的公钥。如果创建了专用令牌，也需到 Git 主机撤销该令牌。

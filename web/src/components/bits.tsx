@@ -10,7 +10,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useI18n, useT } from "@/i18n"
-import { capitalized, formatAgo, formatDayTime, formatTime } from "@/lib/format"
+import { formatAgo, formatTime } from "@/lib/format"
 import { useCopied } from "@/lib/copy"
 import { cn } from "@/lib/utils"
 
@@ -56,16 +56,6 @@ export function Ago({ iso, className }: { iso?: string | null; className?: strin
       <time dateTime={iso} className={cn("whitespace-nowrap", className)}>
         {formatAgo(iso, locale)}
       </time>
-    </Tooltip>
-  )
-}
-
-/** A time by its day, with the date and time zone on hover. */
-export function DayTime({ iso }: { iso: string }) {
-  const { locale } = useI18n()
-  return (
-    <Tooltip content={formatTime(iso, locale)}>
-      <time dateTime={iso}>{capitalized(formatDayTime(iso, locale))}</time>
     </Tooltip>
   )
 }

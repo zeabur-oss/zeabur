@@ -40,6 +40,7 @@
 //!
 //! [k8s-concepts]: https://kubernetes.io/docs/reference/using-api/api-concepts/
 
+pub mod attacks;
 pub mod backups;
 pub mod batch;
 pub mod bucket_files;

@@ -7,9 +7,9 @@ In the service’s **Networking** tab, click the domain’s row, click **Start m
 
 ## Before you begin
 
-- The service has a [public domain](./domains.mdx). Domains served by either Ingress or HTTPRoute support maintenance mode.
+- The service has a [public domain](./domains.mdx). Domains served by a Traefik Ingress or an HTTPRoute support maintenance mode.
 - You have permission to modify routes. If the project doesn’t have a [page server](#page-server) yet, you also need permission to create a Deployment, Service, config file, and NetworkPolicy.
-- Custom error pages require an Ingress served by Traefik. Domains served by HTTPRoute or other Ingress controllers support maintenance mode, but their **Error page** row says **Only available for an Ingress served by Traefik**.
+- Custom error pages require an Ingress served by Traefik. For a domain on an HTTPRoute, or on an Ingress that Traefik doesn't handle, the **Error page** row says **Only available for an Ingress served by Traefik**.
 
 Maintenance mode changes the forwarding target for this domain only. The service keeps running. The service’s other domains, private addresses, and public ports can still reach the application, and scheduled jobs keep running.
 
@@ -37,7 +37,7 @@ Click **Start maintenance**. In the panel, **Show the maintenance page** is alre
 
 ![The Maintenance mode panel for shop.example.com, with Show the maintenance page selected and the page’s title, text, and preview](../images/shots/domain-pages-maintenance.avif)
 
-Each page must be smaller than 64 KiB. Every domain in the project uses the same set of pages. If you edit the maintenance page here, other domains in maintenance mode in the project also show the new content.
+Each page can be up to 64 KiB. Every domain in the project uses the same set of pages. If you edit the maintenance page here, other domains in maintenance mode in the project also show the new content.
 
 If the project doesn’t have a page server yet, the panel says **Applying this also deploys a small nginx instance in the project to serve the page.** Continue as usual. When you review the changes, they’ll also include deploying the **Error pages** template from Zeabur Catalog to the project, with four default pages: maintenance, 502, 503, and 504. If you edit only the maintenance page, the other three keep their default content.
 
@@ -93,7 +93,7 @@ On the page of a Traefik Ingress domain, click **Edit** on the **Error page** ro
 
 Click **Add to changes** in the panel, then review and apply from the bottom of the page. When the service returns 502, 503, or 504, Traefik sends the project’s error page instead. To check the result, use a test service that returns these status codes. You don’t need to stop the production service.
 
-This setting applies to the entire Ingress. The panel lists the other domains it affects. The page HTML is shared across the project. If you edit the 502 page from `app.example.com`, other domains with error pages turned on also show the new content.
+This setting applies to the entire Ingress, so to every domain on it. The page HTML is shared across the project. If you edit the 502 page from `app.example.com`, other domains with error pages turned on also show the new content.
 
 If one domain on an Ingress is under maintenance, the other domains still show the custom 502, 503, and 504 pages.
 
@@ -170,7 +170,7 @@ kubectl -n demo delete ingress web-app-example-com-maintenance
 
 ### Turn on maintenance mode (HTTPRoute)
 
-HTTPRoute doesn’t use a separate object. Zeabur OSS changes each rule’s original backend `weight` to `0`, then adds the page server’s `maintenance` port with a weight of `1`. Use `kubectl edit httproute <name>` to make these changes. For example:
+HTTPRoute doesn’t use a separate object. If the route lists several domains, move this one to a route of its own first; otherwise all of them go into maintenance. Zeabur OSS changes each rule’s original backend `weight` to `0`, then adds the page server’s `maintenance` port with a weight of `1`. Use `kubectl edit httproute <name>` to make these changes. For example:
 
 ```yaml
 rules:
@@ -204,7 +204,7 @@ spec:
     query: /{status}.html
 ```
 
-Replace `8080` with the number of the `pages` port on the page server’s Service. Then add it to the Ingress’s `traefik.ingress.kubernetes.io/router.middlewares` as `demo-web-app-example-com-error-pages@kubernetescrd`. If other Middleware entries already exist, use `kubectl edit` to add it to the list. The redirect must stay first.
+Replace `8080` with the number of the `pages` port on the page server’s Service. Then add it to the Ingress’s `traefik.ingress.kubernetes.io/router.middlewares` as `demo-web-app-example-com-error-pages@kubernetescrd`. If other Middleware entries already exist, use `kubectl edit` to add it to the list. Add the error page at the end and keep the order of the others.
 
 To edit the page content, edit the `error-pages` config file directly:
 
@@ -232,7 +232,7 @@ During maintenance, `kubectl get ingress` shows an additional Ingress ending in 
 | What you see | What to do next |
 | --- | --- |
 | You can’t click **Start maintenance**, or the button is missing | Confirm that you have permission to modify routes and that the route isn’t marked as managed by another tool. |
-| The application still appears after you apply the changes | Confirm that the URL you opened uses the domain you put into maintenance mode, and check for a CDN or proxy cache in front of it. Return to **Networking** and check whether the domain row shows **In maintenance**. |
+| The application still appears after you apply the changes | Confirm that the URL you opened uses the domain you put into maintenance mode, and check for a CDN or proxy cache in front of it. Return to **Networking** and check whether the domain row shows **Maintenance**. |
 | The maintenance page won’t load | Check the project’s `error-pages` replicas and events, and confirm that the `error-pages` NetworkPolicy allows connections from the cluster’s Ingress controller. |
 | Review changes reports multiple page servers in the project | Keep the `zeabur.com/page-server` label on only one Service. Remove it from the others. |
 | The page still shows the old HTML | Wait for the mounted files to update, then refresh. |

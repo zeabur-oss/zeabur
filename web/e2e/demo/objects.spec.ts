@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test"
+import type { Locator, Page } from "@playwright/test"
 
 import { expect, test } from "../fixtures"
 
@@ -12,28 +12,30 @@ async function openObject(page: Page, service: string, object: string) {
   await page.goto(`/projects/shop/objects?of=apps/Deployment/${service}&object=${object}`)
 }
 
+/** Selects the first `word`, and gives what is selected once the editor has drawn. */
+const select = (yaml: Locator, word: string) =>
+  yaml.evaluate(async (root, wanted) => {
+    root.focus()
+    const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    while (nodes.nextNode()) {
+      const node = nodes.currentNode
+      const start = node.textContent?.indexOf(wanted) ?? -1
+      if (start < 0) continue
+      getSelection()?.setBaseAndExtent(node, start, node, start + wanted.length)
+      break
+    }
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame)
+    return String(getSelection())
+  }, word)
+
 /** Types over the first `word` of the YAML. The word is selected in its text: an element is a whole
  * line until the YAML has its colours, and a place on the screen moves while the page loads. */
 async function replace(page: Page, name: string, word: string, text: string) {
   // It is read-only until the page knows that the person may change the object.
   await expect(editor(page, name)).toHaveAttribute("contenteditable", "true")
   await expect(editor(page, name)).toContainText(word)
-  // The editor can put its own selection back when it gets the focus.
-  const select = () =>
-    editor(page, name).evaluate(async (root, wanted) => {
-      root.focus()
-      const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-      while (nodes.nextNode()) {
-        const node = nodes.currentNode
-        const start = node.textContent?.indexOf(wanted) ?? -1
-        if (start < 0) continue
-        getSelection()?.setBaseAndExtent(node, start, node, start + wanted.length)
-        break
-      }
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-      return getSelection()?.toString()
-    }, word)
-  await expect.poll(select).toBe(word)
+  // An editor that draws before it hears of the selection puts its own back.
+  await expect.poll(() => select(editor(page, name), word)).toBe(word)
   await page.keyboard.type(text)
   await page.keyboard.press("Escape")
   await expect(editor(page, name)).toContainText(text)
