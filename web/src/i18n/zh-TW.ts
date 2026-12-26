@@ -4422,8 +4422,8 @@ export const zhTW: Messages = {
   "dbBackups.runUnread": "無法讀取這筆備份，無法確認是否成功。",
   "dbBackups.earlier": "這份備份在之前的存放位置。",
   "dbBackups.elsewhere": "這份備份在之前的存放位置。把存放位置改回去，就能還原。",
-  "dbBackups.placeUnknown": "沒有存放位置的紀錄，無法還原這個備份。",
-  "dbBackups.placeUntilNext": "之後改過備份設定，要等下一次備份完成，才能確認這個備份能否還原。",
+  "dbBackups.placeUnknown": "沒有存放位置的紀錄，無法還原這份備份。",
+  "dbBackups.placeUntilNext": "之後改過備份設定，要等下一次備份完成，才能確認這份備份能否還原。",
   "dbBackups.outcome.failed": "備份失敗",
   "dbBackups.outcome.partiallyFailed": "只備份了一部分",
   "dbBackups.outcome.running": "正在備份",
@@ -4447,7 +4447,7 @@ export const zhTW: Messages = {
   "restore.happens": "還原時會發生的事",
   "restore.understood": (name) =>
     `我了解${latinStart(name)}${name}${latinEnd(name)}目前的檔案會清空`,
-  "restore.dataFrom": (at) => `資料停在${latinStart(at)}${at}`,
+  "restore.dataFrom": (at) => `${at}${latinEnd(at)}時的資料`,
   "restore.mayLeave": "可以先離開這個頁面",
   "restore.hide": "隱藏",
   "restore.move": (services) =>
@@ -4458,7 +4458,8 @@ export const zhTW: Messages = {
   "restore.moved": (services, copy) => `${services} 已改用 ${copy}`,
   "restore.originalKept": (name) => `原本的資料仍然保留在 ${name}，確認無誤後可以刪除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原本的資料`,
-  "restore.db.create": (name, when) => `建立 ${name}，資料停在${latinStart(when)}${when}`,
+  "restore.db.create": (name, when) =>
+    `建立 ${name}，還原${latinStart(when)}${when}${latinEnd(when)}時的資料`,
   "restore.db.earlierKeys": (name) =>
     `這份備份在之前的存放位置，會用目前的金鑰讀取。金鑰沒有權限時還原會失敗，${name} 不受影響。`,
   "restore.db.unchanged": (name) => `${name} 照常運作，還原不會動到裡面的資料`,
@@ -4673,7 +4674,7 @@ export const zhTW: Messages = {
   "db.backup.saidOffRestart": (name) => `關閉備份會讓 ${name} 重新啟動。`,
   "db.restore.name": "新資料庫名稱",
   "db.restore.instant": (local, utc) =>
-    `新資料庫的資料停在 ${local}，也就是 UTC ${utc}，之後寫入的不會包含。`,
+    `新資料庫會還原到 ${local}，也就是 UTC ${utc}，不包含之後寫入的資料。`,
   "db.restore.plan": (from, name) => `將 ${from} 的資料還原到新資料庫 ${name}`,
   "db.restore.again": (name) => `再次把備份還原到 ${name}`,
   "db.restore.againAction": "再次還原",

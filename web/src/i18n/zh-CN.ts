@@ -4410,8 +4410,8 @@ export const zhCN: Messages = {
   "dbBackups.runUnread": "无法读取这条备份，无法确认是否成功。",
   "dbBackups.earlier": "这份备份在之前的存放位置。",
   "dbBackups.elsewhere": "这份备份在之前的存放位置。把存放位置改回去，就能还原。",
-  "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
-  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这个备份能否还原。",
+  "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这份备份。",
+  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这份备份能否还原。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
@@ -4435,7 +4435,7 @@ export const zhCN: Messages = {
   "restore.happens": "还原时会发生的事",
   "restore.understood": (name) =>
     `我了解${latinStart(name)}${name}${latinEnd(name)}目前的文件会清空`,
-  "restore.dataFrom": (at) => `数据停在${latinStart(at)}${at}`,
+  "restore.dataFrom": (at) => `${at}${latinEnd(at)}时的数据`,
   "restore.mayLeave": "可以先离开这个页面",
   "restore.hide": "隐藏",
   "restore.move": (services) =>
@@ -4446,7 +4446,8 @@ export const zhCN: Messages = {
   "restore.moved": (services, copy) => `${services} 已改用 ${copy}`,
   "restore.originalKept": (name) => `原来的数据仍然保留在 ${name}，确认无误后可以删除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原来的数据`,
-  "restore.db.create": (name, when) => `创建 ${name}，数据停在${latinStart(when)}${when}`,
+  "restore.db.create": (name, when) =>
+    `创建 ${name}，还原${latinStart(when)}${when}${latinEnd(when)}时的数据`,
   "restore.db.earlierKeys": (name) =>
     `这份备份在之前的存放位置，会用目前的密钥读取。密钥没有权限时还原会失败，${name} 不受影响。`,
   "restore.db.unchanged": (name) => `${name} 照常运行，还原不会改动里面的数据`,
@@ -4659,7 +4660,7 @@ export const zhCN: Messages = {
   "db.backup.saidOffRestart": (name) => `关闭备份会让 ${name} 重启。`,
   "db.restore.name": "新数据库名称",
   "db.restore.instant": (local, utc) =>
-    `新数据库的数据停在 ${local}，也就是 UTC ${utc}，之后写入的不会包含。`,
+    `新数据库会还原到 ${local}，也就是 UTC ${utc}，不包含之后写入的数据。`,
   "db.restore.plan": (from, name) => `将 ${from} 的数据还原到新数据库 ${name}`,
   "db.restore.again": (name) => `再次把备份还原到 ${name}`,
   "db.restore.againAction": "再次还原",
