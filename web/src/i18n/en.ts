@@ -686,6 +686,8 @@ export const en = {
     `Its ${disks.length === 1 ? "disk" : "disks"} ${listEn(disks)} ${disks.length === 1 ? "is" : "are"} only on ${node}. A replica that uses ${disks.length === 1 ? "it" : "them"} can't start on another server.`,
   "maint.fact.budgets": (budgets: string[]) =>
     `None of its replicas may stop now (${budgets.length === 1 ? "PodDisruptionBudget" : "PodDisruptionBudgets"} ${listEn(budgets)}). The move waits until one may.`,
+  "maint.fact.conflictingBudgets": (budgets: string[]) =>
+    `It can't be moved, because more than one PodDisruptionBudget selects it (${listEn(budgets)}). Remove all but one, or the move doesn't finish.`,
   "maint.scratch": (n: number) =>
     n === 1 ? "1 service has scratch space here" : `${n} services have scratch space here`,
   "maint.scratch.why":
@@ -3360,6 +3362,7 @@ export const en = {
   "diagnosis.action.memory": "Change memory",
   "diagnosis.action.healthChecks": "Change health checks",
   "diagnosis.action.networking": "View domains",
+  "diagnosis.action.networkingTab": "View networking",
   "diagnosis.action.events": "View events",
   "diagnosis.action.replicas": "Change replicas",
   "diagnosis.action.reservation": "Change reservation",
@@ -3431,9 +3434,6 @@ export const en = {
   "gap.title.service-selector": (who: string, _n: number) =>
     `The private address ${who} leads nowhere`,
   "gap.why.service-selector": "Its labels match no replica",
-  "gap.title.stateful-service": (who: string, _n: number) =>
-    `The replicas of ${who} can't find each other`,
-  "gap.why.stateful-service": "The private address they use doesn't exist",
   "gap.title.store-open": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
   "gap.why.store-open": "The metrics or logs of every project are stored there",

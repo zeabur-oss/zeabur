@@ -1868,7 +1868,6 @@ export const GapRule = {
   "project-without-network-policy": "project-without-network-policy",
   "retired-ingress-controller": "retired-ingress-controller",
   "service-selector": "service-selector",
-  "stateful-service": "stateful-service",
   "store-open": "store-open",
   "store-policy": "store-policy",
   "volume-without-backup": "volume-without-backup",
@@ -2959,8 +2958,8 @@ export type BackupCoverage = {
   /** A finished backup of it exists, by any provider, also one older than `points`. */
   backedUp: boolean
   /**
-   * Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
-   * unreadable object may be a schedule or a later run of it.
+   * Why the schedules and runs that name it could not be read, or do not say whether they hold
+   * it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
    */
   errors: Status[]
   /**
@@ -9107,6 +9106,11 @@ export type NodeWorkload = {
 export type DrainedService = {
   /** The `PodDisruptionBudget`s that select its pods and allow no disruption now. */
   budgets: string[]
+  /**
+   * The `PodDisruptionBudget`s of a pod that more than one selects. The eviction API answers
+   * `500` for it whatever they allow, so the drain does not finish until only one is left.
+   */
+  conflictingBudgets: string[]
   /**
    * A pod has an `emptyDir`, whose files go with the pod. `kubectl drain` refuses it without
    * `--delete-emptydir-data`.
@@ -16311,8 +16315,8 @@ export type UploadBuildSourceParams = {
 
 export type ListProjectEventsParams = {
   /**
-   * Only events about this object, as `<kind>/<name>` (`pod/web-1`, `Deployment/web`; the
-   * kind in any case).
+   * Only events about these objects, each as `<kind>/<name>`, separated by commas
+   * (`Deployment/web,pod/web-1`; the kind in any case).
    */
   regarding?: string
   /**

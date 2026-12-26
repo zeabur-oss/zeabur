@@ -4,7 +4,13 @@ import { useMemo, type ReactNode } from "react"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 
 import { isStatus, toProblem, type Schemas } from "@/api/client"
-import { eventsQuery, projectQuery, projectsQuery, whoamiQuery } from "@/api/queries"
+import {
+  eventsAboutQuery,
+  eventsQuery,
+  projectQuery,
+  projectsQuery,
+  whoamiQuery,
+} from "@/api/queries"
 import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows, MissingProject } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -19,6 +25,11 @@ const noEvents: Event[] = []
 
 export function useProjectEvents(project: string): Event[] {
   return useQuery(eventsQuery(project)).data?.items ?? noEvents
+}
+
+/** The events about `objects`, as `asRegarding` names them. */
+export function useEventsAbout(project: string, objects: readonly string[]): Event[] {
+  return useQuery(eventsAboutQuery(project, objects)).data ?? noEvents
 }
 
 export function ProjectData({

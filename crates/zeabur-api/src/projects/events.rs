@@ -1,6 +1,7 @@
 //! A project's events.
 
 use std::cmp::Ordering;
+use std::collections::BTreeSet;
 
 use axum::extract::RawQuery;
 use utoipa::IntoParams;
@@ -23,8 +24,8 @@ use crate::views::{EventList, EventView, WarningKind};
 #[derive(Debug, Default, IntoParams)]
 #[into_params(parameter_in = Query, rename_all = "camelCase")]
 pub(crate) struct EventParams {
-    /// Only events about this object, as `<kind>/<name>` (`pod/web-1`, `Deployment/web`; the
-    /// kind in any case).
+    /// Only events about these objects, each as `<kind>/<name>`, separated by commas
+    /// (`Deployment/web,pod/web-1`; the kind in any case).
     regarding: Option<String>,
 }
 
@@ -43,21 +44,11 @@ pub(crate) async fn events(
     RawQuery(query): RawQuery,
 ) -> Result<Json<EventList>, ApiError> {
     let query = EventQuery::parse(query.as_deref(), &["regarding"])?;
-    let regarding = match query.filters.get("regarding") {
-        None => None,
-        Some(text) => {
-            let (kind, name) = text
-                .split_once('/')
-                .filter(|(kind, name)| !kind.is_empty() && !name.is_empty())
-                .ok_or_else(|| {
-                    ApiError::from(Problem::new(
-                        Kind::BadRequest,
-                        format!("`regarding` must be `<kind>/<name>`, such as `pod/web-1`, not {text:?}."),
-                    ))
-                })?;
-            Some((kind.to_ascii_lowercase(), name.to_owned()))
-        }
-    };
+    let regarding = query
+        .filters
+        .get("regarding")
+        .map(|text| objects(text))
+        .transpose()?;
     let events = cluster.list::<Event>(Some(&project)).await.map_err(|e| {
         read_problem(
             e,
@@ -69,10 +60,10 @@ pub(crate) async fn events(
         .iter()
         .map(|e| (event_key(e), event_view(&project, e)))
         .filter(|(_, view)| {
-            regarding.as_ref().is_none_or(|(kind, name)| {
-                view.regarding
-                    .as_ref()
-                    .is_some_and(|r| r.kind.eq_ignore_ascii_case(kind) && r.name == *name)
+            regarding.as_ref().is_none_or(|objects| {
+                view.regarding.as_ref().is_some_and(|r| {
+                    objects.contains(&(r.kind.to_ascii_lowercase(), r.name.clone()))
+                })
             })
         })
         .collect();
@@ -86,6 +77,24 @@ pub(crate) async fn events(
             .collect(),
         total_size,
     }))
+}
+
+/// The kinds (in lower case) and names in `text`, a comma-separated list of `<kind>/<name>`.
+fn objects(text: &str) -> Result<BTreeSet<(String, String)>, ApiError> {
+    text.split(',')
+        .map(|object| {
+            object
+                .split_once('/')
+                .filter(|(kind, name)| !kind.is_empty() && !name.is_empty())
+                .map(|(kind, name)| (kind.to_ascii_lowercase(), name.to_owned()))
+                .ok_or_else(|| {
+                    ApiError::from(Problem::new(
+                        Kind::BadRequest,
+                        format!("`regarding` must be `<kind>/<name>`, such as `pod/web-1`, not {object:?}."),
+                    ))
+                })
+        })
+        .collect()
 }
 
 /// An event's place in the list: when it last happened (seconds and nanoseconds since the Unix

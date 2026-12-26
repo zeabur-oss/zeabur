@@ -53,6 +53,9 @@ pub struct DrainedService {
     pub empty_dir: bool,
     /// The `PodDisruptionBudget`s that select its pods and allow no disruption now.
     pub budgets: Vec<String>,
+    /// The `PodDisruptionBudget`s of a pod that more than one selects. The eviction API answers
+    /// `500` for it whatever they allow, so the drain does not finish until only one is left.
+    pub conflicting_budgets: Vec<String>,
 }
 
 /// A pod the scheduler finds no node for.
@@ -181,14 +184,12 @@ fn services(
                 .flat_map(|pod| claims(pod))
                 .filter(|claim| local(&workload.namespace, claim))
                 .collect();
+            let refusing = refusing(&pods, budgets);
             DrainedService {
                 local_disks: disks.into_iter().map(str::to_owned).collect(),
                 empty_dir: pods.iter().any(|pod| has_empty_dir(pod)),
-                budgets: budgets
-                    .iter()
-                    .filter(|budget| pods.iter().any(|pod| refuses(budget, pod)))
-                    .filter_map(|budget| budget.metadata.name.clone())
-                    .collect(),
+                budgets: refusing.spent,
+                conflicting_budgets: refusing.conflicting,
                 pods: pods
                     .iter()
                     .filter_map(|pod| pod.metadata.name.clone())
@@ -207,18 +208,48 @@ fn has_empty_dir(pod: &Pod) -> bool {
         .any(|v| v.empty_dir.is_some())
 }
 
-/// Whether `budget` selects `pod` and its status says that no pod may stop now. A budget with no
-/// selector selects nothing, one with an empty selector every pod of its namespace [k8s-pdb].
+/// The names of the budgets that keep a drain waiting.
+struct Refusing {
+    spent: Vec<String>,
+    conflicting: Vec<String>,
+}
+
+/// What the eviction API refuses for `pods` now. It checks budgets only for a running pod
+/// [k8s-eviction].
+///
+/// [k8s-eviction]: https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/
+fn refusing(pods: &[&Pod], budgets: &[PodDisruptionBudget]) -> Refusing {
+    let name = |budget: &PodDisruptionBudget| budget.metadata.name.clone().unwrap_or_default();
+    let mut spent = BTreeSet::new();
+    let mut conflicting = BTreeSet::new();
+    for pod in pods {
+        let phase = pod.status.as_ref().and_then(|s| s.phase.as_deref());
+        if phase != Some("Running") {
+            continue;
+        }
+        let selecting: Vec<_> = budgets.iter().filter(|b| selects(b, pod)).collect();
+        if let [budget] = selecting.as_slice() {
+            let status = budget.status.as_ref();
+            let none_left = status.is_some_and(|s| s.disruptions_allowed == 0);
+            spent.extend(none_left.then(|| name(budget)));
+        } else {
+            conflicting.extend(selecting.into_iter().map(name));
+        }
+    }
+    Refusing {
+        spent: spent.into_iter().collect(),
+        conflicting: conflicting.into_iter().collect(),
+    }
+}
+
+/// Whether `budget` selects `pod`. A budget with no selector selects nothing, one with an empty
+/// selector every pod of its namespace [k8s-pdb].
 ///
 /// [k8s-pdb]: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#arbitrary-controllers-and-selectors
-fn refuses(budget: &PodDisruptionBudget, pod: &Pod) -> bool {
+fn selects(budget: &PodDisruptionBudget, pod: &Pod) -> bool {
     let none = BTreeMap::new();
     let selector = budget.spec.as_ref().and_then(|s| s.selector.as_ref());
     budget.metadata.namespace == pod.metadata.namespace
-        && budget
-            .status
-            .as_ref()
-            .is_some_and(|s| s.disruptions_allowed == 0)
         && selector
             .is_some_and(|s| selector::matches(s, pod.metadata.labels.as_ref().unwrap_or(&none)))
 }

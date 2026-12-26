@@ -335,6 +335,20 @@ mod tests {
         body
     }
 
+    /// A budget for the pods labelled `app`; `allowed` is absent before its first status.
+    fn budget(name: &str, app: &str, allowed: Option<i32>) -> DynamicObject {
+        let status = allowed.map(|allowed| {
+            json!({"disruptionsAllowed": allowed, "currentHealthy": 1, "desiredHealthy": 1, "expectedPods": 1})
+        });
+        serde_json::from_value(json!({
+            "apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+            "metadata": {"name": name, "namespace": "shop"},
+            "spec": {"minAvailable": 1, "selector": {"matchLabels": {"app": app}}},
+            "status": status
+        }))
+        .unwrap()
+    }
+
     #[tokio::test]
     async fn a_drain_names_what_is_only_on_the_node_and_the_budgets_that_allow_nothing() {
         let cluster = cluster();
@@ -354,24 +368,8 @@ mod tests {
                 "PodDisruptionBudget",
                 true,
             ));
-            for (name, app, status) in [
-                ("web-budget", "web", json!({"disruptionsAllowed": 0})),
-                ("web-other", "web", json!({"disruptionsAllowed": 1})),
-                ("db-budget", "db", Value::Null),
-            ] {
-                let mut budget = json!({
-                    "apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
-                    "metadata": {"name": name, "namespace": "shop"},
-                    "spec": {"minAvailable": 1, "selector": {"matchLabels": {"app": app}}}
-                });
-                if !status.is_null() {
-                    budget["status"] = status;
-                    for count in ["currentHealthy", "desiredHealthy", "expectedPods"] {
-                        budget["status"][count] = json!(1);
-                    }
-                }
-                s.dynamic.push(serde_json::from_value(budget).unwrap());
-            }
+            s.dynamic.push(budget("web-budget", "web", Some(0)));
+            s.dynamic.push(budget("db-budget", "db", None));
         });
         let body = drain(&cluster).await;
         let facts: Vec<Value> = body["services"]
@@ -397,6 +395,15 @@ mod tests {
             ],
             "{body}"
         );
+
+        cluster.update(|s| s.dynamic.push(budget("web-other", "web", Some(1))));
+        let body = drain(&cluster).await;
+        let web = &body["services"][1];
+        assert_eq!(
+            web["conflictingBudgets"],
+            json!(["web-budget", "web-other"])
+        );
+        assert_eq!(web["budgets"], json!([]), "{body}");
 
         cluster.update(|s| {
             s.forbidden_resources

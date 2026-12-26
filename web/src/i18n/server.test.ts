@@ -65,6 +65,19 @@ describe("server sentences", () => {
     expect(readFileSync(cliSentencesFile, "utf8")).toBe(cliSentences())
   })
 
+  test("the labels no replica has are one or several", () => {
+    const key = "diagnosis.unreachable.cause.selectsNone"
+    expect(say("en", key, { endpoint: "web", selector: "app=web" })).toBe(
+      "The private address web leads nowhere, because no replica has the label app=web.",
+    )
+    expect(say("en", key, { endpoint: "web", selector: "app=web,tier=api" })).toBe(
+      "The private address web leads nowhere, because no replica has the labels app=web, tier=api.",
+    )
+    expect(say("zh-TW", key, { endpoint: "web", selector: "app=web,tier=api" })).toBe(
+      "沒有副本同時帶有標籤 app=web、tier=api，所以私有位址 web 沒有連到任何副本。",
+    )
+  })
+
   test("a select picks the case for the value, and none when the value is absent", () => {
     const key = "diagnosis.runFailed.why.gaveUp"
     expect(say("en", key, { exitCode: "1" })).toBe(

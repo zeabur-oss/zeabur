@@ -45,6 +45,7 @@ test("a move needs permission for scratch space and for a pod without a controll
     pods: ["web-0"],
     localDisks: [],
     budgets: [],
+    conflictingBudgets: [],
     emptyDir,
   })
   const asks = (kind: string, emptyDir: boolean, allowed: Partial<typeof defaultDrain>) =>

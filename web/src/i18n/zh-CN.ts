@@ -645,6 +645,8 @@ export const zhCN: Messages = {
     `磁盘 ${listZh("zh-CN", disks)} 只在 ${node} 上，使用${disks.length === 1 ? "这个" : "这些"}磁盘的副本无法在其他服务器启动。`,
   "maint.fact.budgets": (budgets) =>
     `目前不能停止任何副本（PodDisruptionBudget ${listZh("zh-CN", budgets)}），迁移时会等到可以停止为止。`,
+  "maint.fact.conflictingBudgets": (budgets) =>
+    `同时有多个 PodDisruptionBudget 选中这个服务（${listZh("zh-CN", budgets)}），所以无法迁移。请只保留一个，否则迁移不会完成。`,
   "maint.scratch": (n) => `${n} 个服务在这里有临时空间`,
   "maint.scratch.why":
     "迁移副本时会删除里面的文件。允许删除前，命令不会迁移任何副本。磁盘上的文件会保留。",
@@ -3054,6 +3056,7 @@ export const zhCN: Messages = {
   "diagnosis.action.memory": "调整内存",
   "diagnosis.action.healthChecks": "调整健康检查",
   "diagnosis.action.networking": "查看域名",
+  "diagnosis.action.networkingTab": "查看网络",
   "diagnosis.action.events": "查看事件",
   "diagnosis.action.replicas": "调整副本数",
   "diagnosis.action.reservation": "调整预留量",
@@ -3113,8 +3116,6 @@ export const zhCN: Messages = {
   "gap.title.service-selector": (who) =>
     `私有地址${latinStart(who)}${who}${latinEnd(who)}没有连到任何副本`,
   "gap.why.service-selector": "标签匹配不到任何副本",
-  "gap.title.stateful-service": (who) => `${who}${latinEnd(who)}的副本找不到彼此`,
-  "gap.why.stateful-service": "副本使用的私有地址不存在",
   "gap.title.store-open": (who) => `${who}${latinEnd(who)}没有规则限制谁可以连接`,
   "gap.why.store-open": "里面存有每个项目的指标或日志",
   "gap.title.store-policy": (who) => `${who}${latinEnd(who)}的连接规则和默认不同`,

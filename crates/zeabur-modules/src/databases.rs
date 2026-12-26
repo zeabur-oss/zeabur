@@ -774,6 +774,7 @@ impl Database {
             schedules: self.backups.schedules.clone(),
             runs: self.backups.runs.clone(),
             restorable: Vec::new(),
+            unclear: Vec::new(),
             unread: why
                 .map(|error| Unread {
                     provider: self.provider.clone(),

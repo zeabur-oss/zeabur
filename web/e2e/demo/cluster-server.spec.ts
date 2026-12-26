@@ -97,7 +97,14 @@ test("a server in maintenance names what is leaving it and what waits for a serv
     await route.fulfill({ response, json: body })
   })
   await page.route("**/api/v1/cluster/nodes/vps-3/drain", async (route) => {
-    const service = { workload, pods: ["db-0"], localDisks: [], emptyDir: false, budgets: [] }
+    const service = {
+      workload,
+      pods: ["db-0"],
+      localDisks: [],
+      emptyDir: false,
+      budgets: [],
+      conflictingBudgets: [],
+    }
     const waiting = [{ workload, pod: "db-1", message }]
     await route.fulfill({
       json: { services: [service], waiting, waitingPartial: true, errors: [] },

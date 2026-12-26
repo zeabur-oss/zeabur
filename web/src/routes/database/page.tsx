@@ -29,7 +29,7 @@ import {
   backsUp,
   databaseRef,
   deleteDatabase,
-  eventsOf,
+  databaseEventObjects,
   exportTool,
   exportUrl,
   restartDatabase,
@@ -37,7 +37,7 @@ import {
   type Database,
 } from "@/model/databases"
 import type { Gate } from "@/components/gate"
-import { useProjectEvents } from "@/routes/project/data"
+import { useEventsAbout } from "@/routes/project/data"
 import { DatabaseBackups } from "@/routes/database/backups"
 import { DatabaseConnection } from "@/routes/database/connection"
 import { DatabaseFiles } from "@/routes/database/files"
@@ -135,7 +135,8 @@ function Body({
   const tabs = tabsOf(database)
   const page = useStorePage(project, search.tab, tabs)
   const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious, logsOf } = page
-  const events = eventsOf(useProjectEvents(project), database)
+  const about = databaseEventObjects(database)
+  const events = useEventsAbout(project, about)
   const shell = (pod?: string) => openDatabaseShell(project, database, pod)
   const restarter = usePlanner(project)
   const changeGate = gates("changeDatabases")
@@ -192,7 +193,7 @@ function Body({
             onPodChange={setPod}
             previous={search.previous}
             onPreviousChange={setPrevious}
-            events={events}
+            about={about}
             unreadable={unreadable}
             showsEvents={search.source === "events"}
             onSource={page.setSource}

@@ -301,7 +301,9 @@ function OnServer({
   const t = useT()
   const drain = useQuery(nodeDrainQuery(node))
   const services = drain.data?.services ?? []
-  const told = services.filter((s) => s.localDisks.length > 0 || s.budgets.length > 0)
+  const told = services.filter(
+    (s) => s.localDisks.length + s.budgets.length + s.conflictingBudgets.length > 0,
+  )
   const scratch = services.filter(({ emptyDir }) => emptyDir)
   const single = services.filter(unmanaged)
   const named = new Set([...told, ...scratch, ...single])
@@ -400,6 +402,8 @@ function Facts({ node, service }: { node: string; service: Schemas.DrainedServic
   const facts = [
     service.localDisks.length > 0 && t("maint.fact.localDisks", service.localDisks, node),
     service.budgets.length > 0 && t("maint.fact.budgets", service.budgets),
+    service.conflictingBudgets.length > 0 &&
+      t("maint.fact.conflictingBudgets", service.conflictingBudgets),
   ].filter((fact) => fact !== false)
   return facts.map((fact) => (
     <p key={fact} className="text-pretty text-secondary">

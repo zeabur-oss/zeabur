@@ -36,3 +36,15 @@ test("a person who may not read logs finds the events in the same place", async 
   await expect(page.getByRole("region", { name: "Events" })).toContainText("Back-off restarting")
   await expect(page.getByRole("group", { name: "Show", exact: true })).toHaveCount(0)
 })
+
+test("a service's warning shows however many events the rest of the project has", async ({
+  page,
+}) => {
+  // In a busy project the newest hundred events are all about other objects.
+  await page.route(
+    (url) => url.pathname === "/api/v1/projects/shop/events" && !url.searchParams.has("regarding"),
+    (route) => route.fulfill({ json: { items: [], totalSize: 400 } }),
+  )
+  await page.goto(`${web}?tab=logs&source=events`)
+  await expect(page.getByRole("region", { name: "Events" })).toContainText("Back-off restarting")
+})

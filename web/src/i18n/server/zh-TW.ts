@@ -274,8 +274,6 @@ export const serverZhTw = {
     `HPA ${p.name ?? ""} 無法取得擴縮指標（${p.reason ?? ""}）。請檢查指標來源和 HPA 事件。`,
   "sentence.gap.unmatched": (p: P) =>
     `Service ${p.name ?? ""} 選不到任何 Pod 或工作負載範本。請核對標籤是否符合 ${p.selector ?? ""}。`,
-  "sentence.gap.governing": (p: P) =>
-    `StatefulSet ${p.name ?? ""} 指定的 Service ${p.backend ?? ""} 不存在。請檢查 serviceName 和 Pod 的 DNS 記錄。`,
   "sentence.gap.paused": (p: P) =>
     `Deployment ${p.name ?? ""} 已暫停，更新的副本數尚未達到 ${p.desired ?? ""}。準備好後請恢復部署。`,
   "sentence.gap.lost": (p: P) =>
@@ -470,6 +468,8 @@ export const serverZhTw = {
     `找不到名為 ${p.endpoint ?? ""} 的私有位址（Service）。`,
   "sentence.trace.service.portMissing": (p: P) =>
     `私有位址 ${p.endpoint ?? ""} 沒有連接埠 ${p.port ?? ""}。`,
+  "sentence.trace.service.selectsNone": (p: P) =>
+    `私有位址 ${p.endpoint ?? ""} 沒有把流量轉送到任何副本。`,
   "sentence.trace.service.selectsOther": (p: P) =>
     `私有位址 ${p.endpoint ?? ""} 把流量轉送到其他副本，而不是 ${p.service ?? ""} 的副本。`,
   "sentence.trace.service.ok": (p: P) =>
@@ -512,6 +512,24 @@ export const serverZhTw = {
     "路由會以編號或名稱，把流量轉送到私有位址的某個連接埠。私有位址沒有的連接埠收不到任何流量。",
   "sentence.diagnosis.unreachable.fix.backendPortMissing": (p: P) =>
     `讓路由指向 ${p.endpoint ?? ""} 有的連接埠，或在 ${p.endpoint ?? ""} 加上連接埠 ${p.port ?? ""}。`,
+  "sentence.diagnosis.unreachable.cause.selectsNone": (p: P) =>
+    `沒有副本${items(p.selector).length === 1 ? `` : `同時`}帶有標籤 ${words(items(p.selector))}，所以私有位址 ${p.endpoint ?? ""} 沒有連到任何副本。`,
+  "sentence.diagnosis.unreachable.why.selectsNone": () =>
+    "私有位址只會把流量轉送到標籤符合 selector 的副本。",
+  "sentence.diagnosis.unreachable.fix.selectsNone": (p: P) =>
+    `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 副本的標籤。`,
+  "sentence.diagnosis.unreachable.cause.noGoverning": (p: P) =>
+    `私有位址 ${p.endpoint ?? ""} 不存在，所以 ${p.service ?? ""} 的副本無法用名稱找到彼此。`,
+  "sentence.diagnosis.unreachable.why.noGoverning": () =>
+    "StatefulSet 的每個副本都有自己的名稱，這個名稱來自 serviceName 指定的 Kubernetes Service。這個 Service 必須存在，selector 也必須符合副本的標籤。",
+  "sentence.diagnosis.unreachable.fix.noGoverning": (p: P) =>
+    `建立名為 ${p.endpoint ?? ""} 的 Kubernetes Service，把 clusterIP 設為 None，並讓 selector 符合 ${p.service ?? ""} 副本的標籤。`,
+  "sentence.diagnosis.unreachable.cause.governingSelectsOther": (p: P) =>
+    `私有位址 ${p.endpoint ?? ""} 不會把流量轉送到 ${p.service ?? ""} 的副本，所以這些副本無法用名稱找到彼此。`,
+  "sentence.diagnosis.unreachable.why.governingSelectsOther": () =>
+    "StatefulSet 的每個副本都有自己的名稱，這個名稱來自 serviceName 指定的 Kubernetes Service。這個 Service 必須存在，selector 也必須符合副本的標籤。",
+  "sentence.diagnosis.unreachable.fix.governingSelectsOther": (p: P) =>
+    `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 副本的標籤。`,
   "sentence.diagnosis.unreachable.cause.selectsOther": (p: P) =>
     `通往 ${p.service ?? ""} 的路由把流量轉送到 ${p.endpoint ?? ""}，但 ${p.endpoint ?? ""} 會轉送到其他副本，而不是 ${p.service ?? ""} 的副本。`,
   "sentence.diagnosis.unreachable.why.selectsOther": () =>

@@ -3549,8 +3549,8 @@ paths:
       - name: regarding
         in: query
         description: |-
-          Only events about this object, as `<kind>/<name>` (`pod/web-1`, `Deployment/web`; the
-          kind in any case).
+          Only events about these objects, each as `<kind>/<name>`, separated by commas
+          (`Deployment/web,pod/web-1`; the kind in any case).
         required: false
         schema:
           type: string
@@ -8500,8 +8500,8 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: |-
-            Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
-            unreadable object may be a schedule or a later run of it.
+            Why the schedules and runs that name it could not be read, or do not say whether they hold
+            it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
         points:
           type: array
           items:
@@ -15290,12 +15290,20 @@ components:
       - localDisks
       - emptyDir
       - budgets
+      - conflictingBudgets
       properties:
         budgets:
           type: array
           items:
             type: string
           description: The `PodDisruptionBudget`s that select its pods and allow no disruption now.
+        conflictingBudgets:
+          type: array
+          items:
+            type: string
+          description: |-
+            The `PodDisruptionBudget`s of a pod that more than one selects. The eviction API answers
+            `500` for it whatever they allow, so the drain does not finish until only one is left.
         emptyDir:
           type: boolean
           description: |-
@@ -16696,7 +16704,6 @@ components:
       - project-without-network-policy
       - retired-ingress-controller
       - service-selector
-      - stateful-service
       - store-open
       - store-policy
       - volume-without-backup
@@ -23799,7 +23806,7 @@ components:
           - $ref: "#/components/schemas/ClusterCoverage"
             description: |-
               What the cluster's Velero backups do for the project; absent when Velero could not be
-              read.
+              read, or its backups do not say whether they hold the project.
           - type: "null"
         coverage:
           type: array
