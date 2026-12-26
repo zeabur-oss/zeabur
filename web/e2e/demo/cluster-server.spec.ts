@@ -8,8 +8,9 @@ test("a server's page lists its services, and a service opens its own page", asy
   await expect(services.getByText("coredns")).toBeHidden()
   await services.getByRole("button", { name: /outside projects/ }).click()
   await expect(services.getByText("coredns")).toBeVisible()
-  await services.getByRole("link", { name: "clickhouse" }).click()
-  await expect(page).toHaveURL(/\/projects\/analytics\/services\/StatefulSet\/clickhouse/)
+  await services.getByRole("button", { name: /^\d+ more$/ }).click()
+  await services.getByRole("link", { name: "dashboard" }).click()
+  await expect(page).toHaveURL(/\/projects\/analytics\/services\/Deployment\/dashboard/)
 })
 
 test.describe("with the kubectl terminal", () => {

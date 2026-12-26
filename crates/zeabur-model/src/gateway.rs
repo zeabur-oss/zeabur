@@ -18,6 +18,39 @@ pub struct Gateway {
     pub metadata: ObjectMeta,
     /// `spec`.
     pub spec: GatewaySpec,
+    /// `status`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<GatewayStatus>,
+}
+
+/// `status` of a `Gateway`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct GatewayStatus {
+    /// The addresses bound to the Gateway.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addresses: Option<Vec<GatewayStatusAddress>>,
+}
+
+/// An address bound to a `Gateway`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct GatewayStatusAddress {
+    /// `IPAddress`, `Hostname` or a type of an implementation; absent is `IPAddress`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub r#type: Option<String>,
+    /// The address or name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+impl Gateway {
+    /// The IP addresses and host names that the status says it is served on.
+    pub fn served_on(&self) -> impl Iterator<Item = &str> {
+        self.status
+            .iter()
+            .flat_map(|status| status.addresses.iter().flatten())
+            .filter(|a| matches!(a.r#type.as_deref(), None | Some("IPAddress" | "Hostname")))
+            .filter_map(|a| a.value.as_deref())
+    }
 }
 
 /// `spec` of a `Gateway`.

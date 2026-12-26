@@ -324,6 +324,7 @@ impl Cache {
                 | Reject::InvalidQuery
                 | Reject::InvalidFilter
                 | Reject::Unavailable
+                | Reject::NoBackend
                 | Reject::Backend,
             ) => false,
         };

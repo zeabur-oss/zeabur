@@ -45,6 +45,7 @@ import {
   storeName,
 } from "@/model/usage"
 import { claimMounts } from "@/model/volume-use"
+import { useMetricFormat } from "@/routes/service/amounts"
 import { ComponentAction } from "@/routes/service/component-action"
 import { RangeEnds, Requests, useRequests } from "@/routes/service/requests"
 import { Trend, TrendCard } from "@/routes/service/trend"
@@ -238,13 +239,6 @@ function SplitControl({ service, past }: { service: Service; past: Past }) {
       ]}
     />
   )
-}
-
-const useMetricFormat = (metric: Metric) => {
-  const f = useFormat()
-  return metric === "cpu"
-    ? { value: f.cpu, tick: f.coresExact, unit: 1 }
-    : { value: f.memory, tick: f.memory, unit: 2 ** 20 }
 }
 
 function MetricCard({

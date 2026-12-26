@@ -57,7 +57,8 @@ mod tests {
         assert_eq!(
             body["items"],
             json!([{"workload": {"kind": "Deployment", "name": "web"}, "name": "web",
-                "minimum": 0, "maximum": 3, "triggers": [trigger], "state": "idle"}])
+                "minimum": 0, "maximum": 3, "triggers": [trigger], "queue": false,
+                "state": "idle"}])
         );
     }
 
@@ -146,5 +147,108 @@ mod tests {
         let cluster = cluster(Vec::new());
         cluster.update(|s| s.served.clear());
         assert_eq!(read_error(&scaling(&cluster).await), "NotFound");
+    }
+
+    const AUTOSCALERS: &str = "horizontalpodautoscalers.autoscaling";
+
+    /// `StatefulSet` `worker` with `replicas`, which KEDA scales on a queue of 71 messages.
+    fn on_a_queue(replicas: i32) -> MemoryCluster {
+        on_a_queue_read_at(replicas, replicas)
+    }
+
+    /// The same, when the autoscaler read the queue while `seen` replicas ran.
+    fn on_a_queue_read_at(seen: i32, replicas: i32) -> MemoryCluster {
+        let mut object = scaled(
+            "worker",
+            &json!({"scaleTargetRef": {"kind": "StatefulSet", "name": "worker"},
+                "triggers": [{"type": "rabbitmq",
+                    "metadata": {"queueName": "orders", "mode": "QueueLength", "value": "50"}}]}),
+        );
+        object["metadata"]["uid"] = json!("worker-rule");
+        let read = if replicas == 0 { "False" } else { "True" };
+        let autoscaler = |name: &str, owner: &str, average: &str| {
+            json!({"apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+                "metadata": {"name": name, "namespace": "shop", "ownerReferences": [
+                    {"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject", "name": "worker",
+                     "uid": owner, "controller": true}]},
+                "spec": {"maxReplicas": 8, "scaleTargetRef": {"kind": "StatefulSet", "name": "worker"}},
+                "status": {"desiredReplicas": 1, "currentReplicas": seen,
+                    "conditions": [{"type": "AbleToScale", "status": "True"},
+                                   {"type": "ScalingActive", "status": read}],
+                    "currentMetrics": [{"type": "External", "external": {
+                        "metric": {"name": "s0-rabbitmq-orders"},
+                        "current": {"averageValue": average}}}]}})
+        };
+        let cluster = cluster(vec![
+            object,
+            // Of a rule that was deleted and made again under the same name.
+            autoscaler("keda-hpa-earlier", "earlier-rule", "9000"),
+            autoscaler("keda-hpa-worker", "worker-rule", "35500m"),
+        ]);
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "autoscaling",
+                "v2",
+                "horizontalpodautoscalers",
+                "HorizontalPodAutoscaler",
+                true,
+            ));
+            let worker = from(json!({
+                "metadata": {"name": "worker", "namespace": "shop"},
+                "spec": {"serviceName": "", "selector": {}, "template": {}, "replicas": replicas},
+                "status": {"replicas": replicas}
+            }));
+            let shop = NamespaceObjects {
+                namespace: "shop".to_owned(),
+                stateful_sets: vec![worker],
+                ..NamespaceObjects::default()
+            };
+            s.objects.insert("shop".to_owned(), shop);
+        });
+        cluster
+    }
+
+    #[tokio::test]
+    async fn a_rule_on_a_queue_has_the_work_that_waits() {
+        let rule = &scaling(&on_a_queue(2)).await["items"][0];
+        assert_eq!(
+            (&rule["queue"], &rule["waiting"]),
+            (&json!(true), &json!(71))
+        );
+    }
+
+    #[tokio::test]
+    async fn work_that_is_not_known_is_left_out_and_not_zero() {
+        let refused = on_a_queue(2);
+        refused.update(|s| {
+            s.forbidden_resources.insert(AUTOSCALERS.to_owned());
+            s.forbidden_in_namespaces.insert(AUTOSCALERS.to_owned());
+        });
+        let unserved = on_a_queue(2);
+        unserved.update(|s| s.served.retain(|r| r.group != "autoscaling"));
+        for cluster in [on_a_queue(0), on_a_queue_read_at(2, 6), refused, unserved] {
+            let body = scaling(&cluster).await;
+            let rule = body["items"][0].as_object().unwrap();
+            assert_eq!(rule["queue"], true);
+            assert!(!rule.contains_key("waiting"), "{body}");
+        }
+    }
+
+    /// The autoscalers never answer, so a read of them would not either.
+    #[tokio::test(start_paused = true)]
+    async fn the_autoscalers_are_not_read_without_a_queue() {
+        let asks = |cluster: MemoryCluster| async move {
+            cluster.update(|s| {
+                s.hanging.insert(AUTOSCALERS.to_owned());
+            });
+            let wait = std::time::Duration::from_secs(60);
+            tokio::time::timeout(wait, scaling(&cluster)).await.is_err()
+        };
+        assert!(asks(on_a_queue(2)).await);
+        let cron = scaled(
+            "web",
+            &json!({"scaleTargetRef": {"name": "web"}, "triggers": [{"type": "cron", "metadata": {}}]}),
+        );
+        assert!(!asks(cluster(vec![cron])).await);
     }
 }

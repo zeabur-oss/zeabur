@@ -7,13 +7,7 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { listItems } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
-import {
-  databaseFill,
-  missingReason,
-  volumeFill,
-  type MissingReason,
-  type VolumeFill,
-} from "@/model/volume-use"
+import { missingReason, volumeFill, type MissingReason, type VolumeFill } from "@/model/volume-use"
 import type { Schemas } from "@/api/client"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 
@@ -29,13 +23,6 @@ export function useVolumeFills(
   const items = listItems(volumes.data?.volumes) ?? []
   const fill = (mount: Schemas.Mount) => volumeFill(items, service, mount)
   return { fill, missing: volumes.data && missingReason(volumes.data.volumes, mounts.map(fill)) }
-}
-
-/** The fill of a database's fullest claim, or why it has none once read. */
-export function useDatabaseFill(project: string, claims: readonly string[]) {
-  const volumes = useQuery({ ...volumesQuery(project), enabled: claims.length > 0 })
-  const fill = databaseFill(listItems(volumes.data?.volumes) ?? [], claims)
-  return { fill, missing: volumes.data && missingReason(volumes.data.volumes, [fill]) }
 }
 
 /** Why a service's volume use is not shown, in one line under its volumes. */

@@ -391,6 +391,7 @@ describe("Pausing a project", () => {
           minimum: 0,
           maximum: 4,
           triggers: [],
+          queue: false,
           state: "active",
         },
       ],
