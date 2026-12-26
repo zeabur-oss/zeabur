@@ -6,7 +6,7 @@ import { cloneElement, type ReactElement, type ReactNode } from "react"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 
 import { unreadWhy, type Schemas } from "@/api/client"
-import { accountQuery } from "@/api/members"
+import { clusterAdminQuery } from "@/api/members"
 import { pageQuery } from "@/api/pages"
 import { clusterQuery, namespaceQuery } from "@/api/queries"
 import { useT } from "@/i18n"
@@ -105,7 +105,7 @@ export function useClusterGate(action: keyof Schemas.ClusterRights): Gate {
 }
 
 export function useClusterAdmin(): boolean {
-  return useQuery(accountQuery).data?.clusterAdmin === true
+  return useQuery(clusterAdminQuery).data?.allowed === true
 }
 
 /** Why an action is closed, in a sentence; nothing when it is open. */
@@ -178,6 +178,22 @@ export function GatedMenuItem({
         {children}
       </MenuItem>
     )
+  return (
+    <DisabledMenuItem reason={reason} className={className}>
+      {children}
+    </DisabledMenuItem>
+  )
+}
+
+export function DisabledMenuItem({
+  reason,
+  className,
+  children,
+}: {
+  reason: string
+  className?: string
+  children: ReactNode
+}) {
   return (
     <MenuItem disabled className={className}>
       <span className="flex min-w-0 flex-col gap-0.5">

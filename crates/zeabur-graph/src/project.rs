@@ -698,6 +698,7 @@ fn service<'a>(
         workload: summary,
         pods,
         containers: projected,
+        build_sources: BTreeMap::new(),
         endpoint_names: Index::names(&index.endpoints, &me),
         route_names: Index::names(&index.routes, &me),
         data_store: None,

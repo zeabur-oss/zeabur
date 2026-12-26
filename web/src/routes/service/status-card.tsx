@@ -1,6 +1,7 @@
 // How a service stands in words, and the actions on its version: a new one, or going back.
 import HammerIcon from "~icons/ph/hammer"
 import PackageIcon from "~icons/ph/package"
+import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
@@ -12,10 +13,12 @@ import { UploadProgress } from "@/components/upload-folder"
 import { quiet, type ButtonLook } from "@/components/wrong-port"
 import { useI18n, useSentence, useT } from "@/i18n"
 import { formatAgo, formatDuration, formatTime } from "@/lib/format"
+import { buildChoices } from "@/model/builds"
 import type { Overview } from "@/model/overview"
 import { sinceOf } from "@/model/recent"
 import { replicaCounts, statusOf, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
+import { SourceDialog } from "@/routes/service/choose-source"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
@@ -65,9 +68,31 @@ export function useNewVersion({ project, service, onTab }: Standing) {
   const build = useHereGate("build")
   const change = useHereGate("changeServices")
   const { plan, dialog } = usePlanner(project, undefined, true)
-  const [made] = useServiceBuilds(project, service).built
+  const [choosing, setChoosing] = useState(false)
+  const first = service.containers.find((c) => service.buildSources?.[c.name])?.name
+  const made = first && service.buildSources?.[first]?.build
+  const choice = buildChoices(service).find((c) => c.container === first && !c.build)
   if (service.kind === "Job" || (service.provenance.tool && !made))
     return { act: undefined, dialog: null }
+  if (choice)
+    return {
+      act: {
+        label: t("builds.rebuild"),
+        icon: HammerIcon,
+        // The choice is written to the service.
+        gate: change.open ? build : change,
+        run: () => setChoosing(true),
+      },
+      dialog: choosing ? (
+        <SourceDialog
+          project={project}
+          service={service}
+          choice={choice}
+          rebuild
+          close={() => setChoosing(false)}
+        />
+      ) : null,
+    }
   const act: Act = made
     ? {
         label: t("builds.rebuild"),
@@ -75,8 +100,8 @@ export function useNewVersion({ project, service, onTab }: Standing) {
         gate: build,
         run: () =>
           void plan({
-            title: t("title.rebuild", made.build.name),
-            changes: [{ op: "rebuild", build: made.build.name }],
+            title: t("title.rebuild", made),
+            changes: [{ op: "rebuild", build: made }],
           }),
       }
     : {

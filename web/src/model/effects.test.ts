@@ -182,6 +182,27 @@ describe("a write whose answer was lost, after a fresh plan", () => {
   const web = written("web")
   const reviewed = plan(object("web"))
 
+  test("a default account patch stays unknown without a snapshot", () => {
+    const target = {
+      apiVersion: "v1",
+      kind: "ServiceAccount",
+      name: "default",
+      plural: "serviceaccounts",
+    }
+    const creation = () =>
+      plan(
+        plannedObject({
+          target,
+          changes: [],
+          uid: undefined,
+          resourceVersion: undefined,
+          beforeYaml: undefined,
+          write: { type: "create", body: kubeObject({ kind: "ServiceAccount" }) },
+        }),
+      )
+    expect(verdictOf({ ...target, verb: "patch" }, creation(), creation())).toBe("unread")
+  })
+
   test("was not made when the object is as it was, though its status moved the version", () => {
     expect(verdictOf(web, reviewed, plan(object("web", { resourceVersion: "9" })))).toBe("notMade")
   })

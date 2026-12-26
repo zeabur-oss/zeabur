@@ -23,7 +23,11 @@ const button = buttonVariants({ variant: "outline", size: "sm" })
 export function useNotices(): Notices {
   const t = useT()
   const versions = useUrgentVersions()
-  const backups = useQuery({ ...clusterBackupsQuery, refetchInterval: false })
+  const backups = useQuery({
+    ...clusterBackupsQuery,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+  })
   const members = useQuery(membersQuery)
   const verdict = backups.data?.verdict
   const access = members.data && accessToFix(members.data, Date.now())

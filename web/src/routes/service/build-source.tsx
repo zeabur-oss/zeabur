@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
 import GitBranchIcon from "~icons/ph/git-branch"
 
@@ -44,9 +44,11 @@ export function BuildSource({
   service,
   build,
   secrets,
+  alternative,
 }: {
   project: string
   service: Service
+  alternative?: ReactNode
   /** The Build named after the service, if any. */
   build?: Build
   secrets: boolean
@@ -62,6 +64,7 @@ export function BuildSource({
       label={t(build ? "buildSource.title" : "buildSource.fromSource")}
       hint={<SourceSummary build={build} why={why} />}
     >
+      {alternative}
       <SourceActions project={project} build={build} disabled={!choice.open} onOpen={setOpen} />
       {open === "git" ? <Connect {...form} secrets={secrets} /> : null}
       {open === "folder" ? <UploadSource {...form} /> : null}
