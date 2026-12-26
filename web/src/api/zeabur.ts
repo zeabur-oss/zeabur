@@ -7834,6 +7834,35 @@ export type DatabaseArchiveFailure = {
 }
 
 /**
+ * What can leave a gap in a database's log archive.
+ */
+export type DatabaseArchiveBreakReason =
+  (typeof DatabaseArchiveBreakReason)[keyof typeof DatabaseArchiveBreakReason]
+
+export const DatabaseArchiveBreakReason = {
+  primaryChanged: "primaryChanged",
+  scheduleChanged: "scheduleChanged",
+} as const
+
+/**
+ * The last event that can leave a gap in a database's log archive. The provider does not say
+ * whether there is one. With a gap, a restore to a time behind it fails, and the backups still
+ * restore.
+ */
+export type DatabaseArchiveBreak = {
+  /** When. */
+  at: string
+  /**
+   * When the first backup after it finished. The log has no gap from here on. Absent until
+   * there is one.
+   * @nullable
+   */
+  completeFrom?: string | null
+  /** What happened. */
+  reason: DatabaseArchiveBreakReason
+}
+
+/**
  * Whether a database is still being backed up.
  */
 export type DatabaseBackupState = (typeof DatabaseBackupState)[keyof typeof DatabaseBackupState]
@@ -7864,6 +7893,7 @@ export type DatabaseBackupStanding = {
    * the database still keeps its backups there.
    */
   anyTimeLocationUnknown?: boolean
+  archiveBreak?: DatabaseArchiveBreak | null
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]
   /**

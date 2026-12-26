@@ -17,10 +17,12 @@
 //! to keep backups (`spec.maxRetention`). With `spec.schedule` the operator runs it as a CronJob
 //! of the same name; without, as one Job. Each Job is one backup. A new `MariaDB` restores one
 //! with `spec.bootstrapFrom`: the closest backup at or before `targetRecoveryTime`
-//! [mdb-backup].
+//! [mdb-backup]. It names the bucket and not the scheduled `Backup`, which counts as complete
+//! only when its last run worked [mdb-complete].
 //!
 //! [mdb-api]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/api_reference.md
 //! [mdb-backup]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/logical_backup.md
+//! [mdb-complete]: https://github.com/mariadb-operator/mariadb-operator/blob/26.10.2/pkg/condition/complete.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
 pub mod crd;
@@ -75,6 +77,14 @@ pub const RESTORES: Read = Read {
     version: "v1alpha1",
     resource: "restores",
     kind: "Restore",
+};
+
+/// `k8s.mariadb.com/v1alpha1` `SqlJob`, in the project's namespace.
+pub const SQL_JOBS: Read = Read {
+    group: "k8s.mariadb.com",
+    version: "v1alpha1",
+    resource: "sqljobs",
+    kind: "SqlJob",
 };
 
 /// The state of a `MariaDB`: paused while `spec.suspend` holds, else by the kstatus generic rule
@@ -144,7 +154,7 @@ fn store_of(backup: &BackupRead, s3: &S3) -> Store {
             )
         }),
         endpoint: filled(Some(&s3.endpoint)).map(|host| {
-            let tls = s3.tls.and_then(|t| t.enabled) == Some(true);
+            let tls = s3.tls.as_ref().and_then(|t| t.enabled) == Some(true);
             format!("{}://{host}", if tls { "https" } else { "http" })
         }),
         secret_name: s3
@@ -192,11 +202,12 @@ fn backups_of(
         })
         .collect();
     schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    let store = backups
+    let kept = backups
         .iter()
         .find(|b| b.schedule.is_some())
         .or_else(|| backups.first())
-        .and_then(|b| Some(store_of(b, b.s3.as_ref()?)));
+        .and_then(|b| Some((b, b.s3.as_ref()?)));
+    let store = kept.map(|(b, s3)| store_of(b, s3));
     let endpoints = backups
         .iter()
         .filter_map(|b| Some(store_of(b, b.s3.as_ref()?).endpoint))
@@ -210,6 +221,7 @@ fn backups_of(
             && state == State::Ready,
         endpoints,
         store,
+        mariadb_s3: kept.map(|(_, s3)| s3.clone()),
         schedules,
         runs,
         stored,

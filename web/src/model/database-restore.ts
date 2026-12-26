@@ -26,6 +26,13 @@ export function recoveryRange(database: Database): TimeRange | undefined {
   return { from: new Date(anyTimeFrom), to: new Date(restorableTo) }
 }
 
+/** What may have left a gap in the log that a restore to `time` needs. */
+export function possibleGap(database: Database, time: Date) {
+  const found = database.backups.standing.archiveBreak
+  if (!found) return undefined
+  return found.completeFrom && time >= new Date(found.completeFrom) ? undefined : found
+}
+
 /** Whether it is unknown where `backup` is or, without one, the backups a point in time needs. */
 export const placeUnknown = ({ backups }: Database, backup?: string): boolean =>
   (backup === undefined

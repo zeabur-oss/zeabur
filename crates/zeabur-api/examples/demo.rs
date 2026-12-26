@@ -1629,7 +1629,8 @@ fn state() -> State {
                         {"type": "Ready", "status": "True", "message": "", "reason": "ClusterIsReady",
                             "lastTransitionTime": minutes_ago(60 * 24 * 7)}],
                     "instanceNames": ["pg-1"],
-                    "currentPrimary": "pg-1", "writeService": "pg-rw"}
+                    "currentPrimary": "pg-1", "currentPrimaryTimestamp": created("pg"),
+                    "writeService": "pg-rw"}
             })),
             from(json!({
                 "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
