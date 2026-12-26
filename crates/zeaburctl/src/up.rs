@@ -20,7 +20,7 @@ use serde::de::DeserializeOwned;
 use zeabur_api::projects::builds::{ProjectBuild, ProjectBuilds};
 use zeabur_api::projects::source_upload::UploadedSource;
 use zeabur_api::projects::writes::{ApplyRequest, ApplyResponse, PlanResponse, reviewed};
-use zeabur_api::views::ProjectList;
+use zeabur_api::views::{ProjectDocument, ProjectList};
 use zeabur_core::problem::Status;
 use zeabur_kube::{Cluster, UserClient, ZeaburInfo};
 use zeabur_model::Listed;
@@ -68,7 +68,7 @@ pub(crate) struct UpArgs {
     /// more than one project.
     #[arg(long)]
     project: Option<String>,
-    /// The service, which has a Build of the same name. Asked for in a terminal when left out, and
+    /// The service to build. Asked for in a terminal when left out, and
     /// required without one. It is made when it does not exist.
     #[arg(long)]
     service: Option<String>,
@@ -109,7 +109,7 @@ struct Target {
 pub(crate) struct Started {
     /// The project.
     project: String,
-    /// The service, and its `Build`.
+    /// The service.
     service: String,
     /// The digest of the uploaded archive, which is the revision of the `BuildRun`.
     digest: String,
@@ -432,6 +432,47 @@ async fn create_service(
     plan_and_apply(api, project, vec![Change::CreateBuiltService(change)]).await
 }
 
+fn upload_build<'a>(
+    document: &ProjectDocument,
+    builds: &'a ProjectBuilds,
+    service: &str,
+) -> Result<Option<&'a ProjectBuild>, Failure> {
+    if let Some(list) = document.errors.iter().map(Status::resource).find(|r| {
+        matches!(
+            r.as_str(),
+            "deployments.apps"
+                | "statefulsets.apps"
+                | "daemonsets.apps"
+                | "jobs.batch"
+                | "cronjobs.batch"
+        )
+    }) {
+        return Err(Failure::failed(format!(
+            "Couldn't list {list} to check the service name {service}."
+        )));
+    }
+    let mut services = document
+        .project
+        .services
+        .iter()
+        .filter(|s| s.workload.name == service);
+    let Some(found) = services.next() else {
+        return Ok(None);
+    };
+    let mut sources = found.build_sources.values();
+    let first = sources.next().and_then(|s| s.build.as_deref());
+    if services.next().is_some() || first.is_none() || sources.any(|s| s.build.as_deref() != first)
+    {
+        return Err(Failure::failed(format!(
+            "Can't tell which source to use for {service}. Check Source in Settings."
+        )));
+    }
+    first
+        .and_then(|name| named(builds, name))
+        .map(Some)
+        .ok_or_else(|| Failure::failed(format!("Couldn't read the source of {service}.")))
+}
+
 /// Chooses the project and the service, makes the service when it is missing, then pushes the
 /// folder, names its digest and waits for the run that builds it.
 async fn deploy(
@@ -452,7 +493,10 @@ async fn deploy(
     }
     let service = choose_service(target, &mut ask)?;
     let service = service.as_str();
-    match named(&builds, service) {
+    let document: ProjectDocument = api.get(&format!("/api/v1/projects/{project}")).await?;
+    let existing = upload_build(&document, &builds, service)?;
+    let build_name = existing.map_or(service, |b| b.build.name.as_str());
+    match existing {
         Some(build) if !build.build.archive => {
             return Err(Failure::failed(format!(
                 "{service} builds from Git. Pick another name to make a service from a folder."
@@ -464,7 +508,7 @@ async fn deploy(
                 api,
                 project,
                 vec![Change::UploadToken {
-                    build: service.to_owned(),
+                    build: build_name.to_owned(),
                     request: request.to_owned(),
                 }],
             )
@@ -489,11 +533,11 @@ async fn deploy(
             create_service(api, project, service, target, request).await?;
         }
     }
-    wait_for_token(api, project, service, request, timing).await?;
+    wait_for_token(api, project, build_name, request, timing).await?;
     output::info("Uploading.");
     let uploaded: UploadedSource = api
         .post_bytes(
-            &format!("/api/v1/projects/{project}/builds/{service}/source?request={request}"),
+            &format!("/api/v1/projects/{project}/builds/{build_name}/source?request={request}"),
             "application/gzip",
             folder,
         )
@@ -502,12 +546,12 @@ async fn deploy(
         api,
         project,
         vec![Change::ArchiveDigest {
-            build: service.to_owned(),
+            build: build_name.to_owned(),
             digest: uploaded.digest.clone(),
         }],
     )
     .await?;
-    let build_run = wait_for_run(api, project, service, &uploaded.digest, timing).await;
+    let build_run = wait_for_run(api, project, build_name, &uploaded.digest, timing).await;
     Ok(Started {
         project: project.to_owned(),
         service: service.to_owned(),
@@ -685,12 +729,17 @@ mod tests {
 
     fn with_build(cluster: &MemoryCluster, source: &Value) {
         cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().deployments.push(serde_json::from_value(json!({
+                "metadata":{"name":"site","namespace":"shop"},
+                "spec":{"selector":{"matchLabels":{"app":"site"}},"template":{"spec":{
+                    "containers":[{"name":"app","image":"example/site:latest"}]}}}
+            })).unwrap());
             s.dynamic.push(
                 serde_json::from_value(json!({
                     "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
                     "metadata": {"name": "site", "namespace": "shop", "resourceVersion": "7",
                         "generation": 1},
-                    "spec": {"builderRef": "railpack", "source": source},
+                    "spec": {"builderRef": "railpack", "source": source, "output":{"image":"example/site"}},
                     "status": {"uploadToken": {"request": "up-1", "secretName": "site-upload",
                         "expiresAt": "2099-01-01T00:00:00Z"}}
                 }))
@@ -913,10 +962,16 @@ mod tests {
         let address = registry().await;
         let cluster = cluster(&address);
         with_build(&cluster, &json!({"type": "archive", "archive": {}}));
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods".into());
+            s.objects.get_mut("shop").unwrap().deployments[0]
+                .metadata
+                .name = Some("worker".into());
+        });
         let api = local(&cluster);
         let started = deploy(
             &api,
-            &target(Some("shop"), Some("site")),
+            &target(Some("shop"), Some("worker")),
             vec![7; 100],
             "up-1",
             Timing {
@@ -927,12 +982,69 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(started.service, "site");
+        assert_eq!(started.service, "worker");
         assert_eq!(started.build_run, None, "no controller starts a run");
         let patches = patches(&cluster);
         assert_eq!(patches.len(), 2, "{patches:?}");
         assert!(patches[0].contains("upload-token-request") && patches[0].contains("up-1"));
         assert!(patches[1].contains("/spec/source/archive") && patches[1].contains("sha256:"));
+    }
+
+    #[tokio::test]
+    async fn an_unread_workload_list_stops_creation_and_upload() {
+        for existing in [false, true] {
+            let cluster = cluster("127.0.0.1:1");
+            if existing {
+                with_build(&cluster, &json!({"type":"archive","archive":{}}));
+            }
+            cluster.update(|s| {
+                s.forbidden_in_namespaces.insert("statefulsets.apps".into());
+            });
+            let mut yes = target(Some("shop"), Some("site"));
+            yes.yes = true;
+            let failure = deploy(&local(&cluster), &yes, vec![7; 100], "up-1", QUICK, None)
+                .await
+                .unwrap_err();
+            assert!(failure.detail.contains("statefulsets.apps"), "{failure:?}");
+            assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_ambiguous_upload_writes_nothing() {
+        let cluster = cluster("127.0.0.1:1");
+        with_build(&cluster, &json!({"type":"archive","archive":{}}));
+        cluster.update(|s| {
+            let mut other = s.dynamic[0].clone();
+            other.metadata.name = Some("other".into());
+            s.dynamic.push(other);
+            s.dynamic[0]
+                .data
+                .pointer_mut("/status")
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .insert("latestImage".into(), json!("example/site:v1@sha256:abc"));
+            let deployment = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let template = &mut deployment.spec.as_mut().unwrap().template;
+            template.spec.as_mut().unwrap().containers[0].image =
+                Some("example/site:v1@sha256:abc".into());
+            s.forbidden_in_namespaces
+                .insert("buildruns.builder.zeabur.com".into());
+        });
+        let api = local(&cluster);
+        let failure = deploy(
+            &api,
+            &target(Some("shop"), Some("site")),
+            vec![7; 100],
+            "up-1",
+            QUICK,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert!(failure.detail.contains("Source in Settings"));
+        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
     }
 
     /// A service that builds from Git has no upload, and nothing is written.

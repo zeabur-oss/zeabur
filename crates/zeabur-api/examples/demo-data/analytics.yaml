@@ -353,6 +353,7 @@ metadata:
     app.kubernetes.io/part-of: analytics
   name: geoip
   uid: deployment-geoip
+  resourceVersion: "1"
   namespace: analytics
 spec:
   replicas: 2

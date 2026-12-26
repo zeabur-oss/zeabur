@@ -204,6 +204,7 @@ mod tests {
         | Change::BuildLimits { .. }
         | Change::BuildOptions(_)
         | Change::SetBuild(_)
+        | Change::ChooseBuild { .. }
         | Change::RemoveBuild { .. }
         // Creates, deletes, actions, and changes that replace what they name as a whole.
         | Change::KeepFile { .. }

@@ -9735,6 +9735,13 @@ components:
         source:
           $ref: "#/components/schemas/BuildSource"
           description: What it builds.
+    BuildMatchReason:
+      type: string
+      description: What identifies a container's Build.
+      enum:
+      - choice
+      - digest
+      - repository
     BuildMethod:
       type: string
       description: How Zeabur Builder builds a folder.
@@ -9912,6 +9919,27 @@ components:
             enum:
             - upload
       description: What a `Build` builds.
+    BuildSourceMatch:
+      type: object
+      description: Builds that push to one container's repository.
+      required:
+      - candidates
+      properties:
+        build:
+          type:
+          - string
+          - "null"
+          description: Absent when the person still needs to choose.
+        candidates:
+          type: array
+          items:
+            type: string
+          description: All the candidates by name, including the selected one.
+        reason:
+          oneOf:
+          - $ref: "#/components/schemas/BuildMatchReason"
+            description: Why this Build was selected.
+          - type: "null"
     BuildStep:
       type: object
       description: One `BuildKit` step of the build or push phase.
@@ -11267,6 +11295,27 @@ components:
           `built_service` module): a service with no `Build` of its name gets one, and its container
           runs what the `Build` pushes, updated by Keel; a `Build` that exists takes the new source,
           method and paths.
+      - type: object
+        description: Choose the Build for one container without restarting the workload.
+        required:
+        - workload
+        - container
+        - build
+        - op
+        properties:
+          build:
+            type: string
+            description: A Build pushing to the container's repository.
+          container:
+            type: string
+            description: A regular or init container.
+          op:
+            type: string
+            enum:
+            - chooseBuild
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The service.
       - type: object
         description: |-
           Stop building a service (see the `built_service` module): delete the `Build` of its name
@@ -18507,6 +18556,7 @@ components:
       - controlled
       - managed
       - notSelected
+      - repositoryOnly
       - usedByDatabase
       - usedByRoute
     Kind:
@@ -28096,6 +28146,13 @@ components:
             items:
               $ref: "#/components/schemas/PodSecuritySetting"
             description: The settings that break the `restricted` level, when it has no `podSecurity`.
+          buildSources:
+            type: object
+            description: Builds by container name. A container without a match is absent.
+            additionalProperties:
+              $ref: "#/components/schemas/BuildSourceMatch"
+            propertyNames:
+              type: string
           configReload:
             oneOf:
             - $ref: "#/components/schemas/ConfigReload"
@@ -32077,6 +32134,15 @@ components:
           items:
             $ref: "#/components/schemas/WorkloadRelease"
           description: Newest first. Jobs and CronJobs have none.
+        repositories:
+          type: object
+          description: >-
+            The registry and repository of each image in the history, keyed by its original
+            reference.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     WorkloadReleasePods:
       type: object
       description: How many of a release's pods there are and how many are ready.

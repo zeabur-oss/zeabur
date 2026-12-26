@@ -2435,6 +2435,15 @@ export type Change =
       op: "setBuild"
     })
   | {
+      /** A Build pushing to the container's repository. */
+      build: string
+      /** A regular or init container. */
+      container: string
+      op: "chooseBuild"
+      /** The service. */
+      workload: WorkloadRef
+    }
+  | {
       op: "removeBuild"
       /** The service. */
       workload: WorkloadRef
@@ -3848,6 +3857,17 @@ export const BuildGitAccess = {
 } as const
 
 /**
+ * What identifies a container's Build.
+ */
+export type BuildMatchReason = (typeof BuildMatchReason)[keyof typeof BuildMatchReason]
+
+export const BuildMatchReason = {
+  choice: "choice",
+  digest: "digest",
+  repository: "repository",
+} as const
+
+/**
  * What the options form holds.
  */
 export type BuildOptionsForm = {
@@ -3981,6 +4001,20 @@ export type BuildSettings = {
    * @nullable
    */
   registry?: string | null
+}
+
+/**
+ * Builds that push to one container's repository.
+ */
+export type BuildSourceMatch = {
+  /**
+   * Absent when the person still needs to choose.
+   * @nullable
+   */
+  build?: string | null
+  /** All the candidates by name, including the selected one. */
+  candidates: string[]
+  reason?: BuildMatchReason | null
 }
 
 /**
@@ -5868,6 +5902,7 @@ export const KeptReason = {
   controlled: "controlled",
   managed: "managed",
   notSelected: "notSelected",
+  repositoryOnly: "repositoryOnly",
   usedByDatabase: "usedByDatabase",
   usedByRoute: "usedByRoute",
 } as const
@@ -13682,6 +13717,11 @@ export type WorkloadSelector = {
 }
 
 /**
+ * Builds by container name. A container without a match is absent.
+ */
+export type ServiceBuildSources = { [key: string]: BuildSourceMatch }
+
+/**
  * A workload and what it uses: what people think of as "a service".
  */
 export type Service = WorkloadSummary & {
@@ -13692,6 +13732,8 @@ export type Service = WorkloadSummary & {
   appName?: string | null
   /** The settings that break the `restricted` level, when it has no `podSecurity`. */
   breaksRestricted?: PodSecuritySetting[]
+  /** Builds by container name. A container without a match is absent. */
+  buildSources?: ServiceBuildSources
   configReload?: ConfigReload | null
   /** Its regular containers, then its init containers. */
   containers: Container[]
@@ -16571,11 +16613,18 @@ export type WorkloadRelease = {
 }
 
 /**
+ * The registry and repository of each image in the history, keyed by its original reference.
+ */
+export type WorkloadReleaseListRepositories = { [key: string]: string }
+
+/**
  * A workload's releases.
  */
 export type WorkloadReleaseList = {
   /** Newest first. Jobs and CronJobs have none. */
   items: WorkloadRelease[]
+  /** The registry and repository of each image in the history, keyed by its original reference. */
+  repositories?: WorkloadReleaseListRepositories
 }
 
 /**

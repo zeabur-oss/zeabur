@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import {
-  branchOf,
-  buildProblem,
-  builtContainers,
-  sourceContainer,
-  type Build,
-} from "@/model/builds"
+import { branchOf, buildProblem, sourceContainer, type Build } from "@/model/builds"
 import {
   branchProblem,
   buildProfile,
@@ -29,7 +23,13 @@ import {
   type GitNeeds,
   type GitService,
 } from "@/model/git-service"
-import { build as buildOf, buildRun, capability } from "@/test/fixtures"
+import {
+  build as buildOf,
+  buildRun,
+  capability,
+  container,
+  service as serviceOf,
+} from "@/test/fixtures"
 
 /** The repository a change's Build reads. */
 const source = (change: Schemas.BuiltServiceChange) =>
@@ -221,24 +221,26 @@ describe("changing a Git service's source", () => {
   })
 
   test("the change goes to the container that runs the Build's image", () => {
-    const service = {
+    const service = serviceOf({
+      buildSources: { site: { build: "site", candidates: ["site"], reason: "repository" } },
       containers: [
-        { name: "migrate", image: "zot:5000/shop/site:1", init: true },
-        { name: "proxy", image: "nginx:1" },
-        { name: "site", image: "zot:5000/shop/site:1" },
+        container({ name: "migrate", image: "zot:5000/shop/site:1", init: true }),
+        container({ name: "proxy", image: "nginx:1" }),
+        container({ name: "site", image: "zot:5000/shop/site:1" }),
       ],
-    } as Parameters<typeof sourceContainer>[0]
+    })
     expect(sourceContainer(service, build({ repository: "zot:5000/shop/site" }))).toBe("site")
     expect(sourceContainer(service, undefined)).toBe("proxy")
   })
 
   test("a Build that only an init container runs offers no source change", () => {
-    const service = {
+    const service = serviceOf({
+      buildSources: { migrate: { build: "site", candidates: ["site"], reason: "repository" } },
       containers: [
-        { name: "migrate", image: "zot:5000/shop/migrate:1", init: true },
-        { name: "proxy", image: "nginx:1" },
+        container({ name: "migrate", image: "zot:5000/shop/migrate:1", init: true }),
+        container({ name: "proxy", image: "nginx:1" }),
       ],
-    } as Parameters<typeof sourceContainer>[0]
+    })
     expect(sourceContainer(service, build({ repository: "zot:5000/shop/migrate" }))).toBeUndefined()
   })
 })
@@ -261,17 +263,6 @@ describe("the change", () => {
       },
     })
     expect(source(gitChange(form({ branch: " release/1.2 " }))).branch).toBe("release/1.2")
-  })
-
-  test("the Builds tab finds the service's Build by repository, as for any built image", () => {
-    const service = {
-      containers: [{ name: "site", image: "zot.zot.svc:5000/shop/site:pending" }],
-    } as Parameters<typeof builtContainers>[0]
-    const build = {
-      name: "site",
-      repository: "zot.zot.svc:5000/shop/site",
-    } as Parameters<typeof builtContainers>[1][number]
-    expect(builtContainers(service, [build]).map((b) => b.build.name)).toEqual(["site"])
   })
 
   test("a token is trimmed; paths are cleaned; a Dockerfile only for a Dockerfile build", () => {
@@ -430,6 +421,7 @@ describe("the Builds tab", () => {
     expect(branchOf(build({ gitRef: null }))).toBeUndefined()
     expect(branchOf(build({ gitRef: "release/1.2" }))).toBe("release/1.2")
     expect(branchOf(build({ gitRef: "main", resolvedRef: "refs/heads/main" }))).toBe("main")
+    expect(branchOf(build({ gitRef: "develop", resolvedRef: "refs/heads/main" }))).toBe("develop")
   })
 
   test("a source problem counts unless a run is under way", () => {

@@ -1081,6 +1081,18 @@ export const en = {
   "builds.deploy": "Deploy latest image",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
+  "builds.choose": "Choose source",
+  "builds.changeChoice": "Choose another source",
+  "builds.chooseTitle": (name: string) => `Choose the source of ${name}`,
+  "builds.several": (n: number) => `${n} sources build this image`,
+  "builds.chooseHint": (n: number) =>
+    `${n} sources build the image of this service. Build again will use the one you choose.`,
+  "builds.useSource": "Use this source",
+  "builds.useRebuild": "Build from this source",
+  "builds.builtAgo": (ago: string) => `Built ${ago}`,
+  "builds.alsoPushes": "Pushes to the same image repository",
+  "confirm.chooseBuild": (container: string, build: string) =>
+    `Use ${build} to build ${container}.`,
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -6057,6 +6069,8 @@ export const en = {
   "stopBuilding.action": "Stop building from source",
   "stopBuilding.note": (service: string) =>
     `${service} keeps running its current image and stops updating when you push. Images already in the registry stay.`,
+  "stopBuilding.noteOthers": (service: string) =>
+    `${service} keeps running its current image. Other sources push to the same image repository and can still update this service.`,
   "buildOptions.hint":
     "Where in the repository Zeabur Builder builds from, and the variables only the build can read.",
   "buildOptions.none": "No build variables yet. Add KEY=value lines below.",

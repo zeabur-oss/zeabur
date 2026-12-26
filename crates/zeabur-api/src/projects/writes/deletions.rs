@@ -110,7 +110,9 @@ pub(super) fn takes_dependents(changes: &[Change]) -> bool {
     changes.iter().any(|c| {
         matches!(
             c,
-            Change::Delete { owned: true, .. } | Change::StopKeepingFile { .. }
+            Change::Delete { owned: true, .. }
+                | Change::StopKeepingFile { .. }
+                | Change::RemoveBuild { .. }
         )
     })
 }

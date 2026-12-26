@@ -297,7 +297,7 @@ async fn workloads_of(
     let mut projection = zeabur_graph::project(&snapshot);
     if !projection.services.is_empty() {
         errors.extend(
-            builds::apply_build_status(cluster.as_ref(), &project, &mut projection.services, now)
+            builds::apply_build_status(cluster.as_ref(), &snapshot, &mut projection.services, now)
                 .await
                 .error,
         );
@@ -534,7 +534,7 @@ pub(crate) async fn read(
     let mut policy_unreadable = Vec::new();
     let (nodes_unreadable, builds, network_policy) = futures_util::join!(
         node_addresses(cluster, &snapshot, &mut projection.endpoints),
-        builds::apply_build_status(cluster, project, &mut projection.services, now),
+        builds::apply_build_status(cluster, &snapshot, &mut projection.services, now),
         network_policy::extension(
             cluster,
             &snapshot,

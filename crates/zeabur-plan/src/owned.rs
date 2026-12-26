@@ -62,6 +62,8 @@ pub struct Owned {
     pub offered: Vec<(ResourceRef, String)>,
     /// The offered objects Zeabur made, which are chosen by default.
     pub made: BTreeSet<ObjectName>,
+    /// Builds with no link beyond the repository.
+    pub repository_only: BTreeSet<String>,
     /// The certificate Secret of each offered Ingress, as `(secret, ingress)`.
     pub certificates: BTreeSet<(String, String)>,
     /// A [`Warning::Stays`] for each object it uses that stays whatever the person chooses.
@@ -113,7 +115,12 @@ impl Owned {
             if chosen_by(with, resource, made, kind, name) {
                 chosen.push((resource.clone(), name.clone()));
             } else {
-                stays.push(Stay::new(kind, name).because(KeptReason::NotSelected));
+                let reason = if kind == "Build" && self.repository_only.contains(name) {
+                    KeptReason::RepositoryOnly
+                } else {
+                    KeptReason::NotSelected
+                };
+                stays.push(Stay::new(kind, name).because(reason));
             }
         }
         let chosen_ingress = |name: &str| {

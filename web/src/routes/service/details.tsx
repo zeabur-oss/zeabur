@@ -155,16 +155,15 @@ function Source({
   const [made] = built
   if (!made) return service.image ? <Image image={service.image} change={changes?.image} /> : null
   const { build, image } = made
+  // The server matched the Build to this image by its repository.
+  const by = madeBy(image, [build], builds.runs, { [image]: build.repository ?? "" })
   return (
     <OverviewFact label={t("icon.code")}>
       <FactValue>
         {build.archive ? (
           t("details.uploaded")
         ) : (
-          <Commit
-            commit={shortSha(madeBy(image, [build], builds.runs)?.run?.revision)}
-            branch={branchOf(build)}
-          />
+          <Commit commit={shortSha(by?.run?.revision)} branch={branchOf(build)} />
         )}
       </FactValue>
     </OverviewFact>

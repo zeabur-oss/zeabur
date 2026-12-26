@@ -64,6 +64,7 @@ describe("the ports the image of a Build declares", () => {
     })
   const running = (fields: Partial<Schemas.Container> = {}) =>
     workload("Deployment", {
+      buildSources: { web: { build: "web", candidates: ["web"], reason: "repository" } },
       containers: [container({ image: "zot.zot.svc:5000/shop/web:main-1-aaaaaaa", ...fields })],
     })
 
@@ -82,8 +83,10 @@ describe("the ports the image of a Build declares", () => {
   test("are none when the image declares none or no Build made the image", () => {
     expect(imagePorts(running(), [built()])).toStrictEqual([])
     expect(imagePorts(running(), [])).toStrictEqual([])
-    const other = { ...built(["3000/tcp"]), repository: "zot.zot.svc:5000/shop/api" }
+    const other = { ...built(["3000/tcp"]), name: "api", repository: "zot.zot.svc:5000/shop/api" }
     expect(imagePorts(running(), [other])).toStrictEqual([])
+    const ambiguous = { ...running(), buildSources: { web: { candidates: ["web", "dev"] } } }
+    expect(imagePorts(ambiguous, [built(["3000/tcp"])])).toStrictEqual([])
   })
 
   test("are none when the container runs an older image than the Build's newest", () => {

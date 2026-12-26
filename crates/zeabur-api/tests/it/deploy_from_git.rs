@@ -143,6 +143,34 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn creation_records_only_a_choice_between_builds() {
+        for shared in [false, true] {
+            let cluster = cluster();
+            if shared {
+                cluster.update(|s| {
+                    s.dynamic.push(
+                        serde_json::from_value(build_named("other", "dev", &json!({}))).unwrap(),
+                    );
+                });
+            }
+            let changes = json!([git_service("git@github.com:acme/site.git", None)]);
+            let (plan, _) = plan_and_apply(&git_app(&cluster), changes).await;
+            let deployment = plan["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["target"]["kind"] == "Deployment")
+                .unwrap();
+            let saved = &deployment["after"]["metadata"]["annotations"]["zeabur.com/builds"];
+            if shared {
+                assert_eq!(saved, &json!({"site":"site"}).to_string());
+            } else {
+                assert!(saved.is_null());
+            }
+        }
+    }
+
     /// The plan lists the Secret with its values hidden and makes no key; the apply makes the key
     /// and creates an `ssh-auth` Secret Zeabur Builder reads, with GitHub's host key; the person
     /// then reads its public half through the `Build`.
@@ -347,7 +375,7 @@ mod tests {
     /// made another tag, when `site` is deleted, then only its own Build goes, and it is kept when
     /// the person does not choose it.
     #[tokio::test]
-    async fn deleting_a_service_offers_its_own_build_only() {
+    async fn deleting_a_service_selects_only_its_own_build() {
         let image = "zot.zot.svc:5000/shop/site:pending";
         let builds = || {
             vec![
@@ -361,9 +389,25 @@ mod tests {
         assert_eq!(deleted, ["Deployment/site"]);
         assert_eq!(
             warnings,
-            json!([{"type": "stays", "object": {"kind": "Build", "name": "site"},
+            json!([{"type": "stays", "object": {"kind": "Build", "name": "nightly"},
+                "reason": "repositoryOnly"},
+                {"type": "stays", "object": {"kind": "Build", "name": "site"},
                 "reason": "notSelected"}])
         );
+    }
+
+    #[tokio::test]
+    async fn a_repository_match_goes_only_when_selected() {
+        let builds = vec![build_named("nightly", "nightly", &json!({}))];
+        let (warnings, deleted) = deletion_with(IMAGE, builds.clone(), Value::Null).await;
+        assert_eq!(deleted, ["Deployment/site"]);
+        assert_eq!(
+            warnings,
+            json!([{"type":"stays","object":{"kind":"Build","name":"nightly"},"reason":"repositoryOnly"}])
+        );
+        let (_, deleted) =
+            deletion_with(IMAGE, builds, json!([{"kind":"Build","name":"nightly"}])).await;
+        assert_eq!(deleted, ["Deployment/site", "Build/nightly"]);
     }
 
     /// Given a Build without Zeabur's label whose newest image `site` runs, when `site` is
@@ -371,7 +415,7 @@ mod tests {
     #[tokio::test]
     async fn a_build_someone_else_made_is_offered_and_not_chosen() {
         let builds = vec![build_named("web", "v2", &json!({}))];
-        let image = "zot.zot.svc:5000/shop/site:v2";
+        let image = "zot.zot.svc:5000/shop/site:v2@sha256:abc";
         let (warnings, deleted) = deletion_with(image, builds, Value::Null).await;
         assert_eq!(deleted, ["Deployment/site"]);
         assert_eq!(
@@ -847,6 +891,221 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn unread_runs_leave_a_digest_undecided() {
+        let cluster = running(None);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("buildruns.builder.zeabur.com".into());
+        });
+        let path = "/buildSources/site/build";
+        assert_eq!(site(&cluster).await.pointer(path), Some(&json!("site")));
+        cluster.update(|s| {
+            s.dynamic
+                .push(serde_json::from_value(build_named("nightly", "n1", &json!({}))).unwrap());
+        });
+        assert_eq!(site(&cluster).await.pointer(path), Some(&Value::Null));
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().deployments[0]
+                .metadata
+                .resource_version = Some("1".into());
+            s.dynamic[0].metadata.resource_version = Some("2".into());
+        });
+        let request = json!({"changes":[{"op":"delete","name":"site","owned":true,
+            "resource":{"group":"apps","version":"v1","resource":"deployments"}}]});
+        let (status, planned) = send(
+            &git_app(&cluster),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&request),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let warnings = planned.get("warnings").and_then(Value::as_array).unwrap();
+        assert!(
+            warnings.contains(
+                &json!({"type":"stays", "object":{"kind":"Build","name":"site"},
+            "reason":"repositoryOnly"})
+            ),
+            "{warnings:?}"
+        );
+
+        cluster.update(|s| {
+            let deployment = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            deployment.metadata.annotations = Some(BTreeMap::from([(
+                "zeabur.com/builds".into(),
+                json!({"site":"nightly"}).to_string(),
+            )]));
+        });
+        assert_eq!(site(&cluster).await.pointer(path), Some(&json!("nightly")));
+    }
+
+    #[tokio::test]
+    async fn a_failed_first_build_warns_while_pods_serve() {
+        let cluster = running(Some(("AuthFailed", "2026-10-23T08:00:00Z")));
+        cluster.update(|s| {
+            s.dynamic[0]
+                .data
+                .pointer_mut("/status")
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .remove("latestImage");
+        });
+        let service = site(&cluster).await;
+        assert_eq!(service.pointer("/status/health"), Some(&json!("warn")));
+        assert_eq!(
+            service.pointer("/status/reason"),
+            Some(&json!("BuildFailed"))
+        );
+        assert_eq!(
+            service.pointer("/diagnoses/0/kind"),
+            Some(&json!("buildFailed"))
+        );
+    }
+
+    #[tokio::test]
+    async fn waiting_for_an_upload_leaves_running_pods_alone() {
+        let cluster = running(None);
+        let before = site(&cluster).await;
+        cluster.update(|s| {
+            let build = &mut s.dynamic[0].data;
+            build.as_object_mut().unwrap().remove("status");
+            *build.pointer_mut("/spec/source").unwrap() = json!({"type":"archive","archive":{}});
+        });
+        assert_eq!(site(&cluster).await.get("status"), before.get("status"));
+    }
+
+    #[tokio::test]
+    async fn another_image_keeps_its_pull_diagnosis() {
+        let cluster = cluster();
+        waiting_service(&cluster, None);
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let template = &mut objects.deployments[0].spec.as_mut().unwrap().template;
+            template.spec.as_mut().unwrap().containers[0].image = Some(BUILT.into());
+            objects.pods[0].spec.as_mut().unwrap().containers[0].image = Some(BUILT.into());
+            objects.deployments[0].metadata.uid = Some("site".into());
+            objects.replica_sets.push(
+                serde_json::from_value(json!({
+                    "name":"rs","uid":"rs","ownerReferences":[{"apiVersion":"apps/v1",
+                        "kind":"Deployment","name":"site","uid":"site","controller":true}]
+                }))
+                .unwrap(),
+            );
+            objects.pods[0].metadata.owner_references = Some(serde_json::from_value(json!([{
+                "apiVersion":"apps/v1","kind":"ReplicaSet","name":"rs","uid":"rs","controller":true
+            }])).unwrap());
+        });
+        let service = site(&cluster).await;
+        assert!(service.pointer("/diagnoses/0").is_some(), "{service}");
+        assert_ne!(service.pointer("/status/word"), Some(&json!("building")));
+    }
+
+    #[tokio::test]
+    async fn a_first_choice_cannot_overwrite_another() {
+        for empty in [true, false] {
+            let cluster = cluster();
+            waiting_service(&cluster, None);
+            cluster.update(|s| {
+                let meta = &mut s.objects.get_mut("shop").unwrap().deployments[0].metadata;
+                meta.resource_version = Some("7".into());
+                meta.generation = Some(1);
+                if empty {
+                    meta.annotations = None;
+                }
+                s.dynamic.push(
+                    serde_json::from_value(build_named("nightly", "n1", &json!({}))).unwrap(),
+                );
+            });
+            let app = git_app(&cluster);
+            let changes = json!([{"op":"chooseBuild","workload":{"kind":"Deployment","name":"site"},
+                "container":"site","build":"nightly"}]);
+            let (status, plan) = send(
+                &app,
+                "POST",
+                "/api/v1/projects/shop/plan",
+                Some(&json!({"changes":changes})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            cluster.update(|s| {
+                let meta = &mut s.objects.get_mut("shop").unwrap().deployments[0].metadata;
+                meta.resource_version = Some("8".into());
+                meta.annotations.get_or_insert_default().insert(
+                    "zeabur.com/builds".into(),
+                    json!({"site":"site"}).to_string(),
+                );
+            });
+            let (status, problem) = send(
+                &app,
+                "POST",
+                "/api/v1/projects/shop/apply",
+                Some(&apply_body(&changes, &plan)),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+            assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_choice_starts_no_build() {
+        let cluster = cluster();
+        waiting_service(&cluster, Some("Failed"));
+        cluster.update(|s| {
+            s.dynamic
+                .push(serde_json::from_value(build_named("nightly", "n1", &json!({}))).unwrap());
+        });
+        let before = site(&cluster).await;
+        assert_eq!(
+            before["buildSources"]["site"]["candidates"],
+            json!(["nightly", "site"])
+        );
+        assert_ne!(before["status"]["reason"], "BuildFailed");
+        let app = git_app(&cluster);
+        let changes = json!([
+            {"op":"chooseBuild","workload":{"kind":"Deployment","name":"site"},"container":"site","build":"nightly"},
+            {"op":"rebuild","build":"nightly"}
+        ]);
+        let (status, plan) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes":changes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let first = &plan["objects"][0];
+        assert_eq!(first["target"]["kind"], "Deployment");
+        assert_eq!(
+            first["before"]["spec"]["template"],
+            first["after"]["spec"]["template"]
+        );
+        assert_eq!(
+            first["after"]["metadata"]["annotations"]["zeabur.com/builds"],
+            json!({"site":"nightly"}).to_string()
+        );
+        cluster.update(|s| {
+            s.forbidden_writes.insert("Deployment/site".to_owned());
+        });
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&changes, &plan)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        cluster.update(|s| s.forbidden_writes.clear());
+        plan_and_apply(&app, changes).await;
+        assert_eq!(
+            site(&cluster).await["buildSources"]["site"]["build"],
+            "nightly"
+        );
+    }
+
     /// Stopping a service's build is one change: the plan reads the project's Builds, deletes the
     /// service's and turns Keel off, since no other Build makes its images.
     #[tokio::test]
@@ -854,6 +1113,10 @@ mod tests {
         let cluster = cluster();
         waiting_service(&cluster, None);
         cluster.update(|s| {
+            let deployments = &mut s.objects.get_mut("shop").unwrap().deployments;
+            let mut other = deployments[0].clone();
+            other.metadata.name = Some("worker".into());
+            deployments.push(other);
             for object in &mut s.dynamic {
                 object.metadata.resource_version = Some("7".to_owned());
             }
@@ -869,6 +1132,19 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{planned}");
+        assert!(
+            planned["impact"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"kind":"Deployment","name":"worker"}))
+        );
+        assert!(
+            !planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o["target"]["name"] == "worker")
+        );
         let writes: Vec<(&str, &str)> = planned["objects"]
             .as_array()
             .unwrap()
