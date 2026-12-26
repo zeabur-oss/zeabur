@@ -771,13 +771,20 @@ where
     K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned,
 {
     let resource = read.resource();
-    match crate::cluster::modules::read_in(cluster, read, namespace)
+    let result = crate::cluster::modules::read_in(cluster, read, namespace)
         .await
-        .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?
-    {
+        .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?;
+    Ok(parsed(&result))
+}
+
+fn parsed<K>(result: &Reading<Status>) -> Option<Parsed<K>>
+where
+    K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned,
+{
+    match result {
         Reading::Objects(objects) => {
             let mut parsed = Parsed::default();
-            for object in &objects {
+            for object in objects {
                 match zeabur_modules::try_parsed(object) {
                     Ok(object) => parsed.objects.push(object),
                     Err(error) => parsed.unparsed.push(Unparsed {
@@ -788,13 +795,13 @@ where
                     }),
                 }
             }
-            Ok(Some(parsed))
+            Some(parsed)
         }
-        Reading::NotInstalled(_) => Ok(None),
-        Reading::Refused(refusal) => Ok(Some(Parsed {
-            refusal: Some(refusal),
+        Reading::NotInstalled(_) => None,
+        Reading::Refused(refusal) => Some(Parsed {
+            refusal: Some(refusal.clone()),
             ..Parsed::default()
-        })),
+        }),
     }
 }
 
@@ -872,25 +879,40 @@ pub(super) struct VeleroBackups {
 
 /// The backups Velero keeps; none when it is not installed.
 pub(super) async fn velero_backups(cluster: &dyn Cluster) -> Result<VeleroBackups, ApiError> {
-    let failed = |error| VeleroBackups {
-        error: Some(error),
-        ..VeleroBackups::default()
-    };
-    let namespace = match velero_namespace(cluster).await? {
-        Velero::In(namespace) => namespace,
-        Velero::Several(namespaces) => {
-            return Ok(failed(several_veleros(&namespaces).0.to_status()));
-        }
-        Velero::NotInstalled(_) => return Ok(VeleroBackups::default()),
-        Velero::Refused(error) => return Ok(failed(error)),
-    };
-    let read = reading::<VeleroBackup>(cluster, &velero::BACKUPS, Some(&namespace))
+    Ok(backup_history(cluster, &velero_namespace(cluster).await?)
         .await?
-        .unwrap_or_default();
-    Ok(VeleroBackups {
+        .0)
+}
+
+pub(super) async fn backup_history(
+    cluster: &dyn Cluster,
+    at: &Velero,
+) -> Result<(VeleroBackups, Option<Reading<Status>>), ApiError> {
+    let error = match at {
+        Velero::In(namespace) => {
+            let runs = crate::cluster::modules::read_in(cluster, &velero::BACKUPS, Some(namespace))
+                .await
+                .map_err(|e| ApiError::from(e.into_problem(&velero::BACKUPS.resource().key())))?;
+            return Ok((history(&parsed(&runs).unwrap_or_default()), Some(runs)));
+        }
+        Velero::Several(namespaces) => Some(several_veleros(namespaces).0.to_status()),
+        Velero::NotInstalled(_) => None,
+        Velero::Refused(error) => Some(error.clone()),
+    };
+    Ok((
+        VeleroBackups {
+            error,
+            ..VeleroBackups::default()
+        },
+        None,
+    ))
+}
+
+fn history(read: &Parsed<VeleroBackup>) -> VeleroBackups {
+    VeleroBackups {
         error: read.error().cloned(),
-        backups: newest_first(&read, &BTreeMap::new(), &[], &Parsed::default()),
-    })
+        backups: newest_first(read, &BTreeMap::new(), &[], &Parsed::default()),
+    }
 }
 
 /// The cluster's backups through Velero: its locations with whether Velero reaches them, its

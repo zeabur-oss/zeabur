@@ -17,6 +17,7 @@ use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::members::{ADMINS_GROUP, USER_PREFIX};
+use crate::own_terminal::{OwnTerminal, OwnTerminalUse};
 use crate::views::WhoAmI;
 
 /// How the person is signed in to Zeabur.
@@ -26,6 +27,9 @@ pub struct SessionView {
     /// Whether people sign in to this server, and so can sign out. `false` on this machine
     /// (`zeaburctl ui`), which acts with the kubeconfig of whoever started it.
     pub signs_in: bool,
+    /// How terminals open on the person's computer, when Zeabur runs there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_terminal: Option<OwnTerminalUse>,
 }
 
 /// The session of the request, read through [`crate::access::ClusterAccess`].
@@ -42,9 +46,11 @@ where
         parts: &mut Parts,
         state: &S,
     ) -> impl Future<Output = Result<Self, Self::Rejection>> + Send {
-        let access = AppState::from_ref(state).access;
+        let state = AppState::from_ref(state);
+        let access = state.access;
         let view = access.for_request(parts).map(|_cluster| SessionView {
             signs_in: access.signs_in(),
+            own_terminal: state.own_terminal.as_ref().map(OwnTerminal::used),
         });
         std::future::ready(view.map(Self).map_err(ApiError))
     }

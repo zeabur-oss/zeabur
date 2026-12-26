@@ -1081,6 +1081,18 @@ export const en = {
   "builds.deploy": "Deploy latest image",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
+  "builds.choose": "Choose source",
+  "builds.changeChoice": "Choose another source",
+  "builds.chooseTitle": (name: string) => `Choose the source of ${name}`,
+  "builds.several": (n: number) => `${n} sources build this image`,
+  "builds.chooseHint": (n: number) =>
+    `${n} sources build the image of this service. Build again will use the one you choose.`,
+  "builds.useSource": "Use this source",
+  "builds.useRebuild": "Build from this source",
+  "builds.builtAgo": (ago: string) => `Built ${ago}`,
+  "builds.alsoPushes": "Pushes to the same image repository",
+  "confirm.chooseBuild": (container: string, build: string) =>
+    `Use ${build} to build ${container}.`,
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -3929,7 +3941,7 @@ export const en = {
   "clusterBackups.copy.webhooks": (source: string) =>
     `Auto-deploy and Git webhooks still go to ${source}.`,
   "clusterBackups.copy.sameName": (source: string) =>
-    `${source} no longer exists, so the backup goes back under its own name. If it is made again before you apply, what is in it is kept and only the rest is restored.`,
+    `${source} no longer exists, so the backup goes back under its own name. If someone creates it again before you apply, the restore is refused.`,
   "clusterBackups.copy.domainsStay": (source: string, into: string) =>
     `Domains stay on ${source}, and services in ${into} may still use its addresses. After the restore, you can change domains and addresses on each service's page.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
@@ -5014,7 +5026,7 @@ export const en = {
       ? `1 backup in ${place} can't be restored yet`
       : `${count} backups in ${place} can't be restored yet`,
   "restore.volume.keysGone": (secret: string) =>
-    `The Secret ${secret} is gone. It has the keys of the backups`,
+    `The secret ${secret} is gone. It held the keys of these backups`,
 
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which doesn't support backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",
@@ -5880,6 +5892,7 @@ export const en = {
     p.name
       ? `A policy in the cluster refused the change to ${p.name}.`
       : "A policy in the cluster refused this.",
+  "sentence.problem.why.log-range": () => "Choose a time range of seven days or less.",
   "sentence.problem.why.quota-exceeded": (p: P) =>
     p.resource
       ? `The project's limit ${p.quota} allows ${p.hard} of ${p.resource}, and ${p.used} is already used.`
@@ -6070,6 +6083,8 @@ export const en = {
   "stopBuilding.action": "Stop building from source",
   "stopBuilding.note": (service: string) =>
     `${service} keeps running its current image and stops updating when you push. Images already in the registry stay.`,
+  "stopBuilding.noteOthers": (service: string) =>
+    `${service} keeps running its current image. Other sources push to the same image repository and can still update this service.`,
   "buildOptions.hint":
     "Where in the repository Zeabur Builder builds from, and the variables only the build can read.",
   "buildOptions.none": "No build variables yet. Add KEY=value lines below.",

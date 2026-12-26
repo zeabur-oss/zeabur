@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import { answer } from "../api"
 import { expect, test } from "../fixtures"
 
 test.use({ demoEnv: { ZEABUR_DEMO_TOOLS: "1" } })
@@ -12,10 +13,7 @@ const prompt = (server: string) => `root@${server}:~#`
 
 /** As on the person's own computer: in Zeabur Desktop, or in a browser. */
 const onThisComputer = (page: Page, ownTerminal: "app" | "command") =>
-  page.route("**/api/v1/account", async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), ownTerminal } })
-  })
+  answer(page, "getSession", [], { signsIn: false, ownTerminal })
 
 /** Answers each terminal the page asks for, and keeps what it asked. */
 async function terminals(page: Page, answer: object) {
@@ -85,14 +83,11 @@ test("a server that does not answer is listed and cannot be connected to", async
 })
 
 test("a person who does not manage the cluster gets no server terminal", async ({ page }) => {
-  await page.route("**/api/v1/account", async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), clusterAdmin: false } })
-  })
+  await answer(page, "getClusterAdmin", [], { allowed: false })
+  const admin = page.waitForResponse("**/api/v1/account/cluster-admin")
   await page.goto("/projects/shop/services/Deployment/web")
-  const account = page.waitForResponse("**/api/v1/account")
   await openDock(page)
-  await account
+  await admin
   await expect(places(page).getByRole("button", { name: "web" })).toBeVisible()
   await expect(places(page).getByRole("button", { name: "Servers" })).toBeHidden()
 })

@@ -151,7 +151,7 @@ The new database uses the original database's CPU and memory settings. A success
 
 The original database's **Backups** tab shows how the restore is going. When it's done, select **Open database** and use its connection details to check the data. MongoDB restores reuse the original database's user secrets, so keep both the backup and the related secrets. If a MongoDB restore fails, the **Backups** tab shows the reason. To restore the same backup into the new database again, select **Try again**, check the changes and apply them. When a PostgreSQL or MySQL restore fails, the tab says so. Delete the new database and restore again.
 
-Zeabur OSS shows a failed MariaDB restore for about an hour. Apart from that, it can't tell whether the restore worked, so it asks you to check the data. The new database may be empty even when it's running. Check its tables and recent rows before you switch services or delete the original database.
+After a MariaDB restore, check the tables and recent rows in the new database before you switch services or delete the original database. The new database can be running and still be empty. If the restore fails, the **Backups** tab says so for about an hour. After that, Zeabur OSS can't tell whether it worked.
 
 </Step>
 <Step>
