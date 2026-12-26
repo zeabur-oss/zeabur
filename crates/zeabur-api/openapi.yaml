@@ -1000,8 +1000,7 @@ paths:
         Requests and limits are summed per node from every unfinished pod, the way `kubectl describe
         node` sums them (see `capacity`); usage is added only when metrics-server is installed and
         readable, and is approximate ("meant only for autoscaling purposes"
-        [metrics-server]). With the pods' metrics and the namespaces too, each node's memory is split
-        into the system, Zeabur's components, the services and what is free (see `memory_split`). Each
+        [metrics-server]). Each
         node's disk comes from the metrics store (see `disks`), and `disk` says when it could not. `403`
         when nodes cannot be listed; a refusal of pods, metrics or the store leaves those parts out and
         says so.
@@ -1364,7 +1363,7 @@ paths:
       - cluster
       summary: |-
         The services with a replica on this node, with how many of their replicas are here and the
-        memory those use.
+        CPU and memory those use.
       description: |-
         Reads at most 5,000 pods. Without `list` on pods in all namespaces, only the projects the
         person may open are here and `podScan` is `unreadable`.
@@ -20091,39 +20090,6 @@ components:
         setupLinks:
           $ref: "#/components/schemas/SetupLinks"
           description: Whether setup links can be made and redeemed.
-    MemorySplit:
-      type: object
-      description: |-
-        A node's memory by who uses it (see `cluster::memory_split`). The parts add up to the
-        node's capacity.
-      required:
-      - systemBytes
-      - componentsBytes
-      - servicesBytes
-      - freeBytes
-      properties:
-        componentsBytes:
-          type: integer
-          format: int64
-          description: "Pods outside projects: Zeabur, its components and Kubernetes' own."
-          minimum: 0
-        freeBytes:
-          type: integer
-          format: int64
-          description: Capacity less what the node uses.
-          minimum: 0
-        servicesBytes:
-          type: integer
-          format: int64
-          description: Pods in projects.
-          minimum: 0
-        systemBytes:
-          type: integer
-          format: int64
-          description: |-
-            The operating system, the kubelet and the container runtime: what the node uses less
-            what its pods use.
-          minimum: 0
     Message:
       type: object
       description: |-
@@ -20850,9 +20816,22 @@ components:
       required:
       - workload
       - project
+      - component
+      - nearLimit
       - replicas
       - total
       properties:
+        actions:
+          oneOf:
+          - $ref: "#/components/schemas/NodeServiceActions"
+            description: Only for a service the person can open.
+          - type: "null"
+        component:
+          type: boolean
+          description: Part of the cluster rather than a project.
+        nearLimit:
+          type: boolean
+          description: A replica here is near its memory limit.
         project:
           type: boolean
           description: Its namespace is a project. `false` for what the cluster itself needs.
@@ -20876,18 +20855,71 @@ components:
         usage:
           oneOf:
           - $ref: "#/components/schemas/ResourceList"
-            description: |-
-              What its replicas on this node use now, with `pods` the number measured. Absent when none
-              was measured.
+            description: Usage on this node. A column is present only when every replica was measured.
           - type: "null"
         workload:
           $ref: "#/components/schemas/NodeWorkload"
           description: What runs.
+    NodeServiceActions:
+      type: object
+      description: What the service menu needs from its project.
+      required:
+      - id
+      - namespace
+      - kind
+      - name
+      - role
+      - canReadLogs
+      - canChange
+      properties:
+        canChange:
+          type: boolean
+          description: The person may change services.
+        canReadLogs:
+          type: boolean
+          description: The person may read logs.
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When the workload was created.
+        dataStore:
+          oneOf:
+          - $ref: "#/components/schemas/DataStore"
+            description: The data store it runs, which decides the icon too.
+          - type: "null"
+        elsewhere:
+          type:
+          - boolean
+          - "null"
+          description: A replica runs on another node. Unknown for an incomplete scan.
+        id:
+          type: string
+          description: The service's resource name.
+        kind:
+          $ref: "#/components/schemas/WorkloadKind"
+          description: Its kind.
+        name:
+          type: string
+          description: Its name.
+        namespace:
+          type: string
+          description: Its project.
+        replicas:
+          oneOf:
+          - $ref: "#/components/schemas/Replicas"
+            description: Ready and desired replicas.
+          - type: "null"
+        role:
+          $ref: "#/components/schemas/ServiceRole"
+          description: The service icon.
     NodeServices:
       type: object
       description: The services on a node.
       required:
       - id
+      - nearLimitPercent
       - items
       - podScan
       - errors
@@ -20907,6 +20939,17 @@ components:
           items:
             $ref: "#/components/schemas/NodeService"
           description: Projects first, then what uses the most memory.
+        nearLimitPercent:
+          type: integer
+          format: int32
+          description: Percentage of a replica's memory limit at which to warn.
+          default: 90
+          minimum: 0
+        nodeUsage:
+          oneOf:
+          - $ref: "#/components/schemas/ResourceList"
+            description: The node's usage read alongside its replicas.
+          - type: "null"
         podScan:
           $ref: "#/components/schemas/PodScan"
           description: |-
@@ -21085,13 +21128,6 @@ components:
             description: |-
               What the pods placed here may use at most (containers without a limit add nothing);
               absent when pods cannot be listed.
-          - type: "null"
-        memory:
-          oneOf:
-          - $ref: "#/components/schemas/MemorySplit"
-            description: |-
-              Its memory by who uses it, from metrics-server; absent without node and pod metrics, or
-              when pods or namespaces cannot be listed.
           - type: "null"
         movablePods:
           type:

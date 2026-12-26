@@ -125,6 +125,9 @@ export const rules = {
     maxLength: 63,
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$",
   },
+  "NodeServices.nearLimitPercent": {
+    default: 90,
+  },
   "NotificationsPlanRequest.add.name": {
     maxLength: 30,
     pattern: "^[a-z]([-a-z0-9]*[a-z0-9])?$",

@@ -11,7 +11,7 @@ import PlusIcon from "~icons/ph/plus"
 import GridIcon from "~icons/ph/squares-four"
 import XIcon from "~icons/ph/x"
 
-import { Items, type Item } from "@/components/files/menus"
+import { Items, type Item } from "@/components/point-menu"
 import type { At, FileSource } from "@/components/files/source"
 import type { Dropping } from "@/components/files/use-dropping"
 import { useT } from "@/i18n"

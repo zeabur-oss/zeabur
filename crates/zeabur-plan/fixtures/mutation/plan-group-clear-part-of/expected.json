@@ -4,6 +4,7 @@
       "write": {
         "operations": [
           {"op": "test", "path": "/metadata/resourceVersion", "value": "41"},
+          {"op": "test", "path": "/metadata/labels", "value": {"app": "web", "app.kubernetes.io/part-of": "shop"}},
           {"op": "add", "path": "/metadata/labels/zeabur.com~1group", "value": ""}
         ],
         "type": "patch"

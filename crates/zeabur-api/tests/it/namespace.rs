@@ -93,6 +93,7 @@ mod tests {
             WriteBody::JsonPatch(json!([
                 {"op": "test", "path": "/metadata/uid", "value": "uid-Namespace--shop"},
                 {"op": "test", "path": "/metadata/resourceVersion", "value": "5"},
+                {"op": "test", "path": "/metadata/labels", "value": {"team":"web"}},
                 {"op": "add", "path": "/metadata/labels/zeabur.com~1project", "value": "true"}
             ]))
         );

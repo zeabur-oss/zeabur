@@ -6,10 +6,10 @@ import DotsThreeIcon from "~icons/ph/dots-three"
 import { reading, type Schemas } from "@/api/client"
 import { projectQuery } from "@/api/queries"
 import { DisabledMenuItem, GatedMenuItem, useGates } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { useRestart } from "@/components/plan/restart-projects"
 import { refusedAmong, resourceName } from "@/components/refused"
 import { useT } from "@/i18n"
-import { restartAll, restartable } from "@/routes/project/restart"
+import { restartable } from "@/model/service-actions"
 import type { Project } from "@/model/service"
 import { refusedPlaces, restartKinds, useProjectEvents } from "@/routes/project/data"
 import { Activity, Domains, hasDomains } from "@/routes/project/side"
@@ -37,7 +37,7 @@ export function ProjectMenu({
   const services = view.state === "known" ? view.data.services.filter(restartable) : []
   const missing = new Set(refusedAmong(unreadable, restartKinds).map((e) => resourceName(t, e)))
   if (view.state === "failed") missing.add(t("projectSettings.unreadServices"))
-  const planner = usePlanner(project)
+  const restart = useRestart()
   const gate = useGates(project)("changeServices")
   const parts: { part: Part; title: string; body: () => ReactNode }[] = [
     ...(hasDomains(data, routes)
@@ -79,7 +79,7 @@ export function ProjectMenu({
               {t("projectSettings.restartAll")}
             </DisabledMenuItem>
           ) : services.length > 0 ? (
-            <GatedMenuItem gate={gate} onClick={() => planner.plan(restartAll(t, services))}>
+            <GatedMenuItem gate={gate} onClick={() => restart.open({ services, all: true })}>
               {t("projectSettings.restartAll")}
             </GatedMenuItem>
           ) : null}
@@ -101,7 +101,7 @@ export function ProjectMenu({
       >
         {shown?.body()}
       </Drawer>
-      {planner.dialog}
+      {restart.dialog}
     </>
   )
 }

@@ -6,6 +6,7 @@
 //
 // [k8s-resources]: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
 // [k8s-eviction]: https://kubernetes.io/docs/concepts/scheduling-eviction/node-pressure-eviction/
+import { rules } from "@/api/rules"
 import type { Schemas } from "@/api/client"
 import type { Pod, Service } from "@/model/service"
 import { memoryOf, millicoresOf, parseQuantity } from "@/lib/amount"
@@ -100,7 +101,10 @@ export function sumUsage(rows: Measured[]): Amount & { pods: number } {
 
 /** Whether a replica's memory is so close to its limit that a little more ends it. */
 export const nearLimit = (used?: number, limit?: number): boolean =>
-  used !== undefined && limit !== undefined && limit > 0 && used >= limit * 0.9
+  used !== undefined &&
+  limit !== undefined &&
+  limit > 0 &&
+  used * 100 >= limit * rules["NodeServices.nearLimitPercent"].default
 
 export type Note =
   | { kind: "oom"; at?: string }

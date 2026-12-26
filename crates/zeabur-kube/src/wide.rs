@@ -189,6 +189,8 @@ struct RawClaim {
 #[serde(rename_all = "camelCase")]
 struct RawContainer {
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     resources: RawResources,
     #[serde(default)]
     restart_policy: Option<String>,
@@ -249,6 +251,7 @@ impl ClusterPod {
 impl From<RawPod> for ClusterPod {
     fn from(raw: RawPod) -> Self {
         let container = |c: RawContainer| ContainerResources {
+            name: c.name,
             requests: c.resources.requests,
             limits: c.resources.limits,
             sidecar: c.restart_policy.as_deref() == Some("Always"),
@@ -292,7 +295,7 @@ impl From<RawPod> for ClusterPod {
             pod_resources: raw.spec.resources.map(|r| ContainerResources {
                 requests: r.requests,
                 limits: r.limits,
-                sidecar: false,
+                ..ContainerResources::default()
             }),
         }
     }

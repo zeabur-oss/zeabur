@@ -456,7 +456,6 @@ mod tests {
             movable_pods: None,
             leaving_pods: None,
             usage: None,
-            memory: None,
             disk: None,
             created_at: None,
             issues: Vec::new(),

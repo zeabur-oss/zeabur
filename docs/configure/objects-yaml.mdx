@@ -191,7 +191,7 @@ Zeabur OSS doesn't add any fields of its own when writing objects. You can conti
 
 ## Verify the result
 
-On the **Kubernetes objects** page, select **See all objects by kind** to find the newly created objects. Workloads also appear in the project's service list, and **Overview** shows whether replicas are ready.
+On the **Kubernetes objects** page, select **See all objects by kind** to find the newly created objects. Workloads also appear in the project's service list, and **Overview** shows whether replicas are ready. You can also open **⋯** next to a service in the project's **List** and choose **Edit YAML**.
 
 ```sh
 kubectl -n demo get configmap,deployment,service -l app.kubernetes.io/name=hello

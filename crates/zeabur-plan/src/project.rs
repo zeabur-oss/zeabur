@@ -636,9 +636,20 @@ fn validate(
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 pub(crate) fn set_key(object: &Value, map: &str, key: &str, value: &str) -> Vec<Value> {
-    if object.pointer(&pointer(&["metadata", map])).is_some() {
-        vec![add(&pointer(&["metadata", map, key]), json!(value))]
-    } else {
-        vec![add(&pointer(&["metadata", map]), json!({ key: value }))]
+    let path = pointer(&["metadata", map]);
+    if let Some(existing) = object.pointer(&path) {
+        return vec![
+            test(&path, existing.clone()),
+            add(&pointer(&["metadata", map, key]), json!(value)),
+        ];
     }
+    // Without generation the patch already tests resourceVersion.
+    let mut operations = Vec::new();
+    if object.pointer("/metadata/generation").is_some()
+        && let Some(version) = object.pointer("/metadata/resourceVersion")
+    {
+        operations.push(test("/metadata/resourceVersion", version.clone()));
+    }
+    operations.push(add(&path, json!({ key: value })));
+    operations
 }

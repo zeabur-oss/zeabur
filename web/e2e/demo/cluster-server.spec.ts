@@ -6,9 +6,10 @@ test("a server's page lists its services, and a service opens its own page", asy
   const services = page.getByRole("region", { name: "Running services" })
   await expect(services.getByText("2 of 3 replicas on this server").first()).toBeAttached()
   await expect(services.getByText("coredns")).toBeHidden()
-  await services.getByRole("button", { name: /outside projects/ }).click()
-  await expect(services.getByText("coredns")).toBeVisible()
-  await services.getByRole("button", { name: /^\d+ more$/ }).click()
+  await expect(services.getByRole("link", { name: "Cluster components" })).toHaveAttribute(
+    "href",
+    "/cluster/components",
+  )
   await services.getByRole("link", { name: "dashboard" }).click()
   await expect(page).toHaveURL(/\/projects\/analytics\/services\/Deployment\/dashboard/)
 })
@@ -192,7 +193,7 @@ test("reserving a server says what restarts, and does what the review shows", as
   const answer = await page.request.get("/api/v1/cluster/nodes/vps-3/reservation")
   const { services } = (await answer.json()) as Reservation
   const allowed = services.filter((s) => s.allowed).map((s) => s.workload.name)
-  expect(allowed).toContain("collector")
+  expect(allowed).toContain("enricher")
   expect(allowed).not.toContain("alerts")
 })
 
@@ -203,7 +204,8 @@ test("a service left out of a reserved server is named, and the server opens aga
   const settings = page.getByRole("region", { name: "Settings" })
   const edit = settings.getByRole("button", { name: "Edit: Who can use it" })
   const review = page.getByRole("dialog", { name: "Changes to vps-2" })
-  const chosen = page.getByRole("checkbox", { name: /^web/ }).first()
+  const drawer = page.getByRole("dialog", { name: "Who can use vps-2" })
+  const chosen = drawer.getByRole("checkbox", { name: /^web/ }).first()
   await edit.click()
   await page.getByRole("radio", { name: /Only chosen services/ }).click()
   await page.getByRole("combobox", { name: "Add a service" }).fill("web")
@@ -211,9 +213,10 @@ test("a service left out of a reserved server is named, and the server opens aga
   await expect(chosen).toBeChecked()
   await page.getByRole("button", { name: "Review changes" }).click()
   await review.getByRole("button", { name: "Apply" }).click()
-  await expect(settings).toContainText("Reserved for web")
+  await expect(settings).toContainText("Reserved for collector")
 
   await edit.click()
+  await expect(chosen).toBeChecked()
   await chosen.click()
   await page.getByRole("button", { name: "Review changes" }).click()
   await expect(review).toContainText("1 service can no longer use it")
@@ -312,7 +315,6 @@ test("a disconnected server shows last measurements and unclassified services wh
   await expect(
     page.getByText("Usage shows the last measurements this server reported."),
   ).toBeVisible()
-  await services.getByRole("button", { name: /more$/ }).click()
   await expect(services.getByText("geoip", { exact: true })).toBeVisible()
   await expect(services).toContainText("the projects that services belong to")
   await expect(services).not.toContainText(/No project services|outside projects/)
