@@ -539,7 +539,10 @@ function RunNote({ database, run, stalled }: RunNoteProps) {
       </>
     )
   if (stalled) return t("db.backup.stalledNote")
-  if (run.locationUnknown) return t("dbBackups.placeUnknown")
+  if (run.locationUnknown)
+    return t(
+      database.engine === "postgresql" ? "dbBackups.placeUntilNext" : "dbBackups.placeUnknown",
+    )
   if (run.outcome === "succeeded") {
     const place = earlierPlace(database, run)
     return place ? (

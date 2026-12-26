@@ -138,7 +138,8 @@ export function DatabaseRestores({ project, database }: { project: string; datab
   const { copies } = restoreKin(database, all)
   const { shown, hide } = useShownRestores(
     copies,
-    (copy) => `${project}/${copy.engine}/${copy.name}/${copy.createdAt ?? ""}`,
+    (copy) =>
+      `${project}/${copy.engine}/${copy.name}/${copy.createdAt ?? ""}/${copy.restored?.stage}`,
   )
   return (
     <>
@@ -166,6 +167,13 @@ interface CopyProps {
   onHide: () => void
 }
 
+function restoreFailure(t: Translate, copy: Database) {
+  // A failed database already has its own reason. A running MariaDB copy failed at its restore Job.
+  if (copy.engine === "mariadb" && copy.status.word !== "failed" && copy.restored)
+    return t("restore.db.mariaFailed", copy.restored.from)
+  return copy.restored?.failure?.message ?? copy.message
+}
+
 function CopyRow(props: CopyProps) {
   const t = useT()
   const { copy, onHide } = props
@@ -184,24 +192,14 @@ function CopyRow(props: CopyProps) {
       <RestoreRow
         tone="fail"
         title={t("restore.db.failed", copy.name)}
-        sub={[copy.restored?.failure?.message ?? copy.message]}
+        sub={[restoreFailure(t, copy)]}
       >
         <HideButton onHide={onHide} />
         <OpenDatabase {...props} />
         <TryAgain project={props.project} copy={copy} />
       </RestoreRow>
     )
-  if (stage !== "restored")
-    return (
-      <RestoreRow
-        tone="warn"
-        title={t("restore.db.unknown", copy.name)}
-        sub={[t("restore.db.unknownHint")]}
-      >
-        <HideButton onHide={onHide} />
-        <OpenDatabase {...props} />
-      </RestoreRow>
-    )
+  if (!stage) return null
   return <FinishedCopy {...props} />
 }
 
@@ -215,7 +213,7 @@ function OpenDatabase({ project, copy }: CopyProps) {
   const t = useT()
   return (
     <Button
-      variant="secondary"
+      variant={copy.restored?.stage === "unknown" ? "default" : "secondary"}
       size="sm"
       nativeButton={false}
       render={<Link {...databaseLink(project, copy)} />}
@@ -251,7 +249,7 @@ function TryAgain({
   }
   return (
     <>
-      {copy.restored?.failure ? (
+      {copy.engine === "mongodb" && copy.restored?.failure ? (
         <GateTip gate={gate}>
           <Button variant={primary ? "default" : "secondary"} size="sm" onClick={plan}>
             {t("common.retry")}
@@ -282,12 +280,16 @@ function FinishedCopy(props: CopyProps) {
   const over = pointServices(database, copy, targets)
   const back = pointServices(copy, database, targets)
   const readers = useReaders(project, database)
+  const unknown = copy.restored?.stage === "unknown"
+  const tone = unknown ? "warn" : "ok"
+  const title = t(unknown ? "restore.db.unknown" : "restore.db.done", copy.name)
+  const hint = unknown && t("restore.db.unknownHint")
   if (readers.names.length > 0)
     return (
       <RestoreRow
-        tone="ok"
-        title={t("restore.db.done", copy.name)}
-        sub={[from, t("restore.stillOriginal", t("common.list", readers.names))]}
+        tone={tone}
+        title={title}
+        sub={[hint, from, t("restore.stillOriginal", t("common.list", readers.names))]}
       >
         <OpenDatabase {...props} />
         {over.length > 0 ? (
@@ -297,24 +299,26 @@ function FinishedCopy(props: CopyProps) {
             to={copy}
             changes={over}
             label={t("restore.move", servicesOf(over))}
-            primary
+            primary={!unknown}
           />
-        ) : (
-          <HideButton onHide={onHide} />
-        )}
+        ) : null}
+        <HideButton onHide={onHide} />
       </RestoreRow>
     )
   if (back.length > 0 && readers.state !== "loading")
     return (
       <RestoreRow
-        tone="ok"
+        tone={tone}
         title={t("restore.moved", t("common.list", servicesOf(back)), copy.name)}
         sub={[
+          unknown && title,
+          hint,
           readers.state === "unknown"
             ? t("db.restored.readersUnknown", database.name)
             : t("restore.originalKept", database.name),
         ]}
       >
+        {unknown ? <OpenDatabase {...props} /> : null}
         <HideButton onHide={onHide} />
         <MoveServices
           project={project}
@@ -326,7 +330,7 @@ function FinishedCopy(props: CopyProps) {
       </RestoreRow>
     )
   return (
-    <RestoreRow tone="ok" title={t("restore.db.done", copy.name)} sub={[from]}>
+    <RestoreRow tone={tone} title={title} sub={[hint, from]}>
       <HideButton onHide={onHide} />
       <OpenDatabase {...props} />
     </RestoreRow>
@@ -385,7 +389,16 @@ export function Restored({ project, database }: { project: string; database: Dat
   const { source } = restoreKin(database, all)
   if (!database.restored) return null
   const { from, takenAt, stage, failure } = database.restored
-  if (failure)
+  if (stage === "restoring")
+    return (
+      <Alert variant="info" role="note">
+        <ArrowCounterClockwiseIcon aria-hidden="true" />
+        <AlertTitle>{t("restore.db.creating", database.name)}</AlertTitle>
+        <AlertDescription>{t("restore.mayLeave")}</AlertDescription>
+      </Alert>
+    )
+  if (stage === "failed") {
+    const reason = restoreFailure(t, database)
     return (
       <Alert variant="destructive" role="note">
         <ArrowCounterClockwiseIcon aria-hidden="true" />
@@ -402,30 +415,29 @@ export function Restored({ project, database }: { project: string; database: Dat
               </>
             ) : null}
           </p>
-          {failure.message ? <p className="wrap-anywhere">{failure.message}</p> : null}
-          <div className="mt-1.5">
-            <TryAgain project={project} copy={database} primary />
-          </div>
+          {reason ? <p className="wrap-anywhere">{reason}</p> : null}
+          {failure ? <TryAgain project={project} copy={database} primary /> : null}
         </AlertDescription>
       </Alert>
     )
+  }
   const unknown = stage === "unknown"
   return (
-    <Alert variant="info" role="note">
+    <Alert variant={unknown ? "warn" : "info"} role="note">
       <ArrowCounterClockwiseIcon aria-hidden="true" />
       <AlertTitle>
-        {t("db.restored.from", from, takenAt ? formatTime(takenAt, locale) : "—")}
+        {unknown
+          ? t("restore.db.unknown", database.name)
+          : t("db.restored.from", from, takenAt ? formatTime(takenAt, locale) : "—")}
       </AlertTitle>
       <AlertDescription>
         <ol className="flex list-decimal flex-col gap-1.5 pl-5">
-          {unknown ? <li>{t("restore.db.unknown", database.name)}</li> : null}
-          {source && !unknown ? (
-            <PointStep project={project} here={database} original={source} />
-          ) : null}
+          {unknown ? <li>{t("restore.db.unknownHint")}</li> : null}
+          {source ? <PointStep project={project} here={database} original={source} /> : null}
           <li>{t("db.restored.check", database.name)}</li>
           {source ? (
             <li>
-              {t("db.restored.remove", from)}{" "}
+              {t(unknown ? "db.restored.removeChecked" : "db.restored.remove", from)}{" "}
               <Link {...databaseLink(project, source)} className="underline">
                 {t("db.restored.open", from)}
               </Link>
@@ -445,14 +457,14 @@ function pointLine(
   { names, state }: ReturnType<typeof useReaders>,
   canPoint: boolean,
 ) {
-  if (!restoredAndReady(here)) return t("db.restored.waiting", here.name)
+  if (!canSwitchTo(here)) return t("db.restored.waiting", here.name)
   if (names.length > 0) return t("db.restored.readers", original, t("common.list", names))
   if (state === "unknown") return t("db.restored.readersUnknown", original)
   return canPoint ? undefined : t("db.restored.noReaders", original, here.name)
 }
 
-const restoredAndReady = ({ status, restored }: Database) =>
-  status.word === "ready" && restored?.stage === "restored"
+const canSwitchTo = ({ status, restored }: Database) =>
+  status.word === "ready" && (restored?.stage === "restored" || restored?.stage === "unknown")
 
 /** Who still reads the original, and the change that points them here. */
 function PointStep({
@@ -469,7 +481,7 @@ function PointStep({
   const gate = useGate(project, "changeServices")
   const changes = pointServices(original, here, useTargets(project))
   const readers = useReaders(project, original)
-  const ready = restoredAndReady(here)
+  const ready = canSwitchTo(here)
   if (ready && readers.state === "loading") return null
   const plan = () =>
     planner.plan({

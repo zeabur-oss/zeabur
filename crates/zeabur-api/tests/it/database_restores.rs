@@ -323,6 +323,70 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     }
 
+    /// A write that changed only how long backups are kept looks like one that changed the place.
+    /// The next backup reports the oldest one in the place it went to.
+    #[tokio::test]
+    async fn an_earlier_postgresql_backup_is_restored_once_the_next_one_shows_that_it_is_there() {
+        let (before, after) = ("2026-10-21T03:05:00Z", "2026-10-22T03:05:00Z");
+        for (next, oldest, newest, known) in [
+            ("failed", "2026-10-20T03:05:00Z", after, false),
+            ("completed", "2026-10-20T03:05:00Z", after, true),
+            ("completed", after, after, false),
+            // The plugin reported the backup but could not write what is in its store.
+            ("completed", "2026-10-20T03:05:00Z", before, false),
+        ] {
+            let cluster = recorded(None);
+            cluster.update(|s| {
+                for o in &mut s.dynamic {
+                    match o.metadata.name.as_deref() {
+                        Some("pg-backups") => {
+                            o.metadata.managed_fields = serde_json::from_value(json!([
+                                {"manager": "zeabur", "operation": "Update",
+                                 "time": "2026-10-21T12:00:00Z"}
+                            ]))
+                            .unwrap();
+                            o.data["status"]["serverRecoveryWindow"]["pg-2025"] = json!({
+                                "firstRecoverabilityPoint": oldest,
+                                "lastSuccessfulBackupTime": newest
+                            });
+                        }
+                        Some("pg-2") => {
+                            o.data["status"] = json!({
+                                "phase": next, "backupId": "20261022T030000",
+                                "startedAt": "2026-10-22T03:00:00Z",
+                                "stoppedAt": "2026-10-22T03:05:00Z"
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            let (database, run) = listed(&cluster, "pg-1").await;
+            assert_eq!(
+                run["restoreFrom"].is_string(),
+                known,
+                "{next} {newest}: {run}"
+            );
+            if known {
+                // What was archived in another place meanwhile would be missing.
+                assert_eq!(
+                    database["backups"]["standing"]["archiveBreak"],
+                    json!({"reason": "scheduleChanged", "at": "2026-10-21T12:00:00Z",
+                           "completeFrom": "2026-10-22T03:05:00Z"}),
+                    "{database}"
+                );
+            }
+            let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "copy").await;
+            if known {
+                assert_eq!(status, StatusCode::OK, "{body}");
+            } else {
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+                let detail = body["detail"].as_str().unwrap();
+                assert!(detail.contains("next backup"), "{detail}");
+            }
+        }
+    }
+
     /// The operator's object says nothing. Only a store that nobody has written since the backup
     /// began shows that the backup is still where the store points.
     #[tokio::test]
@@ -433,7 +497,7 @@ mod tests {
 
     /// The copy runs the backup agent though the original has backups off, takes no scheduled
     /// backups, and has the original's users in a Secret of its own.
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn mongodb_restores_the_backup_into_a_copy_with_its_own_users() {
         let cluster = mongodb(&json!({}));
         let (bodies, request, plan) = created(&cluster, "mongodb/mongo", backup("mongo-1")).await;
@@ -771,6 +835,108 @@ mod tests {
         )
     }
 
+    fn maria_copy() -> MemoryCluster {
+        let cluster = mariadb("mine");
+        cluster.update(|s| {
+            for name in ["copy", "other"] {
+                s.dynamic.push(
+                    serde_json::from_value(json!({
+                        "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+                        "metadata": {"name": name, "namespace": "shop",
+                            "creationTimestamp": "2026-12-26T12:48:42Z",
+                            "annotations": {"zeabur.com/restored-from": "maria"}},
+                        "spec": {"storage": {"size": "5Gi"}},
+                        "status": {"conditions": [{"type":"Ready","status":"True"},
+                            {"type":"BackupRestored","status":"True"}]}
+                    }))
+                    .unwrap(),
+                );
+            }
+        });
+        cluster
+    }
+
+    async fn maria_stages(cluster: &MemoryCluster, lists: usize) -> Value {
+        let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
+        let (status, body) = send(
+            &app(&recorded),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["errors"], json!([]));
+        let calls = recorded.calls();
+        assert_eq!(
+            calls
+                .iter()
+                .filter(|c| c.starts_with("list_events "))
+                .count(),
+            lists,
+            "{calls:?}"
+        );
+        if lists > 0 {
+            assert!(calls.iter().any(|c| c
+                == "list_events shop regarding.kind=Job,reason=BackoffLimitExceeded,type=Warning"));
+        }
+        let mut stages = json!({});
+        for db in body["items"].as_array().unwrap() {
+            if let Some(copy) = db.get("restored") {
+                stages[db["name"].as_str().unwrap()] = copy["stage"].clone();
+            }
+        }
+        stages
+    }
+
+    #[tokio::test]
+    async fn mariadb_lists_events_once_only_for_unconfirmed_copies() {
+        assert_eq!(maria_stages(&mariadb("mine"), 0).await, json!({}));
+        let cluster = maria_copy();
+        let unknown = json!({"copy":"unknown","other":"unknown"});
+        assert_eq!(maria_stages(&cluster, 1).await, unknown);
+        // K3s reports the Job through core/v1. The Job and Restore are already gone.
+        let event = json!({
+            "metadata":{"namespace":"shop","name":"copy-restore.warning"},
+            "eventTime":null, "reportingController":"job-controller",
+            "regarding":{"kind":"Job","namespace":"shop","name":"copy-restore"},
+            "reason":"BackoffLimitExceeded","type":"Warning",
+            "deprecatedLastTimestamp":"2026-12-26T12:48:43Z"
+        });
+        let set = |value| {
+            cluster.update(|s| {
+                s.events.insert(
+                    "shop".to_owned(),
+                    vec![serde_json::from_value(value).unwrap()],
+                );
+            })
+        };
+        set(event.clone());
+        assert_eq!(
+            maria_stages(&cluster, 1).await,
+            json!({"copy":"failed","other":"unknown"})
+        );
+        for (key, value) in [
+            ("/deprecatedLastTimestamp", json!("2026-12-26T12:48:41Z")),
+            ("/deprecatedLastTimestamp", json!("2026-12-26T12:48:42Z")),
+            ("/deprecatedLastTimestamp", Value::Null),
+            ("/regarding/kind", json!("Pod")),
+            ("/reason", json!("DeadlineExceeded")),
+            ("/type", json!("Normal")),
+        ] {
+            let mut ignored = event.clone();
+            *ignored.pointer_mut(key).unwrap() = value;
+            set(ignored);
+            assert_eq!(maria_stages(&cluster, 1).await, unknown, "{key}");
+        }
+        set(event);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("events.events.k8s.io".to_owned());
+        });
+        assert_eq!(maria_stages(&cluster, 1).await, unknown);
+    }
+
     /// It names the bucket: the scheduled `Backup` counts as complete only when its last run
     /// worked, and the operator waits for that. The dump holds the passwords of `root` and of the
     /// app user, so the copy keeps both, each under the original's key. A catalogue database owns
@@ -817,6 +983,38 @@ mod tests {
                 json!({key: FILLED_AT_APPLY})
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_paused_mariadb_schedules_job_restores_with_the_live_schedules_keys() {
+        let cluster = mariadb("mine");
+        cluster.update(|s| {
+            let old = s.dynamic.iter_mut().find(|o| o.metadata.name.as_deref() == Some("maria-scheduled")).unwrap();
+            let mut current = old.clone();
+            old.data["spec"]["schedule"]["suspend"] = json!(true);
+            current.metadata.name = Some("maria-abcdef01".to_owned());
+            current.data["spec"]["schedule"]["cron"] = json!("0 6 * * *");
+            current.data["spec"]["storage"]["s3"] = json!({
+                "bucket":"second", "endpoint":"other.test", "prefix":"folder", "region":"eu-west-1",
+                "accessKeyIdSecretKeyRef":{"name":"maria-backups-s3","key":"AWS_ACCESS_KEY_ID"},
+                "secretAccessKeySecretKeyRef":{"name":"maria-backups-s3","key":"AWS_SECRET_ACCESS_KEY"}
+            });
+            s.dynamic.push(current);
+        });
+        let name = "maria-scheduled-1";
+        let (db, run) = listed(&cluster, name).await;
+        let backups = &db["backups"];
+        assert_eq!(backups["current"]["bucket"], "second");
+        assert_eq!(backups["current"]["time"]["minute"], 360);
+        assert_ne!(backups["standing"]["state"], "off");
+        assert_eq!(run["location"]["destination"], "s3://b/maria");
+        let (bodies, ..) = created(&cluster, "mariadb/maria", backup(name)).await;
+        let s3 = &of_kind(&bodies, "MariaDB")["spec"]["bootstrapFrom"]["s3"];
+        assert_eq!(s3["bucket"], "b");
+        assert_eq!(s3["prefix"], "maria");
+        assert_eq!(s3["endpoint"], "s3.test");
+        assert_eq!(s3["region"], "us-east-1");
+        assert_eq!(s3["accessKeyIdSecretKeyRef"]["name"], "maria-backups-s3");
     }
 
     #[tokio::test]

@@ -36,9 +36,7 @@ test("a restore over a volume waits until its service has stopped, then for the 
   await expect(form).toContainText("redis stays stopped until you start it")
 })
 
-test("a copy whose restore is not confirmed offers no way to move services to it", async ({
-  page,
-}) => {
+test("an unconfirmed copy warns before switching and can be hidden", async ({ page }) => {
   let stage: Schemas.DatabaseRestoreStage = "restored"
   await page.route("**/api/v1/projects/shop/databases", async (route) => {
     const response = await route.fetch()
@@ -58,13 +56,37 @@ test("a copy whose restore is not confirmed offers no way to move services to it
   const move = page.getByRole("button", { name: "Switch api" })
   await page.goto("/projects/shop/databases/postgresql/orders?tab=backups")
   await expect(page.getByText("orders-copy is restored. Check its data")).toBeVisible()
-  await expect(move).toBeVisible()
+  await expect(move).toHaveClass(/button-primary/)
   stage = "unknown"
   await page.reload()
   await expect(
     page.getByText("Couldn't confirm that orders-copy has the restored data"),
   ).toBeVisible()
+  await expect(page.getByText(/It may be empty/)).toBeVisible()
+  await expect(move).toHaveClass(/button-secondary/)
+  await expect(page.getByText("Open database", { exact: true })).toHaveClass(/button-primary/)
+  await page.getByRole("button", { name: "Hide", exact: true }).click()
   await expect(move).toHaveCount(0)
+  await page.goto("/projects/shop/databases/postgresql/orders-copy")
+  const warning = page.getByRole("note").filter({ hasText: "It may be empty" })
+  const point = page.getByRole("button", { name: "Switch services to this database" })
+  await expect(warning.getByRole("button", { name: "Switch services" })).toBeVisible()
+  const steps = warning.getByRole("listitem")
+  await expect(steps.first()).toContainText(
+    "look for your tables and recent rows. Keep the original",
+  )
+  await expect(steps.nth(1)).toContainText("Switch")
+  await expect(steps.last()).toContainText("After you have checked the data, delete orders")
+  for (const next of ["restoring", "failed"] as const) {
+    stage = next
+    await page.reload()
+    await expect(
+      page.getByRole("note").filter({
+        hasText: next === "restoring" ? "Creating orders-copy" : "orders-copy couldn't be restored",
+      }),
+    ).toBeVisible()
+    await expect(point).toHaveCount(0)
+  }
 })
 
 test("backups that could not be read do not read as no backup", async ({ page }) => {
@@ -109,7 +131,7 @@ test("a backup elsewhere or of an unknown place says so and is not offered", asy
     page.getByRole("main").getByRole("listitem").filter({ hasText: text })
   await expect(row("s3://old-bucket/pg")).toContainText("earlier storage location")
   await expect(row("s3://old-bucket/pg").getByRole("button")).toHaveCount(0)
-  await expect(row("Oct 24")).toContainText("Nothing records where this backup is stored")
+  await expect(row("Oct 24")).toContainText("The backup settings changed after this backup")
   await expect(row("Oct 24").getByRole("button")).toHaveCount(0)
 })
 
@@ -226,6 +248,43 @@ test("a restored database says who still reads the original only once that is kn
   await expect(alone).toContainText(
     "No service that uses mysql was found. If you have one, change its connection to mysql-restored-1022.",
   )
+})
+
+test("a failed MariaDB restore explains what to check until the warning expires", async ({
+  page,
+}) => {
+  let stage: Schemas.DatabaseRestoreStage = "failed"
+  await page.route("**/api/v1/projects/lab/databases", async (route) => {
+    const answer = (await (await route.fetch()).json()) as Schemas.ProjectDatabases
+    const maria = answer.items.find((db) => db.name === "mariadb")
+    if (maria)
+      answer.items.push({
+        ...maria,
+        name: "copy",
+        message: "Job has reached the specified backoff limit",
+        restored: { from: maria.name, stage },
+      })
+    await route.fulfill({ json: answer })
+  })
+  const message =
+    "The restore stopped after several attempts. mariadb is unchanged. Check the access keys of the backup location, then restore into a new database."
+  await page.goto("/projects/lab/databases/mariadb/copy")
+  const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
+  await expect(note).toContainText(message)
+  await expect(note).not.toContainText("backoff limit")
+  await expect(note.getByRole("button", { name: "Try again" })).toHaveCount(0)
+
+  await page.goto("/projects/lab/databases/mariadb/mariadb?tab=backups")
+  const row = page.getByRole("region", { name: "Restore" }).getByRole("listitem")
+  await expect(row).toContainText(message)
+  await expect(row).not.toContainText("backoff limit")
+  await expect(row.getByRole("button", { name: "Try again" })).toHaveCount(0)
+  await row.getByRole("button", { name: "Hide" }).click()
+  await expect(row).toHaveCount(0)
+  stage = "unknown"
+  await page.reload()
+  await expect(row).toContainText("Couldn't confirm that copy has the restored data")
+  await expect(row).toContainText("Keep the original")
 })
 
 test("a failed MongoDB restore says why and is tried again from either database", async ({

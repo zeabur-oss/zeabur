@@ -4,6 +4,8 @@ default: patch
 
 # A database backup is restored from where it is stored
 
-Zeabur OSS now reads where a database backup is stored from the backup itself, for PostgreSQL, MySQL, MariaDB and MongoDB. If you changed the storage location after a backup was taken, the backup stays in the list with the place it is in. A MySQL, MariaDB or MongoDB backup is restored from there, with the access keys the database uses now. To restore a PostgreSQL backup, switch the database back to that location.
+After you move backups, earlier MySQL, MariaDB and MongoDB backups stay in the list. Zeabur OSS restores each one from where it was saved, using the current access keys. You don't have to switch back. MySQL also uses the current region.
 
-If nothing records where a backup is stored, the list says so and the backup can't be restored. This can happen to a PostgreSQL backup from an earlier version if its storage settings were changed later.
+Earlier PostgreSQL backups leave the list within about half an hour after you change the location. Their files stay in the old location. To restore from them, switch back, back up once, then choose a time.
+
+If the location is unknown, the list says so and you can't restore that backup. For older PostgreSQL backups, changing how long you keep backups can cause this. Once the next backup finishes, you can restore them again.

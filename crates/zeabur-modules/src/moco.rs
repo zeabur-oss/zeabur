@@ -39,6 +39,8 @@
 pub mod crd;
 pub mod writes;
 
+use std::collections::BTreeMap;
+
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
@@ -363,7 +365,7 @@ fn backups_of(
             .then(|| store.endpoint.clone())
             .into_iter()
             .collect(),
-        mariadb_s3: None,
+        mariadb: BTreeMap::new(),
         store: Some(store),
         schedules,
         runs,

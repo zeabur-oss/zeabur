@@ -4815,6 +4815,8 @@ export const en = {
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.placeUnknown": "Nothing records where this backup is stored, so it can't be restored.",
+  "dbBackups.placeUntilNext":
+    "The backup settings changed after this backup. Once the next backup finishes, you can see whether this one can be restored.",
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",
@@ -4875,8 +4877,11 @@ export const en = {
     "Couldn't check whether the disk is in use, so you can't restore to it now.",
   "restore.volume.startAfter": (service: string) =>
     `${service} is stopped. Start it when the restore is done`,
+  "restore.db.mariaFailed": (name: string) =>
+    `The restore stopped after several attempts. ${name} is unchanged. Check the access keys of the backup location, then restore into a new database.`,
   "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
-  "restore.db.unknownHint": "It may be empty. Check its data before you use it.",
+  "restore.db.unknownHint":
+    "It may be empty. Open the new database and look for your tables and recent rows. Keep the original until then.",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}.`,
   "restore.volume.create": (name: string, when: string) =>
@@ -5074,8 +5079,12 @@ export const en = {
   "db.backup.saidNewKeys": (secret: string) => `Replace the access keys in secret ${secret}.`,
   "db.backup.saidCopyKeys": (secret: string, destination: string) =>
     `Replace the access keys in secret ${secret} with the keys of ${destination}.`,
-  "db.backup.moved": (where: string) =>
-    `Earlier backups stay at ${where}. Restoring from them needs these old settings.`,
+  "db.backup.moved": (where: string) => `Earlier backups stay at ${where}.`,
+  "db.backup.movedKeys":
+    "You can restore them there without switching back if the current keys can read them.",
+  "db.backup.movedCleanup": "MariaDB stops deleting old backups there until you switch back.",
+  "db.backup.movedList":
+    "Earlier backups leave the list within about half an hour. To restore from them, switch back to the old location and back up once, then choose a time.",
   "db.backup.movedPitr":
     "You can restore to a point in time from the new location after the next scheduled backup finishes. This change doesn't start a backup.",
   "db.backup.saidOff": (name: string, where: string) => `Stop backing up ${name} to ${where}.`,
@@ -5098,6 +5107,8 @@ export const en = {
   "db.restored.incomplete":
     "This database may be empty or incomplete. Don't point services to it yet.",
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,
+  "db.restored.removeChecked": (name: string) =>
+    `After you have checked the data, delete ${name} if you no longer need it.`,
   "db.restored.remove": (name: string) => `When you no longer need ${name}, delete it.`,
   "db.restored.open": (name: string) => `Open ${name}`,
   "db.restored.from": (name: string, time: string) => `Restored from ${name}'s backup of ${time}`,

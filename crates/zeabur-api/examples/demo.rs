@@ -2522,7 +2522,7 @@ fn pg_backups() -> Vec<DynamicObject> {
                 "secretAccessKey": {"name": "pg-backups-s3", "key": "SECRET_ACCESS_KEY"}}}},
         "status": {"serverRecoveryWindow": {"pg": {
             "firstRecoverabilityPoint": minutes_ago(nights_ago(6)),
-            "lastSuccessfulBackupTime": minutes_ago(nights_ago(0))}}}
+            "lastSuccessfulBackupTime": minutes_ago(nights_ago(0) - 2)}}}
     }));
     let plugin = json!({"name": "barman-cloud.cloudnative-pg.io", "parameters": {
         "destinationPath": "s3://acme-backups/lab/pg",
@@ -5283,6 +5283,18 @@ async fn main() -> std::io::Result<()> {
             ..zeabur_api::settings::GitHubSettings::default()
         },
     };
+    controller(cluster.clone(), 500, |s| {
+        for db in &mut s.dynamic {
+            if db
+                .types
+                .as_ref()
+                .is_some_and(|t| t.kind == "PerconaServerMongoDB")
+            {
+                let generation = db.metadata.generation.unwrap_or(1);
+                set_status(db, "observedGeneration", json!(generation));
+            }
+        }
+    });
     kubelet(cluster.clone());
     upload_controller(cluster.clone(), fake_registry().await?);
     if !matches!(velero_mode().as_str(), "none" | "location") {

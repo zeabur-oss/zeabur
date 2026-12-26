@@ -43,12 +43,18 @@
 //! before it stay in the store: the times end that lag before the failure.
 //!
 //! No object of the operator says where a backup is. Zeabur writes it into the plugin parameters of
-//! the backups it sets up (see `writes`). A backup without them is where the `ObjectStore` points
-//! only when it began after the last write to that object. Otherwise its place is not known, and it
-//! is not restored. The times above need the newest backup to be where the `ObjectStore` points.
+//! the backups it sets up (see `writes`). The times above need the newest backup to be where the
+//! `ObjectStore` points. A backup that records no place is there in two cases. Otherwise its place
+//! is not known, and it is not restored.
+//!
+//! - It began after the last write to the `ObjectStore`.
+//! - The newest backup is there, and this one is not older than the oldest one there
+//!   (`firstRecoverabilityPoint`). The plugin deletes the `Backup`s that it does not find where the
+//!   `ObjectStore` points, by default every half hour [barman-cloud-maintenance]. So a write that
+//!   changed only how long backups are kept hides the earlier ones until the next backup.
 //!
 //! No object says whether a segment is missing in the middle. A failure that ends leaves no gap by
-//! itself: PostgreSQL keeps a segment and tries again until it is archived [pg-archiving]. Two
+//! itself: PostgreSQL keeps a segment and tries again until it is archived [pg-archiving]. Three
 //! events can leave one:
 //!
 //! - Another instance becomes the primary (`status.currentPrimaryTimestamp`). The old primary
@@ -58,6 +64,8 @@
 //!   plugin on and resumes the `ScheduledBackup` in one change, so the last write of that object
 //!   says when. A new hour for the backups counts too, as the object does not say which field
 //!   changed. A plugin that another tool turned off and on is not seen.
+//! - The `ObjectStore` points to another place and back. The segments of the time between are in
+//!   the other place. A write that changed only how long backups are kept counts too.
 //!
 //! A base backup that finished after such an event starts a complete archive, since it waits for
 //! its own segments. So a time before the end of the first one that began after the last event may
@@ -73,6 +81,7 @@
 //! [cnpg-services]: https://cloudnative-pg.io/documentation/current/service_management/
 //! [barman-cloud-usage]: https://cloudnative-pg.io/plugin-barman-cloud/docs/usage/
 //! [barman-cloud-api]: https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.15.1/api/v1/objectstore_types.go
+//! [barman-cloud-maintenance]: https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.15.1/internal/cnpgi/instance/retention.go
 //! [cnpg-archiver]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/pkg/management/postgres/archiver/archiver.go
 //! [cnpg-startup]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/internal/management/controller/instance_startup.go
 //! [pg-archiving]: https://www.postgresql.org/docs/18/continuous-archiving.html
@@ -83,6 +92,8 @@
 
 pub mod crd;
 pub mod writes;
+
+use std::collections::BTreeMap;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
@@ -327,21 +338,14 @@ impl StoreRead<'_> {
     }
 }
 
-/// When `object` was last written, without the status writes of its operator: the newest
-/// `managedFields` time.
+/// When `object` was last written after it was made.
 #[expect(
     clippy::disallowed_types,
     reason = "takes an object of the generic list (`crate::Reading::Objects`)"
 )]
-fn written(object: &DynamicObject) -> Option<Timestamp> {
-    object
-        .metadata
-        .managed_fields
-        .iter()
-        .flatten()
-        .filter(|entry| entry.subresource.is_none())
-        .filter_map(|entry| entry.time.as_ref().map(|t| t.0))
-        .max()
+fn changed(object: &DynamicObject) -> Option<Timestamp> {
+    let made = object.metadata.creation_timestamp.as_ref().map(|t| t.0);
+    databases::last_write(&object.metadata).filter(|time| made.is_none_or(|made| *time > made))
 }
 
 /// When the `ScheduledBackup`s of the cluster `name` were last written after they were made.
@@ -353,20 +357,17 @@ fn schedule_changed(name: &str, scheduled: &[DynamicObject]) -> Option<Timestamp
     scheduled
         .iter()
         .filter(|o| cluster_of(o) == Some(name))
-        .filter_map(|o| {
-            let made = o.metadata.creation_timestamp.as_ref().map(|t| t.0);
-            written(o).filter(|time| made.is_none_or(|made| *time > made))
-        })
+        .filter_map(changed)
         .max()
 }
 
 /// The last event that can leave a gap in the archive: see the module's "Recovery window".
 fn last_break(
     promoted: Timestamp,
-    schedule_changed: Option<Timestamp>,
+    settings_changed: Option<Timestamp>,
     runs: &[Run],
 ) -> ArchiveBreak {
-    let (reason, at) = schedule_changed
+    let (reason, at) = settings_changed
         .filter(|at| *at > promoted)
         .map_or((ArchiveBreakReason::PrimaryChanged, promoted), |at| {
             (ArchiveBreakReason::ScheduleChanged, at)
@@ -394,7 +395,7 @@ struct Archive<'a> {
     spec: &'a ClusterSpec,
     status: &'a ClusterStatus,
     store: Option<&'a StoreRead<'a>>,
-    schedule_changed: Option<Timestamp>,
+    settings_changed: Option<Timestamp>,
     /// Every backup of the cluster.
     runs: &'a [Run],
 }
@@ -407,7 +408,7 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         spec,
         status,
         store,
-        schedule_changed,
+        settings_changed,
         runs,
     } = archive;
     let archiving = status
@@ -454,7 +455,7 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         ));
         return None;
     };
-    let archive_break = Some(last_break(promoted, schedule_changed, runs)).filter(|b| b.at > first);
+    let archive_break = Some(last_break(promoted, settings_changed, runs)).filter(|b| b.at > first);
     Some(RecoveryWindow {
         earliest_at: first,
         lag_seconds,
@@ -681,19 +682,22 @@ pub fn database(
     let mut found = all_findings(namespace, scheduled, backups, Some(&name));
     let kept_at = store.as_ref().and_then(Store::location);
     // A backup that began after the store was last written went where the store still points.
-    let store_written = read_store.as_ref().and_then(|s| written(s.object));
+    let store_written = read_store
+        .as_ref()
+        .and_then(|s| databases::last_write(&s.object.metadata));
     let since_written = |time: Option<Timestamp>| {
         time.zip(store_written)
             .is_some_and(|(time, written)| time > written)
     };
-    for run in &mut found.runs {
-        if run.outcome == Outcome::Succeeded
-            && run.location.is_none()
-            && since_written(run.started_at)
-        {
+    let keep_here = |run: &mut Run| {
+        if run.outcome == Outcome::Succeeded && run.location.is_none() {
             run.location.clone_from(&kept_at);
         }
-        run.check_kept_at(kept_at.as_ref());
+    };
+    for run in &mut found.runs {
+        if since_written(run.started_at) {
+            keep_here(run);
+        }
     }
     let server = barman
         .as_ref()
@@ -701,7 +705,8 @@ pub fn database(
         .unwrap_or_else(|| name.clone());
     let has_backup = found.runs.iter().any(Run::stored)
         || in_use_store.is_some_and(|s| store_holds_backup(&server, s));
-    // The window stays that of the location before until the first backup in the new one.
+    // The window stays that of the location before until the first backup in the new one. The
+    // plugin can fail to write it and still report that backup as completed.
     let newest_run = found
         .runs
         .iter()
@@ -714,9 +719,27 @@ pub fn database(
         };
         newest_run.map_or_else(
             || since_written(last()),
-            |run| run.location.is_some() && run.location == kept_at,
+            |run| {
+                run.location.is_some()
+                    && run.location == kept_at
+                    && last() >= run.started_at.or(run.finished_at)
+            },
         )
     });
+    // An older backup that is still an object is there too, from the oldest one there on.
+    let oldest = window_store
+        .and_then(|s| s.window(&server)?.first_recoverability_point.as_ref())
+        .map(|t| t.0);
+    for run in &mut found.runs {
+        if run
+            .finished_at
+            .zip(oldest)
+            .is_some_and(|(finished, oldest)| finished >= oldest)
+        {
+            keep_here(run);
+        }
+        run.check_kept_at(kept_at.as_ref());
+    }
     let recovery_window = recovery_window(
         &Archive {
             name: &name,
@@ -724,7 +747,8 @@ pub fn database(
             spec,
             status: &status,
             store: window_store,
-            schedule_changed: schedule_changed(&name, scheduled),
+            settings_changed: schedule_changed(&name, scheduled)
+                .max(read_store.as_ref().and_then(|s| changed(s.object))),
             runs: &found.runs,
         },
         &mut backup_errors,
@@ -798,7 +822,7 @@ pub fn database(
                 .filter(|s| s.destination.is_some())
                 .map(|s| s.endpoint.clone())
                 .collect(),
-            mariadb_s3: None,
+            mariadb: BTreeMap::new(),
             store,
             schedules: found.schedules,
             runs: found.runs,
@@ -1377,7 +1401,8 @@ mod tests {
                              "managedFields": [{"manager": "zeabur", "operation": "Apply", "time": MADE}]},
                 "spec": {"configuration": {"destinationPath": "s3://b/p"}},
                 "status": {"serverRecoveryWindow": {
-                    "pg": {"firstRecoverabilityPoint": "2026-10-20T03:05:00Z"}}}
+                    "pg": {"firstRecoverabilityPoint": "2026-10-20T03:05:00Z",
+                           "lastSuccessfulBackupTime": "2026-10-23T03:05:00Z"}}}
             }));
             let schedule = object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",

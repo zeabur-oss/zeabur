@@ -4,10 +4,14 @@
 //! executor only decides how far ahead it can try. It dry-runs every step it can before it sends
 //! the first one, so a refusal stops the apply before it changes anything. A step that needs
 //! something an earlier step makes cannot be tried before that is real: it starts a new group,
-//! dry-run once the group before it is sent. Two things make a step wait:
+//! dry-run once the group before it is sent. Two things make a dry run wait:
 //!
 //! - an earlier step makes its Namespace, or relabels it for Pod Security admission;
 //! - it names as its owner an object an earlier step makes, whose `uid` only the answer has.
+//!
+//! Only the real MongoDB restore waits for the operator to see the new database. Its controllers
+//! share a cache, and [updateStatus] writes `observedGeneration` after the first reconciliation.
+//! [updateStatus]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.24.0/pkg/controller/perconaservermongodb/status.go#L309
 //!
 //! The second write of one object in a group, such as a binding deleted and made again, is not
 //! tried.
@@ -19,6 +23,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use json_patch::PatchOperation;
 use kube::api::ObjectMeta;
@@ -30,7 +35,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use zeabur_core::problem::{AppliedObject, FailedWrite, Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference;
-use zeabur_kube::{Cluster, ClusterError, ObjectTarget, WriteBody, WriteRequest, Written};
+use zeabur_kube::{
+    Cluster, ClusterError, ClusterExt as _, ObjectTarget, ResourceRef, WriteBody, WriteRequest,
+    Written,
+};
 use zeabur_model::PodSecurityLevel;
 use zeabur_model::id::ObjectKey;
 
@@ -174,16 +182,16 @@ async fn execute(
                 if let Some(uid) = made(&applied, &request.target) {
                     name_uid(&mut request.body, uid);
                 }
-                let result = match write_once(cluster, request, dry_run).await {
-                    Ok(_) if dry_run => Ok(()),
-                    Ok(written) => {
-                        applied.push(effect(request, Some(written)));
-                        Ok(())
+                let result = async {
+                    if !dry_run && request.target.kind == "PerconaServerMongoDBRestore" {
+                        wait_for_mongodb(cluster, request, &applied).await?;
                     }
-                    Err(error) => Err(error),
-                };
+                    write_once(cluster, request, dry_run).await
+                }
+                .await;
                 match result {
-                    Ok(()) => {}
+                    Ok(_) if dry_run => {}
+                    Ok(written) => applied.push(effect(request, Some(written))),
                     Err(error) => {
                         return Err(Box::new(Stopped {
                             applied,
@@ -411,6 +419,72 @@ fn key(target: &ObjectTarget) -> ObjectKey<'_> {
     )
 }
 
+/// Give Percona's cache a head start. A late operator will pick up both objects on startup.
+async fn wait_for_mongodb(
+    cluster: &dyn Cluster,
+    request: &WriteRequest,
+    applied: &[AppliedObject],
+) -> Result<(), ClusterError> {
+    #[derive(Deserialize)]
+    struct Restore {
+        spec: Spec,
+    }
+    #[derive(Deserialize)]
+    struct Spec {
+        #[serde(rename = "clusterName")]
+        cluster_name: String,
+    }
+    #[derive(Deserialize)]
+    struct Database {
+        status: zeabur_model::readiness::GenericStatus,
+    }
+
+    let WriteBody::Create(body) = &request.body else {
+        return Ok(());
+    };
+    if request.target.api_version != "psmdb.percona.com/v1" {
+        return Ok(());
+    }
+    let Ok(restore) = Restore::deserialize(body) else {
+        return Ok(());
+    };
+    let resource = ResourceRef::new(
+        "psmdb.percona.com",
+        "v1",
+        "perconaservermongodbs",
+        "PerconaServerMongoDB",
+    );
+    let target = resource.target(&request.target.namespace, &restore.spec.cluster_name);
+    let Some(uid) = made(applied, &target) else {
+        return Ok(());
+    };
+
+    tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            if let Ok(found) = cluster
+                .find_object(&resource, target.namespace(), &target.name)
+                .await
+            {
+                let Some(db) = found.filter(|db| db.metadata.uid.as_deref() == Some(uid)) else {
+                    return Err(ClusterError::Status(zeabur_core::problem::Status::new(
+                        409,
+                        "Conflict",
+                        "the object has been modified",
+                    )));
+                };
+                if Database::deserialize(db.data)
+                    .is_ok_and(|db| db.status.observed_generation.is_some())
+                {
+                    return Ok(());
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
+    })
+    .await
+    .unwrap_or(Ok(()))
+}
+
 /// Sends `request`. kube-apiserver makes the `default` ServiceAccount of a new namespace on its
 /// own, and may be first; a creation of it that meets one becomes the patch that switches its token
 /// off.
@@ -520,7 +594,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret, ServiceAccount};
     use zeabur_kube::memory::MemoryCluster;
     use zeabur_kube::recording::Recording;
-    use zeabur_kube::{Preconditions, ResourceRef};
+    use zeabur_kube::{Preconditions, ServedResource};
     use zeabur_plan::{FieldManager, Write};
 
     use super::*;
@@ -556,6 +630,96 @@ mod tests {
                     .collect()
             })
             .unwrap()
+    }
+
+    fn mongo_restore() -> (MemoryCluster, [Step; 2]) {
+        let cluster = MemoryCluster::default();
+        let make = |plural, kind, name, spec: Value| {
+            let resource = ServedResource::readable("psmdb.percona.com", "v1", plural, kind, true);
+            let target = resource.as_ref().target("shop", name);
+            cluster.update(|s| s.served.push(resource));
+            step(WriteRequest {
+                target,
+                body: WriteBody::Create(json!({"apiVersion":"psmdb.percona.com/v1", "kind":kind,
+                    "metadata":{"name":name,"namespace":"shop"}, "spec":spec})),
+                dry_run: false,
+            })
+        };
+        let db = make(
+            "perconaservermongodbs",
+            "PerconaServerMongoDB",
+            "copy",
+            json!({}),
+        );
+        let restore = make(
+            "perconaservermongodbrestores",
+            "PerconaServerMongoDBRestore",
+            "restore",
+            json!({"clusterName":"copy"}),
+        );
+        (cluster, [db, restore])
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mongo_restore_waits_for_the_operators_first_look() {
+        let (cluster, steps) = mongo_restore();
+        let start = tokio::time::Instant::now();
+        let (result, ()) = tokio::join!(run(&cluster, &steps), async {
+            tokio::time::sleep(Duration::from_millis(750)).await;
+            assert_eq!(written(&cluster), ["shop/copy"]);
+            assert_eq!(cluster.inspect(|s| s.dry_runs).unwrap(), 2);
+            cluster.update(|s| s.dynamic[0].data["status"] = json!({"observedGeneration":1}));
+        });
+        result.unwrap();
+        assert_eq!(written(&cluster), ["shop/copy", "shop/restore"]);
+        assert_eq!(start.elapsed(), Duration::from_secs(1));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mongo_restore_goes_ahead_after_fifteen_seconds() {
+        for unreadable in [false, true] {
+            let (cluster, steps) = mongo_restore();
+            if unreadable {
+                cluster.update(|s| {
+                    s.broken
+                        .insert("get perconaservermongodbs.psmdb.percona.com".to_owned());
+                });
+            }
+            let start = tokio::time::Instant::now();
+            run(&cluster, &steps).await.unwrap();
+            assert_eq!(start.elapsed(), Duration::from_secs(15));
+            assert_eq!(written(&cluster), ["shop/copy", "shop/restore"]);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mongo_restore_retry_does_not_wait_for_an_existing_database() {
+        let (cluster, [db, restore]) = mongo_restore();
+        run(&cluster, &[db]).await.unwrap();
+        let start = tokio::time::Instant::now();
+        run(&cluster, &[restore]).await.unwrap();
+        assert!(start.elapsed().is_zero());
+        assert_eq!(cluster.inspect(|s| s.object_reads).unwrap(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn mongo_restore_stops_if_the_database_was_replaced_or_deleted() {
+        for replaced in [true, false] {
+            let (cluster, steps) = mongo_restore();
+            let (result, ()) = tokio::join!(run(&cluster, &steps), async {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                cluster.update(|s| {
+                    if replaced {
+                        s.dynamic[0].metadata.uid = Some("another".to_owned());
+                        s.dynamic[0].data["status"] = json!({"observedGeneration":1});
+                    } else {
+                        s.dynamic.clear();
+                    }
+                });
+            });
+            assert_eq!(result.unwrap_err().kind, Kind::Changed);
+            assert_eq!(written(&cluster), ["shop/copy"]);
+        }
     }
 
     #[tokio::test]

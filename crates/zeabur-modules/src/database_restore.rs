@@ -368,8 +368,8 @@ fn mariadb(
     };
     let s3 = source
         .backups
-        .mariadb_s3
-        .clone()
+        .mariadb_s3()
+        .cloned()
         .map(|now| mariadb_operator::writes::at_place(now, &backup.place, region));
     mariadb_operator::writes::restore(&mut spec, (root, app), s3, &backup.from)?;
     let mut objects: Vec<Json> = own

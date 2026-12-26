@@ -16,6 +16,8 @@
 //! may not read Secrets, and the host, port, database and user are not secret. The Secret that
 //! holds the password is named, so the interface can reveal it as the person when asked.
 
+use std::collections::BTreeMap;
+
 use k8s_openapi::api::batch::v1::{Job, JobCondition};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
@@ -436,10 +438,9 @@ pub struct Backups {
     /// when no store could be read. Not sent: deleting a project reads it.
     #[serde(skip)]
     pub endpoints: Vec<Option<String>>,
-    /// The bucket as the `Backup` of a MariaDB has it, with its keys and its CA: a backup now and
-    /// a copy take it from here. Not sent.
+    /// MariaDB schedules by name, including paused ones a move can resume. Not sent.
     #[serde(skip)]
-    pub mariadb_s3: Option<crate::mariadb_operator::crd::S3>,
+    pub mariadb: BTreeMap<String, crate::mariadb_operator::crd::BackupSpec>,
     /// The schedules that back it up.
     pub schedules: Vec<Schedule>,
     /// Its backups, newest first.
@@ -527,7 +528,8 @@ pub struct ArchiveBreak {
 pub enum ArchiveBreakReason {
     /// Another instance became the primary: what the old one had not archived may be lost.
     PrimaryChanged,
-    /// The backup schedule was edited: while backups are off, nothing is archived.
+    /// The backup schedule or where the backups go was edited: while backups are off, nothing is
+    /// archived, and what was archived in another place is not in this one.
     ScheduleChanged,
 }
 
@@ -937,6 +939,17 @@ impl Database {
 /// The name to show in place of an object's own, from its `metadata`.
 pub(crate) fn display_name(metadata: &ObjectMeta) -> Option<String> {
     zeabur_model::display_name(metadata.annotations.as_ref(), &Conventions::ZEABUR)
+}
+
+/// The last managed write outside the operator's status updates.
+pub(crate) fn last_write(metadata: &ObjectMeta) -> Option<Timestamp> {
+    metadata
+        .managed_fields
+        .iter()
+        .flatten()
+        .filter(|entry| entry.subresource.is_none())
+        .filter_map(|entry| entry.time.as_ref().map(|t| t.0))
+        .max()
 }
 
 /// The backup an object in `state` was restored from, from Zeabur's annotations in its `metadata`.

@@ -6,9 +6,7 @@ default: patch
 
 **Cluster → Backups** no longer says that backups are running as planned because of an old good backup. It says so when Velero refuses the schedule, and when the schedule has missed two of its times. The time of the last complete backup no longer counts a backup that left some items out.
 
-A PostgreSQL backup now records the storage location it is in. After you change the location, the earlier backups stay in the list and name the location they are in. To restore a PostgreSQL one, switch the database back to that location.
-
-A schedule set up before this version doesn't record the location yet. Open the backup settings of each PostgreSQL database and save them once, so that later backups do.
+MySQL, MariaDB and MongoDB backups can be restored from their original location without switching back. PostgreSQL backups now record their location. Earlier PostgreSQL backups leave the list within about half an hour after a move. The files stay there. To restore from them, switch back, back up once, then choose a time.
 
 Zeabur OSS also stops saying that data is safe when it doesn't know:
 

@@ -4355,6 +4355,7 @@ export const zhCN: Messages = {
   "dbBackups.earlier": "这个备份在之前的存放位置。",
   "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
   "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
+  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这个备份能否还原。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
@@ -4411,8 +4412,11 @@ export const zhCN: Messages = {
   "restore.volume.inUseByOther": (name) => `${name} 正在使用这个磁盘，等它不再使用后就能还原。`,
   "restore.volume.useUnread": "无法确认这个磁盘是否还在使用，所以现在不能还原到这里。",
   "restore.volume.startAfter": (service) => `${service} 已停止，还原完成后再重新启动`,
+  "restore.db.mariaFailed": (name) =>
+    `尝试了几次都没能还原。${name} 没有变化。请检查备份位置的访问密钥，再还原到新数据库。`,
   "restore.db.unknown": (name) => `无法确认 ${name} 里有还原的数据`,
-  "restore.db.unknownHint": "里面可能是空的，使用前先检查数据。",
+  "restore.db.unknownHint":
+    "新数据库可能是空的。请打开新数据库，看看数据表和最近几条记录是否还在。确认前请保留原数据库。",
   "restore.volume.clear": (when) =>
     `清空目前的磁盘，还原${latinStart(when)}${when}${latinEnd(when)}的文件。`,
   "restore.volume.create": (name, when) => `创建 ${name}，文件停在${latinStart(when)}${when}`,
@@ -4584,7 +4588,11 @@ export const zhCN: Messages = {
   "db.backup.saidNewKeys": (secret) => `替换机密变量 ${secret} 里的访问密钥。`,
   "db.backup.saidCopyKeys": (secret, destination) =>
     `将机密变量 ${secret} 中的访问密钥替换为 ${destination} 的密钥。`,
-  "db.backup.moved": (where) => `之前的备份会留在 ${where}。要从那些备份还原，需要用旧的设置。`,
+  "db.backup.moved": (where) => `之前的备份会留在 ${where}。`,
+  "db.backup.movedKeys": "只要当前的密钥能读取这些备份，就能直接还原，不必改回原来的设置。",
+  "db.backup.movedCleanup": "MariaDB 会停止清理那里的旧备份，等你换回原来的位置才会继续清理。",
+  "db.backup.movedList":
+    "大约半小时内，之前的备份会从列表消失。要从那些备份还原，先改回旧的存放位置并备份一次，再选择时间点。",
   "db.backup.movedPitr":
     "下一次定时备份完成后，才能从新的存放位置还原到某个时间点。这次修改不会触发备份。",
   "db.backup.saidOff": (name, where) => `停止把 ${name} 备份到 ${where}。`,
@@ -4604,6 +4612,7 @@ export const zhCN: Messages = {
     `新数据库会有自己的机密变量 ${into}，内容复制自 ${from}。删除原数据库后，新数据库仍能使用这份机密变量。`,
   "db.restored.incomplete": "这个数据库可能是空的，或数据不完整，请先不要把服务指向这里。",
   "db.restored.check": (name) => `确认你的应用使用 ${name} 时运行正常。`,
+  "db.restored.removeChecked": (name) => `确认数据无误后，如果不再需要 ${name}，就可以删除。`,
   "db.restored.remove": (name) => `不再需要 ${name} 时，把它删除。`,
   "db.restored.open": (name) => `打开 ${name}`,
   "db.restored.from": (name, time) => `从 ${name} ${time}的备份还原`,
