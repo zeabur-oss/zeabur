@@ -14281,10 +14281,18 @@ export type ScalingRule = {
   minimum: number
   /** The `ScaledObject`'s name. */
   name: string
+  /** Whether a trigger counts the work that waits in a queue. */
+  queue: boolean
   /** Whether it works. */
   state: ScalingState
   /** What asks for replicas, as the object has them. */
   triggers: ScaleTrigger[]
+  /**
+   * The work that waits in its queues; absent when it is not known, such as at zero replicas.
+   * @minimum 0
+   * @nullable
+   */
+  waiting?: number | null
   /** The workload. */
   workload: WorkloadRef
 }

@@ -26941,6 +26941,7 @@ components:
       - minimum
       - maximum
       - triggers
+      - queue
       - state
       properties:
         idle:
@@ -26965,6 +26966,9 @@ components:
         name:
           type: string
           description: The `ScaledObject`'s name.
+        queue:
+          type: boolean
+          description: Whether a trigger counts the work that waits in a queue.
         state:
           $ref: "#/components/schemas/ScalingState"
           description: Whether it works.
@@ -26973,6 +26977,15 @@ components:
           items:
             $ref: "#/components/schemas/ScaleTrigger"
           description: What asks for replicas, as the object has them.
+        waiting:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: >-
+            The work that waits in its queues; absent when it is not known, such as at zero
+            replicas.
+          minimum: 0
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
