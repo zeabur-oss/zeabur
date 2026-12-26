@@ -77,7 +77,7 @@ test("without the right to list events, the tab names it and the other tabs stay
   await expect(page.getByRole("main")).toContainText("You can't see the cluster's events")
   await page.getByRole("button", { name: "Details" }).click()
   await expect(page.getByRole("main")).toContainText("list events.events.k8s.io")
-  await expect(page.getByText("Couldn't load the permissions to copy.")).toBeVisible()
+  await expect(page.getByText("Couldn't load the ClusterRole.")).toBeVisible()
   failed = false
   await page.getByRole("button", { name: "Try again" }).click()
   await page.getByRole("button", { name: "Copy ClusterRole" }).click()
@@ -109,10 +109,10 @@ test("an empty warning check says how much was checked", async ({ page }) => {
   await expect(main).toContainText("No warnings in the last hour")
   partial = true
   await page.reload()
-  await expect(main).toContainText("No warnings in the events we could read")
+  await expect(main).toContainText("No warnings in the events that were read")
   await page.goto("/cluster/events?q=missing")
   await main.getByRole("button", { name: "Clear filters" }).click()
-  await expect(main).toContainText("No warnings in the events we could read")
+  await expect(main).toContainText("No warnings in the events that were read")
   await main.getByRole("button", { name: "All", exact: true }).click()
   await expect(main).toContainText("No events in the last hour")
 })

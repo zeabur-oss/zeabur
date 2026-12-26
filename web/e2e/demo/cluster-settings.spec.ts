@@ -170,7 +170,7 @@ test("a failed cluster name read is distinct from a name only admins can edit", 
   code = -1
   await page.reload()
   await expect(main).toContainText(
-    "Zeabur OSS runs on your computer here, so it can't save a name for the cluster.",
+    "Zeabur OSS is running on your computer, so it can't save a cluster name.",
   )
 })
 

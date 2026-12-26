@@ -507,7 +507,7 @@ test("an unread bucket list does not mean there are no buckets or that the reque
       : []
     await route.fulfill({ response, json: body })
   })
-  const unread = "Couldn't read all buckets"
+  const unread = "Couldn't read some buckets"
   await page.goto(store)
   await expect(page.getByRole("region", { name: "Buckets", exact: true })).toContainText(unread)
   await page.goto(`${store}?tab=files`)

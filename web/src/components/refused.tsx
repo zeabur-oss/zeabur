@@ -181,7 +181,7 @@ const resourceNames = new Map(
     configmaps: "refused.config",
     persistentvolumeclaims: "refused.disks",
     services: "refused.addresses",
-    nodes: "cluster.whatNodes",
+    nodes: "refused.servers",
     serviceaccounts: "apiTokens.title",
     "ingresses.networking.k8s.io": "refused.domains",
     "httproutes.gateway.networking.k8s.io": "refused.domains",
@@ -210,7 +210,7 @@ const resourceNames = new Map(
     "restores.velero.io": "refused.restores",
     "backupstoragelocations.velero.io": "s3d.what",
     "buckets.seaweed.seaweedfs.com": "refused.buckets",
-    "invitations.identity.zeabur.com": "members.pending",
+    "invitations.identity.zeabur.com": "refused.setupLinks",
   } as const),
 )
 

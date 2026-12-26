@@ -192,7 +192,9 @@ export const en = {
   "refused.restores": "restore history",
   "refused.buckets": "buckets",
   "refused.other": "other data",
-  "refused.membership": "which services belong to projects",
+  "refused.membership": "the projects that services belong to",
+  "refused.servers": "servers",
+  "refused.setupLinks": "setup links",
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -282,7 +284,7 @@ export const en = {
   "clusterEvents.server": "Server",
   "clusterEvents.servers": "Servers",
   "clusterEvents.times": (n: number) => `${n} times`,
-  "clusterEvents.partialWarnings": "No warnings in the events we could read",
+  "clusterEvents.partialWarnings": "No warnings in the events that were read",
   "clusterEvents.noneRead": "None of the events that were read match",
   "clusterEvents.filter": "Search services and messages",
   "clusterEvents.noMatch": "No events match",
@@ -622,7 +624,7 @@ export const en = {
   "cluster.sourceOther": "—",
   "cluster.roleReadsSecrets":
     "This role can read every secret in the cluster: passwords, keys, and tokens. Grant it only to someone you would trust as a cluster administrator.",
-  "cluster.roleUnread": "Couldn't load the permissions to copy.",
+  "cluster.roleUnread": "Couldn't load the ClusterRole.",
   "cluster.copyRole": "Copy ClusterRole",
   "cluster.whatProjects": "the projects",
   "cluster.whatNodes": "the servers",
@@ -4733,7 +4735,7 @@ export const en = {
   "s3.fullHint": "New files can't be uploaded. Existing files can still be downloaded.",
   "s3.buckets": "Buckets",
   "s3.newBucket": "New bucket",
-  "s3.bucketsUnread": "Couldn't read all buckets",
+  "s3.bucketsUnread": "Couldn't read some buckets",
   "s3.noBuckets": "No buckets yet",
   "s3.objects": (n: number) => plural(n, "object", "objects"),
   "s3.noUsage": "Not counted yet",
@@ -5284,7 +5286,7 @@ export const en = {
 
   // The cluster's settings
   "clusterSettings.local":
-    "Zeabur OSS runs on your computer here, so it can't save a name for the cluster.",
+    "Zeabur OSS is running on your computer, so it can't save a cluster name.",
   "clusterSettings.readOnly": "Only a cluster administrator can rename this cluster.",
   "clusterSettings.unread": "Couldn't read this setting. Try again later.",
   "clusterSettings.unreadRights":
