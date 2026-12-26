@@ -696,9 +696,11 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
 }
 
 /// The snapshots of `claim` in every repository, newest first, each with whether it is in the one
-/// of `schedule`. Without a schedule it is the one `noted` on the claim
-/// ([`REPOSITORY_ANNOTATION`]), or the newest snapshot's. The newest one is not there when the
-/// backups moved and stopped before the first one in the new repository.
+/// of `schedule`.
+///
+/// Without a schedule it is the one `noted` on the claim ([`REPOSITORY_ANNOTATION`]), or the newest
+/// snapshot's. The newest one is not there when the backups moved and stopped before the first one
+/// in the new repository.
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
