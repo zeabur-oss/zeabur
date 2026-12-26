@@ -27,9 +27,13 @@ use std::time::Duration;
 
 use futures_util::{Stream, StreamExt as _};
 use tar::{EntryType, Header};
-use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{
+    AsyncBufReadExt as _, AsyncRead, AsyncReadExt as _, AsyncWriteExt as _, BufReader,
+};
 
-use crate::port::{Cluster, ClusterError, ExecStream, ExitStatus, MAX_ERROR, read_error};
+use crate::port::{
+    Cluster, ClusterError, ExecStream, ExitStatus, MAX_ERROR, read_error, write_until_exit,
+};
 
 /// The longest path accepted, as Linux's `PATH_MAX`.
 const MAX_PATH: usize = 4096;
@@ -37,7 +41,7 @@ const MAX_PATH: usize = 4096;
 const MAX_NAME: usize = 255;
 /// The most of a folder's names read before it counts as larger than can be listed.
 const MAX_NAMES_OUTPUT: usize = 16 * 1024 * 1024;
-/// The most bytes of paths one `stat` is given; kube-apiserver carries them in the URL.
+/// The most URL bytes for the path arguments of one `stat`.
 const STAT_BATCH_BYTES: usize = 24 * 1024;
 /// The most paths one `stat` is given.
 const STAT_BATCH: usize = 200;
@@ -250,7 +254,7 @@ impl Failure {
     #[must_use]
     pub fn of(message: &str) -> Self {
         let has = |text: &str| message.contains(text);
-        if has("No such file") || has("can't open") || has("cannot stat") {
+        if has("No such file") {
             Self::NotFound
         } else if has("Permission denied") || has("Operation not permitted") {
             Self::PermissionDenied
@@ -678,18 +682,18 @@ fn by_name(a: &str, b: &str) -> std::cmp::Ordering {
 // ── Tar ──────────────────────────────────────────────────────────────────────────────────────
 
 /// One GNU header block: the ustar layout [ustar] with the GNU magic, which GNU tar and BusyBox
-/// both read [gnu-tar]. A name longer than 99 bytes is cut here; [`file_header`] puts the whole
+/// both read [gnu-tar]. A name longer than 99 bytes is cut here; [`entry_header`] puts the whole
 /// name in a GNU long name entry (`L`) before it.
 ///
 /// [ustar]: https://pubs.opengroup.org/onlinepubs/9799919799/utilities/pax.html#tag_20_94_13_06
 /// [gnu-tar]: https://www.gnu.org/software/tar/manual/html_node/Standard.html
-fn header(name: &[u8], size: u64, kind: EntryType, modified: u64) -> Header {
+fn header(name: &[u8], size: u64, kind: EntryType, modified: u64, mode: u32) -> Header {
     let mut header = Header::new_gnu();
     let short = name.get(..99).unwrap_or(name);
     if let Some(field) = header.as_old_mut().name.get_mut(..short.len()) {
         field.copy_from_slice(short);
     }
-    header.set_mode(0o644);
+    header.set_mode(mode);
     header.set_uid(0);
     header.set_gid(0);
     header.set_size(size);
@@ -706,22 +710,30 @@ fn padding(size: u64) -> usize {
 
 /// The headers that come before a file of `name` and `size` in an archive.
 #[must_use]
-pub fn file_header(name: &str, size: u64, modified: u64) -> Vec<u8> {
-    entry_header(name, EntryType::Regular, size, modified)
+pub(crate) fn file_header(name: &str, size: u64, modified: u64, mode: u32) -> Vec<u8> {
+    entry_header(name, EntryType::Regular, size, modified, mode)
 }
 
 /// The headers that come before an entry of `name`, `kind` and `size` in an archive.
-pub(crate) fn entry_header(name: &str, kind: EntryType, size: u64, modified: u64) -> Vec<u8> {
+pub(crate) fn entry_header(
+    name: &str,
+    kind: EntryType,
+    size: u64,
+    modified: u64,
+    mode: u32,
+) -> Vec<u8> {
     let bytes = name.as_bytes();
     let mut out = Vec::with_capacity(3 * BLOCK);
     if bytes.len() > 99 {
         let long = u64::try_from(bytes.len() + 1).unwrap_or(u64::MAX);
-        out.extend_from_slice(header(b"././@LongLink", long, EntryType::GNULongName, 0).as_bytes());
+        out.extend_from_slice(
+            header(b"././@LongLink", long, EntryType::GNULongName, 0, 0o644).as_bytes(),
+        );
         out.extend_from_slice(bytes);
         out.push(0);
         out.resize(out.len() + padding(long), 0);
     }
-    out.extend_from_slice(header(bytes, size, kind, modified).as_bytes());
+    out.extend_from_slice(header(bytes, size, kind, modified, mode).as_bytes());
     out
 }
 
@@ -770,7 +782,7 @@ async fn read_block(
 }
 
 /// Reads the headers of the archive's first entry, skipping pax and GNU long name entries; its
-/// type flag and size. `None` when the stream ends before a header.
+/// type flag and size.
 async fn first_entry(
     input: &mut (impl AsyncRead + Unpin + ?Sized),
 ) -> Result<(u8, u64), FileError> {
@@ -1091,13 +1103,16 @@ fn batches(paths: &[FilePath]) -> Vec<&[FilePath]> {
     let mut start = 0;
     let mut bytes = 0;
     for (index, path) in paths.iter().enumerate() {
-        if index > start && (index - start >= STAT_BATCH || bytes + path.0.len() > STAT_BATCH_BYTES)
-        {
+        let cost = "&command=".len()
+            + form_urlencoded::byte_serialize(path.as_str().as_bytes())
+                .map(str::len)
+                .sum::<usize>();
+        if index > start && (index - start >= STAT_BATCH || bytes + cost > STAT_BATCH_BYTES) {
             out.extend(paths.get(start..index));
             start = index;
             bytes = 0;
         }
-        bytes += path.0.len() + 1;
+        bytes += cost;
     }
     if start < paths.len() {
         out.extend(paths.get(start..));
@@ -1142,14 +1157,26 @@ async fn stat_batch(
 ///
 /// # Errors
 ///
-/// When `stat` is missing, or the stream cannot be opened.
+/// When the command fails or its answer does not describe this path.
 pub async fn stat(target: Target<'_>, path: &FilePath) -> Result<Option<Stat>, FileError> {
-    let paths = [path.clone()];
-    Ok(stat_all(target, &paths, false)
-        .await?
-        .into_iter()
-        .flatten()
-        .next())
+    let command = stat_command(std::slice::from_ref(path), false);
+    let output = run(target, &command, usize::MAX).await?;
+    match output.status {
+        ExitStatus::Exited(0) => parse_stat_line(&output.stdout, path.as_str().as_bytes())
+            .filter(|(_, rest)| rest.is_empty())
+            .map(|(stat, _)| Some(stat))
+            .ok_or_else(|| FileError::Protocol(format!("invalid stat result for {path}"))),
+        ExitStatus::Exited(1)
+            if output.stdout.is_empty()
+                && output.stderr.starts_with("stat:")
+                && output.stderr.ends_with(": No such file or directory") =>
+        {
+            Ok(None)
+        }
+        ExitStatus::Failed(message) if output.stderr.is_empty() => Err(FileError::failed(message)),
+        ExitStatus::Exited(_) | ExitStatus::Failed(_) => Err(FileError::failed(output.stderr)),
+        ExitStatus::CommandNotFound => Err(not_found(&command)),
+    }
 }
 
 /// `path` with every link in it resolved.
@@ -1247,27 +1274,28 @@ pub async fn download(
     let command = pack_command(path).ok_or(FileError::NotAFile(EntryKind::Directory))?;
     let ExecStream {
         input,
-        mut output,
+        output,
         error,
         exit,
     } = open(target, &command).await?;
     drop(input);
     let errors = tokio::spawn(read_error(error));
-    let header = first_entry(&mut output).await;
-    let (flag, size) = match header {
-        Ok(found) => found,
-        Err(protocol) => {
-            // An archive that never started: the command failed or is missing.
-            let stderr = errors.await.unwrap_or_default();
-            return Err(match exit.await {
-                ExitStatus::CommandNotFound => not_found(&command),
-                ExitStatus::Exited(0) => protocol,
-                ExitStatus::Exited(_) | ExitStatus::Failed(_) => {
-                    FileError::failed(error_text(&stderr))
-                }
-            });
-        }
-    };
+    let mut output = BufReader::new(output);
+    if output
+        .fill_buf()
+        .await
+        .map_err(|e| FileError::Protocol(e.to_string()))?
+        .is_empty()
+    {
+        let stderr = errors.await.unwrap_or_default();
+        return Err(match exit.await {
+            ExitStatus::CommandNotFound => not_found(&command),
+            ExitStatus::Exited(0) => FileError::Protocol("the archive is empty".to_owned()),
+            ExitStatus::Failed(message) if stderr.is_empty() => FileError::failed(message),
+            ExitStatus::Exited(_) | ExitStatus::Failed(_) => FileError::failed(error_text(&stderr)),
+        });
+    }
+    let (flag, size) = first_entry(&mut output).await?;
     match entry_kind(flag) {
         EntryKind::File => {}
         kind @ (EntryKind::Directory | EntryKind::Link | EntryKind::Other) => {
@@ -1380,7 +1408,18 @@ pub async fn upload<E: std::fmt::Display + Send>(
     folder: &FilePath,
     name: &str,
     size: u64,
+    body: Pin<Box<dyn Stream<Item = Result<Vec<u8>, E>> + Send + '_>>,
+) -> Result<(), FileError> {
+    upload_with_mode(target, folder, name, size, body, 0o644).await
+}
+
+async fn upload_with_mode<E: std::fmt::Display + Send>(
+    target: Target<'_>,
+    folder: &FilePath,
+    name: &str,
+    size: u64,
     mut body: Pin<Box<dyn Stream<Item = Result<Vec<u8>, E>> + Send + '_>>,
+    mode: u32,
 ) -> Result<(), FileError> {
     if !valid_name(name) {
         return Err(FileError::Protocol(format!("{name:?} is not a name")));
@@ -1390,14 +1429,14 @@ pub async fn upload<E: std::fmt::Display + Send>(
         mut input,
         output,
         error,
-        mut exit,
+        exit,
     } = open(target, &command).await?;
     let modified = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let write = async {
         input
-            .write_all(&file_header(name, size, modified))
+            .write_all(&file_header(name, size, modified, mode))
             .await
             .map_err(|e| FileError::failed(e.to_string()))?;
         let mut sent = 0_u64;
@@ -1428,15 +1467,7 @@ pub async fn upload<E: std::fmt::Display + Send>(
         drop(input);
         Ok(())
     };
-    let sending = async {
-        tokio::select! {
-            biased;
-            written = write => (exit.await, written),
-            // Nobody reads the input now, so a write would wait forever. `tar` exits with 0 only
-            // after it has read the whole file.
-            status = &mut exit => (status, Ok(())),
-        }
-    };
+    let sending = write_until_exit(exit, write);
     let ((status, written), _, stderr) =
         tokio::join!(sending, read_error(output), read_error(error));
     // A missing tar or a failed unpack says more than the broken pipe it leaves the writer.
@@ -1477,7 +1508,7 @@ pub async fn replace<E: std::fmt::Display + Send>(
         .split_once(' ')
         .ok_or_else(|| FileError::Protocol(format!("stat printed {rights:?}")))?;
     let written = async {
-        upload(target, &folder, &name, size, body).await?;
+        upload_with_mode(target, &folder, &name, size, body, 0o600).await?;
         match succeed(target, &owner_command(&beside, owner), 0).await {
             Ok(_)
             | Err(FileError::Failed {
@@ -1655,15 +1686,15 @@ pub async fn remove(target: Target<'_>, path: &FilePath) -> Result<(), FileError
     succeed(target, &remove_command(path), 0).await.map(drop)
 }
 
-/// Reads one tar archive of a single file from `input`: its name and contents. For the in-memory
-/// cluster and tests.
+/// Reads the name, contents and mode of a single file for the in-memory cluster.
 ///
 /// # Errors
 ///
 /// When the archive is not one file.
-pub async fn read_archive(
+#[cfg(feature = "memory")]
+pub(crate) async fn read_archive(
     input: &mut (impl AsyncRead + Unpin + ?Sized),
-) -> Result<(String, Vec<u8>), FileError> {
+) -> Result<(String, Vec<u8>, u32), FileError> {
     let mut name = None;
     loop {
         let block = read_block(input).await?;
@@ -1686,7 +1717,10 @@ pub async fn read_archive(
         let name = name.unwrap_or_else(|| {
             String::from_utf8_lossy(short.get(..end).unwrap_or_default()).into_owned()
         });
-        return Ok((name, data));
+        let mode = Header::from_byte_slice(&block)
+            .mode()
+            .map_err(|e| FileError::Protocol(e.to_string()))?;
+        return Ok((name, data, mode));
     }
 }
 
@@ -1899,6 +1933,31 @@ mod tests {
     }
 
     #[test]
+    fn unicode_stat_batches_fit_the_exec_uri() {
+        let paths: Vec<_> = (0..95)
+            .map(|i| path(&format!("/data/{}{i:02}", "檔".repeat(80))))
+            .collect();
+        let request = kube::core::Request::new("/api/v1/namespaces/shop/pods".to_owned());
+        let split = batches(&paths);
+        for batch in &split {
+            let params = kube::api::AttachParams::default()
+                .container("web")
+                .stdin(true);
+            let exec = request
+                .exec("web", stat_command(batch, true), &params)
+                .unwrap();
+            let (_, paths) = exec
+                .uri()
+                .query()
+                .unwrap()
+                .split_once("&command=--")
+                .unwrap();
+            assert!(paths.len() <= STAT_BATCH_BYTES);
+        }
+        assert_eq!(split.concat(), paths);
+    }
+
+    #[test]
     fn stat_batches_keep_every_path_once_and_in_order() {
         let paths: Vec<FilePath> = (0..450).map(|i| path(&format!("/d/{i:0200}"))).collect();
         let split = batches(&paths);
@@ -1917,11 +1976,12 @@ mod tests {
         let long = "x".repeat(200);
         for name in ODD.iter().copied().chain([long.as_str()]) {
             let data = b"hello\0world".repeat(100);
-            let mut archive = file_header(name, data.len() as u64, 0);
+            let mut archive = file_header(name, data.len() as u64, 0, 0o644);
             archive.extend_from_slice(&data);
             archive.extend(archive_end(data.len() as u64));
             assert_eq!(archive.len() % BLOCK, 0);
-            let (read, contents) = read_archive(&mut archive.as_slice()).await.unwrap();
+            let (read, contents, mode) = read_archive(&mut archive.as_slice()).await.unwrap();
+            assert_eq!(mode, 0o644);
             assert_eq!(read, name);
             assert_eq!(contents, data);
             let (kind, size) = first_entry(&mut archive.as_slice()).await.unwrap();
@@ -1937,7 +1997,7 @@ mod tests {
 
     #[test]
     fn a_header_reads_back_and_a_wrong_checksum_is_refused() {
-        let mut block = *header(b"a.txt", 5, EntryType::Regular, 0).as_bytes();
+        let mut block = *header(b"a.txt", 5, EntryType::Regular, 0, 0o644).as_bytes();
         assert_eq!(parse_header(&block).unwrap(), (b'0', 5));
         if let Some(byte) = block.get_mut(0) {
             *byte = b'b';
@@ -1963,6 +2023,10 @@ mod tests {
             (
                 "mkdir: cannot create directory '/d/x': File exists",
                 Failure::Exists,
+            ),
+            (
+                "stat: cannot stat '/data': Permission denied",
+                Failure::PermissionDenied,
             ),
             ("weird", Failure::Other),
         ] {

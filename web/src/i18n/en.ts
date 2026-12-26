@@ -6916,7 +6916,7 @@ export const en = {
   "files.saved": (name: string) => `Saved ${name}`,
   "files.unsaved": (name: string) => `${name} hasn't been saved`,
   "files.leaveBody": "If you leave, you'll lose your changes.",
-  "files.outOfReach": "Couldn't read these files",
+  "files.outOfReach": "Can't open this folder here",
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
@@ -6943,7 +6943,7 @@ export const en = {
   "files.keyElsewhere": (name: string) =>
     `This file can't be edited here. Open ${name} to view all its contents.`,
   "files.viaDebug": (name: string) =>
-    `The image has no tar, so only its mounted files can be browsed, through debug container ${name}.`,
+    `The image has no tar. Only files mounted in the debug container ${name} are available.`,
   "files.note.claim": (name: string) => `On disk ${name}, kept when the replica is replaced`,
   "files.note.configMap": (name: string) => `From config file ${name}, shared by all replicas`,
   "files.note.secret": (name: string) => `From secret ${name}, shared by all replicas`,
@@ -6979,9 +6979,8 @@ export const en = {
   "bucketFiles.refusedWhat": (bucket: string) => `Browsing the files in ${bucket}`,
   "sentence.files.kernel": () => "/proc, /sys and /dev are kernel interfaces, not ordinary files.",
   "sentence.files.kernel.fix": () => "Read them in the terminal.",
-  "sentence.files.imageUnreachable": (p: P) =>
-    `${p.path} is in the image's own files, which the debug container doesn't reach.`,
-  "sentence.files.imageUnreachable.fix": () => "Only mounted files can be read through it.",
+  "sentence.files.imageUnreachable": (p: P) => `The debug container can't reach ${p.path}.`,
+  "sentence.files.imageUnreachable.fix": () => "Choose a folder mounted in the debug container.",
   "sentence.files.secret": (p: P) => `This file is mounted from the secret ${p.secret}.`,
   "sentence.files.secret.fix": () => "Read its value in the secret's editor, after revealing it.",
   "sentence.files.configMapReadOnly": (p: P) => `These files come from config file ${p.object}.`,

@@ -137,7 +137,7 @@ function placesOf(
   current: string,
   onOpen: (path: string, mount?: Mount) => void,
 ): Place[] {
-  const mounts = files.mounts.filter((m) => m.path !== "/")
+  const mounts = files.mounts.filter((m) => m.path !== "/" && !outOfReach(files, m.path))
   const inside = files.reader.kind === "container"
   const program = inside ? files.workingDir : undefined
   const place = (path: string, mark: Place["mark"], mount?: Mount): Place => ({

@@ -179,6 +179,15 @@ impl Place {
         self.scope.path(path).map_err(|p| ApiError::from(*p))
     }
 
+    async fn folder(&mut self, path: Option<&str>) -> Result<FilePath, ApiError> {
+        let folder = self.path(path)?;
+        if self.scope.reachable.is_none() {
+            return Ok(folder);
+        }
+        let [real] = real_places(self, Follow::Read, [&folder]).await?;
+        Ok(real)
+    }
+
     fn readable(&self, path: &FilePath, real: &FilePath) -> Result<(), ApiError> {
         self.scope
             .readable(path, real)
@@ -460,8 +469,8 @@ pub(crate) async fn list(
     RawQuery(query): RawQuery,
 ) -> Result<Json<FileList>, ApiError> {
     let query = Query::parse(query.as_deref());
-    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
-    let folder = place.path(query.path.as_deref())?;
+    let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let folder = place.folder(query.path.as_deref()).await?;
     let listing = files::list(
         place.target(),
         &folder,
@@ -500,10 +509,10 @@ pub(crate) async fn search(
                 "`filter` must be a part of a name, without `/`.",
             )
         })?;
-    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
-    let folder = place.path(query.path.as_deref())?;
+    let mut place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let folder = place.folder(query.path.as_deref()).await?;
     let mounts = &place.scope.mounts;
-    let hidden = |path: &FilePath| is_kubelets(mounts, path);
+    let hidden = |path: &FilePath| !place.scope.reaches(path) || is_kubelets(mounts, path);
     let found = files::search(place.target(), &folder, &text, MAX_MATCHES, hidden)
         .await
         .map_err(|e| place.problem(e, &folder))?;
@@ -540,7 +549,9 @@ async fn real_places<const N: usize>(
             place.scope = scope;
             found
         }
-        Err(FileError::CommandNotFound(_)) if follow == Follow::Write => {
+        Err(FileError::CommandNotFound(_))
+            if follow == Follow::Write && place.scope.reachable.is_none() =>
+        {
             return Ok(paths.map(Clone::clone));
         }
         Err(FileError::CommandNotFound(_)) => [const { None }; N],
@@ -556,9 +567,9 @@ async fn real_places<const N: usize>(
                 .await
                 .map_err(|e| place.problem(e, path))?,
         };
-        if follow != Follow::Read
-            && let Some(name) = path.name()
-        {
+        if follow == Follow::Read {
+            place.path(Some(real.as_str()))?;
+        } else if let Some(name) = path.name() {
             let entry = real.join(name);
             *real = place.path(entry.as_ref().map(FilePath::as_str))?;
         }
@@ -905,9 +916,14 @@ async fn transfer(
     }
     // The kubelet's files are links into a folder of its own, which would not come along.
     let source = match mount_of(&place.scope.mounts, &real_from).map(|m| m.kind) {
-        Some(FileMountKind::ConfigMap) => files::resolve(place.target(), &real_from)
-            .await
-            .map_err(|e| place.problem(e, &from))?,
+        Some(FileMountKind::ConfigMap) => {
+            let resolved = files::resolve(place.target(), &real_from)
+                .await
+                .map_err(|e| place.problem(e, &from))?;
+            place.path(Some(resolved.as_str()))?;
+            place.readable(&real_from, &resolved)?;
+            resolved
+        }
         Some(
             FileMountKind::Claim
             | FileMountKind::Secret

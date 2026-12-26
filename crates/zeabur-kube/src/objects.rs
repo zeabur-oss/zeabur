@@ -430,10 +430,11 @@ async fn request_list(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: Option<&str>,
+    params: &ListParams,
 ) -> Result<RawList, kube::Error> {
     let path = DynamicObject::url_path(&resource.api_resource(), namespace);
     let request = Request::new(path)
-        .list(&ListParams::default())
+        .list(params)
         .map_err(kube::Error::BuildRequest)?;
     let body = client.request_text(request).await?.into_bytes();
     Ok(RawList::new(resource, body))
@@ -575,7 +576,7 @@ pub(crate) async fn list_objects(
     resource: &ResourceRef,
     namespace: Option<&str>,
 ) -> Result<Option<Vec<DynamicObject>>, ClusterError> {
-    match request_list(client, resource, namespace).await {
+    match request_list(client, resource, namespace, &ListParams::default()).await {
         Ok(list) => Ok(Some(list.objects()?)),
         Err(error) => absent_or_not_installed(client, resource, error).await,
     }
@@ -587,8 +588,9 @@ pub(crate) async fn list_raw(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: Option<&str>,
+    params: &ListParams,
 ) -> Result<RawList, ClusterError> {
-    Ok(request_list(client, resource, namespace).await?)
+    Ok(request_list(client, resource, namespace, params).await?)
 }
 
 /// The metadata of the objects of a built-in kind that carry `key=value` (see

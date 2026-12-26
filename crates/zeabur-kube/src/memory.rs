@@ -1761,6 +1761,26 @@ impl Cluster for MemoryCluster {
         })
     }
 
+    fn list_raw_labelled<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        key: &'a str,
+        value: &'a str,
+    ) -> Answer<'a, RawList> {
+        Box::pin(async move {
+            let mut items = self.list_raw(resource, namespace).await?.objects()?;
+            items.retain(|o| {
+                o.metadata
+                    .labels
+                    .as_ref()
+                    .and_then(|l| l.get(key))
+                    .is_some_and(|v| v == value)
+            });
+            RawList::of(resource, &items)
+        })
+    }
+
     fn list_labelled<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -1770,17 +1790,10 @@ impl Cluster for MemoryCluster {
     ) -> Answer<'a, Vec<ObjectMeta>> {
         Box::pin(async move {
             Ok(self
-                .list_raw(resource, namespace)
+                .list_raw_labelled(resource, namespace, key, value)
                 .await?
                 .objects()?
                 .into_iter()
-                .filter(|o| {
-                    o.metadata
-                        .labels
-                        .as_ref()
-                        .and_then(|l| l.get(key))
-                        .is_some_and(|v| v == value)
-                })
                 .map(|o| {
                     let mut metadata = o.metadata;
                     hide_metadata(resource, &mut metadata);

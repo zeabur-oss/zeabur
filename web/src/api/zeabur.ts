@@ -9585,7 +9585,7 @@ export type FileEntry = {
   /** Its name. */
   name: string
   /**
-   * Its size in bytes; absent for a folder, and in a Secret's volume.
+   * Size in bytes for regular files outside Secret volumes. Links omit the size.
    * @minimum 0
    * @nullable
    */
