@@ -190,8 +190,8 @@ mod tests {
             &self,
             _args: Vec<String>,
             _beside: Option<Vec<String>>,
-        ) -> Result<Option<String>, AppError> {
-            Err(AppError::NoKubectl)
+        ) -> Output<'_, Option<String>> {
+            Box::pin(std::future::ready(Err(AppError::NoKubectl)))
         }
     }
 

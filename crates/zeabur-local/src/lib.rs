@@ -257,8 +257,8 @@ mod tests {
             &self,
             _args: Vec<String>,
             _beside: Option<Vec<String>>,
-        ) -> Result<Option<String>, own_terminal::AppError> {
-            Err(own_terminal::AppError::NoKubectl)
+        ) -> own_terminal::Output<'_, Option<String>> {
+            Box::pin(std::future::ready(Err(own_terminal::AppError::NoKubectl)))
         }
     }
 

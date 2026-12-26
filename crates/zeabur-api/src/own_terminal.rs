@@ -67,15 +67,16 @@ pub enum AppError {
     Failed(String),
 }
 
-/// What [`App::kubectl`] returns: the standard output.
-pub type Output<'a> = Pin<Box<dyn Future<Output = Result<String, AppError>> + Send + 'a>>;
+/// What an [`App`] answers once it is done; for [`App::kubectl`] the standard output.
+pub type Output<'a, T = String> = Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
 
 /// The programs of the person's computer. Zeabur Desktop gives one.
 pub trait App: Send + Sync {
     /// Runs `kubectl` with `args` and waits for it.
     fn kubectl(&self, args: Vec<String>) -> Output<'_>;
 
-    /// Opens the person's terminal app, which runs `kubectl` with `args`. Answers the name of the
+    /// Opens the person's terminal app, which runs `kubectl` with `args`, and waits until it
+    /// opened or failed. Answers the name of the
     /// app they chose when it is not installed any more and another one opened.
     ///
     /// `beside` are the arguments of a second `kubectl`, whose input ends when the first one does,
@@ -84,11 +85,7 @@ pub trait App: Send + Sync {
     /// # Errors
     ///
     /// When there is no `kubectl` or no terminal app, or it does not start.
-    fn open(
-        &self,
-        args: Vec<String>,
-        beside: Option<Vec<String>>,
-    ) -> Result<Option<String>, AppError>;
+    fn open(&self, args: Vec<String>, beside: Option<Vec<String>>) -> Output<'_, Option<String>>;
 }
 
 /// The person's own terminal, where Zeabur runs on their computer.
@@ -150,12 +147,12 @@ impl OwnTerminal {
     }
 
     /// Opens `kubectl` with `args`, or answers the command.
-    fn open(&self, args: Vec<String>, debug: bool) -> TerminalOpened {
+    async fn open(&self, args: Vec<String>, debug: bool) -> TerminalOpened {
         let args = self.args(args);
         let Some(app) = &self.app else {
             return command(&args, WhyCommand::Browser);
         };
-        match app.open(args.clone(), None) {
+        match app.open(args.clone(), None).await {
             Ok(missing_app) => TerminalOpened::Opened {
                 debug,
                 missing_app,
@@ -212,6 +209,7 @@ impl OwnTerminal {
                 self.args(server_terminal::enter(&pod)),
                 Some(self.args(server_terminal::leave(&pod))),
             )
+            .await
             .map_err(|error| Ok(not_opened(error, &by_hand)))
         }
         .await;
@@ -357,7 +355,7 @@ pub(crate) async fn open(
             } else {
                 exec_args(&project, &pod, &container, &shell)
             };
-            own.open(args, debug)
+            own.open(args, debug).await
         }
         OpenTerminal::Database {
             project,
@@ -369,7 +367,7 @@ pub(crate) async fn open(
                 database_shell(&state, cluster, &named(&project)?, &provider, &name).await?;
             let pod = pod.unwrap_or(shell.pod);
             let args = exec_args(&project, &named(&pod)?, &shell.container, &shell.command);
-            own.open(args, false)
+            own.open(args, false).await
         }
         OpenTerminal::Server { node } => {
             crate::cluster::require_admin(cluster, "a server terminal", server_terminal::ROOT)
@@ -554,10 +552,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn paths_and_contexts_with_spaces_and_quotes_stay_one_word_each() {
+    #[tokio::test]
+    async fn paths_and_contexts_with_spaces_and_quotes_stay_one_word_each() {
         let own = own("/Users/a b/it's/config", "prod; rm -rf ~");
-        let opened = own.open(exec_args("shop", "web-1", "web", &words(["sh"])), false);
+        let opened = own
+            .open(exec_args("shop", "web-1", "web", &words(["sh"])), false)
+            .await;
         assert_eq!(
             opened,
             TerminalOpened::Command {

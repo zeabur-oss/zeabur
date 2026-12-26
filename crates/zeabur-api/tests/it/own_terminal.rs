@@ -55,19 +55,16 @@ mod tests {
             &self,
             args: Vec<String>,
             beside: Option<Vec<String>>,
-        ) -> Result<Option<String>, AppError> {
-            if let Some(error) = &self.broken {
-                return Err(error.clone());
-            }
-            self.opened
-                .lock()
-                .map_err(|e| AppError::Failed(e.to_string()))?
-                .push(args);
-            *self
-                .beside
-                .lock()
-                .map_err(|e| AppError::Failed(e.to_string()))? = beside;
-            Ok(self.missing_app.clone())
+        ) -> Output<'_, Option<String>> {
+            let opened = self.broken.clone().map_or_else(
+                || {
+                    self.opened.lock().unwrap().push(args);
+                    *self.beside.lock().unwrap() = beside;
+                    Ok(self.missing_app.clone())
+                },
+                Err,
+            );
+            Box::pin(std::future::ready(opened))
         }
     }
 

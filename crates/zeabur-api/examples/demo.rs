@@ -123,7 +123,7 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
-use zeabur_api::own_terminal::{App, AppError, Kubectl, Output, OwnTerminal};
+use zeabur_api::own_terminal::{App, Kubectl, Output, OwnTerminal};
 use zeabur_core::problem::{Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
@@ -5291,12 +5291,8 @@ impl App for FakeApp {
         Box::pin(std::future::ready(Ok(said.to_owned())))
     }
 
-    fn open(
-        &self,
-        _args: Vec<String>,
-        _beside: Option<Vec<String>>,
-    ) -> Result<Option<String>, AppError> {
-        Ok(None)
+    fn open(&self, _args: Vec<String>, _beside: Option<Vec<String>>) -> Output<'_, Option<String>> {
+        Box::pin(std::future::ready(Ok(None)))
     }
 }
 

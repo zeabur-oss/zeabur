@@ -18,9 +18,13 @@
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
+#[cfg(any(target_os = "linux", all(unix, test)))]
+use std::process::Child;
 use std::process::{Command, Stdio};
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(any(target_os = "linux", all(unix, test)))]
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager as _, State};
@@ -206,18 +210,13 @@ impl OwnApp for Own {
         Box::pin(async move { ran.await.map_err(|e| AppError::Failed(e.to_string()))? })
     }
 
-    fn open(
-        &self,
-        args: Vec<String>,
-        beside: Option<Vec<String>>,
-    ) -> Result<Option<String>, AppError> {
+    fn open(&self, args: Vec<String>, beside: Option<Vec<String>>) -> Output<'_, Option<String>> {
         let app = self.0.state::<App>();
-        start(
-            &environment(&app),
-            chosen(&app).as_deref(),
-            &args,
-            beside.as_deref(),
-        )
+        let (env, chosen) = (environment(&app), chosen(&app));
+        let started = tauri::async_runtime::spawn_blocking(move || {
+            start(&env, chosen.as_deref(), &args, beside.as_deref())
+        });
+        Box::pin(async move { started.await.map_err(|e| AppError::Failed(e.to_string()))? })
     }
 }
 
@@ -349,7 +348,7 @@ fn open(
         .chain(KNOWN)
         .find_map(|app| Some((app, find(env, app.id)?)))
         .ok_or(AppError::NoTerminal)?;
-    let mut child = Command::new(program)
+    let child = Command::new(program)
         .args(app.before)
         .args(["/bin/sh".as_ref(), script.as_os_str()])
         .envs(env.vars())
@@ -358,9 +357,38 @@ fn open(
         .stderr(Stdio::null())
         .spawn()
         .map_err(failed)?;
-    // Some terminals stay until their window closes.
-    std::thread::spawn(move || child.wait());
+    opened(child, app.id, script, PATIENCE)?;
     Ok(chosen.filter(|_| own != Some(app)).map(|(id, _)| name(id)))
+}
+
+/// How long a terminal app may take before its script runs.
+#[cfg(target_os = "linux")]
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// Waits until the terminal `child` runs `script`, whose first step is to delete itself. Fails when
+/// `child` fails before that, such as without a display. After `patience` the terminal counts as
+/// opened: a slow one is no failure.
+#[cfg(any(target_os = "linux", all(unix, test)))]
+fn opened(
+    mut child: Child,
+    program: &str,
+    script: &std::path::Path,
+    patience: Duration,
+) -> Result<(), AppError> {
+    let began = Instant::now();
+    while script.exists() && began.elapsed() < patience {
+        // Some apps end at once with success and leave the window to a service of theirs.
+        if let Some(status) = child.try_wait().map_err(failed)?
+            && !status.success()
+            && script.exists()
+        {
+            return Err(failed(format!("{program} ended with {status}")));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Other apps stay until their window closes.
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// Windows gives a console program that a window starts a new window of the default terminal. What
@@ -583,6 +611,32 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&left).unwrap(), "left\n");
             std::fs::remove_file(&left).unwrap();
         }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_terminal_that_fails_before_its_script_runs_has_not_opened() {
+        let folder = folder("opened");
+        let script = folder.join("script");
+        let ran = |terminal: &str, patience| {
+            std::fs::write(&script, "").unwrap();
+            let child = Command::new("/bin/sh")
+                .args(["-c", terminal, "sh"])
+                .arg(&script)
+                .spawn()
+                .unwrap();
+            opened(child, "xterm", &script, patience)
+        };
+        let long = Duration::from_secs(30);
+        assert_eq!(
+            ran("exit 1", long),
+            Err(failed("xterm ended with exit status: 1"))
+        );
+        // Its script ran, whatever it ends with; also when a service opens the window later.
+        assert_eq!(ran("rm \"$1\"; exit 1", long), Ok(()));
+        assert_eq!(ran("(sleep 0.2; rm \"$1\") & exit 0", long), Ok(()));
+        // Slow, and not known to have failed.
+        assert_eq!(ran("sleep 1", Duration::from_millis(50)), Ok(()));
         std::fs::remove_dir_all(folder).unwrap();
     }
 
