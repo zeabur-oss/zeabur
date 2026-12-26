@@ -123,7 +123,7 @@ When backups fail, the top still says how far back you can restore, and that dat
 2. Change what you need. To keep the keys, leave **Access key ID** and **Secret access key** empty. To replace them, type both, or choose a shared storage location to copy its keys. For PostgreSQL and MySQL, the region is saved with the keys, so leave **Region** empty to keep it.
 3. Select **Change backups**, check the changes, then apply them.
 
-Moving to another bucket, folder or endpoint leaves earlier backups where they are, and restoring from them needs the old settings. For PostgreSQL, restoring to a point in time from the new storage location works after the next scheduled backup.
+Moving to another bucket, folder or endpoint leaves earlier backups where they are. MySQL, MariaDB and MongoDB backups can still be restored from there if the current access keys can read that location. MySQL also uses the current region. Earlier PostgreSQL backups need the old settings. For PostgreSQL, restoring to a point in time from the new storage location works after the next scheduled backup.
 
 **Turn off backups** in the same form stops the schedule and the database stops sending backups to the bucket. The keys secret `<name>-backups-s3` stays, and so do the backups already in the bucket. PostgreSQL and MariaDB keep their schedule paused, so you can still **Restore** from their backups. MySQL keeps its BackupPolicy, and MOCO removes the backup CronJob. To turn backups on again, fill in the form under **Set up backups**. It starts from the earlier settings and keeps the saved keys when you leave them empty.
 
@@ -134,7 +134,7 @@ Moving to another bucket, folder or endpoint leaves earlier backups where they a
 
 ### Choose a restore source
 
-Go to the original database's **Backups** and select **Restore**. PostgreSQL can go back to **Any time** in the range shown. After the database moves to another replica or its backup settings change, some changes may not be backed up until the next backup finishes. The form says when this affects the time you chose. If that restore fails, choose a backup. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**.
+Go to the original database's **Backups** and select **Restore**. PostgreSQL can go back to **Any time** in the range shown. After the database moves to another replica or its backup settings change, some changes may not be backed up until the next backup finishes. The form says when this affects the time you chose. If that restore fails, choose a backup. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**. For a backup in an earlier storage location, the form shows where it is and which secret holds the keys.
 
 Enter an unused **New database name**, read **What happens**, select **Start restore**, then apply the changes.
 
@@ -145,7 +145,7 @@ The new database uses the original database's CPU and memory and contains data a
 
 ### Check the restored data
 
-The original database's **Backups** tab shows how the restore is going. When it's done, select **Open database** and use its connection details to check the data. MongoDB restores reuse the original database's user secrets, so keep both the backup and the related secrets. If a MongoDB restore fails, the **Backups** tab shows the reason. To restore the same backup into the new database again, select **Try again**, check the changes and apply them.
+The original database's **Backups** tab shows how the restore is going. When it's done, select **Open database** and use its connection details to check the data. MongoDB restores reuse the original database's user secrets, so keep both the backup and the related secrets. If a MongoDB restore fails, the **Backups** tab shows the reason. To restore the same backup into the new database again, select **Try again**, check the changes and apply them. When a PostgreSQL or MySQL restore fails, the tab says so. Delete the new database and restore again. MariaDB can also show a failed restore as done, so make sure the data is there before you switch services.
 
 </Step>
 <Step>

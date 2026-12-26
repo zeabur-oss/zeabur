@@ -66,7 +66,7 @@ export function DatabaseRestore({
       project={project}
       name={database.name}
       moments={points.map((p) => ({ id: p.backup, at: p.time, place: p.place }))}
-      place={database.backups.store?.destination}
+      place={database.backups.store?.destination ?? undefined}
       range={recoveryRange(database)}
       start={start}
       note={(_backup, time) => {
@@ -77,7 +77,7 @@ export function DatabaseRestore({
         backup?.place ? (
           <RestoreSource
             place={backup.place}
-            secret={database.backups.store?.secretName}
+            secret={database.backups.store?.secretName ?? undefined}
             note={t("restore.db.earlierKeys", database.name)}
           />
         ) : null
