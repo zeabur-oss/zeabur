@@ -1,7 +1,7 @@
 import { copyText } from "@/lib/copy"
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { useState, type RefObject } from "react"
+import { useRef, useState, type RefObject } from "react"
 import { toast } from "sonner"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
@@ -50,14 +50,30 @@ const hasReplicas = ({ schedule, replicas, pods }: Service) =>
 
 /** The list of replicas, which the count opens, and on a phone the menu while it has the count. */
 export function useReplicasList(service: Service, menu: RefObject<HTMLElement | null>) {
-  const [open, setOpen] = useState<"count" | "menu">()
+  const [open, setOpen] = useState(false)
+  const fromMenu = useRef(false)
+  const popup = useRef<HTMLDivElement>(null)
   return {
     shown: hasReplicas(service),
-    open: open !== undefined,
-    toggle: (next: boolean) => setOpen(next ? "count" : undefined),
-    openFromMenu: () => setOpen("menu"),
-    /** Where the keyboard goes on close; the count is hidden while the menu has it. */
-    finalFocus: () => (open === "menu" ? menu.current : true),
+    open,
+    popup,
+    toggle: (next: boolean) => {
+      if (next) fromMenu.current = false
+      setOpen(next)
+    },
+    openFromMenu: () => {
+      fromMenu.current = true
+      setOpen(true)
+    },
+    /**
+     * Where the keyboard goes once the list is gone: to what opened it, but not when the person is
+     * already somewhere else, such as in a menu that would close.
+     */
+    finalFocus: () => {
+      const now = document.activeElement
+      if (now !== document.body && !popup.current?.contains(now)) return false
+      return fromMenu.current ? menu.current : true
+    },
   }
 }
 
@@ -65,7 +81,7 @@ export function useReplicasList(service: Service, menu: RefObject<HTMLElement | 
 export function ReplicasMenu({
   project,
   service,
-  list: { shown, open, toggle: setOpen, finalFocus },
+  list: { shown, open, popup, toggle: setOpen, finalFocus },
   onTab,
 }: {
   project: string
@@ -108,6 +124,7 @@ export function ReplicasMenu({
           <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
         </PopoverTrigger>
         <PopoverContent
+          ref={popup}
           align="end"
           aria-label={t("pod.pods")}
           finalFocus={finalFocus}

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { expect, openMore, pageBar, readOnly, test } from "../fixtures"
+import { expect, openMore, openReplicas, pageBar, readOnly, test } from "../fixtures"
 
 const web = "/projects/shop/services/Deployment/web"
 const crasher = "/projects/lab/services/Deployment/crasher"
@@ -101,6 +101,24 @@ test("on a phone the domain opens the website and Restart is in the menu", async
   await expect(button(page, "Restart")).toHaveCount(0)
   await (await openMore(page)).getByRole("menuitem", { name: "Restart" }).click()
   await expect(page.getByRole("dialog", { name: "Restart web" })).toBeVisible()
+})
+
+test("a menu opened while the list of replicas closes keeps the keyboard", async ({ page }) => {
+  await page.goto(`${crasher}?tab=logs`)
+  // Slow enough that the menu is open before the list is gone.
+  await page.addStyleTag({
+    content: '[role="dialog"][data-ending-style] { transition: opacity 1s !important }',
+  })
+  const list = await openReplicas(page)
+  await list.getByRole("link", { name: "Logs from before the restart" }).first().click()
+  await page.getByRole("combobox", { name: "Run" }).click()
+  await expect(page.getByRole("option", { name: "Last hour" })).toBeVisible()
+  await expect(list).toBeHidden()
+  await expect(page.getByRole("option", { name: "Before the last restart" })).toBeFocused()
+  await page.keyboard.press("Escape")
+  await openReplicas(page)
+  await page.keyboard.press("Escape")
+  await expect(button(page, "0 of 1 replica ready")).toBeFocused()
 })
 
 test("on a phone Roll back stays in the bar, and the other steps are in the menu", async ({
