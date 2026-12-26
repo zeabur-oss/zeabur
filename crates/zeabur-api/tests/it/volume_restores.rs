@@ -14,6 +14,53 @@ mod tests {
 
     use crate::common::{app, send};
 
+    #[tokio::test]
+    async fn disks_share_lists_but_only_offer_their_own_snapshots() {
+        let cluster = k8up(vec![
+            schedule("http://seaweedfs:8333"),
+            snapshot(
+                "aaaaaaaa1111",
+                "2026-10-24T03:00:00Z",
+                "s3:http://seaweedfs:8333/backups/shop/data",
+                "/data/data",
+            ),
+        ]);
+        let rec = zeabur_kube::recording::Recording::new(cluster.clone());
+        let api = crate::support::TestApi::new(&rec).router();
+        let (status, found) = send(
+            &api,
+            "GET",
+            "/api/v1/projects/shop/volume-restores?claims=data,other",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        for call in [
+            "list_objects schedules.k8up.io shop",
+            "list_objects snapshots.k8up.io shop",
+            "list_objects restores.k8up.io shop",
+            "list statefulsets.apps shop",
+        ] {
+            assert_eq!(rec.tally().get(call), Some(&1), "{call}");
+        }
+        assert_eq!(
+            found["items"][0]["read"]["snapshots"][0]["id"], "aaaaaaaa1111",
+            "{found}"
+        );
+        assert_eq!(found["items"][1]["read"]["snapshots"], json!([]));
+        for item in found["items"].as_array().unwrap() {
+            let claim = item["claim"].as_str().unwrap();
+            let (_, one) = send(
+                &app(&cluster),
+                "GET",
+                &format!("/api/v1/projects/shop/volumes/{claim}/restores"),
+                None,
+            )
+            .await;
+            assert_eq!(item["read"], one);
+        }
+    }
+
     const SECRET_KEY: &str = "restic-bucket-secret";
 
     fn object(value: Value) -> DynamicObject {

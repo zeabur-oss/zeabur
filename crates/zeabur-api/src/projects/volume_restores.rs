@@ -2,6 +2,7 @@
 //!
 //! - `GET /projects/{p}/volumes/{claim}/restores`: the snapshots of the claim, its restores, and
 //!   whether it can be restored over.
+//! - `GET /projects/{p}/volume-restores`: the same for several disks of one project.
 //! - `POST /projects/{p}/volumes/{claim}/restores/plan`: the changes that restore one snapshot,
 //!   into a new claim or into the claim itself. Nothing is written. Only a claim that a
 //!   StatefulSet's claim template made is restored into itself: its service can use no other.
@@ -11,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
@@ -39,6 +40,9 @@ use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::snapshot;
+
+/// How many claims to read at a time.
+const CONCURRENCY: usize = 8;
 
 /// The annotations of a claim a restore makes: the claim and the snapshot it came from.
 const RESTORED_FROM: &str = "zeabur.com/restored-from";
@@ -147,20 +151,113 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path((project, claim)): Path<(String, String)>,
 ) -> Result<Json<VolumeRestores>, ApiError> {
-    let mut unreadable = Vec::new();
-    let found = k8up_objects(cluster.as_ref(), &project, &mut unreadable).await?;
+    let lists = lists(cluster.as_ref(), &project).await?;
+    Ok(Json(
+        of_claim(cluster.as_ref(), &project, &claim, &lists).await,
+    ))
+}
+
+/// What each disk can be restored from.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProjectVolumeRestores {
+    /// One answer per requested claim.
+    pub items: Vec<ClaimRestores>,
+}
+
+/// A claim and its restore options.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ClaimRestores {
+    /// The claim's name.
+    pub claim: String,
+    /// Its backups and restores.
+    pub read: VolumeRestores,
+}
+
+/// The restore options for the disks shown on the project's backups page.
+#[utoipa::path(get, path = "/api/v1/projects/{project}/volume-restores", tag = "projects",
+    operation_id = "listVolumeRestores",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("claims" = String, Query, description = "Claim names separated by commas")),
+    responses((status = 200, body = ProjectVolumeRestores), Problems<400>, Problems<403>))]
+pub(crate) async fn list(
+    Person(cluster): Person,
+    Path(project): Path<String>,
+    RawQuery(raw): RawQuery,
+) -> Result<Json<ProjectVolumeRestores>, ApiError> {
+    let names = form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes())
+        .find(|(key, _)| key == "claims")
+        .map_or_else(Default::default, |(_, names)| names);
+    let claims: BTreeSet<_> = names.split(',').collect();
+    if claims
+        .iter()
+        .any(|name| !zeabur_core::dns::is_dns_subdomain(name))
+    {
+        return Err(ApiError::from(Problem::new(
+            Kind::BadRequest,
+            "Give the disk names separated by commas.",
+        )));
+    }
+    let cluster = cluster.as_ref();
+    let lists = lists(cluster, &project).await?;
+    let mut items = Vec::new();
+    for part in claims.into_iter().collect::<Vec<_>>().chunks(CONCURRENCY) {
+        let reads = part
+            .iter()
+            .map(|claim| of_claim(cluster, &project, claim, &lists));
+        let answers = futures_util::future::join_all(reads).await;
+        items.extend(part.iter().zip(answers).map(|(claim, read)| ClaimRestores {
+            claim: (*claim).to_owned(),
+            read,
+        }));
+    }
+    Ok(Json(ProjectVolumeRestores { items }))
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "K8up reads schedules, snapshots and restores through the generic list path"
+)]
+struct Lists {
+    found: Result<[Vec<DynamicObject>; 3], Status>,
+    sets: Vec<StatefulSet>,
+    errors: Vec<Status>,
+}
+
+async fn lists(cluster: &dyn Cluster, project: &str) -> Result<Lists, ApiError> {
+    let mut errors = Vec::new();
+    let found = k8up_objects(cluster, project, &mut errors).await?;
+    let sets = match cluster.list::<StatefulSet>(Some(project)).await {
+        Ok(sets) => sets,
+        Err(error) => {
+            errors.push(crate::views::status_of(error));
+            Vec::new()
+        }
+    };
+    Ok(Lists {
+        found,
+        sets,
+        errors,
+    })
+}
+
+async fn of_claim(
+    cluster: &dyn Cluster,
+    project: &str,
+    claim: &str,
+    lists: &Lists,
+) -> VolumeRestores {
     let mut out = VolumeRestores {
         error: None,
         schedule: None,
-        over_claim: false,
+        over_claim: from_template(&lists.sets, claim),
         snapshots: Vec::new(),
         keys: None,
         restores: Vec::new(),
         restored_from: None,
-        errors: unreadable,
+        errors: lists.errors.clone(),
     };
     let own = match cluster
-        .find::<PersistentVolumeClaim>(Some(&project), &claim)
+        .find::<PersistentVolumeClaim>(Some(project), claim)
         .await
     {
         Ok(own) => own,
@@ -169,34 +266,30 @@ pub(crate) async fn get(
             None
         }
     };
-    match origin(cluster.as_ref(), &project, own.as_ref()).await {
+    match origin(cluster, project, own.as_ref()).await {
         Ok(from) => out.restored_from = from,
         Err(error) => out.errors.push(crate::views::status_of(error)),
     }
-    match cluster.list::<StatefulSet>(Some(&project)).await {
-        Ok(sets) => out.over_claim = from_template(&sets, &claim),
-        Err(error) => out.errors.push(crate::views::status_of(error)),
-    }
-    match found {
+    match &lists.found {
         Ok([schedules, snapshots, restores]) => {
-            let (restores, mut unread) = k8up::restores(&restores, &claim).partial();
+            let (restores, mut unread) = k8up::restores(restores, claim).partial();
             out.restores = restores;
-            let (schedules, odd) = k8up::schedules(&schedules).partial();
+            let (schedules, odd) = k8up::schedules(schedules).partial();
             unread.extend(odd);
-            let schedule = k8up::schedule_of(schedules, &claim);
+            let schedule = k8up::schedule_of(schedules, claim);
             let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
             let (snapshots, odd) =
-                k8up::snapshots(&snapshots, schedule.as_ref(), noted, &claim).partial();
+                k8up::snapshots(snapshots, schedule.as_ref(), noted, claim).partial();
             out.snapshots = snapshots;
             unread.extend(odd);
             out.schedule = schedule.and_then(|s| s.metadata.name);
             out.errors.extend(unread.iter().map(NotReadable::status));
         }
-        Err(error) => out.error = Some(error),
+        Err(error) => out.error = Some(error.clone()),
     }
     if out.schedule.is_none() && !out.snapshots.is_empty() {
-        let secret = k8up::schedule_name(&claim);
-        let exists = match cluster.find::<Secret>(Some(&project), &secret).await {
+        let secret = k8up::schedule_name(claim);
+        let exists = match cluster.find::<Secret>(Some(project), &secret).await {
             Ok(found) => Some(found.is_some()),
             Err(error) if error.is_refused() => None,
             Err(error) => {
@@ -206,7 +299,7 @@ pub(crate) async fn get(
         };
         out.keys = Some(SnapshotKeys { secret, exists });
     }
-    Ok(Json(out))
+    out
 }
 
 /// A restore of one snapshot of a claim.

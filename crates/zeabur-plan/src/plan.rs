@@ -75,6 +75,8 @@ pub struct Reads<'a> {
     pub file_modes: &'a BTreeMap<usize, i32>,
     /// The objects the request edits as YAML or deletes, as read.
     pub objects: &'a [Fetched],
+    /// The project's `BuildRun` objects, when the list was read.
+    pub build_runs: Option<&'a [Fetched]>,
     /// The values of the Secrets the request edits as YAML, by name, where the person could read
     /// them.
     pub secret_values: &'a BTreeMap<String, BTreeMap<String, Vec<u8>>>,
@@ -113,6 +115,7 @@ static NO_MODES: BTreeMap<usize, i32> = BTreeMap::new();
 static NOTHING_READ: Reads<'static> = Reads {
     file_modes: &NO_MODES,
     objects: &[],
+    build_runs: None,
     secret_values: &NO_SECRET_VALUES,
     releases: &NO_RELEASES,
     reclaim_policies: &NO_TEXTS,
@@ -728,6 +731,11 @@ impl<'a> Planner<'a> {
             Change::CopyS3Keys(copy) => self.copy_s3_keys(copy, index),
             Change::CreateBuiltService(service) => self.create_built_service(service, index),
             Change::SetBuild(change) => self.set_build(change, index),
+            Change::ChooseBuild {
+                workload,
+                container,
+                build,
+            } => self.choose_build(workload, container, build),
             Change::RemoveBuild { workload } => self.remove_build(workload),
             Change::CreateImageService(service) => self.create_image_service(service, index),
             Change::Restart { workload } => self.restart_workload(workload),

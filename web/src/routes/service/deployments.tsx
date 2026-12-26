@@ -13,9 +13,11 @@ import { Explain, FoldedRows } from "@/components/section"
 import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
 import { mergeErrors } from "@/lib/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
-import { buildsOf, runsOf, type BuildRun } from "@/model/builds"
+import { SourceRow } from "@/routes/service/choose-source"
+import { buildChoices, runsOf, type BuildRun } from "@/model/builds"
 import { releasesOf } from "@/model/changes"
 import { historyOf, type BuildOf, type HistoryRow } from "@/model/deployments"
 import { writerOf } from "@/routes/project/side"
@@ -55,8 +57,10 @@ export function DeploymentsTab({
   const { runs } = builds
   const { now, earlier } = historyOf(
     releasesOf(items, shownData(timeline)?.items),
-    buildsOf(service, builds.data?.builds),
+    builds.candidates,
     runs,
+    shownData(releases)?.repositories ?? {},
+    built.map(({ build }) => build.name),
   )
   const current = items.find((r) => r.current)
   const rollBack = ({ revision }: Release) =>
@@ -68,6 +72,13 @@ export function DeploymentsTab({
 
   return (
     <div className="flex flex-col gap-5">
+      {buildChoices(service)
+        .filter((c) => !c.build)
+        .map((choice) => (
+          <Card key={choice.container} variant="list">
+            <SourceRow project={project} service={service} choice={choice} />
+          </Card>
+        ))}
       {built.map((b) => (
         <SourceSection
           key={`${b.container}/${b.build.name}`}
@@ -75,7 +86,7 @@ export function DeploymentsTab({
           service={service}
           built={b}
           runs={runs}
-          several={built.length > 1}
+          several={service.containers.length > 1}
           onTab={onTab}
         />
       ))}

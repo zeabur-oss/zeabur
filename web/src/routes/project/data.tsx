@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useMemo, type ReactNode } from "react"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 
-import { isStatus, toProblem, type Schemas } from "@/api/client"
+import { isStatus, reading, toProblem, type Schemas } from "@/api/client"
 import {
   eventsAboutQuery,
   eventsQuery,
@@ -23,8 +23,8 @@ import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 const noEvents: Event[] = []
 
-export function useProjectEvents(project: string): Event[] {
-  return useQuery(eventsQuery(project)).data?.items ?? noEvents
+export function useProjectEvents(project: string) {
+  return reading(useQuery(eventsQuery(project)))
 }
 
 /** The events about `objects`, as `asRegarding` names them. */
@@ -74,17 +74,13 @@ function Unread({ project, error }: { project: string; error: unknown }) {
   )
 }
 
+export const restartKinds = ["deployments.apps", "statefulsets.apps", "daemonsets.apps"] as const
+export const pauseKinds = [...restartKinds, "cronjobs.batch"] as const
+
 /** Where the project's pages show a kind the person may not list: the section its objects feed. */
 export const refusedPlaces = {
   /** The services and their pods. */
-  services: [
-    "deployments.apps",
-    "statefulsets.apps",
-    "daemonsets.apps",
-    "jobs.batch",
-    "cronjobs.batch",
-    "pods",
-  ],
+  services: [...restartKinds, "jobs.batch", "cronjobs.batch", "pods"],
   events: ["events.events.k8s.io"],
   /** Domains: the objects that route to a service. */
   routes: ["ingresses.networking.k8s.io", "httproutes.gateway.networking.k8s.io"],

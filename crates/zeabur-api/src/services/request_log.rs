@@ -113,7 +113,7 @@ pub(crate) struct RequestLogParams {
     range: Option<String>,
     /// Requests that ended from this time, with `to`, instead of `range`.
     from: Option<Timestamp>,
-    /// Requests that ended before this time.
+    /// Requests that ended before this time, up to seven days after `from`.
     to: Option<Timestamp>,
     /// Only those answered with this class of status code: `1xx`, `2xx`, `3xx`, `4xx` or `5xx`.
     status: Option<String>,

@@ -103,9 +103,12 @@ pub(super) fn wrong_port(service: &mut Service, builds: &[ZeaburBuilderBuild], n
             .iter()
             .find(|c| c.name == diagnosis.container)
             .and_then(|c| c.image.as_deref());
-        let Some((image, build)) =
-            image.and_then(|image| Some((image, zeabur_builder::build_of(image, builds)?)))
-        else {
+        let build = service
+            .build_sources
+            .get(&diagnosis.container)
+            .and_then(|s| s.build.as_deref())
+            .and_then(|name| builds.iter().find(|b| b.name == name));
+        let Some((image, build)) = image.zip(build) else {
             continue;
         };
         if !still_refusing(service, diagnosis, now) {
@@ -239,6 +242,16 @@ mod tests {
 
     fn judged(output: &str, started: &str, builds: &[ZeaburBuilderBuild]) -> Diagnosis {
         let mut service = checkout(output, started);
+        if let Some(build) = builds.first() {
+            service.build_sources.insert(
+                "checkout".into(),
+                zeabur_model::BuildSourceMatch {
+                    build: Some(build.name.clone()),
+                    candidates: vec![build.name.clone()],
+                    reason: Some(zeabur_model::BuildMatchReason::Repository),
+                },
+            );
+        }
         wrong_port(&mut service, builds, NOW.parse().unwrap());
         service.diagnoses.remove(0)
     }

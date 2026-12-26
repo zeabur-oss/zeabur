@@ -11,6 +11,7 @@ use super::crd::{
     Ephemeral, EphemeralClaim, JobConfig, SecretRef, WorkVolume,
 };
 use crate::database_backups::{Names, Target, split_destination};
+use crate::database_restore::StoredBackup;
 use crate::databases::Database;
 use crate::merge_patch::{ClaimEdit, Json, Object, set};
 
@@ -189,7 +190,7 @@ struct Restore {
     job_config: JobConfig,
 }
 
-/// The spec of a copy of `source` in `namespace` restored to the backup taken at `point`, by a Job
+/// The spec of a copy of `source` in `namespace` restored to `backup`, read where it is, by a Job
 /// that runs as `account`, without the original's backups.
 ///
 /// # Errors
@@ -200,10 +201,10 @@ pub fn restore(
     source: &Database,
     namespace: &str,
     account: String,
-    point: &str,
+    backup: &StoredBackup,
 ) -> Result<(), serde_json::Error> {
     let store = source.backups.store.as_ref();
-    let (bucket, _) = split_destination(store.and_then(|s| s.destination.as_deref()));
+    let (bucket, _) = split_destination(Some(&backup.place.destination));
     spec.backup_policy_name = None;
     spec.rest.remove("offline");
     set(
@@ -212,13 +213,11 @@ pub fn restore(
         &Restore {
             source_name: source.name.clone(),
             source_namespace: namespace.to_owned(),
-            point: point.to_owned(),
+            point: backup.from.clone(),
             job_config: job_config(
                 account,
                 &bucket,
-                store
-                    .and_then(|s| s.endpoint.as_deref())
-                    .unwrap_or_default(),
+                backup.place.endpoint.as_deref().unwrap_or_default(),
                 store
                     .and_then(|s| s.secret_name.clone())
                     .unwrap_or_else(|| Names::of(&source.name).secret),

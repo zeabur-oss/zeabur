@@ -1,9 +1,19 @@
 // How KEDA scales a service, as a form edits it: the hours when it has more replicas, and the
 // changes that save them.
 import type { Schemas } from "@/api/client"
+import { isNotInstalled } from "@/lib/status"
 
 type Rule = Schemas.ScalingRule
 type Trigger = Schemas.ScaleTrigger
+
+/** A rule for another workload may be unreadable even when this one is known. */
+export function scalingRule(data: Schemas.ProjectScaling, workload: Schemas.WorkloadRef) {
+  const rule = data.items.find(
+    (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
+  )
+  const missing = isNotInstalled(data.error)
+  return { rule, missing, unread: !rule && !missing && (!!data.error || data.errors.length > 0) }
+}
 
 /** The days a schedule starts on, as cron has them, and the days it ends on after midnight. */
 const DAYS = {

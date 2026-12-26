@@ -1081,6 +1081,18 @@ export const en = {
   "builds.deploy": "Deploy latest image",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
+  "builds.choose": "Choose source",
+  "builds.changeChoice": "Choose another source",
+  "builds.chooseTitle": (name: string) => `Choose the source of ${name}`,
+  "builds.several": (n: number) => `${n} sources build this image`,
+  "builds.chooseHint": (n: number) =>
+    `${n} sources build the image of this service. Build again will use the one you choose.`,
+  "builds.useSource": "Use this source",
+  "builds.useRebuild": "Build from this source",
+  "builds.builtAgo": (ago: string) => `Built ${ago}`,
+  "builds.alsoPushes": "Pushes to the same image repository",
+  "confirm.chooseBuild": (container: string, build: string) =>
+    `Use ${build} to build ${container}.`,
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -2440,8 +2452,12 @@ export const en = {
   "projectSettings.buildInvalid": "Enter a number above 0.",
   "projectSettings.pauseAll": "Pause all services",
   "projectSettings.pauseAllHint": "Services stop until you resume them.",
-  "projectSettings.pauseUnread":
-    "Couldn't read the databases or object storage, so the services can't be paused now.",
+  "projectSettings.pauseUnread": (what: string) =>
+    `Couldn't read ${what}, so the services can't be paused now.`,
+  "projectSettings.restartUnread": (what: string) => `Couldn't read ${what}.`,
+  "projectSettings.unreadServices": "services",
+  "projectSettings.unreadDatabases": "databases",
+  "projectSettings.unreadStores": "object storage",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -3919,7 +3935,7 @@ export const en = {
   "clusterBackups.copy.webhooks": (source: string) =>
     `Auto-deploy and Git webhooks still go to ${source}.`,
   "clusterBackups.copy.sameName": (source: string) =>
-    `${source} no longer exists, so the backup goes back under its own name. If it is made again before you apply, what is in it is kept and only the rest is restored.`,
+    `${source} no longer exists, so the backup goes back under its own name. If someone creates it again before you apply, the restore is refused.`,
   "clusterBackups.copy.domainsStay": (source: string, into: string) =>
     `Domains stay on ${source}, and services in ${into} may still use its addresses. After the restore, you can change domains and addresses on each service's page.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
@@ -4333,6 +4349,8 @@ export const en = {
   "add.recordRelease": "Save deployment history",
   "add.recordNote":
     "Keep the settings and YAML edits of each deployment, so you can go back to an earlier one.",
+  "add.releaseDifference": (workload: string, recorded: string) =>
+    `v${workload} is running, but the last recorded deployment is v${recorded}.`,
   "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
   "add.releaseAction": "Deployment action",
   "add.replayNote": "An upgrade keeps the YAML edits you made.",
@@ -4875,6 +4893,7 @@ export const en = {
     `Changes haven't reached the storage location since ${at}`,
   "dbBackups.logFailed": "Changes aren't reaching the storage location",
   "dbBackups.runUnread": "Couldn't read this backup, so it's unclear whether it succeeded.",
+  "dbBackups.earlier": "This backup is in an earlier storage location.",
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.placeUnknown": "Nothing records where this backup is stored, so it can't be restored.",
@@ -4910,9 +4929,11 @@ export const en = {
   "restore.moved": (services: string, copy: string) => `Now using ${copy}: ${services}`,
   "restore.originalKept": (name: string) =>
     `${name} is kept with the original data. Delete it once you're sure`,
-  "restore.stillOriginal": (services: string) => `Still using the original data: ${services}`,
+  "restore.stillOriginal": (services: string) => `original data still used by ${services}`,
   "restore.db.create": (name: string, when: string) =>
     `${name} is created with the data as of ${when}`,
+  "restore.db.earlierKeys": (name: string) =>
+    `This backup is in an earlier storage location and is read with the current keys. The restore fails if they don't have access. ${name} isn't affected.`,
   "restore.db.unchanged": (name: string) =>
     `${name} keeps running, and the restore doesn't change its data`,
   "restore.db.check": "You check the data, then decide whether to switch",
@@ -4938,8 +4959,11 @@ export const en = {
     "Couldn't check whether the disk is in use, so you can't restore to it now.",
   "restore.volume.startAfter": (service: string) =>
     `${service} is stopped. Start it when the restore is done`,
+  "restore.db.mariaFailed": (name: string) =>
+    `The restore stopped after several attempts. ${name} is unchanged. Check the access keys of the backup location, then restore into a new database.`,
   "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
-  "restore.db.unknownHint": "It may be empty. Check its data before you use it.",
+  "restore.db.unknownHint":
+    "It may be empty. Open the new database and look for your tables and recent rows. Keep the original until then.",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}.`,
   "restore.volume.create": (name: string, when: string) =>
@@ -4989,7 +5013,7 @@ export const en = {
       ? `1 backup in ${place} can't be restored yet`
       : `${count} backups in ${place} can't be restored yet`,
   "restore.volume.keysGone": (secret: string) =>
-    `The Secret ${secret} is gone. It has the keys of the backups`,
+    `The secret ${secret} is gone. It held the keys of these backups`,
 
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which doesn't support backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",
@@ -5139,8 +5163,10 @@ export const en = {
   "db.backup.saidNewKeys": (secret: string) => `Replace the access keys in secret ${secret}.`,
   "db.backup.saidCopyKeys": (secret: string, destination: string) =>
     `Replace the access keys in secret ${secret} with the keys of ${destination}.`,
-  "db.backup.moved": (where: string) =>
-    `Earlier backups stay at ${where}. Restoring from them needs these old settings.`,
+  "db.backup.moved": (where: string) => `Earlier backups stay at ${where}.`,
+  "db.backup.movedKeys":
+    "You can restore from them without switching back, as long as the current keys can read them.",
+  "db.backup.movedCleanup": "MariaDB stops deleting old backups there until you switch back.",
   "db.backup.movedList":
     "Earlier backups leave the list within about half an hour. To restore from them, switch back to the old location and back up once, then choose a time.",
   "db.backup.movedPitr":
@@ -5165,6 +5191,8 @@ export const en = {
   "db.restored.incomplete":
     "This database may be empty or incomplete. Don't point services to it yet.",
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,
+  "db.restored.removeChecked": (name: string) =>
+    `After you have checked the data, delete ${name} if you no longer need it.`,
   "db.restored.remove": (name: string) => `When you no longer need ${name}, delete it.`,
   "db.restored.open": (name: string) => `Open ${name}`,
   "db.restored.from": (name: string, time: string) => `Restored from ${name}'s backup of ${time}`,
@@ -5870,6 +5898,7 @@ export const en = {
     p.name
       ? `A policy in the cluster refused the change to ${p.name}.`
       : "A policy in the cluster refused this.",
+  "sentence.problem.why.log-range": () => "Choose a time range of seven days or less.",
   "sentence.problem.why.quota-exceeded": (p: P) =>
     p.resource
       ? `The project's limit ${p.quota} allows ${p.hard} of ${p.resource}, and ${p.used} is already used.`
@@ -6060,6 +6089,8 @@ export const en = {
   "stopBuilding.action": "Stop building from source",
   "stopBuilding.note": (service: string) =>
     `${service} keeps running its current image and stops updating when you push. Images already in the registry stay.`,
+  "stopBuilding.noteOthers": (service: string) =>
+    `${service} keeps running its current image. Other sources push to the same image repository and can still update this service.`,
   "buildOptions.hint":
     "Where in the repository Zeabur Builder builds from, and the variables only the build can read.",
   "buildOptions.none": "No build variables yet. Add KEY=value lines below.",

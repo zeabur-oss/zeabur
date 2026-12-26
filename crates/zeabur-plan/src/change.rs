@@ -484,6 +484,15 @@ pub enum Change {
     /// runs what the `Build` pushes, updated by Keel; a `Build` that exists takes the new source,
     /// method and paths.
     SetBuild(SetBuildChange),
+    /// Choose the Build for one container without restarting the workload.
+    ChooseBuild {
+        /// The service.
+        workload: WorkloadRef,
+        /// A regular or init container.
+        container: String,
+        /// A Build pushing to the container's repository.
+        build: String,
+    },
     /// Stop building a service (see the `built_service` module): delete the `Build` of its name
     /// and the Secrets of its credentials and variables that only it reads, pin each container that
     /// runs what it built to that image's digest, and stop Keel when no other `Build` makes the
@@ -810,6 +819,7 @@ impl Change {
         | Self::Scale { workload, .. }
         | Self::Resources { workload, .. }
         | Self::SecurityProfile { workload, .. }
+        | Self::ChooseBuild { workload, .. }
         | Self::RemoveBuild { workload } = self
         {
             Some(workload)
@@ -876,6 +886,7 @@ impl Change {
             | Self::Edit { .. }
             | Self::Create { .. }
             | Self::CreateBuiltService(_)
+            | Self::ChooseBuild { .. }
             | Self::SetBuild(_)
             | Self::RemoveBuild { .. }
             | Self::CreateImageService(_)
@@ -924,7 +935,10 @@ impl Change {
                     && matches!(resource.resource.as_str(), "configmaps" | "secrets"),
                 ..none
             },
-            Self::SetBuild(_) | Self::RemoveBuild { .. } => ChangeReads {
+            Self::CreateBuiltService(_)
+            | Self::ChooseBuild { .. }
+            | Self::SetBuild(_)
+            | Self::RemoveBuild { .. } => ChangeReads {
                 builds: true,
                 ..none
             },
@@ -987,7 +1001,6 @@ impl Change {
             | Self::Resources { .. }
             | Self::SecurityProfile { .. }
             | Self::Create { .. }
-            | Self::CreateBuiltService(_)
             | Self::CreateImageService(_)
             | Self::Compose(_)
             | Self::CreateObjectStorage(_)
@@ -2573,6 +2586,8 @@ pub enum KeptReason {
     Managed,
     /// Only the service uses it, and the person did not choose to delete it with the service.
     NotSelected,
+    /// Only the output repository matches.
+    RepositoryOnly,
     /// Another database, or what Zeabur made for one, names it.
     UsedByDatabase,
     /// It is the certificate Secret of an Ingress that stays (`owner`), though the person chose
