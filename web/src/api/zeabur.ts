@@ -9124,7 +9124,7 @@ export type DeployedTemplate = {
    */
   releaseHistory?: number[]
   /**
-   * Current release revision, when the project keeps release records.
+   * Active revision in the release index, used for upgrades and restores.
    * @minimum 0
    * @nullable
    */
@@ -9140,6 +9140,12 @@ export type DeployedTemplate = {
   signIn?: SignIn | null
   /** The template's id (`miniflux`). */
   template: string
+  /**
+   * Revision on the workload, preferring the template's main workload.
+   * @minimum 0
+   * @nullable
+   */
+  workloadRevision?: number | null
 }
 
 /**

@@ -179,3 +179,19 @@ test("a page for administrators does not send one away when the check of the rig
   await untilCounted(page, () => expect(main).toContainText("HTTP 500", { timeout: 500 }))
   await expect(main).not.toContainText("administrators")
 })
+
+test("the GitHub organization draft survives exhausted refresh retries", async ({ page }) => {
+  await page.clock.install()
+  await page.goto("/cluster/settings?project=shop")
+  const drawer = page.getByRole("dialog", { name: "Connect GitHub" })
+  await drawer.getByRole("radio", { name: /^An organization/ }).click()
+  const draft = drawer.getByRole("textbox", { name: "Organization name on GitHub" })
+  await draft.fill("team-oss")
+  await fail(page, "cluster/github-app")
+  await page.clock.fastForward(15_000)
+  await comeBack(page)
+  await untilCounted(page, () =>
+    expect(page.getByText("Couldn't refresh", { exact: true })).toBeVisible({ timeout: 500 }),
+  )
+  await expect(draft).toHaveValue("team-oss")
+})
