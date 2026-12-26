@@ -12,8 +12,8 @@ import { usePlanner } from "@/components/plan/planner"
 import { UnreadKinds, UnreadList } from "@/components/refused"
 import { Problem } from "@/components/problem"
 import { RestoreForm } from "@/components/restore-form"
-import { Fact, Facts, Sheet } from "@/components/section"
-import { HideButton, RestoreRow, RestoreRows, useShownRestores } from "@/components/restore-rows"
+import { HideButton, RestoreRow, useShownRestores } from "@/components/restore-rows"
+import { RestoreSource } from "@/components/restore-source"
 import { useDiskInUse } from "@/components/volume-users"
 import { type Translate, useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
@@ -218,7 +218,7 @@ function VolumeRestore({
         start={start}
         into={into}
         places={places}
-        source={read.schedule ? undefined : <StoppedSource read={read} />}
+        source={() => (read.schedule ? null : <StoppedSource read={read} />)}
         newName={{
           label: t("volumeRestore.name"),
           initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
@@ -245,31 +245,15 @@ function StoppedSource({ read }: { read: Schemas.VolumeRestores }) {
   const t = useT()
   const [newest] = storedBackups(read).restorable
   return (
-    <div className="flex flex-col gap-2">
-      <Sheet>
-        <Facts>
-          {newest ? (
-            <Fact label={t("restore.place")}>
-              <span className="type-mono wrap-anywhere" translate="no">
-                {placeOf(newest.repository)}
-              </span>
-            </Fact>
-          ) : null}
-          {read.keys ? (
-            <Fact label={t("restore.keys")}>
-              <span className="wrap-anywhere" translate="no">
-                Secret <span className="type-mono">{read.keys.secret}</span>
-              </span>
-            </Fact>
-          ) : null}
-        </Facts>
-      </Sheet>
-      <p className="type-meta text-secondary">{t("restore.volume.stoppedKeys")}</p>
-    </div>
+    <RestoreSource
+      place={newest && placeOf(newest.repository)}
+      secret={read.keys?.secret}
+      note={t("restore.volume.stoppedKeys")}
+    />
   )
 }
 
-/** The restores of a volume that have something left to do, and the way back after a switch. */
+/** The rows of the restores of a volume that have something left to do, and the way back after a switch. */
 export function VolumeRestores({ project, service, claim }: VolumeProps) {
   const data = useQuery(volumeRestoresQuery(project, claim)).data
   const restores = (data?.restores ?? []).filter((r) => r.into).slice(0, SHOWN)
@@ -279,30 +263,32 @@ export function VolumeRestores({ project, service, claim }: VolumeProps) {
   if (!data || data.error) return null
   return (
     <>
-      <UnreadKinds errors={data.errors} />
-      <RestoreRows>
-        {moved.shown.map((from) => (
-          <MovedRow
-            key={from}
-            project={project}
-            service={service}
-            claim={claim}
-            original={from}
-            onHide={() => moved.hide(from)}
-          />
-        ))}
-        {shown.map((r) => (
-          <VolumeRow
-            key={r.name}
-            project={project}
-            service={service}
-            claim={claim}
-            restore={r}
-            read={data}
-            onHide={() => hide(r)}
-          />
-        ))}
-      </RestoreRows>
+      {data.errors?.length ? (
+        <li className="p-4">
+          <UnreadKinds errors={data.errors} />
+        </li>
+      ) : null}
+      {moved.shown.map((from) => (
+        <MovedRow
+          key={from}
+          project={project}
+          service={service}
+          claim={claim}
+          original={from}
+          onHide={() => moved.hide(from)}
+        />
+      ))}
+      {shown.map((r) => (
+        <VolumeRow
+          key={r.name}
+          project={project}
+          service={service}
+          claim={claim}
+          restore={r}
+          read={data}
+          onHide={() => hide(r)}
+        />
+      ))}
     </>
   )
 }
