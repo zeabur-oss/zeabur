@@ -201,14 +201,18 @@ kt expose deployment token-web --port=80 >/dev/null
 wait_for "$project" kubectl -n "$project" rollout status deployment/token-web --timeout=180s
 # The port-forward a database page shows (web/src/model/databases.ts, `outside`). Not through kt:
 # $! must be the pid of kubectl itself, or kill leaves it listening.
-KUBECONFIG="$token_config" kubectl -n "$project" port-forward svc/token-web 18080:80 >"$state/connect.log" 2>&1 &
-connect=$!
-answered=
+# It ends on the first refused connection, so it starts again while the container doesn't listen yet.
+: >"$state/connect.log"
+connect='' answered=
 for _ in $(seq 30); do
+  if [[ -z "$connect" ]] || ! kill -0 "$connect" 2>/dev/null; then
+    KUBECONFIG="$token_config" kubectl -n "$project" port-forward svc/token-web 18080:80 >>"$state/connect.log" 2>&1 &
+    connect=$!
+  fi
   if curl --max-time 10 -fsS http://127.0.0.1:18080/ 2>/dev/null | rg -q '^Hostname: token-web-'; then answered=1; break; fi
   sleep 1
 done
-kill "$connect"
+kill "$connect" 2>/dev/null || true
 wait "$connect" 2>/dev/null || true
 [[ -n "$answered" ]] || { cat "$state/connect.log" >&2; echo "error: kubectl port-forward did not reach token-web" >&2; exit 1; }
 if kubectl get crd builds.builder.zeabur.com >/dev/null 2>&1; then

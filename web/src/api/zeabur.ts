@@ -2853,6 +2853,36 @@ export type ApplyResponse = {
 }
 
 /**
+ * The newest attack on a host.
+ */
+export type LatestAttack = {
+  /** When CrowdSec reported it. */
+  at: string
+  /** The scenario it matched (`crowdsecurity/http-probing`). */
+  scenario: string
+}
+
+/**
+ * The attacks on one host.
+ */
+export type AttackedHost = {
+  /**
+   * How many addresses attacked it and were blocked.
+   * @minimum 0
+   */
+  blocked: number
+  /** The host, as the project's route has it. */
+  host: string
+  /** The newest attack. */
+  latest: LatestAttack
+  /**
+   * How many other addresses attacked it: CrowdSec only recorded them.
+   * @minimum 0
+   */
+  recorded: number
+}
+
+/**
  * How many workloads reference a resource, which decides where a client shows it.
  */
 export type Ownership = (typeof Ownership)[keyof typeof Ownership]
@@ -13732,6 +13762,21 @@ export type Project = {
 }
 
 /**
+ * The attacks of the last 7 days on a project's hosts.
+ */
+export type ProjectAttacks = {
+  /** The hosts that were attacked, by name. */
+  hosts: AttackedHost[]
+  /** `projects/{project}/attacks`. */
+  id: string
+  /**
+   * When the oldest attack read was, when there are more in the 7 days than were read.
+   * @nullable
+   */
+  since?: string | null
+}
+
+/**
  * The S3 destination each Secret's keys were copied from, by the Secret's name; empty
  * where the person may not list Secrets.
  */
@@ -14585,10 +14630,18 @@ export type ScalingRule = {
   minimum: number
   /** The `ScaledObject`'s name. */
   name: string
+  /** Whether a trigger counts the work that waits in a queue. */
+  queue: boolean
   /** Whether it works. */
   state: ScalingState
   /** What asks for replicas, as the object has them. */
   triggers: ScaleTrigger[]
+  /**
+   * The work that waits in its queues; absent when it is not known, such as at zero replicas.
+   * @minimum 0
+   * @nullable
+   */
+  waiting?: number | null
   /** The workload. */
   workload: WorkloadRef
 }
@@ -15699,6 +15752,46 @@ export type SignInSetting = {
 }
 
 /**
+ * Why a site did not answer.
+ */
+export type SiteFailure = (typeof SiteFailure)[keyof typeof SiteFailure]
+
+export const SiteFailure = {
+  timeout: "timeout",
+  refused: "refused",
+  certificate: "certificate",
+  other: "other",
+} as const
+
+/**
+ * What a service's public address answered.
+ *
+ * It is the answer of `url`. A proxy in front of the cluster, or a route that Zeabur does not see,
+ * may answer in place of the service.
+ *
+ * Without `status` and `failed`, nothing was measured: Zeabur does not connect to its address, the
+ * proxy that Zeabur uses did not, or Zeabur does not know whether it is served over HTTPS.
+ */
+export type SiteResponse = {
+  failed?: SiteFailure | null
+  /** `projects/<project>/services/<kind>/<name>/response`. */
+  id: string
+  /**
+   * The seconds until the answer began, connection included. Present with `status`.
+   * @nullable
+   */
+  seconds?: number | null
+  /**
+   * The HTTP status. A redirect is not followed.
+   * @minimum 0
+   * @nullable
+   */
+  status?: number | null
+  /** The URL that was asked. */
+  url: string
+}
+
+/**
  * What the folder of a repository says about building it.
  */
 export type SourceInspection = {
@@ -16477,12 +16570,6 @@ export type WorkloadRelease = {
 export type WorkloadReleaseList = {
   /** Newest first. Jobs and CronJobs have none. */
   items: WorkloadRelease[]
-  /**
-   * The time from which every release is listed: Kubernetes removes old ones. Absent when none
-   * was removed.
-   * @nullable
-   */
-  knownSince?: string | null
 }
 
 /**
@@ -18609,6 +18696,25 @@ export const applyProject = async (
   return zeaburFetch<ApplyResponse>(getApplyProjectUrl(project), {
     ...options,
     ...jsonRequestOptions("POST", applyRequest, options?.headers),
+  })
+}
+
+export const getGetProjectAttacksUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/attacks`
+}
+
+/**
+ * @summary The attacks that CrowdSec saw on the project's hosts in the last 7 days, from its newest 100 in
+the cluster. `404` when CrowdSec is not installed, `403` when the person may not run a command
+in its Pod, `409` when CrowdSec did not give a whole answer.
+ */
+export const getProjectAttacks = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectAttacks> => {
+  return zeaburFetch<ProjectAttacks>(getGetProjectAttacksUrl(project), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -20848,6 +20954,27 @@ export const getServiceRequests = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ServiceRequests> => {
   return zeaburFetch<ServiceRequests>(getGetServiceRequestsUrl(project, kind, name, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceResponseUrl = (project: ProjectName, kind: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/response`
+}
+
+/**
+ * @summary Asks a service's public address once and gives its status and time. The address is the first
+host of the service's routes that is not a wildcard and not a redirect, at `/` when the service
+serves it, else at the first path that the service serves there. `404` when there is none.
+ */
+export const getServiceResponse = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SiteResponse> => {
+  return zeaburFetch<SiteResponse>(getGetServiceResponseUrl(project, kind, name), {
     ...options,
     method: "GET",
   })

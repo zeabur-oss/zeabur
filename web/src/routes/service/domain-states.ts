@@ -24,7 +24,6 @@ const waitingOf = (service: Service, routes: Route[]) =>
     },
     undefined,
     routes,
-    [],
   ).waiting
 
 /** The domain whose DNS block is open: the one the person chose, else the first without a

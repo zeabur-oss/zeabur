@@ -1,25 +1,10 @@
-// What the cluster and the metrics store still know of a service's recent past, for the one time
-// axis on its Overview: deployments, restarts, memory and CPU.
+// What the cluster still knows of a service's recent past: its deployments and restarts.
 import type { Schemas } from "@/api/client"
-import { listItems } from "@/lib/status"
 import { failedBefore, lastStop, type Health, type Pod, type Service } from "@/model/service"
-import type { ServiceMetrics } from "@/model/usage"
 
 type Release = Schemas.WorkloadRelease
 
-export const recentRanges = ["1h", "24h", "7d"] as const
-export type RecentRange = (typeof recentRanges)[number]
-
-/** Unix seconds. */
-export interface Span {
-  from: number
-  to: number
-}
-
 const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000)
-
-/** Where a time lies on the axis, from 0 to 1. */
-export const placeOf = ({ from, to }: Span, at: number) => (at - from) / (to - from)
 
 export interface Dated {
   release: Release
@@ -45,31 +30,6 @@ export const wentBack = (newestFirst: Release[]): Release | undefined => {
   const current = newestFirst.find((r) => r.current)
   if (!current) return undefined
   return datedReleases(newestFirst).some((d) => d.release === current) ? undefined : current
-}
-
-/** The time a history begins, when that is later than the axis does. */
-export const startsLate = ({ from, to }: Span, since: string | null | undefined, slack = 0) => {
-  if (!since) return undefined
-  const at = seconds(since)
-  return at > from + slack && at <= to ? since : undefined
-}
-
-/** How long after a workload is made its first measurement may take. */
-const FIRST_SAMPLE = 15 * 60
-
-/** The time the store's measurements begin, when that is later than the axis does and than the
- * workload was made. */
-export function samplesSince(
-  span: Span,
-  { samples, step }: Pick<ServiceMetrics, "samples" | "step">,
-  created?: string | null,
-): string | undefined {
-  const first = (listItems(samples) ?? [])
-    .map((sample) => sample.timestamp)
-    .reduce<string | undefined>((a, b) => (a === undefined || b < a ? b : a), undefined)
-  const slack = Math.max(2 * step, FIRST_SAMPLE)
-  if (first && created && seconds(first) <= seconds(created) + slack) return undefined
-  return startsLate(span, first, 2 * step)
 }
 
 export interface Stop {
@@ -103,13 +63,17 @@ export const lastStops = (pods: Pod[]): Stop[] =>
     )
     .toSorted((a, b) => b.at.localeCompare(a.at))
 
-/** What dates a service's state: its last stop when it fails, how long a replica that never ran
- * has waited, else when its newest replica started. */
+const building = (word: string) => word === "building" || word === "waitingUpload"
+
+/** What dates a service's state: its last stop when it fails, how long it has waited for its first
+ * ready replica, or when its newest replica started. While some of them are ready, the time of
+ * another one is not that of the service. */
 export function sinceOf(service: {
   pods: Pod[]
-  status: { health: Health }
+  status: { health: Health; word: string }
 }): { as: "stopped" | "waiting" | "started"; at: string } | undefined {
-  const { health } = service.status
+  const { health, word } = service.status
+  if (building(word)) return undefined
   const failing = health === "fail" || health === "warn"
   if (failing) {
     const stopped = service.pods
@@ -118,15 +82,15 @@ export function sinceOf(service: {
       .at(-1)
     if (stopped) return { as: "stopped", at: stopped }
   }
-  const settled = health === "ok" || health === "idle"
-  const unready = service.pods.filter((pod) => !pod.ready)
-  const newest = (settled || (failing && unready.length === 0) ? service.pods : unready)
+  const ready = service.pods.filter((pod) => pod.ready).length
+  const settled = health === "ok" || health === "idle" || (failing && ready === service.pods.length)
+  if (!settled && ready > 0) return undefined
+  const newest = service.pods
     .filter((pod) => pod.createdAt)
     .toSorted((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""))
     .at(-1)
   if (!newest?.createdAt) return undefined
-  const ran = (newest.containerStatuses ?? []).some((c) => !c.init && !c.waiting)
-  return { as: ran || settled ? "started" : "waiting", at: newest.createdAt }
+  return { as: settled ? "started" : "waiting", at: newest.createdAt }
 }
 
 /** The run of a failing service to read the last lines of: a replica the cause names first, and
