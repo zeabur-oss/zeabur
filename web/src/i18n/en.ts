@@ -4814,6 +4814,8 @@ export const en = {
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.placeUnknown": "Nothing records where this backup is stored, so it can't be restored.",
+  "dbBackups.placeUntilNext":
+    "The backup settings changed after this backup. Once the next backup finishes, you can see whether this one can be restored.",
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",
@@ -5073,6 +5075,8 @@ export const en = {
     `Replace the access keys in secret ${secret} with the keys of ${destination}.`,
   "db.backup.moved": (where: string) =>
     `Earlier backups stay at ${where}. Restoring from them needs these old settings.`,
+  "db.backup.movedList":
+    "Earlier backups leave the list within about half an hour. To restore from them, switch back to the old location and back up once, then choose a time.",
   "db.backup.movedPitr":
     "You can restore to a point in time from the new location after the next scheduled backup finishes. This change doesn't start a backup.",
   "db.backup.saidOff": (name: string, where: string) => `Stop backing up ${name} to ${where}.`,

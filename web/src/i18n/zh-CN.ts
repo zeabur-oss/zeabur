@@ -4354,6 +4354,7 @@ export const zhCN: Messages = {
   "dbBackups.runUnread": "无法读取这条备份，无法确认是否成功。",
   "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
   "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
+  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这个备份能否还原。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
@@ -4582,6 +4583,8 @@ export const zhCN: Messages = {
   "db.backup.saidCopyKeys": (secret, destination) =>
     `将机密变量 ${secret} 中的访问密钥替换为 ${destination} 的密钥。`,
   "db.backup.moved": (where) => `之前的备份会留在 ${where}。要从那些备份还原，需要用旧的设置。`,
+  "db.backup.movedList":
+    "大约半小时内，之前的备份会从列表消失。要从那些备份还原，先改回旧的存放位置并备份一次，再选择时间点。",
   "db.backup.movedPitr":
     "下一次定时备份完成后，才能从新的存放位置还原到某个时间点。这次修改不会触发备份。",
   "db.backup.saidOff": (name, where) => `停止把 ${name} 备份到 ${where}。`,

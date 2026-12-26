@@ -525,7 +525,8 @@ pub struct ArchiveBreak {
 pub enum ArchiveBreakReason {
     /// Another instance became the primary: what the old one had not archived may be lost.
     PrimaryChanged,
-    /// The backup schedule was edited: while backups are off, nothing is archived.
+    /// The backup schedule or where the backups go was edited: while backups are off, nothing is
+    /// archived, and what was archived in another place is not in this one.
     ScheduleChanged,
 }
 
