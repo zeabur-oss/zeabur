@@ -295,6 +295,140 @@ mod tests {
         json!({"changes": request["changes"], "resume": resume})
     }
 
+    #[tokio::test]
+    async fn the_main_workload_supplies_the_deployed_revision() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &recording()).await;
+        let mut helper = running(&cluster).await;
+        helper["metadata"]["name"] = json!("a-helper");
+        helper["metadata"]["uid"] = json!("helper");
+        helper["metadata"]["annotations"]["templates.zeabur.com/release"] = json!("2");
+        let helper = serde_json::from_value(helper).unwrap();
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().deployments.push(helper));
+        let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+        assert_eq!(installed["items"][0]["workloadRevision"], 1, "{installed}");
+    }
+
+    fn release_index() -> String {
+        zeabur_release::Identity {
+            project: "shop".to_owned(),
+            template: "miniflux".to_owned(),
+            instance: "miniflux".to_owned(),
+        }
+        .name()
+    }
+
+    #[tokio::test]
+    async fn a_policy_refusing_the_release_index_is_named() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &recording()).await;
+        let target = zeabur_kube::ResourceRef::new("", "v1", "configmaps", "ConfigMap")
+            .target("shop", &release_index());
+        cluster.update(|s| {
+            s.target_admission_refusals.insert(
+                target,
+                Status::new(
+                    422,
+                    "Invalid",
+                    "admission webhook \"names.example.com\" denied the request: use a plain name",
+                ),
+            );
+        });
+        let (_, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&next_release(1)),
+        )
+        .await;
+        assert_eq!(problem["kind"], "policy-denied", "{problem}");
+        assert_eq!(problem["why"]["params"]["policy"], "names.example.com");
+        assert_eq!(problem["why"]["params"]["message"], "use a plain name");
+
+        let secret = zeabur_kube::ResourceRef::new("", "v1", "secrets", "Secret")
+            .target("shop", &format!("{}.v2", release_index()));
+        cluster.update(|s| {
+            s.target_admission_refusals.clear();
+            s.target_admission_refusals.insert(
+                secret,
+                Status::new(
+                    422,
+                    "Invalid",
+                    "admission webhook \"names.example.com\" denied the request: private-content",
+                ),
+            );
+        });
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&next_release(1)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(!problem.to_string().contains("private-content"));
+    }
+
+    #[tokio::test]
+    async fn a_lost_index_answer_can_finish_only_the_recorded_upgrade() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &recording()).await;
+        cluster.update(|s| s.writes.clear());
+        let lost = zeabur_kube::recording::Recording::new(cluster.clone())
+            .losing_answers_to(&release_index());
+        let interrupted = TestApi::new(&lost).with_settings(settings()).router();
+        let mut request = next_release(1);
+        request["changes"][0]["domain"] = json!("new.example.com");
+        let (plan, apply) = ("/api/v1/projects/shop/plan", "/api/v1/projects/shop/apply");
+        let (_, planned) = send(&interrupted, "POST", plan, Some(&request)).await;
+        let body = apply_body(&request["changes"], &planned);
+        let (_, problem) = send(&interrupted, "POST", apply, Some(&body)).await;
+        assert_eq!(problem["unknown"]["name"], release_index(), "{problem}");
+        let left = left_of(&request, &planned, &problem);
+        let mut different = left.clone();
+        different["changes"][0]["domain"] = json!("other.example.com");
+        let (status, _) = send(&app, "POST", plan, Some(&different)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        let (status, again) = send(&app, "POST", plan, Some(&left)).await;
+        assert_eq!(status, StatusCode::OK, "{again}");
+        let targets = planned["objects"].as_array().unwrap();
+        let remaining = again["objects"].as_array().unwrap();
+        assert!(
+            remaining
+                .iter()
+                .map(|o| &o["target"])
+                .eq(targets[2..].iter().map(|o| &o["target"])),
+            "{again}"
+        );
+        let mut body = apply_body(&request["changes"], &again);
+        body["resume"] = left["resume"].clone();
+        let (status, applied) = send(&app, "POST", apply, Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let written = cluster
+            .inspect(|s| {
+                s.writes
+                    .iter()
+                    .map(|w| json!([w.target.kind, w.target.name]))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        let expected: Vec<_> = targets
+            .iter()
+            .map(|o| json!([o["target"]["kind"], o["target"]["name"]]))
+            .collect();
+        assert_eq!(written, expected);
+        let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+        assert_eq!(installed["items"][0]["workloadRevision"], 2);
+        assert_eq!(installed["items"][0]["domain"], "new.example.com");
+    }
+
     /// Given an install, an upgrade and a rollback that each stop after their record, when what is
     /// left is planned and applied, then it is of the version that was recorded.
     #[tokio::test]
@@ -314,6 +448,11 @@ mod tests {
             assert_eq!(problem["failed"]["object"]["kind"], "Deployment");
             cluster.update(|s| s.write_refusals.clear());
 
+            if number > 1 {
+                let (_, stopped) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+                assert_eq!(stopped["items"][0]["releaseRevision"], number);
+                assert_eq!(stopped["items"][0]["workloadRevision"], number - 1);
+            }
             let left = left_of(&request, &planned, &problem);
             let (status, again) = send(&app, "POST", path, Some(&left)).await;
             assert_eq!(status, StatusCode::OK, "{again}");
@@ -325,6 +464,7 @@ mod tests {
 
             let (_, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
             assert_eq!(installed["items"][0]["releaseRevision"], number);
+            assert_eq!(installed["items"][0]["workloadRevision"], number);
             let mark = &again["objects"]
                 .as_array()
                 .unwrap()

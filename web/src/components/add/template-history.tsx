@@ -3,7 +3,7 @@ import type { DeployedTemplate } from "@/api/zeabur"
 import { FormField } from "@/components/form-field"
 import { useT } from "@/i18n"
 
-/** The version of an install that runs, and an older one to restore instead of updating. */
+/** The workload and recorded versions, with older versions available to restore. */
 export function ReleaseSettings({
   installed,
   restore,
@@ -16,10 +16,15 @@ export function ReleaseSettings({
   const t = useT()
   const n = installed.releaseRevision
   if (!n) return null
+  const workload = installed.workloadRevision
   const history = installed.releaseHistory ?? []
   return (
     <div className="flex flex-col gap-2">
-      <p className="type-body">{t("add.releaseVersion", String(n))}</p>
+      <p className="type-body">
+        {workload && workload !== n
+          ? t("add.releaseDifference", String(workload), String(n))
+          : t("add.releaseVersion", String(n))}
+      </p>
       {history.length ? (
         <FormField label={t("add.releaseAction")}>
           <Select

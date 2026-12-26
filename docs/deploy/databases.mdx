@@ -113,7 +113,7 @@ When you use a shared storage location, applying the changes copies its keys to 
 | MySQL | Keeps all backups; configure lifecycle cleanup in the S3 bucket | Unavailable; runs on schedule | Successful backups that include restore information |
 | MariaDB | **Keep, in days** | Available | Successful backups that include restore information |
 
-After setting up backups for PostgreSQL, MongoDB, or MariaDB, select **Back up now** in the **Backups** tab and apply it. When it finishes, the top of the tab shows the time the data is **Restorable to**. Until then, there's no backup you can restore.
+After setting up backups for PostgreSQL, MongoDB, or MariaDB, select **Back up now** in the **Backups** tab and apply it. For MongoDB, wait for the database to restart after setup so the backup agent can start. When the backup finishes, the top of the tab shows the time the data is **Restorable to**. Until then, there's no backup you can restore.
 
 When backups fail, the top still says how far back you can restore, and that data written since then isn't backed up. Select **Check settings** to check the location and the keys. The failed entry in **Backup history** has the error message. When the backups can't be read, the page says so instead of showing that there are none.
 
@@ -123,7 +123,9 @@ When backups fail, the top still says how far back you can restore, and that dat
 2. Change what you need. To keep the keys, leave **Access key ID** and **Secret access key** empty. To replace them, type both, or choose a shared storage location to copy its keys. For PostgreSQL and MySQL, the region is saved with the keys, so leave **Region** empty to keep it.
 3. Select **Change backups**, check the changes, then apply them.
 
-Moving to another bucket, folder or endpoint leaves earlier backups where they are, and restoring from them needs the old settings. Earlier PostgreSQL backups leave the list within about half an hour. To restore from them, switch back to the old location, select **Back up now**, then choose a time. For PostgreSQL, restoring to a point in time from the new storage location works after the next scheduled backup.
+If you change the bucket, folder, endpoint or region, earlier backups stay where they are. MySQL, MariaDB and MongoDB backups can still be restored from there if the current access keys can read that location. MySQL also uses the current region. MariaDB pauses the old schedule, so it stops deleting old backups there. If you switch back, that schedule resumes.
+
+Earlier PostgreSQL backups leave the list within about half an hour. To restore from them, switch back to the old location, select **Back up now**, then choose a time. For PostgreSQL, restoring to a point in time from the new storage location works after the next scheduled backup.
 
 **Turn off backups** in the same form stops the schedule and the database stops sending backups to the bucket. The keys secret `<name>-backups-s3` stays, and so do the backups already in the bucket. PostgreSQL and MariaDB keep their schedule paused, so you can still **Restore** from their backups. MySQL keeps its BackupPolicy, and MOCO removes the backup CronJob. To turn backups on again, fill in the form under **Set up backups**. It starts from the earlier settings and keeps the saved keys when you leave them empty.
 
@@ -134,18 +136,20 @@ Moving to another bucket, folder or endpoint leaves earlier backups where they a
 
 ### Choose a restore source
 
-Go to the original database's **Backups** and select **Restore**. PostgreSQL can go back to **Any time** in the range shown. After the database moves to another replica or its backup settings change, some changes may not be backed up until the next backup finishes. The form says when this affects the time you chose. If that restore fails, choose a backup. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**.
+Go to the original database's **Backups** and select **Restore**. PostgreSQL can go back to **Any time** in the range shown. After the database moves to another replica or its backup settings change, some changes may not be backed up until the next backup finishes. The form says when this affects the time you chose. If that restore fails, choose a backup. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**. For a backup in an earlier storage location, the form shows where it is and which secret holds the keys.
 
 Enter an unused **New database name**, read **What happens**, select **Start restore**, then apply the changes.
 
-The new database uses the original database's CPU and memory and contains data as of the time you chose. The original database and app connections stay unchanged. The backup settings don't carry over, so turn backups on in the new database's **Backups** tab if you keep it.
+The new database uses the original database's CPU and memory settings. A successful restore brings back the data as of the time you chose. The original database and app connections stay unchanged. The backup settings don't carry over, so turn backups on in the new database's **Backups** tab if you keep it.
 
 </Step>
 <Step>
 
 ### Check the restored data
 
-The original database's **Backups** tab shows how the restore is going. When it's done, select **Open database** and use its connection details to check the data. MongoDB restores reuse the original database's user secrets, so keep both the backup and the related secrets. If a MongoDB restore fails, the **Backups** tab shows the reason. To restore the same backup into the new database again, select **Try again**, check the changes and apply them.
+The original database's **Backups** tab shows how the restore is going. When it's done, select **Open database** and use its connection details to check the data. MongoDB restores reuse the original database's user secrets, so keep both the backup and the related secrets. If a MongoDB restore fails, the **Backups** tab shows the reason. To restore the same backup into the new database again, select **Try again**, check the changes and apply them. When a PostgreSQL or MySQL restore fails, the tab says so. Delete the new database and restore again.
+
+Zeabur OSS shows a failed MariaDB restore for about an hour. Apart from that, it can't tell whether the restore worked, so it asks you to check the data. The new database may be empty even when it's running. Check its tables and recent rows before you switch services or delete the original database.
 
 </Step>
 <Step>
@@ -685,7 +689,7 @@ Other engines store backup settings in the following objects, using the same nam
 | --- | --- |
 | MongoDB | In the PerconaServerMongoDB's `spec.backup`, `storages.backups.s3` sets the bucket and endpoint, `credentialsSecret` points to the key secret (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`), and `tasks` contains a `scheduled` entry. An immediate backup is a PerconaServerMongoDBBackup. |
 | MySQL | ServiceAccount `<name>-backup` and BackupPolicy `<name>-backups`. The MySQLCluster's `spec.backupPolicyName` points to the policy. |
-| MariaDB | Backup `<name>-scheduled`, where `schedule.cron` sets the schedule and `maxRetention` sets the retention period. |
+| MariaDB | The first Backup is `<name>-scheduled`. Each new location adds a Backup with a short suffix. The active Backup sets the schedule in `schedule.cron` and how long to keep backups in `maxRetention`. |
 
 To see all the fields, set up backups once in the interface, then inspect the result with `kubectl -n shop get <kind> <name> -o yaml`.
 

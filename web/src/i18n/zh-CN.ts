@@ -2216,7 +2216,11 @@ export const zhCN: Messages = {
   "projectSettings.buildInvalid": "输入大于 0 的数字。",
   "projectSettings.pauseAll": "暂停所有服务",
   "projectSettings.pauseAllHint": "服务会停止，直到你恢复运行。",
-  "projectSettings.pauseUnread": "无法读取数据库或对象存储，目前不能暂停服务。",
+  "projectSettings.pauseUnread": (what) => `无法读取${latinStart(what)}${what}，目前无法暂停服务。`,
+  "projectSettings.restartUnread": (what) => `无法读取${latinStart(what)}${what}。`,
+  "projectSettings.unreadServices": "服务",
+  "projectSettings.unreadDatabases": "数据库",
+  "projectSettings.unreadStores": "对象存储",
   "projectSettings.nothingToPause": "目前没有可以暂停的服务",
   "projectSettings.pause": "暂停",
   "project.menu": "项目的其他操作",
@@ -3928,6 +3932,8 @@ export const zhCN: Messages = {
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.recordRelease": "保存部署记录",
   "add.recordNote": "保留每次部署的设置和 YAML 变更，之后可以还原到较早的版本。",
+  "add.releaseDifference": (workload, recorded) =>
+    `目前运行的是 v${workload}，部署记录则是 v${recorded}。`,
   "add.releaseVersion": (n) => `当前部署版本为 v${n}`,
   "add.releaseAction": "部署操作",
   "add.replayNote": "更新时会保留你改过的 YAML。",
@@ -4414,6 +4420,7 @@ export const zhCN: Messages = {
   "dbBackups.logFailedSince": (at) => `从 ${at} 起，数据库的变更没有送到存放位置`,
   "dbBackups.logFailed": "数据库的变更没有送到存放位置",
   "dbBackups.runUnread": "无法读取这条备份，无法确认是否成功。",
+  "dbBackups.earlier": "这个备份在之前的存放位置。",
   "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
   "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
   "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这个备份能否还原。",
@@ -4452,6 +4459,8 @@ export const zhCN: Messages = {
   "restore.originalKept": (name) => `原来的数据仍然保留在 ${name}，确认无误后可以删除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原来的数据`,
   "restore.db.create": (name, when) => `创建 ${name}，数据停在${latinStart(when)}${when}`,
+  "restore.db.earlierKeys": (name) =>
+    `这个备份在之前的存放位置，会用目前的密钥读取。密钥没有权限时还原会失败，${name} 不受影响。`,
   "restore.db.unchanged": (name) => `${name} 照常运行，还原不会改动里面的数据`,
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
@@ -4471,8 +4480,11 @@ export const zhCN: Messages = {
   "restore.volume.inUseByOther": (name) => `${name} 正在使用这个磁盘，等它不再使用后就能还原。`,
   "restore.volume.useUnread": "无法确认这个磁盘是否还在使用，所以现在不能还原到这里。",
   "restore.volume.startAfter": (service) => `${service} 已停止，还原完成后再重新启动`,
+  "restore.db.mariaFailed": (name) =>
+    `尝试了几次都没能还原。${name} 没有变化。请检查备份位置的访问密钥，再还原到新数据库。`,
   "restore.db.unknown": (name) => `无法确认 ${name} 里有还原的数据`,
-  "restore.db.unknownHint": "里面可能是空的，使用前先检查数据。",
+  "restore.db.unknownHint":
+    "新数据库可能是空的。请打开新数据库，确认数据表和最近几条记录都在。确认之前，请保留原来的数据库。",
   "restore.volume.clear": (when) =>
     `清空目前的磁盘，还原${latinStart(when)}${when}${latinEnd(when)}的文件。`,
   "restore.volume.create": (name, when) => `创建 ${name}，文件停在${latinStart(when)}${when}`,
@@ -4646,7 +4658,9 @@ export const zhCN: Messages = {
   "db.backup.saidNewKeys": (secret) => `替换机密变量 ${secret} 里的访问密钥。`,
   "db.backup.saidCopyKeys": (secret, destination) =>
     `将机密变量 ${secret} 中的访问密钥替换为 ${destination} 的密钥。`,
-  "db.backup.moved": (where) => `之前的备份会留在 ${where}。要从那些备份还原，需要用旧的设置。`,
+  "db.backup.moved": (where) => `之前的备份会留在 ${where}。`,
+  "db.backup.movedKeys": "只要当前的密钥能读取这些备份，就能直接还原，不必改回原来的设置。",
+  "db.backup.movedCleanup": "MariaDB 会停止清理那里的旧备份，等你换回原来的位置才会继续清理。",
   "db.backup.movedList":
     "大约半小时内，之前的备份会从列表消失。要从那些备份还原，先改回旧的存放位置并备份一次，再选择时间点。",
   "db.backup.movedPitr":
@@ -4668,6 +4682,7 @@ export const zhCN: Messages = {
     `新数据库会有自己的机密变量 ${into}，内容复制自 ${from}。删除原数据库后，新数据库仍能使用这份机密变量。`,
   "db.restored.incomplete": "这个数据库可能是空的，或数据不完整，请先不要把服务指向这里。",
   "db.restored.check": (name) => `确认你的应用使用 ${name} 时运行正常。`,
+  "db.restored.removeChecked": (name) => `确认数据无误后，如果不再需要 ${name}，就可以删除。`,
   "db.restored.remove": (name) => `不再需要 ${name} 时，把它删除。`,
   "db.restored.open": (name) => `打开 ${name}`,
   "db.restored.from": (name, time) => `从 ${name} ${time}的备份还原`,
