@@ -38,7 +38,7 @@ use kube::api::TypeMeta;
     clippy::disallowed_types,
     reason = "a module reads any kind through the generic list path"
 )]
-use zeabur_kube::DynamicObject;
+use zeabur_kube::{DynamicObject, Listed};
 use zeabur_model::kernel::names::LABEL_DATABASE;
 
 use self::crd::{
@@ -306,7 +306,8 @@ fn app_user(users: &[User], name: &str) -> Option<AppUser> {
 /// The backup `cluster` was made from. The operator makes the cluster empty and ready first, then
 /// its `PerconaServerMongoDBRestore` fills it, so the restores say how far it is: filled once one
 /// succeeded, failed when all did. Without one, the apply stopped before it, it was deleted, or
-/// the person may not read it: a cluster that is ready may be empty.
+/// the person may not read it: a cluster that is ready may be empty. One that does not read may
+/// be a try of any cluster that still runs, so it is the same as none.
 #[expect(
     clippy::disallowed_types,
     reason = "takes the generic list (`crate::Reading::Objects`)"
@@ -317,9 +318,13 @@ fn restored(
     restores: &[DynamicObject],
 ) -> Option<databases::Restored> {
     let mut found = databases::restored(&cluster.metadata, state)?;
-    let tries: Vec<_> = restores
+    let (read, unread) = restores
         .iter()
-        .filter_map(|r| Some((r, try_parsed::<PerconaServerMongoDBRestore>(r).ok()?)))
+        .map(|r| try_parsed::<PerconaServerMongoDBRestore>(r).map(|parsed| (r, parsed)))
+        .collect::<Listed<_, _>>()
+        .partial();
+    let tries: Vec<_> = read
+        .into_iter()
         .filter(|(_, r)| r.spec.cluster_name == cluster.metadata.name)
         .map(|(object, r)| (object, r.status.unwrap_or_default()))
         .collect();
@@ -331,7 +336,8 @@ fn restored(
     }
     let newest = tries
         .iter()
-        .max_by_key(|(object, _)| object.metadata.creation_timestamp.as_ref().map(|t| t.0));
+        .max_by_key(|(object, _)| object.metadata.creation_timestamp.as_ref().map(|t| t.0))
+        .filter(|_| unread.is_empty());
     let Some((failed, status)) = newest else {
         if found.stage == RestoreStage::Restored {
             found.stage = RestoreStage::Unknown;
@@ -621,6 +627,14 @@ mod tests {
             stage(&[tried(1, "error"), tried(2, "ready"), tried(3, "error")]),
             RestoreStage::Restored
         );
+        // One that does not read may be a newer try.
+        let mut odd = tried(2, "running");
+        odd.data["spec"] = json!("mongo");
+        assert_eq!(
+            stage(&[tried(1, "error"), odd.clone()]),
+            RestoreStage::Unknown
+        );
+        assert_eq!(stage(&[tried(1, "ready"), odd]), RestoreStage::Restored);
     }
 
     #[test]

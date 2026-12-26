@@ -967,20 +967,15 @@ pub struct Rollout {
 ///
 /// These are the `Cluster`s among `clusters` that follow a major version whose image changes,
 /// sorted by namespace and name. CloudNativePG rolls a changed image out to each `Cluster` that
-/// names the catalog and that major [cnpg-image-catalog]. A `Cluster` that does not read is left
-/// out.
+/// names the catalog and that major [cnpg-image-catalog].
 ///
 /// [cnpg-image-catalog]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/image_catalog.md
 #[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`) and reads each as a Cluster"
-)]
 pub fn rollouts(
     catalog: &str,
     now: &ClusterImageCatalogSpec,
     next: &ClusterImageCatalogSpec,
-    clusters: &[DynamicObject],
+    clusters: &[Cluster],
 ) -> Vec<Rollout> {
     let image = |spec: &ClusterImageCatalogSpec, major: i64| {
         spec.images
@@ -990,15 +985,14 @@ pub fn rollouts(
     };
     let mut out: Vec<Rollout> = clusters
         .iter()
-        .filter_map(|object| {
-            let cluster = try_parsed::<Cluster>(object).ok()?;
+        .filter_map(|cluster| {
             let followed = cluster.spec.image_catalog_ref.as_ref()?;
             let changes = followed.kind == CLUSTER_IMAGE_CATALOG
                 && followed.name == catalog
                 && image(now, followed.major) != image(next, followed.major);
             changes.then(|| Rollout {
-                namespace: object.metadata.namespace.clone().unwrap_or_default(),
-                name: object.metadata.name.clone().unwrap_or_default(),
+                namespace: cluster.metadata.namespace.clone().unwrap_or_default(),
+                name: cluster.metadata.name.clone().unwrap_or_default(),
                 members: cluster.spec.instances,
             })
         })
@@ -1119,6 +1113,7 @@ mod tests {
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:18"},
             })),
         ];
+        let clusters = crate::try_parsed_all(&clusters).unwrap();
         let now = images(&[(17, "pg:17.1"), (18, "pg:18.1")]);
         let next = images(&[(17, "pg:17.1"), (18, "pg:18.2")]);
         let restarted = rollouts("std", &now, &next, &clusters);
