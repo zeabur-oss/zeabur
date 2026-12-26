@@ -164,7 +164,7 @@ pub struct Storage {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterStatus {
-    /// The phase, in CloudNativePG's words; only shown.
+    /// The phase, in CloudNativePG's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
     /// Why it is in that phase.

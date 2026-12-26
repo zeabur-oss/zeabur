@@ -8884,8 +8884,9 @@ components:
           oneOf:
           - $ref: "#/components/schemas/BackupLocation"
             description: |-
-              Where it is, for a backup of a database, from the object of the backup itself. When
-              `restoreFrom` is absent, this is not where the database keeps its backups now.
+              Where it is, for a backup of a database, from the object of the backup itself. A restore
+              reads it there. When `restoreFrom` is absent, this is not where the database keeps its
+              backups now, and its operator restores from that place only.
           - type: "null"
         locationUnknown:
           type: boolean
