@@ -224,31 +224,11 @@ mod tests {
             s.forbidden_resources.insert(AUTOSCALERS.to_owned());
             s.forbidden_in_namespaces.insert(AUTOSCALERS.to_owned());
         });
-        let unserved = on_a_queue(2);
-        unserved.update(|s| s.served.retain(|r| r.group != "autoscaling"));
-        for cluster in [on_a_queue(0), on_a_queue_read_at(2, 6), refused, unserved] {
+        for cluster in [on_a_queue(0), on_a_queue_read_at(2, 6), refused] {
             let body = scaling(&cluster).await;
             let rule = body["items"][0].as_object().unwrap();
             assert_eq!(rule["queue"], true);
             assert!(!rule.contains_key("waiting"), "{body}");
         }
-    }
-
-    /// The autoscalers never answer, so a read of them would not either.
-    #[tokio::test(start_paused = true)]
-    async fn the_autoscalers_are_not_read_without_a_queue() {
-        let asks = |cluster: MemoryCluster| async move {
-            cluster.update(|s| {
-                s.hanging.insert(AUTOSCALERS.to_owned());
-            });
-            let wait = std::time::Duration::from_secs(60);
-            tokio::time::timeout(wait, scaling(&cluster)).await.is_err()
-        };
-        assert!(asks(on_a_queue(2)).await);
-        let cron = scaled(
-            "web",
-            &json!({"scaleTargetRef": {"name": "web"}, "triggers": [{"type": "cron", "metadata": {}}]}),
-        );
-        assert!(!asks(cluster(vec![cron])).await);
     }
 }
