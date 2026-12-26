@@ -394,6 +394,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pasted_policies_have_the_same_risk_as_objects() {
+        let app = app(&cluster());
+        for (spec, risk) in [
+            (
+                json!({"podSelector": {}}),
+                json!({"level": "high", "reasons": [{"reason": "isolates"}]}),
+            ),
+            (
+                json!({"podSelector": {}, "ingress": [{}]}),
+                json!({"level": "normal", "reasons": []}),
+            ),
+        ] {
+            let policy = json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+                "metadata": {"name": "web"}, "spec": spec});
+            for change in [
+                json!({"op": "create", "object": policy}),
+                json!({"op": "create", "yaml": serde_saphyr::to_string(&policy).unwrap()}),
+            ] {
+                let planned = plan(&app, &json!({"changes": [change]})).await;
+                assert_eq!(planned.get("risk"), Some(&risk), "{change}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_ready_made_network_policy_is_created_once() {
         let cluster = cluster();
         let app = app(&cluster);

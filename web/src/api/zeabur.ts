@@ -14757,6 +14757,12 @@ export type ProjectUsage = {
   /** `projects/{project}/usage`. */
   id: string
   /**
+   * The smallest container memory maximum in bytes, omitted when unknown or unset.
+   * @minimum 0
+   * @nullable
+   */
+  maxMemoryLimitBytes?: number | null
+  /**
    * Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
    * when metrics-server is not installed, a refusal, else that it did not answer.
    */

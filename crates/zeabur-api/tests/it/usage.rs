@@ -82,6 +82,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_tightest_container_limit_range_sets_the_most_memory() {
+        let cluster = cluster();
+        let most = async || {
+            get(&cluster, "/api/v1/projects/shop/usage")
+                .await
+                .get("maxMemoryLimitBytes")
+                .cloned()
+        };
+        assert_eq!(most().await, None);
+        cluster.update(|s| {
+            for (name, kind, max) in [
+                ("pod", "Pod", "64Mi"),
+                ("small", "Container", "192Mi"),
+                ("large", "Container", "1Gi"),
+            ] {
+                s.dynamic.push(
+                    serde_json::from_value(json!({
+                        "apiVersion": "v1", "kind": "LimitRange",
+                        "metadata": {"name": name, "namespace": "shop"},
+                        "spec": {"limits": [{"type": kind, "max": {"memory": max}}]}
+                    }))
+                    .unwrap(),
+                );
+            }
+        });
+        assert_eq!(most().await, Some(json!(192 << 20)));
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("limitranges".to_owned());
+        });
+        assert_eq!(most().await, None);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.clear();
+            s.broken.insert("list limitranges".to_owned());
+        });
+        assert_eq!(most().await, None);
+    }
+
+    #[tokio::test]
     async fn usage_comes_per_pod_from_metrics_server_or_says_why_not() {
         let cluster = cluster();
         let usage = get(&cluster, "/api/v1/projects/shop/usage").await;

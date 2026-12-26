@@ -2963,6 +2963,7 @@ export const zhTW: Messages = {
   "form.memoryLimit": "記憶體上限",
   "form.suggestion": (cpu, memory) =>
     `依實際用量，建議保留 ${[cpu, memory].filter(Boolean).join("、")}。`,
+  "form.memoryMaximum": (max) => `這個專案的每個容器最多只能設定 ${max}。`,
   "form.useSuggestion": "套用建議",
   "form.measuring": "正在測量這個服務的用量。服務運作一段時間後，這裡會顯示建議的保留量。",
   "form.notMeasured": "測量這個服務的用量後，才能提供建議的保留量。",

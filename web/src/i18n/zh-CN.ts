@@ -2955,6 +2955,7 @@ export const zhCN: Messages = {
   "form.memoryLimit": "内存上限",
   "form.suggestion": (cpu, memory) =>
     `根据实际用量，建议预留 ${[cpu, memory].filter(Boolean).join("、")}。`,
+  "form.memoryMaximum": (max) => `这个项目的每个容器最多只能设置 ${max}。`,
   "form.useSuggestion": "采用建议",
   "form.measuring": "正在测量这个服务的用量。服务运行一段时间后，这里会显示建议的预留量。",
   "form.notMeasured": "测量这个服务的用量后，才能提供建议的预留量。",
