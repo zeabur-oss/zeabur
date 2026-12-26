@@ -16375,12 +16375,6 @@ export type WorkloadRelease = {
 export type WorkloadReleaseList = {
   /** Newest first. Jobs and CronJobs have none. */
   items: WorkloadRelease[]
-  /**
-   * The time from which every release is listed: Kubernetes removes old ones. Absent when none
-   * was removed.
-   * @nullable
-   */
-  knownSince?: string | null
 }
 
 /**
