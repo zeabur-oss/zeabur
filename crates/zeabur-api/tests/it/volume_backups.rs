@@ -390,6 +390,28 @@ mod tests {
         );
     }
 
+    /// Without the schedule that does not read, a backup would go to the storage of the other one.
+    #[tokio::test]
+    async fn a_schedule_that_does_not_read_is_named_and_not_left_out() {
+        let own = scheduled(false).remove(0);
+        let mut every = serde_json::to_value(&own).unwrap();
+        every["metadata"]["name"] = json!("every");
+        every["spec"]["backup"]["labelSelectors"] = json!([]);
+        let odd = using(&own, "data-backup", &json!(7), "data");
+        let app = app(&with(vec![object(every), odd], true));
+        for action in ["stop", "now"] {
+            let (status, body) = send(
+                &app,
+                "POST",
+                &format!("/api/v1/projects/shop/volumes/data/backups/{action}/plan"),
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{action}: {body}");
+            assert!(body.to_string().contains("data-backup"), "{action}: {body}");
+        }
+    }
+
     #[tokio::test]
     async fn without_a_schedule_there_is_nothing_to_stop_or_back_up() {
         let app = app(&cluster());
