@@ -83,10 +83,7 @@ impl From<kube::Error> for ClusterError {
 }
 
 /// The outcome of listing one kind: the objects, nothing (not installed), or the refusal.
-enum Listed<T> {
-    Items(Vec<T>),
-    Refused(Unreadable),
-}
+type Listed<T> = crate::Listed<T, Unreadable>;
 
 /// A built-in namespaced kind.
 trait Namespaced:
@@ -116,7 +113,7 @@ where
         .list(&ListParams::default())
         .await
     {
-        Ok(list) => Ok(Listed::Items(list.items)),
+        Ok(list) => Ok(Listed::new(list.items, Vec::new())),
         Err(error) => refusal(error, ResourceRef::of::<T>().listed_in(Some(namespace))),
     }
 }
@@ -124,13 +121,11 @@ where
 /// The pods, without `managedFields`: nothing reads who wrote a pod's fields, and they take more
 /// memory than the rest of it.
 async fn list_pods(client: &kube::Client, namespace: &str) -> Result<Listed<Pod>, ClusterError> {
-    let mut listed = list_kind::<Pod>(client, namespace).await?;
-    if let Listed::Items(pods) = &mut listed {
-        for pod in pods {
-            pod.metadata.managed_fields = None;
-        }
+    let (mut pods, refused) = list_kind::<Pod>(client, namespace).await?.partial();
+    for pod in &mut pods {
+        pod.metadata.managed_fields = None;
     }
-    Ok(listed)
+    Ok(Listed::new(pods, refused))
 }
 
 /// [`list_kind`] by metadata alone, without `managedFields` (see [`list_pods`]).
@@ -145,7 +140,7 @@ where
         .list_metadata(&ListParams::default())
         .await
     {
-        Ok(list) => Ok(Listed::Items(
+        Ok(list) => Ok(Listed::new(
             list.items
                 .into_iter()
                 .map(|item| ObjectMeta {
@@ -153,6 +148,7 @@ where
                     ..item.metadata
                 })
                 .collect(),
+            Vec::new(),
         )),
         Err(error) => refusal(error, ResourceRef::of::<T>().listed_in(Some(namespace))),
     }
@@ -169,7 +165,7 @@ async fn list_routes(
     namespace: &str,
 ) -> Result<Listed<HttpRoute>, ClusterError> {
     match objects::list_raw(client, resource, Some(namespace)).await {
-        Ok(list) => Ok(Listed::Items(read_routes(&list)?)),
+        Ok(list) => Ok(Listed::new(read_routes(&list)?, Vec::new())),
         Err(error) => refused(error, resource.listed_in(Some(namespace))),
     }
 }
@@ -191,23 +187,20 @@ fn refusal<T>(error: kube::Error, request: Denied) -> Result<Listed<T>, ClusterE
 
 fn refused<T>(error: ClusterError, request: Denied) -> Result<Listed<T>, ClusterError> {
     if error.is_not_found() {
-        return Ok(Listed::Items(Vec::new()));
+        return Ok(Listed::new(Vec::new(), Vec::new()));
     }
-    error.into_unreadable(request).map(Listed::Refused)
+    error
+        .into_unreadable(request)
+        .map(|refused| Listed::new(Vec::new(), vec![refused]))
 }
 
 /// Collects listed items into `into`, refusals into `unreadable`; counts what was readable.
 fn take<T>(listed: Listed<T>, into: &mut Vec<T>, unreadable: &mut Vec<Unreadable>) -> usize {
-    match listed {
-        Listed::Items(items) => {
-            *into = items;
-            1
-        }
-        Listed::Refused(refused) => {
-            unreadable.push(refused);
-            0
-        }
-    }
+    let (items, refused) = listed.partial();
+    let readable = usize::from(refused.is_empty());
+    *into = items;
+    unreadable.extend(refused);
+    readable
 }
 
 /// How an exec ended, from the `Status` the kubelet sends on the stream's error channel: `Success`,
@@ -297,7 +290,9 @@ async fn secret_summaries(
     .body(Vec::new())
     .map_err(|e| ClusterError::Transport(e.to_string()))?;
     match client.request_text(request).await {
-        Ok(table) => parse_secret_table(table.as_bytes()).map(Listed::Items),
+        Ok(table) => {
+            parse_secret_table(table.as_bytes()).map(|items| Listed::new(items, Vec::new()))
+        }
         Err(error) => refusal(
             error,
             ResourceRef::of::<Secret>().listed_in(Some(namespace)),

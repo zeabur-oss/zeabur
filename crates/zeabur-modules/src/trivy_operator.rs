@@ -3,8 +3,8 @@
 //!
 //! The operator writes one report of each kind per container, in the workload's namespace. The
 //! report's controller is the workload, or the `ReplicaSet` for a Deployment [trivy-builder]. The
-//! reports of an earlier `ReplicaSet` stay until they expire, so [`current_replica_sets`] tells the
-//! Deployment's newest one from the others.
+//! reports of an earlier `ReplicaSet` stay until they expire, and those of any other workload stay
+//! after a new image until its scan ends. [`Current`] tells which ones still count.
 //!
 //! A report holds up to hundreds of findings. The CRDs print the counts by severity as columns, so
 //! [`by_workload`] reads the Table rendering and no report.
@@ -25,10 +25,12 @@ use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_graph::controller_of;
-use zeabur_model::table::{RowController, Table, TableRow};
+use zeabur_model::adapters::images;
+use zeabur_model::table::{Table, TableRow};
 use zeabur_model::{WorkloadKind, WorkloadRef};
+use zeabur_registry::reference::{Reference, registry_name};
 
-use self::crd::{ExposedSecretReport, Severity, VulnerabilityReport};
+use self::crd::{Artifact, ExposedSecretReport, Registry, Severity, VulnerabilityReport};
 use crate::{Module, Read};
 
 /// The module.
@@ -114,8 +116,10 @@ impl Counts {
     }
 }
 
-/// Where a report table has each count.
+/// Where a report table has the image and each count.
 struct Columns {
+    repository: Option<usize>,
+    tag: Option<usize>,
     critical: Option<usize>,
     high: Option<usize>,
     medium: Option<usize>,
@@ -127,6 +131,8 @@ impl Columns {
     fn of(table: &Table) -> Self {
         let named = |name: &str| table.column_definitions.iter().position(|c| c.name == name);
         Self {
+            repository: named("Repository"),
+            tag: named("Tag"),
             critical: named("Critical"),
             high: named("High"),
             medium: named("Medium"),
@@ -151,37 +157,111 @@ pub struct WorkloadFindings {
     pub secrets: Counts,
 }
 
-/// The `ReplicaSet` each Deployment uses now, by namespace and name.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct CurrentReplicaSets(BTreeMap<(String, String), String>);
+/// The image a report is about, as the report names it [trivy-image].
+///
+/// [trivy-image]: https://github.com/aquasecurity/trivy-operator/blob/v0.37.0/pkg/plugins/trivy/plugin.go
+#[derive(Debug, Clone, Copy)]
+pub struct ScannedImage<'a> {
+    /// The registry's host; `None` when it is not known.
+    registry: Option<&'a str>,
+    repository: &'a str,
+    /// Empty for an image by digest alone.
+    tag: &'a str,
+    /// `None` when it is not known.
+    digest: Option<&'a str>,
+}
 
-/// The newest of each Deployment's `replica_sets`: the one with the highest revision.
-#[must_use]
-pub fn current_replica_sets(replica_sets: &[ObjectMeta]) -> CurrentReplicaSets {
-    let mut newest: BTreeMap<(&str, &str), (i64, &str)> = BTreeMap::new();
-    for replica_set in replica_sets {
-        let (Some(namespace), Some(name)) = (&replica_set.namespace, &replica_set.name) else {
-            continue;
-        };
-        let Some(deployment) =
-            controller_of(replica_set).filter(|owner| owner.kind == "Deployment")
-        else {
-            continue;
-        };
-        let revision = replica_set
-            .annotations
-            .as_ref()
-            .and_then(|annotations| annotations.get(REVISION)?.parse().ok())
-            .unwrap_or_default();
-        let entry = newest
-            .entry((namespace, &deployment.name))
-            .or_insert((revision, name));
-        if revision > entry.0 {
-            *entry = (revision, name);
+impl<'a> ScannedImage<'a> {
+    /// The image of a whole report.
+    #[must_use]
+    pub fn of(registry: &'a Registry, artifact: &'a Artifact) -> Self {
+        Self {
+            registry: registry.server.as_deref(),
+            repository: &artifact.repository,
+            tag: &artifact.tag,
+            digest: artifact.digest.as_deref(),
         }
     }
-    CurrentReplicaSets(
-        newest
+
+    /// The image of a report's `row`, which has no registry and no digest; `None` when the table
+    /// does not name it.
+    fn in_row(columns: &Columns, row: &'a TableRow) -> Option<Self> {
+        let cell =
+            |column: Option<usize>| Some(row.cells.get(column?)?.as_deref().unwrap_or_default());
+        Some(Self {
+            registry: None,
+            repository: cell(columns.repository)?,
+            tag: cell(columns.tag)?,
+            digest: None,
+        })
+    }
+
+    /// Whether this is the image that a container names `image`.
+    #[must_use]
+    pub fn is(&self, image: &str) -> bool {
+        let Some(named) = Reference::parse(image) else {
+            return false;
+        };
+        let registry = self.registry.map(registry_name);
+        if registry.is_some_and(|registry| registry != named.registry)
+            || self.repository != named.repository
+        {
+            return false;
+        }
+        match (image.trim().split_once('@'), self.digest) {
+            (Some((_, digest)), Some(scanned)) => scanned == digest,
+            // The operator leaves the name before the tag of a short name with a digest.
+            (Some((name, _)), None) => {
+                self.tag == images::tag(name).unwrap_or_default() || self.tag == name
+            }
+            (None, _) => self.tag == named.tag,
+        }
+    }
+}
+
+/// What the workloads run now, to tell their reports from those of earlier images.
+///
+/// A new `ReplicaSet` has reports of its own. The reports of another workload keep their names:
+/// after a new image they are about the old one until the next scan ends.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Current {
+    /// The Deployment of each newest `ReplicaSet`, by namespace and the `ReplicaSet`'s name.
+    replica_sets: BTreeMap<(String, String), String>,
+    /// The images of each workload, by namespace.
+    images: BTreeMap<(String, WorkloadRef), Vec<String>>,
+}
+
+impl Current {
+    /// The newest of each Deployment's `replica_sets`, the one with the highest revision, and the
+    /// `images` of the other workloads. Every report of a workload without images here counts.
+    #[must_use]
+    pub fn new(
+        replica_sets: &[ObjectMeta],
+        images: BTreeMap<(String, WorkloadRef), Vec<String>>,
+    ) -> Self {
+        let mut newest: BTreeMap<(&str, &str), (i64, &str)> = BTreeMap::new();
+        for replica_set in replica_sets {
+            let (Some(namespace), Some(name)) = (&replica_set.namespace, &replica_set.name) else {
+                continue;
+            };
+            let Some(deployment) =
+                controller_of(replica_set).filter(|owner| owner.kind == "Deployment")
+            else {
+                continue;
+            };
+            let revision = replica_set
+                .annotations
+                .as_ref()
+                .and_then(|annotations| annotations.get(REVISION)?.parse().ok())
+                .unwrap_or_default();
+            let entry = newest
+                .entry((namespace, &deployment.name))
+                .or_insert((revision, name));
+            if revision > entry.0 {
+                *entry = (revision, name);
+            }
+        }
+        let replica_sets = newest
             .into_iter()
             .map(|((namespace, deployment), (_, name))| {
                 (
@@ -189,43 +269,48 @@ pub fn current_replica_sets(replica_sets: &[ObjectMeta]) -> CurrentReplicaSets {
                     deployment.to_owned(),
                 )
             })
-            .collect(),
-    )
-}
-
-impl CurrentReplicaSets {
-    /// The workload that `controller` in `namespace` runs for now; `None` for an earlier
-    /// `ReplicaSet`, and for a kind that is no service.
-    #[must_use]
-    pub fn workload(&self, namespace: &str, controller: &RowController) -> Option<WorkloadRef> {
-        if controller.kind == "ReplicaSet" {
-            let key = (namespace.to_owned(), controller.name.clone());
-            return Some(WorkloadRef {
-                kind: WorkloadKind::Deployment,
-                name: self.0.get(&key)?.clone(),
-            });
+            .collect();
+        Self {
+            replica_sets,
+            images,
         }
-        Some(WorkloadRef {
+    }
+
+    /// The namespace and the workload that the report in `row` is about; `None` for one of an
+    /// earlier image, and for a kind that is no service.
+    fn reported(&self, columns: &Columns, row: &TableRow) -> Option<(String, WorkloadRef)> {
+        let namespace = row.namespace.clone()?;
+        let controller = row.controller.as_ref()?;
+        if controller.kind == "ReplicaSet" {
+            let key = (namespace, controller.name.clone());
+            let name = self.replica_sets.get(&key)?.clone();
+            let kind = WorkloadKind::Deployment;
+            return Some((key.0, WorkloadRef { kind, name }));
+        }
+        let workload = WorkloadRef {
             kind: WorkloadKind::parse(&controller.kind)?,
             name: controller.name.clone(),
-        })
+        };
+        let key = (namespace, workload);
+        let earlier = self
+            .images
+            .get(&key)
+            .zip(ScannedImage::in_row(columns, row))
+            .is_some_and(|(images, scanned)| !images.iter().any(|image| scanned.is(image)));
+        (!earlier).then_some(key)
     }
 }
 
-/// The workloads `current` or their own controller runs whose images `vulnerabilities` has a report
-/// of, and when the newest one was written.
+/// How many workloads have a report of an image they run now in `vulnerabilities`, and when the
+/// newest one was written.
 #[must_use]
-pub fn scanned(
-    vulnerabilities: &Table,
-    current: &CurrentReplicaSets,
-) -> (usize, Option<Timestamp>) {
+pub fn scanned(vulnerabilities: &Table, current: &Current) -> (usize, Option<Timestamp>) {
+    let columns = Columns::of(vulnerabilities);
     let mut workloads = BTreeSet::new();
     let mut at = None;
     for row in &vulnerabilities.rows {
-        if let (Some(namespace), Some(controller)) = (&row.namespace, &row.controller)
-            && let Some(workload) = current.workload(namespace, controller)
-        {
-            workloads.insert((namespace, workload));
+        if let Some(workload) = current.reported(&columns, row) {
+            workloads.insert(workload);
             at = at.max(row.written_at);
         }
     }
@@ -237,21 +322,18 @@ pub fn scanned(
 pub fn by_workload(
     vulnerabilities: &Table,
     secrets: &Table,
-    current: &CurrentReplicaSets,
+    current: &Current,
 ) -> Vec<WorkloadFindings> {
     let mut found: BTreeMap<(String, WorkloadRef), (Counts, Counts)> = BTreeMap::new();
     let mut add = |table: &Table, to: fn(&mut (Counts, Counts)) -> &mut Counts| {
         let columns = Columns::of(table);
         for row in &table.rows {
             let counts = Counts::of(&columns, row);
-            let (Some(namespace), Some(controller)) = (&row.namespace, &row.controller) else {
-                continue;
-            };
             if counts == Counts::default() {
                 continue;
             }
-            if let Some(workload) = current.workload(namespace, controller) {
-                to(found.entry((namespace.clone(), workload)).or_default()).add(counts);
+            if let Some(workload) = current.reported(&columns, row) {
+                to(found.entry(workload).or_default()).add(counts);
             }
         }
     };
@@ -272,20 +354,15 @@ pub fn by_workload(
 
 /// The names of `workload`'s reports in `table`, the table of one namespace.
 #[must_use]
-pub fn reports_of(
-    table: &Table,
-    workload: &WorkloadRef,
-    current: &CurrentReplicaSets,
-) -> Vec<String> {
+pub fn reports_of(table: &Table, workload: &WorkloadRef, current: &Current) -> Vec<String> {
+    let columns = Columns::of(table);
     table
         .rows
         .iter()
         .filter(|row| {
-            row.namespace
-                .as_deref()
-                .zip(row.controller.as_ref())
-                .and_then(|(namespace, controller)| current.workload(namespace, controller))
-                .is_some_and(|of| of == *workload)
+            current
+                .reported(&columns, row)
+                .is_some_and(|(_, of)| of == *workload)
         })
         .map(|row| row.name.clone())
         .collect()
@@ -366,4 +443,67 @@ pub fn secrets(
             container: container.to_owned(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEW: &str = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const OLD: &str = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// What the operator writes for each name.
+    #[test]
+    fn a_report_is_of_the_image_that_its_container_names() {
+        let is = |(server, repository, tag, digest): (&str, &str, &str, &str), image: &str| {
+            let registry = Registry {
+                server: Some(server.to_owned()),
+            };
+            let artifact = Artifact {
+                repository: repository.to_owned(),
+                tag: tag.to_owned(),
+                digest: Some(digest.to_owned()),
+            };
+            ScannedImage::of(&registry, &artifact).is(image)
+        };
+        let alpine = ("index.docker.io", "library/alpine", "3.17.0", OLD);
+        assert!(is(alpine, "alpine:3.17.0"));
+        assert!(is(alpine, "docker.io/library/alpine:3.17.0"));
+        assert!(!is(alpine, "alpine:3.17.10"));
+        assert!(!is(alpine, "alpine"));
+        assert!(!is(alpine, "busybox:3.17.0"));
+        assert!(!is(alpine, "ghcr.io/library/alpine:3.17.0"));
+        assert!(!is(alpine, ""));
+
+        let latest = ("index.docker.io", "acme/web", "latest", OLD);
+        assert!(is(latest, "acme/web"));
+
+        let port = ("registry.local:5000", "web", "1", OLD);
+        assert!(is(port, "registry.local:5000/web:1"));
+        assert!(!is(port, "registry.local:5001/web:1"));
+
+        let pinned = ("index.docker.io", "library/alpine", "alpine:3.17.0", OLD);
+        assert!(is(pinned, &format!("alpine:3.17.0@{OLD}")));
+        assert!(!is(pinned, &format!("alpine:3.17.0@{NEW}")));
+    }
+
+    #[test]
+    fn a_row_has_only_the_repository_and_the_tag() {
+        let is = |repository: &str, tag: &str, image: &str| {
+            let scanned = ScannedImage {
+                registry: None,
+                repository,
+                tag,
+                digest: None,
+            };
+            scanned.is(image)
+        };
+        assert!(is("library/alpine", "3.17.0", "alpine:3.17.0"));
+        assert!(!is("library/alpine", "3.17.0", "alpine:3.17.10"));
+        let pinned = |name: &str| format!("{name}@{NEW}");
+        assert!(is("library/alpine", "alpine:3", &pinned("alpine:3")));
+        assert!(is("acme/web", "2", &pinned("ghcr.io/acme/web:2")));
+        assert!(!is("acme/web", "1", &pinned("ghcr.io/acme/web:2")));
+        assert!(is("acme/web", "", &pinned("ghcr.io/acme/web")));
+    }
 }

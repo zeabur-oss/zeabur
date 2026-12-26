@@ -28392,7 +28392,9 @@ components:
           type: array
           items:
             type: string
-          description: The containers that no report covers, so their vulnerabilities are not known.
+          description: >-
+            The containers whose image has no report yet, so their vulnerabilities are not
+            known.
         vulnerabilities:
           type: array
           items:
