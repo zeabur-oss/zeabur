@@ -15,8 +15,8 @@
 //!   are merged into `valuesContent`.
 //! - **Flux** writes the chart's source (`OCIRepository` for an OCI chart, pinned to the catalog's
 //!   digest, or `HelmRepository` for an HTTP repository) and a `HelmRelease` that waits for the
-//!   component's chart release before it [flux-helmrelease] [flux-ocirepository]. Namespaces and
-//!   Secrets are kept when Flux prunes, as Zeabur keeps them on removal.
+//!   component's chart release before it [flux-helmrelease] [flux-ocirepository]. Namespaces are
+//!   kept when Flux prunes, as Zeabur keeps them on removal.
 //! - **Argo CD** writes an `Application` with the values in `helm.valuesObject`; an OCI chart also
 //!   needs a repository Secret with `enableOCI` [argocd-helm].
 //!
@@ -32,11 +32,12 @@
 //!
 //! Releases that are manifests (by URL or inline) are applied with `kubectl apply
 //! --server-side` in the Helm form, and listed in the others for the person's own repository.
-//! The Secret keys of the component are created before the releases: a key a person gives
-//! appears as a `<key>` placeholder, and a generated one is produced by `openssl rand` in the
-//! Helm form and marked in the others. Each release that needs a setting before install says so
-//! in a comment. A value Zeabur generates into a release's layer (a Service's fixed `ClusterIP`)
-//! is a `<...>` placeholder that the comment lists.
+//! The Secrets of the component are created before the releases, by a `kubectl create` command: the
+//! Helm form runs it, and the others hold it as a comment. It leaves a Secret that exists as it is.
+//! A key a person gives is a `<key>` placeholder, and `openssl rand` makes a generated one. Each
+//! release that needs a setting before install says so in a comment. A value Zeabur generates into
+//! a release's layer (a Service's fixed `ClusterIP`) is a `<...>` placeholder that the comment
+//! lists.
 //!
 //! [helm-values]: https://helm.sh/docs/chart_template_guide/values_files/
 //! [helm-upgrade]: https://helm.sh/docs/helm/helm_upgrade/
@@ -181,8 +182,8 @@ fn what_is_generated(generate: Generate) -> String {
     }
 }
 
-/// Keeps an object when Flux prunes: a Namespace holds the volumes a component leaves, and a
-/// Secret the inputs a later install reads back [flux-prune].
+/// Keeps an object when Flux prunes: a Namespace holds the volumes and Secrets a component leaves
+/// [flux-prune].
 ///
 /// [flux-prune]: https://fluxcd.io/flux/components/kustomize/kustomizations/#prune
 const FLUX_PRUNE: &str = "kustomize.toolkit.fluxcd.io/prune";
@@ -590,25 +591,14 @@ impl<'a> Rendered<'a> {
         let mut out = self.k3s_packaged();
         let secrets = self.secrets();
         out.push_str(&self.namespace_commands(&secrets));
-        for ((ns, name), inputs) in &secrets {
-            for (input, _) in inputs {
-                push(&mut out, format!("# {}\n", input.description.trim()));
-            }
-            let literals: Vec<String> = inputs
-                .iter()
-                .map(|(input, key)| {
-                    let value = random(input)
-                        .map_or_else(|| format!("'<{key}>'"), |random| format!("\"$({random})\""));
-                    format!("--from-literal={key}={value}")
-                })
-                .collect();
-            push(
-                &mut out,
-                format!(
-                    "kubectl -n {ns} create secret generic {name} \\\n  {} \\\n  --dry-run=client -o yaml | kubectl apply -f -\n",
-                    literals.join(" \\\n  ")
-                ),
+        if !secrets.is_empty() {
+            out.push_str(
+                "# kubectl refuses to create a Secret that exists, and its values stay.\n",
             );
+        }
+        for secret in &secrets {
+            out.push_str(&Self::secret_comments(secret));
+            push(&mut out, Self::create_secret(secret));
         }
         for release in &self.releases {
             out.push('\n');
@@ -783,38 +773,50 @@ impl<'a> Rendered<'a> {
         namespaces
     }
 
-    fn secret_objects(&self, format: InstallFormat) -> String {
+    /// What each key of `secret` holds, as comments.
+    fn secret_comments((_, inputs): &SecretInputs<'_>) -> String {
+        inputs
+            .iter()
+            .map(|(input, key)| format!("# {key}: {}\n", input.description.trim()))
+            .collect::<Vec<_>>()
+            .concat()
+    }
+
+    /// The command that makes `secret`. kubectl refuses it when the Secret exists.
+    fn create_secret(((ns, name), inputs): &SecretInputs<'_>) -> String {
+        let literals: String = inputs
+            .iter()
+            .map(|(input, key)| {
+                let value = random(input)
+                    .map_or_else(|| format!("'<{key}>'"), |random| format!("\"$({random})\""));
+                format!(" --from-literal={key}={value}")
+            })
+            .collect::<Vec<_>>()
+            .concat();
+        format!("kubectl -n {ns} create secret generic {name}{literals}\n")
+    }
+
+    /// The commands that make the component's Secrets, as comments for the YAML forms. A Secret
+    /// in the file would replace the values of the one on the cluster at each apply.
+    fn secret_commands(&self) -> String {
+        let secrets = self.secrets();
         let mut out = String::new();
-        for ((ns, name), inputs) in self.secrets() {
-            out.push_str(
-                "# Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).\n",
-            );
-            out.extend(
-                inputs
-                    .iter()
-                    .map(|(input, key)| format!("# {key}: {}\n", input.description.trim())),
-            );
-            push(
-                &mut out,
-                format!(
-                    "apiVersion: v1\nkind: Secret\nmetadata:\n  name: {name}\n  namespace: {ns}\n"
-                ),
-            );
-            if format == InstallFormat::Flux {
-                push(
-                    &mut out,
-                    format!("  annotations:\n    {FLUX_PRUNE}: disabled\n"),
-                );
+        if secrets.is_empty() {
+            return out;
+        }
+        out.push_str(
+            "# Run these commands once, before you apply this file the first time. kubectl refuses to\n\
+             # create a Secret that exists, and its values stay.\n",
+        );
+        let mut namespaces: Vec<&str> = Vec::new();
+        for secret in &secrets {
+            let ((ns, _), _) = secret;
+            if !namespaces.contains(ns) && !is_system_namespace(ns) {
+                namespaces.push(ns);
+                push(&mut out, format!("#   kubectl create namespace {ns}\n"));
             }
-            out.push_str("stringData:\n");
-            out.extend(inputs.iter().map(|(input, key)| {
-                let value = random(input).map_or_else(
-                    || format!("<{key}>"),
-                    |random| format!("<random: {random}>"),
-                );
-                format!("  {key}: \"{value}\"\n")
-            }));
-            out.push_str("---\n");
+            out.push_str(&Self::secret_comments(secret));
+            push(&mut out, format!("#   {}", Self::create_secret(secret)));
         }
         out
     }
@@ -853,14 +855,15 @@ impl<'a> Rendered<'a> {
         trim_separator(out)
     }
 
-    /// Secrets, then each release: a manifest release as listed, a chart as its objects.
+    /// The commands for the Secrets, then each release: a manifest release as listed, a chart as
+    /// its objects.
     fn append_releases(&self, out: &mut String, format: InstallFormat) {
+        out.push_str(&self.secret_commands());
         out.push_str(if format == InstallFormat::Flux {
             &self.flux_namespaces
         } else {
             &self.namespaces
         });
-        out.push_str(&self.secret_objects(format));
         let mut after = None;
         for ((release, merged), chart) in self.releases.iter().zip(&self.merged).zip(&self.charts) {
             if let Some(text) = Self::manifest_release(release) {
@@ -1315,11 +1318,44 @@ mod tests {
         );
     }
 
+    /// Given a component with Secrets, when its export is applied again in any form, then nothing
+    /// in it writes those Secrets: the YAML forms hold no such object, and every form makes each
+    /// with `kubectl create`, which leaves one that exists.
     #[test]
-    fn flux_keeps_the_namespaces_and_input_secrets_when_it_prunes() {
+    fn an_export_never_writes_a_secret_that_exists() {
+        let mut checked = 0;
+        for (id, file) in files().into_iter().filter(|(_, f)| !f.secrets.is_empty()) {
+            for form in guide(&id).unwrap().formats {
+                for name in file.secrets.iter().map(|s| &s.secret_ref.name) {
+                    let command = format!("create secret generic {name} ");
+                    let line = form.text.lines().find(|l| l.contains(&command));
+                    assert!(
+                        line.is_some_and(|l| !l.contains("apply") && !l.ends_with('\\')),
+                        "{id} {:?} {name}",
+                        form.format
+                    );
+                    checked += 1;
+                    if form.format == InstallFormat::Helm {
+                        continue;
+                    }
+                    let documents = serde_saphyr::from_multiple::<Value>(&form.text).unwrap();
+                    assert!(
+                        (documents.iter())
+                            .all(|d| d["kind"] != "Secret" || d["metadata"]["name"] != **name),
+                        "{id} {:?} {name}",
+                        form.format
+                    );
+                }
+            }
+        }
+        assert!(checked > 0, "no component has a Secret");
+    }
+
+    #[test]
+    fn flux_keeps_the_namespaces_when_it_prunes() {
         let kept: Vec<(String, bool)> = flux_documents("crowdsec")
             .into_iter()
-            .filter(|d| d["kind"] == "Namespace" || d["kind"] == "Secret")
+            .filter(|d| d["kind"] == "Namespace")
             .map(|d| {
                 (
                     d["kind"].as_str().unwrap().to_owned(),
@@ -1328,7 +1364,6 @@ mod tests {
             })
             .collect();
         assert!(kept.iter().any(|(kind, _)| kind == "Namespace"));
-        assert!(kept.iter().any(|(kind, _)| kind == "Secret"));
         assert!(kept.iter().all(|(_, pruned_never)| *pruned_never));
     }
 

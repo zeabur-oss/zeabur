@@ -27,6 +27,7 @@ use zeabur_modules::k8up::{self, RestoreInto, RestoreView, SnapshotView};
 use zeabur_plan::{Change, Draft};
 
 use super::backups::read_all;
+use super::database_changes::unread;
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -128,11 +129,15 @@ pub(crate) async fn get(
     }
     match found {
         Ok([schedules, snapshots, restores]) => {
-            let mut unread = Vec::new();
-            out.restores = k8up::restores(&restores, &claim, &mut unread);
-            if let Some(schedule) = k8up::schedule_of(&schedules, &claim, &mut unread) {
+            let (restores, mut unread) = k8up::restores(&restores, &claim).partial();
+            out.restores = restores;
+            let (schedules, odd) = k8up::schedules(&schedules).partial();
+            unread.extend(odd);
+            if let Some(schedule) = k8up::schedule_of(schedules, &claim) {
                 out.schedule.clone_from(&schedule.metadata.name);
-                out.snapshots = k8up::snapshots(&snapshots, &schedule, &claim, &mut unread);
+                let (snapshots, odd) = k8up::snapshots(&snapshots, &schedule, &claim).partial();
+                out.snapshots = snapshots;
+                unread.extend(odd);
             }
             out.errors.extend(unread.iter().map(NotReadable::status));
         }
@@ -411,25 +416,22 @@ pub(crate) async fn draft(
         ))
     };
     let mut unreadable = Vec::new();
-    let no_schedule = || missing(format!("backup schedule of claim {claim}"));
+    // A snapshot that is there can be restored; one that is not may be what does not read.
+    let absent = |odd: &[NotReadable], what: String| {
+        odd.first()
+            .map_or_else(|| missing(what), |e| unread(e.status()))
+    };
     let [schedules, snapshots, _] = k8up_objects(cluster.as_ref(), &project, &mut unreadable)
         .await?
-        .map_err(|status| {
-            ApiError::from(Problem::new(
-                Kind::from_status(&status.reason, status.code),
-                status.message,
-            ))
-        })?;
-    let mut unread = Vec::new();
-    let schedule = k8up::schedule_of(&schedules, &claim, &mut unread).ok_or_else(no_schedule)?;
-    if !k8up::snapshots(&snapshots, &schedule, &claim, &mut unread)
-        .iter()
-        .any(|s| s.id == form.snapshot)
-    {
-        return Err(missing(format!(
-            "snapshot {} of claim {claim}",
-            form.snapshot
-        )));
+        .map_err(unread)?;
+    let (schedules, mut odd) = k8up::schedules(&schedules).partial();
+    let schedule = k8up::schedule_of(schedules, &claim)
+        .ok_or_else(|| absent(&odd, format!("backup schedule of claim {claim}")))?;
+    let (offered, more) = k8up::snapshots(&snapshots, &schedule, &claim).partial();
+    odd.extend(more);
+    if !offered.iter().any(|s| s.id == form.snapshot) {
+        let what = format!("snapshot {} of claim {claim}", form.snapshot);
+        return Err(absent(&odd, what));
     }
     let read = |e| read_problem(e, &format!("project {project}"), project_read(&project));
     let source = cluster
