@@ -121,7 +121,7 @@ fn language() -> Lang {
     Lang::of(&headers)
 }
 
-fn text(lang: Lang, en: &'static str, tw: &'static str, cn: &'static str) -> &'static str {
+const fn text(lang: Lang, en: &'static str, tw: &'static str, cn: &'static str) -> &'static str {
     match lang {
         Lang::En => en,
         Lang::ZhTw => tw,
@@ -214,7 +214,7 @@ impl Action {
     }
 }
 
-fn report(value: &impl Serialize, format: Format, lines: Vec<String>) -> Result<(), Failure> {
+fn report(value: &impl Serialize, format: Format, lines: &[String]) -> Result<(), Failure> {
     let body = match format {
         Format::Json => {
             serde_json::to_string_pretty(value).map_err(|e| Failure::failed(e.to_string()))?
@@ -365,13 +365,15 @@ fn review(plan: &AiBuilderPlan, lang: Lang) -> Vec<String> {
 fn results(done: &AiBuilderApplied, lang: Lang) -> Vec<String> {
     let mut lines = vec![
         done.builder_problem
-            .map_or(
-                text(
-                    lang,
-                    "AI builder settings saved.",
-                    "已儲存 AI 建置設定。",
-                    "已保存 AI 构建设置。",
-                ),
+            .map_or_else(
+                || {
+                    text(
+                        lang,
+                        "AI builder settings saved.",
+                        "已儲存 AI 建置設定。",
+                        "已保存 AI 构建设置。",
+                    )
+                },
                 |e| e.message(lang),
             )
             .to_owned(),
@@ -412,7 +414,7 @@ async fn execute(
 ) -> Result<ExitCode, Failure> {
     let Some((request, apply)) = request else {
         let read: AiBuilderSettings = api.get(PATH).await.map_err(|e| Failure::from_problem(&e))?;
-        report(&read, format, settings(&read, lang))?;
+        report(&read, format, &settings(&read, lang))?;
         return Ok(if read.error.is_some() {
             ExitCode::from(3)
         } else {
@@ -424,7 +426,7 @@ async fn execute(
         .await
         .map_err(|e| Failure::from_problem(&e))?;
     if !apply {
-        report(&plan, format, review(&plan, lang))?;
+        report(&plan, format, &review(&plan, lang))?;
         return Ok(ExitCode::SUCCESS);
     }
     let input = Apply {
@@ -435,7 +437,7 @@ async fn execute(
         .post(&format!("{PATH}/apply"), &input)
         .await
         .map_err(|e| Failure::from_problem(&e))?;
-    report(&done, format, results(&done, lang))?;
+    report(&done, format, &results(&done, lang))?;
     Ok(
         if done.builder_problem.is_some() || done.projects.iter().any(|p| p.problem.is_some()) {
             ExitCode::from(2)
@@ -566,7 +568,7 @@ mod tests {
                     s.secret_values
                         .values()
                         .any(|values| values.values().any(|v| v == b"private-key"))
-                )
+                );
             })
             .unwrap();
     }

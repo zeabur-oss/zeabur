@@ -172,7 +172,10 @@ mod tests {
         struct Log(Arc<Mutex<Vec<u8>>>);
         impl std::io::Write for Log {
             fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().write(buf)
+                self.0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .write(buf)
             }
             fn flush(&mut self) -> std::io::Result<()> {
                 Ok(())
@@ -180,11 +183,11 @@ mod tests {
         }
         let log = Log::default();
         let writer = log.clone();
-        let _guard = tracing_subscriber::fmt()
+        let subscriber = tracing_subscriber::fmt()
             .with_max_level(tracing::Level::TRACE)
             .with_writer(move || writer.clone())
             .finish();
-        let _subscriber = tracing::subscriber::set_default(_guard);
+        let _guard = tracing::subscriber::set_default(subscriber);
         tracing::info!("saving AI settings");
         let cluster = cluster();
         let api = app(&cluster);
@@ -296,7 +299,7 @@ mod tests {
                 assert_eq!(
                     s.secret_values[&format!("blog/{SECRET}")][field],
                     b"new-key"
-                )
+                );
             })
             .unwrap();
     }
@@ -365,7 +368,7 @@ mod tests {
                     s.secret_values[&format!("blog/{SECRET}")]
                         .values()
                         .any(|v| v == KEY.as_bytes())
-                )
+                );
             })
             .unwrap();
     }
@@ -486,7 +489,7 @@ mod tests {
                         s.dynamic
                             .iter()
                             .any(|o| o.metadata.name.as_deref() == Some(name))
-                    )
+                    );
                 })
                 .unwrap();
         }
