@@ -7,18 +7,23 @@ import { kindName } from "@/i18n/kind-name"
 /** The plan the person reviewed before the apply was refused. */
 export type Reviewed = Pick<Schemas.PlanResponse, "objects">
 
-/** What the new plan writes that the reviewed one did not, and what it no longer writes. */
-export function changedSince(
-  t: Translate,
-  reviewed: Reviewed,
-  plan: Reviewed,
-): { added: string[]; dropped: string[] } {
+const key = ({ target }: Schemas.PlannedObject) =>
+  `${target.apiVersion}/${target.kind}/${target.name}`
+
+/** What the new plan adds, drops or writes under a reused name. */
+export function changedSince(t: Translate, reviewed: Reviewed, plan: Reviewed) {
   const named = (object: Schemas.PlannedObject) =>
     `${kindName(t, object.target.kind)} ${object.target.name}`
-  const before = new Set(reviewed.objects.map(named))
-  const after = new Set(plan.objects.map(named))
+  const before = new Map(reviewed.objects.map((o) => [key(o), o.uid]))
+  const after = new Set(plan.objects.map(key))
   return {
-    added: [...after].filter((name) => !before.has(name)),
-    dropped: [...before].filter((name) => !after.has(name)),
+    added: plan.objects.filter((o) => !before.has(key(o))).map(named),
+    dropped: reviewed.objects.filter((o) => !after.has(key(o))).map(named),
+    replaced: plan.objects
+      .filter((o) => {
+        const uid = before.get(key(o))
+        return uid && o.uid && uid !== o.uid
+      })
+      .map(named),
   }
 }

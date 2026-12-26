@@ -1244,15 +1244,17 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
     for service in out.iter_mut() {
         let mut connections = BTreeMap::<String, BTreeSet<String>>::new();
         for variable in &mut service.variables {
-            variable.refers = databases
+            let mut matches = databases
                 .iter()
                 .filter(|(db, ..)| *db != service.name)
-                .find_map(|(db, hosts, creds)| {
+                .filter_map(|(db, hosts, creds)| {
                     part_of(variable, hosts, creds).map(|part| Refers {
                         service: db.clone(),
                         part,
                     })
                 });
+            let first = matches.next();
+            variable.refers = first.filter(|_| matches.next().is_none());
             let name = variable.name.to_ascii_uppercase();
             if let Some(prefix) = ["HOST", "URL", "URI", "ENDPOINT", "ACCESS_KEY_ID"]
                 .iter()
@@ -1348,30 +1350,43 @@ fn part_of(variable: &ComposeVariable, hosts: &[String], creds: &Credentials) ->
             );
         }
     }
-    let host = value.split(':').next().unwrap_or(value);
-    if hosts.iter().any(|h| h == host)
-        && value
-            .split(':')
-            .nth(1)
-            .is_none_or(|p| p.parse::<u16>().is_ok())
-    {
-        return Some(if secret { Part::Mention } else { Part::Host });
-    }
+    let (host, valid_port) = value
+        .split_once(':')
+        .map_or((value, true), |(h, p)| (h, p.parse::<u16>().is_ok()));
+    let is_host = valid_port && hosts.iter().any(|h| h == host);
     let same = |wanted: &Option<String>| wanted.as_deref() == Some(value);
-    // The user and the password can have the same value, for example `minioadmin`.
-    // Then the variable name selects the part.
-    if same(&creds.user)
-        && ((!secret && upper.contains("USER")) || (creds.http && upper.ends_with("ACCESS_KEY_ID")))
-    {
+    let user = same(&creds.user);
+    let access_key = creds.http
+        && !upper.contains("SECRET")
+        && (upper.ends_with("ACCESS_KEY_ID") || upper.ends_with("ACCESS_KEY"));
+    if access_key && user {
         return Some(Part::User);
     }
-    if same(&creds.database)
-        && !secret
-        && (upper.contains("DB") || upper.contains("DATABASE") || upper.contains("NAME"))
-    {
-        return Some(Part::Database);
+    // The connection decides which database a password belongs to.
+    if secret {
+        return is_host.then_some(Part::Mention);
     }
-    None
+    let database = same(&creds.database);
+    let db_name = upper.ends_with("DATABASE")
+        || upper.ends_with("_DB")
+        || upper.ends_with("DBNAME")
+        || upper.ends_with("DB_NAME")
+        || upper.ends_with("DATABASE_NAME");
+    let mut named = [
+        (upper.contains("HOST"), is_host, Part::Host),
+        (upper.contains("USER"), user, Part::User),
+        (db_name, database, Part::Database),
+    ]
+    .into_iter()
+    .filter(|(hint, ..)| *hint);
+    if let Some((_, matches, part)) = named.next() {
+        return (matches && named.next().is_none()).then_some(part);
+    }
+    match (is_host, user || same(&creds.password), database) {
+        (true, false, false) => Some(Part::Host),
+        (false, false, true) if upper == "DB" || upper.ends_with("NAME") => Some(Part::Database),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -1519,6 +1534,62 @@ volumes:
     }
 
     #[test]
+    fn compose_uses_the_field_name_when_postgres_values_match() {
+        let converted = convert_yaml(
+            r"
+services:
+  web:
+    image: example/web
+    environment:
+      DB_HOST: postgres
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: postgres
+      OTHER: postgres
+      APP_NAME: postgres
+      DB_USER_PASSWORD: postgres
+  postgres:
+    image: postgres:16
+    environment: {POSTGRES_PASSWORD: postgres}
+",
+            &[],
+        );
+        let web = find(&converted, "web");
+        for (name, part) in [
+            ("DB_HOST", Part::Host),
+            ("DB_USER", Part::User),
+            ("DB_PASSWORD", Part::Password),
+            ("DB_NAME", Part::Database),
+        ] {
+            assert_eq!(refers(web, name), Some(("postgres".into(), part)), "{name}");
+        }
+        assert_eq!(refers(web, "OTHER"), None);
+        assert_eq!(refers(web, "APP_NAME"), None);
+        assert_eq!(
+            refers(web, "DB_USER_PASSWORD"),
+            Some(("postgres".into(), Part::Mention))
+        );
+    }
+
+    #[test]
+    fn a_variable_matching_two_databases_stays_as_written() {
+        let converted = convert_yaml(
+            r"
+services:
+  web:
+    image: example/web
+    environment: {DB_USER: postgres}
+  first:
+    image: postgres:16
+  second:
+    image: postgres:16
+",
+            &[],
+        );
+        assert_eq!(refers(find(&converted, "web"), "DB_USER"), None);
+    }
+
+    #[test]
     fn minio_clients_point_at_its_url_and_keys() {
         let c = convert_yaml(
             r"
@@ -1565,6 +1636,7 @@ services:
     image: ghcr.io/acme/app:1
     environment:
       S3_ACCESS_KEY_ID: minioadmin
+      BACKUP_ACCESS_KEY: minioadmin
       S3_SECRET_ACCESS_KEY: minioadmin
   minio:
     image: minio/minio:RELEASE.2025-01-01T00-00-00Z
@@ -1575,6 +1647,10 @@ services:
             &[],
         );
         let app = find(&same, "app");
+        assert_eq!(
+            refers(app, "BACKUP_ACCESS_KEY"),
+            Some(("minio".into(), Part::User))
+        );
         assert_eq!(
             refers(app, "S3_ACCESS_KEY_ID"),
             Some(("minio".into(), Part::User))

@@ -82,7 +82,7 @@ const reviewedStep = ({ catalogVersion, steps }: Schemas.ComponentPlan, id: stri
   step: {
     id,
     writes: (steps.find((step) => step.id === id)?.writes ?? []).map(
-      ({ op, kind, name, namespace }) => ({ op, kind, name, namespace }),
+      ({ op, kind, name, namespace, uid }) => ({ op, kind, name, namespace, uid }),
     ),
   },
 })

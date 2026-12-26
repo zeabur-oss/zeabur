@@ -86,6 +86,7 @@ mod tests {
     #[derive(Default)]
     struct Member {
         asked: Mutex<Vec<RequestsQuery>>,
+        max_limit: Option<u32>,
     }
 
     impl ZeaburProxy for Member {
@@ -96,7 +97,14 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<ProxyAnswer, String>> + Send + 'a>> {
             let (path, query) = path_and_query.split_once('?').unwrap();
             let query = Requests::parse(&Method::GET, path, Some(query)).unwrap();
-            let (status, body) = if query.namespace.as_str() == "shop" {
+            let (status, body) = if let Some(max) = self.max_limit
+                && query.limit.is_some_and(|limit| limit > max)
+            {
+                (
+                    400,
+                    json!({"code":"invalid_limit", "detail":format!("Maximum {max}")}).to_string(),
+                )
+            } else if query.namespace.as_str() == "shop" {
                 (200, stored(&query.logsql()))
             } else {
                 let detail = "you may not read this in this namespace";
@@ -161,6 +169,23 @@ mod tests {
         let (status, body) = send(app, "GET", uri, None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         body
+    }
+
+    #[tokio::test]
+    async fn a_proxy_limit_is_reported_as_a_rejected_query() {
+        let proxy = Member {
+            max_limit: Some(50),
+            ..Member::default()
+        };
+        let app = TestApi::new(&cluster())
+            .signed_in(TOKEN)
+            .with_clock(now)
+            .with_zeabur_proxy(Arc::new(proxy))
+            .router();
+        let body = get(&app, &format!("{PATH}?limit=100")).await;
+        assert_eq!(body["requests"]["error"]["code"], 400, "{body}");
+        assert_eq!(body["requests"]["error"]["message"], "Maximum 50");
+        assert!(body["counts"].is_null());
     }
 
     #[tokio::test]
@@ -307,7 +332,7 @@ mod tests {
     /// Without the project's Services, nobody knows which requests are the workload's.
     #[tokio::test]
     async fn requests_are_not_known_when_the_projects_services_did_not_read() {
-        for (broken, code) in [(false, 403), (true, 503)] {
+        for broken in [false, true] {
             let memory = cluster();
             memory.update(|s| {
                 if broken {
@@ -321,8 +346,13 @@ mod tests {
                 .with_clock(now)
                 .with_zeabur_proxy(Arc::new(Member::default()))
                 .router();
-            let body = get(&app, PATH).await;
-            assert_eq!(body["requests"]["error"]["code"], code, "{body}");
+            let (status, body) = send(&app, "GET", PATH, None).await;
+            if broken {
+                assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+                continue;
+            }
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["requests"]["error"]["code"], 403, "{body}");
             assert!(body["counts"].is_null(), "{body}");
         }
     }

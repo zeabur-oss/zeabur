@@ -469,6 +469,11 @@ mod tests {
         let alpine = ("index.docker.io", "library/alpine", "3.17.0", OLD);
         assert!(is(alpine, "alpine:3.17.0"));
         assert!(is(alpine, "docker.io/library/alpine:3.17.0"));
+        assert!(!is(alpine, "registry-1.docker.io/alpine:3.17.0"));
+        assert!(is(
+            ("registry-1.docker.io", "alpine", "3.17.0", OLD),
+            "registry-1.docker.io/alpine:3.17.0"
+        ));
         assert!(!is(alpine, "alpine:3.17.10"));
         assert!(!is(alpine, "alpine"));
         assert!(!is(alpine, "busybox:3.17.0"));

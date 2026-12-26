@@ -891,7 +891,7 @@ impl<'a> Planner<'a> {
         let name = reference.name.as_str();
         change.build.check()?;
         let found = self.built_workload(reference)?;
-        let container = Self::container(found, reference, change.container.as_deref())?;
+        let container = self.container(found, reference, change.container.as_deref())?;
         // Keel takes new builds only with `force` alone: a same-tag policy or a poll schedule
         // would keep the pending tag.
         let keel =
@@ -985,7 +985,6 @@ impl<'a> Planner<'a> {
         let read: BuildRead = serde_json::from_value(before.clone())
             .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
         let reads = read.credentials() == Some(credentials_name(name).as_str());
-        let wrote_credentials = self.write_credentials(name, credentials, reads, index)?;
         let Some(pushes_to) = read.pushes_to().map(str::to_owned) else {
             return Err(error(
                 ErrorKind::Invalid,
@@ -1039,6 +1038,7 @@ impl<'a> Planner<'a> {
                 self.build_env(at, name, &edit)?;
             }
         }
+        let wrote_credentials = self.write_credentials(name, credentials, reads, index)?;
         let changed =
             wrote_credentials || !build.build_variables.is_empty() || *self.current(at) != before;
         Ok((pushes_to, changed))
@@ -1110,10 +1110,10 @@ impl<'a> Planner<'a> {
                 "build.source.access",
             )),
             (None, Some(_)) => {
-                let others = self.builds_read()?;
-                if others
+                if self
+                    .builds_read()?
                     .iter()
-                    .any(|(other, b)| other != name && b.credentials() == Some(&secret_name))
+                    .any(|(_, b)| b.reads(&secret_name))
                 {
                     return Ok(false);
                 }
@@ -1156,16 +1156,24 @@ impl<'a> Planner<'a> {
         self.create_object(&to_json(&object)?, index)
     }
 
-    /// The `Build`s the plan read, by name.
+    /// The `Build`s the plan read, with edits so far.
     fn builds_read(&self) -> Result<Vec<(String, BuildRead)>, PlanError> {
         let resource = builds();
+        let version = resource.api_version();
+        let edited: BTreeMap<_, _> = self
+            .objects
+            .iter()
+            .filter(|w| w.target.api_version == version && w.target.plural == resource.resource)
+            .map(|w| (&w.target.name, &w.current))
+            .collect();
         self.input
             .reads
             .objects
             .iter()
             .filter(|f| f.resource == resource)
             .map(|f| {
-                serde_json::from_value(f.object.clone())
+                let object = edited.get(&f.name).copied().unwrap_or(&f.object);
+                BuildRead::deserialize(object)
                     .map(|read| (f.name.clone(), read))
                     .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))
             })
@@ -1211,7 +1219,7 @@ impl<'a> Planner<'a> {
         workload: &WorkloadRef,
         owned: &mut Owned,
     ) -> Result<(), PlanError> {
-        let all = zeabur_graph::workloads(self.input.snapshot);
+        let all = self.workloads();
         let is_this = |w: &Workload<'_>| w.kind() == workload.kind && w.name() == workload.name;
         let this = self.workload(workload)?;
         let builds_read = self.builds_read()?;
@@ -1276,13 +1284,13 @@ impl<'a> Planner<'a> {
                 .map(Workload::reference),
         );
         self.delete_build(name)?;
-        let spec = found.pod_spec();
+        let spec = self.pod_spec(found)?;
         let latest = build
             .0
             .status
             .as_ref()
             .and_then(|s| s.latest_image.as_deref());
-        for container in spec.into_iter().flat_map(|s| &s.containers) {
+        for container in &spec.containers {
             let Some(image) = container.image.as_deref() else {
                 continue;
             };
@@ -1300,7 +1308,7 @@ impl<'a> Planner<'a> {
             .as_ref()
             .and_then(|a| a.get(KEEL_POLICY))
             .is_some_and(|p| p != KEEL_NEVER);
-        if keel && !others.iter().any(|(_, other)| other.feeds(spec)) {
+        if keel && !others.iter().any(|(_, other)| other.feeds(Some(&spec))) {
             self.auto_update(reference, &Update::Off)?;
         }
         Ok(())

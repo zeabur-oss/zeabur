@@ -18,7 +18,7 @@
 use k8s_openapi::api::core::v1::{Container, Probe, Service as KubeService};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde_json::json;
-use zeabur_graph::{Workload, workloads};
+use zeabur_graph::Workload;
 use zeabur_model::WorkloadRef;
 
 use crate::json::{add, replace, test};
@@ -85,7 +85,7 @@ impl Planner<'_> {
             ));
         }
         let found = self.editable_workload(reference)?;
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         let name = target.name.clone();
         let (index, at) = self.container_slot(found, &target)?;
         let names = self.move_declared(index, &at, from, to)?;
@@ -208,8 +208,9 @@ impl Planner<'_> {
         let Some(selector) = selector.filter(|s| !s.is_empty()) else {
             return Vec::new();
         };
-        workloads(self.input.snapshot)
-            .into_iter()
+        self.workloads()
+            .iter()
+            .copied()
             .filter(|workload| {
                 let labels = workload
                     .pod_template()

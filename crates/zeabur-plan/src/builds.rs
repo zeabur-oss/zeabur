@@ -165,7 +165,7 @@ impl Planner<'_> {
             ));
         }
         let found = self.editable_workload(reference)?;
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let path = format!("{container_pointer}/image");
         let before = self.current(index).pointer(&path).cloned();

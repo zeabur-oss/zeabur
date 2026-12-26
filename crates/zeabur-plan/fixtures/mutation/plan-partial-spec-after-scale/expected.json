@@ -1,0 +1,6 @@
+{
+  "objects": [{"changes": [
+    {"path": "spec.minReadySeconds", "after": "10"},
+    {"path": "spec.replicas", "before": "1", "after": "3"}
+  ]}]
+}

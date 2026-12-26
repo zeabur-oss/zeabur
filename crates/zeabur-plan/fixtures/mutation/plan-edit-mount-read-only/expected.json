@@ -9,13 +9,24 @@
     {
       "changes": [
         {
-          "after": "/tmp/cache",
           "before": "/cache",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=cache].mountPath"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/cache].mountPath"
+        },
+        {
+          "before": "cache",
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/cache].name"
+        },
+        {
+          "after": "/tmp/cache",
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/tmp/cache].mountPath"
+        },
+        {
+          "after": "cache",
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/tmp/cache].name"
         },
         {
           "after": "true",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=cache].readOnly"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/tmp/cache].readOnly"
         }
       ],
       "owners": [],

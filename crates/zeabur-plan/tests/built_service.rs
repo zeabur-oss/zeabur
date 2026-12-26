@@ -1148,6 +1148,39 @@ mod tests {
         assert!(write(&plan, "Secret", "site-git").is_none());
     }
 
+    #[test]
+    fn switching_to_upload_keeps_credentials_used_by_build_variables() {
+        for reader in ["site", "worker"] {
+            let mut site = served(
+                build_of(repository("https://github.com/acme/site", token("ghp_1"))),
+                "site",
+                Some(LATEST),
+            );
+            let mut worker = served(build_of(upload("up-1")), "worker", None);
+            let build = if reader == "site" {
+                &mut site
+            } else {
+                &mut worker
+            };
+            build["spec"]["env"] = json!([{
+                "name": "TOKEN",
+                "valueFrom": {"secretKeyRef": {"name": "site-git", "key": "password"}}
+            }]);
+            let plan = on_cluster(
+                set_build(upload("up-2")),
+                running(LATEST, true),
+                vec![site, worker],
+                &[secret("site-git", "kubernetes.io/basic-auth")],
+            )
+            .unwrap();
+            assert!(matches!(
+                write(&plan, "Build", "site"),
+                Some(Write::Patch { .. })
+            ));
+            assert!(write(&plan, "Secret", "site-git").is_none(), "{reader}");
+        }
+    }
+
     /// Another repository or branch keeps the kind of credentials the Secret holds and sets the
     /// new ones in it; another kind is refused, since a Secret's type cannot change.
     #[test]

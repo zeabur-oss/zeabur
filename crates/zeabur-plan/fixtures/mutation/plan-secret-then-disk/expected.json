@@ -1,0 +1,10 @@
+{
+  "objects": [
+    {"target": {"kind": "PersistentVolumeClaim", "name": "web-uploads"}, "write": {"type": "create"}},
+    {"target": {"kind": "Secret", "name": "db"}, "write": {"type": "patch", "operations": [
+      {"op": "test", "path": "/metadata/resourceVersion", "value": "5"},
+      {"op": "add", "path": "/stringData", "value": {"password": "new"}}
+    ]}},
+    {"target": {"kind": "Deployment", "name": "web"}, "write": {"type": "patch"}}
+  ]
+}

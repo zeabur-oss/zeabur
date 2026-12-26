@@ -1,0 +1,11 @@
+description: "Closing a port requires the public Service to select the chosen workload."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: publicPort
+        workload: {kind: Deployment, name: web}
+        service: web
+        port: 8080
+        protocol: TCP
+        remove: true

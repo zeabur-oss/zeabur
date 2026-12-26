@@ -1,0 +1,9 @@
+description: "Changing a password writes just the users key."
+operation: mutation.plan
+params:
+  kinds: [{group: traefik.io, kind: Middleware, plural: middlewares, namespaced: true}]
+  request:
+    changes:
+      - op: basicAuth
+        route: {kind: Ingress, name: shop}
+        user: {username: ops, password: correct horse}

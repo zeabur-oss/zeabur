@@ -19,16 +19,17 @@ export const canKeep = (mount: Mount | undefined) =>
 export function startFolder(files: Files, database: boolean): string {
   const folders = files.mounts.filter((m) => !m.file && m.kind !== "image")
   // A debug container has its own files where the image's are, so only the volumes are read.
-  if (files.reader.kind === "debugContainer") return folders[0]?.path ?? "/"
+  if (files.reader.kind === "debugContainer") return folders.find(shared)?.path ?? "/"
   const disk = folders.find((m) => m.kind === "claim")
   return database && disk ? disk.path : (files.workingDir ?? "/")
 }
 
-/** Whether the reader cannot reach a path: a debug container has its own files where the image's
- * are, so it reads only what is mounted. */
+/** A debug container shares only whole volumes with the application. */
+const shared = (mount: Mount | undefined) =>
+  mount !== undefined && mount.kind !== "image" && mount.subPath == null
+
 export const outOfReach = (files: Files, path: string) =>
-  files.reader.kind === "debugContainer" &&
-  (mountOf(files.mounts, path)?.kind ?? "image") === "image"
+  files.reader.kind === "debugContainer" && !shared(mountOf(files.mounts, path))
 
 /** The ConfigMap or Secret behind a mount, for its editor. */
 export interface Source {
@@ -66,9 +67,11 @@ const holdsMount = (mounts: Mount[], path: string) =>
 
 /** What the server lets the person do at a path. */
 export function allowedAt(
-  { mounts }: Files,
+  files: Files,
   { path, folder }: { path: string; folder: boolean },
 ): ReadonlySet<FileAction> {
+  if (outOfReach(files, path)) return new Set()
+  const { mounts } = files
   const mount = mountOf(mounts, path)
   const takes = mount === undefined || !mount.readOnly
   const whole = !holdsMount(mounts, path)
@@ -86,7 +89,8 @@ export function allowedAt(
 }
 
 /** Whether a folder downloads as an archive: not a Secret's, nor one with a mount below it. */
-export const packs = ({ mounts }: Files, path: string) =>
+export const packs = (files: Files, path: string) =>
   path !== "/" &&
-  mountOf(mounts, path)?.kind !== "secret" &&
-  !mounts.some((m) => m.path !== path && within(m.path, path))
+  !outOfReach(files, path) &&
+  mountOf(files.mounts, path)?.kind !== "secret" &&
+  !files.mounts.some((m) => m.path !== path && within(m.path, path))

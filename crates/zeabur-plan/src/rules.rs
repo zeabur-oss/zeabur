@@ -341,8 +341,13 @@ fn flatten(path: &str, value: &Value, out: &mut Vec<(String, String)>) {
             }
         }
         Value::Array(items) if !items.is_empty() => {
+            let fields: &[&str] = if path.rsplit('.').next() == Some("volumeMounts") {
+                &["mountPath"]
+            } else {
+                &["name", "mountPath", "containerPort", "devicePath"]
+            };
             for (index, item) in items.iter().enumerate() {
-                let key = ["name", "mountPath", "containerPort", "devicePath"]
+                let key = fields
                     .iter()
                     .find_map(|field| item.get(*field).map(|v| format!("[{field}={}]", scalar(v))))
                     .unwrap_or_else(|| format!("[{index}]"));
