@@ -45,7 +45,7 @@ Zeabur OSS picks how to build a public repository on GitHub: with its Dockerfile
 
 - **Railpack**: Let the builder detect the app's language.
 - **Dockerfile**: Use the Dockerfile in the repository.
-- **Agent**: A model reads the repository and writes a Dockerfile. It shows only when the cluster's Zeabur Builder has the agent set up. See [Build with the agent](#build-with-the-agent).
+- **Write a Dockerfile with AI**: AI reads the repository's code and writes a Dockerfile. An administrator chooses which projects can use it. See [Write a Dockerfile with AI](#write-a-dockerfile-with-ai).
 
 Under **More settings**, set **Root directory** to the folder to build, such as `apps/web`. When using Dockerfile, the path in the **Dockerfile** field is relative to this root directory. Leave it empty to use `Dockerfile`.
 
@@ -64,7 +64,7 @@ Under **More settings**, configure these separately:
 
 - **Variables**: Read by the container at runtime. Enter one `KEY=value` per line.
 - **Build variables**: Used only during the build, such as a token for downloading private packages. Values are passed as BuildKit secrets and aren't stored in the image. In a Dockerfile, read them with `RUN --mount=type=secret,id=KEY`.
-- **Security**: Railpack images run as UID 1000 and default to **Strict**. Dockerfile builds default to **Compatible**. Agent builds default to **Compatible**, because the repository may have its own Dockerfile, which the agent builds as it is. An uploaded folder or ZIP file with no Dockerfile defaults to **Strict**: Zeabur Builder refuses a Dockerfile the model writes if its image runs as root. You can change this before creating the service. When building with a Dockerfile and choosing Strict, specify a non-root user with a numeric UID, such as `USER 1000`.
+- **Security**: Railpack images run as UID 1000 and default to **Strict**. Dockerfile builds default to **Compatible**. Builds with AI default to **Compatible**, because the repository may have its own Dockerfile, which is then built as it is. An uploaded folder or ZIP file with no Dockerfile defaults to **Strict**: Zeabur Builder refuses a Dockerfile AI writes if its image runs as root. You can change this before creating the service. When building with a Dockerfile and choosing Strict, specify a non-root user with a numeric UID, such as `USER 1000`.
 
 </Step>
 <Step>
@@ -133,17 +133,35 @@ To start a build now, select **Build again** in **Deployments**, review the chan
 
 To change the build folder, Dockerfile, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
 
-## Build with the agent
+## Write a Dockerfile with AI
 
-Use **Agent** for a repository that has no Dockerfile and that Railpack can't build. The first build asks a model to read the repository and write a Dockerfile, then builds it. Zeabur Builder saves that Dockerfile, and later builds reuse it without calling the model. When the repository has a Dockerfile of its own, the build uses it and doesn't call the model.
+Choose **Write a Dockerfile with AI** for a repository that has no Dockerfile and that Railpack can't build. The first build sends the repository's code to the model provider, which writes a Dockerfile, and then builds it. Zeabur Builder saves that Dockerfile, and later builds reuse it without the model. When the repository has a Dockerfile of its own, the build uses that one and sends nothing.
 
-**Agent** shows under **Build with** only after a cluster administrator sets up the agent in Zeabur Builder: the model, and how a build signs in to it. Each project also needs that sign-in, such as the Secret with the model key that the agent's settings name. Without it, the build stops and the **Deployments** tab says what is missing. For the setup, see the [Zeabur Builder documentation](https://oss.zeabur.com/docs/builder/).
+### Let a project use AI
 
-**Agent plan** in a build's details shows its plan: whether the model wrote the Dockerfile, the language and port it found, the variables the app reads, and the model tokens it used. Zeabur OSS shows tokens, not cost; your model provider's prices give the cost. When the model stops without a Dockerfile, the section says why and what to change, such as the root directory.
+You need permission to change these settings for every project, and Zeabur Builder 0.4 or later.
 
-To have every build ask the model for a new Dockerfile, for example after the app's layout changed, turn on **Plan again on every build**, then review and apply. Each build then uses tokens. Turn it off to reuse the saved Dockerfile.
+1. Go to **Cluster** → **Settings**. Under **Write Dockerfiles with AI**, click **Set up AI**. When you choose the build method for a service whose project can't use AI yet, **Set up AI** there opens the same form.
+2. Choose the **Provider**, paste an **API key**, and enter the name of the **Model**. The links beside the fields open the provider's pages for keys and model names.
+3. Check the **Projects that can use it**. The key is saved as a secret in each of them. Their developers use the key's quota and can read it, so create a separate key with a spending limit.
+4. If you reach the provider through a proxy or gateway, open **Advanced** and enter the **API address**.
+5. Click **Review changes**, then **Save changes**. The key isn't checked here: the first build with AI shows whether it works.
 
-To switch an existing service to the agent, select **Change repository** on the **Source** row under **Settings** → **Source and version**. Choose **Agent** under **Build with**, then review and apply the change from the drawer.
+To change the model or the projects, click **Edit**. Enter the key again when you add a project or change the provider or address, because Zeabur OSS has no other copy of it. Unchecking a project deletes its key; a Dockerfile already written there stays in use. If one project can't save a new key, the settings from before stay in use, and the form says which project and why.
+
+When the provider refuses a key, the row and the failed build say so. Click **Replace the key** and enter another one.
+
+To remove the settings and all their keys, select **Remove AI settings** in the row's menu. The review lists the services that can't be updated until they use another build method or you set up AI again. Running services aren't affected.
+
+To do this from a terminal, use [`zeaburctl ai-builder`](../reference/zeaburctl.mdx#ai-builder). For a sign-in without an API key, and to set it up with `kubectl`, see the [Zeabur Builder documentation](https://oss.zeabur.com/docs/builder/).
+
+### Build a service with AI
+
+For a new service, choose **Write a Dockerfile with AI** under **Build with**. When a build fails because Railpack can't tell how to build the code, the failed build has a button of the same name; nothing is sent until you confirm. To switch another service, select **Change repository** on the **Source** row under **Settings** → **Source and version**, choose the method, then review and apply.
+
+**Dockerfile by AI** in a build's details shows whether AI wrote the Dockerfile, the language and port it found, the variables the app reads, and the model tokens it used. Zeabur OSS shows tokens, not cost; your provider's prices give the cost. When AI stops without a Dockerfile, the section says why and what to change, such as the root directory.
+
+To have every build write a new Dockerfile, for example after the app's layout changed, turn on **Plan again on every build**, then review and apply. Each build then uses tokens. Turn it off to reuse the saved Dockerfile.
 
 ## Do the same with kubectl
 

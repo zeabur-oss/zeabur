@@ -278,6 +278,8 @@ pub struct PlanReport {
     pub stopped: Option<String>,
     /// What the person must do, when it stopped.
     pub detail: Option<String>,
+    /// The model's API refused the key.
+    pub key_refused: bool,
     /// Whether the model was called.
     pub model_called: bool,
     /// Input tokens over every model call.
@@ -379,12 +381,27 @@ pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
     })
 }
 
+/// Whether a planner that stopped for its model was refused by the API's sign-in. `ModelFailed`
+/// also stands for a wrong model name or a spent quota, so the answer's status tells. Gemini
+/// answers a bad key with 400 and a reason of its own.
+fn key_refused(stopped: Option<&str>, detail: Option<&str>) -> bool {
+    stopped == Some("ModelFailed")
+        && detail.is_some_and(|detail| {
+            ["status 401", "status 403", "API_KEY_INVALID"]
+                .iter()
+                .any(|answer| detail.contains(answer))
+        })
+}
+
 impl From<build_run::PlanReport> for PlanReport {
     fn from(report: build_run::PlanReport) -> Self {
+        let stopped = report.stopped.and_then(written);
+        let detail = report.detail.filter(|d| !d.is_empty());
         Self {
             dockerfile: report.dockerfile.and_then(written),
-            stopped: report.stopped.and_then(written),
-            detail: report.detail.filter(|d| !d.is_empty()),
+            key_refused: key_refused(stopped.as_deref(), detail.as_deref()),
+            stopped,
+            detail,
             model_called: report.model_called,
             input_tokens: u64::try_from(report.input_tokens).unwrap_or_default(),
             output_tokens: u64::try_from(report.output_tokens).unwrap_or_default(),
@@ -1062,5 +1079,27 @@ mod tests {
         assert_eq!((plan.input_tokens, plan.output_tokens), (10616, 704));
         assert_eq!(plan.port, Some(5006));
         assert_eq!(plan.runtime_variables, ["PORT"]);
+    }
+
+    #[test]
+    fn only_a_refused_sign_in_blames_the_key() {
+        let refused = |stopped: &str, detail: &str| {
+            let run = object(serde_json::json!({
+                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
+                "metadata": {"name": "web-1"}, "spec": {"buildRef": "web", "revision": "1ce75d0"},
+                "status": {"phase": "Failed", "reason": "PlanFailed", "plan": {
+                    "stopped": stopped, "detail": detail, "modelCalled": true}},
+            }));
+            runs(&[run])[0].plan.clone().unwrap().key_refused
+        };
+        assert!(refused(
+            "ModelFailed",
+            "ProviderResponseError: status 401 Unauthorized: {\"type\":\"error\"}"
+        ));
+        assert!(!refused(
+            "ModelFailed",
+            "ProviderResponseError: status 404 Not Found: {\"type\":\"error\"}"
+        ));
+        assert!(!refused("NoAppFound", "status 401 is in the README"));
     }
 }

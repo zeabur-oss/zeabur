@@ -8542,6 +8542,14 @@ components:
         project:
           type: string
           description: The project name.
+        refusedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: >-
+            When a build here last had the current key refused, absent once one was
+            accepted.
         state:
           $ref: "#/components/schemas/AiState"
           description: Availability in this project.
@@ -10185,6 +10193,11 @@ components:
             For the `agent` method: `true` has every run ask the model for a new Dockerfile
             instead of building the one it saved (the `builder.zeabur.com/plan: fresh` annotation),
             `false` goes back to the saved one.
+        method:
+          oneOf:
+          - $ref: "#/components/schemas/BuildMethod"
+            description: How it builds, `spec.builderRef`. The source and its credentials stay.
+          - type: "null"
     BuildOptionsForm:
       type: object
       description: What the options form holds.
@@ -22780,6 +22793,10 @@ components:
           description: Input tokens over every model call.
           default: 0
           minimum: 0
+        keyRefused:
+          type: boolean
+          description: The model's API refused the key.
+          default: false
         language:
           type:
           - string

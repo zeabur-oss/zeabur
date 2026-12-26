@@ -43,7 +43,7 @@ The size limit is 256 MiB compressed and 1 GiB uncompressed. If you exceed eithe
 
 **Name**, **Open to the internet**, **Port**, **Variables**, **Build variables**, and **Security** work the same as in [deploying from Git](./git.mdx).
 
-Zeabur OSS uses the Dockerfile at the top level of the folder, or Railpack when there is none. To choose yourself, use **Build with** under **More settings**: **Railpack** detects the language, and **Dockerfile** uses the folder's Dockerfile. **Agent**, when the cluster has it set up, has a model write a Dockerfile; see [Build with the agent](./git.mdx#build-with-the-agent). To build a subfolder, enter its path, such as `apps/web`, in **Root directory** under **More settings**.
+Zeabur OSS uses the Dockerfile at the top level of the folder, or Railpack when there is none. To choose yourself, use **Build with** under **More settings**: **Railpack** detects the language, and **Dockerfile** uses the folder's Dockerfile. **Write a Dockerfile with AI** has AI read the folder's code and write one; see [Write a Dockerfile with AI](./git.mdx#write-a-dockerfile-with-ai). To build a subfolder, enter its path, such as `apps/web`, in **Root directory** under **More settings**.
 
 </Step>
 <Step>

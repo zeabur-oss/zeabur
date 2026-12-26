@@ -144,6 +144,9 @@ export const rules = {
   "PlanReport.inputTokens": {
     default: 0,
   },
+  "PlanReport.keyRefused": {
+    default: false,
+  },
   "PlanReport.language": {
     default: null,
   },

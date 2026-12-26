@@ -36,6 +36,7 @@ import { imageTag, isTask, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
 import { Row } from "@/routes/service/deployment-row"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
+import { buildMethods } from "@/model/git-service"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
@@ -100,7 +101,7 @@ export function SourceSection({
             isTask(service.kind)
               ? null
               : t(takesNewBuilds(service) ? "builds.autoOn" : "builds.autoOff"),
-            build.builder ? `${t("builds.builder")} ${build.builder}` : null,
+            builtBy(t, build.builder),
           ]}
           actions={
             <span className="flex flex-wrap items-center justify-end gap-1">
@@ -143,6 +144,14 @@ export function SourceSection({
       {dialog}
     </section>
   )
+}
+
+/** How the source is built; a builder of the cluster's own keeps its name. */
+function builtBy(t: Translate, builder: string | null | undefined) {
+  if (!builder) return null
+  if (builder === "agent") return t("builds.builtByAi")
+  const method = buildMethods.find((m) => m === builder)
+  return t("builds.builtWith", method ? t(`add.method.${method}`) : builder)
 }
 
 /** The repository or the uploaded folder, and the branch or the digest of what was built. */

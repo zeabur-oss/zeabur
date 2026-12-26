@@ -2,6 +2,7 @@ import { usePages } from "@/components/gate"
 import { Notifications } from "@/components/notifications"
 import { SettingsGroup } from "@/components/setting-rows"
 import { useT } from "@/i18n"
+import { AiBuilderSettings } from "@/routes/cluster/ai-builder"
 import { ClusterName } from "@/routes/cluster/cluster-name"
 import { NewServiceDomain } from "@/routes/cluster/domains"
 import { ClusterFrame } from "@/routes/cluster/frame"
@@ -26,6 +27,7 @@ export function ClusterSettingsPage() {
         <PublicAddress />
       </SettingsGroup>
       {github ? <GitHubSettings /> : null}
+      <AiBuilderSettings builder={github} />
       {notifications ? (
         <Anchor id="cluster-notifications">
           <Notifications title={t("clusterSettings.notify")} />

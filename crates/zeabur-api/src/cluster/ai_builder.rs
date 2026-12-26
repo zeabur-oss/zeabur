@@ -20,14 +20,16 @@ use zeabur_core::names::{LABEL_SERVICE, never_a_project};
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ResourceRef, WriteBody, Written};
 use zeabur_model::adapters::images::repository;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::{ObjectReference, Tool};
 use zeabur_modules::Reading;
+use zeabur_modules::zeabur_builder::phases::BuildRun;
 use zeabur_modules::zeabur_builder::{
-    self, AGENT, AgentBuilder, AgentCredential, BUILDS, CLUSTER_BUILDERS, ClusterBuilder,
-    ModelAuth, ModelSpec, SecretKeyRef,
+    self, AGENT, AgentBuilder, AgentCredential, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS,
+    ClusterBuilder, ModelAuth, ModelSpec, SecretKeyRef,
 };
 use zeabur_plan::{FILLED_AT_APPLY, Write};
 
@@ -80,6 +82,8 @@ pub struct AiProject {
     pub project: String,
     /// Availability in this project.
     pub state: AiState,
+    /// When a build here last had the current key refused, absent once one was accepted.
+    pub refused_at: Option<Timestamp>,
 }
 
 /// Availability before a build.
@@ -387,6 +391,29 @@ async fn projects(
     Ok(projects)
 }
 
+/// The projects whose last build that asked the model had its key refused, and when. A list that
+/// cannot be read says nothing about the keys.
+async fn refusals(cluster: &dyn Cluster) -> BTreeMap<String, Timestamp> {
+    let Ok(Reading::Objects(objects)) = modules::read(cluster, &BUILD_RUNS).await else {
+        return BTreeMap::new();
+    };
+    let mut runs = BTreeMap::<String, Vec<BuildRun>>::new();
+    for run in zeabur_modules::try_parsed_all::<BuildRun>(&objects).unwrap_or_default() {
+        if let Some(project) = run.metadata.namespace.clone() {
+            runs.entry(project).or_default().push(run);
+        }
+    }
+    runs.into_iter()
+        .filter_map(|(project, runs)| {
+            let last = zeabur_builder::runs(&runs)
+                .into_iter()
+                .find(|run| run.plan.as_ref().is_some_and(|plan| plan.model_called))?;
+            last.plan.filter(|plan| plan.key_refused)?;
+            Some((project, last.finished_at.or(last.created_at)?))
+        })
+        .collect()
+}
+
 #[utoipa::path(get, path = "/api/v1/cluster/ai-builder", tag = "cluster",
     operation_id = "getAiBuilder", responses((status = 200, body = AiBuilderSettings), Problems<403>))]
 pub(crate) async fn get(
@@ -397,9 +424,16 @@ pub(crate) async fn get(
     require_access(cluster, Lang::of(&headers)).await?;
     let mut settings = read(cluster).await?.settings;
     if settings.installed == Some(true) && settings.error.is_none() {
+        let refusals = refusals(cluster).await;
         for (project, credential) in projects(cluster, &settings, false).await? {
+            let refused_at = credential.external.and_then(|key| {
+                let since = key.creation_timestamp.map(|at| at.0);
+                let at = refusals.get(&project).copied()?;
+                since.is_none_or(|since| since <= at).then_some(at)
+            });
             settings.projects.push(AiProject {
                 origin: ObjectReference::complete("v1", "Namespace", None, &project),
+                refused_at,
                 project,
                 state: credential.state,
             });

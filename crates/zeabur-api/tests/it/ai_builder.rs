@@ -1219,4 +1219,47 @@ mod tests {
         let keys = [(old.as_str(), KEY)];
         check(&api, &cluster, Some(&old), &keys, &keys).await;
     }
+
+    #[tokio::test]
+    async fn a_refused_key_shows_until_it_is_replaced() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        save(&api, &setup()).await;
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "builder.zeabur.com",
+                "v1alpha1",
+                "buildruns",
+                "BuildRun",
+                true,
+            ));
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
+                    "metadata":{"namespace":"blog","name":"docs-1","creationTimestamp":"2099-01-01T00:00:00Z"},
+                    "spec":{"buildRef":"docs","revision":"1ce75d0"},
+                    "status":{"phase":"Failed","reason":"PlanFailed","completionTime":"2099-01-01T00:01:00Z",
+                        "plan":{"stopped":"ModelFailed","modelCalled":true,
+                            "detail":"ProviderResponseError: status 401 Unauthorized: {}"}}
+                }))
+                .unwrap(),
+            );
+        });
+        let refused = |settings: &Value, project: usize| {
+            settings
+                .pointer(&format!("/projects/{project}/refusedAt"))
+                .cloned()
+        };
+        let read = get(&api, PATH).await;
+        assert_eq!(refused(&read, 0), Some(json!("2099-01-01T00:01:00Z")));
+        assert_eq!(refused(&read, 1), Some(Value::Null));
+
+        cluster.update(|s| {
+            let blog = s.objects.get_mut("blog").unwrap();
+            let secret = &mut blog.secrets.first_mut().unwrap().secret;
+            secret.metadata.creation_timestamp =
+                Some(serde_json::from_value(json!("2099-01-02T00:00:00Z")).unwrap());
+        });
+        assert_eq!(refused(&get(&api, PATH).await, 0), Some(Value::Null));
+    }
 }

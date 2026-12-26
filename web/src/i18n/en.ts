@@ -1061,8 +1061,9 @@ export const en = {
   "builds.autoOff": "new builds are deployed by hand",
   "builds.settings": "Build settings",
   "builds.notReady": "The build isn't ready",
-  "builds.builder": "Builder",
-  "builds.agent.title": "Agent plan",
+  "builds.builtWith": (tool: string) => `built with ${tool}`,
+  "builds.builtByAi": "Dockerfile written by AI",
+  "builds.agent.title": "Dockerfile by AI",
   "builds.agent.from.agent": "The model wrote the Dockerfile in this build.",
   "builds.agent.from.previous":
     "This build reused the Dockerfile an earlier build saved. The model wasn't called.",
@@ -1180,6 +1181,7 @@ export const en = {
   "builds.summary.commit": (commit: string) => `Commit ${commit}`,
   "builds.summary.noPlan": "Uses the project's Dockerfile, so there's nothing to analyze",
   "builds.summary.skipped": "Didn't run",
+  "builds.summary.keyRefused": "The provider refused the key",
   "builds.summary.noApp": "Found no app to build",
   "builds.summary.language": (language: string) => `${language} project`,
   "builds.summary.planWaits": "Starts once the source is here",
@@ -4486,7 +4488,7 @@ export const en = {
   "add.method.railpack": "Railpack",
   "add.method.dockerfile": "Dockerfile",
   "add.method.auto": "Automatic",
-  "add.method.agent": "Agent",
+  "add.method.agent": "Write a Dockerfile with AI",
   "add.methodHint.auto":
     "Uses the Dockerfile if there is one. Otherwise Railpack detects the language and builds it.",
   "add.methodHint.found": "Found a Dockerfile, so the build uses it.",
@@ -4495,7 +4497,7 @@ export const en = {
   "add.methodHint.dockerfile":
     "Builds the Dockerfile in the root directory. Name another file under More settings.",
   "add.methodHint.agent":
-    "A model reads the repository and writes a Dockerfile. Later builds reuse it, so only the first build uses model tokens.",
+    "AI reads the repository's code and writes a Dockerfile. Later builds use the same one.",
   "add.dockerfilePortHint": "The port the app listens on. Leave empty for a background service.",
   "add.agentPortHint":
     "The port the app listens on. The build page shows the port the model found. Leave empty for a background service.",
@@ -4606,7 +4608,7 @@ export const en = {
   "upload.methodHint.dockerfile":
     "Builds the Dockerfile in the folder's top level. Name another file under More settings.",
   "upload.methodHint.agent":
-    "A model reads the folder and writes a Dockerfile. Later builds reuse it, so only the first build uses model tokens.",
+    "AI reads the folder's code and writes a Dockerfile. Later builds use the same one.",
   "upload.problem.directory": "A folder in the upload, like apps/web.",
   "upload.problem.dockerfile": "A file in the upload, like docker/Dockerfile.prod.",
   "upload.after":
@@ -5432,6 +5434,119 @@ export const en = {
   "clusterSettings.github.grantHint":
     "Members of the projects you check can deploy the repositories the App can read on this account.",
   "clusterSettings.github.repos": "Choose repositories on GitHub",
+  "aiBuilder.title": "Write Dockerfiles with AI",
+  "aiBuilder.none": "AI isn't set up yet",
+  "aiBuilder.noneHint":
+    "For a repository without a Dockerfile, AI can read the code and write one to build with.",
+  "aiBuilder.setUp": "Set up AI",
+  "aiBuilder.edit": "Edit AI settings",
+  "aiBuilder.replaceKey": "Replace the key",
+  "aiBuilder.remove": "Remove AI settings",
+  "aiBuilder.canUse": (model: string, n: number) =>
+    `${model}, ${plural(n, "project", "projects")} can use it`,
+  "aiBuilder.noProject": (model: string) => `${model}, no project can use it yet`,
+  "aiBuilder.unchecked": (model: string) => `${model}. Couldn't check which projects can use it.`,
+  "aiBuilder.managed": (model: string, tool: string) =>
+    `${model}, managed by ${tool}. Change it there.`,
+  "aiBuilder.identityNow": (model: string) => `${model}, signs in with workload identity`,
+  "aiBuilder.secretNow": (model: string, secret: string) =>
+    `${model}, uses the key in the secret ${secret}`,
+  "aiBuilder.refusedNow": (projects: string, ago: string) =>
+    `Refused the key of ${projects} ${ago}. AI can't write Dockerfiles there.`,
+  "aiBuilder.removing": "Being removed",
+  "aiBuilder.otherShape": "Set up in YAML in a way that can't be shown here",
+  "aiBuilder.provider": "Provider",
+  "aiBuilder.anyProvider": "the model provider",
+  "aiBuilder.key": "API key",
+  "aiBuilder.createKey": (provider: string) => `Create a key at ${provider}`,
+  "aiBuilder.pasteKey": "Paste the key",
+  "aiBuilder.keepKey": "Leave empty to keep the current key",
+  "aiBuilder.keyLater":
+    "The key isn't checked now. The first build with AI shows whether it works.",
+  "aiBuilder.keyForNew": (projects: string) =>
+    `The key is kept only in the projects. Enter it again to add ${projects}, and every checked project gets it.`,
+  "aiBuilder.keyForOther":
+    "Another provider or address needs its own key. Every checked project gets it.",
+  "aiBuilder.keyRefused": (provider: string, projects: string, ago: string) =>
+    `${provider} refused the key of ${projects} ${ago}. Every checked project gets the new key.`,
+  "aiBuilder.model": "Model",
+  "aiBuilder.modelNames": (provider: string) => `Model names at ${provider}`,
+  "aiBuilder.projects": "Projects that can use it",
+  "aiBuilder.projectCount": (total: number, checked: number) =>
+    `${checked} of ${plural(total, "project", "projects")} checked`,
+  "aiBuilder.added": "Added",
+  "aiBuilder.dropped": "The key is deleted. Dockerfiles already written stay in use.",
+  "aiBuilder.projectsHint":
+    "Developers in these projects use the key's quota and can read the key. Create a separate key with a spending limit, and replace it when somebody leaves.",
+  "aiBuilder.sends": (provider: string) => `The code goes to ${provider} when AI builds it.`,
+  "aiBuilder.address": "API address",
+  "aiBuilder.addressHint": "Only for a connection through a proxy or gateway.",
+  "aiBuilder.addressBad":
+    "Enter an http:// or https:// address without a user name, password, ? or #.",
+  "aiBuilder.signIn": "Sign-in",
+  "aiBuilder.identity": "Workload identity",
+  "aiBuilder.secretKey": (secret: string) => `The key in the secret ${secret}`,
+  "aiBuilder.identityHint": "Set in YAML. Saving here doesn't change it.",
+  "aiBuilder.useKey": "Use an API key",
+  "aiBuilder.plan.model": (provider: string, model: string) =>
+    `AI writes Dockerfiles with ${model} from ${provider}.`,
+  "aiBuilder.plan.enable": (projects: string) => `${projects} can use AI.`,
+  "aiBuilder.plan.replace": (projects: string) => `New key for ${projects}.`,
+  "aiBuilder.plan.disable": (projects: string) =>
+    `${projects} can no longer use AI, and the key there is deleted. Dockerfiles already written stay in use.`,
+  "aiBuilder.plan.cleanUp": (projects: string) => `Unused keys in ${projects} are deleted.`,
+  "aiBuilder.staging": "Couldn't save the key in every checked project.",
+  "aiBuilder.before": "The settings from before stay in use.",
+  "aiBuilder.keysKept": "The keys in the projects were kept.",
+  "aiBuilder.inProject": (project: string, what: string) => `${project}: ${what}`,
+  "aiBuilder.unconfirmed": "Couldn't confirm all the changes. Check the projects below.",
+  "aiBuilder.leftover": (secret: string) => `Couldn't delete ${secret}.`,
+  "aiBuilder.unusedKey": "Still has an unused key.",
+  "aiBuilder.stillOff": "Can't use AI yet.",
+  "aiBuilder.stillOn": "Can still use AI.",
+  "aiBuilder.checkAgain": "Check again",
+  "aiBuilder.issue.cantRead":
+    "Can't check whether this project has the key or service account the builder needs.",
+  "aiBuilder.issue.forbidden": "You don't have permission to make this change.",
+  "aiBuilder.issue.changed": "The settings changed. Review them again.",
+  "aiBuilder.issue.invalidSettings":
+    "Zeabur Builder refused these settings. Check them, and update Zeabur Builder if it's older than 0.4.",
+  "aiBuilder.issue.removing": "The AI settings are being removed. Try again later.",
+  "aiBuilder.issue.removalPending":
+    "The AI settings are still there. Try removing them again later.",
+  "aiBuilder.issue.writeFailed": "Couldn't save this change. Try again.",
+  "aiBuilder.issue.unknown": "Can't tell whether the change was saved. Check again.",
+  "aiBuilder.remove.services": (n: number) =>
+    `${plural(n, "service built", "services built")} with AI can't be updated until you choose another build method or set up AI again.`,
+  "aiBuilder.remove.noServices": "No service is built with AI.",
+  "aiBuilder.remove.unread": (projects: string) => `Couldn't check the services in ${projects}.`,
+  "aiBuilder.remove.deleted": "Deleted",
+  "aiBuilder.remove.affected": "Affected",
+  "aiBuilder.remove.kept": "Kept",
+  "aiBuilder.remove.settings": (provider: string) => `Settings for ${provider}`,
+  "aiBuilder.remove.keys": (projects: string) => `And the keys in ${projects}`,
+  "aiBuilder.remove.where": (project: string) => `In ${project}, can't build new versions for now`,
+  "aiBuilder.remove.running": "Running services",
+  "aiBuilder.remove.runningHint": "Keep their current version and don't restart",
+  "aiBuilder.offHere": (project: string) => `${project} can't use AI yet.`,
+  "aiBuilder.offAsk": (project: string) =>
+    `${project} can't use AI yet. An administrator can turn it on.`,
+  "aiBuilder.planFailed.on":
+    "Railpack can't tell how to build this code. AI can write a Dockerfile, or add one yourself.",
+  "aiBuilder.planFailed.setUp": (project: string) =>
+    `Railpack can't tell how to build this code. AI can write a Dockerfile once ${project} can use it, or add one yourself.`,
+  "aiBuilder.planFailed.ask": (project: string) =>
+    `Railpack can't tell how to build this code. Add a Dockerfile to it, or ask an administrator to let ${project} use AI.`,
+  "aiBuilder.write.title": (service: string) => `Let AI write the Dockerfile for ${service}`,
+  "aiBuilder.write.reads": (provider: string, service: string) =>
+    `${provider} reads the code of ${service}, writes a Dockerfile and tries to build it.`,
+  "aiBuilder.write.once":
+    "Once it works, later builds use the same Dockerfile, and pushing code doesn't use AI again.",
+  "aiBuilder.write.action": "Build with AI",
+  "aiBuilder.refused.why": (provider: string, project: string) =>
+    `${provider} refused the key of ${project}, so AI couldn't write a Dockerfile.`,
+  "aiBuilder.refused.ask": "An administrator can replace the key.",
+  "aiBuilder.refused.replaced": "The key has been replaced since. Build again.",
   "clusterSettings.notify": "Notify when the cluster has a problem",
   "clusterSettings.signIn": "Sign-in",
   "clusterSettings.admins": "How administrators are protected",

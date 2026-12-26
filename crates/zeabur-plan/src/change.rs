@@ -1155,6 +1155,9 @@ pub struct BuildOptionsChange {
     /// `false` goes back to the saved one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh_plan: Option<bool>,
+    /// How it builds, `spec.builderRef`. The source and its credentials stay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<BuildMethod>,
 }
 
 /// How Zeabur Builder builds a folder.

@@ -2363,7 +2363,7 @@ fn is_target(object: &DynamicObject, target: &ObjectTarget) -> bool {
         .types
         .as_ref()
         .is_some_and(|t| t.api_version == target.api_version && t.kind == target.kind)
-        && object.metadata.namespace.as_deref() == Some(target.namespace.as_str())
+        && object.metadata.namespace.as_deref().unwrap_or_default() == target.namespace
         && object.metadata.name.as_deref() == Some(target.name.as_str())
 }
 

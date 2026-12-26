@@ -19,6 +19,7 @@ export function FormField({
   hideLabel,
   disabled,
   className,
+  aside,
   children,
 }: {
   label: ReactNode
@@ -27,12 +28,22 @@ export function FormField({
   hideLabel?: boolean
   disabled?: boolean
   className?: string
+  /** Across from the label, such as a link. */
+  aside?: ReactNode
   children: ReactNode
 }) {
   const message = firstMessage(errors)
+  const name = <FieldLabel className={hideLabel ? "sr-only" : undefined}>{label}</FieldLabel>
   return (
     <Field invalid={message !== undefined} disabled={disabled} className={className}>
-      <FieldLabel className={hideLabel ? "sr-only" : undefined}>{label}</FieldLabel>
+      {aside ? (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          {name}
+          {aside}
+        </div>
+      ) : (
+        name
+      )}
       {children}
       {hint ? <FieldDescription>{hint}</FieldDescription> : null}
       <FieldError match={message !== undefined}>{message}</FieldError>

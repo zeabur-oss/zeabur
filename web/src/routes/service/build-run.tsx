@@ -18,6 +18,7 @@ import {
   type Build,
   type BuildRun,
 } from "@/model/builds"
+import { KeyRefused, LetAiWrite } from "@/routes/service/build-ai"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
@@ -77,7 +78,9 @@ export function RunRecord({
   const t = useT()
   return (
     <>
-      {run.phase === "Failed" ? <FailedRun run={run} /> : null}
+      {run.phase === "Failed" ? (
+        <FailedRun project={project} run={run} latest={newest ? build : undefined} />
+      ) : null}
       <RunPhases project={project} run={run} build={build} newest={newest}>
         <Said run={run} />
         {run.plan ? <AgentPlan report={run.plan} /> : null}
@@ -111,8 +114,20 @@ function OutOfMemory() {
 }
 
 /** Why a run failed, in a sentence. */
-function FailedRun({ run }: { run: BuildRun }) {
+function FailedRun({
+  project,
+  run,
+  latest,
+}: {
+  project: string
+  run: BuildRun
+  /** Its build, while no newer run has been made. */
+  latest?: Build
+}) {
   const t = useT()
+  if (latest && run.plan?.keyRefused) return <KeyRefused project={project} />
+  if (latest?.builder === "railpack" && run.reason === "PlanFailed")
+    return <LetAiWrite project={project} build={latest.name} />
   if (run.reason === "OutOfMemory") return <OutOfMemory />
   return <p className="text-sm text-fail-strong">{t(reasonKey(run.reason))}</p>
 }

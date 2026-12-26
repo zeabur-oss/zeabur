@@ -996,6 +996,11 @@ export type AiProject = {
   origin: ObjectReference
   /** The project name. */
   project: string
+  /**
+   * When a build here last had the current key refused, absent once one was accepted.
+   * @nullable
+   */
+  refusedAt?: string | null
   /** Availability in this project. */
   state: AiState
 }
@@ -1890,6 +1895,17 @@ export type StartCommand =
     }
 
 /**
+ * How Zeabur Builder builds a folder.
+ */
+export type BuildMethod = (typeof BuildMethod)[keyof typeof BuildMethod]
+
+export const BuildMethod = {
+  railpack: "railpack",
+  dockerfile: "dockerfile",
+  agent: "agent",
+} as const
+
+/**
  * A [`Change::BuildOptions`]. A field left out stays as it is.
  */
 export type BuildOptionsChange = {
@@ -1922,6 +1938,7 @@ export type BuildOptionsChange = {
    * @nullable
    */
   freshPlan?: boolean | null
+  method?: BuildMethod | null
 }
 
 /**
@@ -2050,17 +2067,6 @@ export type NameValue = {
   /** Its value. */
   value: string
 }
-
-/**
- * How Zeabur Builder builds a folder.
- */
-export type BuildMethod = (typeof BuildMethod)[keyof typeof BuildMethod]
-
-export const BuildMethod = {
-  railpack: "railpack",
-  dockerfile: "dockerfile",
-  agent: "agent",
-} as const
 
 /**
  * How Zeabur Builder reads a repository. Credentials go in the Secret `<name>-git`.
@@ -11388,6 +11394,8 @@ export type PlanReport = {
    * @minimum 0
    */
   inputTokens?: number
+  /** The model's API refused the key. */
+  keyRefused?: boolean
   /**
    * The language, such as `Node.js`.
    * @nullable
