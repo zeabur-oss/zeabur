@@ -691,7 +691,7 @@ export const en = {
   "maint.scratch": (n: number) =>
     n === 1 ? "1 service has scratch space here" : `${n} services have scratch space here`,
   "maint.scratch.why":
-    "Files there are deleted when a replica moves. Until you allow it, the command moves nothing. Files on disks are kept.",
+    "Files there are deleted when a replica moves. Until you allow the deletion, the command moves nothing. Files on disks are kept.",
   "maint.scratch.delete": "Delete this scratch space",
   "maint.unmanaged": (n: number) =>
     n === 1 ? "1 service won't start again" : `${n} services won't start again`,
@@ -741,8 +741,8 @@ export const en = {
     n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
   "maint.warn.localDisks": (disks: string[]) =>
     disks.length === 1
-      ? `The disk ${disks[0]} is only on this machine. A service that uses it cannot start on another server.`
-      : `The disks ${listEn(disks)} are only on this machine. A service that uses them cannot start on another server.`,
+      ? `The disk ${disks[0]} is only on this machine. A service that uses it can't start on another server.`
+      : `The disks ${listEn(disks)} are only on this machine. A service that uses them can't start on another server.`,
 
   // Projects
   "projects.title": "Projects",

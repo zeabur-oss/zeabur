@@ -2,9 +2,9 @@
 default: minor
 ---
 
-# A server's maintenance shows facts and kubectl's dry run, not a forecast
+# See what is on a server before you move its replicas, and try the move first
 
-You can no longer see a forecast of each service before the replicas of a server move. The drawer now lists what is on the server, namely the disks that exist only there, the scratch space that goes with a replica, the disruption budgets that allow no replica to stop now, and the replicas that nothing starts again. **Do a dry run** asks Kubernetes itself and moves nothing.
+The maintenance drawer lists what is on the server: the disks that exist only there, the scratch space that is deleted with a replica, the disruption budgets that allow no replica to stop now, and the replicas that nothing starts again. **Do a dry run** lets Kubernetes check the move without moving anything. The drawer no longer forecasts what happens to each service.
 
 - `kubectl drain` no longer gets `--delete-emptydir-data` on its own. Tick the box that names the services whose scratch space goes. Replicas that nothing starts again have a box of the same kind, which adds `--force`. **Move replicas** is disabled until you tick the boxes that are shown.
 - While replicas leave a server, its page names their services. During maintenance it also lists the replicas that wait for a server, with the scheduler's reason and a link to the service.

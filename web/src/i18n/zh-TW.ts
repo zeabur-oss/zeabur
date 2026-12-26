@@ -625,7 +625,7 @@ export const zhTW: Messages = {
   "maint.move.notRead": "讀不到其他伺服器，暫時無法移走副本。",
   "maint.move.noTerminal": "移走副本要用 kubectl 終端機，但你無法在此叢集使用。",
   "maint.move.run": "移走副本",
-  "maint.move.allowFirst": "請先允許上面的刪除",
+  "maint.move.allowFirst": "請先勾選上面要刪除的項目",
   "maint.move.first": "先移走副本",
   "maint.start": "開始維護",
   "maint.end": "結束維護",
@@ -659,9 +659,9 @@ export const zhTW: Messages = {
   "maint.dryRun": "先試跑",
   "maint.dryRun.hint": (maintained) =>
     `試跑不會移走任何副本。終端機會列出不能移走的副本和原因，但不會檢查其他伺服器放不放得下。看完後再${maintained ? "從伺服器選單選一次「移走副本」" : "按一次「維護」"}，就能用同樣的選項繼續。`,
-  "maint.waiting": "有副本在等待伺服器，Kubernetes 回報的原因：",
+  "maint.waiting": "有副本找不到可以執行的伺服器，Kubernetes 回報的原因：",
   "maint.waiting.view": "檢視服務",
-  "maint.waiting.partial": "叢集的副本太多，沒有全部讀完，可能還有其他副本在等待伺服器。",
+  "maint.waiting.partial": "叢集的副本太多，沒有全部讀完，可能還有其他副本找不到可以執行的伺服器。",
   "maint.command": "會在 kubectl 終端機執行",
   "maint.options": "變更選項",
   "maint.remove": "移除伺服器",
@@ -691,7 +691,7 @@ export const zhTW: Messages = {
   "maint.warn.dataNotChecked": "無法確認有沒有資料只在這台主機上，移除後可能會遺失。",
   "maint.warn.podsLeft": (n) => `上面還有 ${n} 個副本。`,
   "maint.warn.localDisks": (disks) =>
-    `磁碟 ${listZh("zh-TW", disks)} 只在這台主機上。移除後，使用這些磁碟的服務無法在其他伺服器啟動。`,
+    `磁碟 ${listZh("zh-TW", disks)} 只在這台主機上。移除後，使用${disks.length === 1 ? "這個" : "這些"}磁碟的服務無法在其他伺服器啟動。`,
 
   "projects.title": "專案",
   "projects.adopted": "專案",

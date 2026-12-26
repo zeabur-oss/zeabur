@@ -624,7 +624,7 @@ export const zhCN: Messages = {
   "maint.move.notRead": "读不到其他服务器，暂时无法迁移副本。",
   "maint.move.noTerminal": "迁移副本需要使用 kubectl 终端，但你无法在此集群使用。",
   "maint.move.run": "迁移副本",
-  "maint.move.allowFirst": "请先允许上面的删除",
+  "maint.move.allowFirst": "请先勾选上面要删除的项目",
   "maint.move.first": "先迁移副本",
   "maint.start": "开始维护",
   "maint.end": "结束维护",
@@ -658,9 +658,9 @@ export const zhCN: Messages = {
   "maint.dryRun": "先试运行",
   "maint.dryRun.hint": (maintained) =>
     `试运行不会迁移任何副本。终端会列出不能迁移的副本和原因，但不会检查其他服务器放不放得下。看完后再${maintained ? "从服务器菜单选一次“迁移副本”" : "点一次“维护”"}，就能用同样的选项继续。`,
-  "maint.waiting": "有副本在等待服务器，Kubernetes 返回的原因：",
+  "maint.waiting": "有副本找不到可以运行的服务器，Kubernetes 返回的原因：",
   "maint.waiting.view": "查看服务",
-  "maint.waiting.partial": "集群的副本太多，没有全部读完，可能还有其他副本在等待服务器。",
+  "maint.waiting.partial": "集群的副本太多，没有全部读完，可能还有其他副本找不到可以运行的服务器。",
   "maint.command": "会在 kubectl 终端中运行",
   "maint.options": "更改选项",
   "maint.remove": "移除服务器",
@@ -690,7 +690,7 @@ export const zhCN: Messages = {
   "maint.warn.dataNotChecked": "无法确认有没有数据只在这台主机上，移除后可能会丢失。",
   "maint.warn.podsLeft": (n) => `上面还有 ${n} 个副本。`,
   "maint.warn.localDisks": (disks) =>
-    `磁盘 ${listZh("zh-CN", disks)} 只在这台主机上。移除后，使用这些磁盘的服务无法在其他服务器启动。`,
+    `磁盘 ${listZh("zh-CN", disks)} 只在这台主机上。移除后，使用${disks.length === 1 ? "这个" : "这些"}磁盘的服务无法在其他服务器启动。`,
 
   "projects.title": "项目",
   "projects.adopted": "项目",
