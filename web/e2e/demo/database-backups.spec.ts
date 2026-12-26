@@ -128,9 +128,10 @@ test("a backup in an earlier place is restored from there, with the keys of now"
   const form = page.getByRole("dialog", { name: "Restore mysql" })
   await expect(form).not.toContainText("mysql-backups-s3")
   await form.getByRole("button", { name: /Restore to/ }).click()
-  await expect(
-    page.getByRole("group", { name: "Current storage location s3://lab-backups/moco/lab/mysql" }),
-  ).toBeVisible()
+  await expect(page.getByRole("menu").getByRole("group")).toContainText([
+    "Current storage location s3://lab-backups/moco/lab/mysql",
+    "Earlier storage location s3://old-bucket/moco/lab/mysql",
+  ])
   await page
     .getByRole("group", { name: /Earlier storage location/ })
     .getByRole("menuitem")

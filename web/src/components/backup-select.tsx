@@ -50,7 +50,8 @@ function PlacedBackups({ label, moments, place, earlier, value, onValue }: Backu
   const id = useId()
   const wordsOf = useWords()
   const chosen = moments.find((m) => m.id === value)
-  const places = [...new Set(moments.map((m) => m.place))].sort((a, b) => Number(!!a) - Number(!!b))
+  const before = [...new Set(moments.flatMap((m) => m.place ?? []))]
+  const places = moments.every((m) => m.place) ? before : [undefined, ...before]
   return (
     <div className="flex flex-col gap-2">
       <span id={`${id}-label`} className="type-body font-medium text-main">
