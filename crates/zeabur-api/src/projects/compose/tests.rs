@@ -358,6 +358,10 @@ services:
 }
 
 #[tokio::test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "a variable as Compose writes it"
+)]
 async fn zero_replicas_need_a_choice_before_import() {
     for field in [
         "scale: 0",
