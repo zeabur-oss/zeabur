@@ -321,6 +321,11 @@ pub(in crate::projects) async fn current(
     Ok(Some((index, object)))
 }
 
+fn creates_secret(change: &Change) -> bool {
+    matches!(zeabur_plan::created_object(change), Some(Ok(object))
+        if object.get("kind").and_then(Value::as_str) == Some("Secret"))
+}
+
 pub(super) async fn prepare(
     cluster: &dyn Cluster,
     catalog: &Catalog,
@@ -334,7 +339,7 @@ pub(super) async fn prepare(
     }
     let (template, revision, domain, inputs, expected, restore, edits) =
         match request.changes.as_slice() {
-            [prefix @ .., Change::Template(t)] if prefix.iter().all(|c|matches!(c, Change::Create{object,..} if object.get("kind").and_then(Value::as_str)==Some("Secret"))) => (
+            [prefix @ .., Change::Template(t)] if prefix.iter().all(creates_secret) => (
                 &t.template,
                 &t.revision,
                 t.domain.as_deref(),

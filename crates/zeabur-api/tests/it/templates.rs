@@ -92,6 +92,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_release_accepts_a_secret_from_yaml() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let request = json!({"changes": [
+            {"op": "create", "yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: login}"},
+            recording().pointer("/changes/0").unwrap()
+        ]});
+        plan_and_apply(&app, &request).await;
+    }
+
+    #[tokio::test]
     async fn release_install_upgrade_and_rollback_keep_patches_and_generated_credentials() {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);

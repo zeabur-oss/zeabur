@@ -132,12 +132,18 @@ fn high_for(reason: RiskReason, workload: &WorkloadRef) -> Weight {
 /// documentation.
 pub(crate) fn weigh_plan(changes: &[Change], objects: &[PlannedObject], preview: &Preview) -> Risk {
     let interrupted = preview.interrupted();
-    let asked = changes.iter().map(|c| weigh_one(c, &interrupted));
-    highest(
-        &asked
-            .chain(edited::weigh(changes, objects, preview))
-            .collect::<Vec<_>>(),
-    )
+    let mut weights: Vec<_> = changes.iter().map(|c| weigh_one(c, &interrupted)).collect();
+    for object in objects {
+        if let Some(index) = object.change
+            && matches!(changes.get(index), Some(Change::Create { .. }))
+            && let Some(after) = &object.after
+            && let Some(slot) = weights.get_mut(index)
+        {
+            *slot = weigh_create(after);
+        }
+    }
+    weights.extend(edited::weigh(changes, objects, preview));
+    highest(&weights)
 }
 
 fn highest(weights: &[Weight]) -> Risk {
@@ -193,10 +199,6 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::UploadToken { .. } => weight(RiskLevel::Low),
         Change::Data { changes, .. } if changes.iter().any(|edit| edit.op == "remove") => {
             high(RiskReason::DeletesKeys)
-        }
-        Change::Create { object, .. } if isolates(object) => high(RiskReason::Isolates),
-        Change::Create { object, .. } if isolates_project(object) => {
-            high(RiskReason::IsolatesProject)
         }
         Change::EgressLimit(limit) if limit.enabled => high(RiskReason::Isolates),
         Change::PublicPort(port) if !port.remove => high(RiskReason::OpensPort),
@@ -261,6 +263,20 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::DebugContainer { .. }
         | Change::RestartRoot { .. }
         | Change::ClusterTools => weight(RiskLevel::Normal),
+    }
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn weigh_create(object: &serde_json::Value) -> Weight {
+    if isolates(object) {
+        high(RiskReason::Isolates)
+    } else if isolates_project(object) {
+        high(RiskReason::IsolatesProject)
+    } else {
+        weight(RiskLevel::Normal)
     }
 }
 
@@ -434,23 +450,12 @@ mod tests {
         assert!(!isolates(
             &json!({"kind": "ConfigMap", "metadata": {"name": "p"}})
         ));
-        let create =
-            change(json!({"op": "create", "object": policy(json!({"podSelector": selector}))}));
-        assert_eq!(reasons(&weigh(&[create], &[])), [RiskReason::Isolates]);
     }
 
     #[test]
     fn the_projects_own_policy_isolates_the_project_and_one_that_lets_a_project_in_does_not() {
         let create = |policy: NetworkPolicy| {
-            weigh(
-                &[Change::Create {
-                    object: serde_json::to_value(policy).unwrap(),
-                    yaml: None,
-                    generate: std::collections::BTreeMap::new(),
-                    copy_from: None,
-                }],
-                &[],
-            )
+            highest(&[weigh_create(&serde_json::to_value(policy).unwrap())])
         };
         let own = create(project_policy("shop"));
         assert_eq!(own.level, RiskLevel::High);
