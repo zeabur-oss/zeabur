@@ -4,9 +4,10 @@ import type { ReactNode } from "react"
 
 import { clusterQuery, upgradesQuery } from "@/api/queries"
 import { OpenClusterKubectl } from "@/components/dock/open-in-terminal"
+import { PageTabsList } from "@/components/page-tabs"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
-import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 import { useT } from "@/i18n"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
@@ -40,7 +41,7 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
       <header className="pt-6 md:pt-8">
         <PageColumn gap="sm">
           <Heading />
-          <TabsList aria-label={t("cluster.tabs")} className="max-w-full">
+          <PageTabsList label={t("cluster.tabs")} ruled>
             <TabsTrigger value="overview">{t("cluster.overview")}</TabsTrigger>
             <TabsTrigger value="events">{t("clusterEvents.title")}</TabsTrigger>
             <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
@@ -48,7 +49,7 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
             <TabsTrigger value="security">{t("findings.title")}</TabsTrigger>
             <TabsTrigger value="components">{t("settings.components")}</TabsTrigger>
             <TabsTrigger value="settings">{t("cluster.settings")}</TabsTrigger>
-          </TabsList>
+          </PageTabsList>
         </PageColumn>
       </header>
       <PageColumn gap="lg" className="mt-6 mb-12">
