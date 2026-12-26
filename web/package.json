@@ -8,15 +8,17 @@
     "./e2e/fixtures": "./e2e/fixtures.ts"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build && bun scripts/postbuild.ts dist",
-    "typecheck": "tsc -b",
-    "test": "bun test src/ lint/",
-    "gen:api": "orval && bun scripts/gen-rules.ts ../crates/zeabur-api/openapi.yaml src/api/rules.ts && oxfmt src/api/zeabur.ts src/api/rules.ts",
-    "lint": "oxlint --deny-warnings",
-    "fallow": "bunx fallow@3.33.1",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check"
+    "dev": "bun run gen:api && vite",
+    "build": "bun run gen:api && tsc -b && vite build && bun scripts/postbuild.ts dist",
+    "typecheck": "bun run gen:api && tsc -b",
+    "test": "bun run gen:api && bun test src/ lint/",
+    "gen:api": "bun scripts/gen-api.ts",
+    "lint": "bun run gen:api && oxlint --deny-warnings . src/api/zeabur.ts src/api/rules.ts",
+    "fallow": "bun run gen:api && bunx fallow@3.33.1",
+    "fmt": "bun run gen:api && oxfmt",
+    "fmt:check": "bun run gen:api && oxfmt --check",
+    "e2e": "bun run gen:api && playwright test",
+    "check:deprecated": "bun run gen:api && bun scripts/check-deprecated.ts ."
   },
   "dependencies": {
     "@base-ui/react": "catalog:",
