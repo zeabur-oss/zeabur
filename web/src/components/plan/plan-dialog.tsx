@@ -639,7 +639,11 @@ function Line({ said, className }: { said: Said; className?: string }) {
 function CommandDiff({ change }: { change?: CommandChange }) {
   const t = useT()
   if (!change) return null
-  const lines = startDiff(change.before, change.after)
+  const lines = startDiff(
+    change.before,
+    change.after,
+    (field, words) => t(`start.${field}`) + t("common.colon") + words,
+  )
   return lines.length > 0 ? <DiffBlock label={t("start.title")} lines={lines} wrap /> : null
 }
 

@@ -75,15 +75,20 @@ export function startForm(command?: StartCommand | null): "own" | "shell" | "pro
   return command.command?.length ? "program" : "args"
 }
 
-/** The lines that differ, as `hunks` gives them. The same text means another thing in another
- * form, so there every line differs. */
+/** The lines that differ, as `hunks` gives them. A program and its arguments have a line each, which
+ * `named` starts with the field's name: a word that moves from one to the other changes what runs. */
 export function startDiff(
-  before?: StartCommand | null,
-  after?: StartCommand | null,
+  before: StartCommand | null | undefined,
+  after: StartCommand | null | undefined,
+  named: (field: "program" | "args", words: string) => string,
 ): (DiffLine | null)[] {
-  const was = before ? startWords(before) : ""
-  const now = after ? startWords(after) : ""
-  return startForm(before) === startForm(after)
-    ? hunks(diffLines(was, now))
-    : [...diffLines(was, ""), ...diffLines("", now)]
+  const text = (command?: StartCommand | null) => {
+    if (command?.type !== "program") return command?.line ?? ""
+    const lines = [
+      command.command?.length ? named("program", joinWords(command.command)) : "",
+      command.args?.length ? named("args", joinWords(command.args)) : "",
+    ]
+    return lines.filter(Boolean).join("\n")
+  }
+  return hunks(diffLines(text(before), text(after)))
 }

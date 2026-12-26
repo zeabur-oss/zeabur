@@ -78,7 +78,9 @@ test("a start command is typed, changed, and given back to the image", async ({ 
   const own = await review(page)
   expect(own.sent[0].set).toBeUndefined()
   await expect(own.dialog).toContainText("editor runs its image's own command.")
-  await expect(own.dialog.getByLabel("Start command")).toContainText("removednode server.js")
+  await expect(own.dialog.getByLabel("Start command")).toContainText(
+    "removedProgram: node server.js",
+  )
   await save(page)
   await page.reload()
   await expect(row).toContainText("The image's own command")

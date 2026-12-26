@@ -58,10 +58,12 @@ test("a sentence has the first line of a script, cut short", () => {
   expect(briefStart(program(["a".repeat(80)]))).toBe(`${"a".repeat(60)}…`)
 })
 
-test("a review shows the lines of a script that change, and every line where the form does", () => {
+test("a review shows the lines that change, and in which field a program's words are", () => {
   const shell = (line: string): Schemas.StartCommand => ({ type: "shell", line })
-  const shown = (...commands: Parameters<typeof startDiff>) =>
-    startDiff(...commands).map((line) => line && `${line.kind} ${line.text}`)
+  const shown = (before?: Schemas.StartCommand, after?: Schemas.StartCommand) =>
+    startDiff(before, after, (field, words) => `${field}: ${words}`).map(
+      (line) => line && `${line.kind} ${line.text}`,
+    )
   expect(shown(shell("set -e\nnpm start"), shell("set -e\nnode ."))).toEqual([
     "same set -e",
     "remove npm start",
@@ -71,10 +73,11 @@ test("a review shows the lines of a script that change, and every line where the
   expect(shown(shell("npm start"), program([]))).toEqual(["remove npm start"])
   expect(shown(shell("npm start"), program(["npm", "start"]))).toEqual([
     "remove npm start",
-    "add npm start",
+    "add program: npm start",
   ])
-  expect(shown(program(["npm", "start"]), program([], ["npm", "start"]))).toEqual([
-    "remove npm start",
-    "add npm start",
+  expect(shown(program(["node"], ["server.js"]), program(["node", "server.js"]))).toEqual([
+    "remove program: node",
+    "remove args: server.js",
+    "add program: node server.js",
   ])
 })
