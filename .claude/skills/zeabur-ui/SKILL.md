@@ -22,7 +22,7 @@ metadata:
   `cargo run -p zeabur-api --example demo` (an in-memory cluster; Vite forwards `/api`).
 - **CSP rules.** No inline `<script>`, `<style>`, `style=""` in HTML or `on*=` handlers
   (`style-src` allows `'unsafe-inline'` only for the `<style>` elements Sonner and CodeMirror
-  insert; `web/DESIGN.md`, "Content Security Policy"); no URLs
+  insert; `web/DESIGN.md#content-security-policy`); no URLs
   to other origins (fonts are self-hosted); no `dangerouslySetInnerHTML` (Trusted Types
   `'none'`). `web/scripts/postbuild.ts` rejects an inline script or style in `index.html`.
 - **Icons.** Phosphor only, one import per icon: `import XIcon from "~icons/ph/x"` (a weight is
@@ -47,8 +47,10 @@ metadata:
   DNS records only in Networking; each cause is said once (`model/overview.ts`,
   `model/verdict.ts`). Projects are cards by default, a table with the same facts on request
   (`components/project-card.tsx`); settings are `SectionLabel` over
-  `Card variant="list"` of `CardRow`s. No underline tabs. Tokens, layout, shell and banned styles are in
-  `web/DESIGN.md`; the `ui/*` oxlint rules (`web/lint/ui-style.js`) enforce the bans (including glow rings).
+  `Card variant="list"` of `CardRow`s. No underline tabs. Read `web/DESIGN.md#area-guides` and the file
+  in `web/design/` for the area you change. See `web/DESIGN.md#tokens-and-components` for layout,
+  `web/design/shell.md#frame` for the shell and `web/DESIGN.md#banned-styles` for the bans
+  (including glow rings) enforced by the `ui/*` oxlint rules (`web/lint/ui-style.js`).
 - **Who it is for.** Most people self-hosting run one small server with a few services and do not
   know Kubernetes: they need to know whether things are fine, why not, and what to do. A minority
   runs dozens of services and wants raw detail. Serve both with one screen: conclusions by default,
@@ -103,7 +105,7 @@ metadata:
     `fallow-ignore` comments to hide a true finding.
 - **Lint.** `bun run lint` includes [shadcn/lint](https://github.com/shadcn-ui/lint) (rules in
   `web/.oxlintrc.json`, which recognises the design system's components by `componentImports`;
-  conventions in `web/DESIGN.md`, "Lint"). Pages pass only layout classes to a component: a
+  conventions in `web/DESIGN.md#lint`). Pages pass only layout classes to a component: a
   repeated treatment becomes a cva variant or size in the design system, not a className at each
   call site. No arbitrary values (`type-*` roles, the spacing scale, or a named token); `style`
   carries only CSS custom properties, read by classes such as `left-(--x)`. No `@base-ui/react`,
