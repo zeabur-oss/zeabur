@@ -2620,7 +2620,7 @@ export const zhTW: Messages = {
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取伺服器，所以沒有和最大的伺服器比對建置上限。",
   "warn.gatewaysUnknown":
-    "無法讀取 Gateway，請確認選取的接聽程式（listener）能接收這個網域的流量。",
+    "無法讀取 Gateway，請確認這個網域使用的 Gateway 有接聽程式（listener）可以接收它的流量。",
   "warn.networkPolicyUnknown":
     "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>

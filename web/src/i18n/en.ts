@@ -2870,7 +2870,7 @@ export const en = {
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
   "warn.gatewaysUnknown":
-    "Couldn't read the Gateways. Check that the selected listener serves this domain.",
+    "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
   "warn.networkPolicyUnknown":
     "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
