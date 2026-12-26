@@ -206,7 +206,6 @@ struct Tainted {
 impl Tainted {
     #[expect(
         clippy::disallowed_methods,
-        clippy::disallowed_types,
         reason = "a plan writes the node as kube-apiserver answered it"
     )]
     async fn read(cluster: &dyn Cluster, name: &str) -> Result<Self, ApiError> {
