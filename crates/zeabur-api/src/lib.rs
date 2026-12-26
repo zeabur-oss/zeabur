@@ -240,6 +240,7 @@ macro_rules! handlers {
             gaps::cluster,
             problems::cluster,
             projects::list,
+            projects::names,
             projects::get,
             projects::placement::get,
             projects::namespace::get,
@@ -274,6 +275,7 @@ macro_rules! handlers {
             tools::terminal,
             services::releases::releases,
             services::trace::trace,
+            services::response::get,
             timeline::service,
             services::rollout::rollout,
             services::runs::runs,
@@ -322,6 +324,7 @@ macro_rules! handlers {
             projects::object_storage_changes::storage,
             projects::object_storage_changes::update,
             projects::volume_restores::get,
+            projects::volume_restores::list,
             projects::volume_restores::draft,
             projects::volume_restores::users,
             projects::builds::get,
@@ -346,6 +349,7 @@ macro_rules! handlers {
             projects::usage::volumes,
             projects::recommendations::get,
             projects::scaling::get,
+            projects::attacks::get,
             projects::servers::get,
             projects::uptime::get,
             projects::uptime::history::get,
@@ -365,6 +369,7 @@ macro_rules! handlers {
             settings::sign_in::get_setting,
             settings::sign_in::set,
             account::get,
+            account::admin,
             account::client_address,
             members::handlers::list,
             members::handlers::head,
@@ -525,6 +530,8 @@ pub struct Options {
     pub images: Option<Arc<images::Inspector>>,
     /// Which addresses registries, buckets and GitHub may be reached at.
     pub reach: zeabur_http::Reach,
+    /// Asks services' sites; `None` connects at `reach`, trusting `settings.trusted_ca`.
+    pub sites: Option<Arc<dyn services::response::Sites>>,
     /// Zeabur's own service account in the terminal namespace (see [`tools`]).
     pub terminals: Option<Arc<dyn zeabur_kube::Cluster>>,
     /// Receives each feature a successful write used, for the experience program; `None` when
@@ -558,6 +565,7 @@ impl Default for Options {
             store_http: None,
             images: None,
             reach: zeabur_http::Reach::Any,
+            sites: None,
             terminals: None,
             used: None,
             changes: None,
@@ -595,6 +603,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         store_http,
         images,
         reach,
+        sites,
         terminals,
         used,
         changes,
@@ -615,6 +624,10 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         .as_ref()
         .ok()
         .map(|tls| zeabur_http::Https::new(reach, tls));
+    let sites = sites.or_else(|| {
+        let tls = tls.as_ref().ok()?;
+        Some(Arc::new(zeabur_http::Sites::new(reach, tls)))
+    });
     let catalog = catalog.map_or_else(
         || {
             tls.as_ref()
@@ -659,6 +672,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         )),
         images,
         github,
+        sites,
         releases: Arc::new(cluster::upgrade::Releases::default()),
         terminals,
         used,

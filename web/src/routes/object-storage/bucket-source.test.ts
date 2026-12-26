@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 
+import { bucketsUnread } from "@/routes/object-storage/buckets"
 import { bucketSource } from "@/routes/object-storage/bucket-source"
 
 const browser = globalThis.XMLHttpRequest
@@ -37,4 +38,16 @@ test("an upload to a bucket replaces an object only when the person says so", as
     { key: "docs/a.txt" },
     { key: "docs/a.txt", replace: "true" },
   ])
+})
+
+test("a broken access key does not make the bucket list unreadable", () => {
+  const invalid = (kind: string) => ({
+    code: 422,
+    reason: "Invalid",
+    message: "Bad object",
+    details: { kind },
+  })
+  expect(bucketsUnread([invalid("S3Credentials")])).toBe(false)
+  expect(bucketsUnread([invalid("Bucket")])).toBe(true)
+  expect(bucketsUnread([invalid("Seaweed")])).toBe(true)
 })

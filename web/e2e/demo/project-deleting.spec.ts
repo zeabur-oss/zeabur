@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
 import { expect, test } from "../fixtures"
 
 const started = "2026-01-01T00:00:00Z"
@@ -23,14 +24,9 @@ const held: Schemas.ProjectDeleting = {
 /** Serves `lab` as a project being deleted, until `gone` is set. */
 async function deleting(page: Page, state: Schemas.ProjectDeleting) {
   const cluster = { gone: false }
-  await page.route("**/api/v1/projects", async (route: Route) => {
-    const response = await route.fetch()
-    const list = (await response.json()) as Schemas.ProjectList
-    const items = list.items
-      .filter((p) => !(cluster.gone && p.name === "lab"))
-      .map((p) => (p.name === "lab" ? { ...p, deleting: true } : p))
-    await route.fulfill({ response, json: { ...list, items } })
-  })
+  await change(page, "listProjectNames", [], ({ items }) => ({
+    items: items.filter((p) => !cluster.gone || p.name !== "lab"),
+  }))
   await page.route("**/api/v1/projects/lab/namespace", async (route: Route) => {
     if (cluster.gone) return await route.fulfill({ status: 403, json: { code: 403 } })
     const response = await route.fetch()
@@ -87,6 +83,7 @@ test("the page says the project is deleted when it has left the list", async ({ 
   await expect(page.getByRole("link", { name: "Back to projects" })).toBeVisible({
     timeout: 20_000,
   })
+  await expect(page.getByRole("main")).toContainText("lab is deleted")
 })
 
 test("a cluster backup that couldn't be read is not offered to restore the project", async ({

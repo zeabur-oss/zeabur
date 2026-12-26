@@ -3,7 +3,6 @@ import * as z from "zod/mini"
 
 import type { Schemas } from "@/api/client"
 import type { ObjectAddress } from "@/api/queries"
-import { repositoryOf } from "@/model/builds"
 import { pullSecretsYaml } from "@/model/pull-secrets"
 
 const template = z.object({
@@ -55,7 +54,11 @@ export function joinImage(name: string, version: string): string {
 }
 
 /** The registry's host as a login names it. */
-export const registryOf = (image: string) => repositoryOf(image).split("/")[0] ?? ""
+export function registryOf(image: string) {
+  const host = image.trim().toLowerCase().split("/")[0] ?? ""
+  if (!image.includes("/") || host === "index.docker.io") return "docker.io"
+  return host.includes(".") || host.includes(":") || host === "localhost" ? host : "docker.io"
+}
 
 /** The project's Secrets that hold registry logins. */
 export function registrySecrets(items: readonly Schemas.SecretKeys[]) {

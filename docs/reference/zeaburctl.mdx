@@ -175,6 +175,7 @@ The command acts with your kubeconfig through the Kubernetes API, the same way `
 ### What it needs
 
 - Zeabur Builder installed in the cluster. If it's missing, the command stops before uploading. Deploy an image instead.
+- Keel installed in the cluster, to deploy each finished build automatically. The command doesn't check for it. Without Keel, open the service's **Deployments** after the build, select **Deploy latest image**, then review and apply.
 - The `zeabur-info` config file in the `kube-public` namespace, which the Zeabur OSS chart creates. The command reads the registry's address from it. Anyone signed in to the cluster can read it. Without it, the command can't create new services and doesn't forward a port.
 - Access to the registry. If the registry is inside the cluster, such as `zot.zot.svc:5000`, the command forwards a port through the Kubernetes API, like `kubectl port-forward`. This needs `get services`, `list endpointslices`, and `get` and `create` on `pods/portforward` in the registry's namespace. A Developer in any project has them; see [Images in the build registry](./permissions.mdx#images-in-the-build-registry). The command trusts the registry's certificate through the CA that Zeabur Builder publishes for everyone signed in.
 

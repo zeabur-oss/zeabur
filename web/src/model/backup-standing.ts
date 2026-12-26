@@ -1,7 +1,7 @@
 // How a database's backups stand, in words, from what the server concluded.
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import type { Database } from "@/model/databases"
+import { backsUp, lastRun, type Database } from "@/model/databases"
 import type { Tone } from "@zeabur-oss/design-system/variants/tone"
 
 type Standing = Schemas.DatabaseBackupStanding
@@ -58,3 +58,15 @@ export const backupStanding = (
 
 export const isStalled = (database: Database, run: Schemas.BackupRun) =>
   (database.backups.standing.stalled ?? []).includes(run.name)
+
+/** The last backup when it did not finish or failed, and since when. */
+export function backupTrouble(
+  database: Database,
+): { as: "unfinished" | "failed"; at: string } | undefined {
+  const run = backsUp(database.engine) ? lastRun(database) : undefined
+  if (!run?.startedAt) return undefined
+  if (isStalled(database, run)) return { as: "unfinished", at: run.startedAt }
+  return run.outcome === "failed"
+    ? { as: "failed", at: run.finishedAt ?? run.startedAt }
+    : undefined
+}

@@ -14,6 +14,7 @@ import { useT } from "@/i18n"
 import { named } from "@/lib/named"
 import type { ObjectStorage } from "@/model/object-storage"
 import { bucketSource } from "@/routes/object-storage/bucket-source"
+import { bucketsUnread } from "@/routes/object-storage/buckets"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -44,27 +45,16 @@ export function BucketFilesTab({
   const t = useT()
   const size = useSize()
   const why = useGateReason()(useGate(project, "changeObjectStorage"))
-  if (store.buckets.length === 0) return <NoBuckets onOverview={onOverview} />
+  const unread = bucketsUnread(store.errors)
+  if (store.buckets.length === 0)
+    return unread ? (
+      <EmptyPage icon={HardDrivesIcon} title={t("s3.bucketsUnread")} />
+    ) : (
+      <NoBuckets onOverview={onOverview} />
+    )
   const bucket = named(store.buckets, asked, (b) => b.s3Name)?.s3Name
   if (bucket === undefined)
-    return (
-      <EmptyPage
-        icon={HardDrivesIcon}
-        title={t("bucketFiles.gone", asked ?? "")}
-        text={t("bucketFiles.goneText")}
-      >
-        <Select
-          size="sm"
-          aria-label={t("bucketFiles.choose")}
-          value=""
-          onValueChange={(next) => onOpen({ bucket: next })}
-          items={[
-            { value: "", label: t("bucketFiles.choose") },
-            ...store.buckets.map((b) => ({ value: b.s3Name, label: b.s3Name })),
-          ]}
-        />
-      </EmptyPage>
-    )
+    return <MissingBucket unread={unread} asked={asked} store={store} onOpen={onOpen} />
   const place: BucketPlace = { project, store: store.name, bucket }
   return (
     <FileManager
@@ -90,6 +80,38 @@ export function BucketFilesTab({
       }}
       onGo={(at) => onOpen({ bucket, prefix: prefixOf(at.folder) || undefined, file: at.file })}
     />
+  )
+}
+
+function MissingBucket({
+  unread,
+  asked,
+  store,
+  onOpen,
+}: {
+  unread?: boolean
+  asked?: string
+  store: ObjectStorage
+  onOpen: (at: BucketAt) => void
+}) {
+  const t = useT()
+  return (
+    <EmptyPage
+      icon={HardDrivesIcon}
+      title={unread ? t("s3.bucketsUnread") : t("bucketFiles.gone", asked ?? "")}
+      text={unread ? undefined : t("bucketFiles.goneText")}
+    >
+      <Select
+        size="sm"
+        aria-label={t("bucketFiles.choose")}
+        value=""
+        onValueChange={(next) => onOpen({ bucket: next })}
+        items={[
+          { value: "", label: t("bucketFiles.choose") },
+          ...store.buckets.map((b) => ({ value: b.s3Name, label: b.s3Name })),
+        ]}
+      />
+    </EmptyPage>
   )
 }
 

@@ -64,16 +64,22 @@ pub struct Proxy<R> {
     reviewer: R,
     settings: Settings,
     client: Client,
+    always_there: &'static str,
 }
 
 impl<R: Reviewer> Proxy<R> {
     /// A proxy asking `reviewer`.
     #[must_use]
     pub fn new(reviewer: R, settings: Settings) -> Arc<Self> {
+        Self::with_dns_check(reviewer, settings, upstream::ALWAYS_THERE)
+    }
+
+    fn with_dns_check(reviewer: R, settings: Settings, always_there: &'static str) -> Arc<Self> {
         Arc::new(Self {
             reviewer,
             client: upstream::client(Duration::from_secs(5)),
             settings,
+            always_there,
         })
     }
 
@@ -166,7 +172,15 @@ impl<R: Reviewer> Proxy<R> {
         audit.user(grant.user());
         let authorized = Authorized::new::<B>(query, grant)?;
         let upstream = B::build(&authorized, &config.limits, Timestamp::now())?;
-        match upstream::send(&self.client, &config.url, &upstream, deadline).await? {
+        match upstream::send(
+            &self.client,
+            &config.url,
+            &upstream,
+            deadline,
+            self.always_there,
+        )
+        .await?
+        {
             Answer::Data { content_type, body } => Ok(Served::Data {
                 content_type,
                 body,
@@ -414,23 +428,24 @@ mod tests {
     }
 
     fn proxy_within(timeout: Duration, url: Uri, fake: Fake, max_bytes: u64) -> Arc<Proxy<Fake>> {
-        Proxy::new(
-            fake,
-            Settings {
-                logs: Some(BackendConfig {
-                    url: url.clone(),
-                    limits: LogsLimits::default(),
-                    timeout,
-                    max_bytes,
-                }),
-                metrics: Some(BackendConfig {
-                    url,
-                    limits: MetricsLimits::default(),
-                    timeout,
-                    max_bytes,
-                }),
-            },
-        )
+        Proxy::new(fake, settings(timeout, url, max_bytes))
+    }
+
+    fn settings(timeout: Duration, url: Uri, max_bytes: u64) -> Settings {
+        Settings {
+            logs: Some(BackendConfig {
+                url: url.clone(),
+                limits: LogsLimits::default(),
+                timeout,
+                max_bytes,
+            }),
+            metrics: Some(BackendConfig {
+                url,
+                limits: MetricsLimits::default(),
+                timeout,
+                max_bytes,
+            }),
+        }
     }
 
     fn get(target: &str, token: Option<&str>) -> Request<Empty<Bytes>> {
@@ -873,6 +888,30 @@ mod tests {
             .await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
         assert!(!body(response).await.unwrap().contains("boom"));
+    }
+
+    /// A reader without a store has to look elsewhere, and not wait for this one.
+    #[tokio::test]
+    async fn a_backend_that_is_not_installed_is_told_from_one_that_is_down() {
+        let missing = (StatusCode::NOT_FOUND, "no_backend");
+        let down = (StatusCode::BAD_GATEWAY, "backend");
+        // `.invalid` never resolves (RFC 6761), and nothing listens on the addresses. In the last
+        // case no name resolves, as when the cluster's DNS is down.
+        for (url, always_there, (status, code)) in [
+            ("http://store.invalid:8428", "localhost", missing),
+            ("http://127.0.0.1:1", "localhost", down),
+            ("http://[::1]:1", "localhost", down),
+            ("http://store.invalid:8428", "kubernetes.invalid", down),
+        ] {
+            let settings = settings(Duration::from_secs(5), url.parse().unwrap(), 1 << 20);
+            let response = Proxy::with_dns_check(allowing(&["a"]), settings, always_there)
+                .handle(get("/logs/select/logsql/query?namespace=a", Some("good")))
+                .await;
+            assert_eq!(response.status(), status, "{url}");
+            let problem: serde_json::Value =
+                serde_json::from_str(&body(response).await.unwrap()).unwrap();
+            assert_eq!(problem["code"], code, "{url}");
+        }
     }
 
     #[test]

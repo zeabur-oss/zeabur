@@ -10,11 +10,11 @@
       "changes": [
         {
           "before": "/data",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=data].mountPath"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/data].mountPath"
         },
         {
           "before": "data",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=data].name"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/data].name"
         },
         {
           "before": "data",

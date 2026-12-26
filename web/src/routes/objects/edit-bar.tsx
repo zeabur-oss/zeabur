@@ -7,7 +7,6 @@ import { correctionOf, type YamlProblem } from "@/model/yaml-check"
 import type { ObjectEdits, RefusedEdit } from "@/routes/objects/edits"
 import { label, problemWords } from "@/routes/objects/words"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
 
 /** What the bar speaks of: a refusal first, then an error of the object shown, then one of another
  * object, then a warning. */
@@ -49,20 +48,21 @@ export function EditBar({
   const bar = (
     title: ReactNode,
     action: ReactNode,
-    more: { detail?: string; blocked?: string },
+    more: { detail?: string; blocked?: string } = {},
   ) => (
-    <DraftBar
-      label={title}
-      {...more}
-      actions={
-        <>
-          <Button variant="ghost" size="sm" onClick={edits.discard}>
-            {t(count > 1 ? "draft.discardAll" : "draft.discard")}
-          </Button>
-          {action}
-        </>
-      }
-    />
+    <>
+      <div className="min-w-0 flex-1 basis-40 wrap-anywhere" role="status">
+        <span className={matter.type === "ready" ? "text-main" : "text-fail-strong"}>{title}</span>
+        {more.detail ? <span className="ml-2">{more.detail}</span> : null}
+        {more.blocked ? <span className="ml-2 text-warn-strong">{more.blocked}</span> : null}
+      </div>
+      <div className="ml-auto flex min-w-0 flex-wrap justify-end gap-2">
+        <Button variant="ghost" size="sm" onClick={edits.discard}>
+          {t(count > 1 ? "draft.discardAll" : "draft.discard")}
+        </Button>
+        {action}
+      </div>
+    </>
   )
   const goTo = (object: string, line: number) => (
     <Button size="sm" onClick={() => onGoTo(object, line)}>
@@ -109,6 +109,5 @@ export function EditBar({
     >
       {t("yaml.replaceWith", correction)}
     </Button>,
-    { blocked: hint },
   )
 }

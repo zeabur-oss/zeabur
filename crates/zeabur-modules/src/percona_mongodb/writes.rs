@@ -313,19 +313,16 @@ pub fn without_backups(spec: &mut ClusterEdit) {
     spec.backup.get_or_insert_default().enabled = Some(false);
 }
 
-/// A backup storage as the cluster has it.
-#[derive(Deserialize)]
-struct StoredStorage {
-    s3: Option<Json>,
-}
-
 /// The name of the first restore into the cluster `cluster`.
 pub(super) fn restore_name(cluster: &str) -> String {
     format!("{cluster}-restore")
 }
 
 /// The spec of the copy `name` that starts from a backup, whose users are in the Secret `users`,
-/// and the restore of the backup at `destination` in the storage `store` into it.
+/// and the restore of the backup at `destination` into it.
+///
+/// `recorded` is the storage as the backup has it: the backup may be in an earlier one than the
+/// cluster's. Its keys are those of the Secret `keys`, the one the cluster uses now.
 ///
 /// A logical dump holds the system users, so `users` has the original's values. The operator runs
 /// a restore through the backup agents, so the copy has them on even when the original has not,
@@ -333,23 +330,29 @@ pub(super) fn restore_name(cluster: &str) -> String {
 ///
 /// # Errors
 ///
-/// When the original's storage does not read.
+/// When the recorded storage does not read.
 pub fn restore(
     spec: &mut ClusterEdit,
     name: &str,
     users: String,
     version: Option<&str>,
-    store: Option<&str>,
+    recorded: Option<&Json>,
+    keys: Option<&str>,
     destination: &str,
 ) -> Result<PerconaServerMongoDBRestore, serde_json::Error> {
+    let s3 = recorded
+        .map(|storage| -> Result<Json, serde_json::Error> {
+            let mut storage = Object::deserialize(storage)?;
+            if let Some(keys) = keys {
+                storage.insert(
+                    "credentialsSecret".to_owned(),
+                    Json::String(keys.to_owned()),
+                );
+            }
+            Ok(Json::Object(storage))
+        })
+        .transpose()?;
     let backup = spec.backup.get_or_insert_default();
-    let s3 = backup
-        .storages
-        .as_ref()
-        .and_then(|s| s.get(store.unwrap_or(STORAGE)))
-        .map(StoredStorage::deserialize)
-        .transpose()?
-        .and_then(|s| s.s3);
     backup.enabled = Some(true);
     backup.tasks = Some(Vec::new());
     spec.secrets.get_or_insert_default().users = Some(users);

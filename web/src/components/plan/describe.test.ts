@@ -370,6 +370,44 @@ group("describe", () => {
     expect(d.consequence).toBe(undefined)
   })
 
+  test("pasted policies warn in the same place as other policies", () => {
+    const target = {
+      apiVersion: "networking.k8s.io/v1",
+      kind: "NetworkPolicy",
+      plural: "networkpolicies",
+      name: "web",
+    }
+    for (const blocks of [true, false]) {
+      const object = {
+        apiVersion: target.apiVersion,
+        kind: target.kind,
+        metadata: { name: target.name },
+        spec: { podSelector: {}, ingress: blocks ? [] : [{}] },
+      }
+      const other = { ...object, metadata: { name: "worker" } }
+      for (const policies of [[object], [object, other]]) {
+        const review = plan({
+          objects: policies.map((after) =>
+            plannedObject({ target: { ...target, name: after.metadata.name }, after }),
+          ),
+          risk: blocks
+            ? { level: "high", reasons: [{ reason: "isolates" }] }
+            : { level: "normal", reasons: [] },
+        })
+        const made: Schemas.Change[] = policies.map((policy) => ({ op: "create", object: policy }))
+        const pasted: Schemas.Change[] = policies.map((policy) => ({
+          op: "create",
+          yaml: JSON.stringify(policy),
+        }))
+        const expected = describe(t, { changes: made }, review, pods({}))
+        const actual = describe(t, { changes: pasted }, review, pods({}))
+        expect(actual.consequence).toBe(expected.consequence)
+        expect(actual.risk).toBe(expected.risk)
+        expect(actual.action).toBe(expected.action)
+      }
+    }
+  })
+
   test("an isolating policy states its consequence first, for the service it was asked from", () => {
     const policy = {
       apiVersion: "networking.k8s.io/v1",

@@ -37,6 +37,50 @@ pub struct ScaledObjectSpec {
     pub max_replica_count: Option<i32>,
     /// What asks for replicas; the one that asks for the most decides.
     pub triggers: Vec<ScaleTrigger>,
+    /// How the triggers are used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub advanced: Option<Advanced>,
+}
+
+impl ScaledObject {
+    /// Whether a formula makes one metric of all the triggers.
+    #[must_use]
+    pub fn has_formula(&self) -> bool {
+        let advanced = self.spec.advanced.as_ref();
+        advanced
+            .and_then(|a| a.scaling_modifiers.as_ref()?.formula.as_deref())
+            .is_some_and(|formula| !formula.is_empty())
+    }
+
+    /// The condition `type_` of the status.
+    #[must_use]
+    pub fn condition(&self, type_: &str) -> Option<&ScaledObjectCondition> {
+        let mut conditions = self.status.iter().flat_map(|status| &status.conditions);
+        conditions.find(|c| c.type_ == type_)
+    }
+
+    /// Whether the condition `type_` is `True`.
+    #[must_use]
+    pub fn holds(&self, type_: &str) -> bool {
+        self.condition(type_).is_some_and(|c| c.status == "True")
+    }
+}
+
+/// `spec.advanced`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Advanced {
+    /// One metric in place of the triggers' own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scaling_modifiers: Option<ScalingModifiers>,
+}
+
+/// `spec.advanced.scalingModifiers`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct ScalingModifiers {
+    /// The formula over the triggers' names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formula: Option<String>,
 }
 
 /// The workload a `ScaledObject` scales.

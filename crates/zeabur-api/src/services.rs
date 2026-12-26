@@ -10,6 +10,7 @@ pub mod proxy;
 pub mod releases;
 pub mod request_log;
 pub mod requests;
+pub mod response;
 pub mod rollout;
 pub mod runs;
 pub(crate) mod store;

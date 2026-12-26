@@ -11,6 +11,7 @@
 mod account;
 mod api;
 mod api_tokens;
+mod attacks;
 mod autoscalers;
 mod backups;
 mod bucket_files;
@@ -60,6 +61,7 @@ mod releases;
 mod reloader;
 mod request_log;
 mod reservation;
+mod response;
 mod rollout;
 mod s3_destinations;
 mod scenes;

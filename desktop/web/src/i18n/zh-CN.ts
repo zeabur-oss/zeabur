@@ -93,6 +93,7 @@ export const zhCN: Messages = {
   "desktop.clusterOpening": (name: string) => `正在打开${latinStart(name)}${name}…`,
   "desktop.clusterOpeningBody": "正在使用 kubeconfig 连接到集群。",
   "desktop.clusterFailed": (name: string) => `无法打开${latinStart(name)}${name}`,
+  "desktop.clusterProxy": "Zeabur 无法使用这个 kubeconfig 设置的代理服务器（proxy-url）。",
   "desktop.clusterRetry": "重试",
   "desktop.clusterBack": "选择其他集群",
 }

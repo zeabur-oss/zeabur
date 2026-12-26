@@ -84,14 +84,12 @@ for (const width of widths) {
   }
 }
 
-test("a service's tabs fill its column", async ({ page }) => {
+test("a service's tabs all fit in its column on a wide page", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(`${project}/services/Deployment/${healthy}`)
-  await expect(page.getByRole("tab").last()).toBeVisible()
-  const tabs = page.getByRole("tab")
-  const row = await page.getByRole("tablist").first().boundingBox()
-  const last = await tabs.last().boundingBox()
-  expect((row?.x ?? 0) + (row?.width ?? 0) - (last?.x ?? 0) - (last?.width ?? 0)).toBeLessThan(8)
+  const row = page.getByRole("tablist").first()
+  await expect(row.getByRole("tab").last()).toBeInViewport({ ratio: 1 })
+  expect(await row.evaluate((list) => list.scrollWidth - list.clientWidth)).toBeLessThanOrEqual(1)
 })
 
 for (const width of [390, 1440]) {

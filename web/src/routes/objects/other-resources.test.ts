@@ -6,6 +6,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import { placementQuery } from "@/api/queries"
+import { rootUnread } from "@/routes/objects/roots"
 import { OtherResources, rowCells } from "@/routes/objects/other-resources"
 
 const columns: Schemas.TableColumnDefinition[] = [
@@ -53,4 +54,23 @@ test("only a complete empty placement hides Other resources without a warning", 
   ])
   expect(partial).toContain("Cannot reach kube-apiserver.")
   expect(partial).toContain("Try again")
+})
+
+test("only a failed list of its own kind hides a built-in root, while a database also needs discovery", () => {
+  const service = { group: "apps", kind: "Deployment", name: "web" }
+  const database = { group: "postgresql.cnpg.io", kind: "Cluster", name: "orders" }
+  const discovery = { code: 503, reason: "ServiceUnavailable", message: "No discovery" }
+  const workloads = {
+    code: 403,
+    reason: "Forbidden",
+    message: "Forbidden",
+    details: { kind: "deployments", group: "apps" },
+  }
+  expect(rootUnread(workloads, service)).toBe(true)
+  expect(rootUnread(workloads, database)).toBe(false)
+  expect(rootUnread(discovery, service)).toBe(false)
+  expect(rootUnread(discovery, database)).toBe(true)
+  expect(
+    rootUnread({ ...discovery, details: { kind: "widgets", group: "example.org" } }, database),
+  ).toBe(false)
 })

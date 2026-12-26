@@ -2435,6 +2435,15 @@ export type Change =
       op: "setBuild"
     })
   | {
+      /** A Build pushing to the container's repository. */
+      build: string
+      /** A regular or init container. */
+      container: string
+      op: "chooseBuild"
+      /** The service. */
+      workload: WorkloadRef
+    }
+  | {
       op: "removeBuild"
       /** The service. */
       workload: WorkloadRef
@@ -2458,9 +2467,8 @@ export type Change =
       /**
        * For a workload: also delete what only the service uses, its Kubernetes Services,
        * routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-       * For any other object, such as a database: also delete what Zeabur made for it and
-       * nothing else names (see the `made` module). What stays is named in a warning with
-       * the reason.
+       * For a database or object store: also delete what Zeabur made for it and nothing
+       * else names. The plan says what stays and why. Other kinds must leave `owned` off.
        */
       owned?: boolean
       /** The object's resource. */
@@ -2850,6 +2858,36 @@ export type ApplyRequest = {
 export type ApplyResponse = {
   /** The objects, in the order written. */
   applied: Applied[]
+}
+
+/**
+ * The newest attack on a host.
+ */
+export type LatestAttack = {
+  /** When CrowdSec reported it. */
+  at: string
+  /** The scenario it matched (`crowdsecurity/http-probing`). */
+  scenario: string
+}
+
+/**
+ * The attacks on one host.
+ */
+export type AttackedHost = {
+  /**
+   * How many addresses attacked it and were blocked.
+   * @minimum 0
+   */
+  blocked: number
+  /** The host, as the project's route has it. */
+  host: string
+  /** The newest attack. */
+  latest: LatestAttack
+  /**
+   * How many other addresses attacked it: CrowdSec only recorded them.
+   * @minimum 0
+   */
+  recorded: number
 }
 
 /**
@@ -3818,6 +3856,17 @@ export const BuildGitAccess = {
 } as const
 
 /**
+ * What identifies a container's Build.
+ */
+export type BuildMatchReason = (typeof BuildMatchReason)[keyof typeof BuildMatchReason]
+
+export const BuildMatchReason = {
+  choice: "choice",
+  digest: "digest",
+  repository: "repository",
+} as const
+
+/**
  * What the options form holds.
  */
 export type BuildOptionsForm = {
@@ -3951,6 +4000,20 @@ export type BuildSettings = {
    * @nullable
    */
   registry?: string | null
+}
+
+/**
+ * Builds that push to one container's repository.
+ */
+export type BuildSourceMatch = {
+  /**
+   * Absent when the person still needs to choose.
+   * @nullable
+   */
+  build?: string | null
+  /** All the candidates by name, including the selected one. */
+  candidates: string[]
+  reason?: BuildMatchReason | null
 }
 
 /**
@@ -4491,6 +4554,121 @@ export type Citation = {
 }
 
 /**
+ * The Secret that Zeabur makes for the backups of a claim. Stopping them leaves it.
+ */
+export type SnapshotKeys = {
+  /**
+   * It is there. Absent when that is not known: the person may not read Secrets, or the read
+   * failed and `errors` says why.
+   * @nullable
+   */
+  exists?: boolean | null
+  /** Its name. */
+  secret: string
+}
+
+/**
+ * A `Restore` of a claim's backups.
+ */
+export type VolumeRestore = {
+  /** It deletes what the snapshot does not have. */
+  delete: boolean
+  /**
+   * When it finished.
+   * @nullable
+   */
+  finishedAt?: string | null
+  /**
+   * The claim it restores into; absent for a restore to anywhere else.
+   * @nullable
+   */
+  into?: string | null
+  /**
+   * Why it failed.
+   * @nullable
+   */
+  message?: string | null
+  /** Its name. */
+  name: string
+  /** How it went, as K8up reports it. */
+  outcome: BackupOutcome
+  /**
+   * The replicas to start the workload again with, which Zeabur notes on a restore into the
+   * claim itself ([`REPLICAS`]).
+   * @nullable
+   */
+  replicas?: number | null
+  /** The snapshot. */
+  snapshot: string
+  /**
+   * When it was created.
+   * @nullable
+   */
+  startedAt?: string | null
+}
+
+/**
+ * A snapshot of a claim.
+ */
+export type VolumeSnapshot = {
+  /**
+   * `repository` is not where the claim's backups go now or, without a schedule, where they
+   * were last set up to go. It cannot be restored yet.
+   */
+  elsewhere?: boolean
+  /** restic's ID. */
+  id: string
+  /** The restic repository it is in, such as `s3:https://s3.example.com/backups`. */
+  repository: string
+  /** When it was taken. */
+  takenAt: string
+}
+
+/**
+ * What a claim can be restored from.
+ */
+export type VolumeRestores = {
+  error?: Status | null
+  /** What could not be read. A K8up object that does not read leaves out only itself. */
+  errors: Status[]
+  keys?: SnapshotKeys | null
+  /**
+   * The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
+   * it, so its service cannot use a new one. Every claim can be restored into a new claim, and
+   * the others only so.
+   */
+  overClaim?: boolean
+  /**
+   * The claim this one was restored from, while that one is still there: a service that moved
+   * to this claim can go back to it.
+   * @nullable
+   */
+  restoredFrom?: string | null
+  /** The restores of the claim's backups, newest first. */
+  restores: VolumeRestore[]
+  /**
+   * The schedule of the claim's backups. Without one a restore uses `keys`.
+   * @nullable
+   */
+  schedule?: string | null
+  /**
+   * The snapshots of the claim, newest first. Only these times can be restored, except from a
+   * repository the claim's backups no longer go to.
+   */
+  snapshots: VolumeSnapshot[]
+}
+
+/**
+ * A claim and its restore options.
+ */
+export type ClaimRestores = {
+  /** The claim's name. */
+  claim: string
+  /** Its backups and restores. */
+  read: VolumeRestores
+}
+
+/**
  * `status.robustness` of a volume.
  */
 export type LonghornRobustness = (typeof LonghornRobustness)[keyof typeof LonghornRobustness]
@@ -4735,6 +4913,8 @@ export type Cluster = {
 export type ClusterBackupProjects = {
   /** The projects, by name. */
   items: BackupProject[]
+  /** A backup of one of the projects is running. */
+  running: boolean
 }
 
 /**
@@ -5728,6 +5908,7 @@ export const KeptReason = {
   controlled: "controlled",
   managed: "managed",
   notSelected: "notSelected",
+  repositoryOnly: "repositoryOnly",
   usedByDatabase: "usedByDatabase",
   usedByRoute: "usedByRoute",
 } as const
@@ -6701,6 +6882,11 @@ export type ObjectWrite = {
   /** The write is forced, so Zeabur takes over the fields of `conflicts`. */
   takeOver?: boolean
   /**
+   * The `metadata.uid` of the object to delete.
+   * @nullable
+   */
+  uid?: string | null
+  /**
    * What kube-apiserver warned about when the plan dry-ran the write, as the text of its
    * `Warning` headers. The plan dry-runs the change of a Namespace that exists, so Pod
    * Security admission names the Pods in it that break the `enforce` level the component
@@ -6935,6 +7121,11 @@ export type ReviewedObject = {
   namespace?: string | null
   /** What the write does. */
   op: WriteOp
+  /**
+   * The `metadata.uid` of the object to delete, as the plan showed it.
+   * @nullable
+   */
+  uid?: string | null
 }
 
 /**
@@ -8904,7 +9095,7 @@ export type DeployedTemplate = {
    */
   releaseHistory?: number[]
   /**
-   * Current release revision, when the project keeps release records.
+   * Active revision in the release index, used for upgrades and restores.
    * @minimum 0
    * @nullable
    */
@@ -8920,6 +9111,12 @@ export type DeployedTemplate = {
   signIn?: SignIn | null
   /** The template's id (`miniflux`). */
   template: string
+  /**
+   * Revision on the workload, preferring the template's main workload.
+   * @minimum 0
+   * @nullable
+   */
+  workloadRevision?: number | null
 }
 
 /**
@@ -9639,7 +9836,7 @@ export type FileEntry = {
   /** Its name. */
   name: string
   /**
-   * Its size in bytes; absent for a folder, and in a Secret's volume.
+   * Size in bytes for regular files outside Secret volumes. Links omit the size.
    * @minimum 0
    * @nullable
    */
@@ -13534,6 +13731,11 @@ export type WorkloadSelector = {
 }
 
 /**
+ * Builds by container name. A container without a match is absent.
+ */
+export type ServiceBuildSources = { [key: string]: BuildSourceMatch }
+
+/**
  * A workload and what it uses: what people think of as "a service".
  */
 export type Service = WorkloadSummary & {
@@ -13544,6 +13746,8 @@ export type Service = WorkloadSummary & {
   appName?: string | null
   /** The settings that break the `restricted` level, when it has no `podSecurity`. */
   breaksRestricted?: PodSecuritySetting[]
+  /** Builds by container name. A container without a match is absent. */
+  buildSources?: ServiceBuildSources
   configReload?: ConfigReload | null
   /** Its regular containers, then its init containers. */
   containers: Container[]
@@ -13617,6 +13821,21 @@ export type Project = {
   routes: Route[]
   /** One service per workload, sorted by kind then name. */
   services: Service[]
+}
+
+/**
+ * The attacks of the last 7 days on a project's hosts.
+ */
+export type ProjectAttacks = {
+  /** The hosts that were attacked, by name. */
+  hosts: AttackedHost[]
+  /** `projects/{project}/attacks`. */
+  id: string
+  /**
+   * When the oldest attack read was, when there are more in the 7 days than were read.
+   * @nullable
+   */
+  since?: string | null
 }
 
 /**
@@ -14061,6 +14280,14 @@ export type ProjectList = {
 export type ProjectName = string
 
 /**
+ * Names and details for the project picker, without reading workloads or checking roles.
+ */
+export type ProjectNames = {
+  /** Adopted projects first, then other namespaces. */
+  items: ProjectSummary[]
+}
+
+/**
  * A project's Namespace.
  */
 export type ProjectNamespace = ProjectDetails &
@@ -14465,10 +14692,18 @@ export type ScalingRule = {
   minimum: number
   /** The `ScaledObject`'s name. */
   name: string
+  /** Whether a trigger counts the work that waits in a queue. */
+  queue: boolean
   /** Whether it works. */
   state: ScalingState
   /** What asks for replicas, as the object has them. */
   triggers: ScaleTrigger[]
+  /**
+   * The work that waits in its queues; absent when it is not known, such as at zero replicas.
+   * @minimum 0
+   * @nullable
+   */
+  waiting?: number | null
   /** The workload. */
   workload: WorkloadRef
 }
@@ -14529,6 +14764,12 @@ export type ProjectUsage = {
   /** `projects/{project}/usage`. */
   id: string
   /**
+   * The smallest container memory maximum in bytes, omitted when unknown or unset.
+   * @minimum 0
+   * @nullable
+   */
+  maxMemoryLimitBytes?: number | null
+  /**
    * Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
    * when metrics-server is not installed, a refusal, else that it did not answer.
    */
@@ -14538,6 +14779,14 @@ export type ProjectUsage = {
    * @nullable
    */
   window?: string | null
+}
+
+/**
+ * What each disk can be restored from.
+ */
+export type ProjectVolumeRestores = {
+  /** One answer per requested claim. */
+  items: ClaimRestores[]
 }
 
 /**
@@ -15510,6 +15759,7 @@ export type ServiceVulnerabilities = {
  * How the person is signed in to Zeabur.
  */
 export type SessionView = {
+  ownTerminal?: OwnTerminalUse | null
   /**
    * Whether people sign in to this server, and so can sign out. `false` on this machine
    * (`zeaburctl ui`), which acts with the kubeconfig of whoever started it.
@@ -15570,17 +15820,43 @@ export type SignInSetting = {
 }
 
 /**
- * The Secret that Zeabur makes for the backups of a claim. Stopping them leaves it.
+ * Why a site did not answer.
  */
-export type SnapshotKeys = {
+export type SiteFailure = (typeof SiteFailure)[keyof typeof SiteFailure]
+
+export const SiteFailure = {
+  timeout: "timeout",
+  refused: "refused",
+  certificate: "certificate",
+  other: "other",
+} as const
+
+/**
+ * What a service's public address answered.
+ *
+ * It is the answer of `url`. A proxy in front of the cluster, or a route that Zeabur does not see,
+ * may answer in place of the service.
+ *
+ * Without `status` and `failed`, nothing was measured: Zeabur does not connect to its address, the
+ * proxy that Zeabur uses did not, or Zeabur does not know whether it is served over HTTPS.
+ */
+export type SiteResponse = {
+  failed?: SiteFailure | null
+  /** `projects/<project>/services/<kind>/<name>/response`. */
+  id: string
   /**
-   * It is there. Absent when that is not known: the person may not read Secrets, or the read
-   * failed and `errors` says why.
+   * The seconds until the answer began, connection included. Present with `status`.
    * @nullable
    */
-  exists?: boolean | null
-  /** Its name. */
-  secret: string
+  seconds?: number | null
+  /**
+   * The HTTP status. A redirect is not followed.
+   * @minimum 0
+   * @nullable
+   */
+  status?: number | null
+  /** The URL that was asked. */
+  url: string
 }
 
 /**
@@ -16242,97 +16518,6 @@ export type VolumeBackupForm = {
 }
 
 /**
- * A `Restore` of a claim's backups.
- */
-export type VolumeRestore = {
-  /** It deletes what the snapshot does not have. */
-  delete: boolean
-  /**
-   * When it finished.
-   * @nullable
-   */
-  finishedAt?: string | null
-  /**
-   * The claim it restores into; absent for a restore to anywhere else.
-   * @nullable
-   */
-  into?: string | null
-  /**
-   * Why it failed.
-   * @nullable
-   */
-  message?: string | null
-  /** Its name. */
-  name: string
-  /** How it went, as K8up reports it. */
-  outcome: BackupOutcome
-  /**
-   * The replicas to start the workload again with, which Zeabur notes on a restore into the
-   * claim itself ([`REPLICAS`]).
-   * @nullable
-   */
-  replicas?: number | null
-  /** The snapshot. */
-  snapshot: string
-  /**
-   * When it was created.
-   * @nullable
-   */
-  startedAt?: string | null
-}
-
-/**
- * A snapshot of a claim.
- */
-export type VolumeSnapshot = {
-  /**
-   * `repository` is not where the claim's backups go now or, without a schedule, where they
-   * were last set up to go. It cannot be restored yet.
-   */
-  elsewhere?: boolean
-  /** restic's ID. */
-  id: string
-  /** The restic repository it is in, such as `s3:https://s3.example.com/backups`. */
-  repository: string
-  /** When it was taken. */
-  takenAt: string
-}
-
-/**
- * What a claim can be restored from.
- */
-export type VolumeRestores = {
-  error?: Status | null
-  /** What could not be read. A K8up object that does not read leaves out only itself. */
-  errors: Status[]
-  keys?: SnapshotKeys | null
-  /**
-   * The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
-   * it, so its service cannot use a new one. Every claim can be restored into a new claim, and
-   * the others only so.
-   */
-  overClaim?: boolean
-  /**
-   * The claim this one was restored from, while that one is still there: a service that moved
-   * to this claim can go back to it.
-   * @nullable
-   */
-  restoredFrom?: string | null
-  /** The restores of the claim's backups, newest first. */
-  restores: VolumeRestore[]
-  /**
-   * The schedule of the claim's backups. Without one a restore uses `keys`.
-   * @nullable
-   */
-  schedule?: string | null
-  /**
-   * The snapshots of the claim, newest first. Only these times can be restored, except from a
-   * repository the claim's backups no longer go to.
-   */
-  snapshots: VolumeSnapshot[]
-}
-
-/**
  * How full a project's volumes are.
  */
 export type VolumeUsageList = {
@@ -16423,17 +16608,18 @@ export type WorkloadRelease = {
 }
 
 /**
+ * The registry and repository of each image in the history, keyed by its original reference.
+ */
+export type WorkloadReleaseListRepositories = { [key: string]: string }
+
+/**
  * A workload's releases.
  */
 export type WorkloadReleaseList = {
   /** Newest first. Jobs and CronJobs have none. */
   items: WorkloadRelease[]
-  /**
-   * The time from which every release is listed: Kubernetes removes old ones. Absent when none
-   * was removed.
-   * @nullable
-   */
-  knownSince?: string | null
+  /** The registry and repository of each image in the history, keyed by its original reference. */
+  repositories?: WorkloadReleaseListRepositories
 }
 
 /**
@@ -16816,7 +17002,7 @@ export type GetServiceLogHistoryParams = {
   range?: string
   /** Lines from this time, with `to`, instead of `range`. */
   from?: string
-  /** Lines before this time. */
+  /** Lines before this time, up to seven days after `from`. */
   to?: string
   /** Only this container's lines. */
   container?: string
@@ -16832,7 +17018,7 @@ export type GetServiceRequestLogParams = {
   range?: string
   /** Requests that ended from this time, with `to`, instead of `range`. */
   from?: string
-  /** Requests that ended before this time. */
+  /** Requests that ended before this time, up to seven days after `from`. */
   to?: string
   /** Only those answered with this class of status code: `1xx`, `2xx`, `3xx`, `4xx` or `5xx`. */
   status?: string
@@ -16888,6 +17074,11 @@ export type GetDomainUptimeHistoryParams = {
   url: string
   /** `24h` (the default, a response every 5 min) or `7d` (30 min). */
   range?: string
+}
+
+export type ListVolumeRestoresParams = {
+  /** Claim names separated by commas */
+  claims: string
 }
 
 const getHeaders = (
@@ -16946,6 +17137,22 @@ export const getAccount = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<AccountView> => {
   return zeaburFetch<AccountView>(getGetAccountUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetClusterAdminUrl = () => {
+  return `/api/v1/account/cluster-admin`
+}
+
+/**
+ * @summary Whether the person is a cluster administrator, without reading their project roles.
+ */
+export const getClusterAdmin = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<AccessReview> => {
+  return zeaburFetch<AccessReview>(getGetClusterAdminUrl(), {
     ...options,
     method: "GET",
   })
@@ -18461,6 +18668,19 @@ export const createSetupLink = async (
   })
 }
 
+export const getListProjectNamesUrl = () => {
+  return `/api/v1/project-names`
+}
+
+export const listProjectNames = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectNames> => {
+  return zeaburFetch<ProjectNames>(getListProjectNamesUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getListProjectsUrl = () => {
   return `/api/v1/projects`
 }
@@ -18526,6 +18746,25 @@ export const applyProject = async (
   return zeaburFetch<ApplyResponse>(getApplyProjectUrl(project), {
     ...options,
     ...jsonRequestOptions("POST", applyRequest, options?.headers),
+  })
+}
+
+export const getGetProjectAttacksUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/attacks`
+}
+
+/**
+ * @summary The attacks that CrowdSec saw on the project's hosts in the last 7 days, from its newest 100 in
+the cluster. `404` when CrowdSec is not installed, `403` when the person may not run a command
+in its Pod, `409` when CrowdSec did not give a whole answer.
+ */
+export const getProjectAttacks = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectAttacks> => {
+  return zeaburFetch<ProjectAttacks>(getGetProjectAttacksUrl(project), {
+    ...options,
+    method: "GET",
   })
 }
 
@@ -20770,6 +21009,27 @@ export const getServiceRequests = async (
   })
 }
 
+export const getGetServiceResponseUrl = (project: ProjectName, kind: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/response`
+}
+
+/**
+ * @summary Asks a service's public address once and gives its status and time. The address is the first
+host of the service's routes that is not a wildcard and not a redirect, at `/` when the service
+serves it, else at the first path that the service serves there. `404` when there is none.
+ */
+export const getServiceResponse = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SiteResponse> => {
+  return zeaburFetch<SiteResponse>(getGetServiceResponseUrl(project, kind, name), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetServiceRolloutUrl = (project: ProjectName, kind: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/rollout`
 }
@@ -21129,6 +21389,39 @@ export const getProjectUsage = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectUsage> => {
   return zeaburFetch<ProjectUsage>(getGetProjectUsageUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListVolumeRestoresUrl = (
+  project: ProjectName,
+  params: ListVolumeRestoresParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/volume-restores?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/volume-restores`
+}
+
+/**
+ * @summary The restore options for the disks shown on the project's backups page.
+ */
+export const listVolumeRestores = async (
+  project: ProjectName,
+  params: ListVolumeRestoresParams,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectVolumeRestores> => {
+  return zeaburFetch<ProjectVolumeRestores>(getListVolumeRestoresUrl(project, params), {
     ...options,
     method: "GET",
   })

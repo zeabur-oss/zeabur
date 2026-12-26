@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 import {
+  domainCheckLabel,
   cleanDomain,
   dnsSetup,
   domainEntries,
@@ -281,4 +282,10 @@ describe("the address of a domain's page", () => {
     expect(entryAt(entries, "c.example.com")).toBeUndefined()
     expect(entryAt(entries)).toBeUndefined()
   })
+})
+
+test("a pending domain check takes precedence over an unread trace", () => {
+  expect(domainCheckLabel(true, true)).toBe("domain.checking")
+  expect(domainCheckLabel(false, true)).toBe("domain.checkUnread")
+  expect(domainCheckLabel(false, false)).toBe("domain.unknown")
 })

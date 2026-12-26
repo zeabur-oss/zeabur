@@ -12,6 +12,7 @@ import {
   backupsForm,
   backupFieldsUnknown,
   backupsSummary,
+  backupsNotes,
   commands,
   connectionUri,
   createDatabase,
@@ -33,6 +34,7 @@ import {
   operatorName,
   creatable,
   asksForBackups,
+  ownBackups,
   storageProblem,
   targetProblems,
   type Database,
@@ -563,6 +565,38 @@ describe("changing backups", () => {
     name: "db",
     backups: { ...postgres.backups, store: store("db-backups", { retention: "7d" }) },
   } satisfies Database
+
+  test("a move explains which backups need a switch back and where cleanup stops", () => {
+    const notes = (engine: Database["engine"], name: string) =>
+      backupsNotes(
+        echoT,
+        { ...pg, engine, backups: { ...pg.backups, store: store(name), current: target } },
+        { ...target, bucket: "another" },
+      ).slice(1)
+    expect(notes("mariadb", "db-scheduled")).toEqual([
+      "db.backup.movedKeys",
+      "db.backup.movedCleanup",
+    ])
+    expect(notes("mongodb", "backups")).toEqual(["db.backup.movedKeys"])
+    expect(notes("mysql", "db-backups")).toEqual(["db.backup.movedKeys"])
+    expect(notes("postgresql", "db-backups")).toEqual([
+      "db.backup.movedList",
+      "db.backup.movedPitr",
+    ])
+  })
+
+  test("the form can edit a moved MariaDB schedule only with the database's keys", () => {
+    const ours = (name: string, secretName = "db-backups-s3") =>
+      ownBackups({
+        ...pg,
+        engine: "mariadb",
+        backups: { ...pg.backups, store: store(name, { secretName }) },
+      })
+    expect(ours("db-scheduled")).toBe(true)
+    expect(ours("db-abcdef01")).toBe(true)
+    expect(ours("db-abcdef01", "different")).toBe(false)
+    expect(ours("db-scheduled-by-someone")).toBe(false)
+  })
 
   test("the keys Secret exists when it is listed, though its values cannot be read", () => {
     const listed = (...names: string[]) =>

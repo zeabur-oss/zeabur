@@ -7,6 +7,10 @@
 //! usage. A pod metrics-server has no sample for is not in the list (see
 //! `zeabur_modules::metrics_server`).
 //!
+//! A memory limit must fit every container [limit range] of the project.
+//!
+//! [limit range]: https://kubernetes.io/docs/concepts/policy/limit-range/
+//!
 //! How full its volumes are comes from the metrics store instead (see `crate::cluster::disks`).
 //!
 //! [ms-rbac]: https://github.com/kubernetes-sigs/metrics-server/blob/master/manifests/base/rbac.yaml
@@ -17,6 +21,9 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_core::quantity::{bytes, millicores};
+use zeabur_kube::ClusterExt as _;
+use zeabur_kube::k8s_openapi::api::core::v1::LimitRange;
 use zeabur_model::{Health, Listed, ObjectReference};
 use zeabur_modules::prometheus_api::PrometheusSample;
 
@@ -62,6 +69,9 @@ pub struct ProjectUsage {
     /// The window CPU is averaged over, as metrics-server writes it (`15s`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<String>,
+    /// The smallest container memory maximum in bytes, omitted when unknown or unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_memory_limit_bytes: Option<u64>,
     /// Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
     /// when metrics-server is not installed, a refusal, else that it did not answer.
     pub pods: Listed<PodUsage>,
@@ -79,12 +89,23 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectUsage>, ApiError> {
-    let read = modules::read_metrics(
-        cluster.as_ref(),
-        &zeabur_modules::metrics_server::POD_METRICS,
-        Some(&project),
-    )
-    .await;
+    let (ranges, read) = tokio::join!(
+        cluster.list::<LimitRange>(Some(&project)),
+        modules::read_metrics(
+            cluster.as_ref(),
+            &zeabur_modules::metrics_server::POD_METRICS,
+            Some(&project),
+        )
+    );
+    let max_memory_limit_bytes = ranges
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|range| range.spec)
+        .flat_map(|spec| spec.limits)
+        .filter(|item| item.type_ == "Container")
+        .filter_map(|item| bytes(&item.max?.get("memory")?.0))
+        .min();
     let samples = modules::measured(read, |objects| {
         Ok(zeabur_modules::metrics_server::pod_usage(
             &zeabur_modules::try_parsed_all(objects)?,
@@ -96,6 +117,7 @@ pub(crate) async fn get(
         .max_by(|a, b| a.sampled_at.cmp(&b.sampled_at));
     let usage = ProjectUsage {
         id: format!("projects/{project}/usage"),
+        max_memory_limit_bytes,
         window: newest.and_then(|pod| pod.window.clone()),
         pods: samples
             .map(|pods| pods.into_iter().map(|pod| view(&project, pod)).collect())
@@ -109,8 +131,8 @@ fn view(project: &str, pod: zeabur_modules::metrics_server::PodUsage) -> PodUsag
         .containers
         .into_iter()
         .map(|c| ContainerUsage {
-            cpu_millicores: zeabur_core::quantity::millicores(&c.cpu).unwrap_or(0),
-            memory_bytes: zeabur_core::quantity::bytes(&c.memory).unwrap_or(0),
+            cpu_millicores: millicores(&c.cpu).unwrap_or(0),
+            memory_bytes: bytes(&c.memory).unwrap_or(0),
             name: c.name,
         })
         .collect();

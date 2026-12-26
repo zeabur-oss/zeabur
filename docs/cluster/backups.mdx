@@ -36,6 +36,8 @@ Store backups outside the cluster, such as in Cloudflare R2, Backblaze B2, or AW
 
 Under **Settings**, click **Set a location**, or **Edit** on the location's row. If you've registered storage locations, the **Storage location** menu selects the first one by default and fills in its details and keys. To enter them yourself, select **Enter manually**.
 
+Set the location here, not in the settings of the Velero component. If the component already has one, Zeabur OSS doesn't overwrite it. Change it in the component, or set `configuration.backupStorageLocation` to `[]` there, wait for Helm to finish, and then set it here.
+
 For manual entry, fill in **Bucket**, **Access key ID**, and **Secret access key**. Leave **Endpoint** blank for AWS S3. For R2, B2, or MinIO, enter the provider's S3 address. Under **Advanced**, **Region** defaults to `us-east-1` when left blank, **Folder** keeps these backups separate from other files, and **CA certificate** is for an endpoint whose certificate a private CA signs.
 
 Velero trusts the CA of the selected storage location, or the one you enter, through the Secret `zeabur-backup-ca` in Velero's namespace. When you later change the storage location's CA, click **Edit** on the **Where backups go** row, select the destination again under **Storage location** or paste the new **CA certificate**, then review and apply so that Velero gets the new CA.

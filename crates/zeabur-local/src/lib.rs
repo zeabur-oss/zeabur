@@ -30,7 +30,9 @@ use zeabur_api::local::{Access, guard};
 pub use zeabur_api::own_terminal::{self, App};
 use zeabur_api::own_terminal::{Kubectl, OwnTerminal};
 use zeabur_core::crypto::RandomError;
-use zeabur_kube::{Cluster, ClusterError, ConnectError, UserClient};
+/// Why the local Kubernetes client could not connect.
+pub use zeabur_kube::ConnectError;
+use zeabur_kube::{Cluster, ClusterError, UserClient};
 
 use crate::telemetry::Local;
 

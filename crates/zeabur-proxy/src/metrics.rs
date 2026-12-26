@@ -26,8 +26,9 @@ use crate::rules::{Authorized, Backend, Scoped, Upstream};
 /// The label every series selector is held to.
 pub const LABEL: &str = "namespace";
 
-/// The longest query or `match[]` accepted, in bytes.
-pub const MAX_QUERY: usize = 4096;
+/// A request chart can name 64 Services of 63 bytes each, plus the PromQL around them.
+pub const MAX_QUERY: usize = 8 * 1024;
+const MAX_MATCH: usize = 4096;
 
 /// The most `match[]` parameters one request may have.
 pub const MAX_MATCHES: usize = 16;
@@ -149,8 +150,8 @@ fn endpoint(path: &str) -> Result<Endpoint, Reject> {
     }
 }
 
-fn selector(text: &str) -> Result<String, Reject> {
-    if text.trim().is_empty() || text.len() > MAX_QUERY || text.chars().any(forbidden_char) {
+fn selector(text: &str, limit: usize) -> Result<String, Reject> {
+    if text.trim().is_empty() || text.len() > limit || text.chars().any(forbidden_char) {
         return Err(Reject::InvalidQuery);
     }
     Ok(text.to_owned())
@@ -183,7 +184,7 @@ impl Backend for Metrics {
                 if matches.len() >= MAX_MATCHES {
                     return Err(Reject::InvalidQuery);
                 }
-                matches.push(selector(&value)?);
+                matches.push(selector(&value, MAX_MATCH)?);
                 continue;
             }
             let slot = match key.as_ref() {
@@ -201,9 +202,12 @@ impl Backend for Metrics {
             }
         }
         let namespace = Namespace::parse(&namespace.ok_or(Reject::MissingNamespace)?)?;
-        let query = match (&endpoint, text) {
-            (Endpoint::Query | Endpoint::QueryRange, None) => return Err(Reject::InvalidQuery),
-            (_, text) => text.as_deref().map(selector).transpose()?,
+        let query = match &endpoint {
+            Endpoint::Query | Endpoint::QueryRange => Some(selector(
+                text.as_deref().ok_or(Reject::InvalidQuery)?,
+                MAX_QUERY,
+            )?),
+            Endpoint::Series | Endpoint::Labels | Endpoint::LabelValues(_) => None,
         };
         if endpoint == Endpoint::Series && matches.is_empty() {
             return Err(Reject::InvalidQuery);
@@ -532,6 +536,25 @@ mod tests {
             Authorized::new::<Metrics>(query, logs).err(),
             Some(Reject::Forbidden)
         );
+    }
+
+    #[test]
+    fn request_charts_accept_many_long_service_names() {
+        let services = (0..64)
+            .map(|i| format!("s{i:062}"))
+            .collect::<Vec<_>>()
+            .join("|");
+        let text = format!(
+            "sum by (code) (sum_over_time(service_requests{{namespace=\"shop\",service=~\"{services}\",code!=\"0\"}}[60s]))"
+        );
+        let params = form_urlencoded::Serializer::new(String::new())
+            .append_pair("namespace", "shop")
+            .append_pair("step", "60")
+            .append_pair("query", &text)
+            .finish();
+        let query = parse(RANGE, &params).unwrap();
+        let upstream = build(query, "shop").unwrap();
+        assert_eq!(param(&upstream, "query"), [text.as_str()]);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use utoipa::IntoParams;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
+pub(crate) use zeabur_kube::port::last_seen;
 use zeabur_model::{ObjectReference, id};
 
 use crate::error::{ApiError, Problems, list_read, read_problem};
@@ -115,17 +116,6 @@ pub(crate) fn newest_first(a: &EventKey, b: &EventKey) -> Ordering {
 pub(crate) fn event_key(event: &Event) -> EventKey {
     let time = last_seen(event).map(|t| (t.as_second(), t.subsec_nanosecond()));
     (time, event.metadata.name.clone().unwrap_or_default())
-}
-
-/// When an event last happened. Events written through the core/v1 API have no `series` or
-/// `eventTime`; their times are in the deprecated fields.
-pub(crate) fn last_seen(event: &Event) -> Option<zeabur_kube::k8s_openapi::jiff::Timestamp> {
-    event
-        .series
-        .as_ref()
-        .map(|s| s.last_observed_time.0)
-        .or_else(|| event.deprecated_last_timestamp.as_ref().map(|t| t.0))
-        .or_else(|| event.event_time.as_ref().map(|t| t.0))
 }
 
 pub(crate) fn event_view(project: &str, event: &Event) -> EventView {

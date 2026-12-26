@@ -307,6 +307,7 @@ mod tests {
             restore_from: (outcome == Outcome::Succeeded).then(|| name.to_owned()),
             location: None,
             location_unknown: false,
+            recorded: None,
             object: None,
             error: None,
         }

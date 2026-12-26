@@ -13,15 +13,15 @@ import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
-import { capitalized, formatDayTime, formatDuration } from "@/lib/format"
 import { checkEvents, uptimeState, type CheckEvent, type UptimeRange } from "@/model/uptime"
-import { millisecondsOf, reasonWords } from "@/routes/service/check-words"
+import { eventWords, reasonWords, useCheckTrend } from "@/routes/service/check-words"
 import { Trend } from "@/routes/service/trend"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 interface Props {
+  shown: boolean
   project: string
   host: string
   url: string
@@ -40,7 +40,7 @@ interface Read {
 export function DomainCheck(props: Props) {
   const { project, url } = props
   const t = useT()
-  const uptime = useQuery(uptimeQuery(project, [url]))
+  const uptime = useQuery(uptimeQuery(project, [url], props.shown))
   const domain = uptime.data?.domains[0]
   const read = uptime.data && domain ? { uptime: uptime.data, domain } : undefined
   return (
@@ -175,7 +175,7 @@ function Running(props: Props & Read) {
         <History {...props} />
       )}
       {others.length > 0 ? <Note>{t("uptime.others", t("common.list", others))}</Note> : null}
-      <Told project={props.project} />
+      {props.shown ? <Told project={props.project} /> : null}
     </>
   )
 }
@@ -205,9 +205,9 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
   ) : null
 }
 
-function History({ project, url, range, onRange }: Props) {
+function History({ project, url, range, onRange, shown }: Props) {
   const t = useT()
-  const history = useQuery(uptimeHistoryQuery(project, url, range))
+  const history = useQuery(uptimeHistoryQuery(project, url, range, shown))
   const error = unreadWhy(history) ?? history.data?.metricsError
   if (error)
     return (
@@ -237,34 +237,13 @@ function History({ project, url, range, onRange }: Props) {
   )
 }
 
-const secondsOf = (iso: string) => Date.parse(iso) / 1000
-
 function Responses({ history }: { history: Schemas.UptimeHistory }) {
   const t = useT()
-  const { locale } = useI18n()
-  const times = history.responses.map(({ timestamp }) => secondsOf(timestamp))
-  const values = history.responses.map(({ seconds }) => (seconds == null ? null : seconds * 1000))
-  const known = values.filter((value) => value !== null)
-  const [first = 0, last = first] = [times[0], times.at(-1)]
-  const words = (value: number) => millisecondsOf(value / 1000, locale)
-  if (known.length === 0) return <p className="type-body text-secondary">{t("check.noResponse")}</p>
-  return (
-    <Trend
-      times={times}
-      lines={[{ id: "response", name: t("uptime.duration"), values, colour: "var(--progress)" }]}
-      guides={[]}
-      marks={[]}
-      spans={checkEvents(history).map(({ kind, start, end }) => ({
-        kind,
-        from: Math.max(first, start ? secondsOf(start) : first),
-        to: end ? Math.min(last, secondsOf(end)) : last,
-      }))}
-      legend={false}
-      format={words}
-      tick={words}
-      unit={10}
-      label={t("check.chart", words(known.reduce((sum, value) => sum + value, 0) / known.length))}
-    />
+  const trend = useCheckTrend(history)
+  return trend ? (
+    <Trend {...trend} legend={false} />
+  ) : (
+    <p className="type-body text-secondary">{t("check.noResponse")}</p>
   )
 }
 
@@ -294,27 +273,17 @@ function Events({ history }: { history: Schemas.UptimeHistory }) {
 }
 
 function EventRow({ event }: { event: CheckEvent }) {
-  const t = useT()
+  const { t, locale } = useI18n()
   const { kind, end } = event
   return (
     <li>
       <GroupRow
         lead={<StatusDot health={kind === "down" && !end ? "fail" : "idle"} />}
-        title={<EventWords {...event} />}
+        title={eventWords(t, locale, event)}
         sub={kind === "down" ? reasonWords(t, event.reason) : undefined}
       />
     </li>
   )
-}
-
-function EventWords({ kind, start, end }: CheckEvent) {
-  const t = useT()
-  const { locale } = useI18n()
-  const at = (iso: string) => capitalized(formatDayTime(iso, locale))
-  if (!start) return end ? t("check.downUntil", formatDayTime(end, locale)) : t("check.downWeek")
-  if (!end) return t("check.downSince", at(start))
-  const lasted = formatDuration(Date.parse(end) - Date.parse(start), locale)
-  return t(kind === "down" ? "check.down" : "check.unchecked", at(start), lasted)
 }
 
 /** Who hears of an outage, and where to change that. */

@@ -484,6 +484,15 @@ pub enum Change {
     /// runs what the `Build` pushes, updated by Keel; a `Build` that exists takes the new source,
     /// method and paths.
     SetBuild(SetBuildChange),
+    /// Choose the Build for one container without restarting the workload.
+    ChooseBuild {
+        /// The service.
+        workload: WorkloadRef,
+        /// A regular or init container.
+        container: String,
+        /// A Build pushing to the container's repository.
+        build: String,
+    },
     /// Stop building a service (see the `built_service` module): delete the `Build` of its name
     /// and the Secrets of its credentials and variables that only it reads, pin each container that
     /// runs what it built to that image's digest, and stop Keel when no other `Build` makes the
@@ -530,9 +539,8 @@ pub enum Change {
         uid: Option<String>,
         /// For a workload: also delete what only the service uses, its Kubernetes Services,
         /// routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-        /// For any other object, such as a database: also delete what Zeabur made for it and
-        /// nothing else names (see the `made` module). What stays is named in a warning with
-        /// the reason.
+        /// For a database or object store: also delete what Zeabur made for it and nothing
+        /// else names. The plan says what stays and why. Other kinds must leave `owned` off.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owned: bool,
         /// With `owned`, for a workload: the objects to delete with it, from those the plan
@@ -811,6 +819,7 @@ impl Change {
         | Self::Scale { workload, .. }
         | Self::Resources { workload, .. }
         | Self::SecurityProfile { workload, .. }
+        | Self::ChooseBuild { workload, .. }
         | Self::RemoveBuild { workload } = self
         {
             Some(workload)
@@ -877,6 +886,7 @@ impl Change {
             | Self::Edit { .. }
             | Self::Create { .. }
             | Self::CreateBuiltService(_)
+            | Self::ChooseBuild { .. }
             | Self::SetBuild(_)
             | Self::RemoveBuild { .. }
             | Self::CreateImageService(_)
@@ -925,7 +935,10 @@ impl Change {
                     && matches!(resource.resource.as_str(), "configmaps" | "secrets"),
                 ..none
             },
-            Self::SetBuild(_) | Self::RemoveBuild { .. } => ChangeReads {
+            Self::CreateBuiltService(_)
+            | Self::ChooseBuild { .. }
+            | Self::SetBuild(_)
+            | Self::RemoveBuild { .. } => ChangeReads {
                 builds: true,
                 ..none
             },
@@ -988,7 +1001,6 @@ impl Change {
             | Self::Resources { .. }
             | Self::SecurityProfile { .. }
             | Self::Create { .. }
-            | Self::CreateBuiltService(_)
             | Self::CreateImageService(_)
             | Self::Compose(_)
             | Self::CreateObjectStorage(_)
@@ -2133,8 +2145,8 @@ pub struct ContainerCapabilities {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", schema(as = PlanWarning))]
 pub enum Warning {
-    /// These workloads read a changed ConfigMap or Secret into environment variables, which a
-    /// running container reads only when it starts: restart them for the change to take effect.
+    /// Restart these workloads to pick up a changed ConfigMap or Secret in environment
+    /// variables or mounts that use `subPath` or `subPathExpr`.
     #[serde(rename_all = "camelCase")]
     RestartNeeded {
         /// The workloads.
@@ -2565,7 +2577,7 @@ pub struct Plan {
 pub enum KeptReason {
     /// Other workloads, or pods of no workload, use it too.
     Shared,
-    /// It is a route that also leads to a Kubernetes Service that stays.
+    /// The route also sends traffic to a backend that stays.
     RoutesElsewhere,
     /// Another object owns it (`ownerReferences`), such as a database operator's resource its
     /// Secrets.
@@ -2574,6 +2586,8 @@ pub enum KeptReason {
     Managed,
     /// Only the service uses it, and the person did not choose to delete it with the service.
     NotSelected,
+    /// Only the output repository matches.
+    RepositoryOnly,
     /// Another database, or what Zeabur made for one, names it.
     UsedByDatabase,
     /// It is the certificate Secret of an Ingress that stays (`owner`), though the person chose

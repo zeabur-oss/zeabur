@@ -15,7 +15,7 @@ kubectl 和 `zeaburctl up` 都用 kubeconfig 操作叢集，只經由 TCP 6443 �
 - 電腦上已經裝好 [kubectl](https://kubernetes.io/docs/tasks/tools/)。要上傳資料夾的話，也要裝好 [zeaburctl](../reference/zeaburctl.mdx)。
 - 你或權杖在 `shop` 是**開發者**。**檢視者**不能連線，也不能上傳。
 - 你的電腦或 CI runner 連得到 kube-apiserver 的 TCP 6443。
-- 要上傳資料夾的話，叢集裡要裝好 Zeabur Builder。
+- 要上傳資料夾的話，叢集裡要裝好 Zeabur Builder。建置完成後要自動部署，也要裝好 Keel。
 
 ## 從自己的電腦連線
 
@@ -70,7 +70,7 @@ kubectl 和 `zeaburctl up` 都用 kubeconfig 操作叢集，只經由 TCP 6443 �
    )
    ```
 
-   `kubectl` 是 Zeabur 開源版為 kubelogin 在 Zeabur Identity 註冊的用戶端。`--oidc-use-access-token` 要留著，kube-apiserver 只接受 Zeabur Identity 的存取權杖，不接受 ID 權杖。
+   `kubectl` 是 Zeabur 開源版為 kubelogin 在 Zeabur Identity 註冊的用戶端。`--oidc-use-access-token` 要留著，kube-apiserver 只接受 Zeabur Identity 的存取權杖，不接受 ID 權杖。如果 Zeabur Identity 的憑證由私有 CA 簽發，而你的電腦不信任這個 CA，在 `args` 加上 `--certificate-authority=<ca.crt 的路徑>`，下面給 Agent 用的 `args` 也一樣。
 
 3. 登入。第一個 kubectl 指令會在瀏覽器打開 Zeabur Identity 的登入頁。
 

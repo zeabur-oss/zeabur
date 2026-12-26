@@ -15,7 +15,7 @@ The examples use the project `shop`, the PostgreSQL database `orders`, and the s
 - [kubectl](https://kubernetes.io/docs/tasks/tools/) is installed on your computer. To upload a folder, [zeaburctl](../reference/zeaburctl.mdx) is installed too.
 - You, or the token, are a **Developer** in `shop`. A **Viewer** can't connect or upload.
 - Your computer, or the CI runner, can reach kube-apiserver on TCP 6443.
-- To upload a folder, Zeabur Builder is installed in the cluster.
+- To upload a folder, Zeabur Builder is installed in the cluster. To deploy each finished build automatically, Keel is installed too.
 
 ## Connect from your computer
 
@@ -70,7 +70,7 @@ You need [kubelogin](https://github.com/int128/kubelogin) (`kubectl oidc-login`)
    )
    ```
 
-   `kubectl` is the client that Zeabur OSS registers with Zeabur Identity for kubelogin. Keep `--oidc-use-access-token`: kube-apiserver accepts Zeabur Identity's access tokens, not its ID tokens.
+   `kubectl` is the client that Zeabur OSS registers with Zeabur Identity for kubelogin. Keep `--oidc-use-access-token`: kube-apiserver accepts Zeabur Identity's access tokens, not its ID tokens. If a private CA signs Zeabur Identity's certificate and your computer doesn't trust that CA, add `--certificate-authority=<path to ca.crt>` to `args`, also in the `args` for an agent below.
 
 3. Sign in. The first kubectl command opens the Zeabur Identity sign-in page in your browser.
 

@@ -83,10 +83,15 @@ test("a method and part of a path are typed in one field", async ({ page }) => {
   await expect(frame(page)).toContainText("Only requests that came through a domain")
   const search = page.getByRole("searchbox", { name: "Search method or path" })
   await search.fill("post ")
+  await expect(search).toHaveJSProperty("placeholder", "")
   await expect(page).toHaveURL(/search=post/)
   await search.pressSequentially("/api/ch")
   await expect(rows(page).filter({ hasText: "/products" })).toHaveCount(0)
   await expect(rows(page).first()).toContainText("/api/checkout")
+
+  await search.press("Escape")
+  await expect(page).not.toHaveURL(/search=/)
+  await expect(rows(page).filter({ hasText: "/products" }).first()).toBeVisible()
 
   await search.fill('" or KubernetesServiceNamespace:="lab')
   await expect(frame(page)).toContainText("No requests match")

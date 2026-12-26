@@ -65,9 +65,7 @@ impl<'a> Planner<'a> {
                 .any(|r| r.spec.hostnames.iter().flatten().any(|h| h == hostname))
     }
 
-    /// The name "Add domain" gives the route of `hostname`, after the first workload behind
-    /// `services` (else `fallback`), so deleting the service takes the route along. A name that
-    /// is taken is the dry run's `409`.
+    /// A split keeps the original route and gives the moved hostname a free name.
     pub(crate) fn own_route_name(
         &self,
         services: &BTreeSet<String>,
@@ -75,10 +73,35 @@ impl<'a> Planner<'a> {
         hostname: &str,
     ) -> String {
         let workload = self.behind(services).into_iter().next();
-        route_name(
+        let base = route_name(
             workload.as_ref().map_or(fallback, |w| w.name.as_str()),
             hostname,
-        )
+        );
+        let mut taken: BTreeSet<&str> = self
+            .input
+            .snapshot
+            .ingresses
+            .iter()
+            .filter_map(|i| i.metadata.name.as_deref())
+            .chain(self.input.http_routes.iter().map(HttpRouteExt::route_name))
+            .collect();
+        taken.extend(
+            self.objects
+                .iter()
+                .filter(|w| matches!(w.target.kind.as_str(), "Ingress" | "HTTPRoute"))
+                .map(|w| w.target.name.as_str()),
+        );
+        let mut name = base.clone();
+        let mut number: usize = 2;
+        while taken.contains(name.as_str()) {
+            let suffix = format!("-{number}");
+            name.clone_from(&base);
+            name.truncate(253 - suffix.len());
+            name.truncate(name.trim_end_matches(['.', '-']).len());
+            name.push_str(&suffix);
+            number += 1;
+        }
+        name
     }
 
     /// The workloads behind Services `services`.
@@ -555,7 +578,15 @@ impl<'a> Planner<'a> {
                 format!("{} does not route {hostname}.", route.name),
             ));
         }
+        let removals_only = self.host_removals.contains(&index)
+            || self
+                .objects
+                .get(index)
+                .is_some_and(|w| w.original.is_some() && w.operations.is_empty() && !w.deleted);
         self.patch(index, operations)?;
+        if removals_only {
+            self.host_removals.insert(index);
+        }
         self.end_maintenance_ingress(route, hostname)
     }
 
@@ -573,7 +604,13 @@ impl<'a> Planner<'a> {
     /// maintenance Ingress it owns.
     fn delete_route(&mut self, route: &RouteRef, hostname: &str) -> Result<(), PlanError> {
         let (_, _, services) = self.route(route)?;
-        self.delete(&route.kind.resource(), &route.name, None)?;
+        let target = route.kind.target(&route.name);
+        let removals = self
+            .objects
+            .iter()
+            .position(|w| w.target == target)
+            .filter(|index| self.host_removals.remove(index));
+        self.delete_object(&route.kind.resource(), &route.name, None, removals)?;
         let behind = self.behind(&services);
         self.impact.extend(behind);
         self.warnings.push(Warning::RouteDeleted {

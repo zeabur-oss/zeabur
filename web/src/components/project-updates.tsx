@@ -11,6 +11,7 @@ import {
   soon,
   starting,
 } from "@/api/queries"
+import { useProjectSummary } from "@/lib/project-name"
 import { usePageVisible } from "@/lib/page-visible"
 
 /**
@@ -19,6 +20,10 @@ import { usePageVisible } from "@/lib/page-visible"
  * when the person comes back to the tab.
  */
 export function ProjectUpdates({ project }: { project: string }) {
+  return useProjectSummary(project)?.deleting ? null : <Updates project={project} />
+}
+
+function Updates({ project }: { project: string }) {
   // What moves after a change counts from that change.
   const pace: typeof soon = (query, moves, errors) =>
     changedRecently(project) ? soon(query, false, errors) || POLL : soon(query, moves, errors)

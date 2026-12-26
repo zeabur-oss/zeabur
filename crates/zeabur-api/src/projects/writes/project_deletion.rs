@@ -527,6 +527,7 @@ mod tests {
             restore_from: None,
             location: None,
             location_unknown: false,
+            recorded: None,
             object: None,
             error: Some(zeabur_model::Status::invalid_field(
                 "postgresql.cnpg.io/v1",

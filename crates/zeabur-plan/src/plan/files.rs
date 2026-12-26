@@ -160,7 +160,7 @@ impl Planner<'_> {
         let name = file_name(workload, container, path)?;
         let bytes = content.bytes()?;
         let found = self.editable_workload(workload)?;
-        let target = Self::container(found, workload, Some(container))?;
+        let target = self.container(found, workload, Some(container))?;
         let mode = self.input.reads.file_modes.get(&change).copied();
         let scratch = target.spec.volume_mounts.iter().flatten().any(|m| {
             path.strip_prefix(&m.mount_path)
@@ -309,7 +309,7 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let name = file_name(workload, container, path)?;
         let found = self.editable_workload(workload)?;
-        let target = Self::container(found, workload, Some(container))?;
+        let target = self.container(found, workload, Some(container))?;
         let (at, base) = self.container_slot(found, &target)?;
         let spec = spec_of(&base);
         let mounts: Vec<VolumeMount> = list_at(self.current(at), &format!("{base}/volumeMounts"))?;

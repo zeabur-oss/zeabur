@@ -44,13 +44,18 @@ pub(crate) enum Answer {
 /// The longest explanation of a refused query passed on.
 const MAX_REFUSAL: usize = 2048;
 
+/// A name that every cluster's DNS has. When it does not resolve either, the DNS is down.
+pub(crate) const ALWAYS_THERE: &str = "kubernetes.default.svc";
+
 /// Sends `upstream` to the backend at `base`, which has until `deadline` to answer, with no header
-/// of the person's: the request has only what [`Upstream`] holds.
+/// of the person's: the request has only what [`Upstream`] holds. `always_there` tells a backend
+/// without an address from a DNS that is down.
 pub(crate) async fn send(
     client: &Client,
     base: &Uri,
     upstream: &Upstream,
     deadline: Instant,
+    always_there: &str,
 ) -> Result<Answer, Reject> {
     let uri: Uri = format!(
         "{}{}",
@@ -59,13 +64,23 @@ pub(crate) async fn send(
     )
     .parse()
     .map_err(|_failed| Reject::Backend)?;
-    let request = Request::get(uri)
+    let request = Request::get(&uri)
         .body(Empty::new())
         .map_err(|_failed| Reject::Backend)?;
-    let response = tokio::time::timeout_at(deadline, client.request(request))
-        .await
-        .map_err(|_failed| Reject::Backend)?
-        .map_err(|_failed| Reject::Backend)?;
+    let response = tokio::time::timeout_at(deadline, async {
+        match client.request(request).await {
+            Err(error)
+                if error.is_connect()
+                    && !resolves(uri.host().unwrap_or_default()).await
+                    && resolves(always_there).await =>
+            {
+                Err(Reject::NoBackend)
+            }
+            answer => answer.map_err(|_failed| Reject::Backend),
+        }
+    })
+    .await
+    .map_err(|_late| Reject::Backend)??;
     let status = response.status();
     if status == StatusCode::OK {
         let content_type = response.headers().get(http::header::CONTENT_TYPE).cloned();
@@ -94,6 +109,12 @@ pub(crate) async fn send(
         ));
     }
     Err(Reject::Backend)
+}
+
+/// Whether `host`, as a URL has it, has an address.
+async fn resolves(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    tokio::net::lookup_host((host, 80)).await.is_ok()
 }
 
 /// The backend's answer on its way back: at most `max` bytes and until the exchange's deadline,

@@ -367,7 +367,7 @@ impl MemoryFiles {
                     }
                 };
                 let size = data.len() as u64;
-                let mut out = files::entry_header(member, flag, size, 0);
+                let mut out = files::entry_header(member, flag, size, 0, 0o644);
                 out.extend_from_slice(&data);
                 for (at, node) in &self.nodes {
                     let (Some(rest), MemoryNode::File(data)) = (at.strip_prefix(&path), node)
@@ -379,7 +379,7 @@ impl MemoryFiles {
                     }
                     let size = data.len() as u64;
                     let name = format!("{member}{rest}");
-                    out.extend(files::entry_header(&name, tar::EntryType::Regular, size, 0));
+                    out.extend(files::file_header(&name, size, 0, 0o644));
                     out.extend_from_slice(data);
                     out.resize(out.len().next_multiple_of(512), 0);
                 }
@@ -398,7 +398,7 @@ impl MemoryFiles {
                     return fail(format!("tar: {folder}: Read-only file system"));
                 }
                 match files::read_archive(&mut &*input).now_or_never() {
-                    Some(Ok((name, data))) => {
+                    Some(Ok((name, data, mode))) => {
                         let path = if real == "/" {
                             format!("/{name}")
                         } else {
@@ -407,6 +407,8 @@ impl MemoryFiles {
                         if self.node(&path) == Some(&MemoryNode::Directory) {
                             return fail(format!("tar: can't open '{name}': Is a directory"));
                         }
+                        self.rights
+                            .insert(path.clone(), ("0:0".to_owned(), format!("{mode:o}")));
                         self.nodes.insert(path, MemoryNode::File(data));
                         ok(Vec::new())
                     }

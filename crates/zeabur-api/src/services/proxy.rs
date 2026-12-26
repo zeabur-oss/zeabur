@@ -32,6 +32,18 @@ struct ProblemDetail {
     detail: String,
 }
 
+/// The part of the proxy's problem that [`has_no_store`] reads.
+#[derive(Deserialize)]
+struct ProblemCode {
+    code: String,
+}
+
+/// Whether the proxy's `404` says that the store is not installed, and not that the proxy serves no
+/// such store.
+pub(crate) fn has_no_store(body: &[u8]) -> bool {
+    serde_json::from_slice::<ProblemCode>(body).is_ok_and(|problem| problem.code == "no_backend")
+}
+
 /// The `detail` of the proxy's problem, else its body as text.
 pub(crate) fn detail(body: &[u8]) -> String {
     serde_json::from_slice::<ProblemDetail>(body).map_or_else(

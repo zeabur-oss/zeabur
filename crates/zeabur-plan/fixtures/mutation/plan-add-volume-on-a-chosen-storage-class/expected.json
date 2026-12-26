@@ -71,11 +71,11 @@
       "changes": [
         {
           "after": "/srv/uploads",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=uploads].mountPath"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/srv/uploads].mountPath"
         },
         {
           "after": "uploads",
-          "path": "spec.template.spec.containers[name=app].volumeMounts[name=uploads].name"
+          "path": "spec.template.spec.containers[name=app].volumeMounts[mountPath=/srv/uploads].name"
         },
         {
           "after": "uploads",

@@ -70,6 +70,7 @@ async function create(page: Page, names: string[], words: { review: string; appl
 const said = [
   {
     locale: "en-US",
+    rest: "Apply the rest",
     review: "Review changes",
     apply: "Create 3 objects",
     kind: "Config file",
@@ -82,6 +83,7 @@ const said = [
   },
   {
     locale: "zh-TW",
+    rest: "套用剩下的變更",
     review: "檢查變更",
     apply: "建立 3 個物件",
     kind: "設定檔",
@@ -94,6 +96,7 @@ const said = [
   },
   {
     locale: "zh-CN",
+    rest: "应用剩下的变更",
     review: "检查变更",
     apply: "创建 3 个对象",
     kind: "配置文件",
@@ -114,17 +117,21 @@ for (const words of said) {
       page,
     }) => {
       const names = ["a", "b", "c"].map((name) => `lost-${name}-${Date.now()}`)
-      let applies = 0
-      await page.route("**/api/v1/projects/shop/apply", async (route) => {
-        applies += 1
-        const { body, applied } = await send(page, route, 2)
-        const [first, second] = body.writes.map((write, i) => written(write, "create", applied[i]))
-        await refuse(route, 503, "unavailable", {
-          applied: [first],
-          unknown: second,
-          failed: { step: 1, dryRun: false, object: second },
-        })
-      })
+      await page.route(
+        "**/api/v1/projects/shop/apply",
+        async (route) => {
+          const { body, applied } = await send(page, route, 2)
+          const [first, second] = body.writes.map((write, i) =>
+            written(write, "create", applied[i]),
+          )
+          await refuse(route, 503, "unavailable", {
+            applied: [first],
+            unknown: second,
+            failed: { step: 1, dryRun: false, object: second },
+          })
+        },
+        { times: 1 },
+      )
       await create(page, names, words)
 
       const stopped = page.getByRole("dialog")
@@ -140,7 +147,17 @@ for (const words of said) {
       await expect(again).toContainText(names[2] ?? "")
       await expect(again).not.toContainText(names[1] ?? "")
       await expect(again).not.toContainText(names[0] ?? "")
-      expect(applies).toBe(1)
+      const finished = page.waitForResponse("**/api/v1/projects/shop/apply")
+      await again.getByRole("button", { name: words.rest, exact: true }).click()
+      const response = await finished
+      expect(response.ok(), await response.text()).toBe(true)
+      const { applied } = (await response.json()) as Applied
+      expect(applied.map(({ target }) => target.name)).toEqual([names[2]])
+      await expect(again).toBeHidden()
+      const maps = await page.request.get("/api/v1/projects/shop/configmaps")
+      const { items } = (await maps.json()) as Schemas.ConfigMapList
+      for (const name of names)
+        expect(items.find((item) => item.origin.name === name)?.data).toEqual({ a: "b" })
     })
   })
 }

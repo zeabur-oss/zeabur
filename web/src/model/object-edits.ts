@@ -3,7 +3,7 @@ import type { Schemas } from "@/api/client"
 import type { ObjectAddress } from "@/api/queries"
 import { sameRef, type Ref } from "@/lib/objects"
 import { documentsOf, lineOf } from "@/model/create"
-import { isWarning, type YamlProblem } from "@/model/yaml-check"
+import { isYamlWarning, type YamlProblem } from "@/model/yaml-check"
 
 export interface ObjectEdit {
   key: string
@@ -69,7 +69,7 @@ export function withoutWritten(edits: Edits, written: readonly ObjectEdit[]): Ed
 }
 
 export const errorIn = (problems: readonly YamlProblem[] = []): YamlProblem | undefined =>
-  problems.find((problem) => !isWarning(problem))
+  problems.find((problem) => !isYamlWarning(problem))
 
 export const changesOf = (edits: readonly ObjectEdit[]): Schemas.Change[] =>
   edits.map(({ address: { group, version, resource, name }, base, text }) => ({

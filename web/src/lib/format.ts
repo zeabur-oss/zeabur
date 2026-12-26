@@ -75,8 +75,21 @@ export function formatAgo(iso: string, locale: string, now = Date.now()): string
   return format.format(seconds, "second")
 }
 
-/** "4 minutes", "1 小時 5 分鐘": how long something lasted, in its two largest units. */
-export function formatDuration(ms: number, locale: string): string {
+/** "today 09:12", "昨天 16:20", "5 天前": a time in a list of what happened lately. */
+export function formatMoment(
+  iso: string,
+  locale: string,
+  now = Date.now(),
+  timeZone = shownZone(),
+): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  const days = dayNumber(new Date(now), timeZone) - dayNumber(date, timeZone)
+  return days <= 1 ? formatDayTime(iso, locale, now, timeZone) : formatAgo(iso, locale, now)
+}
+
+/** "4 minutes", "1 小時 5 分鐘": how long something lasted, in its `most` largest units. */
+export function formatDuration(ms: number, locale: string, most = 2): string {
   const minutes = Math.max(1, Math.round(ms / 60_000))
   const units = [
     ["day", Math.floor(minutes / 1440)],
@@ -85,7 +98,7 @@ export function formatDuration(ms: number, locale: string): string {
   ] as const
   const first = units.findIndex(([, count]) => count > 0)
   return units
-    .slice(first, first + 2)
+    .slice(first, first + most)
     .filter(([, count]) => count > 0)
     .map(([unit, count]) =>
       new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" })

@@ -38,20 +38,17 @@ export function useStatusWord() {
   return (status: Status) => plainReason(t, status.cause) ?? t(`status.${status.word}`)
 }
 
+/** The reason and the last exit behind a status, in one line. */
 function useStatusFacts() {
   const t = useT()
   const { locale } = useI18n()
+  const lastExit = (exit: PodFacts["lastExit"]) =>
+    exit && t("status.lastExit", exit.code, exit.finished ? formatAgo(exit.finished, locale) : "")
   return (reason: string | undefined, pod: PodFacts | undefined): string | undefined => {
     const parts = [
       pod?.running ? t("phase.Running") : reason,
       pod && pod.restarts > 0 ? t("pod.restarts", pod.restarts) : undefined,
-      pod?.running && pod.lastExit
-        ? t(
-            "status.lastExit",
-            pod.lastExit.code,
-            pod.lastExit.finished ? formatAgo(pod.lastExit.finished, locale) : "",
-          )
-        : undefined,
+      pod?.running ? lastExit(pod.lastExit) : undefined,
     ].filter((part): part is string => !!part)
     return parts.length > 0 ? parts.join(t("common.sep")) : undefined
   }
@@ -134,5 +131,36 @@ function FactsPill({
     <Tooltip content={facts}>
       <span className="inline-flex">{pill}</span>
     </Tooltip>
+  )
+}
+
+/** The state on a page's bar: a dot and its word, with the facts behind it on hover. */
+export function BarState({
+  health,
+  word,
+  facts,
+}: {
+  health: Health
+  word: string
+  facts?: string
+}) {
+  const state = (
+    <span className="flex max-w-full min-w-0 items-center gap-1.75 text-sm font-medium text-main">
+      <StatusDot health={health} />
+      <span role="status" className="min-w-0 truncate" title={facts ? undefined : word}>
+        {word}
+      </span>
+      {facts ? <span className="sr-only">{facts}</span> : null}
+    </span>
+  )
+  return facts ? <Tooltip content={facts}>{state}</Tooltip> : state
+}
+
+/** `BarState` for a service, which carries what put it in that state. */
+export function ServiceBarState({ status }: { status: Status }) {
+  const word = useStatusWord()
+  const facts = useStatusFacts()
+  return (
+    <BarState health={status.health} word={word(status)} facts={facts(status.reason, status.pod)} />
   )
 }
