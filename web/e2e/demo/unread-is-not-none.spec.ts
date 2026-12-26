@@ -28,7 +28,7 @@ test("a project is not called empty while its databases are unread", async ({ pa
   await fail(page, "projects/default/databases")
   await open(page, "/projects/default", (main) => expect(failed(main).first()).toBeVisible())
   await expect(page.getByText("No services yet")).toHaveCount(0)
-  await expect(page.getByText("These services are not in Zeabur yet")).toHaveCount(0)
+  await expect(page.getByText("These services aren't in Zeabur OSS yet")).toHaveCount(0)
   await expect(page.getByText("Couldn't read this project's services.").first()).toBeVisible()
 })
 
@@ -55,7 +55,7 @@ test("the form of a database says that the read failed, not that there is none",
 }) => {
   await fail(page, "projects/shop/databases")
   await open(page, "/projects/shop/create/postgresql", (main) => expect(failed(main)).toBeVisible())
-  await expect(page.getByText("Zeabur has no form called")).toHaveCount(0)
+  await expect(page.getByText("Zeabur OSS has no form called")).toHaveCount(0)
 })
 
 test("a new database says that the services it can be connected to are unread", async ({
@@ -169,5 +169,5 @@ test("the public addresses are not called missing while they are unread", async 
   await open(page, "/cluster/settings", (main) =>
     expect(main.getByText("Couldn't read this setting. Try again later").first()).toBeVisible(),
   )
-  await expect(page.getByText("Couldn't find it, so Zeabur can't say")).toHaveCount(0)
+  await expect(page.getByText("Couldn't find it, so the DNS record")).toHaveCount(0)
 })

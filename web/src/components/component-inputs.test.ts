@@ -207,6 +207,6 @@ describe("The form of a release with inputs", () => {
       )
     expect(shown(["10.0.0.1", "10.0.0.2"])).toContain("10.0.0.1\n10.0.0.2</textarea>")
     expect(shown(["10.0.0.1"])).not.toContain("not in the right format")
-    expect(shown(["10.0.0.1", "abc"])).toContain("“abc” is not in the right format.")
+    expect(shown(["10.0.0.1", "abc"])).toContain("“abc” isn&#x27;t in the right format.")
   })
 })

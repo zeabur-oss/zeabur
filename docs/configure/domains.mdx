@@ -170,7 +170,7 @@ Click **Add to changes**, then review and apply from the bottom of the page. Zea
 
 If other domains on the same route are still requesting certificates from cert-manager, this domain moves to its own route. The new route keeps the original rules, Ingress class, labels, annotations, and error pages. The change review lists this move. If the original route has a password, redirect, or maintenance mode configured, the domain can't move. The panel tells you which setting to turn off first.
 
-If the domain is on a Gateway, the certificate is configured on the Gateway. The **HTTPS certificate** row says **This domain's certificate comes from the cluster's Gateway. An administrator changes it there** and has no **Edit** button.
+If the domain is on a Gateway, the certificate is configured on the Gateway. The **HTTPS certificate** row says **This domain uses the certificate configured on the cluster's Gateway. Ask a cluster administrator to replace it there.** and has no **Edit** button.
 
 ## Redirect one domain to another
 
@@ -238,8 +238,8 @@ In the service's **Networking** tab, under **Domains**, each domain's row shows 
 | --- | --- |
 | No **Add domain** button | Check for an address under **Private addresses**, then confirm that you have permission to change domains. |
 | **Points elsewhere** | Compare the DNS records with the destination shown on screen. A CDN or proxy in front of the cluster can also cause this status. In that case, confirm that the CDN's origin points to the cluster. |
-| DNS is correct, but the certificate stays pending or shows **Certificate failed** | Expand **cert-manager says**. Check the issuer and the DNS records or entry point settings needed for validation. |
-| The **Redirect**, **Password**, or **Allowed IP addresses** row says **Can be set only on an Ingress that Traefik serves** | A Gateway or an Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
+| DNS is correct, but the certificate stays pending or shows **Certificate issuance failed** | Expand **cert-manager says**. Check the issuer and the DNS records or entry point settings needed for validation. |
+| The **Redirect**, **Password**, or **Allowed IP addresses** row says **Only available for an Ingress served by Traefik** | A Gateway or an Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
 | **Not confirmed** status, or the browser can't connect | Check DNS, the entry address, service readiness, and connection rules, in that order. Zeabur OSS checks from inside the cluster, so its results may differ from your browser's. |
 
 To temporarily block visitors while keeping the domain and service, use [maintenance mode](./maintenance.mdx).

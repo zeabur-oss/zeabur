@@ -97,14 +97,14 @@ export const en = {
   "problem.code": "HTTP status",
   "problem.reason": "Reason",
   "problem.message": "Message",
-  "problem.title.bad-request": "The request is not valid",
-  "problem.title.unauthenticated": "You are not signed in",
+  "problem.title.bad-request": "The request isn't valid",
+  "problem.title.unauthenticated": "You aren't signed in",
   "problem.title.signed-out": "You are signed out",
-  "problem.title.forbidden": "You do not have permission",
+  "problem.title.forbidden": "You don't have permission",
   "problem.title.quota-exceeded": "This would go over the project's limit",
   "problem.title.policy-denied": "A policy in the cluster refused this",
   "problem.title.not-found": "This object doesn't exist",
-  "problem.title.log-unavailable": "The log is not available",
+  "problem.title.log-unavailable": "The log isn't available",
   "problem.title.conflict": "It conflicts with how things are now",
   "problem.title.already-exists": "It already exists",
   "problem.title.expired": "What was asked for has expired",
@@ -112,14 +112,14 @@ export const en = {
   "problem.title.managed": "Another tool manages it",
   "problem.title.system-namespace": "This name is reserved",
   "problem.title.invalid": "The cluster rejected the change",
-  "problem.title.refused": "Zeabur cannot make this change",
+  "problem.title.refused": "Can't make this change",
   "problem.title.too-many-requests": "The cluster is busy",
-  "problem.title.unavailable": "The cluster cannot be reached",
-  "problem.title.internal": "Something went wrong in Zeabur",
-  "problem.title.cluster-error": "The cluster could not complete the request",
+  "problem.title.unavailable": "Can't reach the cluster",
+  "problem.title.internal": "Something went wrong in Zeabur OSS",
+  "problem.title.cluster-error": "The cluster couldn't complete the request",
   // What to do about each kind of problem: src/i18n/en-fixes.ts
   ...fixes,
-  "problem.detail": "Zeabur's message",
+  "problem.detail": "Message from Zeabur OSS",
   "problem.about": "What this kind of problem means",
   "problem.retryAfter": (s: number) => `The cluster asked to wait ${waitEn(s)}.`,
   // A problem type's page (/problems/{kind})
@@ -127,57 +127,57 @@ export const en = {
   "problemPage.rule": "The rule",
   "problemPage.kubernetes": "In the Kubernetes documentation",
   "problemPage.rule.bad-request":
-    "Zeabur checks each request before anything reaches the cluster: what it asks to change must be complete and well formed. A request that is not is refused, and nothing is written.",
+    "Zeabur OSS checks each request before it reaches the cluster. If the requested change is incomplete or the format is wrong, the request is refused and nothing is written.",
   "problemPage.rule.unauthenticated":
     "Every request reaches the cluster with your own sign-in. When the cluster no longer accepts it (it expired, or was revoked), nothing can be read or changed until you sign in again.",
   "problemPage.rule.signed-out":
-    "Your Zeabur session ended, so Zeabur can no longer act for you in the cluster. Nothing is read or changed until you sign in again.",
+    "Your session ended, so Zeabur OSS can't act for you in the cluster. Nothing is read or changed until you sign in again.",
   "problemPage.rule.forbidden":
-    "The cluster decides what each person may do, by rules (RBAC) that say who may read or change which kinds of objects, in which projects. Zeabur acts only with your own rights: what they do not allow, it cannot do for you.",
+    "The cluster uses RBAC rules to decide who can read or change which kinds of objects in which projects. Zeabur OSS acts only with your own permissions, so it can't do what they don't allow.",
   "problemPage.rule.quota-exceeded":
-    "A project can have limits on what all its services may reserve together: CPU, memory, the number of replicas or objects. The cluster refuses a change that would go over them, whatever your rights.",
+    "A project can have limits on what all its services may reserve together: CPU, memory, the number of replicas or objects. The cluster refuses a change that would go over them, whatever your permissions.",
   "problemPage.rule.policy-denied":
-    "A cluster can check every change against policies of its own, run by an admission webhook or a policy engine. When one refuses a change, its own words say why. Your rights do not change its answer.",
+    "A cluster can check every change against policies of its own, run by an admission webhook or a policy engine. When one refuses a change, its own words say why. Your permissions don't change its answer.",
   "problemPage.rule.not-found":
-    "What was asked for is not in the cluster: it may have been deleted or renamed since the page read it.",
+    "What was asked for isn't in the cluster: it may have been deleted or renamed since the page read it.",
   "problemPage.rule.log-unavailable":
-    "The cluster keeps a container's log for its current run and the run before, and only while its replica exists. A log never written, or one whose replica is gone, cannot be read.",
+    "The cluster keeps the logs of a container's current run and the run before, and only while the replica exists. A log that was never written, or whose replica is gone, can't be read.",
   "problemPage.rule.conflict":
-    "The cluster, or Zeabur, refuses a request that conflicts with how things are now, for example removing something others still use. The details say what it conflicts with.",
+    "The cluster or Zeabur OSS refuses a request that conflicts with the current state, such as removing something that's still in use. The details explain the conflict.",
   "problemPage.rule.already-exists":
     "A create never replaces what is there. When an object with the same name already exists, the cluster refuses the create, and nothing is written.",
   "problemPage.rule.expired":
     "The cluster keeps the changes a watch or a long list reads from only for a while. When what was asked for is older than that, it has expired; asking again starts from now.",
   "problemPage.rule.changed":
-    "Zeabur writes a change only onto the version you reviewed. When someone or something (a deploy tool, an autoscaler) changed the object after that, nothing is written, so no one's change is lost.",
+    "Zeabur OSS writes a change only onto the version you reviewed. If someone, or a tool such as a deploy tool or an autoscaler, changed the object after that, nothing is written, so no one's change is lost.",
   "problemPage.rule.managed":
-    "Another tool (Helm, Argo CD, Flux) owns this object and puts its own version back at its next sync or upgrade. A change made here would be undone, so Zeabur refuses it.",
+    "Another tool (Helm, Argo CD, or Flux) manages this object and puts its own version back at its next sync or upgrade. A change made here would be undone, so Zeabur OSS refuses it.",
   "problemPage.rule.system-namespace":
-    "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components, and Zeabur keeps its own namespaces such as zeabur-s3-destinations. They cannot become projects.",
+    "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components, and Zeabur OSS keeps its own namespaces such as zeabur-s3-destinations. They can't become projects.",
   "problemPage.rule.invalid":
-    "The cluster checks each object against its schema and rules before it stores it. It refused this one, and named the fields that are not valid.",
+    "The cluster checks each object against its schema and rules before it stores it. It refused this one, and named the fields that aren't valid.",
   "problemPage.rule.refused":
-    "Zeabur checks each change before it sends it to the cluster. This one can't be done the way it was asked, so Zeabur didn't send it. The details say why and what to do instead.",
+    "Zeabur OSS checks each change before sending it to the cluster. This change can't be made as requested, so it wasn't sent. The details say why and what to do instead.",
   "problemPage.rule.too-many-requests":
     "The cluster limits how many requests it serves at once, so it stays responsive. It turned this one away for now; nothing was changed.",
   "problemPage.rule.unavailable":
-    "Zeabur could not reach the cluster's API server: it may be down or restarting, or out of reach from where Zeabur runs.",
+    "Can't reach the cluster's API server. It may be down, restarting, or unreachable from where Zeabur OSS runs.",
   "problemPage.rule.internal":
-    "Something failed inside Zeabur itself, not in the cluster. The details hold what Zeabur knows about it.",
+    "Something failed in Zeabur OSS itself, not in the cluster. The details say what is known about it.",
   "problemPage.rule.cluster-error":
-    "A part of the cluster failed while it handled the request, for example an admission webhook with no running replica. The fault is in the cluster, not in Zeabur. The details quote the cluster's message.",
-  "refused.rights": "This needs more rights.",
-  "refused.rightsFor": (what: string) => `${what} needs more rights.`,
+    "A part of the cluster failed while it handled the request, for example an admission webhook with no running replica. The problem is in the cluster, not in Zeabur OSS. The details quote the cluster's message.",
+  "refused.rights": "You don't have permission to do this.",
+  "refused.rightsFor": (what: string) => `${what} needs more permissions.`,
   "refused.ask": "Ask a cluster administrator.",
   "refused.details": "Details",
-  "refused.missing": "Missing rights",
-  "refused.see": (what: string) => `Seeing ${what}`,
+  "refused.missing": "Missing permissions",
+  "refused.see": (what: string) => `Viewing ${what}`,
   "refused.page": (what: string) => `You can't see ${what}`,
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
   "refused.listThese": "Listing these",
-  "unusable.line": "Zeabur cannot read some objects, so they are not shown.",
+  "unusable.line": "Couldn't read some objects, so they aren't shown.",
   // Status words
   "status.ready": "Running",
   "status.rollingOut": "Rolling out",
@@ -206,7 +206,7 @@ export const en = {
   "reason.cantStart": "Can't start",
   "reason.waitingForRoom": "Waiting for room",
   "reason.starting": "Starting",
-  "reason.evicted": "Moved off its machine",
+  "reason.evicted": "Removed from its server",
   "reason.releaseStuck": "Rollout stuck",
   "reason.gaveUp": "Stopped retrying",
   "reason.security": "Blocked by security settings",
@@ -230,7 +230,7 @@ export const en = {
   "home.status": "Status",
   "home.allProjects": (n: number) => `All ${plural(n, "project", "projects")}`,
   "home.warningsHour": "Warnings, 1 h",
-  "home.noEventsPermission": "You cannot list the cluster's events.",
+  "home.noEventsPermission": "You don't have permission to list the cluster's events.",
   "home.noServices": "No services yet",
 
   // Zeabur's own updates
@@ -281,7 +281,7 @@ export const en = {
   "cluster.nextMinor": (version: string) => `Next minor ${version}`,
   "cluster.allClear": "Nothing needs attention.",
   "cluster.more": (n: number) => `${n} more`,
-  "cluster.fewer": "Fewer",
+  "cluster.fewer": "Show less",
   "cluster.attEolSoon": (minor: string, date: string) =>
     `Kubernetes ${minor} reaches end of life on ${date}`,
   "cluster.attEolPast": (minor: string, date: string) =>
@@ -296,29 +296,28 @@ export const en = {
   "cluster.attEol.fix": "Upgrade to a supported minor version.",
   "cluster.attSkewMany": (n: number) =>
     `${n} servers run a kubelet outside the supported version skew`,
-  "cluster.attSkew.why": "Kubernetes does not support it, so replicas there may misbehave.",
-  "cluster.attSkew.fix": "Upgrade the kubelet to the control plane's minor version.",
+  "cluster.attSkew.why": "Kubernetes doesn't support it, so replicas there may misbehave.",
+  "cluster.attSkew.fix": "Use a kubelet of the same minor version as the control plane.",
   "cluster.attComponents": (n: number) => `${n} components are older than the tested versions`,
-  "cluster.attComponent.why": "It still runs, but Zeabur was tested with a newer version.",
+  "cluster.attComponent.why": "It still runs, but Zeabur OSS was tested with a newer version.",
   "cluster.attComponent.fix": "Upgrade it under Components.",
   "cluster.versionOf": (version: string, tested: string) => `${version}, tested ${tested}`,
   "cluster.showMembers": (n: number) => `Show all ${n}`,
-  "cluster.notChecked":
-    "Nothing found in what could be read, but part of the cluster could not be checked.",
+  "cluster.notChecked": "Part of the cluster couldn't be checked, so problems there aren't listed.",
   "cluster.partlyChecked": "Part of the cluster couldn't be checked, so there may be more.",
-  "cluster.cannotCheck": "Cannot check: the cluster cannot be reached.",
-  "cluster.notRead": "Not read: the cluster cannot be reached.",
+  "cluster.cannotCheck": "Can't check because the cluster can't be reached.",
+  "cluster.notRead": "Not read because the cluster can't be reached.",
   "cluster.apiServer": "Kubernetes API",
-  "cluster.whatApiServer": "the API server's readiness",
+  "cluster.whatApiServer": "Checking the API server's readiness",
   "cluster.apiReady": "Ready",
   "cluster.apiFailing": (n: number) => plural(n, "check failing", "checks failing"),
   "cluster.apiCheckFailed": "failed",
-  "cluster.apiUnknown": "Unknown: the API server's readiness could not be read.",
+  "cluster.apiUnknown": "Unknown because the API server's readiness couldn't be read.",
   "cluster.apiCovers": (n: number) =>
-    `${plural(n, "readiness check", "readiness checks")} on the API server that answered. If the cluster has more than one API server, the others are not shown here.`,
+    `${plural(n, "readiness check", "readiness checks")} on the API server that answered. If the cluster has more than one API server, the others aren't shown here.`,
   "cluster.apiLeases":
     "The scheduler and controller manager are checked separately: each is running if its lease was renewed recently.",
-  "cluster.apiNotCovered": "The scheduler and controller manager are not checked here.",
+  "cluster.apiNotCovered": "The scheduler and controller manager aren't checked here.",
   "cluster.leaseRenewed": "Running, lease renewed",
   "cluster.leaseStale": "May have stopped, lease last renewed",
   "node.diskDocs": "How to free space",
@@ -345,9 +344,9 @@ export const en = {
   "addServer.joined": (name: string) => `${name} has joined the cluster`,
   "addServer.done": "Done",
   "addServer.kubesolo":
-    "KubeSolo runs on one server. To use more servers, set up a K3s or RKE2 cluster and move your services to it.",
+    "KubeSolo runs on a single server. To use more servers, set up a K3s or RKE2 cluster and move your services to it.",
   "addServer.provider":
-    "Add the server with the tool that set up this cluster. If a cloud provider runs the cluster, add a node in the provider's console. The new server shows here once it joins.",
+    "Add the server with the tool that set up this cluster. If a cloud provider runs the cluster, add a server in the provider's console. The new server shows here once it joins.",
   "addServer.way": "How to add it",
   "addServer.way.commands": "Run commands",
   "addServer.way.agent": "AI agent",
@@ -367,7 +366,7 @@ export const en = {
     `Between the servers that manage the cluster: ${ports}`,
   "addServer.ports.overlay": (port: string) => `Don't open ${port} to the internet`,
   "addServer.existing": (server: string) => `SSH address of ${server}`,
-  "addServer.addressUse": "Only fills in the text below. Zeabur doesn't store it.",
+  "addServer.addressUse": "Used only to fill in the text below. The address isn't saved.",
   "addServer.next": "SSH address of the new server",
   "addServer.badAddress":
     "Enter an address such as root@203.0.113.20, or a name from your SSH config",
@@ -387,34 +386,35 @@ export const en = {
   "addServer.run": "Run these on your computer",
   "addServer.install": "Install Zeatend on the new server",
   "addServer.install.note": (server: string, arch: string) =>
-    `This copies the same version from ${server}. The new server needs the same kind of processor (${arch}).`,
-  "addServer.install.docs": "Different processor? Download Zeatend instead",
+    `This copies the same version from ${server}. The new server's processor architecture must also be ${arch}.`,
+  "addServer.install.docs": "Different processor architecture? Download Zeatend instead",
   "addServer.send": "Send the join settings",
   "addServer.send.note":
     "The settings hold a token. They go straight to the new server and don't show on the screen.",
   "addServer.join": "Check, then join",
   "addServer.join.note":
     "The first command only checks the ports and the system. Run the second one if nothing failed.",
-  "addServer.size": (cores: string, memory: string) => `${cores} cores and ${memory} of memory`,
+  "addServer.size": (cores: string, memory: string) =>
+    `${cores} ${cores === "1" ? "core" : "cores"} and ${memory} of memory`,
   "addServer.after": "What comes next",
   "addServer.revoke": "Revoke the join token",
   "addServer.revoke.how":
     "Run the revoke command that step 2 printed. If you don't, the token expires after 1 hour.",
   "addServer.stay": "Running services stay where they are",
   "addServer.stay.how": (name: string) =>
-    `New replicas can use ${name}. A service may also move there when you restart it.`,
+    `New replicas can use ${name}. Replicas may also move there when you restart a service.`,
   "addServer.loss": "Services can still stop when a server goes down",
   "addServer.loss.how":
-    "To lower the risk, run at least 2 replicas on different servers, and keep a copy of the volume on another server.",
+    "To lower the risk, run at least 2 replicas on different servers and keep a copy of the disk on another server.",
   "server.noNew": "No new replicas are placed here",
   "server.kept": "The running ones stay.",
   "server.leaving": (n: number) =>
     `${plural(n, "replica is", "replicas are")} still leaving this server.`,
   "server.services": "Running services",
-  "server.services.ownProjects": "Only the projects you can open are shown.",
+  "server.services.ownProjects": "Only services from projects you can open are shown.",
   "server.services.partial":
-    "The cluster has more replicas than Zeabur reads at once, so some services can be missing.",
-  "server.services.none": "No service of a project runs here.",
+    "The cluster has more replicas than Zeabur OSS reads at once, so some services can be missing.",
+  "server.services.none": "No project services run here.",
   "server.services.others": (n: number) =>
     n === 1 ? "1 service outside projects" : `${n} services outside projects`,
   "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
@@ -428,7 +428,7 @@ export const en = {
   "reserve.all": "All services",
   "reserve.all.hint": "New replicas of any service can start here.",
   "reserve.chosen": "Only chosen services",
-  "reserve.chosen.hint": "Other services do not start here.",
+  "reserve.chosen.hint": "Other services don't start here.",
   "reserve.stays": "Services you don't choose keep the replicas that already run here.",
   "reserve.for": (services: string[]) =>
     `Reserved for ${new Intl.ListFormat("en").format(services)}`,
@@ -443,17 +443,16 @@ export const en = {
   "reserve.fixed.tool": (tool: string) =>
     `${tool} manages this service, so change this setting in ${tool}.`,
   "reserve.fixed.owner": (kind: string, name: string) =>
-    `${kind} ${name} manages this service, so it cannot be changed here.`,
+    `${kind} ${name} manages this service, so you can't change this setting here.`,
   "reserve.fixed.everywhere": "Its own settings let it run on every server.",
   "reserve.limited": "Another tool limits which services can use it",
   "reserve.limited.hint":
-    "Another tool also limits this server, and Zeabur leaves these settings as they are. Services you choose are allowed past them. With “All services”, only services that already allow them can start here.",
-  "reserve.others":
-    "Another tool set these preferences on this server. Zeabur leaves them as they are.",
+    "Another tool also restricts this server, and its settings stay in place. Services you choose are exempt from these restrictions. If you choose “All services,” only services whose own settings allow them to start here can do so.",
+  "reserve.others": "Another tool set these preferences on this server, and they stay in place.",
   "reserve.open": (node: string) =>
     `${node} is no longer reserved, and nothing restarts. A service set to run only on ${node} stays that way.`,
   "reserve.quiet": (node: string) =>
-    `Nothing restarts. Services you did not choose cannot start on ${node}.`,
+    `Nothing restarts. Services you didn't choose can't start on ${node}.`,
   "reserve.leftOut": (n: number) =>
     n === 1 ? "1 service can no longer use it" : `${n} services can no longer use it`,
   "reserve.leftOut.why": (node: string) =>
@@ -461,13 +460,13 @@ export const en = {
   "reserve.stranded": (n: number) =>
     n === 1 ? "1 service stops and can't start again" : `${n} services stop and can't start again`,
   "reserve.stranded.why": (node: string) =>
-    `Its disk is only on ${node}. Choose the service again to bring it back.`,
+    `The disk is only on ${node}. Choose the service again to bring it back.`,
   "reserve.strandedLater": (n: number) =>
     n === 1
       ? "1 service can't start again after its next restart"
       : `${n} services can't start again after their next restart`,
   "reserve.strandedLater.why": (node: string) =>
-    `Its disk is only on ${node}. Choose the service to prevent this.`,
+    `The disk is only on ${node}. Choose the service to prevent this.`,
   "reserve.disksUnread": "Couldn't read the disks",
   "reserve.disksUnread.why": (node: string) =>
     `A service you don't choose can't start again if its disk is only on ${node}.`,
@@ -482,12 +481,12 @@ export const en = {
   "reserve.still.why": "Their own settings allow this server.",
   "reserve.system": "System parts on this server are affected",
   "reserve.system.why": (node: string) =>
-    `They keep running, but cannot start on ${node} again after an update or a restart. Then sites whose domain points to this server, metrics or volumes can stop working.`,
+    `They keep running, but can't start on ${node} again after an update or a restart. Then sites whose domain points to this server, metrics, or disks can stop working.`,
   "labels.title": "Labels",
   "labels.none": "No labels. Services can choose servers by label.",
-  "labels.of": (node: string) => `Labels of ${node}`,
+  "labels.of": (node: string) => `Labels for ${node}`,
   "labels.lead":
-    "Services can choose servers by label. Changing a label does not move running replicas.",
+    "Services can choose servers by label. Changing a label doesn't move running replicas.",
   "labels.elsewhere": "Labels on other servers",
   "labels.addOne": (label: string) => `Add ${label}`,
   "labels.key": "Name",
@@ -495,16 +494,16 @@ export const en = {
   "labels.keyOf": (n: number) => `Name of label ${n}`,
   "labels.valueOf": (n: number) => `Value of label ${n}`,
   "labels.remove": (n: number) => `Remove label ${n}`,
-  "labels.example": "For example, disk and ssd for a server that has an SSD.",
+  "labels.example": "For an SSD server, use disk as the name and ssd as the value.",
   "labels.add": "Add a label",
   "labels.save": "Save labels",
   "labels.problem.key":
-    "Use letters, digits, -, _ or ., and begin and end with a letter or digit. A domain can come first, as in example.com/disk.",
+    "Use letters, digits, -, _ or ., and start and end with a letter or digit. A domain can come first, as in example.com/disk.",
   "labels.problem.value":
-    "Use up to 63 letters, digits, -, _ or ., and begin and end with a letter or digit.",
+    "Use up to 63 letters, digits, -, _ or ., and start and end with a letter or digit.",
   "labels.problem.twice": "Another label already has this name.",
   "labels.problem.system":
-    "The system manages the labels under this domain. They cannot be changed here.",
+    "The system manages the labels under this domain. You can't change them here.",
   "node.yamlOf": (node: string) => `YAML of ${node}`,
   "node.address": "Internal address",
   "node.system": "System",
@@ -517,18 +516,19 @@ export const en = {
   "node.restricted": "Only for chosen services",
   "node.notRead": "Not read",
   "node.replicasNotRead": "Replicas not read",
-  "node.cpuOf": (amount: string, whole: string) => `${amount} of ${whole} cores`,
+  "node.cpuOf": (amount: string, whole: string) =>
+    `${amount} of ${whole} ${whole === "1" ? "core" : "cores"}`,
   "node.bytesOf": (amount: string, whole: string) => `${amount} of ${whole}`,
   "node.atMost": (n: number) => `At most ${n}`,
   "node.reservedRoom": "Reserved",
   "node.reservedRoom.note": "New replicas wait for room once everything is reserved.",
   "node.word.ok": "Running",
   "node.word.noRoom": "Little room for new replicas",
-  "unreachable.title": (name: string) => `Cannot reach ${name}`,
-  "unreachable.zeabur": "Zeabur does not respond",
+  "unreachable.title": (name: string) => `Can't reach ${name}`,
+  "unreachable.zeabur": "Zeabur OSS didn't respond",
   "unreachable.lastHeard": "Last answered",
   "unreachable.retrying": "Trying again…",
-  "unreachable.every": "Zeabur tries again every 15 seconds.",
+  "unreachable.every": "Retrying every 15 seconds.",
   "cluster.noProjects": "No projects yet",
   "cluster.openProjects": "Open projects",
   "cluster.nodes": "Servers",
@@ -543,11 +543,11 @@ export const en = {
   "cluster.disk": "Disk",
   "cluster.usedOf": (used: string, whole: string) => `${used} of ${whole} used`,
   "cluster.reservedShare": (share: string) => `${share} reserved`,
-  "cluster.diskState.not-installed": "Disk use is not shown: there is no metrics store.",
-  "cluster.diskState.refused": "Disk use is not shown: reading the metrics store was refused.",
-  "cluster.diskState.failed": "Disk use is not shown: the metrics store did not respond.",
+  "cluster.diskState.not-installed": "Disk usage isn't shown: there is no metrics store.",
+  "cluster.diskState.refused": "Couldn't read disk usage: the metrics store refused access.",
+  "cluster.diskState.failed": "Couldn't read disk usage: the metrics store didn't respond.",
   "cluster.diskState.not-collected":
-    "Disk use is not shown: the metrics store has no node-exporter filesystem metrics for these servers.",
+    "Disk usage isn't shown: the metrics store has no node-exporter filesystem metrics for these servers.",
   "cluster.sortNodes": "Sort servers",
   "cluster.sortWorst": "Worst first",
   "cluster.sortName": "Name",
@@ -556,14 +556,14 @@ export const en = {
   "node.word.notReady": "Not ready",
   "node.memory.parts": "Memory by part",
   "node.memory.system": (bytes: string) => `System ${bytes}`,
-  "node.memory.components": (bytes: string) => `Zeabur components ${bytes}`,
+  "node.memory.components": (bytes: string) => `Zeabur OSS components ${bytes}`,
   "node.memory.services": (bytes: string) => `Services ${bytes}`,
   "node.memory.free": (bytes: string) => `Not in use ${bytes}`,
   "node.memory.reserve": (bytes: string) => `${bytes} is kept for the system`,
   "node.memory.pressure": "Out of memory: the kubelet is stopping replicas to free memory.",
   "node.word.memoryPressure": "Out of memory",
   "node.word.diskPressure": "Out of disk",
-  "node.word.pidPressure": "Out of processes",
+  "node.word.pidPressure": "Near the process limit",
   "node.word.networkUnavailable": "No network",
   "node.word.memoryFull": "Memory nearly full",
   "node.word.diskFull": "Disk nearly full",
@@ -580,7 +580,7 @@ export const en = {
     n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} servers`,
   "node.draining.why": "If a replica finds no other server, the server's page says why.",
   "node.draining.fix": "If they stop moving, select Move replicas in the server's menu again.",
-  "cluster.cores": (n: string) => `${n} cores`,
+  "cluster.cores": (n: string) => `${n} ${n === "1" ? "core" : "cores"}`,
   "cluster.used": (used: string) => `${used} used`,
   "cluster.limits": (limits: string) => `${limits} maximum`,
   "cluster.pods": "Replicas",
@@ -588,12 +588,12 @@ export const en = {
   "cluster.skewUnsupported":
     "Unsupported: newer than the control plane, or more than 3 minor versions older.",
   "cluster.noMetrics": "Install metrics-server to see usage.",
-  "cluster.metricsUnavailable": "metrics-server did not respond.",
+  "cluster.metricsUnavailable": "metrics-server didn't respond.",
   "cluster.partialPods": (n: number) => `Reserved amounts count the first ${n} replicas only.`,
   "cluster.newerThanTested": "Newer than tested",
   "cluster.sourceK3s": "K3s",
   "cluster.sourceRke2": "RKE2",
-  "cluster.sourceZeabur": "Zeabur",
+  "cluster.sourceZeabur": "Zeabur OSS",
   "cluster.sourceHelmChart": "HelmChart",
   "cluster.sourceHelm": "Helm",
   "cluster.sourceOther": "—",
@@ -623,9 +623,9 @@ export const en = {
   "clusterUsage.noServices": "No service in this project has usage to show.",
   "clusterUsage.servicesUnreadable": "Couldn't read this project's services.",
   "clusterUsage.unknown.not-installed":
-    "Use is unknown: metrics-server is not installed. The rows show what replicas reserve.",
+    "Use is unknown: metrics-server isn't installed. The rows show what replicas reserve.",
   "clusterUsage.unknown.failed":
-    "Use is unknown: metrics-server did not respond. The rows show what replicas reserve.",
+    "Actual usage is unknown because metrics-server didn't respond. The rows show what replicas reserve.",
   "clusterUsage.unknown.refused": "The rows show what replicas reserve.",
   "clusterUsage.whatUsage": "what replicas use",
   "clusterUsage.whatPods": "what each namespace uses",
@@ -647,7 +647,7 @@ export const en = {
   "maint.move.noServer": "No other server takes new replicas now.",
   "maint.move.notRead": "Couldn't read the other servers, so the replicas can't move yet.",
   "maint.move.noTerminal":
-    "The move runs in the kubectl terminal, which you cannot use in this cluster.",
+    "The move runs in the kubectl terminal, which you can't use in this cluster.",
   "maint.move.run": "Move replicas",
   "maint.move.allowFirst": "Allow the deletions above first",
   "maint.move.first": "Move replicas first",
@@ -656,15 +656,15 @@ export const en = {
   "maint.title.end": (node: string) => `End the maintenance of ${node}`,
   "maint.lead.end": (node: string) =>
     `${node} takes new replicas again. Replicas that moved to other servers stay there.`,
-  "maint.off": "You cannot deploy or change settings while the server is off",
+  "maint.off": "You can't deploy or change settings while the server is off",
   "maint.off.onlyNode": (node: string) =>
-    `${node} is the cluster's only server. Every service stops with it, and so does Zeabur.`,
+    `${node} is the cluster's only server. When it shuts down, every service stops and you can't open Zeabur OSS.`,
   "maint.off.lastControlPlane": (node: string) =>
-    `Only ${node} manages the cluster. You may not be able to open Zeabur either.`,
+    `Only ${node} manages the cluster. If it shuts down, you may not be able to open Zeabur OSS either.`,
   "maint.off.noMajority": (node: string) =>
-    `More than half of the servers that manage the cluster must be running. Without ${node}, too few are left, and you may not be able to open Zeabur either.`,
+    `More than half of the servers that manage the cluster must be running. Without ${node}, too few are left, and you may not be able to open Zeabur OSS either.`,
   "maint.off.serversNotChecked": (node: string) =>
-    `If it is, you can't open Zeabur or deploy while ${node} is off.`,
+    `If it is, you can't open Zeabur OSS or deploy while ${node} is off.`,
   "maint.affects": "Services on this server",
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",
@@ -705,14 +705,14 @@ export const en = {
   "maint.remove.confirm": (node: string) => `I understand the effects. Remove ${node} anyway.`,
   "maint.removed": "One step left",
   "maint.removed.lead": (node: string) =>
-    `${node} has left the cluster. Uninstall Kubernetes on that machine, or it joins the cluster again when it restarts.`,
+    `${node} has left the cluster. Uninstall Kubernetes on that server, or it will rejoin the cluster when it restarts.`,
   "maint.removed.unknown": (node: string) =>
-    `${node} has left the cluster. Uninstall Kubernetes on that machine the way it was installed, or it joins the cluster again when it restarts.`,
-  "maint.removed.zeatend": "If Zeatend set up the machine",
+    `${node} has left the cluster. Follow the uninstall steps for the way Kubernetes was installed on that server, or it will rejoin the cluster when it restarts.`,
+  "maint.removed.zeatend": "If Zeatend set up the server",
   "maint.removed.distribution": "If you installed Kubernetes yourself",
-  "maint.removed.keeps": (node: string) => `The files in its volumes stay on ${node}.`,
+  "maint.removed.keeps": (node: string) => `The files on its disks stay on ${node}.`,
   "maint.removed.deletes":
-    "This also deletes the volumes on the machine. Copy what you need first.",
+    "This also deletes the disks on the server. Back up any files you need first.",
   "maint.removed.done": "Done",
   "maint.warn.onlyNode": "This is the cluster's only server.",
   "maint.warn.lastControlPlane":
@@ -724,7 +724,7 @@ export const en = {
   "maint.warn.dataNotChecked":
     "Couldn't check whether some data is only on this machine. Removing the server may lose it.",
   "maint.warn.podsLeft": (n: number) =>
-    n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
+    n === 1 ? "1 replica is still on this server." : `${n} replicas are still on this server.`,
   "maint.warn.localDisks": (disks: string[]) =>
     disks.length === 1
       ? `The disk ${disks[0]} is only on this machine. A service that uses it can't start on another server.`
@@ -736,14 +736,15 @@ export const en = {
   "projects.other": "Other services in the cluster",
   "projects.noOther": "No other services here, only system components.",
   "projects.hidden": (n: number) =>
-    `You do not have permission to view ${plural(n, "more project", "more projects")}.`,
-  "projects.notRead": "Could not read",
-  "projects.partlyRead": "Could not read all",
+    `You don't have permission to view ${plural(n, "more project", "more projects")}.`,
+  "projects.notRead": "Couldn't read",
+  "projects.partlyRead": "Couldn't read all",
   "projects.domainsNotRead": "Couldn't read its domains",
   "projects.filterOther": "Filter namespaces",
   "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
-  "projects.noneDenied": "Ask an admin to create a project or give you access to one.",
-  "projects.new": "New project",
+  "projects.noneDenied":
+    "Ask a cluster administrator to create a project or give you access to an existing one.",
+  "projects.new": "Create project",
   "projects.newBody":
     "A project keeps related services and databases together. After you create it, you can add services.",
   "projects.newName": "Name",
@@ -751,7 +752,7 @@ export const en = {
   "projects.create": "Create project",
   "projects.clusterName": "Name in the cluster",
   "projects.clusterNameHint":
-    "Lowercase letters, digits and hyphens. It is used in addresses and kubectl commands, and can't change later.",
+    "Lowercase letters, digits, and hyphens. It is used in addresses and kubectl commands, and can't change later.",
   "projects.clusterNameIs": "Its name in the cluster is",
   "projects.clusterNameFixed": ", which can't change later.",
   "projects.clusterNameChange": "Change",
@@ -761,10 +762,11 @@ export const en = {
     "Use only lowercase letters, digits, and hyphens, and start and end with a letter or digit.",
   "projects.problem.long": "At most 63 characters.",
   "projects.problem.taken": "This name is in use. Choose another one.",
-  "projects.problem.noClusterName": "Enter a name in Latin letters, such as online-shop.",
+  "projects.problem.noClusterName":
+    "In “Name in the cluster”, enter a name in Latin letters, such as online-shop.",
   "projects.planNew": (name: string) => `Create project ${name}`,
   "projects.showSystem": "Show system components",
-  "projects.forbiddenTitle": "You cannot list projects",
+  "projects.forbiddenTitle": "You don't have permission to view the project list",
   "projects.view": "View",
   "projects.viewGrid": "Cards",
   "projects.viewList": "List",
@@ -776,10 +778,10 @@ export const en = {
         : `${n} services have problems`,
   "projects.notReady": (n: number, service?: string) =>
     service
-      ? `${service} is not ready`
+      ? `${service} isn't ready`
       : n === 1
-        ? "1 service is not ready"
-        : `${n} services are not ready`,
+        ? "1 service isn't ready"
+        : `${n} services aren't ready`,
   "projects.rolling": (n: number, service?: string) =>
     `Deploying ${service ?? plural(n, "service", "services")}`,
   "projects.running": "Running",
@@ -794,15 +796,15 @@ export const en = {
   "projects.order.memory": "Most memory",
   "projects.order.cpu": "Most CPU",
   "projects.order.name": "Name",
-  "projects.otherAbout": "Not in Zeabur yet, but you can open them to see their state and logs.",
+  "projects.otherAbout": "Not added yet, but you can open them to see their state and logs.",
   "projects.notAdded": "Not added",
-  "outside.title": "These services are not in Zeabur yet",
+  "outside.title": "These services aren't in Zeabur OSS yet",
   "outside.body":
     "Once added, they show on Home, and you can create services here and change the project's settings. What runs now stays as it is.",
   "outside.system": "System components",
-  "outside.systemBody": "The cluster or Zeabur needs them to work.",
+  "outside.systemBody": "The cluster or Zeabur OSS needs them to work.",
   "outside.empty": "No services here",
-  "outside.emptyBody": "Add it to Zeabur, and you can create services here.",
+  "outside.emptyBody": "Once added, you can create services here.",
   "home.otherServices": "View services already in the cluster",
   "projects.columnName": "Name",
   "projects.filter": "Search projects or domains",
@@ -812,7 +814,8 @@ export const en = {
   "project.notFound": (name: string) => `There's no project named ${name}`,
   "project.back": "Back to the project",
   "project.noRole": (name: string) => `You don't have access to ${name}`,
-  "project.noRoleBody": "An admin can give you a role in it on the Members page.",
+  "project.noRoleBody":
+    "Ask a cluster administrator to assign you a role for this project on the Members page.",
   "project.sections": "Project sections",
   "project.entry.overview": "Overview",
   "project.entry.changes": "Changes",
@@ -837,14 +840,14 @@ export const en = {
   "project.deleting": "Deleting…",
   "deletion.addedLater": "Anything added after you opened this is deleted too.",
   "deletion.services": (n: number) => plural(n, "service", "services"),
-  "deletion.volumes": (n: number) => plural(n, "volume", "volumes"),
+  "deletion.volumes": (n: number) => plural(n, "disk", "disks"),
   "deletion.dataDeleted": "Their data is deleted too",
   "deletion.dataDeletedOf": (s: string) => `The data of ${s} is deleted too.`,
   "deletion.dataKept": (s: string) => `The data of ${s} stays in the cluster.`,
   "deletion.dataUnknown": (s: string) =>
     `Couldn't read the settings of ${s}. The data may be deleted.`,
-  "deletion.config": "Domains, variables and secrets",
-  "deletion.configHint": "Domains stop opening",
+  "deletion.config": "Domains, variables, and secrets",
+  "deletion.configHint": "You won't be able to reach the project through these domains.",
   "deletion.backUpFirst": "Back up first",
   "deletion.backUpVolume": (claim: string) => `Back up ${claim} now`,
   "deletion.toolsPods": "The kubectl terminal you opened here",
@@ -855,25 +858,26 @@ export const en = {
   "deletion.restoreWhere": "A cluster administrator restores it on the cluster's backups page",
   "deletion.s3Stays": "Backups in S3 stay",
   "deletion.backupsGo": (names: string, place: string) =>
-    `Backups of ${names} are kept in ${place}, which is deleted with the project. Copy them elsewhere or move the backups to another S3 destination first.`,
+    `Backups of ${names} are kept in ${place}, which will be deleted with the project. First, copy the backups elsewhere or move them to another S3 storage location.`,
   "deletion.backupsUnknown": (names: string) =>
-    `Can't tell where the backups of ${names} are kept, so they may be deleted with the project. Check their S3 destination first.`,
+    `Can't tell where the backups of ${names} are kept, so they may be deleted with the project. Check their S3 storage location first.`,
   "deletion.projectBackupUnknown":
     "A cluster backup couldn't be read. Can't tell whether it has this project.",
   "deletion.staysBackups": (names: string) => `Backups of ${names} in S3 stay.`,
   "deletion.thisProject": "the project",
   "deletion.resticPassword":
-    "Restoring a volume from S3 needs its restic password. It is in a secret in this project and is deleted too, so keep a copy first.",
+    "Restoring a disk from S3 needs its restic password. The password is in a secret in this project and is deleted too, so keep a copy first.",
   "deletion.openBackups": "Open backups",
-  "deletion.restoreFromS3": "Restore a database or volume from them in a new project",
+  "deletion.restoreFromS3":
+    "You can use these backups later to restore a database or disk in a new project.",
   "deletion.notBackedUp": "Not backed up in the last day",
   "notify.none": "No notifications set up yet",
-  "notify.noneHint": "Nobody is told when a service stops or a backup fails",
+  "notify.noneHint": "Nobody is told when a service stops or a backup fails.",
   "notify.where": (kind: string, target: string) => `${kind} (${target})`,
   "notify.eventList": (list: string[]) => list.join(", "),
   "notify.cannotSend": (s: string) => `Can't send to ${s}`,
   "notify.waiting": "not active yet",
-  "notify.again": "Enter again",
+  "notify.again": "Edit channel",
   "notify.added": (s: string) => `Added ${s}`,
   "notify.saved": (s: string) => `Saved ${s}`,
   "notify.lacks": (s: string) => `${s} is missing`,
@@ -888,7 +892,7 @@ export const en = {
   "deleting.held": "Still cleaning up",
   "deleting.wait": "Cleanup usually finishes on its own, so waiting longer is safer.",
   "deleting.heldUnread":
-    "You can't see what is still cleaning up. Ask a cluster administrator to open this page.",
+    "You don't have permission to see what is still being cleaned up. Ask a cluster administrator to open this page.",
   "deleting.stuck": "If it can't finish",
   "deleting.forceHint":
     "Force delete skips the cleanup. Cloud disks and backups outside the cluster can stay behind, and you remove those yourself.",
@@ -925,7 +929,7 @@ export const en = {
   "table.status": "Status",
   "table.domain": "Domain",
   "table.actions": "Actions",
-  "services.search": "Search by name, image or domain",
+  "services.search": "Search by name, image, or domain",
   "services.unhealthy": "Unhealthy",
   "services.healthy": "Healthy",
   "services.type": "Type",
@@ -945,7 +949,7 @@ export const en = {
   "services.noMatch": "No services match",
   "services.showMore": (n: number) => (n === 1 ? "Show 1 more service" : `Show ${n} more services`),
   "services.showAll": (n: number) => `Show all ${n}`,
-  "services.showFewer": "Show fewer",
+  "services.showFewer": "Show less",
   "names.show": "Show names",
   "attention.services": (n: number) => plural(n, "service", "services"),
   "attention.eachOne": "Each one",
@@ -954,9 +958,9 @@ export const en = {
   "events.warningsCount": (n: number) => plural(n, "warning", "warnings"),
   "domains.filter": "Filter domains",
   "domains.unreadable": (route: string, fields: string) =>
-    `Can't tell which domains ${route} serves: ${fields} can't be read`,
+    `Can't tell which domains ${route} serves. Couldn't read ${fields}.`,
   "domains.noMatch": "No domains match.",
-  "storage.other": "Other volumes",
+  "storage.other": "Other disks",
   "storage.size": "Size",
   "storage.usedBy": "Used by",
 
@@ -972,7 +976,7 @@ export const en = {
   "cron.weekRange": (from: number, to: number, times: string[]) =>
     `${weekdayEn(from)} to ${weekdayEn(to)} at ${listEn(times)}`,
   "cron.month": (days: number[], times: string[]) =>
-    `On day ${listEn(days.map(String))} of every month at ${listEn(times)}`,
+    `On ${days.length === 1 ? "day" : "days"} ${listEn(days.map(String))} of every month at ${listEn(times)}`,
   "cron.zone": (words: string, zone: string) => `${words} (${zone})`,
 
   // Architecture
@@ -1000,8 +1004,8 @@ export const en = {
   "quickLook.open": "Open service page",
   "quickLook.upstream": "Upstream",
   "quickLook.downstream": "Downstream",
-  "quickLook.noUpstream": "Nothing connects to this service.",
-  "quickLook.noDownstream": "This service connects to no other service.",
+  "quickLook.noUpstream": "The map shows nothing connecting to this service.",
+  "quickLook.noDownstream": "The map shows no service that this one connects to.",
 
   // Service page
   "service.tabs": "Service sections",
@@ -1042,7 +1046,7 @@ export const en = {
   "builds.showKey": "Show deploy key",
   "builds.defaultBranch": "Default branch",
   "builds.onBranch": (branch: string) => `Branch ${branch}`,
-  "builds.suspended": "This Build is paused.",
+  "builds.suspended": "Builds are paused",
   "builds.image": "Newest image",
   "builds.autoOn": "new builds go live automatically",
   "builds.autoOff": "new builds are deployed by hand",
@@ -1065,27 +1069,27 @@ export const en = {
   "builds.agent.fresh": "Plan again on every build",
   "builds.agent.freshHint":
     "Each build asks the model for a new Dockerfile and uses tokens. When off, builds reuse the saved one.",
-  "builds.deploy": "Deploy newest",
+  "builds.deploy": "Deploy latest image",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
-    `${service} starts once you upload a folder or an archive.`,
+    `Upload a folder or an archive to start building ${service}.`,
   "builds.sourceUpload": "Uploaded folder",
   "builds.upload": "Upload a folder",
   "builds.uploadBody": (build: string) =>
     `Builds the folder with the settings of ${build}. The service updates when the build finishes.`,
   "builds.managedDeploy": (tool: string) =>
-    `${tool} sets this service's image and would set it back. Change it at ${tool}'s source.`,
+    `${tool} manages this service's image and would overwrite image changes made here. Change the image in the configuration ${tool} uses.`,
   "builds.autoUpdate": "Auto-deploy new builds",
   "builds.autoUpdateHint": "Each new build goes live as soon as it finishes.",
   "builds.autoUpdatePolicy": (policy: string) =>
-    `Keel updates this service with its ${policy} policy, set outside Zeabur.`,
+    `Keel updates this service using its ${policy} policy, set outside Zeabur OSS.`,
   "builds.keelUnavailable":
     "Auto-deploy needs the Keel component, which this cluster doesn't have and can't install on its Kubernetes version.",
   "builds.keelMissing": "Auto-deploy needs the Keel component, which this cluster doesn't have.",
-  "imageUpdates.policy.other": (policy: string) => `Set outside Zeabur: ${policy}`,
+  "imageUpdates.policy.other": (policy: string) => `Set outside Zeabur OSS: ${policy}`,
   "imageUpdates.policy.off": "Off",
   "imageUpdates.policy.patch": "Patch releases only",
   "imageUpdates.policy.minor": "Patch and minor releases",
@@ -1095,7 +1099,7 @@ export const en = {
   "imageUpdates.reach.within": (tag: string, range: string, stop: string) =>
     `${tag} moves to newer ${range} versions. ${stop} and later wait for you.`,
   "imageUpdates.reach.major": (tag: string) =>
-    `${tag} moves to every newer version. A major version can need a data migration, as PostgreSQL does.`,
+    `${tag} automatically moves to every newer version. A major version can need a data migration, as PostgreSQL does.`,
   "imageUpdates.reach.latest.patch":
     "latest moves to the newest version tag first, then takes only its patch releases.",
   "imageUpdates.reach.latest.minor":
@@ -1105,15 +1109,15 @@ export const en = {
   "imageUpdates.reach.fullTag": (reach: string, tag: string) =>
     `${reach} After an update, the tag names the full version instead of ${tag}.`,
   "imageUpdates.policyHint.sameTag":
-    "When someone pushes a new image under the tag it runs, such as latest.",
+    "Updates when a scheduled check finds a new image under the same tag, such as latest.",
   "imageUpdates.tagOnly": (tag: string) =>
     `Version choices need a version tag, such as 8, 1.27 or 7.2.4. This image uses ${tag}.`,
   "imageUpdates.pinned":
     "The image is pinned to a digest, so it never changes. Use a tag to update it automatically.",
   "imageUpdates.other": (policy: string) =>
-    `Keel updates this service with its ${policy} policy, set outside Zeabur. Pick another option to replace it.`,
+    `Keel updates this service with its ${policy} policy, set outside Zeabur OSS. Pick another option to replace it.`,
   "imageUpdates.when": "When",
-  "imageUpdates.when.hourly": "As soon as found",
+  "imageUpdates.when.hourly": "Every hour",
   "imageUpdates.when.daily": "Every day",
   "imageUpdates.when.weekly": "Once a week",
   "imageUpdates.day": "Day",
@@ -1175,7 +1179,7 @@ export const en = {
   "builds.stepName.context": "Send the source to the builder",
   "builds.stepName.export": "Pack and push the image",
   "builds.cachedSteps": (count: number, steps: string) =>
-    `${count} steps reused their last result: ${steps}`,
+    `${plural(count, "step reused its", "steps reused their")} last result: ${steps}`,
   "builds.noOutput": "This phase printed nothing.",
   "builds.state.succeeded": "Done",
   "builds.state.failed": "Failed",
@@ -1200,7 +1204,7 @@ export const en = {
   "builds.reason.PlanFailed":
     "Couldn't tell how to build this project. Upload the project's source, or add a Dockerfile to it.",
   "builds.reason.SourceFailed":
-    "Couldn't get the source. Check the repository address, the branch, and the access rights, then build again.",
+    "Couldn't get the source. Check the repository address, the branch, and the access permissions, then build again.",
   "builds.reason.RegistryCredentialsMissing":
     "The builder can't sign in to the image registry. Ask a cluster administrator to restore the registry credentials.",
   "builds.reason.Timeout":
@@ -1211,7 +1215,7 @@ export const en = {
   "builds.reason.BuildkitdNotStarted":
     "The build engine didn't start, so building again won't help yet. The details below give the cause.",
   "builds.reason.QuotaExceeded":
-    "This project is already building as much as it may. This build starts when another one finishes.",
+    "This project has reached its limit for concurrent builds. This build starts when another one finishes.",
   "builds.reason.BuildkitdStarting": "The build engine is starting. This build begins shortly.",
   "builds.reason.OutOfMemory":
     "The build ran out of memory. Raise this project's build memory, or make the build smaller.",
@@ -1221,12 +1225,12 @@ export const en = {
   "builds.step": "Step",
   "builds.logsGone":
     "Logs are deleted with the build's replica, ten minutes after the build finishes.",
-  "builds.noLogsYet": "This step has not started yet.",
-  "builds.emptyLog": "Nothing logged.",
+  "builds.noLogsYet": "This step hasn't started yet.",
+  "builds.emptyLog": "No output.",
   "overview.status": "Status",
   "overview.lastStopped": (ago: string) => `Last stopped ${ago}`,
   "overview.waitingSince": (ago: string) => `Created ${ago}, not started yet`,
-  "overview.domainsFailed": "The domains could not be read",
+  "overview.domainsFailed": "Couldn't read the domains",
   "overview.restarted": (n: number) => (n === 1 ? "Restarted once." : `Restarted ${n} times.`),
   "overview.why": "Why and what to do",
   "overview.causeUnknown": "No cause found yet.",
@@ -1240,11 +1244,11 @@ export const en = {
   "failure.changes": "Changes before this started",
   "failure.checks": "What was checked",
   "failure.topic.logs": "Logs",
-  "failure.topic.config": "Image, variables and secrets",
+  "failure.topic.config": "Image, variables, and secrets",
   "failure.topic.memory": "Memory",
   "failure.topic.node": "Server",
   "failure.topic.history": "Earlier logs",
-  "failure.historyOff": "Not kept: log history is not turned on.",
+  "failure.historyOff": "Not kept: log history isn't turned on.",
   "failure.fixNoLogs":
     "Have the app write its error to the log before it stops. If a change above could explain this, undo it.",
   "overview.managed": (tool: string) => `Managed by ${tool}`,
@@ -1256,33 +1260,34 @@ export const en = {
   "overview.replicasReady": (ready: number, desired: number) =>
     ready === desired
       ? plural(ready, "replica ready", "replicas ready")
-      : `${ready} of ${desired} replicas ready`,
+      : `${ready} of ${plural(desired, "replica", "replicas")} ready`,
   "overview.lastDeployment": "Last deployment",
   "overview.lastLines": "Latest logs",
-  "overview.lastLinesFailed": "The logs could not be read.",
-  "overview.lastLinesNone": "It wrote nothing.",
+  "overview.lastLinesFailed": "Couldn't read the logs.",
+  "overview.lastLinesNone": "No output.",
   "usage.see": "See usage",
   "recent.title": "Recent history",
   "recent.deployments": "Deployments",
   "recent.deployed": "Deployed",
-  "recent.deploymentsFailed": "The deployments could not be read.",
+  "recent.deploymentsFailed": "Couldn't read the deployment history.",
   "recent.deploymentsSince": (date: string) =>
     `The cluster keeps deployments only from ${date} on.`,
   "recent.noDeployments": (range: string) => `No deployments in the last ${range}`,
   "recent.noReleases": "The cluster has no record of this service's deployments",
   "recent.noSamples": (range: string) => `No measurements in the last ${range}`,
-  "recent.samplesSince": (time: string) => `Restarts, memory and CPU are recorded from ${time} on.`,
+  "recent.samplesSince": (time: string) =>
+    `Restarts, memory, and CPU are recorded from ${time} on.`,
   "recent.inAll": (n: number) => `${plural(n, "restart", "restarts")} in all`,
   "recent.oomTimes": (n: number) => `${n} out of memory`,
   "recent.latest": "Latest values",
   "recent.now": "Now",
   "recent.laneLabel": (what: string, range: string, value: string) =>
     `${what} over the last ${range}, now ${value}`,
-  "recent.storeFailed": "The history of restarts, memory and CPU could not be read.",
+  "recent.storeFailed": "Couldn't read the history of restarts, memory, and CPU.",
   "recent.lastStopOnly": "Only the last restart of each container is known.",
   "recent.nothing": "No deployments or restarts yet",
   "recent.wentBack":
-    "It went back to an earlier deployment. The cluster does not record when that happened.",
+    "It went back to an earlier deployment. The cluster doesn't record when that happened.",
   "recent.restarted": (pod: string) => `${pod} restarted`,
   "recent.exitCode": (code: number) => `Exit code ${code}`,
   "overview.image": "Image",
@@ -1295,18 +1300,19 @@ export const en = {
   "overview.createdBy": "Created by",
   "overview.documentation": "Documentation",
   "overview.replicaSettings": "Replica settings",
-  "overview.someReady": (ready: number, desired: number) => `${ready} of ${desired} replicas ready`,
+  "overview.someReady": (ready: number, desired: number) =>
+    `${ready} of ${plural(desired, "replica", "replicas")} ready`,
   "overview.warnings": "Warnings",
   "overview.recentWarnings": (n: number) => plural(n, "recent warning", "recent warnings"),
   "uptime.missing": "Checking a domain needs one more component in the cluster.",
   "uptime.notRunning": "Prometheus Blackbox Exporter isn't running, so no domain is checked.",
-  "uptime.refused": (why: string) => `VictoriaMetrics did not accept this check: ${why}`,
+  "uptime.refused": (why: string) => `VictoriaMetrics didn't accept this check: ${why}`,
   "uptime.state.waiting": "Waiting for the first check",
   "uptime.duration": "Response time",
   "uptime.week": "Last 7 days",
   "uptime.answered": (share: string) => `Answered ${share} of checks`,
   "uptime.alerts":
-    "After 2 minutes without an answer, the project's notification channels that receive “Domain down” get a message.",
+    "If the domain fails its check for 2 minutes in a row, the project's notification channels set to receive “Domain down” get a message.",
   "uptime.others": (list: string) =>
     `This check also covers ${list}. Edit its YAML to stop checking only this domain.`,
   "uptime.turnOn": "Start checking",
@@ -1321,11 +1327,11 @@ export const en = {
     `DNS points to ${list}, not to the cluster. That's expected behind a CDN or proxy. Otherwise, change the record.`,
   "domain.dns.unknown": "Couldn't look up this domain from the cluster.",
   "domain.sslipName": (list: string) =>
-    `This name resolves to ${list}, not to the cluster, because sslip.io reads the number before the address as part of it. Change the name so it ends in a letter, or write the address with dashes, such as 203-0-113-7.sslip.io.`,
+    `This name resolves to ${list}, not to the cluster, because sslip.io reads the number right before the IP address as part of it. End that part of the name in a letter, or write the IP address with dashes, such as 203-0-113-7.sslip.io.`,
   "domain.addRecord": "Add this record at your DNS provider:",
   "domain.theRecord": "The record that points it here:",
   "domain.askAdmin":
-    "Zeabur doesn't know the cluster's entry address. Ask your administrator which address to point it at.",
+    "The cluster's entry address is unknown. Ask a cluster administrator which address the domain should point to.",
   "domain.wildcard": (wildcard: string) =>
     `${wildcard} already covers this name, so it needs no record of its own.`,
   "domain.afterAdding": "After you add it, add a record at your DNS provider too.",
@@ -1339,7 +1345,7 @@ export const en = {
   "domain.cert.ready": "Certificate issued",
   "domain.cert.until": (date: string) => `Certificate valid until ${date}`,
   "domain.cert.issuing": "cert-manager is issuing the certificate",
-  "domain.cert.failed": "Certificate failed",
+  "domain.cert.failed": "Certificate issuance failed",
   "domain.cert.retries": "cert-manager retries on its own.",
   "domain.cert.says": "cert-manager says",
   "domain.cert.rateLimited":
@@ -1368,7 +1374,7 @@ export const en = {
   "domain.result.missing": "No record found yet.",
   "domain.result.stillMissing":
     "Checked just now, and there is still no record. A new record can take a few minutes to appear.",
-  "domain.result.notYet": "The record does not point to this server yet.",
+  "domain.result.notYet": "The record doesn't point to this cluster yet.",
   "domain.result.elsewhere": (list: string) => `The domain points to ${list} now.`,
   "domain.result.unclear": (list: string) =>
     `The domain points to ${list}. Zeabur OSS can't tell whether that is this cluster.`,
@@ -1421,8 +1427,8 @@ export const en = {
   "connections.title": "Related services",
   "connections.to": "Connects to",
   "connections.from": "Used by",
-  "connections.variables": "See variables",
-  "connections.variablesOf": (service: string) => `See the variables of ${service}`,
+  "connections.variables": "View variables",
+  "connections.variablesOf": (service: string) => `View variables for ${service}`,
 
   // Logs
   "logs.noPods": "No replica is running",
@@ -1445,7 +1451,7 @@ export const en = {
   "logs.follow": "Live updates",
   "logs.following": "Updating live",
   "logs.filter": "Search logs",
-  "logs.filterHint": "Start with - to leave lines out.",
+  "logs.filterHint": "Start your search with - to hide matching lines.",
   "logs.error": "Error",
   "logs.warn": "Warning",
   "logs.info": "Info",
@@ -1461,9 +1467,9 @@ export const en = {
   "logs.refresh": "Refresh",
   "logs.count": (n: number) => plural(n, "line", "lines"),
   "logs.of": (n: number) => `of ${n}`,
-  "logs.unavailable.no-previous-run": "No previous run: the container has not restarted.",
-  "logs.unavailable.not-started": "No log yet: the container has not started.",
-  "logs.unavailable.removed": "The cluster has removed this run's container and its log.",
+  "logs.unavailable.no-previous-run": "No previous run: the container hasn't restarted.",
+  "logs.unavailable.not-started": "No log yet: the container hasn't started.",
+  "logs.unavailable.removed": "The cluster doesn't have the logs of this run.",
   "logs.unavailableFix.no-previous-run": "Read the current run's log instead.",
   "logs.unavailableFix.not-started":
     "Wait for the container to start. The replica's events say what it is waiting for.",
@@ -1480,27 +1486,27 @@ export const en = {
   "logs.historyRoles":
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
   "logs.historyProxyHint":
-    "Zeabur reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
-  "logs.historyUnavailable": "The log store did not respond",
+    "Zeabur OSS reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
+  "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
   "logs.around": (time: string) => `Around ${time}`,
   "logs.duringRequest": (start: string, end: string) =>
-    `From ${start} to ${end}. Lines written in that time are highlighted.`,
+    `From ${start} to ${end}. Log lines from that time are highlighted.`,
   "logs.backToRequests": "Back to requests",
   "requests.time": "Time",
   "requests.between": (from: string, to: string) => `${from} to ${to}`,
   "requests.search": "Search method or path",
   "requests.anyDuration": "Any response time",
   "requests.slowerThan": (duration: string) => `Over ${duration}`,
-  "requests.status": "Status",
+  "requests.status": "Status code",
   "requests.all": "All",
   "requests.method": "Method",
   "requests.url": "URL",
   "requests.earlier": "Load earlier requests",
   "requests.most": (n: number) =>
-    `Up to ${n} requests are listed. Choose a shorter time range or add a filter to see earlier ones.`,
-  "requests.latest": (n: number) => `Latest ${n} requests`,
+    `Up to ${plural(n, "request is", "requests are")} listed. Choose a shorter time range or add a filter to see earlier ones.`,
+  "requests.latest": (n: number) => `Latest ${plural(n, "request", "requests")}`,
   "requests.count": (n: number) => plural(n, "request", "requests"),
   "requests.onlyDomains": "Only requests that came through a domain",
   "requests.started": "Started",
@@ -1510,21 +1516,21 @@ export const en = {
   "requests.received": "Request size",
   "requests.sent": "Response size",
   "requests.protocol": "Protocol",
-  "requests.seeLogs": "See the logs from then",
+  "requests.seeLogs": "View logs from that time",
   "requests.noMatch": "No requests match",
   "requests.none": (range: string) => `No requests in the last ${range}`,
   "requests.noneThen": "No requests in this time range",
   "requests.noDomain": "This service has no domain",
   "requests.noDomainWhat":
-    "Only requests that come through a domain are listed here. Connections from other services in the cluster are not.",
+    "Only requests that come through a domain are listed here. Connections from other services in the cluster aren't.",
   "requests.outdated":
     "If someone did visit, update Traefik. New requests are listed from then on.",
-  "requests.elsewhere": "Requests are not recorded on this cluster",
+  "requests.elsewhere": "Requests aren't recorded on this cluster",
   "requests.elsewhereWhat":
-    "The list comes from the Traefik that Zeabur installs. This cluster's domains are served by something else.",
+    "The list comes from the Traefik that Zeabur OSS installs. This cluster's domains are served by something else.",
   "requests.needsStore": "The request list needs VictoriaLogs",
   "requests.needsStoreWhat":
-    "Requests are kept from the moment it is installed. Earlier ones are not added.",
+    "Requests are kept from the moment it is installed. Earlier ones aren't added.",
   "requests.installStore": "Install VictoriaLogs",
   "requests.whatRead": "Reading this project's requests",
   "dock.show": "Show terminal",
@@ -1565,9 +1571,9 @@ export const en = {
     "Opening a terminal needs permission to run commands in this project's containers. Send this to an admin. It grants only that permission, and only in this project:",
   "terminal.roleLabel": "Role and RoleBinding",
   "tools.about":
-    "A terminal with kubectl and helm, acting as you in this project. It runs in a temporary container that Zeabur deletes once you're done.",
+    "This terminal includes kubectl and helm and acts as you in this project. It runs in a temporary container that gets deleted when you're done.",
   "tools.terminal": "kubectl terminal",
-  "tools.localTitle": "Not available while Zeabur runs on your computer",
+  "tools.localTitle": "Not available when Zeabur OSS runs on your computer",
   "tools.yours": "Your kubectl terminals",
   "tools.starting": "Starting…",
   "tools.ready": "Ready",
@@ -1577,12 +1583,12 @@ export const en = {
   "tools.stop": "Stop",
   "tools.reopen": "Reopen",
   "clusterTools.about":
-    "A terminal with kubectl and helm for the whole cluster, acting as you. kubectl starts in the default namespace. It runs in a temporary container that Zeabur deletes once you're done.",
+    "This terminal includes kubectl and helm and acts as you across the cluster. kubectl starts in the default namespace. The terminal runs in a temporary container that gets deleted when you're done.",
   "clusterTools.tab": "cluster",
-  "storeFence.title": "Let only the store's own components and Zeabur connect",
-  "storeFence.what": "Planning the store's NetworkPolicy",
+  "storeFence.title": "Let only the store's own components, Zeabur OSS, and Zeabur Proxy connect",
+  "storeFence.what": "Planning connection rules for the store (NetworkPolicy)",
   "storeFence.lead":
-    "Replicas in projects can no longer connect to the store. Its own components, Zeabur and Zeabur Proxy still can. Zeabur on your computer (zeaburctl ui or Zeabur Desktop) reads the store through kube-apiserver, so it shows history only when the store runs on the node that runs kube-apiserver.",
+    "After you apply the change, project replicas can't reach the store. Only the store's own components, Zeabur OSS, and Zeabur Proxy can still connect. When you use zeaburctl ui or Zeabur Desktop on your computer, they read the store through the Kubernetes API server (kube-apiserver). You can see history only when the store and kube-apiserver run on the same server.",
   "clusterTools.title": "Open a kubectl terminal for the cluster",
   "clusterTools.what": "Opening a kubectl terminal for the cluster",
   "clusterTools.starts": (namespace: string) =>
@@ -1624,7 +1630,7 @@ export const en = {
   "vars.reveal": (secret: string) => `Show values in ${secret}`,
   "vars.hide": (secret: string) => `Hide values in ${secret}`,
   "vars.revealAll": "Show secret values",
-  "vars.lockedHint": "Your rights don't let you read secrets, so their values stay hidden.",
+  "vars.lockedHint": "You don't have permission to read secrets, so their values stay hidden.",
   "vars.hideAll": "Hide secret values",
   "vars.view": "View",
   "vars.list": "List",
@@ -1634,9 +1640,9 @@ export const en = {
   // Networking
   "net.publicTitle": "Domains",
   "net.filter": "Filter domains",
-  "net.noMatch": "No domain matches.",
+  "net.noMatch": "No domains match.",
   "net.noHttps": "No HTTPS",
-  "net.publicEmpty": "No domain. Only services in the cluster can connect.",
+  "net.publicEmpty": "No public domains yet",
   "net.publicNeedsPrivate":
     "A domain sends requests to the service's private address, so it needs one first.",
   "net.privateEmpty": (name: string) => `${name} has no private address`,
@@ -1666,16 +1672,17 @@ export const en = {
 
   // Storage
   "storage.title": "Disks",
-  "volume.fullestOf": (used: string, n: number) => `${used}, fullest of ${n} replicas`,
+  "volume.fullestOf": (used: string, n: number) =>
+    `${used}, the fullest of ${plural(n, "measured replica", "measured replicas")}`,
   "volume.full": (grows: boolean): string =>
     grows
       ? "When it is full, the app's writes fail. Free space on it, or give it a larger size."
       : "When it is full, the app's writes fail. It can't grow, so free space on it.",
-  "volume.state.not-installed": "Disk use is not shown: there is no metrics store.",
-  "volume.state.refused": "Disk use is not shown: reading the metrics store was refused.",
-  "volume.state.failed": "Disk use is not shown: the metrics store did not respond.",
+  "volume.state.not-installed": "Disk usage isn't shown: there is no metrics store.",
+  "volume.state.refused": "Disk usage isn't shown: reading the metrics store was refused.",
+  "volume.state.failed": "Disk usage isn't shown: the metrics store didn't respond.",
   "volume.state.not-collected":
-    "Disk use is not shown: the metrics store has no kubelet volume metrics for this service.",
+    "Disk usage isn't shown: the metrics store has no kubelet disk metrics for this service.",
   "storage.emptyJob": "To add a disk to a Job, edit its YAML.",
   "storage.pending": "Waiting for storage",
   "storage.lost": "Storage lost",
@@ -1718,8 +1725,8 @@ export const en = {
   "storage.onDefault": "New disks go on the cluster's default storage class.",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
-      ? `${name} can't grow a disk. For more room, copy the data to a new disk on a storage class that can grow, then remove this one.`
-      : `${name} can't grow a volume, and no storage class in this cluster can. For more room, ask a cluster administrator for one that can, such as Longhorn.`,
+      ? `${name} can't expand disks. If you need more space, create a disk using a storage class that supports expansion, copy the data to it, then delete the old disk.`
+      : `${name} can't expand disks, and no storage class in this cluster supports expansion. If you need more space, ask a cluster administrator to add one that does, such as Longhorn.`,
   "common.view": "View",
   "project.entry.data": "Data",
   "data.disks": "Disks",
@@ -1727,8 +1734,8 @@ export const en = {
   "data.actions": "Actions",
   "data.full": (disks: string) => `Full: ${disks}`,
   "data.almostFull": (disks: string) => `Almost full: ${disks}`,
-  "data.fullHint": "New data cannot be written. What is already there is kept.",
-  "data.almostFullHint": "When no space is left, new data cannot be written.",
+  "data.fullHint": "New data can't be written. What is already there is kept.",
+  "data.almostFullHint": "When no space is left, new data can't be written.",
   "data.cannotExpand": (hint: string) => `${hint} It can't be expanded here.`,
   "data.expand": "Expand disk",
   "data.serverLeft": (free: string) => `${free} left on the server's disk`,
@@ -1740,7 +1747,7 @@ export const en = {
   "data.delete": "Delete",
   "data.filter": "Filter disks",
   "data.noMatch": "No disks match",
-  "data.unread": "Not every disk could be read, so some may be missing here.",
+  "data.unread": "Couldn't read some disks, so they may be missing here.",
   "data.none": "This project has no disks",
   "data.noneHint": "When a service has to keep files, add a disk in its Settings.",
   "data.change": (service: string) => `Change a disk of ${service}`,
@@ -1759,7 +1766,7 @@ export const en = {
       : grows
         ? "It can grow later, not shrink."
         : "It can't change later, so choose the size you need.",
-  "disk.pathHint": "The folder your app keeps its files in. Only files written here are kept.",
+  "disk.pathHint": "Files your app writes in this folder are kept on the disk.",
   "disk.moveHint": (downtime?: boolean): string =>
     downtime === undefined
       ? "The folder your app keeps its files in."
@@ -1805,7 +1812,7 @@ export const en = {
   "disk.cluster.search": "Search disks",
   "disk.withoutPod": "No Pod using it",
   "disk.cluster.withoutPod": (n: number) => `No Pod using it ${n}`,
-  "disk.cluster.partial": "There are too many disks to list, so this is not all of them.",
+  "disk.cluster.partial": "There are too many disks to list, so this isn't all of them.",
   "disk.cluster.refused": "You don't have permission to list every disk in the cluster.",
   "disk.cluster.byProject": "Disks by project",
   "disk.gone": "This disk no longer exists.",
@@ -1827,7 +1834,7 @@ export const en = {
     `Keeps ${n ?? "several"} copies of each replica's data. Writes are slower, and it takes ${n === undefined ? "several times" : n === 2 ? "twice" : `${n} times`} the space.`,
   "disk.option.one": "On one server only",
   "disk.option.oneHint":
-    "Reads and writes fastest, and takes its space once. Can't be used while that server is down.",
+    "Reads and writes fastest, and takes up space for one copy. Can't be used while that server is down.",
   "disk.option.each": "Each replica's data on its own server only",
   "disk.option.eachHint": (engine: string) =>
     `Reads and writes fastest. ${engine} already keeps a copy in each replica.`,
@@ -1837,27 +1844,27 @@ export const en = {
   "disk.new.interrupts": (service: string) => `${service} is interrupted briefly`,
   "disk.new.rolls": (service: string) => `${service} replaces its replicas one at a time`,
   "disk.new.empty": (path?: string) =>
-    `The new disk is empty: files already in ${path ?? "this folder"} are not moved to it`,
+    `The new disk is empty: files already in ${path ?? "this folder"} aren't moved to it`,
   "disk.new.shared":
     "It has no size limit of its own, and shares the server's space with other data",
   "disk.new.sameServer": (n: number) =>
     `The ${n} replicas share this disk, so they all have to run on one server`,
   "disk.delete": "Delete disk",
-  "disk.delete.hint": "Deletes the disk and the files on it.",
+  "disk.delete.hint": "The files on it may be deleted too. The review says whether they are kept.",
   "disk.delete.title": (disk: string) => `Delete ${disk}`,
   "disk.delete.withoutPod":
     "A stopped service or a scheduled job has no Pod, but may still need this disk.",
   "disk.delete.unused": (service: string, path: string) =>
-    `${service} no longer has the files in ${path}.`,
+    `${service} can no longer read the files in ${path}.`,
   "disk.delete.lastBackup": (at: string) => `Its last backup is from ${at}.`,
   "disk.delete.lastRun": (at: string) =>
     `Its last backup ended ${at}. Can't tell whether it can still be restored.`,
   "disk.delete.noBackup": "This disk has no backup.",
-  "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
+  "disk.delete.backupUnknown": "Can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept
       ? `I understand the service can no longer read the files on ${disk}`
-      : `I understand the files on ${disk} are deleted`,
+      : `I understand the files on ${disk} will be deleted`,
   "disk.delete.backUpFirst": "Back up first",
   "storage.dataAfterDelete": (kept: boolean): string =>
     kept ? "Data stays after the disk is deleted." : "Deleting the disk deletes its data.",
@@ -1868,8 +1875,8 @@ export const en = {
   "palette.actions": "Actions",
   "palette.openLogs": (name: string) => `Open logs of ${name}`,
   "palette.openTerminal": (name: string) => `Open a terminal in ${name}`,
-  "palette.openVariables": (name: string) => `Edit variables of ${name}`,
-  "palette.openChanges": (name: string) => `See deployments of ${name}`,
+  "palette.openVariables": (name: string) => `Open the variables of ${name}`,
+  "palette.openChanges": (name: string) => `View deployments for ${name}`,
   "palette.toggleTheme": "Switch theme",
   "palette.components": "Components",
   "palette.empty": "Nothing found.",
@@ -1888,7 +1895,7 @@ export const en = {
     `This device is in ${zone}. kubectl and most logs use UTC.`,
   "settings.terminal": "Connect from a terminal",
   "settings.terminalLead":
-    "A kubeconfig that signs in with Zeabur Identity lets you run kubectl, zeaburctl ui and zeaburctl up as yourself. To have a coding agent such as Claude Code or Codex write it, copy this prompt into the agent:",
+    "A kubeconfig that signs in with Zeabur Identity lets you run kubectl, zeaburctl ui, and zeaburctl up as yourself. To have a coding agent such as Claude Code or Codex write it, copy this prompt into the agent:",
   "settings.terminalPrompt": (origin: string, page: string, apiServer?: string) =>
     `Write a kubeconfig that signs me in to my Zeabur OSS cluster with my own account by following the section "Sign in with kubectl" of ${page}.\nZeabur OSS is at ${origin}.${apiServer ? `\nThe Kubernetes API is at ${apiServer}.` : ""}\nFind the CA certificate, the API address, and the issuer as the page says. If you read them with an admin kubeconfig or on the server, copy only these values into the new kubeconfig, never the admin credentials.\nThen run kubectl auth whoami with the new kubeconfig. If it asks me to sign in in my browser, wait until I do, then show me the command output.`,
   "settings.terminalApiServer": "The Kubernetes API address your administrator set:",
@@ -1912,11 +1919,11 @@ export const en = {
   "components.word.running": "Running",
   "components.word.installed": "Installed",
   "components.search": "Search components",
-  "components.none": "No component matches",
+  "components.none": "No components match.",
   "components.can": "Can be installed",
   "components.canWhy":
     "Install one when you need it. Creating a database or deploying from Git also asks for the components it needs.",
-  "components.healthUnread": "Couldn't read whether the installed components work.",
+  "components.healthUnread": "Couldn't read the health status of installed components.",
   "components.column.state": "Status",
   "components.column.component": "Component",
   "components.column.memory": "Memory",
@@ -1935,7 +1942,7 @@ export const en = {
   "components.about": (memory: string) => `about ${memory}`,
   "components.gitops": "Install with Flux or Argo CD",
   "components.gitopsAnchor": "print-the-manifests-and-apply-them",
-  "components.majorUpdate": "Major version",
+  "components.majorUpdate": "Major version update",
   "components.updateTo": (version: string) => `Update to ${version}`,
   "components.applyChanges": "Apply changes",
   "components.installing": "Installing…",
@@ -1944,33 +1951,33 @@ export const en = {
   "components.installingCount": (n: number) => `Installing ${n} component${n === 1 ? "" : "s"}`,
   "components.workingCount": (n: number) => `Working on ${n} component${n === 1 ? "" : "s"}`,
   "components.allDone": "All done",
-  "components.someStopped": "Some stopped",
+  "components.someStopped": "Some installs or removals failed",
   "components.stopped": "Stopped",
   "components.installDone": "Installed",
   "components.installStopped": "Stopped. Open it to see why.",
   "components.removed": "Removed.",
   "components.untested": (name: string) =>
-    `Zeabur Catalog has not tested ${name} on a cluster like this one.`,
+    `Zeabur Catalog hasn't tested ${name} on a cluster like this one.`,
   "components.someNodes": (name: string, others: string, selected: boolean) =>
     selected
-      ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
-      : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
+      ? `${name} doesn't run on this cluster's ${others} servers. Its replicas run on the other servers only.`
+      : `${name} doesn't run on this cluster's ${others} servers, and its chart doesn't pick servers by architecture. Its replicas can land on those servers and fail to start.`,
   "components.restarts": (name: string) =>
-    `${name} moves these databases to a new image. Each one restarts, one replica at a time.`,
+    `${name} moves these databases to a new image. Each database restarts one replica at a time.`,
   "components.restartStops": "one replica, so it is unavailable for a short time",
   "components.unchanged": (name: string) =>
-    `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
+    `Zeabur OSS didn't install or configure ${name}, so it won't change any of its settings. To use the two together, add these lines to the Helm values for ${name}.`,
   "components.conflicts": (n: number) =>
     `${plural(n, "setting", "settings")} changed with another tool`,
   "components.conflictOwner": (manager: string, object: string) =>
     `Changed by ${manager}, in ${object}`,
   "components.conflictOptional":
-    "An update changes them to Zeabur's settings. It keeps working without the update.",
+    "Updating applies the Zeabur OSS settings. The component keeps working without the update.",
   "components.conflictNow": "Now",
   "components.conflictZeabur": "After",
   "components.conflictController": (managers: string) =>
     `${managers} will change these values back`,
-  "components.takeOver": "Use Zeabur's settings",
+  "components.takeOver": "Use Zeabur OSS settings",
   "components.steps": "Steps",
   "components.rewrite": (kept: string, name: string) =>
     `${kept} keeps running. Only the settings ${name} added are removed.`,
@@ -1979,7 +1986,7 @@ export const en = {
   "components.checks": "Health checks",
   "components.leftovers": "Stays on the cluster",
   "components.leftoversWhy":
-    "Removing does not delete these. Delete them yourself when nothing needs them.",
+    "Removing doesn't delete these. Delete them yourself when nothing needs them.",
   "components.state.pending": "Not started",
   "components.state.waiting": "In progress",
   "components.state.ready": "Ready",
@@ -1987,13 +1994,14 @@ export const en = {
   "components.waitsFor": (name: string) => `Waiting for ${name} to be ready`,
   "components.installingChart": (name: string) => `Installing ${name}`,
   "components.removingChart": (name: string) => `Removing ${name}`,
-  "components.chart.failure.imagePull": "The installer could not pull its image",
+  "components.chart.failure.imagePull": "The installer couldn't pull its image",
   "components.chart.failure.fieldConflict":
     "Another tool manages a field the installer needs to change",
   "components.chart.failure.timeout": "The installation timed out",
-  "components.chart.failure.chartNotFound": "The requested chart or version was not found",
-  "components.chart.failure.gone": "The installer Pod is gone. The cause is no longer available.",
-  "components.chart.failure.unreadable": "Could not read the installer Pod or its logs",
+  "components.chart.failure.chartNotFound": "The requested chart or version wasn't found",
+  "components.chart.failure.gone":
+    "The installer Pod is gone, so the cause of the failure is unavailable",
+  "components.chart.failure.unreadable": "Couldn't read the installer Pod or its logs",
   "components.chart.failure.other": "The installation failed",
   "components.chart.anchor": "troubleshoot-an-installation",
   "components.chart.help": "Troubleshoot the installation",
@@ -2004,10 +2012,10 @@ export const en = {
   "components.chart.changedAt": (when: string) => `updated ${when}`,
   "components.chart.workloads": "Workloads",
   "components.chart.ready": (ready: number, total: number) => `${ready}/${total} ready`,
-  "components.chart.outside": "Deployed outside Zeabur after the installation failed",
+  "components.chart.outside": "Deployed outside Zeabur OSS after the installation failed",
   "components.catalog": (version: string, when: string) =>
     when ? `Zeabur Catalog ${version}, read ${when}` : `Zeabur Catalog ${version}`,
-  "components.catalogKept": (error: string) => `could not read a newer one: ${error}`,
+  "components.catalogKept": (error: string) => `Couldn't read a newer version: ${error}`,
   "components.catalogUnreachable": "Couldn't download the component catalog",
   "components.catalogUnaffected":
     "Installed components and services aren't affected. You can install or update components once the connection is back.",
@@ -2024,23 +2032,23 @@ export const en = {
   "components.required": "Required",
   "components.needsValue": "Fill this in.",
   "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
-  "components.generatedSecret": "Leave it empty and Zeabur makes a random value.",
+  "components.generatedSecret": "If you leave it blank, a random value is generated.",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
   "components.notSet": "Default",
   "components.onePerLine": "One per line.",
-  "components.badItem": (item: string) => `“${item}” is not in the right format.`,
+  "components.badItem": (item: string) => `“${item}” isn't in the right format.`,
   "components.noNamespaces": "No namespaces to choose from.",
   "components.releaseHint":
     "Override other values of the Helm chart in YAML. They are kept in the cluster's HelmChartConfig, where kubectl can change them too.",
   "components.inputsHint": (names: string) =>
-    `Values of the inputs ${names}, in YAML, such as storageClass: fast. Zeabur patches the release's objects with them and keeps them in an annotation on those objects.`,
+    `Enter values for ${names} in YAML, for example storageClass: fast. These values update the release's objects and are saved in an annotation on those objects.`,
   "components.unsupported.contributesWithoutChart":
-    "Zeabur can't install this because it changes other components' settings but has no Helm chart of its own.",
+    "This component changes other components' settings and has no Helm chart of its own, so it can't be installed.",
   "components.unsupported.newerRelease":
-    "This version of Zeabur can't install it. Update Zeabur first.",
+    "This version of Zeabur OSS can't install this component. Update Zeabur OSS first.",
   "components.unsupported.unreadable":
-    "This version of Zeabur can't read this component in Zeabur Catalog. Update Zeabur first.",
+    "This version of Zeabur OSS can't read this component in Zeabur Catalog. Update Zeabur OSS first.",
   "components.howToInstall": "How to install",
   "components.for.d": (n: number) => plural(n, "day", "days"),
   "components.for.w": (n: number) => plural(n, "week", "weeks"),
@@ -2052,17 +2060,17 @@ export const en = {
   "crowdsec.noAttacks": "No attack has been seen.",
   "crowdsec.open": "View component",
   "crowdsec.recording.why":
-    "Turn on Block attackers in the component's settings to turn them away.",
+    "To start blocking attackers, turn on “Block attackers” in the component's settings.",
   "crowdsec.noVisits": "No visits to check yet",
   "crowdsec.noVisits.why": "CrowdSec starts checking when someone opens one of your sites.",
-  "crowdsec.notAsked": "Blocking has not started yet",
+  "crowdsec.notAsked": "Blocking hasn't started yet",
   "crowdsec.notAsked.why":
     "Traefik gets the list of blocked addresses within a minute of starting.",
   "crowdsec.recording": "Attackers are recorded, not blocked",
   "crowdsec.notReading": "New attacks may go unnoticed",
   "crowdsec.notReading.why":
-    "CrowdSec's agent isn't running on every server that has Traefik, so the visits there go unchecked.",
-  "crowdsec.notBlocking": "Newly blocked addresses still get in",
+    "CrowdSec's log reader isn't running on every server that runs Traefik, so requests on those servers go unchecked.",
+  "crowdsec.notBlocking": "New blocks don't take effect",
   "crowdsec.notBlocking.why": "Traefik isn't set up to ask CrowdSec whom to block.",
   "crowdsec.notBlocking.since": (ago: string) =>
     `Traefik last asked CrowdSec whom to block ${ago}. It should ask every minute.`,
@@ -2075,18 +2083,18 @@ export const en = {
   "crowdsec.noMatch": "No blocked addresses match",
   "crowdsec.search": "Search addresses or reasons",
   "crowdsec.more": "Only the newest are listed.",
-  "crowdsec.until": (time: string) => `Unblocked ${time}`,
+  "crowdsec.until": (time: string) => `Block expires ${time}`,
   "crowdsec.unblock": "Unblock",
   "crowdsec.allowTitle": (address: string) => `Unblock ${address}`,
   "crowdsec.allowWhy":
-    "It gets through within a minute, and CrowdSec won't block it for the time you choose.",
+    "The address can connect within a minute. CrowdSec won't block it for the time you choose.",
   "crowdsec.allowFor": "Don't block it for",
   "crowdsec.for.always": "Always",
   "crowdsec.for.1": "1 day",
   "crowdsec.for.30": "30 days",
   "crowdsec.comment": "Note",
   "crowdsec.commentHint": "Optional. For example, whose address it is.",
-  "crowdsec.allowed": (address: string) => `${address} gets through within a minute`,
+  "crowdsec.allowed": (address: string) => `${address} can connect within a minute`,
   "crowdsec.attacks": "Latest attacks",
   "crowdsec.reasonNamed": (words: string, name: string) => `${words} (${name})`,
   "crowdsec.reason.exploit": "Tried a known vulnerability",
@@ -2097,7 +2105,7 @@ export const en = {
   "crowdsec.reason.flood": "Sent too many requests",
   "components.users": "Used by",
   "components.usersUnread": "Couldn't read which services use it.",
-  "components.usersUnknown": "Zeabur can't tell which services use it.",
+  "components.usersUnknown": "Can't tell which services use it.",
   "components.usedBy.services": (n: number) =>
     `${plural(n, "service", "services")} ${n === 1 ? "uses" : "use"} it`,
   "components.usedBy.databases": (n: number) =>
@@ -2107,14 +2115,14 @@ export const en = {
   "components.usedBy.stores": (n: number) =>
     `${plural(n, "object store", "object stores")} ${n === 1 ? "uses" : "use"} it`,
   "components.usedBy.objects": (n: number) =>
-    `${plural(n, "setting", "settings")} ${n === 1 ? "uses" : "use"} it`,
+    `${plural(n, "resource", "resources")} ${n === 1 ? "uses" : "use"} it`,
   "components.bundled": (by: string) => `Installed and updated by ${by}`,
   "components.bundledNext": (chart?: string) =>
     chart
       ? `It updates with Kubernetes. To change its settings, create a HelmChartConfig named ${chart}.`
       : "It updates with Kubernetes.",
   "components.byHelm": (by: string) => `Installed with ${by}`,
-  "components.notOurs": "Not installed by Zeabur",
+  "components.notOurs": "Not installed by Zeabur OSS",
   "components.helmNext": "Update and remove it the way it was installed.",
   "components.howToChange": "How to change it",
   "components.other": "Other settings and YAML",
@@ -2129,11 +2137,11 @@ export const en = {
   "components.installingHere": "Installing. You can close this.",
   "components.removingHere": "Removing. You can close this.",
   "components.calm": "Running services aren't affected",
-  "components.rights": "Needs more rights",
+  "components.rights": "Needs more permissions",
   "components.rightsAll": (name: string) =>
-    `${name}'s containers can get full rights on the servers.`,
+    `${name}'s containers can take full control of the servers.`,
   "components.rightsMore": (name: string) =>
-    `${name}'s containers have fewer limits than Kubernetes recommends, but can't get full rights on the servers.`,
+    `${name}'s containers have fewer limits than Kubernetes recommends, but can't take full control of the servers.`,
   "components.conflictControllerNext":
     "Change the repository it syncs, or install this component with Flux or Argo CD.",
   "components.stepFailed": (name: string) => `${name} failed to install`,
@@ -2143,20 +2151,21 @@ export const en = {
   "components.chart.check.fieldConflict":
     "Find the tool that sets these fields in the logs, remove them there, then install again.",
   "components.chart.check.timeout":
-    "Check that the servers have enough CPU, memory and disk space, then install again.",
+    "Check that the servers have enough CPU, memory, and disk space, then install again.",
   "components.chart.check.chartNotFound":
     "Check that the servers can reach the Helm chart's repository, then install again.",
   "components.chart.check.gone": "Install again to see why it fails.",
   "components.chart.check.unreadable": "Look for the cause in the logs, then install again.",
   "components.chart.check.other": "Look for the cause in the logs, then install again.",
-  "components.chart.outsideNext": "It may work again. Installing again writes Zeabur's settings.",
+  "components.chart.outsideNext":
+    "It may work again. Installing again writes the settings of Zeabur OSS.",
   "settings.homepage": "Home page",
   "settings.opensInNewTab": "(opens in a new tab)",
   // Objects and YAML
   "project.entry.objects": "Kubernetes objects",
   // A project's namespace
   "project.entry.settings": "Settings",
-  "action.adopt": "Add to Zeabur",
+  "action.adopt": "Add to Zeabur OSS",
   "action.unadopt": "Stop showing as a project",
   "action.deleteProject": "Delete project",
   "action.forceDeleteProject": "Force delete project",
@@ -2166,17 +2175,17 @@ export const en = {
   "action.addLabel": "Add label",
   "action.saveGroup": "Save groups",
   "action.saveBuildLimits": "Save build limits",
-  "title.adopt": (ns: string) => `Add ${ns} to Zeabur`,
-  "title.unadopt": (ns: string) => `Remove ${ns} from Zeabur`,
+  "title.adopt": (ns: string) => `Add ${ns} to Zeabur OSS`,
+  "title.unadopt": (ns: string) => `Remove ${ns} from Zeabur OSS`,
   "title.deleteProject": (ns: string) => `Delete project ${ns}`,
   "title.forceDeleteProject": (ns: string) => `Force delete project ${ns}`,
   "title.details": (ns: string) => `${ns} details`,
   "title.buildLimits": (ns: string) => `${ns} build limits`,
   "title.reach": (project: string) => `Connections to ${project} from other projects`,
   "reach.all": "All projects",
-  "reach.allHint": "Any service in the cluster can connect to the services here",
+  "reach.allHint": "Any service in the cluster can connect to the services here.",
   "reach.some": "Only allowed projects",
-  "reach.someHint": "Domains and connections inside this project keep working",
+  "reach.someHint": "Domains and connections inside this project keep working.",
   "title.pauseAll": (ns: string) => `Pause every service in ${ns}`,
   "confirm.createProject":
     "Creates the project's namespace. Services in it may run as root but can't reach the host.",
@@ -2189,11 +2198,11 @@ export const en = {
   "confirm.debugContainer": (pod: string) =>
     `Adds a debug container with a shell to replica ${pod}. It can see the app's processes.`,
   "confirm.debugStays":
-    "It stays in the replica until the replica is replaced, for example by a restart. Kubernetes cannot remove it sooner.",
+    "It stays in the replica until the replica is replaced, for example by a restart. Kubernetes can't remove it sooner.",
   "confirm.debugReused":
     "A debug container already runs in this replica; the terminal opens in it.",
   "confirm.clusterTools":
-    "Starts a temporary container with kubectl and helm for you, where only Zeabur and cluster administrators can reach it. kubectl starts in this project.",
+    "Starts a temporary container with kubectl and helm. Only Zeabur OSS and cluster administrators can access it. kubectl starts in this project.",
   "confirm.toolsActsAs": (person: string) =>
     `kubectl and helm act as ${person}, with your own permissions.`,
   "confirm.toolsCredential": (minutes: number) =>
@@ -2207,29 +2216,29 @@ export const en = {
   "confirm.skipSuggestion":
     "Everyone in the project sees the change. A skipped suggestion can be restored on the Suggestions page.",
   "confirm.warnRestricted":
-    "When you review a later change, Zeabur says if its service falls short of the Strict security standard. Services keep running.",
+    "When you review a later change, you see whether its service falls short of the Strict security standard. Services keep running.",
   "confirm.buildLimits":
-    "Saves the build memory and CPU on the namespace. Builds that start after this use them.",
-  "access.title": (ns: string) => `You can't change ${ns}`,
+    "Saves the build memory and CPU limits on the namespace. Builds that start after this use the new limits.",
+  "access.title": (ns: string) => `You don't have permission to change ${ns}`,
   "access.you": "<your user name>",
   "access.ask": (ns: string) =>
     `Ask a cluster administrator for permission to patch the namespace ${ns}.`,
   "access.askManage": (ns: string) =>
-    `Ask a cluster administrator for permission to patch the namespace ${ns} and to zeabur-manage it. Without zeabur-manage, Zeabur's admission policy lets a patch change only the project's name, description and icon.`,
+    `Ask a cluster administrator for permission to patch the namespace ${ns} and to zeabur-manage it. Without zeabur-manage, the Zeabur OSS admission policy lets a patch change only the project's name, description, and icon.`,
   "access.detailsOnly":
-    "With this permission you can change the project's name, description and icon. Zeabur's admission policy keeps the namespace's labels as they are.",
+    "With this permission you can change the project's name, description, and icon. The Zeabur OSS admission policy keeps the namespace's labels as they are.",
   "access.alsoLabels":
     "This permission also lets you change the namespace's other labels, including its Pod Security levels (pod-security.kubernetes.io/*). Kubernetes can't limit it to one label.",
   "access.role": "A ClusterRole limited to this namespace with resourceNames:",
   "access.roleLabel": "ClusterRole and binding",
-  "access.orThey": "Or ask them to make this change in Zeabur.",
+  "access.orThey": "Or ask a cluster administrator to make this change in Zeabur OSS.",
   "projectSettings.description": "Description",
   "projectSettings.icon": "Icon",
   "projectSettings.tooLong": (max: number) => `Use at most ${max} characters.`,
   "projectSettings.readOnly": "You can see these but not change them.",
   "projectSettings.getAccess": "How to get access",
   "projectSettings.system":
-    "Kubernetes or Zeabur keeps this namespace for its own use, so it can't be a project.",
+    "Kubernetes or Zeabur OSS keeps this namespace for its own use, so it can't be a project.",
   "apiTokens.title": "API tokens",
   "apiTokens.about":
     "CI and programs use a token to work on your projects, so nobody has to sign in.",
@@ -2239,15 +2248,15 @@ export const en = {
   "apiTokens.name": "Name",
   "apiTokens.column.expiry": "Expiry",
   "apiTokens.nameHint":
-    "Say what uses it, such as github-actions. Use lower-case letters, digits and hyphens.",
+    "Say what uses it, such as github-actions. Use lowercase letters, digits, and hyphens.",
   "apiTokens.nameProblem":
-    "Use lower-case letters, digits and hyphens, up to 63 characters. Start and end with a letter or digit.",
+    "Use lowercase letters, digits, and hyphens, up to 63 characters. Start and end with a letter or digit.",
   "apiTokens.projectsHint":
     "Choose what this token can do in each project. For work across the cluster, use an admin's own kubeconfig.",
   "apiTokens.noneChosen": "No project chosen: this token can't use any project.",
   "apiTokens.needProject": "Choose a role in at least one project.",
   "apiTokens.noProjectRoles":
-    "To create a token, install the chart with memberRoles.enabled=true. Without the member roles, a token can't get a role.",
+    "The cluster has no project roles, so a token can't get a role. Ask a cluster administrator to upgrade the Helm chart with memberRoles.enabled=true.",
   "apiTokens.lifetime": "Lasts",
   "apiTokens.lifetimeHint": "The cluster may set a shorter limit. The list shows the real expiry.",
   "apiTokens.lasts": (seconds: number) =>
@@ -2259,8 +2268,8 @@ export const en = {
   "apiTokens.by": (user: string) => `Created by ${user}`,
   "apiTokens.expires": (time: string) => `Expires ${time}`,
   "apiTokens.expired": (time: string) => `Expired ${time}`,
-  "apiTokens.renew": "Renew",
-  "apiTokens.renewTitle": (name: string) => `Renew ${name}`,
+  "apiTokens.renew": "Issue new token",
+  "apiTokens.renewTitle": (name: string) => `Issue a new token for ${name}`,
   "apiTokens.renewAbout":
     "Programs can use the current token until it expires. Give them the new one before then.",
   "apiTokens.renewExpired":
@@ -2274,10 +2283,10 @@ export const en = {
   "apiTokens.plan.delete": (name: string) => `Deletes ${name} and its roles.`,
   "apiTokens.plan.keepsToken":
     "The token itself stays the same, so programs that use it need no change.",
-  "apiTokens.plan.revokes": "Programs that use this token lose access at once.",
+  "apiTokens.plan.revokes": "Programs that use this token lose access immediately.",
   "apiTokens.shownTitle": (name: string) => `Token for ${name}`,
   "apiTokens.shown.lead":
-    "Zeabur shows this token only once. Save it in the program that uses it, or in your CI's secrets.",
+    "This token is shown only once. Save it in the program that uses it, or in your CI's secrets.",
   "apiTokens.shown.copy": "Copy token",
   "apiTokens.shown.notCopied":
     "You haven't copied the token yet. It isn't shown again after you close this.",
@@ -2290,7 +2299,7 @@ export const en = {
   "apiTokens.shown.address": "Kubernetes API address",
   "apiTokens.shown.copyAddress": "Copy address",
   "apiTokens.shown.addressHint":
-    "Zeabur doesn't know this cluster's public address. Enter the one the program connects to.",
+    "The cluster's public address is unknown. Enter the address the program connects to.",
   "apiTokens.shown.addressNeeded":
     "Enter the address first. The kubeconfig doesn't work without it.",
   "apiTokens.shown.addressProblem": "Enter an https address, such as https://203.0.113.10:6443.",
@@ -2298,28 +2307,29 @@ export const en = {
   "apiTokens.shown.kubeconfig": "kubeconfig",
   "apiTokens.shown.ca": "CA certificate",
   "apiTokens.docs": "Use the token with kubectl or curl",
-  "tokenRights.title": "Rights that differ from the roles",
+  "tokenRights.title": "Permissions that differ from the roles",
   "tokenRights.cluster": "the whole cluster",
-  "tokenRights.see": "see services and their status",
+  "tokenRights.see": "view services and their status",
   "tokenRights.deploy": "deploy and change services",
   "tokenRights.readLogs": "read logs",
   "tokenRights.readSecrets": "read secret values",
   "tokenRights.runCommands": "run commands in containers",
-  "tokenRights.giveRights": "give rights to others",
+  "tokenRights.giveRights": "give permissions to others",
   "tokenRights.more.outside": (acts: string[], where: string) =>
-    `Can also ${new Intl.ListFormat("en").format(acts)} in ${where}, given outside Zeabur.`,
+    `Can also ${new Intl.ListFormat("en").format(acts)} in ${where}, granted outside Zeabur OSS.`,
   "tokenRights.more.changed": (acts: string[], where: string) =>
-    `Can also ${new Intl.ListFormat("en").format(acts)} in ${where}, which its roles in Zeabur don't give.`,
+    `Can also ${new Intl.ListFormat("en").format(acts)} in ${where}, beyond what its roles grant.`,
   "tokenRights.missing": (acts: string[], where: string) =>
-    `Can't ${new Intl.ListFormat("en", { type: "disjunction" }).format(acts)} in ${where}, although its role gives that.`,
-  "tokenRights.other": (where: string) => `Has other rights in ${where}, given outside Zeabur.`,
+    `Can't ${new Intl.ListFormat("en", { type: "disjunction" }).format(acts)} in ${where}, although its role allows it.`,
+  "tokenRights.other": (where: string) =>
+    `Has other permissions in ${where}, granted outside Zeabur OSS.`,
   "tokenRights.groups": (bindings: string) => `Through a group it is in: ${bindings}`,
-  "tokenRights.unread": "You need more rights to check what this token can really do.",
+  "tokenRights.unread": "You need more permissions to check what this token can really do.",
   "tokenRights.notChecked": (n: number) =>
     `${plural(n, "more project was", "more projects were")} not checked.`,
   "projectSettings.name": "Name",
   "projectSettings.nameHint": (ns: string) =>
-    `Leave empty to show ${ns}. A new name does not change domains or connections between services.`,
+    `Leave empty to show ${ns}. A new name doesn't change domains or connections between services.`,
   "projectSettings.details": "Name and description",
   "projectSettings.noDescription": "No description yet",
   "projectSettings.descriptionExample": "For example: storefront and admin of the online shop",
@@ -2330,14 +2340,14 @@ export const en = {
   "projectSettings.members": (n: number) => plural(n, "member", "members"),
   "projectSettings.membersUnread": "Couldn't read the members",
   "projectSettings.manageMembers": "Manage members",
-  "projectSettings.seeMembers": "See members",
+  "projectSettings.seeMembers": "View members",
   "projectMembers.add": "Add member",
   "projectMembers.addTo": (project: string) => `Add a member to ${project}`,
   "projectMembers.added": (name: string, project: string) => `Added ${name} to ${project}`,
   "projectMembers.member": "Member",
   "projectMembers.pick": "Pick a member",
   "projectMembers.noMatch": "No members match",
-  "projectMembers.everyone": "Everyone who is a member can already use this project.",
+  "projectMembers.everyone": "All members can already use this project.",
   "projectMembers.notYet": "Not a member yet?",
   "projectMembers.role": "Role",
   "projectMembers.tokens": "API tokens that can use this project",
@@ -2356,17 +2366,18 @@ export const en = {
   "projectSettings.buildAuto": "Use the default limit",
   "projectSettings.buildAutoHint": "Right for most projects",
   "projectSettings.buildCustom": "Set a limit",
-  "projectSettings.buildCustomHint": "When builds run out of memory or slow down other services",
+  "projectSettings.buildCustomHint":
+    "Use this when builds run out of memory or slow down other services.",
   "projectSettings.buildWhen": "Applies from the next build",
   "projectSettings.buildEmpty": "Default",
   "projectSettings.namespace": "Namespace",
-  "projectSettings.namespaceHint": "Needed for kubectl. It can't be changed.",
+  "projectSettings.namespaceHint": "Needed for kubectl. Once created, it can't be changed.",
   "projectSettings.stop": "Stop using the project",
   "projectSettings.buildTooLarge": (max: string) => `The largest server only has ${max}`,
   "projectSettings.buildMost": (max: string) => `At most ${max}`,
-  "projectSettings.buildInvalid": "Enter a number above 0",
+  "projectSettings.buildInvalid": "Enter a number above 0.",
   "projectSettings.pauseAll": "Pause all services",
-  "projectSettings.pauseAllHint": "Services stop until you resume them",
+  "projectSettings.pauseAllHint": "Services stop until you resume them.",
   "projectSettings.pauseUnread":
     "Couldn't read the databases or object storage, so the services can't be paused now.",
   "projectSettings.nothingToPause": "No service here can be paused now",
@@ -2379,7 +2390,7 @@ export const en = {
   "project.andEverythingIn": (name: string) => `everything in ${name}`,
   "project.everythingIn": (name: string) => `Everything in ${name}`,
   "project.andWholeProject": "the whole project",
-  "project.lastRun": (time: string) => `last attempt ${time}`,
+  "project.lastRun": (time: string) => `last backup attempt: ${time}`,
   "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
   "restartAll.count": (n: number) => (n === 1 ? "Restarts 1 service" : `Restarts ${n} services`),
   "restartAll.interrupts": (names: string) => `${names} may be down for a short time`,
@@ -2387,23 +2398,23 @@ export const en = {
   "restartAll.rolling": "Every service replaces its replicas one at a time",
   "projectSettings.restartAll": "Restart all services",
   "projectSettings.shown": "Shown as a project",
-  "projectSettings.remove": "Remove from Zeabur",
+  "projectSettings.remove": "Remove from Zeabur OSS",
   "projectSettings.removeHint": "Services keep running. They just stop showing here.",
   "projectSettings.removeAction": "Remove",
   "projectSettings.delete": "Delete project",
-  "projectSettings.deleteHint": "Deletes every service, volume and setting for good",
+  "projectSettings.deleteHint": "Deletes every service, disk, and setting for good.",
   "pauseAll.stops": (n: number) => `${plural(n, "service", "services")} will stop.`,
   "pauseAll.stopsDomains": (n: number) =>
     `${plural(n, "service", "services")} will stop, and their domains won't open.`,
   "pauseAll.keeps": "Data and settings stay",
-  "pauseAll.keepsHint": "Resume each service on its own page later",
+  "pauseAll.keepsHint": "Resume each service on its own page later.",
   "pauseAll.scheduled": (s: string, n: number) =>
     `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
-  "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings",
+  "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings.",
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
-  "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again`,
+  "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again.`,
   "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
-  "pauseAll.othersHint": "This kind of service can't be paused from here",
+  "pauseAll.othersHint": "This kind of service can't be paused from here.",
   "unadopt.runs": "Services keep running, and their domains still open.",
   "unadopt.others": "Other members won't see this project either",
   "unadopt.back": "You can add it again later from Projects",
@@ -2530,7 +2541,7 @@ export const en = {
   "yaml.replaceWith": (text: string) => `Change to ${text}`,
   "yaml.meant": (text: string) => `Did you mean ${text}?`,
   "yaml.syntax": "The YAML can't be read here",
-  "yaml.syntaxHint": "Check the indentation, colons, and quotes",
+  "yaml.syntaxHint": "Check the indentation, colons, and quotes.",
   "yaml.unknown": (field: string) => `${field} isn't a field here`,
   "yaml.required": (field: string) => `${field} is required`,
   "yaml.wrongType": (field: string, type: string) => `${field} must be ${type}`,
@@ -2538,7 +2549,7 @@ export const en = {
   "yaml.notAllowed": (field: string, value: string) => `${field} can't be ${value}`,
   "yaml.allowed": (values: string) => `Choose from ${values}`,
   "yaml.missingObject": (what: string) => `This project has no ${what}`,
-  "yaml.missingHint": "Replicas may not start until it exists",
+  "yaml.missingHint": "Replicas may not start until it exists.",
   "yaml.refused": "The cluster refused this change",
   "yaml.at": (what: string, line: number) => `${what}, line ${line}`,
   "yaml.type.string": "text",
@@ -2552,11 +2563,11 @@ export const en = {
   "objects.count": (n: number) => plural(n, "object", "objects"),
   "objects.other.title": "Other resources",
   "objects.other.description":
-    "Objects that belong to no service, database or disk, with the columns kubectl get shows.",
+    "Objects that belong to no service, database, or disk, with the columns kubectl get shows.",
   "objects.other.state": "State",
   "objects.none": "This project has no objects",
   "objects.noMatch": (query: string) => `No objects match “${query}”`,
-  "objects.owner": (kind: string) => `by ${kind}`,
+  "objects.owner": (kind: string) => `Managed by ${kind}`,
   "objects.empty": "Empty",
   "objects.scanning": "Scanning…",
   "objects.refresh": "Refresh",
@@ -2564,7 +2575,7 @@ export const en = {
   "objects.pin": (kind: string) => `Pin ${kind}`,
   "objects.unpin": (kind: string) => `Unpin ${kind}`,
   "object.conditions": "Conditions",
-  "object.controls": "Objects it created",
+  "object.controls": "Objects it manages",
   "object.status": "Status",
   "object.noStatus": "This object reports no status.",
   "object.moreStatus": (fields: string) => `Other fields: ${fields}`,
@@ -2582,14 +2593,14 @@ export const en = {
   "create.empty": "Write the objects as YAML, or insert an example.",
   "create.inOrder": "In the order written",
   "create.inOrderHint":
-    "The review shows the order Zeabur creates them in: config files, secrets, disks and service accounts first, then Services, then workloads, then the rest.",
+    "The review shows the order they are created in: config files, secrets, disks, and service accounts first, then Services, then workloads, then the rest.",
   "create.docLine": (document: number, line: number) => `Document ${document}, line ${line}`,
   "create.docLineField": (document: number, line: number, field: string) =>
     `Document ${document}, line ${line}, ${field}`,
   "create.showInYaml": "Show in YAML",
   "create.notes": (n: number) => plural(n, "note", "notes"),
   "create.found.rights": (kind: string, project: string) =>
-    `Your rights don't seem to allow creating ${kind} in ${project}. The review asks the cluster.`,
+    `Your permissions don't seem to allow creating ${kind} in ${project}. The review asks the cluster.`,
   "create.planOne": (kind: string, name: string) => `Create ${kind} ${name}`,
   "create.planMany": (n: number, project: string) => `Create ${n} objects in ${project}`,
   "create.createsMany": (n: number, list: string) =>
@@ -2613,7 +2624,7 @@ export const en = {
   // What an apply that stopped part way had done
   "effects.title": (title: string) => `Not finished: ${title}`,
   "effects.unknownTitle": (title: string) => `Can't tell if applied: ${title}`,
-  "effects.unknown": "Zeabur didn't respond, so this change may or may not be applied.",
+  "effects.unknown": "There was no response, so this change may or may not be applied.",
   "effects.list": "What was done",
   "effects.done.create": "Created",
   "effects.done.patch": "Changed",
@@ -2628,10 +2639,10 @@ export const en = {
   "effects.uncertain.delete": "Deletion may have been requested",
   "effects.uncertain.write": "May have been written",
   "effects.uncertainNext":
-    "The connection dropped before the cluster answered. A new review reads it from the cluster again.",
+    "The connection dropped before the cluster answered. A new review reads the object from the cluster again.",
   "effects.notSent": (names: string[]) => `Not started: ${names.join(", ")}`,
-  "effects.review": "Review what is left",
-  "effects.others": "Go on without it",
+  "effects.review": "Review what's left",
+  "effects.others": "Skip and continue",
   "effects.left.create": (names: string) => `Create ${names}.`,
   "effects.left.change": (names: string) => `Change ${names}.`,
   "effects.left.delete": (names: string) => `Delete ${names}.`,
@@ -2646,9 +2657,9 @@ export const en = {
   "effects.now.replaced": (name: string) =>
     `${name} was deleted and created again after your review. Check that this plan still fits the new one.`,
   "effects.now.exists": (name: string) =>
-    `${name} is in the cluster now, but the cluster doesn't say whether you or someone else created it. Look at it first, and leave it out here if it is what you want.`,
+    `${name} is in the cluster now, but it's unclear whether you or someone else created it. Check it first, and leave it out here if it's what you want.`,
   "effects.now.unsure": (name: string) =>
-    `${name} is not as it was when you reviewed it, and the cluster doesn't say whether your change or someone else's did that. Check it before you apply again.`,
+    `${name} has changed since your review, but it's unclear whether your change or someone else's caused it. Check it before applying again.`,
   "effects.now.unread": (name: string) =>
     `There is still no way to tell whether the change to ${name} reached the cluster.`,
   "plan.replanned": "Something changed after you reviewed this. Review it again.",
@@ -2687,7 +2698,7 @@ export const en = {
   "plan.showAll": (n: number) => `Show all ${n}`,
   "plan.ownedChoice": "Delete with the service",
   "plan.ownedChoiceHint":
-    "Zeabur selected the objects it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
+    "The objects Zeabur OSS created are selected. Before you select others, check that no app uses them, for example through the Kubernetes API.",
   "plan.namedDisks": "Other disks with a matching name",
   "plan.namedDisksHint":
     "They aren't in use here and may hold the data of an older database or store of the same name. Select a disk to delete it too.",
@@ -2725,15 +2736,15 @@ export const en = {
   "plan.fact.downBriefly": "down briefly",
   "plan.fact.stops": "stops serving",
   "plan.outcome.stops.label": "Stop serving",
-  "plan.outcome.stops.count": (n: number) => `${n} stop serving`,
+  "plan.outcome.stops.count": (n: number) => `${n} ${n === 1 ? "stops" : "stop"} serving`,
   "plan.outcome.down.label": "Down while restarting",
   "plan.outcome.down.count": (n: number) => `${n} down briefly`,
   "plan.outcome.rolls.label": "Replaced one at a time",
   "plan.outcome.rolls.count": (n: number) => `${n} replaced one at a time`,
   "plan.outcome.starts.label": "Start",
-  "plan.outcome.starts.count": (n: number) => `${n} start`,
+  "plan.outcome.starts.count": (n: number) => `${n} ${n === 1 ? "starts" : "start"}`,
   "plan.outcome.up.label": "Stay up",
-  "plan.outcome.up.count": (n: number) => `${n} stay up`,
+  "plan.outcome.up.count": (n: number) => `${n} ${n === 1 ? "stays" : "stay"} up`,
   "plan.effect.recreate": "Stops every replica, then starts new ones",
   "plan.effect.onDelete": "Waits until its replicas are deleted",
   "plan.effect.dataStays": "Data stays on its disk",
@@ -2743,21 +2754,22 @@ export const en = {
     n === 1
       ? "Data on the disk stays."
       : `Data stays on the disks of the ${n} services that have one.`,
-  "plan.cost.undo": "Once applied, Undo in the notification scales back.",
+  "plan.cost.undo":
+    "After applying the change, select Undo in the notification to restore the previous replica count.",
   "risk.interrupts": (names: string, n: number) =>
     `${names} may be down briefly while ${n === 1 ? "its" : "their"} replicas are replaced.`,
   "risk.scaleToZero": (names: string, n: number) =>
     `${names} ${n === 1 ? "stops" : "stop"}: nothing serves ${n === 1 ? "it" : "them"} until scaled up again.`,
   "risk.deletesKeys": "A deleted value can't be restored here.",
   "risk.rollback":
-    "Changes to the image, variables, resources and other settings made after that revision are undone.",
+    "Changes to the image, variables, resources, and other settings made after that revision are undone.",
   "risk.storage":
     "A disk can't shrink once it grows, and changing its mount path replaces the replicas.",
   "risk.removesDomain": "Requests to a removed domain no longer reach this project.",
-  "risk.opensPort": "Anyone on the internet can connect to it, without a password from Zeabur.",
+  "risk.opensPort": "Anyone on the internet can connect to it without a password from Zeabur OSS.",
   "risk.deletes": "Deleting can't be undone.",
   "warn.rightsMissing": (rights: string) =>
-    `You don't have the rights this change needs (${rights}), so the cluster may refuse it. Ask a cluster administrator for these rights.`,
+    `You don't have the permissions this change needs (${rights}), so the cluster may refuse it. Ask a cluster administrator for them.`,
   "warn.podSecurity": (names: string, count: number, level: string, before: boolean) =>
     before
       ? `${names} already fell short of the ${level} security standard before this change.`
@@ -2772,15 +2784,15 @@ export const en = {
   "warn.cleanupSkipped":
     "These objects' controllers can't clean up what they made outside the cluster, such as a backup in object storage or a cloud disk.",
   "warn.kubernetesFinalizers":
-    "Some of these finalizers are Kubernetes' own, and their controller is still running. They usually stay because a replica still uses the disk or a node is down, so deal with that replica or node first. Removing them can leave a volume or disk behind.",
+    "Some of these finalizers belong to Kubernetes, and their controller is still running. They usually stay because a replica still uses the disk or a server is down. Deal with that replica or server first. Removing the finalizers can leave a PersistentVolume or disk behind.",
   "warn.restartNeeded": (names: string) => `Takes effect after a restart: ${names}.`,
   "warn.reloaderRestarts": (names: string) => `Reloader restarts ${names}.`,
   "warn.reloaderMayRestart": (names: string) =>
     `Reloader restarts ${names}, if it runs in this cluster.`,
   "warn.someNodes": (name: string, others: string, selected: boolean) =>
     selected
-      ? `${name} doesn't run on this cluster's ${others} nodes; its replicas run on the other nodes only.`
-      : `${name} doesn't run on this cluster's ${others} nodes, and some of its replicas don't pick nodes by architecture; they can land on those nodes and fail to start.`,
+      ? `${name} doesn't run on this cluster's ${others} servers. Its replicas run on the other servers only.`
+      : `${name} doesn't run on this cluster's ${others} servers, and some of its replicas don't pick servers by architecture. They can land on those servers and fail to start.`,
   "warn.tlsHostChanged": (host: string, route: string) =>
     `${route} lists the old host for HTTPS; ${host} needs a new certificate.`,
   "warn.httpsCertificate": (host: string, issuer: string) =>
@@ -2790,13 +2802,13 @@ export const en = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
-    "Unable to read the nodes: the build limits were not checked against the largest node.",
+    "Couldn't read the servers, so the build limits weren't checked against the largest one.",
   "warn.networkPolicyUnknown":
     "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
     `${workload} reads config files or secrets: a rollback leaves their contents as they are.`,
   "warn.storageClassUnknown": (claim: string) =>
-    `Unable to read the disk's StorageClass (${claim}): the cluster decides whether it can grow.`,
+    `Couldn't read the StorageClass of the disk (${claim}). The cluster decides whether it can grow.`,
   "warn.readWriteOnceShared": (workload: string) =>
     `${workload} runs several replicas, but the disk can be used on one server only. Replicas on other servers won't start.`,
   "warn.readWriteOncePodShared": (workload: string) =>
@@ -2817,17 +2829,17 @@ export const en = {
   "warn.staysDatabase": (object: string, database: string) =>
     `${object} stays: ${database} uses it.`,
   "warn.madeUnlisted":
-    "You can't list everything Zeabur made for this database, so some objects may stay. Ask a cluster administrator to delete what is left.",
+    "You don't have permission to list all the objects created for this database, so some may stay. Ask a cluster administrator to delete what's left.",
   "warn.podReplaced": (pod: string, owner: string) =>
     `${owner} starts a new replica in place of ${pod}.`,
   "warn.claimDataDeleted": (claim: string, _volume: string) =>
     `The files on disk ${claim} are deleted with it.`,
   "warn.claimDataRetained": (claim: string, volume: string) =>
-    `The files on disk ${claim} are not deleted. They stay in the cluster as ${volume} until an administrator removes them.`,
+    `The files on disk ${claim} aren't deleted. They stay in the cluster as ${volume} until an administrator removes them.`,
   "warn.claimDataUnlessRetained": (claim: string) =>
-    `The files on disk ${claim} are deleted with it. If the cluster is set to keep them, an administrator can still recover them.`,
+    `The files on disk ${claim} are deleted with it. If the cluster is set to keep them, a cluster administrator can still recover them.`,
   "warn.stillUsed": (name: string, names: string, count: number) =>
-    `${names} still ${count === 1 ? "reads" : "read"} ${name}: new replicas will not start without it.`,
+    `${names} still ${count === 1 ? "reads" : "read"} ${name}: new replicas won't start without it.`,
   "warn.claimStillMounted": (name: string, names: string, count: number) =>
     `${names} still ${count === 1 ? "mounts" : "mount"} the disk (${name}): Kubernetes removes it once no replica uses it.`,
   "warn.ingressOpened": (names: string, count: number) =>
@@ -2867,7 +2879,7 @@ export const en = {
   "confirm.reloaderRestarts": (names: string, count: number) =>
     `Reloader then restarts ${names} with the new ${count === 1 ? "value" : "values"}.`,
   "confirm.reloaderMayRestart": (names: string, count: number) =>
-    `${names} ${count === 1 ? "is" : "are"} set to restart with Reloader; Zeabur can't see whether it runs in this cluster.`,
+    `${names} ${count === 1 ? "is" : "are"} set to restart with Reloader. Can't tell whether Reloader runs in this cluster.`,
   "confirm.configReloadOn": (name: string) =>
     `${name} restarts when a config file or secret it reads changes. Nothing restarts now.`,
   "confirm.securityRestricted": (name: string) =>
@@ -2879,12 +2891,13 @@ export const en = {
   "security.about.restricted":
     "Runs as a non-root user and can't gain privileges. An image that runs as root, such as nginx:latest, won't start; use an unprivileged one, such as nginxinc/nginx-unprivileged.",
   "security.aboutBuilt":
-    "Runs as a non-root user and can't gain privileges. Railpack builds run as user 1000; a Dockerfile needs a numeric user other than root, such as USER 1000.",
-  "security.about.baseline": "May run as root, but still can't reach the host or gain privileges.",
+    "Runs as a non-root user and can't gain privileges. Images built with Railpack run as user 1000. A Dockerfile needs a numeric user other than root, such as USER 1000.",
+  "security.about.baseline":
+    "May run as root, but still can't access the server or gain privileges.",
   "security.picked.restricted": (user: string) =>
-    `The image runs as user ${user}, so Zeabur chose Strict.`,
+    `Strict was selected because the image runs as user ${user}.`,
   "security.picked.baseline":
-    "The image runs as root or names its user, so Zeabur chose Compatible.",
+    "Compatible was selected because the image runs as root or specifies a user by name.",
   "security.projectRestricted":
     "This project allows only Strict services, so a Compatible one won't start. Ask an admin to set the project's Pod Security level to baseline.",
   "confirm.configReloadOff": (name: string) =>
@@ -2894,7 +2907,7 @@ export const en = {
   "confirm.alsoAffects": (names: string) => `Also affects ${names}.`,
   "confirm.addDomain": (host: string, service: string) => `Serve ${service} at ${host}.`,
   "confirm.port": (service: string, from: number, to: number) =>
-    `${service} moves from port ${from} to ${to}: its container port, health checks and PORT change, and its private addresses send traffic to ${to}.`,
+    `${service} moves from port ${from} to ${to}: its container port, health checks, and PORT change, and its private addresses send traffic to ${to}.`,
   "confirm.image": (service: string, from: string, to: string) =>
     `The image of ${service} changes from ${from} to ${to}.`,
   "confirm.imageTo": (service: string, to: string) => `The image of ${service} changes to ${to}.`,
@@ -2925,12 +2938,12 @@ export const en = {
   "confirm.removeDomain": (host: string, route: string) =>
     `Requests to ${host} no longer go through the route ${route}.`,
   "confirm.rollback": (revision: number) =>
-    `Changes to the image, variables, resources and other settings made after revision ${revision} are undone.`,
+    `Changes to the image, variables, resources, and other settings made after revision ${revision} are undone.`,
   "confirm.notRolledBack": "A rollback leaves config file and secret contents as they are.",
   "confirm.noShrink": "A disk can't shrink after it grows.",
   "confirm.addVolume": (size: string, service: string) => `${service} gets a new ${size} disk.`,
   "confirm.addVolumeIn": (size: string, service: string, container: string) =>
-    `${service} gets a new ${size} volume, mounted in its container ${container}.`,
+    `${service} gets a new ${size} disk mounted in its container ${container}.`,
   "confirm.moveMount": (service: string, from: string, to: string) =>
     `Move ${service}'s mount from ${from} to ${to}.`,
   "confirm.readOnly": (path: string, service: string) => `Make ${path} read-only in ${service}.`,
@@ -2971,9 +2984,9 @@ export const en = {
     `Resources of ${service}: ${pairs.map(([label, value]) => `${label} ${value}`).join(", ")}.`,
   "confirm.pullSecrets": (name: string, logins: string) =>
     `${name} pulls its images with ${logins}.`,
-  "confirm.noPullSecrets": (name: string) => `${name} pulls its images without a registry login.`,
-  "confirm.yamlAsIs":
-    "Zeabur writes the YAML as it is: every field you changed takes effect at once.",
+  "confirm.noPullSecrets": (name: string) =>
+    `${name} pulls its images without an image registry login.`,
+  "confirm.yamlAsIs": "The YAML is saved as written. Every field you changed takes effect at once.",
   "confirm.create": (kind: string, name: string) => `Create ${kindInSentence(kind)} ${name}.`,
   "confirm.scheduleTask": (name: string, service: string) =>
     `Add scheduled task ${name}. It runs the command in a new container copied from ${service}. ${service} doesn't restart.`,
@@ -2992,7 +3005,7 @@ export const en = {
   "confirm.publicPortExternal": (port: string, name: string, external: number) =>
     `Open port ${port} of ${name} to the internet through external port ${external}.`,
   "confirm.publicPortOff": (port: string, name: string) =>
-    `Close port ${port} of ${name}. Clients outside the cluster can no longer connect to it.`,
+    `Stop opening port ${port} of ${name} to the internet. Clients outside the cluster can no longer connect through it.`,
   "confirm.envImportOff": (kind: string, name: string, service: string) =>
     `${service} stops reading the keys of ${kindInSentence(kind)} ${name}. Its replicas restart.`,
   "confirm.basicAuth": (route: string) =>
@@ -3013,18 +3026,18 @@ export const en = {
     `Only ${list} can open the domains of Ingress ${route}. Any other address gets 403 Forbidden.`,
   "confirm.ipAllowOff": (route: string) => `Anyone can open the domains of Ingress ${route} again.`,
   "confirm.egressLimit": (name: string, list: string) =>
-    `${name} can connect only to ${list}, this project and DNS.`,
+    `${name} can connect only to ${list}, this project, and DNS.`,
   "confirm.egressLimitNone": (name: string) => `${name} can connect only to this project and DNS.`,
   "confirm.egressLimitOff": (name: string) => `${name} can connect anywhere again.`,
   "confirm.maintenance": (host: string) =>
     `Show the maintenance page on ${host}. The service keeps running.`,
   "confirm.maintenanceOff": (host: string) => `Send visitors of ${host} to the service again.`,
   "confirm.copyS3Keys": (name: string, destination: string) =>
-    `Copy the keys of ${destination} into secret ${name}.`,
+    `Create secret ${name} with keys copied from storage location ${destination}.`,
   "confirm.createBuiltServiceUpload": (name: string) =>
-    `Create service ${name} and the build that runs the folder you uploaded.`,
+    `Create service ${name} and set up a build from the folder you uploaded.`,
   "confirm.createBuiltServiceGit": (name: string) =>
-    `Create service ${name} and the build that runs your repository.`,
+    `Create service ${name} and set up a build from your repository.`,
   "confirm.compose": (hosts: string[]) =>
     hosts.length > 0
       ? `Create the services in the Compose file. Anyone on the internet can open ${hosts.join(", ")}.`
@@ -3043,7 +3056,7 @@ export const en = {
       ? `${name} then accepts and sends only what this and other policies allow; the cluster blocks the rest.`
       : "The cluster then blocks all traffic that no connection rule allows.",
   "confirm.isolatesProject":
-    "Other projects can then no longer reach this project's services. Services in this project and Zeabur's components still can.",
+    "Other projects can then no longer reach this project's services. Services in this project and Zeabur OSS components can still reach them.",
   "confirm.delete": (name: string) => `Delete ${name}. This can't be undone.`,
   "confirm.deleteDatabase": (name: string) =>
     `Delete ${name} and its data for good. Backups in object storage are kept.`,
@@ -3064,7 +3077,7 @@ export const en = {
   "action.makeStrict": "Make Strict",
   "action.makeCompatible": "Make Compatible",
   "action.addDomain": "Add domain",
-  "action.renameDomain": "Rename domain",
+  "action.renameDomain": "Change domain",
   "action.removeDomain": "Remove domain",
   "action.rollback": (revision: number) => `Roll back to revision ${revision}`,
   "action.grow": (size: string) => `Grow to ${size}`,
@@ -3077,7 +3090,8 @@ export const en = {
   "action.saveVolumes": "Save disks",
   "action.saveHealthChecks": "Save health checks",
   "action.scale": (replicas: number) => `Scale to ${replicas}`,
-  "action.scaleMany": (n: number) => `Scale ${n} services`,
+  "action.scaleMany": (n: number) =>
+    `Change replica counts for ${n} ${n === 1 ? "service" : "services"}`,
   "action.restartMany": (n: number) => `Restart ${n} services`,
   "action.pause": "Pause",
   "action.resume": "Resume",
@@ -3100,7 +3114,7 @@ export const en = {
   "action.startMaintenance": "Start maintenance",
   "action.endMaintenance": "End maintenance",
   "action.showErrorPages": "Show error pages",
-  "action.hideErrorPages": "Remove error pages",
+  "action.hideErrorPages": "Turn off error pages",
   "action.limitAddresses": "Limit addresses",
   "action.removeLimit": "Remove limit",
   "action.delete": "Delete",
@@ -3109,7 +3123,7 @@ export const en = {
   "toast.view": "View",
   "toast.undo": "Undo",
   "toast.undone": "Undone",
-  "undo.scaleUp": (n: number) => `Scale ${n} services back up`,
+  "undo.scaleUp": (n: number) => `Scale ${plural(n, "service", "services")} back up`,
   "undo.scaleBack": (n: number) => `Scale ${n} services back`,
   "undo.many": (n: number) => `Undo ${n} changes`,
   "toast.managed": (tool: string) => `Managed by ${tool}`,
@@ -3134,7 +3148,7 @@ export const en = {
   "title.uptimeOn": (host: string) => `Check whether ${host} answers`,
   "title.uptimeOff": (host: string) => `Stop checking ${host}`,
   "yaml.editSecret":
-    "Values under data are base64-encoded, and stringData is not accepted. To type plain text, edit the secret from a service's variables.",
+    "Values under data are base64-encoded, and stringData isn't accepted. To type plain text, edit the secret from a service's variables.",
   "title.editYaml": (name: string) => `Edit ${name}`,
   "title.delete": (kind: string, name: string) => `Delete ${kind} ${name}`,
   "yaml.delete": "Delete",
@@ -3156,7 +3170,7 @@ export const en = {
   "deployments.rollbackTo": "Roll back to this version",
   "deployments.rollback": "Roll back",
   "deployments.seeLogs": "View logs",
-  "releases.noneTask": "Jobs and CronJobs keep no releases.",
+  "releases.noneTask": "Jobs and CronJobs don't keep deployment history.",
   "releases.current": "in use",
   "releases.compare": "Compare",
   "form.compute": "Compute",
@@ -3175,19 +3189,19 @@ export const en = {
     `Measured use suggests reserving ${[cpu, memory].filter(Boolean).join(" and ")}.`,
   "form.useSuggestion": "Use suggestion",
   "form.measuring":
-    "Zeabur is measuring this service's use. A suggestion for the reserved amounts shows here after it runs for a while.",
-  "form.notMeasured":
-    "Zeabur can suggest the reserved amounts after it measures this service's use.",
+    "This service's usage is being measured. Suggested reserves appear here after the service runs for a while.",
+  "form.notMeasured": "Suggested reserves are available after this service's usage is measured.",
   "form.startMeasuring": "Start measuring",
-  "form.largestNode": (cores: string, memory: string) => `Largest node: ${cores} cores, ${memory}`,
+  "form.largestNode": (cores: string, memory: string) =>
+    `Largest server: ${cores} ${Number(cores) === 1 ? "core" : "cores"}, ${memory}`,
   "form.outOfMemory":
-    "The container last stopped because it went over its memory maximum. Raise the maximum if this happens again.",
+    "The container last stopped because it ran out of memory. If its usage keeps reaching the maximum, raise the maximum.",
   "form.outOfMemoryAt": (ago: string) =>
-    `The container last stopped because it went over its memory maximum (${ago}). Raise the maximum if this happens again.`,
+    `The container last stopped because it ran out of memory (${ago}). If its usage keeps reaching the maximum, raise the maximum.`,
   "form.aboveRequestCpu": (used: string, request: string) =>
-    `The busiest replica uses ${used}, more than the ${request} reserved. It may get less CPU when the node is busy.`,
+    `The busiest replica uses ${used}, more than the ${request} reserved. It may get less CPU when the server is busy.`,
   "form.aboveRequestMemory": (used: string, request: string) =>
-    `The busiest replica uses ${used}, more than the ${request} reserved. When the node runs low on memory, it is among the first to be stopped.`,
+    `The busiest replica uses ${used}, more than the ${request} reserved. When the server runs low on memory, it is among the first to be stopped.`,
   "form.badQuantity": "Enter an amount such as 0.25 cores or 512 MiB.",
   "form.badReplicas": "Enter a whole number from 0 to 1000.",
   "form.badNumber": "Enter a whole number above 0.",
@@ -3195,7 +3209,8 @@ export const en = {
   "form.probe.liveness": "Restart check",
   "form.probe.startup": "Startup check",
   "form.probeEffect.readiness": "Traffic goes only to replicas that pass.",
-  "form.probeEffect.liveness": "The cluster restarts a container that keeps failing.",
+  "form.probeEffect.liveness":
+    "The cluster restarts a container if it repeatedly fails this check.",
   "form.probeEffect.startup": "Holds the other checks until the app has started.",
   "form.probeCheck": "Check",
   "form.probeNone": "None",
@@ -3211,7 +3226,8 @@ export const en = {
   "form.requestAboveLimit": "The reserved amount can't be more than the maximum.",
   "form.computeBlocked": "Fix compute to save.",
   "form.readOnly": "Read-only",
-  "form.statefulVolumes": "The disks of a StatefulSet are set when it is created.",
+  "form.statefulVolumes":
+    "A StatefulSet's disks are set at creation. You can't add or remove them later.",
   "form.advanced": "Advanced",
   "form.claimName": "Disk name",
   "form.claimNameHint": "Creates a new disk. The name must not be in use already.",
@@ -3239,12 +3255,12 @@ export const en = {
   "vars.moveExpands":
     "Kubernetes expands $(…) and $$ only in a plain variable, so this value can't move.",
   "vars.moveReading": "Reading the secret's keys…",
-  "vars.moveUnread": "Can't read this secret's keys, so the variable can't move into it.",
+  "vars.moveUnread": "Couldn't read this secret's keys, so the variable can't move into it.",
   "vars.secretExists": "A secret with this name already exists. Choose it above.",
   "vars.keyTaken": "Another variable or change already uses this key. Choose another key.",
   "vars.badSecretName":
-    "Use lowercase letters, digits, hyphens and dots, and start and end with a letter or digit.",
-  "vars.badKey": "Use letters, digits, hyphens, underscores and dots.",
+    "Use lowercase letters, digits, hyphens, and dots, and start and end with a letter or digit.",
+  "vars.badKey": "Use letters, digits, hyphens, underscores, and dots.",
   "vars.overriddenByEnv": "Not used: a variable set on the service has this name.",
   "vars.overriddenBy": (source: string) => `Not used: ${source}, read later, has this name.`,
   "vars.dotenv": "Variables as .env",
@@ -3255,7 +3271,7 @@ export const en = {
   "vars.blocked": (n: number) => `Fix ${plural(n, "name", "names")} to save.`,
   "vars.state.added": "New",
   "vars.state.changed": "Changed",
-  "vars.state.removed": "Removed",
+  "vars.state.removed": "Pending removal",
   "vars.undo": "Undo",
   "vars.editConfig": "Edit config file",
   "vars.editSecret": "Edit secret",
@@ -3265,7 +3281,7 @@ export const en = {
   "vars.done": "Done",
   "vars.keyNamed": (key: string) => `Key ${key}`,
   "vars.editNamed": (name: string) => `Edit ${name}`,
-  "vars.elsewhere": "From config files, secrets and the system",
+  "vars.elsewhere": "From config files, secrets, and the system",
   "vars.dotenvMulti":
     "This service has several containers, so its variables are edited in the list.",
   "vars.moveNamed": (name: string) => `Move ${name} to a secret`,
@@ -3274,7 +3290,7 @@ export const en = {
   "vars.problem.empty": "Enter a name.",
   "vars.problem.invalid": "Use letters, digits, _, - and ., not starting with a digit.",
   "vars.problem.duplicate": "Another variable has this name.",
-  "vars.problem.taken": "A config file, secret or Kubernetes already sets this name.",
+  "vars.problem.taken": "A config file, secret, or Kubernetes already sets this name.",
   "vars.editThere": "Change it where it is kept",
   "vars.inSecret": (secret: string, key: string) => `${key} in secret ${secret}`,
   "vars.fromDatabase": (database: string) => `From database ${database}`,
@@ -3285,8 +3301,8 @@ export const en = {
   "vars.field.podName": "The replica's name",
   "vars.field.namespace": "The project's Namespace",
   "vars.field.podIP": "The replica's IP address",
-  "vars.field.hostIP": "The node's IP address",
-  "vars.field.nodeName": "The node's name",
+  "vars.field.hostIP": "The server's IP address",
+  "vars.field.nodeName": "The server's name",
   "vars.field.serviceAccount": "The replica's service account",
   "vars.field.cpuLimit": "The CPU maximum",
   "vars.field.memoryLimit": "The memory maximum",
@@ -3307,18 +3323,19 @@ export const en = {
   "data.key": "Key",
   "data.readers": "Read by",
   "reload.switch": "Restart when its config files or secrets change",
-  "reload.hint": "Until it restarts, the service keeps using the old files and secrets.",
+  "reload.hint": "Restart the service yourself for it to read the new files and secrets.",
   "reload.on": "The service restarts, whoever makes the change.",
   "reload.notInstalled":
     "Reloader isn't installed in this cluster, so nothing restarts yet. Ask a cluster administrator to install Stakater Reloader.",
   "reload.stopped":
-    "Reloader is installed but not running, so nothing restarts until it runs again.",
+    "Reloader is installed but isn't running. Changes won't restart the service until Reloader runs again.",
   "reload.how": "How it works",
   "reload.mechanism":
     "Stakater Reloader, running in the cluster, restarts it. This setting is the annotation reloader.stakater.com/auto on the workload; it restarts nothing by itself.",
   "reload.named": (names: string) =>
-    `Its annotations also name ${names}, which restart it whether this is on or not.`,
-  "reload.unknown": "Your rights aren't enough to check whether Reloader runs in this cluster.",
+    `The service's annotations also list ${names}. Changes to those items restart the service even when this setting is off.`,
+  "reload.unknown":
+    "You don't have permission to check whether Reloader is running in this cluster.",
   "reload.running": "Reloader runs in this cluster.",
   "data.show": (key: string) => `Show the value of ${key}`,
   "data.hide": (key: string) => `Hide the value of ${key}`,
@@ -3329,7 +3346,7 @@ export const en = {
   "net.addDomain": "Add domain",
   "net.addDomainLater": "The domain takes effect after you click Review changes and apply them.",
   "net.addDomainBody": "Use this domain, or replace it with your own.",
-  "net.wholeDomain": "Enter a full domain, such as app.example.com",
+  "net.wholeDomain": "Enter a full domain, such as app.example.com.",
   "net.menu.copy": "Copy domain",
   "net.domain": "Domain",
   "net.routeKind": "Route",
@@ -3380,7 +3397,7 @@ export const en = {
   "gap.title.dangling-route": (who: string, _n: number) =>
     `Requests to ${who} don't reach a service`,
   "gap.why.dangling-route":
-    "The route names a service, port or Gateway that doesn't exist, or no Gateway has accepted it",
+    "The route names a service, port, or Gateway that doesn't exist, or no Gateway has accepted it",
   "gap.title.database-without-backup": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no backups`,
   "gap.why.database-without-backup":
@@ -3427,12 +3444,12 @@ export const en = {
     `${who} ${n === 1 ? "has" : "have"} no backups`,
   "gap.why.volume-without-backup":
     "If the disk fails or data is deleted by mistake, it can't be restored",
-  "gap.nodeWarnings": (n: number) => `Show ${plural(n, "warning", "warnings")}`,
+  "gap.nodeWarnings": (n: number) => `View ${plural(n, "warning", "warnings")}`,
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",
   "gap.openSettings": "Open settings",
   "fix.warnRestricted": (project: string) => `Add the warn label to ${project}`,
-  "gap.unreadable": "Some checks need rights you don't have.",
+  "gap.unreadable": "You don't have permission to run some checks.",
   "reach.title": "Connection rules",
   "reach.addPolicy": "Add rule",
   "reach.isolate": "Isolate this service",
@@ -3449,7 +3466,7 @@ export const en = {
   "reach.cni": "Whether these rules are enforced depends on the cluster's network plugin (CNI).",
   "reach.allowed": "Allowed projects",
   "reach.noneTicked": "With nothing ticked, no other project can connect",
-  "reach.noOthers": "There is no other project yet, so no project can connect",
+  "reach.noOthers": "There are no other projects yet. Services in this project can still connect.",
   "reach.others": (n: number, s: string) =>
     `${n === 1 ? "Another network rule stays" : `${n} other network rules stay`} as written: ${s}. ${n === 1 ? "It" : "They"} can still decide who reaches a service.`,
   "reach.noRestart": "Nothing restarts",
@@ -3483,7 +3500,7 @@ export const en = {
   "reach.service": "Service",
   "reach.via": "Rule",
   "reach.allow": "Allow",
-  "reach.noMatch": "No service matches.",
+  "reach.noMatch": "No services match.",
   "vuln.label": "Known vulnerabilities",
   "vuln.unscanned": (containers: string) => `Not scanned: ${containers}`,
   "vuln.severity.critical": "Critical",
@@ -3586,13 +3603,13 @@ export const en = {
   "dataBackups.none": "No backup",
   "dataBackups.waiting": "No backup has finished yet",
   "dataBackups.unknown": "Can't tell",
-  "dataBackups.unsupported": "Zeabur can't back this up",
+  "dataBackups.unsupported": "Can't back up this database",
   "dataBackups.failing": "New backups are failing",
   "dataBackups.inProject": "Copied by the whole-project backup",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
   "dataBackups.noMatch": "No databases or disks match",
-  "dataBackups.unread": "Not every backup could be read, so some may be missing or unknown.",
+  "dataBackups.unread": "Couldn't read every backup, so some may be missing or unknown.",
   "dataBackups.outage": (place: string) => `Backups to ${place} are failing`,
   "dataBackups.since": (time: string) => `Nothing new has been saved since ${time}.`,
   "dataBackups.affects": (names: string) => `Affects ${names}.`,
@@ -3603,11 +3620,11 @@ export const en = {
   "dataBackups.notBackedUp": "The whole project isn't backed up",
   "dataBackups.wholeNone": "If the project is deleted by mistake, it can't be restored.",
   "dataBackups.canRestoreTo": (time: string) => `Can be restored to ${time}`,
-  "dataBackups.wholeFailed": "The last backup failed.",
-  "dataBackups.holds": "Includes services, settings and domains.",
-  "dataBackups.holdsDisks": "Includes services, settings, domains and the files on disks.",
+  "dataBackups.wholeFailed": "The last backup didn't fully succeed.",
+  "dataBackups.holds": "Includes services, settings, and domains.",
+  "dataBackups.holdsDisks": "Includes services, settings, domains, and the files on disks.",
   "dataBackups.holdsBut": (names: string) =>
-    `Includes services, settings and domains, but not the files of ${names}.`,
+    `Includes services, settings, and domains, but not the files of ${names}.`,
   "dataBackups.databasesApart": "Restore databases on their own rows.",
   "dataBackups.restoreProject": "Restore project",
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
@@ -3617,13 +3634,14 @@ export const en = {
   "restore.volume.checkNew": "You check the files on the new disk",
   "volumeRestore.noSnapshot": "No stored backup of this disk was found.",
   "backups.title": "Backups",
-  "backups.namespace": "All objects in the namespace",
+  "backups.namespace": "All objects in the project",
   "backups.unscheduled": "No schedule",
   "backups.none": "Not backed up",
-  "backups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
+  "backups.unreadable": (names: string) => `Can't tell: couldn't read ${names}`,
   "backups.noRun": "No backup yet",
   "backups.seeComponents": "Open components",
-  "backups.refused": (module: string) => `You don't have permission to read ${module}'s backups.`,
+  "backups.refused": (module: string) =>
+    `You don't have permission to read backups for ${module}. Ask a cluster administrator.`,
   "backups.settings": "Backup settings",
   "backups.settings.object": "Schedule",
   "backups.settings.provider": "Backup tool",
@@ -3635,17 +3653,17 @@ export const en = {
   "backups.failed": "Failed",
   "backups.running": "Running",
   "backups.unknown": "Unknown",
-  "backups.veleroVolumesNeedSnapshots": "volume data only with snapshots",
+  "backups.veleroVolumesNeedSnapshots": "disk data only with snapshots",
   "backups.volume.set": "Back up this disk",
   "backups.volume.body":
-    "This disk's files are copied to S3-compatible storage on a schedule. The keys and the repository password stay in a secret of this project, and the backups keep running without Zeabur.",
+    "This disk's files are copied to S3-compatible storage on a schedule. The keys and the repository password stay in a secret in this project, and backups keep running without Zeabur OSS.",
   "backups.volume.folderHint": (folder: string) => `${folder} when left empty.`,
   "backups.volume.keepLast": "Keep the newest",
   "backups.volume.keepDaily": "Keep daily, in days",
   "backups.volume.keepWeekly": "Keep weekly, in weeks",
   "backups.volume.problem.keep": "Whole numbers: 1 to 365 days, up to 100 newest, up to 520 weeks.",
   "backups.volume.password": (secret: string) =>
-    `Zeabur makes a repository password and keeps it in the secret ${secret}. Without it the backups can't be read, so keep a copy somewhere else.`,
+    `A repository password is generated and stored in the secret ${secret}. Without the password, you can't read the backups. Keep a copy somewhere else.`,
   "backups.volume.root":
     "The service runs as root, so its backups do too and can read every file of the disk.",
   "backups.volume.user": (user: number) =>
@@ -3653,15 +3671,15 @@ export const en = {
   "backups.volume.imageUser":
     "The service sets no user, so backups run as a non-root user and meet Strict security. They skip files that only the service's user may read: set a user in the service's security settings to include them.",
   "backups.volume.restricted":
-    "This project allows only Strict services and refuses replicas that run as root, but backups of this service run as root. Set the service to Strict, or ask an administrator to let the project allow Compatible services.",
+    "This project allows only Strict services and refuses replicas that run as root, but backups of this service run as root. Set the service to Strict, or ask a cluster administrator to let the project allow Compatible services.",
   "backups.volume.openSecurity": "Open security settings",
   "backups.volume.stop": "Stop backups",
   "backups.volume.planStop": (claim: string) => `Stop backups of ${claim}`,
   "backups.volume.stopSaid": (claim: string) =>
-    `${claim} is no longer backed up. The backups taken stay in the bucket, and so does the secret with the password that restores them.`,
+    `${claim} is no longer backed up. The backups taken stay in the bucket, and the secret with the restore password is kept too.`,
   "backups.volume.long": "This disk can't be backed up: its name is longer than 63 characters.",
   "backups.volume.notInstalled":
-    "This cluster can't back up disks yet. An administrator can install what it needs.",
+    "This cluster can't back up disks yet. Ask a cluster administrator to install the required components.",
   "backups.volume.openK8up": "Open the component",
   "backups.volume.planNow": (claim: string) => `Back up ${claim} now`,
   "backups.volume.keeps": (list: string) => `keeps ${list}`,
@@ -3690,7 +3708,8 @@ export const en = {
   "volumeRestore.name": "New disk name",
   "volumeRestore.sameAs": (size: string, storageClass: string) =>
     `Same size and storage class as the original: ${size}, ${storageClass}.`,
-  "volumeRestore.badName": "Lowercase letters, digits and hyphens, and not the original's name.",
+  "volumeRestore.badName":
+    "Use 1 to 63 lowercase letters, digits, or hyphens. Start and end with a letter or digit, and don't reuse the original disk's name.",
   // Cluster → Backups (Velero)
   "cluster.backups": "Backups",
   "clusterBackups.what": "the cluster's backups",
@@ -3707,8 +3726,9 @@ export const en = {
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
   "clusterBackups.verdict.unknown": "Can't tell whether backups are running.",
-  "clusterBackups.sizeUnknown": "Can't tell the size: a volume backup couldn't be read",
-  "clusterBackups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
+  "clusterBackups.sizeUnknown":
+    "Couldn't read the size of some disk backups, so the total size is unknown.",
+  "clusterBackups.unreadable": (names: string) => `Can't tell: couldn't read ${names}`,
   "clusterBackups.lastGood": "Last complete backup",
   "clusterBackups.coverage.title": "Backups by kind of data",
   "clusterBackups.coverage.data": "Data",
@@ -3718,7 +3738,7 @@ export const en = {
   "clusterBackups.coverage.databasesMethod":
     "Database backups to S3. No K8up or Velero needed. Set up in each database's Backups tab.",
   "clusterBackups.coverage.perDatabase": "Shown on each database",
-  "clusterBackups.coverage.volumes": "Volumes",
+  "clusterBackups.coverage.volumes": "Disks",
   "clusterBackups.coverage.volumesMethod": "K8up, to S3. Turn on in the service's settings.",
   "clusterBackups.coverage.project": "Whole project",
   "clusterBackups.coverage.projectMethod": "Velero, to S3. Set up on this page.",
@@ -3730,7 +3750,7 @@ export const en = {
   "clusterBackups.cancel": "Cancel",
   "clusterBackups.bucket": "Bucket",
   "clusterBackups.endpoint": "Endpoint",
-  "clusterBackups.endpointHint": "Leave empty for AWS S3. For R2, B2 or MinIO, their S3 address.",
+  "clusterBackups.endpointHint": "Leave empty for AWS S3. For R2, B2, or MinIO, their S3 address.",
   "clusterBackups.awsS3": "AWS S3",
   "clusterBackups.folder": "Folder",
   "clusterBackups.folderHint": "Optional. Keeps these backups apart from other files.",
@@ -3755,20 +3775,20 @@ export const en = {
     "The storage refused the keys. Check the access key and what it may do.",
   "clusterBackups.locationProblem.notFound": "The bucket doesn't exist. Check its name.",
   "clusterBackups.locationProblem.unreachable":
-    "Velero couldn't connect to the storage. Check the endpoint and the network.",
+    "Velero can't reach the storage. Check the endpoint and the network.",
   "clusterBackups.locationProblem.other": "Velero couldn't use the storage. Its logs say why.",
   "clusterBackups.goesTo": "Goes to",
   "clusterBackups.lastRun": "Last run",
   "clusterBackups.noneYet": "None yet",
   "clusterBackups.noDefault": "No default location, so its backups fail",
-  "clusterBackups.locationUnread": "Can't tell where: a location couldn't be read",
-  "clusterBackups.scheduleUnread": "Can't tell when: a schedule couldn't be read",
-  "clusterBackups.historyUnread": "Can't tell: backups couldn't be read",
+  "clusterBackups.locationUnread": "Can't tell where: couldn't read a storage location",
+  "clusterBackups.scheduleUnread": "Can't tell when: couldn't read a schedule",
+  "clusterBackups.historyUnread": "Can't tell: couldn't read backups",
   "clusterBackups.locationGone": "Velero has no location by this name",
   "clusterBackups.checked": "checked",
   "clusterBackups.inside":
     "This endpoint looks like storage inside this cluster. If the cluster is lost, its backups go with it.",
-  "clusterBackups.problem.bucket": "3 to 63 lowercase letters, digits, dots and hyphens.",
+  "clusterBackups.problem.bucket": "3 to 63 lowercase letters, digits, dots, and hyphens.",
   "clusterBackups.problem.endpoint": "An http:// or https:// address.",
   "clusterBackups.problem.prefix": 'No spaces or "..".',
   "clusterBackups.problem.keys": "Both keys are needed.",
@@ -3784,9 +3804,9 @@ export const en = {
   "clusterBackups.wholeClusterHint": "Every project and namespace, including ones added later.",
   "clusterBackups.chosenProjects": "Chosen projects",
   "clusterBackups.chosenProjectsHint": "Only the projects you select.",
-  "clusterBackups.volumes": "Volumes",
-  "clusterBackups.fsOn": "Files in volumes are copied",
-  "clusterBackups.fsOff": "Objects only; files in volumes aren't copied",
+  "clusterBackups.volumes": "Disks",
+  "clusterBackups.fsOn": "Files on disks are copied",
+  "clusterBackups.fsOff": "Objects only; files on disks aren't copied",
   "clusterBackups.time": "Time",
   "clusterBackups.pickTime": "Choose a time",
   "clusterBackups.asSet": (words: string) => `As set: ${words}`,
@@ -3795,7 +3815,7 @@ export const en = {
   "clusterBackups.resume": "Resume",
   "clusterBackups.noSchedule": "No schedule yet. A daily backup kept for 7 days is a good start.",
   "clusterBackups.needLocation": "Set where backups go first.",
-  "clusterBackups.other": (name: string) => `${name}, set up outside Zeabur`,
+  "clusterBackups.other": (name: string) => `${name}, set up outside Zeabur OSS`,
   "clusterBackups.none": "No backups yet.",
   "clusterBackups.newest": (shown: number, total: number) => `The newest ${shown} of ${total}.`,
   "clusterBackups.now": "Back up now",
@@ -3807,10 +3827,10 @@ export const en = {
   "clusterBackups.errors": (n: number) => plural(n, "error", "errors"),
   "clusterBackups.warnings": (n: number) => plural(n, "warning", "warnings"),
   "clusterBackups.failure.locationUnavailable":
-    "Velero couldn't reach the backup location. Check the bucket, endpoint and keys.",
+    "Velero couldn't reach the backup location. Check the bucket, endpoint, and keys.",
   "clusterBackups.failure.invalid": "Velero refused the backup's settings.",
   "clusterBackups.failure.itemsFailed":
-    "Some objects or volume files weren't copied; the rest is saved. Velero's logs for this backup name each one.",
+    "Some objects or files on disks weren't copied. The rest is saved. Velero's logs for this backup name each one.",
   "clusterBackups.failure.other": "The backup failed.",
   "clusterBackups.problem.restoreNone": "Choose at least one namespace.",
   "clusterBackups.restoreGoneAction": "Restore deleted project",
@@ -3824,7 +3844,7 @@ export const en = {
   "clusterBackups.openOriginal": "Open original project",
   "clusterBackups.plan.copy": (source: string) => `Restore ${source} from backup`,
   "clusterBackups.copy.into": (source: string, into: string) =>
-    `The backup goes into a new project, ${into}, with its own copy of every service, volume and database. ${source} is not touched.`,
+    `The backup is restored to a new project, ${into}. ${source} stays as it is.`,
   "clusterBackups.copy.keep": (source: string) =>
     `The original project ${source} is kept. Delete it when you no longer need it.`,
   "clusterBackups.copy.webhooks": (source: string) =>
@@ -3885,20 +3905,22 @@ export const en = {
   "clusterBackups.cause.timesUnknown": (schedule: string) =>
     `Can't tell whether ${schedule} runs on time`,
   "clusterBackups.cause.data": (n: number) => `Backups fail in ${plural(n, "project", "projects")}`,
-  "clusterBackups.cause.unknown": "Some backups couldn't be read, so what is safe isn't known",
+  "clusterBackups.cause.unknown": "Couldn't read some backups, so it's unclear what's backed up",
   "clusterBackups.cause.waiting": "No backup has finished yet",
   "clusterBackups.cause.running": "Backing up",
   "clusterBackups.cause.ok": "Backups are running as planned",
   "clusterBackups.cause.next": (at: string) => `Next backup ${at}`,
-  "clusterBackups.cause.affects": (n: number) => `Affects ${plural(n, "project", "projects")}`,
-  "clusterBackups.cause.told": (channels: string) => `A notice goes to ${channels}`,
-  "clusterBackups.cause.nobody": "Nobody is told",
-  "clusterBackups.cause.toldUnknown": "Can't tell whether anyone is told",
+  "clusterBackups.cause.affects": (n: number) => `Affects ${plural(n, "project", "projects")}.`,
+  "clusterBackups.cause.affectsProjects": (n: number, names: string) =>
+    `Affects ${plural(n, "project", "projects")}: ${names}.`,
+  "clusterBackups.cause.told": (channels: string) => `A notice goes to ${channels}.`,
+  "clusterBackups.cause.nobody": "Nobody is notified.",
+  "clusterBackups.cause.toldUnknown": "Can't tell whether anyone is notified.",
   "clusterBackups.step.updateKeys": "Update the keys",
   "clusterBackups.step.checkLocation": "Check the location",
   "clusterBackups.step.addLocation": "Set a location",
   "clusterBackups.step.addSchedule": "Set a schedule",
-  "clusterBackups.step.resume": "Resume",
+  "clusterBackups.step.resume": "Resume backups",
   "clusterBackups.step.backupNow": "Back up now",
   "clusterBackups.step.openVelero": "Open Velero",
   "clusterBackups.step.details": "See why",
@@ -3913,14 +3935,14 @@ export const en = {
   "clusterBackups.table.deleted": "Deleted",
   "clusterBackups.table.none": "No backup to restore",
   "clusterBackups.table.partial": (at: string) => `${at}, some items missing`,
-  "clusterBackups.table.unread": "Couldn't be read",
+  "clusterBackups.table.unread": "Couldn't read",
   "clusterBackups.table.failed": "The last backup failed",
   "clusterBackups.table.failing": (names: string) => `Backups of ${names} fail`,
   "clusterBackups.table.findingDeleted": "Looking for deleted projects…",
   "clusterBackups.table.deletedUnread": (reason: string) =>
     `Couldn't look for deleted projects: ${reason}`,
   "clusterBackups.table.searched": (n: number, total: number) =>
-    `Deleted projects were looked for in the newest ${n} of ${total} backups.`,
+    `Searched the latest ${n} of ${total} backups for deleted projects.`,
   "clusterBackups.table.empty": "No projects yet.",
   "clusterBackups.form.backupGone": "This backup is gone. Choose another one.",
   "clusterBackups.form.chooseBackup": "Choose a backup",
@@ -3929,7 +3951,7 @@ export const en = {
   "clusterBackups.form.create": (into: string, source: string) =>
     `Make the new project ${into}; ${source} keeps running`,
   "clusterBackups.form.recreate": (source: string) => `Make ${source} again under its own name`,
-  "clusterBackups.form.copy": "Restore its services, settings and the files on its disks",
+  "clusterBackups.form.copy": "Restore its services, settings, and the files on its disks",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
   "clusterBackups.form.domains": "Domains stay on the original project",
@@ -3946,16 +3968,16 @@ export const en = {
   "clusterBackups.done.failed": (name: string) => `Restoring ${name} failed`,
   "clusterBackups.done.cron": "Scheduled jobs are paused",
   "clusterBackups.done.cronBody":
-    "So two projects don't run them both. Resume them in the new project when you are ready.",
+    "So the two projects don't run them both. Resume them in the new project when you're ready.",
   "clusterBackups.done.domains": (source: string) => `Domains stay on ${source}`,
   "clusterBackups.done.domainsBody": (into: string) =>
-    `Services in ${into} may still use its addresses. Change domains and addresses on each service's page.`,
+    `Services in ${into} may still use the original project's addresses. Change domains and addresses on each service's page.`,
   "clusterBackups.done.domainsGone": "Domains aren't connected yet",
   "clusterBackups.done.domainsGoneBody": "Bring them back once the project works.",
   "clusterBackups.settings.allProjects": "every project",
   "clusterBackups.settings.title": "Settings",
   "clusterBackups.settings.notice": "Failure notice",
-  "clusterBackups.settings.noticeNobody": "Nobody is told when a backup fails",
+  "clusterBackups.settings.noticeNobody": "Nobody is told when a backup fails.",
   "clusterBackups.settings.noticeTold": (channels: string) =>
     `A failed backup sends a notice to ${channels}`,
   "clusterBackups.settings.noticeUnknown": "Can't tell whether anyone is told when a backup fails",
@@ -3970,9 +3992,9 @@ export const en = {
   "clusterBackups.history.unreadable": "Couldn't read this backup",
   "clusterBackups.history.unknown": "Can't tell whether it worked",
   "clusterBackups.history.restored": (backup: string, into: string) =>
-    `Restored ${into} from the backup of ${backup}`,
+    `Restore of ${into} from the backup of ${backup}`,
   "clusterBackups.history.domains": (backup: string, into: string) =>
-    `Brought the domains of ${into} back from the backup of ${backup}`,
+    `Restore of the domains of ${into} from the backup of ${backup}`,
   "clusterBackups.history.more": "Show older entries",
   "clusterBackups.history.menu": (at: string) => `Actions for ${at}`,
   "clusterBackups.history.details": "Details",
@@ -3983,9 +4005,9 @@ export const en = {
   "clusterBackups.history.source": "Backup",
   "clusterBackups.setup.title": "Turn on backups",
   "clusterBackups.setup.body":
-    "Every project is saved outside the cluster each day, so a mistake or a broken server can be undone.",
+    "Every project is saved outside the cluster each day, so you can recover from a mistake or a broken server.",
   "clusterBackups.setup.installs": (time: string, days: number) =>
-    `Installs Velero. ${time}, kept for ${days} days`,
+    `Installs Velero. ${time}, kept for ${plural(days, "day", "days")}`,
   "clusterBackups.project.label": "Cluster backups",
   "clusterBackups.project.lastFailed": (ago: string) =>
     `The last backup, ${ago}, didn't finish. Open backups to see why.`,
@@ -3994,21 +4016,21 @@ export const en = {
   "clusterBackups.project.waiting": "In the cluster's backups. None has run yet.",
   "clusterBackups.project.notCovered": "Not in the cluster's backups.",
   "clusterBackups.project.noVelero": "The cluster has no backups set up.",
-  "clusterBackups.project.open": "Open backups",
+  "clusterBackups.project.open": "Open cluster backups",
   "notify.title": "Notifications",
-  "notify.what": "the notification channels",
+  "notify.what": "Viewing the notification channels",
   "notify.notInstalled": "Notifications need alerting",
   "notify.notInstalledBody":
-    "Alerts come from the metrics component (VictoriaMetrics), which watches builds, rollouts, crashes, databases, backups, volumes and certificates. Install it from Components, then come back here to add a channel.",
+    "Alerts come from the metrics component (VictoriaMetrics), which watches builds, rollouts, crashes, databases, backups, disks, and certificates. Install it from Components, then come back here to add a channel.",
   "notify.install": "Install metrics",
   "notify.rules.missing":
-    "Zeabur's alert rules aren't installed, so channels receive only alerts from other rules.",
+    "Zeabur OSS alert rules aren't installed, so channels receive only alerts from other rules.",
   "notify.rules.outdated":
-    "Zeabur's alert rules are from another Zeabur version, so some events may not reach channels.",
+    "The alert rules are from another version of Zeabur OSS, so some events may not reach channels.",
   "notify.rules.missingApply": "Install rules",
   "notify.rules.outdatedApply": "Update rules",
   "notify.add": "Add channel",
-  "notify.test": "Send test",
+  "notify.test": "Send test notification",
   "notify.testSent": (name: string) => `Test sent to ${name}. It arrives in a minute or two.`,
   "notify.more": (name: string) => `More actions for ${name}`,
   "notify.edit": "Edit",
@@ -4016,19 +4038,19 @@ export const en = {
   "notify.keptHint": "Leave empty to keep the saved value.",
   "notify.topicWithServer": "Enter the topic too; it is saved with the server.",
   "notify.remove": "Remove",
-  "notify.unmanaged": "Made outside Zeabur. Change it where it was made.",
+  "notify.unmanaged": "Created outside Zeabur OSS. Change it where it was created.",
   "notify.events": "When to notify",
   "notify.noEvents": "Choose at least one",
   "notify.name": "Name",
   "notify.nameHint": (max: number) =>
-    `Up to ${max} lower-case letters, digits and hyphens, starting with a letter.`,
-  "notify.nameProblem": "Use lower-case letters, digits and hyphens, starting with a letter.",
+    `Use up to ${max} lowercase letters, digits, or hyphens in total, starting with a letter.`,
+  "notify.nameProblem": "Use lowercase letters, digits, and hyphens, starting with a letter.",
   "notify.sendTo": "Send to",
   "notify.optional": (label: string) => `${label} (optional)`,
-  "notify.chatIdProblem": "Enter a number, such as -1001234567.",
+  "notify.chatIdProblem": "Enter a nonzero integer, such as -1001234567.",
   "notify.fix.secretMissing": "enter its URL or token again",
   "notify.fix.scheme": "the URL must start with https:// or http://",
-  "notify.fix.url": "the URL is not complete",
+  "notify.fix.url": "the URL isn't complete",
   "notify.fix.required": "a required field is empty",
   "notify.fix.port": "the SMTP server needs a port, such as smtp.example.com:587",
   "notify.kind.slack": "Slack",
@@ -4044,7 +4066,7 @@ export const en = {
   "notify.field.to": "To",
   "notify.field.from": "From",
   "notify.field.smarthost": "SMTP server",
-  "notify.field.username": "SMTP user",
+  "notify.field.username": "SMTP username",
   "notify.field.password": "SMTP password",
   "notify.field.url": "URL",
   "notify.field.bearerToken": "Bearer token",
@@ -4062,10 +4084,10 @@ export const en = {
   "notify.event.out-of-memory": "Out of memory",
   "notify.event.database-unhealthy": "Database unhealthy",
   "notify.event.backup-failed": "Backup failed",
-  "notify.event.volume-almost-full": "Volume almost full",
+  "notify.event.volume-almost-full": "Disk almost full",
   "notify.event.certificate": "Certificate expiring or not issued",
   "notify.event.domain-down": "Domain down",
-  "notify.event.node-not-ready": "Node not ready",
+  "notify.event.node-not-ready": "Server not ready",
   "notify.event.runtime-security": "Runtime security (Falco)",
   "notify.plan.edit": (name: string) => `Edit channel ${name}`,
   "notify.action.edit": "Save changes",
@@ -4073,7 +4095,7 @@ export const en = {
   "notify.action.remove": "Remove channel",
   "notify.action.rules": "Write rules",
   "notify.plan.remove": (name: string) => `Remove channel ${name}`,
-  "notify.plan.rules": "Zeabur's alert rules",
+  "notify.plan.rules": "Zeabur OSS alert rules",
   "notify.plan.create": (what: string) => `Adds ${what}.`,
   "notify.plan.patch": (what: string) => `Changes ${what}.`,
   "notify.plan.delete": (what: string) => `Deletes ${what}.`,
@@ -4081,7 +4103,7 @@ export const en = {
   "notify.plan.hidden": "The URL and tokens go into a secret and aren't shown here.",
   "notify.thing.channel": (name: string) => `channel ${name}`,
   "notify.thing.secret": "the channel's URL and tokens",
-  "notify.thing.rules": "Zeabur's alert rules",
+  "notify.thing.rules": "Zeabur OSS alert rules",
 
   // Databases
   // Create service
@@ -4110,9 +4132,9 @@ export const en = {
   "deploy.title.image": "Deploy a Docker image",
   "deploy.title.compose": "Deploy with Docker Compose",
   "deploy.title.objectStorage": "Create object storage",
-  "deploy.unknown": (what: string) => `Zeabur has no form called ${what}`,
+  "deploy.unknown": (what: string) => `Zeabur OSS has no form called ${what}`,
   "deploy.public": "Open to the internet",
-  "deploy.size": "Storage",
+  "deploy.size": "Disk size",
   "deploy.fromGit": "Starts once the build finishes. Each push updates it.",
   "deploy.fromUpload": "Starts once the build finishes.",
   "deploy.fromImage": "Runs this image.",
@@ -4144,17 +4166,17 @@ export const en = {
   "add.portDeclared": (ports: string) => `The image declares ${ports}.`,
   "add.portUse": (port: string) => `Use ${port}`,
   "add.portNoPlatform": (platforms: string) =>
-    `The image is built only for ${platforms}, which this cluster's nodes can't run.`,
+    `The image is built only for ${platforms}, which this cluster's servers can't run.`,
   "add.portUnreadable.not-found":
-    "The registry has no such image. Check the name and tag, or enter the port.",
+    "The image registry has no such image. Check the name and tag, or enter the port.",
   "add.portUnreadable.unauthorized":
-    "The registry needs credentials to read this image. Add them under Private registry, or enter the port.",
+    "The image registry needs credentials to read this image. Add them under “Private image registry”, or enter the port.",
   "add.portUnreadable.other": "Couldn't read the image's port. Enter the port it listens on.",
   "add.noTag": "Without a tag the registry serves latest, which is hard to track later.",
   "add.problem.image.empty": "Enter the image to run.",
   "add.problem.image.invalid": "An image reference, like ghcr.io/acme/web:1.4.",
   "add.problem.name.empty": "Enter a name.",
-  "add.problem.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
+  "add.problem.name.invalid": "Lowercase letters, digits, and hyphens, starting with a letter.",
   "add.problem.name.long": "At most 40 characters.",
   "add.problem.name.taken": "Something in this project already has this name.",
   "add.problem.port.missing":
@@ -4164,32 +4186,32 @@ export const en = {
   "add.problem.host.invalid": "A domain name, like web.example.com.",
   "add.httpOnly":
     "This URL is HTTP only. An administrator can name a cert-manager issuer to make it HTTPS.",
-  "add.noPublicUrl": "Your role can't add a public domain in this project.",
+  "add.noPublicUrl": "You don't have permission to add a public domain in this project.",
   "add.more": "More settings",
   "add.variables": "Variables",
   "add.variablesHint": "KEY=value lines, as in a .env file.",
   "add.variablesBad": (lines: string) => `Not KEY=value: line ${lines}.`,
   "add.variablesSecret": (name: string) => `Keep the values in secret ${name}`,
-  "add.volume": "Volume",
+  "add.volume": "Disk",
   "add.volumePath": "Mount path",
-  "add.volumeSize": "Volume size",
+  "add.volumeSize": "Disk size",
   "add.volumeRecreate":
-    "With a volume the service runs one replica, and an update stops the old replica before the new one starts: the volume mounts on one node at a time.",
+    "With a disk the service runs one replica, and an update stops the old replica before the new one starts: the disk mounts on one server at a time.",
   "add.problem.volumePath": "An absolute path, like /data.",
   "add.replicas": "Replicas",
-  "add.replicasFixed": "One, because of the volume.",
-  "add.registry": "Private registry",
-  "add.registryServer": "Registry",
+  "add.replicasFixed": "One, because of the disk.",
+  "add.registry": "Private image registry",
+  "add.registryServer": "Image registry address",
   "add.registryUser": "Username",
   "add.registryPassword": "Password",
-  "add.problem.registry": "Fill in the registry, username and password.",
+  "add.problem.registry": "Enter the image registry address, username, and password.",
   "add.noSecrets":
-    "Your role can't create secrets in this project: variables go in the Deployment, and private registries aren't offered.",
-  "add.noVolume": "Your role can't add volumes in this project.",
+    "You don't have permission to create secrets in this project, so environment variables go directly in the Deployment and private image registries aren't available.",
+  "add.noVolume": "You don't have permission to add disks in this project.",
   "add.fullYaml": "Full YAML",
   "add.patchHint":
     "Edit the generated operations in order. Keep name tests before list edits. Remove an override to use the template default.",
-  "add.patchError": "Check the patch paths, operation order and tests.",
+  "add.patchError": "Check the patch paths, operation order, and tests.",
   "add.pinValue": "Pin current value",
   "add.followTemplate": "Restore template default",
   "add.exportDocs": "Export the YAML and apply it yourself",
@@ -4202,7 +4224,7 @@ export const en = {
   "add.group.data": "Databases and storage",
   "add.group.dataHint":
     "Passwords are generated for you, and the connection details can go straight into a service's variables.",
-  "add.card.image": "Run an image from any registry.",
+  "add.card.image": "Run an image from any image registry.",
   "add.card.compose": "Turn a Compose file into services.",
   "add.card.template": "Start from a ready-made app.",
   "add.card.postgresql": "Relational database",
@@ -4224,16 +4246,16 @@ export const en = {
   "add.configureService": (name: string) => `Configure ${name}`,
   "add.serviceChanged": "The service list changed. Cancel and choose a service again.",
   "add.identityError":
-    "Keep the object’s API version, kind, name, namespace and template metadata.",
+    "Keep the object’s API version, kind, name, namespace, and template metadata.",
   "add.previousYaml": "Your previous YAML",
   "add.needsReview": "Resolve the conflicting changes",
   "add.changedObject":
-    "The template and your edits changed the same setting. Edit the new YAML or discard your previous edits.",
+    "The template and your edits changed the same setting. Edit the new YAML, or choose Reset object to discard your previous edits.",
   "add.removedObject":
     "This object is no longer in the template. Restore your previous inputs or discard the edits to this object.",
   "add.settingChange": (name: string, before: string, after: string) =>
     `${name} ${before} → ${after}`,
-  "add.volumeName": (name: string) => `Volume ${name}`,
+  "add.volumeName": (name: string) => `Disk ${name}`,
   "add.databaseName": (name: string) => `MariaDB data ${name}`,
   "add.objectReview": (name: string) => `Edited ${name}.`,
   "add.objectFields": "Edit fields",
@@ -4247,9 +4269,9 @@ export const en = {
   "add.replayNote": "An upgrade keeps the YAML edits you made.",
   "add.restoreTitle": (n: string) => `Restore settings from v${n}`,
   "add.restoreNote":
-    "Zeabur reads the saved Secret and deploys those settings as a new version. This does not restore volume data or generated passwords.",
+    "This reads that version's secrets and deploys its settings as a new version. It doesn't restore disk data or generated passwords.",
   "add.releaseUnreadable":
-    "Zeabur can't read this template's deployment history, so it can't update it here. Check that you can view ConfigMaps in this project.",
+    "Couldn't read this template's deployment history, so you can't update it here. Check that you can view ConfigMaps in this project.",
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
   "add.templateCopy": "Deployment",
   "add.copyAction": "Deployment action",
@@ -4262,15 +4284,15 @@ export const en = {
   "add.newCopy": "Create deployment",
   "add.templateDeployed": "Deployed in this project",
   "add.templateUpgradeBody":
-    "Zeabur deploys the template's latest version with these values. A field that differs from the template keeps its current value unless you choose the template's in the next step.",
+    "The upgrade deploys the template's latest version with these values. A field that differs from the template keeps its current value unless you choose the template's in the next step.",
   "add.templateMissingBody": (many: boolean) =>
     `This app won't run without ${many ? "them" : "it"}. Install ${many ? "them" : "it"} on the cluster, then come back to deploy.`,
   "add.templateUnknown": (names: string) =>
-    `Zeabur can't tell whether ${names} is installed. If it isn't, Zeabur shows you before anything is deployed.`,
+    `Can't tell whether ${names} is installed. If it isn't, you'll see that before anything is deployed.`,
   "add.templateNoIssuer":
-    "This app needs HTTPS, but Zeabur has no certificate issuer set. An administrator can set one with --cluster-issuer when starting Zeabur.",
+    "This app needs HTTPS, but no certificate issuer is set. An administrator can set one with --cluster-issuer when starting Zeabur OSS.",
   "plan.generated": (secrets: string) =>
-    `Zeabur generates passwords and keys when you apply and keeps them in secret ${secrets}.`,
+    `Passwords and keys are generated when you apply and kept in secret ${secrets}.`,
   "add.templateInputEmpty": "Fill this in.",
   "add.templateInputInvalid": (pattern: string) =>
     `Doesn't match the expected format (${pattern}).`,
@@ -4299,13 +4321,13 @@ export const en = {
   "add.templateRiskFix": "What to do",
   "add.composeFile": "Compose file",
   "add.composeHint":
-    "Paste compose.yaml or upload it. Zeabur doesn't keep the file: once imported, the services are edited like any other.",
+    "Paste compose.yaml or upload it. The file isn't kept. Once imported, the services are edited like any other.",
   "add.composeUpload": "Upload file",
   "add.composeEnvFile": (path: string) => `Contents of ${path}`,
   "add.composeEnvHint":
     "The Compose file reads its variables from this file. Leave it empty to skip them.",
   "add.composeUnset": (names: string) =>
-    `Nothing sets ${names}, so it stays empty. Paste the .env file that sets it.`,
+    `Without values, ${names} will be empty. Paste the .env file that sets the missing values.`,
   "add.composeNoEnvFile": (paths: string) =>
     `${paths} wasn't given; its variables are left out. Add them under Variables after import.`,
   "add.composeServices": (count: number) => `Services (${count})`,
@@ -4314,11 +4336,11 @@ export const en = {
     `Instead of ${image}. Other services' connection variables point at it.`,
   "add.composeManagedAll": (count: number) => `Replace all ${count} with operator-run services`,
   "add.composeDiff.version": (image: string, version: string) =>
-    `${image} names no version the operator offers; it runs ${version}.`,
+    `The operator doesn't offer the version of ${image}, so it runs ${version}.`,
   "add.composeDiff.command": "Its command isn't used; the operator starts it.",
   "add.composeDiff.ports": (to: string, from: string) => `Listens on ${to}, not ${from}.`,
   "add.composeDiff.volumes": (paths: string, gib: number) =>
-    `Its volume at ${paths} isn't used: it starts empty on a new ${gib} GiB volume. Data isn't copied.`,
+    `Its volume at ${paths} isn't used: it starts empty on a new ${gib} GiB disk. Data isn't copied.`,
   "add.composeDiff.variables": (names: string) =>
     `${names} aren't used: the operator makes its own credentials.`,
   "add.composeDiff.instances": (from: number, to: number) =>
@@ -4326,49 +4348,51 @@ export const en = {
   "add.composeKept.notInstalled": (image: string, engine: string) =>
     `Runs ${image} as it is: the ${engine} operator isn't installed. Install it in Components to have it run by the operator.`,
   "add.composeKept.unknown": (image: string, engine: string) =>
-    `Runs ${image} as it is: Zeabur can't tell whether the ${engine} operator is installed.`,
+    `Runs ${image} as it is: can't tell whether the ${engine} operator is installed.`,
   "add.composeKept.role": (image: string) =>
     `Runs ${image} as it is: your role can't create databases in this project.`,
   "add.composeBuildOnly": "Not created: it has no image, only build:. Deploy it from Git instead.",
   "add.composePorts": (ports: string) => `Listens on ${ports}`,
-  "add.composeVolumes": (paths: string) => `Volume at ${paths}, 1 GiB each; grow it later`,
+  "add.composeVolumes": (paths: string) => `Disk at ${paths}, 1 GiB each; grow it later`,
   "add.composeWaits": (names: string) => `Starts once ${names} accept connections`,
   "add.composeSecurity":
     "The services use Compatible security, because most Compose images run as root.",
   "add.composeMention": (variable: string, service: string) =>
-    `${variable} names ${service} in a form Zeabur doesn't rewrite. Check it after import.`,
+    `${variable} names ${service} in a form that isn't rewritten. Check it after import.`,
   "add.problem.compose": "Paste the contents of a Compose file.",
   "add.composePlan": (count: number) => `Import ${plural(count, "service", "services")}`,
   "add.composeFinding.privileged":
-    "privileged is left out: a container doesn't get full access to the node.",
+    "privileged is left out: a container doesn't get full access to the server.",
   "add.composeFinding.hostNetwork":
     "network_mode: host is left out: the service has its own network address.",
   "add.composeFinding.hostPid":
-    "pid: host is left out: the service can't see the node's processes.",
-  "add.composeFinding.devices": "devices is left out: a container doesn't get the node's devices.",
+    "pid: host is left out: the service can't see the server's processes.",
+  "add.composeFinding.devices":
+    "devices is left out: the container won't have access to the server's devices.",
   "add.composeFinding.capAdd": (capabilities: string) =>
     `cap_add (${capabilities}) is left out: a service can't get more Linux capabilities.`,
   "add.composeFinding.dockerSocket": (source: string) =>
-    `${source} isn't mounted: the Docker socket controls the whole node, and nodes may not run Docker.`,
+    `${source} isn't mounted: the Docker socket controls the whole server, and servers may not run Docker.`,
   "add.composeFinding.hostPath": (source: string, target: string) =>
-    `${source} isn't mounted at ${target}: it is a folder on the Docker host. Put its files in a volume or a config file after import.`,
+    `${source} isn't mounted at ${target}: the source path is on the Docker host. After import, put the files on a disk or in a config file.`,
   "add.composeFinding.healthcheck":
-    "healthcheck is left out: Zeabur checks that the first port accepts connections. Change the check in Settings.",
+    "healthcheck is left out: the check tests whether the first port accepts connections. Change the check in Settings.",
   "add.composeFinding.build": (image: string) =>
     `build: is left out and ${image} is pulled. If the image is only built locally, deploy it from Git instead.`,
   "add.composeFinding.udpPort": (port: string) =>
     `UDP port ${port} is left out: the service's Kubernetes Service carries TCP only.`,
   "add.composeFinding.sharedVolume": (volume: string) =>
-    `Volume ${volume} is shared in Compose; here each service gets its own.`,
+    `Services share the volume ${volume} in Compose, but each gets its own disk after import.`,
   "add.composeFinding.renamed": (from: string, to: string) =>
-    `${from} is renamed ${to}, because names can only use lowercase letters, digits and hyphens. Services that reach it as ${from} need the new name.`,
+    `${from} is renamed ${to}, because names can only use lowercase letters, digits, and hyphens. Services that reach it as ${from} need the new name.`,
   "add.composeFinding.unreadable": (field: string) =>
-    `${field} is left out: Zeabur can't read its value, so it can't tell what the service asks for.`,
+    `${field} is left out: couldn't read its value to tell what permissions the service asks for.`,
   "add.field.repository": "Repository",
   "add.problem.repository.empty": "Enter the repository's address.",
   "add.problem.repository.invalid": "An HTTPS or SSH address, like https://github.com/acme/web.",
   "add.problem.repository.pending": "Checking the address…",
-  "add.problem.repository.unread": "Zeabur could not check this address. Edit it to try again.",
+  "add.problem.repository.unread":
+    "Couldn't check this address. Editing it automatically runs the check again.",
   "add.field.branch": "Branch",
   "add.problem.branch": "A branch name, like main.",
   "add.branchDefault": "Default branch",
@@ -4390,12 +4414,12 @@ export const en = {
   "add.agentPortHint":
     "The port the app listens on. The build page shows the port the model found. Leave empty for a background service.",
   "add.railpackPortHint":
-    "Railpack apps listen on PORT, which Zeabur sets to this port. Leave empty for a background service.",
+    "Railpack apps listen on PORT, which is set to this port. Leave empty for a background service.",
   "add.access": "Repository access",
   "add.access.public": "Public repository",
   "add.access.deployKey": "Deploy key",
   "add.access.deployKeyHint":
-    "Zeabur makes an SSH key for you to add to the repository, read-only.",
+    "An SSH key is generated for you to add to the repository with read-only access.",
   "add.access.token": "Access token",
   "add.access.tokenHint": "A token that can read the repository, used over HTTPS.",
   "add.source": "Source",
@@ -4418,9 +4442,9 @@ export const en = {
   "add.githubGrant": (account: string, project: string) => `Let ${project} use ${account}`,
   "add.problem.githubRepository": "Pick a repository.",
   "add.access.noSecrets":
-    "Your role can't add secrets in this project, so only public repositories work.",
+    "You don't have permission to add secrets in this project, so only a public repository works here.",
   "add.deployKeyLater":
-    "Zeabur makes the key when it creates the service. Then you add its public key to the repository.",
+    "The key is generated when the service is created. Then add its public key to the repository.",
   "add.deployKeyMaking": "Creating the service. Its public key shows here next.",
   "add.deployKeyMade": "The service is created. It builds once the repository has this key.",
   "add.hostKeysRead": "Check host keys",
@@ -4429,7 +4453,7 @@ export const en = {
   "add.deployKeyOpen": (host: string) => `Open deploy keys on ${host}`,
   "add.keyscan": "Run on your computer",
   "add.keyscanHint":
-    "Run it on a network you trust. Zeabur then lists each key's fingerprint for you to compare with the ones the host's admin publishes.",
+    "Run it on a network you trust. Each key's fingerprint is then listed for you to compare with the ones the host's admin publishes.",
   "add.knownHosts": "Host keys (known_hosts)",
   "add.knownHostsHint":
     "Paste what the command prints. Zeabur Builder connects only to a host that holds one of these keys.",
@@ -4448,7 +4472,7 @@ export const en = {
   "add.problem.dockerfile": "A file in the repository, like docker/Dockerfile.prod.",
   "add.buildVariables": "Build variables",
   "add.buildVariablesHint":
-    "KEY=value lines that only the build reads, such as a registry token. They are passed as secrets and are not kept in the image.",
+    "KEY=value lines that only the build reads, such as a registry token. They are passed as secrets and aren't kept in the image.",
   "add.buildVariablesDockerfile": "A Dockerfile reads one with RUN --mount=type=secret,id=KEY.",
   "add.gitAfter":
     "The first build starts when you apply. After that, each push to the branch starts deploying within about a minute.",
@@ -4458,13 +4482,13 @@ export const en = {
   "add.gitMissing.keel":
     "Needs the Keel component, which this cluster doesn't have and can't install on its Kubernetes version.",
   "add.gitMissing.registrySetting":
-    "Zeabur has no registry for builds: set builds.registry in its chart.",
+    "No image registry is configured for builds. Set builds.registry in the Helm chart.",
   "add.upload": "Upload a folder",
   "add.card.upload": "Build a folder from your computer and run it.",
   "add.palette.upload": (project: string) => `Upload a folder in ${project}`,
   "add.planUpload": (name: string) => `Deploy ${name} from a folder`,
   "upload.zone": "Folder to upload",
-  "upload.drop": "Compress the folder to a .zip or .tar.gz first, then drop it here",
+  "upload.drop": "Drop a folder, .zip or .tar.gz here",
   "upload.dropNote":
     "A .tar.gz keeps file permissions and symlinks. A folder or a .zip also works but loses both; only files that start with #! stay executable.",
   "upload.dropActive": "Drop to use it",
@@ -4477,7 +4501,7 @@ export const en = {
     `${plural(n, "file", "files")} left out by .gitignore, .dockerignore or .git.`,
   "upload.change": "Choose another",
   "upload.problem.folder": "Choose an archive or a folder.",
-  "upload.problem.empty": "The folder has no files to build.",
+  "upload.problem.empty": "There are no files to build.",
   "upload.problem.packed": (largest: string) =>
     `The folder packs to more than 256 MiB. Leave the largest out in .gitignore: ${largest}.`,
   "upload.problem.unpacked": (largest: string) =>
@@ -4503,11 +4527,11 @@ export const en = {
     "The folder goes up as soon as you apply, and the first build starts once it is there. Keep this page open until the upload finishes. To build a new version, or if the upload stops, upload the folder again from the service.",
   "upload.keepOpen": "Keep this page open until the upload finishes.",
   "upload.stage.token": "Asking Zeabur Builder for permission to upload…",
-  "upload.stage.sending": (sent: string, total: string) => `Uploading… ${sent} of ${total}`,
+  "upload.stage.sending": (sent: string, total: string) => `Uploading ${sent} of ${total}`,
   "upload.stage.naming": "Starting the build…",
-  "upload.failed.token": "Zeabur Builder did not allow the upload.",
+  "upload.failed.token": "Couldn't get permission to upload.",
   "upload.failed.sending": "Couldn't upload the folder.",
-  "upload.failed.naming": "The folder is uploaded, but the build did not start.",
+  "upload.failed.naming": "The folder is uploaded, but the build didn't start.",
   "upload.retry": "Try again",
   "upload.sent": (build: string) => `Uploaded. ${build} is building.`,
   "upload.start": "Upload",
@@ -4515,7 +4539,7 @@ export const en = {
   "overview.seeBuild": "See the build",
   "db.title": "Databases",
   "db.licence": (engine: string, licence: string) =>
-    `${engine} is under ${licence}. The Business Source License does not allow offering it to others as a hosted database service.`,
+    `${engine} is under ${licence}. The Business Source License doesn't allow offering it to others as a hosted database service.`,
   "db.field.name": "Name",
   "db.field.version": "Version",
   "db.field.members": "Replicas",
@@ -4527,31 +4551,31 @@ export const en = {
   "db.sizeDetail": (cpu: string, memory: string, limit: string) =>
     `Each replica reserves ${cpu} and ${memory} of memory, and may use up to ${limit}.`,
   "db.name.empty": "Give it a name.",
-  "db.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
+  "db.name.invalid": "Lowercase letters, digits, and hyphens, starting with a letter.",
   "db.name.long": "At most 30 characters.",
   "db.name.taken": "A database or object storage in this project already has this name.",
   "db.updateSingle":
-    "This database has one replica. It is unavailable while the update restarts it.",
+    "This database has one replica. It will be unavailable while the update restarts it.",
   "db.updateRolling": "The update restarts one replica at a time.",
   "db.automaticUpdates": "Automatic updates",
   "db.automaticUpdatesOff":
     "Patch releases no longer install on their own. When one is available, update here.",
   "db.automaticUpdatesHint": (single: boolean) =>
-    `Checks for a patch release every day and installs it, ${single ? "with a short interruption" : "replacing one replica at a time"}. Each check sends Percona the database's ID, the Kubernetes version, the platform, the number of replicas and which features are on.`,
+    `Checks for a patch release every day and installs it, ${single ? "with a short interruption" : "replacing one replica at a time"}. Each check sends Percona the database's ID, the Kubernetes version, the platform, the number of replicas, and which features are on.`,
   "db.noRedundancy": (backedUp: boolean) =>
-    `One replica: nothing takes over if it fails, and its data is on one volume.${backedUp ? "" : " Set up backups."}`,
+    `With one replica, nothing takes over if it fails, and its data is on one disk.${backedUp ? "" : " Set up backups."}`,
   "db.replicaSetHint": "With three replicas, a replica set keeps running when one fails.",
   "db.rseq.set":
-    "Zeabur changed a memory setting so that this MongoDB 8 can start. It may run a little slower.",
+    "A memory setting was changed so this MongoDB 8 can start. It may run a little slower.",
   "db.rseq.missing":
-    "On some Linux versions, MongoDB 8 starts only with a memory setting changed. This MongoDB does not have it yet. With it, MongoDB may run a little slower.",
+    "On some Linux versions, MongoDB 8 starts only with a memory setting changed. This MongoDB doesn't have it yet. With it, MongoDB may run a little slower.",
   "db.rseq.fix": "Change setting",
   "db.rseq.plan": (name: string) => `Change the memory setting of ${name}`,
   "db.rseq.said": (name: string) =>
     `${name} takes the new setting (GLIBC_TUNABLES=glibc.pthread.rseq=1) and restarts one replica at a time.`,
-  "db.onOneNode": "This cluster has one node, so one replica.",
+  "db.onOneNode": "This cluster has one server, so the default is one replica.",
   "db.planCreate": (name: string) => `Create database ${name}`,
-  "db.notInstalled": (engine: string) => `${engine} is not installed in this cluster.`,
+  "db.notInstalled": (engine: string) => `${engine} isn't installed in this cluster.`,
   "db.notFound": "This database isn't in the project",
   "db.state.ready": "Running",
   "db.state.progressing": "Starting",
@@ -4563,14 +4587,14 @@ export const en = {
   "db.tab.backups": "Backups",
   "db.delete": "Delete database",
   "db.componentUnfinished": (name: string) =>
-    `${name} is not fully installed, so a new database would not start. Apply its changes first.`,
+    `${name} isn't fully installed, so a new database wouldn't start. Apply its changes first.`,
   "db.openComponent": (name: string) => `Open ${name}`,
   "db.noTemplate": (engine: string) =>
-    `Zeabur can't read the ${engine} template from Zeabur Catalog yet. Try again in a moment.`,
+    `Couldn't read the ${engine} template from Zeabur Catalog. Try again in a moment.`,
   "db.storage.invalid": "A size such as 10 GiB.",
   "db.storage.shrink": (current: string) => `It can grow, not go below ${current}.`,
   "db.storage.operatorFixed": (engine: string) =>
-    `The ${engine} operator does not grow its snapshot volume. Set the size when you create it.`,
+    `The ${engine} operator doesn't expand the snapshot disk. Set its size when you create the database.`,
   "db.tabs": "Database sections",
   "db.fact.engine": "Engine",
   "db.fact.created": "Created",
@@ -4581,7 +4605,7 @@ export const en = {
     `The cluster will refuse port-forward for you. ${reason}.`,
   "db.outside.docs": "Steps to connect from your computer",
   "db.noDatabase":
-    "This cluster has no app database. Services connect as moco-writable, which can create one.",
+    "This MySQL has no app database yet. Services connect as moco-writable, which can create one.",
   "db.export": "Export",
   "db.exportHint": (tool: string) =>
     `Runs ${tool} on the primary with your terminal access and downloads the dump it makes.`,
@@ -4599,7 +4623,7 @@ export const en = {
   "connect.noTargets": "No service in this project that you may change.",
   "connect.already": "Connected",
   "connect.variable": "Variable name",
-  "connect.badName": "Letters, digits and _, not starting with a digit.",
+  "connect.badName": "Letters, digits, and _, not starting with a digit.",
   "connect.extras": (names: string) => `Also add ${names}`,
   "connect.adds": "Variables added",
   "connect.note.postgresql": (secret: string) =>
@@ -4614,10 +4638,10 @@ export const en = {
   "connect.disconnectNote": (database: string, secret: string) =>
     `Only the service's variables are removed. ${database} and its secret ${secret} stay.`,
   "connect.noApp": (database: string) =>
-    `${database} has no app user with a generated password, so it cannot be connected here. Databases created in Zeabur have one.`,
+    `${database} has no app user with a generated password, so you can't connect it to a service here. Databases created in Zeabur OSS have one.`,
   "connect.noDatabases": "No database in this project can be connected.",
   "connect.waitsReady": (services: string, database: string) =>
-    `${services} switch to the new version once ${database} is ready; the old version keeps running until then.`,
+    `${services} will keep running on the old version until ${database} is ready, then switch to the new version.`,
   "connect.readBy": (services: string) => `Connected to ${services}.`,
   "connect.used": "Services that use it",
   "connect.cannot": "Can't connect a service automatically",
@@ -4636,30 +4660,31 @@ export const en = {
   "connect.note.s3": (secret: string) =>
     `The keys stay in secret ${secret}; the service only points to them.`,
   "connect.noKey": (store: string) =>
-    `${store} has no access key that Zeabur made, so it cannot be connected here. Object storage created in Zeabur has one.`,
+    `${store} has no access key generated by Zeabur OSS, so you can't connect it to a service here. Object storage created in Zeabur OSS has one.`,
   "s3.title": "Object storage",
   "s3.engine": "SeaweedFS",
   "s3.tabs": "Object storage sections",
-  "s3.new": "New object storage",
+  "s3.new": "Create object storage",
   "s3.planCreate": (name: string) => `Create object storage ${name}`,
   "s3.name.empty": "Give it a name.",
-  "s3.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
+  "s3.name.invalid": "Lowercase letters, digits, and hyphens, starting with a letter.",
   "s3.name.long": "At most 30 characters.",
   "s3.name.taken": "A database or object storage in this project already has this name.",
   "s3.field.bucket": "Bucket",
   "s3.bucketHint": "Optional. Add more later.",
-  "s3.bucketRule": "3 to 63 lowercase letters, digits, dots and hyphens.",
+  "s3.bucketRule": "3 to 63 lowercase letters, digits, dots, and hyphens.",
   "s3.bucket.empty": "Give it a name.",
   "s3.bucket.invalid":
-    "3 to 63 lowercase letters, digits, dots and hyphens, starting and ending with a letter or digit.",
+    "3 to 63 lowercase letters, digits, dots, and hyphens, starting and ending with a letter or digit.",
   "s3.bucket.taken": "This store already has a bucket of this name.",
-  "s3.updateRestarts": "The update restarts each part. You can't reach the files while it does.",
+  "s3.updateRestarts":
+    "The update restarts each part. You can't access your files during the restart.",
   "s3.updateNoReturn": (version: string) =>
     `After the update, you may not be able to go back to ${version}. Back up important files first.`,
   "s3.oneCopy": (server?: string) =>
     `The files are only on ${server ?? "one server"}. If that server fails, they are unavailable until it is back.`,
   "s3.noOperator": "To create object storage, install the SeaweedFS Operator.",
-  "s3.refused": "You don't have permission to read object storage.",
+  "s3.refused": "You don't have permission to read object storage. Ask a cluster administrator.",
   "s3.empty": "No object storage yet.",
   "s3.notFound": "This object storage isn't in the project",
   "s3.bucketCount": (count: number) => (count === 1 ? "1 bucket" : `${count} buckets`),
@@ -4681,7 +4706,7 @@ export const en = {
   "s3.deleteBucket": (bucket: string) => `Delete bucket ${bucket}`,
   "s3.deletesFiles": (bucket: string) => `The files in ${bucket} are deleted with it.`,
   "s3.keepsFiles": (bucket: string) =>
-    `Only the Kubernetes object is deleted. The files in ${bucket} stay in the store.`,
+    `Only the bucket's record in Kubernetes is deleted. The files in ${bucket} stay in object storage.`,
   "s3.keys": "Access keys",
   "s3.newKey": "New access key",
   "s3.keysEmpty":
@@ -4690,7 +4715,7 @@ export const en = {
   "s3.keyAccess.read": "Read only",
   "s3.keyAccess.readWrite": "Read and write",
   "s3.keyAccessOf": (bucket: string) => `Access to ${bucket}`,
-  "s3.keyCustom": "Access set outside Zeabur",
+  "s3.keyCustom": "Access set outside Zeabur OSS",
   "s3.keyApplying": "Access not applied yet",
   "s3.keyYaml": "View YAML",
   "s3.keyShow": "View key",
@@ -4698,31 +4723,32 @@ export const en = {
   "s3.revoke": "Revoke key",
   "s3.revokeKey": (name: string) => `Revoke key ${name}`,
   "s3.keyShared": (name: string) =>
-    `${name} has the same key, so deleting this one would not revoke it.`,
+    `${name} has the same key, so deleting this one won't revoke it.`,
   "s3.key.retained":
     "This key is set to keep working after it is deleted, so it can't be revoked here.",
   "s3.key.unread":
-    "You can't revoke it here: some of this project's object storage settings can't be read, so Zeabur can't tell what else uses the key.",
+    "You can't revoke it here: couldn't read some of this project's object storage settings, so it's unclear what else uses the key.",
   "s3.revokeOthers": (kinds: string) =>
-    `This also deletes objects of the same name made outside Zeabur: ${kinds}.`,
+    `This also deletes objects of the same name made outside Zeabur OSS: ${kinds}.`,
   "s3.revokeNote": (name: string) =>
     `${name} stops working at once. Apps that use it lose access until you give them a new key.`,
   "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,
   "s3.field.keyName": "Name",
   "s3.keyNameHint": (store: string) =>
-    `Lowercase letters, digits and hyphens. The key is named ${store}-<name>.`,
+    `Lowercase letters, digits, and hyphens. The key is named ${store}-<name>.`,
   "s3.keyBuckets": "Buckets it can use",
   "s3.keyAccessHint":
     "Read only lists and downloads files. Read and write also uploads and deletes them.",
   "s3.keyNoBucketsYet": "This store has no buckets yet. Create a bucket first.",
   "s3.key.empty": "Give it a name.",
   "s3.key.invalid":
-    "Lowercase letters, digits and hyphens, starting and ending with a letter or digit, and short enough for the store's name in front.",
-  "s3.key.reserved": "app is the name of the key Zeabur makes for services. Pick another name.",
+    "Use lowercase letters, digits, and hyphens, and start and end with a letter or digit. The store's name, a hyphen, and the key name can take up to 63 characters together.",
+  "s3.key.reserved":
+    "The name app is reserved for the key created for services. Pick another name.",
   "s3.key.taken": "This store already has a key of this name.",
   "s3.key.noBuckets": "Give it access to at least one bucket.",
   "add.composeKept.roleObjectStorage": (image: string) =>
-    `Runs ${image} as it is: your role can't create object storage in this project.`,
+    `Runs ${image} as it is: you don't have permission to create object storage in this project.`,
   "db.host": "Host",
   "db.port": "Port",
   "db.database": "Database",
@@ -4734,7 +4760,7 @@ export const en = {
   "db.credentialsIn": (operator: string) => `Set where ${operator} is configured`,
   "db.managed": "Management",
   "db.managedBy": (operator: string) => `Managed by ${operator}`,
-  "db.managedHint": "Change the replicas, resources and disk in the YAML.",
+  "db.managedHint": "Change the replicas, resources, and disk in the YAML.",
   "db.editYaml": "Edit YAML",
   "db.singleReplica": "One replica. While it is down, the database is unavailable.",
   "db.usesNow": (amount: string) => `Uses ${amount} now.`,
@@ -4754,12 +4780,12 @@ export const en = {
   "dbBackups.scheduled": "Backups run on schedule",
   "dbBackups.failing": "Backups are failing. Data written since then isn't backed up",
   "dbBackups.failingNone": "Backups are failing. The data isn't backed up",
-  "dbBackups.stalled": "A backup is stuck, and no new one starts until it's removed",
+  "dbBackups.stalled": "A backup is stuck, and no new backup can start until it ends or is removed",
   "dbBackups.unscheduled": "No schedule is active. New data isn't backed up",
   "dbBackups.off": "Backups are off. Data written since then isn't backed up",
-  "dbBackups.offNone": "Data that is lost or deleted by mistake can't be recovered",
-  "dbBackups.partlyRead": "Some backups couldn't be read, so there may be a newer one",
-  "dbBackups.unread": "The backups couldn't be read. There may still be some",
+  "dbBackups.offNone": "Data that is lost or deleted by mistake can't be recovered.",
+  "dbBackups.partlyRead": "Couldn't read some backups, so there may be a newer one",
+  "dbBackups.unread": "Couldn't read the backups. There may still be some",
   "dbBackups.start": "Start backups",
   "dbBackups.adjust": "Change settings",
   "dbBackups.check": "Check settings",
@@ -4772,14 +4798,15 @@ export const en = {
   "dbBackups.keepsAll": "every backup is kept",
   "dbBackups.keepsDays": (days: number | string) =>
     typeof days === "number" ? `kept for ${plural(days, "day", "days")}` : `kept for ${days}`,
-  "dbBackups.keepsCount": (count: string) => `the last ${count} are kept`,
+  "dbBackups.keepsCount": (count: string) => `keeping the last ${count}`,
   "dbBackups.onlyScheduled": "This database is backed up only on its schedule, not on demand.",
   "dbBackups.records": "Backup history",
   "dbBackups.showAll": (n: number) => `Show all ${n}`,
   "dbBackups.restoreFrom": (at: string) => `Restore the backup of ${at}`,
-  "dbBackups.logFailedSince": (at: string) => `Changes aren't recorded since ${at}`,
-  "dbBackups.logFailed": "Changes aren't recorded",
-  "dbBackups.runUnread": "This backup couldn't be read, so whether it succeeded isn't known.",
+  "dbBackups.logFailedSince": (at: string) =>
+    `Changes haven't reached the storage location since ${at}`,
+  "dbBackups.logFailed": "Changes aren't reaching the storage location",
+  "dbBackups.runUnread": "Couldn't read this backup, so it's unclear whether it succeeded.",
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.outcome.failed": "Backup failed",
@@ -4795,28 +4822,30 @@ export const en = {
   "restore.byTime": "Any time",
   "restore.byBackup": "A backup",
   "restore.range": (from: string, to: string) => `Any time from ${from} to ${to}`,
-  "restore.outside": (from: string, to: string) => `Choose a time from ${from} to ${to}`,
+  "restore.outside": (from: string, to: string) => `Choose a time from ${from} to ${to}.`,
   "restore.thatTime": "the time of that backup",
   "restore.where": "Restore to where",
   "restore.newDisk": "A new disk",
-  "restore.newDiskHint": "Check the files first, then decide whether to switch",
+  "restore.newDiskHint": "Check the files first, then decide whether to switch.",
   "restore.currentDisk": "The current disk",
-  "restore.currentDiskHint": "Clears the files there now. This can't be undone",
+  "restore.currentDiskHint": "Clears the files there now. This can't be undone.",
   "restore.happens": "What happens",
-  "restore.understood": (name: string) => `I understand that the files ${name} has now are cleared`,
+  "restore.understood": (name: string) =>
+    `I understand that the files ${name} has now will be deleted`,
   "restore.dataFrom": (at: string) => `Data as of ${at}`,
   "restore.mayLeave": "You can leave this page",
   "restore.hide": "Hide",
   "restore.move": (services: string[]) =>
     services.length === 1 ? `Switch ${services[0]}` : `Switch ${services.length} services`,
   "restore.moveBack": "Switch back to the original data",
-  "restore.moved": (services: string, copy: string) => `${services} now uses ${copy}`,
+  "restore.moved": (services: string, copy: string) => `Now using ${copy}: ${services}`,
   "restore.originalKept": (name: string) =>
     `${name} is kept with the original data. Delete it once you're sure`,
-  "restore.stillOriginal": (services: string) => `${services} still uses the original data`,
+  "restore.stillOriginal": (services: string) => `Still using the original data: ${services}`,
   "restore.db.create": (name: string, when: string) =>
     `${name} is created with the data as of ${when}`,
-  "restore.db.unchanged": (name: string) => `${name} keeps running, and its data doesn't change`,
+  "restore.db.unchanged": (name: string) =>
+    `${name} keeps running, and the restore doesn't change its data`,
   "restore.db.check": "You check the data, then decide whether to switch",
   "restore.db.missing":
     "Data written after that time isn't in the new database, and its backups start turned off.",
@@ -4831,7 +4860,7 @@ export const en = {
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,
   "restore.db.done": (name: string) => `${name} is restored. Check its data`,
   "restore.volume.fixed": "This service always uses its own disk and can't switch to a new one",
-  "restore.volume.cannotStop": "This kind of service can't be stopped for a restore",
+  "restore.volume.cannotStop": "This kind of service can't be stopped to restore its current disk.",
   "restore.volume.stop": (service: string) => `${service} stays stopped until you start it`,
   "restore.volume.checkingUse": "Checking whether the disk is in use",
   "restore.volume.inUse": (name: string) => `${name} uses this disk. Stop it before you restore.`,
@@ -4845,17 +4874,18 @@ export const en = {
   "restore.volume.startAfter": (service: string) =>
     `${service} is stopped. Start it when the restore is done`,
   "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
-  "restore.db.unknownHint": "It may be empty. Check its data before you use it",
+  "restore.db.unknownHint": "It may be empty. Check its data before you use it.",
   "restore.volume.clear": (when: string) =>
-    `The current disk is cleared and gets the files as of ${when}`,
+    `The current disk is cleared and gets the files as of ${when}.`,
   "restore.volume.checkStart": (service: string) => `You check the files, then start ${service}`,
   "restore.volume.create": (name: string, when: string) =>
     `${name} is created with the files as of ${when}`,
   "restore.volume.unchanged": (service: string) =>
-    `${service} keeps running, and its files don't change`,
+    `${service} keeps running, and the restore doesn't change its files`,
   "restore.volume.check": "You check the files, then decide whether to switch",
   "restore.volume.missing": "Files written after that time aren't on the new disk.",
-  "restore.volume.lost": "Files written after that time are deleted.",
+  "restore.volume.lost":
+    "Files added after that time will be deleted, and changes made after that time will be lost.",
   "restore.volume.restoring": (claim: string) => `Restoring ${claim}`,
   "restore.volume.creating": (name: string) => `Creating ${name}`,
   "restore.volume.failed": (name: string) => `${name} couldn't be restored`,
@@ -4867,17 +4897,17 @@ export const en = {
     `The original disk ${claim} is kept. Delete it once you're sure`,
 
   "db.backup.unmanaged":
-    "The MongoDB Controllers for Kubernetes that run it have no backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",
-  "db.backup.unmanagedTitle": "Zeabur can't back up this database",
+    "This database runs on MongoDB Controllers for Kubernetes, which doesn't support backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",
+  "db.backup.unmanagedTitle": "This database can't be backed up here",
   "db.backup.none": "Not backed up",
   "db.backup.unknown":
-    "Zeabur cannot tell how backups are set up, so it does not change them. The fields it could not read are listed above.",
+    "Can't tell how backups are set up, so they won't be changed. The fields that couldn't be read are listed above.",
   "db.backup.ended.succeeded": "Backup finished",
   "db.backup.ended.partiallyFailed": "Backup finished with errors",
   "db.backup.ended.failed": "Backup failed",
   "db.backup.ended.running": "Backup running",
   "db.backup.ended.unknown": "Backup not confirmed",
-  "db.backupsFailed": "The backups could not be read.",
+  "db.backupsFailed": "Couldn't read the backups.",
   "db.noBackupsIn": (range: string) => `No backups in the last ${range}`,
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",
@@ -4895,7 +4925,7 @@ export const en = {
   "githubApp.problem.webhook": "The URL must start with https://.",
   "githubApp.continue": "Continue on GitHub",
   "githubApp.handoff.body":
-    "GitHub asks you to confirm the new App, then brings you back to Zeabur when it is made.",
+    "GitHub asks you to confirm the new App, then brings you back once it creates the App.",
   "githubApp.handoff.account": "Account",
   "githubApp.handoff.personal": "Your own account",
   "githubApp.handoff.expired": "This link has expired. Create the App again.",
@@ -4922,36 +4952,36 @@ export const en = {
     "Every project could use this account before. After this, only the projects you chose can.",
   "githubApp.warning.removesNamespaces":
     "Projects you unchecked can no longer build from this account's repositories.",
-  "githubApp.callback.missing": "GitHub didn't send back a code. Create the App again below.",
+  "githubApp.callback.missing": "GitHub sent back incomplete information. Create the App again.",
   "githubApp.return.body": (project: string) =>
     `When GitHub is set up, go back to ${project} and pick a repository in Deploy from Git.`,
   "githubApp.return.action": "Back to Deploy from Git",
-  "s3d.title": "S3 destinations",
-  "s3d.save": "Save destination",
+  "s3d.title": "Storage locations",
+  "s3d.save": "Save storage location",
   "s3d.plan.copy": (name: string, namespace: string) =>
     `Update copied keys ${name} in ${namespace}`,
   "s3d.plan.keptDenied": (copies: string) =>
-    `You cannot change ${copies}. They keep the old keys until someone who can saves the destination again.`,
+    `You don't have permission to change ${copies}, so the old keys stay there. Ask a cluster administrator to enter the new keys in this storage location again and save.`,
   "s3d.plan.keptUnknown": (copies: string) =>
-    `${copies} do not name their keys, so they keep the old keys.`,
+    `${copies} don't name their keys, so they keep the old keys.`,
   "s3d.plan.unsearched":
-    "You cannot list secrets in every namespace, so copies of these keys elsewhere keep the old keys.",
-  "s3d.add": "Add destination",
-  "s3d.edit": (name: string) => `Edit S3 destination ${name}`,
-  "s3d.plan.save": (name: string) => `Save S3 destination ${name}`,
-  "s3d.plan.remove": (name: string) => `Remove S3 destination ${name}`,
+    "You don't have permission to list secrets in every namespace, so the old keys stay in use wherever these keys were copied.",
+  "s3d.add": "Add storage location",
+  "s3d.edit": (name: string) => `Edit storage location ${name}`,
+  "s3d.plan.save": (name: string) => `Save storage location ${name}`,
+  "s3d.plan.remove": (name: string) => `Remove storage location ${name}`,
   "s3d.problem.taken": "This name is taken.",
   "s3d.current": (name: string) => `Current location (${name})`,
   "s3d.details": "Location details",
-  "s3d.pick": "S3 destination",
+  "s3d.pick": "Storage location",
   "s3d.manual": "Enter manually",
   "s3d.copied": (name: string) =>
-    `When you apply, the keys of ${name} are copied here. New keys saved to ${name} go to this copy too.`,
+    `When you apply, the keys of ${name} are copied here. When you replace the keys of ${name} later, the review shows which copies change with it.`,
   "s3d.denied": (namespace: string) =>
-    `You can't read the keys (secrets in ${namespace}). Enter them yourself.`,
+    `You don't have permission to read secrets in ${namespace}, so you can't copy the storage location's keys. Enter them yourself.`,
   "s3d.from": (name: string) => `Keys copied from ${name}`,
   "s3d.none":
-    "Buckets in the cluster's S3 destinations can be picked here, without typing their keys.",
+    "Buckets in the cluster's storage locations can be picked here, without typing their keys.",
   "db.backup.endpoint": "Endpoint",
   "db.backup.bucket": "Bucket",
   "db.backup.path": "Folder",
@@ -4973,7 +5003,7 @@ export const en = {
     `In your browser's time zone, ${zone}. That is ${utc}.${clocksChange ? " When daylight saving time starts or ends, backups run an hour later or earlier." : ""}`,
   "db.backup.keep": "Keep, in days",
   "db.backup.problem.endpoint": "An http:// or https:// address.",
-  "db.backup.problem.bucket": "A bucket name: lowercase letters, digits, dots and hyphens.",
+  "db.backup.problem.bucket": "A bucket name: lowercase letters, digits, dots, and hyphens.",
   "db.backup.problem.keys": "Both keys are needed.",
   "db.backup.problem.keep": "From 1 to 365 days.",
   "db.backup.plan": (name: string) => `Back up ${name}`,
@@ -4992,7 +5022,7 @@ export const en = {
   "db.backup.unscheduled": "No schedule",
   "db.backup.stalled": "Stalled",
   "db.backup.stalledNote":
-    "Running for over an hour, so it may be stuck. The next backup does not start until it ends or is removed.",
+    "Running for over an hour, so it may be stuck. The next backup doesn't start until it ends or is removed.",
   "db.backup.remove": "Remove",
   "db.backup.removeTitle": (name: string) => `Remove backup ${name}`,
   "db.backup.saidRemove": (name: string) =>
@@ -5015,30 +5045,32 @@ export const en = {
   "db.backup.moved": (where: string) =>
     `Earlier backups stay at ${where}. Restoring from them needs these old settings.`,
   "db.backup.movedPitr":
-    "Restoring to a point in time from the new destination works after the next scheduled backup. This change doesn't start one.",
+    "You can restore to a point in time from the new location after the next scheduled backup finishes. This change doesn't start a backup.",
   "db.backup.saidOff": (name: string, where: string) => `Stop backing up ${name} to ${where}.`,
   "db.backup.saidOffKept": (secret: string) =>
     `The keys stay in secret ${secret}, and backups already in the bucket stay there.`,
-  "db.backup.saidOffRestart": (name: string) => `${name} restarts to stop backing up.`,
+  "db.backup.saidOffRestart": (name: string) => `Turning off backups will restart ${name}.`,
   "db.restore.name": "New database name",
   "db.restore.instant": (local: string, utc: string) =>
     `The new database holds the data as of ${local}, which is ${utc} UTC, not what was written after it.`,
-  "db.restore.plan": (from: string, name: string) => `Restore ${from} into ${name}`,
+  "db.restore.plan": (from: string, name: string) =>
+    `Restore ${from} to a new database named ${name}`,
   "db.restore.copiedSecret": (from: string, into: string) =>
-    `The backup holds the passwords in ${from}, so the new database gets its own secret ${into} with the same values. It keeps working after the original is deleted.`,
+    `The new database gets its own secret ${into} with values copied from ${from}. It keeps using that secret if the original database is deleted.`,
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,
   "db.restored.remove": (name: string) => `When you no longer need ${name}, delete it.`,
   "db.restored.open": (name: string) => `Open ${name}`,
   "db.restored.from": (name: string, time: string) => `Restored from ${name}'s backup of ${time}`,
-  "db.restored.point": "Point services here",
-  "db.restored.pointTitle": (name: string) => `Point services to ${name}`,
+  "db.restored.point": "Switch services to this database",
+  "db.restored.pointTitle": (name: string) => `Switch services to ${name}`,
   "db.restored.keep": (name: string) =>
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
-  "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
+  "db.restored.readers": (name: string, services: string) =>
+    `Services that can be switched from ${name}: ${services}.`,
   "db.restored.noReaders": (name: string, here: string) =>
     `No service that uses ${name} was found. If you have one, change its connection to ${here}.`,
   "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
-  "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
+  "db.restored.waiting": (name: string) => `Once ${name} is ready, you can switch services to it.`,
 
   // Usage and history
   "usage.history": "History",
@@ -5068,19 +5100,19 @@ export const en = {
     `${pod} uses ${pct} of its memory maximum. If it goes over, the replica is restarted.`,
   "usage.changeMax": "Change the maximum",
   "usage.label": "Usage",
-  "usage.why.not-installed": "Metrics Server is not installed",
-  "usage.why.failed": "Usage can't be read now",
-  "usage.why.refused": "Seeing usage needs more rights",
+  "usage.why.not-installed": "Metrics Server isn't installed",
+  "usage.why.failed": "Couldn't read usage",
+  "usage.why.refused": "You don't have permission to view usage",
   "usage.whatMetricsServer":
     "Once it is installed, this page shows how much CPU and memory each replica uses.",
-  "usage.stillRuns": "Metrics Server did not respond. Your services keep running.",
+  "usage.stillRuns": "Metrics Server didn't respond. Your services keep running.",
   "usage.installMetricsServer": "Install Metrics Server",
   "usage.askInstall": "A cluster administrator can install it.",
-  "usage.askLook": "A cluster administrator can check it.",
+  "usage.askLook": "Ask a cluster administrator to check it.",
   "usage.eachReplica": (n: number) =>
     n === 1 ? "Set for the replica" : `Set for each of the ${n} replicas`,
   "usage.install": "Install",
-  "usage.whatLive": "Seeing usage",
+  "usage.whatLive": "Viewing usage",
   "usage.note.oom": "Out of memory",
   "usage.note.oomHint":
     "Last stopped with OOMKilled: it went over its memory limit and was restarted.",
@@ -5088,7 +5120,7 @@ export const en = {
     `Last stopped with OOMKilled ${ago}: it went over its memory limit and was restarted.`,
   "usage.note.overRequest": "Above reserved",
   "usage.note.overRequestHint":
-    "Uses more memory than it reserves. When the node runs short of memory, replicas above what they reserve are evicted first.",
+    "Uses more memory than it reserves. When the server runs short of memory, replicas above what they reserve are evicted first.",
   "usage.note.noSample": "No sample yet",
   "usage.note.noSampleHint":
     "metrics-server measures running containers only; a new replica appears within about 30 s.",
@@ -5110,91 +5142,93 @@ export const en = {
     `${plural(n, "replaced replica", "replaced replicas")} (faded)`,
   "usage.markerOom": "Out of memory",
   "usage.markerRestart": "Restart",
-  "usage.restartsUnknown": "Restarts not known",
+  "usage.restartsUnknown": "Restart count unknown",
   "usage.restartsUnknownHint":
-    "The metrics store has no restart counts: it does not collect kube-state-metrics.",
+    "The metrics store has no restart counts: it doesn't collect kube-state-metrics.",
   "usage.needsStore": "History needs a metrics store.",
   "usage.needsStoreWhat":
     "Then you can see how usage changed over the last 7 days, and when replicas restarted.",
   "usage.installVm": "Install VictoriaMetrics",
   "usage.chooseStore": "Choose another store",
   "usage.needsStoreHint": (service: string) =>
-    `Zeabur looked for ${service}. Any Prometheus-compatible store works, such as Prometheus or VictoriaMetrics; choose its Kubernetes Service in Settings.`,
-  "usage.whatHistory": "Seeing usage history",
+    `The search was for ${service}. Any Prometheus-compatible store works, such as Prometheus or VictoriaMetrics. Choose its Kubernetes Service in Settings.`,
+  "usage.whatHistory": "Viewing usage history",
   "usage.proxyHint":
-    "Zeabur reads the metrics store through the Kubernetes API as you. Anyone allowed to do that can read every project's metrics, so usually only administrators have that permission.",
+    "Zeabur OSS reads the metrics store through the Kubernetes API using your identity. Anyone allowed to do that can read every project's metrics, so usually only administrators have that permission.",
   "usage.memberHint":
-    "Members of this project can see its usage history. Ask an administrator to add you to the project.",
-  "usage.storeUnavailable": "The metrics store did not respond.",
+    "Only members of this project can see its usage history. Ask an administrator to add you to the project.",
+  "usage.storeUnavailable": "The metrics store didn't respond.",
   "usage.noSeries": (name: string, range: string) => `No samples for ${name} in the last ${range}.`,
   "usage.noSeriesHint":
-    "The store answered but holds nothing for these replicas: it may not collect this node's container metrics, or not keep data this long.",
+    "The store responded but has no data for these replicas. It may not collect container metrics from their servers or keep data this long.",
   "usage.source": "History is from",
   "usage.liveSource": "Current values are from metrics-server",
   "usage.stepSeconds": (n: number) => `a point every ${n} s`,
   "usage.stepMinutes": (n: number) => `a point every ${n} min`,
   "usage.tenancy": "Who can see this",
   "usage.tenancyHint":
-    "Zeabur asks only for this project's replicas. The store itself is not split by project: anyone allowed to open it can read every project's metrics.",
+    "The query only includes replicas in this project. The store itself isn't split by project, so anyone with access can read every project's metrics.",
   "usage.memberTenancyHint":
-    "Zeabur reads the store through Zeabur Proxy, which only returns this project's metrics. Viewers and developers of the project can see them.",
+    "Queries to the store go through Zeabur Proxy, which only returns this project's metrics. Project viewers and developers can see them.",
   "usage.requests": "Requests",
   "usage.errorRate": "Error rate",
   "usage.latency": "Response time",
   "usage.times": (n: string) => n,
   "usage.perMinute": (n: string) => `${n} per minute on average`,
   "usage.requestsLine": "Requests per minute",
-  "usage.serverErrors": (n: string) => `${n} answered with 5xx`,
+  "usage.serverErrors": (n: string) => `5xx responses: ${n}`,
   "usage.errorLine": "Share of 5xx",
-  "usage.p95Note": "95% of requests were faster",
+  "usage.p95Note": "95% of requests finished within this time.",
   "usage.p95": "95% within",
   "usage.p50": "Half within",
   "usage.requestsSource":
     "Requests are from Traefik's access log: only those through a domain, about 2 minutes late",
-  "usage.needsRequestMetrics": "Requests, error rate and response time need Request metrics.",
+  "usage.needsRequestMetrics": "Requests, error rate, and response time need Request metrics.",
   "usage.needsRequestMetricsWhat":
-    "Counting starts once it is installed. Earlier requests are not added.",
+    "Counting starts once it is installed. Earlier requests aren't added.",
   "usage.installRequestMetrics": "Install Request metrics",
-  "usage.requestsUnreadable": "Requests cannot be read right now.",
+  "usage.requestsUnreadable": "Couldn't read request statistics.",
   "usage.requestsSoon": "No requests have been counted yet.",
   "usage.requestsSoonWhat":
-    "The first numbers appear within 5 minutes of installing Request metrics. If they do not, install the component again to update its rules.",
+    "The first numbers appear within 5 minutes of installing Request metrics. If they don't, install the component again to update its rules.",
   "usage.requestsAsk":
     "Counting requests needs the Request metrics component. Ask a cluster administrator whether it is installed.",
   "usage.rangeEnds": (time: string) =>
     `The 7-day chart updates every 30 minutes and currently ends at ${time}. Choose a shorter range to see newer data.`,
   "usage.viewComponent": "View component",
-  "usage.openRequests": "Select to see these requests",
+  "usage.openRequests": "View these requests",
   "usage.noDomain": "This service has no domain, so there are no requests to count.",
   "usage.noDomainWhat":
     "Only requests through a domain are counted, not connections from other services in the cluster.",
   "usage.setDomain": "Set up a domain",
   "usage.noRequests": (range: string) => `No requests in the last ${range}.`,
   "usage.noRequestsWhat": "Choose a longer range to see earlier ones.",
-  "usage.requestsStopped": (time: string) => `Requests have not been counted since ${time}.`,
+  "usage.requestsStopped": (time: string) => `Requests haven't been counted since ${time}.`,
   "usage.requestsStoppedWhat":
-    "Request metrics or VictoriaLogs stopped working. CPU and memory are not affected.",
+    "Check whether Request metrics and VictoriaLogs are running. CPU and memory come from another source and aren't affected.",
   "usage.loadingChart": "Loading chart…",
 
   // The cluster's settings
   "clusterSettings.local":
-    "This runs on your computer and keeps no settings, so nothing can be changed here",
-  "clusterSettings.readOnly": "Only a cluster administrator can change these settings",
-  "clusterSettings.unread": "Couldn't read this setting. Try again later",
-  "clusterSettings.unreadRights": "You don't have permission to see this setting",
+    "This runs on your computer and keeps no settings, so nothing can be changed here.",
+  "clusterSettings.readOnly": "Only a cluster administrator can change these settings.",
+  "clusterSettings.unread": "Couldn't read this setting. Try again later.",
+  "clusterSettings.unreadRights":
+    "You don't have permission to view this setting. Ask a cluster administrator.",
   "clusterSettings.view": "View",
   "clusterSettings.name.seen": "Everyone sees this name",
   "clusterSettings.name.hint":
-    "Only changes the name Zeabur shows. The name in your kubectl config stays.",
+    "Only changes the name Zeabur OSS shows. The name in your kubectl config stays.",
   "clusterSettings.addresses": "Addresses and HTTPS",
   "clusterSettings.host": "Addresses of new services",
   "clusterSettings.host.now": (domain: string, more: number) =>
     `Such as web-shop.${domain}${more > 0 ? `, and ${more} more ${more === 1 ? "domain" : "domains"}` : ""}`,
   "clusterSettings.host.generated": (domain: string) =>
     `Such as web-shop.${domain}, with no DNS to set up`,
-  "clusterSettings.host.none": "No domain set, so people type the whole address of a new service",
+  "clusterSettings.host.none":
+    "No domain is set, so you have to enter the full address when creating a service.",
   "clusterSettings.host.off": (domain: string) =>
-    `${domain} doesn't point to this cluster, so its addresses don't work`,
+    `Addresses under ${domain} don't work because the domain doesn't point to this cluster.`,
   "clusterSettings.host.moved": (domain: string) =>
     `The server has a new IP address, so addresses under ${domain} don't work`,
   "clusterSettings.host.unknown": (domain: string) =>
@@ -5204,17 +5238,17 @@ export const en = {
   "clusterSettings.host.ownHint": "Needs one DNS record",
   "clusterSettings.host.auto": "A generated address",
   "clusterSettings.host.autoHint": (domain: string) =>
-    `Such as web-shop.${domain}. Needs no DNS, good for trying things out`,
+    `Such as web-shop.${domain}. Needs no DNS, good for trying things out.`,
   "clusterSettings.host.existing": "Existing services keep their addresses",
   "clusterSettings.host.domain": "Domain",
   "clusterSettings.host.example": (domain: string) =>
     `New services get addresses such as web-shop.${domain}`,
-  "clusterSettings.host.invalid": "Enter a whole domain, such as apps.example.com",
+  "clusterSettings.host.invalid": "Enter a whole domain, such as apps.example.com.",
   "clusterSettings.host.another": "Add another domain",
   "clusterSettings.host.record": "Add this record at your DNS provider",
   "clusterSettings.host.pointing": "DNS record that points here",
   "clusterSettings.host.afterSave":
-    "After you save, Zeabur checks whether the domain points to this cluster",
+    "Whether the domain points to this cluster is checked after you save.",
   "clusterSettings.https": "HTTPS certificates",
   "clusterSettings.https.by": (issuer: string) => `Issued and renewed by ${issuer}`,
   "clusterSettings.https.choose": "Pick an issuer when you add a domain",
@@ -5225,23 +5259,22 @@ export const en = {
   "clusterSettings.address": "Public address of the cluster",
   "clusterSettings.address.found": (list: string) => `${list}, found automatically`,
   "clusterSettings.address.own": (list: string) => `${list}, set by hand`,
-  "clusterSettings.address.none":
-    "Couldn't find it, so Zeabur can't say which DNS record a domain needs",
-  "clusterSettings.address.note": "The DNS steps use the new address",
+  "clusterSettings.address.none": "Couldn't find it, so the DNS record a domain needs is unknown.",
+  "clusterSettings.address.note": "The DNS steps use the new address.",
   "clusterSettings.address.useFound": "Find it automatically",
   "clusterSettings.address.foundNow": (list: string) => `${list} now`,
   "clusterSettings.address.useFoundHint": "Uses the address the cluster reports",
   "clusterSettings.address.useOwn": "Set it by hand",
-  "clusterSettings.address.useOwnHint": "When a CDN, a load balancer or a router is in front",
+  "clusterSettings.address.useOwnHint": "When a CDN, a load balancer, or a router is in front",
   "clusterSettings.address.field": "IP address or domain",
-  "clusterSettings.address.fieldHint": "The record type on the right follows the address",
+  "clusterSettings.address.fieldHint": "The record type on the right follows the address.",
   "clusterSettings.address.value": (n: number) => `Address ${n}`,
   "clusterSettings.address.type": (n: number) => `Record type of address ${n}`,
   "clusterSettings.address.another": "Add another address",
   "clusterSettings.github": "Deploy from GitHub",
   "clusterSettings.github.none": "GitHub isn't connected",
   "clusterSettings.github.noneHint":
-    "Once connected, people pick a repository and every push deploys",
+    "Once connected, people pick a repository and every push deploys.",
   "clusterSettings.github.connect": "Connect GitHub",
   "clusterSettings.github.add": "Add a GitHub account",
   "clusterSettings.github.whose": "Account to connect",
@@ -5250,20 +5283,20 @@ export const en = {
   "clusterSettings.github.organizationHint": "Needs an owner of the organization",
   "clusterSettings.github.organizationName": "Organization name on GitHub",
   "clusterSettings.github.makes": (name: string) =>
-    `Zeabur creates a GitHub App named ${name} that only this cluster uses`,
+    `A GitHub App named ${name} will be created for use by this cluster only.`,
   "clusterSettings.github.more": "App name and webhook",
   "clusterSettings.github.back": "GitHub brings you back here",
   "clusterSettings.github.app": "GitHub App",
   "clusterSettings.github.pushes": "Deploys right after a push",
   "clusterSettings.github.polls": "Checks for new commits every minute",
   "clusterSettings.github.nowhere": "The App isn't installed on any account yet",
-  "clusterSettings.github.nowhereHint": "Install it on the accounts that hold your repositories",
+  "clusterSettings.github.nowhereHint": "Install it on the accounts that hold your repositories.",
   "clusterSettings.github.projects": (list: string) => `${list} can use it`,
   "clusterSettings.github.everyProject": "Every project can use it",
   "clusterSettings.github.noProject": "No project can use it yet",
   "clusterSettings.github.who": (account: string) => `Who can use ${account}`,
   "clusterSettings.github.grantHint":
-    "Members of the projects you check can deploy the repositories the App can read on this account",
+    "Members of the projects you check can deploy the repositories the App can read on this account.",
   "clusterSettings.github.repos": "Choose repositories on GitHub",
   "clusterSettings.notify": "Notify when the cluster has a problem",
   "clusterSettings.signIn": "Sign-in",
@@ -5274,25 +5307,25 @@ export const en = {
   "clusterSettings.admins.passkey": (idle: string) =>
     `Passkeys only, signed out after ${idle} without use`,
   "clusterSettings.admins.any": (idle: string) =>
-    `A password alone is enough, signed out after ${idle} without use`,
+    `Admins can sign in with only a password, and are signed out after ${idle} without use`,
   "clusterSettings.byHand.any": "Set by hand: a password alone is enough",
   "clusterSettings.byHand.passkey": "Set by hand: passkeys only",
   "clusterSettings.byHand.stays": "Stays like this unless you turn on security keys only",
   "clusterSettings.admins.when": "Applies from the next sign-in",
   "clusterSettings.idle": "Sign out after this long without use",
-  "clusterSettings.idle.hint": "15 minutes suits a cluster that several teams share",
+  "clusterSettings.idle.hint": "15 minutes suits a cluster that several teams share.",
   "clusterSettings.idle.fixed": "Always 15 minutes with security keys only",
   "clusterSettings.keysOnly": "Security keys only",
   "clusterSettings.keysOnly.hint":
-    "Administrators sign in with a passkey that isn't synced to other devices",
+    "Administrators sign in with a passkey that isn't synced to other devices.",
   "clusterSettings.noKey": "You have no security key yet",
   "clusterSettings.noKey.why": "Add one first, or you can't sign in as an administrator again",
   "clusterSettings.noKey.add": "Add",
   "clusterSettings.kubectl": "Address for kubectl",
   "clusterSettings.kubectl.none": "Not set, so people fill it in themselves",
   "clusterSettings.kubectl.field": "Kubernetes API address",
-  "clusterSettings.kubectl.hint": "What kubectl connects to from people's own computers",
-  "clusterSettings.kubectl.invalid": "Enter an address that starts with https://",
+  "clusterSettings.kubectl.hint": "kubectl on people's own computers connects to this address.",
+  "clusterSettings.kubectl.invalid": "Enter an address that starts with https://.",
   "clusterSettings.store": "Source of the usage history",
   "clusterSettings.store.default": "VictoriaMetrics in this cluster",
   "clusterSettings.store.notInstalled": "Not installed yet, so no history is kept",
@@ -5312,7 +5345,7 @@ export const en = {
   "settings.teams.single": "1 hour",
   "settings.teams.multiple": "15 minutes",
   // Account and members (Zeabur Identity)
-  "account.username": "User name",
+  "account.username": "Username",
   "account.backup":
     "Add a backup passkey on your phone, so losing one device doesn't lock you out.",
   "account.yours": "your account",
@@ -5361,13 +5394,13 @@ export const en = {
   "gate.action.deleteObject": "delete this object",
   "gate.action.changeMembers": "manage members",
   "gate.action.changeApiTokens": "manage API tokens",
-  "gate.action.changeNodes": "change nodes",
-  "gate.action.deleteNodes": "remove nodes",
+  "gate.action.changeNodes": "change server settings",
+  "gate.action.deleteNodes": "remove servers",
   "gate.action.changeBackups": "change backups",
   "gate.action.restoreBackups": "restore from backups",
   "gate.action.changeNotifications": "change notifications",
   "gate.action.testNotifications": "send test notifications",
-  "gate.action.changeS3Destinations": "change S3 destinations",
+  "gate.action.changeS3Destinations": "change S3 storage locations",
   "gate.action.changeBuildLimits": "change build limits",
   "account.means.admin": "Everything a Developer can, and gives others access.",
   "account.signIn": "Sign-in methods",
@@ -5411,7 +5444,7 @@ export const en = {
   "members.everyone": "the members",
   "members.invite": "Invite member",
   "members.denied":
-    "You don't have the rights to invite or change members. Ask a cluster administrator.",
+    "You don't have permission to invite or change members. Ask a cluster administrator.",
   "members.filter": "Filter members",
   "members.none": "No one can sign in yet",
   "members.noMatch": (query: string) => `No members match “${query}”`,
@@ -5454,13 +5487,13 @@ export const en = {
   "members.notInstalledBody":
     "Members are the people who sign in to this cluster through Zeabur Identity.",
   "members.noIssuer":
-    "Zeabur doesn't know Zeabur Identity's address, so it can't make setup links. Start Zeabur with --issuer-url.",
+    "Can't make setup links without the Zeabur Identity address. Start Zeabur OSS with --issuer-url.",
   "members.notRedeemed":
     "Zeabur Identity doesn't accept setup links yet: they work once it runs with --invitations.",
   "invite.title": "Invite a member",
-  "invite.username": "User name",
+  "invite.username": "Username",
   "invite.usernameHint": "Lower-case letters, digits, - and . only. It can't be changed later.",
-  "invite.invalid": "Use lower-case letters, digits, - and . only, at most 63 characters.",
+  "invite.invalid": "Use lowercase letters, digits, - and . only, at most 63 characters.",
   "invite.taken": (user: string) => `${user} is already a member.`,
   "invite.displayName": "Display name",
   "invite.optional": "(optional)",
@@ -5494,7 +5527,7 @@ export const en = {
   "roles.noProjects": "There are no projects yet.",
   "roles.noMatch": "No projects match.",
   "roles.showOthers": (n: number) =>
-    `Also show ${n} ${n === 1 ? "namespace" : "namespaces"} that aren't projects`,
+    `Also show ${plural(n, "namespace that isn't a project", "namespaces that aren't projects")}`,
   "roles.noneChosen": "No project chosen: they can sign in, but can't use any project.",
   "roles.roleIn": (project: string) => `Role in ${project}`,
   "roles.none": "No projects",
@@ -5502,20 +5535,20 @@ export const en = {
   "roles.unread": "Couldn't read project roles",
   "roles.ownKept": "Only another admin can change your access.",
   "roles.in": (role: string, projects: string) => `${role} in ${projects}`,
-  "roles.inCount": (role: string, n: number) => `${role} in ${n} projects`,
+  "roles.inCount": (role: string, n: number) => `${role} in ${plural(n, "project", "projects")}`,
   "roles.change": "Change access",
   "roles.title": (name: string) => `Access for ${name}`,
   "roles.save": "Save access",
   "roles.saved": (name: string) => `Saved access for ${name}`,
   "roles.losesAdmin": (name: string) =>
-    `${name} becomes a regular account and loses full rights to the cluster now.`,
+    `${name} becomes a regular account and immediately loses full access to the cluster.`,
   "roles.losesProjects": (name: string, projects: string) =>
     `${name} loses access to ${projects} now.`,
   "roles.losesChanges": (name: string, projects: string) =>
     `${name} can no longer change ${projects}.`,
-  "roles.openTerminals": "A terminal already open stays open until it ends.",
+  "roles.openTerminals": "Open terminal sessions keep working until they end.",
   "roles.becomesAdmin": (name: string) =>
-    `${name} becomes an admin account, with full control of the cluster: every project, the nodes and the members. After that, a password, GitHub or Google alone can't sign ${name} in.`,
+    `${name} becomes an admin account with full control of the cluster, including all projects, servers, and members. After that, ${name} can't sign in using only a password, GitHub or Google.`,
   "reset.title": (name: string) => `Reset sign-in for ${name}?`,
   "reset.consequence": (name: string, parts: string) =>
     `${name} loses ${parts} now. Until someone opens the new link, nobody can sign in as ${name}.`,
@@ -5524,20 +5557,20 @@ export const en = {
   "reset.password": "the password",
   "reset.sessions": (n: number) => `${n} ${n === 1 ? "session" : "sessions"}`,
   "reset.action": "Reset sign-in",
-  "reset.link": (name: string) => `You then get a new link to send to ${name}.`,
+  "reset.link": (name: string) => `You then get a new setup link to send to ${name}.`,
   "reset.tokens": "A device that is signed in now can keep working for up to 10 minutes.",
   "remove.title": (name: string) => `Remove ${name}?`,
   "remove.consequence": (name: string) =>
-    `${name} can no longer sign in: their passkeys, linked accounts, password, sessions and setup links are removed.`,
+    `${name} can no longer sign in: their passkeys, linked accounts, password, sessions, and setup links are removed.`,
   "remove.stays": "Their projects and services stay.",
   "remove.bindings": (user: string) =>
-    `Projects and everything in the cluster stay. Role bindings Zeabur didn't make that name ${user} stay too.`,
+    `Projects and services stay. Role bindings for ${user} that other tools or people made also stay.`,
   "remove.action": (name: string) => `Remove ${name}`,
   "remove.done": (name: string) => `Removed ${name}`,
   "sentence.account.lastPasskey": () => "This is your only passkey",
   "sentence.account.lastPasskey.fix": () => "Add another passkey first, then remove this one.",
   "sentence.apiTokens.taken": () => "There is already an API token with that name",
-  "sentence.apiTokens.noProjectRoles": () => "Zeabur was installed without the member roles",
+  "sentence.apiTokens.noProjectRoles": () => "Member roles weren't enabled at installation",
   "sentence.apiTokens.noProjectRoles.fix": () => "Install the chart with memberRoles.enabled=true.",
   "sentence.members.resetSelf": () => "You can't reset your own account",
   "sentence.members.resetSelf.fix": () =>
@@ -5550,19 +5583,19 @@ export const en = {
     `The new link for ${p.name} was created, but an older one may still work`,
   "sentence.members.olderLink.fix": () => "Create a new link. That ends the older ones.",
   "sentence.members.noIssuer": () => "Zeabur Identity's address isn't set",
-  "sentence.members.noIssuer.fix": () => "Start Zeabur with --issuer-url.",
-  "sentence.members.demoteSelf": () => "You can't take away your own admin rights",
+  "sentence.members.noIssuer.fix": () => "Start Zeabur OSS with --issuer-url.",
+  "sentence.members.demoteSelf": () => "You can't take away your own administrator access",
   "sentence.members.demoteSelf.fix": () => "Ask another admin to change your access.",
   "sentence.settings.signIn.noDeviceBound": () =>
-    "You have no device-bound passkey, so you couldn't sign in after this change.",
+    "You have no device-bound passkey, so you wouldn't be able to sign in after this change.",
   "sentence.settings.signIn.noDeviceBound.fix": () =>
     "Add a passkey kept on a security key or this device, then try again.",
-  "sentence.members.noProjectRoles": () => "Zeabur was installed without the member roles",
+  "sentence.members.noProjectRoles": () => "Member roles weren't enabled at installation",
   "sentence.members.noProjectRoles.fix": () =>
     "Install the chart with memberRoles.enabled=true, or make the member an admin.",
   "sentence.members.notInstalled": () => "Zeabur Identity isn't installed",
   "sentence.members.notInstalled.fix": () =>
-    "Install Zeabur Identity. If it's installed, start Zeabur with the namespace it runs in.",
+    "Install Zeabur Identity. If it's installed, start Zeabur OSS with the namespace it runs in.",
   // Account and members end
   // Sentences the server names by key (problems; diagnoses, gaps and traces are spread in
   // above); `writeSentence` finds them under `sentence.<key>`.
@@ -5603,11 +5636,11 @@ export const en = {
   "sentence.problem.invalid.fix.templateUpgrade": () =>
     "The upgrade would bring back a field you removed, next to the one you set instead. Change it back by hand, then upgrade again.",
   "sentence.problem.conflict.fix.terminalImage": (p: P) =>
-    `Ask a cluster administrator to let the nodes pull ${p.image}, or to set ${p.setting} in Zeabur's chart to an image they can pull.`,
+    `Ask a cluster administrator to let the servers pull ${p.image}, or to set ${p.setting} in the Zeabur OSS chart to an image the servers can pull.`,
   "sentence.problem.conflict.fix.terminalContainerStart": () =>
     "Read the replica's events for the reason; a policy may forbid the user it runs as.",
   "sentence.problem.badRequest.fix.toolsLocally": () =>
-    "Run kubectl and helm in your own terminal; they use the same kubeconfig as Zeabur.",
+    "Run kubectl and helm in your own terminal.",
   "sentence.problem.summary.edit.changedSince": (p: P) =>
     `${p.field} was changed by someone else after you began to edit.`,
   "sentence.problem.edit.fix.changedSince": () =>
@@ -5626,7 +5659,7 @@ export const en = {
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
     "Reload the page: this port may already be open.",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p: P) =>
-    `Port ${p.port} is open and has the name that this port needs.`,
+    `Port ${p.port} is already open for the other protocol, and has the name that this one needs.`,
   "sentence.problem.publicPort.fix.otherProtocolOpen": (p: P) =>
     `Close port ${p.port} first. Then open both: each gets a name of its own.`,
   "sentence.problem.summary.publicPort.nameTooLong": (p: P) =>
@@ -5651,10 +5684,12 @@ export const en = {
   "sentence.problem.summary.unauthenticated": () => "The cluster didn't accept your sign-in.",
   "sentence.problem.summary.signed-out": () => "You're signed out.",
   "sentence.problem.summary.forbidden": (p: P) =>
-    p.verb ? `You can't ${verbEn[p.verb] ?? p.verb} ${thingEn(p)}.` : "You don't have permission.",
+    p.verb
+      ? `You don't have permission to ${verbEn[p.verb] ?? p.verb} ${thingEn(p)}.`
+      : "You don't have permission.",
   "sentence.problem.summary.not-found": (p: P) =>
     p.name ? `${p.name} doesn't exist.` : "It doesn't exist.",
-  "sentence.problem.summary.log-unavailable": () => "This log can't be read.",
+  "sentence.problem.summary.log-unavailable": () => "Couldn't read this log.",
   "sentence.problem.summary.conflict": (p: P) =>
     p.name
       ? `The request about ${p.name} conflicts with how things are now.`
@@ -5670,23 +5705,23 @@ export const en = {
   "sentence.problem.summary.olderCrd": (p: P) =>
     `${p.component} needs ${p.crd} ${p.needed} or later. The cluster has ${p.found}, installed by another tool.`,
   "sentence.problem.summary.storedVersionDropped": (p: P) =>
-    `The new ${p.crd} of ${p.component} no longer has ${p.versions}. The cluster may still store objects in it.`,
+    `The new ${p.crd} for ${p.component} no longer supports ${p.versions}. The cluster may still have objects stored in any of those versions.`,
   "sentence.problem.summary.inUse": (p: P) =>
     p.more === "0" ? `${p.users} still use it.` : `${p.users} and ${p.more} more still use it.`,
   "sentence.problem.summary.already-exists": (p: P) =>
     p.objects
-      ? `${p.objects} already exist in project ${p.namespace}.`
+      ? `Project ${p.namespace} already contains ${p.objects}.`
       : p.name
         ? `${p.name} already exists.`
         : "It already exists.",
-  "sentence.problem.summary.expired": () => "What was asked for has expired.",
+  "sentence.problem.summary.expired": () => "This request has expired.",
   "sentence.problem.summary.managed": (p: P) =>
     p.name ? `Another tool manages ${p.name}.` : "Another tool manages this.",
   "sentence.problem.summary.system-namespace": (p: P) =>
-    `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur.`,
+    `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur OSS.`,
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
-  "sentence.problem.summary.refused": () => "Zeabur didn't send this change to the cluster.",
+  "sentence.problem.summary.refused": () => "This change wasn't sent to the cluster.",
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,
   "sentence.problem.github.fix": () =>
@@ -5695,7 +5730,7 @@ export const en = {
   "sentence.problem.githubApiUrl.fix": () =>
     "Set api-url in the github-app Secret to the https address of GitHub's API.",
   "sentence.problem.summary.unavailable": () => "The cluster can't be reached.",
-  "sentence.problem.summary.internal": () => "Something went wrong in Zeabur.",
+  "sentence.problem.summary.internal": () => "Something went wrong in Zeabur OSS.",
   "sentence.problem.summary.cluster-error": (p: P) =>
     p.name
       ? `The cluster couldn't complete the request about ${p.name}.`
@@ -5715,11 +5750,11 @@ export const en = {
   "sentence.problem.why.policy-denied": (p: P) =>
     p.policy ? `The policy ${p.policy} answered:` : "The cluster answered:",
   // Problems the page makes itself
-  "sentence.page.noAnswer": () => "Zeabur didn't respond.",
+  "sentence.page.noAnswer": () => "Zeabur OSS didn't respond.",
   "sentence.page.status": (p: P) => `The request failed with HTTP ${p.status}.`,
-  "sentence.page.reload": () => "Check that Zeabur is still running, then reload the page.",
-  "sentence.page.followFailed": () => "Unable to follow the log.",
-  "sentence.page.followOff": () => "Turn off Follow; the snapshot shows the cluster's answer.",
+  "sentence.page.reload": () => "Check that Zeabur OSS is still running, then reload the page.",
+  "sentence.page.followFailed": () => "Couldn't start live log updates.",
+  "sentence.page.followOff": () => "Turn off Live updates to see the cluster's answer.",
   "origin.code": "Errors in the app",
   "origin.configuration": "Settings to change",
   "origin.cluster": "Caused by the cluster",
@@ -5727,12 +5762,12 @@ export const en = {
   "origin.unknown": "Other problems",
   "origin.code.hint": "The app's own code or command stops it; its logs say why.",
   "origin.configuration.hint":
-    "A setting of this service causes it: a variable, a limit, a check or an address.",
-  "origin.cluster.hint": "The cluster under the service causes it: its nodes, quotas or room.",
+    "A setting of this service causes it: a variable, a limit, a check, or an address.",
+  "origin.cluster.hint":
+    "The problem comes from the service's cluster: its servers, quotas, or available resources.",
   "origin.upstream.hint": "Something outside the cluster causes it, such as an image registry.",
-  "origin.unknown.hint":
-    "Zeabur hasn't matched these to a known cause; each row says what the cluster reports.",
-  "fixer.clusterAdmin": "This needs a cluster administrator.",
+  "origin.unknown.hint": "The causes are unknown. Each row shows what the cluster reported.",
+  "fixer.clusterAdmin": "Ask a cluster administrator.",
   "fixer.clusterAdmin.lead": "This needs a cluster administrator: ",
   "diagnosis.copy": "Copy diagnosis",
   "diagnosis.copied":
@@ -5749,8 +5784,8 @@ export const en = {
   "browserCheck.reachable": "Reachable from your browser",
   "browserCheck.unreachable": "Not reachable from your browser",
   "browserCheck.unreachableHint":
-    "Check the domain's DNS record and its certificate. The browser doesn't say which one failed.",
-  "browserCheck.skipped": "Your browser can't check an http:// address from here.",
+    "The browser doesn't say why. Check the domain's DNS record and its certificate, and whether the service answers.",
+  "browserCheck.skipped": "The browser can only check HTTPS addresses without a wildcard.",
   "browserCheck.scope": "Checked from your own network, not from the whole internet.",
   "trace.howToFix": "How to fix",
   "trace.showChecks": "Show connection checks",
@@ -5768,26 +5803,26 @@ export const en = {
   "trace.stopped": (name: string) => `${name} is scaled to 0`,
   "trace.noReplica": "No replica is ready",
   "event.word.restarting": didEn("keeps restarting"),
-  "event.word.imagePull": didEn("cannot pull its image"),
+  "event.word.imagePull": didEn("can't pull its image"),
   "event.word.checkFailed": didEn("fails its health check"),
   "event.word.stopping": didEn("is stopping"),
   "event.word.failed": didEn("failed"),
   "event.word.noServer": didEn("has no server to run on"),
-  "event.word.mountFailed": didEn("cannot mount a volume"),
-  "event.word.createFailed": didEn("cannot create a replica"),
-  "event.word.startFailed": didEn("cannot start a replica"),
+  "event.word.mountFailed": didEn("couldn't set up storage"),
+  "event.word.createFailed": didEn("can't create a replica"),
+  "event.word.startFailed": didEn("can't start a replica"),
   "event.word.gaveUp": didEn("failed too many times and stopped"),
   "event.word.tookTooLong": didEn("ran out of time"),
   "event.word.evicted": didEn("was moved off its server"),
   "event.word.outOfMemory": didEn("ran out of memory"),
   "event.word.lowMemory": didEn("is low on memory"),
   "event.word.lowDisk": didEn("is low on disk space"),
-  "event.word.notReady": didEn("is not ready"),
+  "event.word.notReady": didEn("isn't ready"),
   "event.word.ready": didEn("is ready"),
   "event.word.closed": didEn("takes no new replicas"),
   "event.word.open": didEn("takes new replicas again"),
   "event.word.rebooted": didEn("was rebooted"),
-  "event.word.notCreated": didEn("could not be created"),
+  "event.word.notCreated": didEn("couldn't be created"),
   "event.word.created": didEn("was created"),
   "event.word.waitsForReplica": didEn("waits for a replica to use it"),
   "event.word.placed": didEn("was given a server"),
@@ -5850,18 +5885,19 @@ export const en = {
   "form.reservedNone": "Nothing reserved",
   "form.reservedCpu": (amount: string) => `${amount}`,
   "form.reservedMemory": (amount: string) => `${amount}`,
-  "form.reservedHint": "The node sets this much aside for each replica, whether it uses it or not.",
+  "form.reservedHint":
+    "The server sets this much aside for each replica, whether it uses it or not.",
   "form.probeOff": "Not set up",
   "form.probeAsks": (how: string, port: string) => `${how} on port ${port}`,
   "form.probeNow": (check: string, every: string, failures: string) =>
     `${check}, every ${every} s, fails after ${failures} in a row`,
-  "storage.none": "No disk. Files are lost when the service restarts.",
+  "storage.none": "This service has no disk, so its files are lost when it restarts.",
   "storage.said.removed": (path: string) => `Unmount ${path}`,
   "storage.said.changed": (path: string, changes: string) => `Disk ${path}: ${changes}`,
   "storage.unmounts": "Unmounts when applied; its files stay",
   "storage.unmount": "Unmount disk",
   "storage.unmountHint":
-    "The service no longer sees these files. The disk and its files stay in the project.",
+    "Once the disk is unmounted, the service can't access its files. The disk and its files stay in the project.",
   "buildSource.fromSource": "Build from source",
   "stopBuilding.hint": "The service keeps the image it runs now.",
   "stopBuilding.stop": "Stop building",
@@ -5874,7 +5910,7 @@ export const en = {
   "part.storage": "Storage",
   "part.display-name": "Display name",
   "form.nameHint":
-    "Changes only the name shown here. Domains, addresses and the Kubernetes name stay the same, and nothing restarts.",
+    "Changes only the name shown here. Domains, addresses, and the Kubernetes name stay the same, and nothing restarts.",
   "confirm.serviceName": (name: string, title: string) =>
     `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
   "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,
@@ -5890,7 +5926,7 @@ export const en = {
   "buildSource.uploadBody": (service: string) =>
     `${service} then runs what Zeabur Builder builds from this folder, and each new build goes live.`,
   "gitSource.tokenAgain":
-    "Zeabur does not show the saved token. Type it again to keep reading the repository with a token.",
+    "The saved token isn't shown. Type it again to keep reading the repository with a token.",
   "gitSource.open": "Connect Git",
   "gitSource.container": "Container",
   "gitSource.done": "Done",
@@ -5901,11 +5937,11 @@ export const en = {
     "Where in the repository Zeabur Builder builds from, and the variables only the build can read.",
   "buildOptions.none": "No build variables yet. Add KEY=value lines below.",
   "buildOptions.fromSecret": (secret: string) => `Value in secret ${secret}`,
-  "buildOptions.literal": "Value written in the Build",
+  "buildOptions.literal": "Value stored directly in build settings",
   "buildOptions.remove": "Remove",
   "buildOptions.add": "Add or replace",
   "buildOptions.addHint": (secret: string) =>
-    `KEY=value lines. The values go to secret ${secret}; the build reads them as secrets and does not keep them in the image.`,
+    `KEY=value lines. The values go to secret ${secret}; the build reads them as secrets and doesn't keep them in the image.`,
   "part.build": "Build",
   "part.health-checks": "Health checks",
   "part.security": "Security",
@@ -5921,7 +5957,7 @@ export const en = {
     "Press Space or Enter to pick up a service, the arrow keys to move it to another group, Space or Enter again to drop it, and Escape to cancel.",
   "group.pickedUp": (service: string) => `Picked up ${service}.`,
   "group.over": (service: string, group: string) => `Drop to move ${service} to ${group}.`,
-  "group.notOver": (service: string) => `${service} is not over a group.`,
+  "group.notOver": (service: string) => `${service} isn't over a group.`,
   "group.dropped": (service: string, group: string) => `Moved ${service} to ${group}.`,
   "group.stays": (service: string) => `${service} stays where it was.`,
   "group.invalid":
@@ -5929,24 +5965,24 @@ export const en = {
   "part.images": "Container images",
   "images.update": "Update version",
   "images.fix": "Fix image or login",
-  "images.unreadable": "Zeabur could not read the container images or registry settings.",
+  "images.unreadable": "Couldn't read the container images or image registry settings.",
   "images.blocked": "Fix the image reference first.",
   "registry.login": "Registry login",
   "registry.new": "New login",
   "registry.add": "Add a login",
   "registry.remove": "Remove this login",
   "images.busy": "Checking this image…",
-  "images.ok": "Zeabur can read this image.",
+  "images.ok": "This image can be read.",
   "images.denied":
-    "The registry refused access. Check the login and make sure it can read this image.",
+    "The image registry refused access. Check the login and make sure it can read this image.",
   "images.missing": "Image not found. Check the name and tag.",
-  "images.failed": "Could not check this image with the registry. You can still save.",
+  "images.failed": "Couldn't check this image in the image registry. You can still save.",
   "part.updates": "Automatic updates",
   "part.tasks": "Scheduled tasks",
   "part.schedule": "Schedule",
   "tasks.hint":
     "Run a command from this service on a schedule, such as a nightly cleanup or a report.",
-  "tasks.none": "No scheduled tasks",
+  "tasks.none": "No scheduled tasks yet",
   "tasks.noneHint": "Add one to run a command from this service at set times.",
   "runsOn.title": "Where it runs",
   "runsOn.of": (service: string) => `Where ${service} runs`,
@@ -5964,7 +6000,7 @@ export const en = {
   "runsOn.data.why": (server: string) => `Its data is only on ${server}'s disk`,
   "runsOn.data.unknown": "Couldn't read which server has its data",
   "runsOn.unmatched": "No server matches now",
-  "runsOn.unmatched.wait": "New replicas cannot start until a server matches",
+  "runsOn.unmatched.wait": "New replicas can't start until a server matches",
   "runsOn.unmatched.other": "Until one does, it uses another server with room",
   "runsOn.servers": "Servers it can use",
   "runsOn.labels": "Servers with these labels",
@@ -5973,7 +6009,7 @@ export const en = {
   "runsOn.emptyLabels": "Choose at least one label",
   "runsOn.server.data": "Has the data",
   "runsOn.server.noData": "Does not have this service's data",
-  "runsOn.server.mismatch": "Labels do not match",
+  "runsOn.server.mismatch": "Labels don't match",
   "runsOn.server.offline": "Not responding",
   "runsOn.server.free": (cpu: string, memory: string) => `${cpu} and ${memory} of memory free`,
   "runsOn.server.reserved": "Reserved for chosen services",
@@ -5989,10 +6025,10 @@ export const en = {
   "runsOn.byServer": "Choose by server",
   "runsOn.yaml": "View YAML",
   "runsOn.yaml.hide": "Hide YAML",
-  "runsOn.custom": "The current rules are set in YAML. Change them there",
+  "runsOn.custom": "The current rules are set in YAML. Change them there.",
   "runsOn.database.single":
     "This database has one replica, so it is unavailable for a short time while it restarts.",
-  "runsOn.forbidden": "You need permission to view servers to change this",
+  "runsOn.forbidden": "You don't have permission to view servers, so you can't change this.",
   "confirm.servers.all": (service: string) => `${service} can run on any server with room.`,
   "confirm.servers.wait": (service: string, servers: string) =>
     `${service} will run only on ${servers}.`,
@@ -6008,7 +6044,7 @@ export const en = {
   "scaling.atOtherTimes": (replicas: string) =>
     replicas === "1" ? "1 replica runs at other times" : `${replicas} replicas run at other times`,
   "scaling.stoppedOtherwise": "The service is stopped at other times",
-  "scaling.outside": "The number outside the hours below",
+  "scaling.outside": "Replicas outside the hours below",
   "scaling.zeroOutside": "The service stops outside the hours below",
   "scaling.fewest": "The fewest replicas",
   "scaling.zeroIdle": "The service stops while it has no work",
@@ -6018,20 +6054,20 @@ export const en = {
     "KEDA is installed as well. It changes the number of replicas at these hours.",
   "scaling.installAndAdd": "Install and add",
   "scaling.waiting": "You can save the hours once the installation is done.",
-  "scaling.days": "Days",
+  "scaling.days": "Days of the week",
   "scaling.days.daily": "Every day",
   "scaling.days.weekdays": "Monday to Friday",
   "scaling.days.weekend": "Saturday and Sunday",
   "scaling.from": "Start",
   "scaling.to": "End",
   "scaling.toNextDay": "End (next day)",
-  "scaling.sameTime": "Choose an end that differs from the start.",
+  "scaling.sameTime": "The end time can't be the same as the start time.",
   "scaling.badReplicas": "Enter a whole number from 1 to 1000.",
   "scaling.overlapping": (most: number) =>
-    `These hours overlap others, so up to ${most} replicas run.`,
+    `These hours overlap others, so up to ${plural(most, "replica runs", "replicas run")}.`,
   "scaling.neverFewer": (most: number) =>
-    `${most} replicas run, because there are never fewer than at other times.`,
-  "scaling.maximum": "Most replicas",
+    `${most} replicas run, because the number never drops below that of other times.`,
+  "scaling.maximum": "Maximum replicas",
   "scaling.maximumHint": (rule: string) => `${rule}. You can change this condition in YAML.`,
   "scaling.badMaximum": (least: number) => `Enter a whole number from ${least} to 1000.`,
   "scaling.hours": (
@@ -6044,15 +6080,16 @@ export const en = {
   ) =>
     `${days}, ${from} to ${to}${nextDay ? " the next day" : ""}${zone ? ` (${zone})` : ""}, ${plural(replicas, "replica", "replicas")}`,
   "scaling.upTo": (most: string, reasons: string[]) =>
-    `Up to ${most} replicas ${reasons.join(" or ")}`,
+    `Up to ${most} ${most === "1" ? "replica" : "replicas"} ${reasons.join(" or ")}`,
   "scaling.schedule": "at times set in YAML",
   "scaling.cpu": (percent: string) => `when CPU use is above ${percent}% of what is reserved`,
   "scaling.memory": (percent: string) => `when memory use is above ${percent}% of what is reserved`,
   "scaling.events": (source: string) => `when ${source} asks for more`,
   "scaling.range": (least: string, most: string) =>
     least === most ? least : `Changes between ${least} and ${most}`,
-  "scaling.removed": "The number above then holds at all times",
-  "scaling.stopped": "0 for now. The service starts at its hours or when there is work.",
+  "scaling.removed": "The replica count above then applies at all times",
+  "scaling.stopped":
+    "0 for now. The service starts during its scheduled hours or when there's work.",
   "scaling.state.pending": "Not in effect yet",
   "scaling.state.active": "More replicas run now",
   "scaling.state.idle": "The usual number runs now",
@@ -6061,7 +6098,7 @@ export const en = {
   "tasks.add": "Add scheduled task",
   "tasks.paused": "Paused",
   "tasks.badName": (max: number) =>
-    `Use up to ${max} lowercase letters, digits and hyphens, starting and ending with a letter or digit.`,
+    `Use up to ${max} characters: lowercase English letters, digits, and hyphens, starting and ending with a letter or digit.`,
   "tasks.needCommand": "Enter the command to run.",
   "tasks.needSchedule": "Enter when it runs.",
   "tasks.badKeep": "Enter a whole number from 0 to 100.",
@@ -6069,14 +6106,14 @@ export const en = {
     `Add scheduled task ${name} from ${service}`,
   "tasks.addTitle": (service: string) => `Add a scheduled task to ${service}`,
   "tasks.addHint": (service: string) =>
-    `Each run starts a new container with ${service}'s image, variables and volumes as they are now. A later image change to ${service} doesn't reach the task.`,
+    `The task copies the image, variables, and disks of ${service} when you create it, and every run uses that copy. If the image of ${service} changes later, the task keeps the old one.`,
   "tasks.command": "Command",
   "tasks.commandHint": "Runs in a shell, from the image's working folder.",
   "tasks.schedule": "Schedule",
   "tasks.scheduleHint": "Five cron fields: minute, hour, day of month, month, day of week.",
   "tasks.zone": "Time zone",
-  "tasks.noZone": "No such time zone.",
-  "tasks.zoneHint": "Leave empty to use the cluster's clock, usually UTC.",
+  "tasks.noZone": "This time zone doesn't exist.",
+  "tasks.zoneHint": "Leave empty to use the cluster's default time zone, usually UTC.",
   "tasks.name": "Name",
   "tasks.container": "Container to copy",
   "tasks.overlap": "If the last run is still running",
@@ -6088,23 +6125,22 @@ export const en = {
   "tasks.runs": "Runs",
   "tasks.runTitle": (name: string) => `Run ${name} now`,
   "tasks.runNow": "Run now",
-  "tasks.noRuns":
-    "No runs yet. The first one starts at the next scheduled time, or now with Run now.",
+  "tasks.noRuns": "No runs yet. Unless it's paused, the task runs at the next scheduled time.",
   "tasks.run.running": "Running",
   "tasks.run.succeeded": "Succeeded",
   "tasks.run.failed": "Failed",
   "tasks.manual": "Started by hand",
   "tasks.next": "Next run",
   "tasks.last": "Last run",
-  "tasks.willNotRun": "It does not run on its own",
+  "tasks.willNotRun": "It doesn't run on its own",
   "tasks.ended.running": "still running",
   "tasks.ended.succeeded": "succeeded",
   "tasks.ended.failed": "failed",
   "tasks.pause": "Pause schedule",
   "tasks.resume": "Resume schedule",
   "tasks.nextPaused": "None while it is paused",
-  "tasks.nextUnknown": "Not known",
-  "tasks.noneYet": "It has not run yet",
+  "tasks.nextUnknown": "Unknown",
+  "tasks.noneYet": "It hasn't run yet",
   "tasks.took": (seconds: number) =>
     seconds < 60 ? `took ${seconds}s` : `took ${Math.floor(seconds / 60)}m ${seconds % 60}s`,
   "tasks.lastRuns": (n: number) => `Last ${n} runs`,
@@ -6129,7 +6165,7 @@ export const en = {
   "warn.issuerShared": (route: string, issuer: string, hosts: string) =>
     `${issuer} also signs the certificates of ${hosts}: Ingress ${route} names one issuer for all its domains.`,
   "domainCert.gateway":
-    "This domain's certificate comes from the cluster's Gateway. An administrator changes it there",
+    "This domain uses the certificate configured on the cluster's Gateway. Ask a cluster administrator to replace it there.",
   "domainCert.planTitle": (host: string) => `Change the certificate of ${host}`,
   "domainCert.nowNone": "No HTTPS certificate yet.",
   "domainCert.expires": (date: string) => `Expires on ${date}.`,
@@ -6150,9 +6186,10 @@ export const en = {
   "domainCert.certificateHint": "The certificate first, then any intermediate certificates.",
   "domainCert.key": "Private key (PEM)",
   "domainCert.keyHint":
-    "Paste an unencrypted key. Zeabur stores it in a secret and never shows it again.",
-  "domainCert.badCert": "Paste a PEM certificate that starts with -----BEGIN CERTIFICATE-----",
-  "domainCert.badKey": "Paste a PEM private key that starts with -----BEGIN PRIVATE KEY-----",
+    "Paste an unencrypted key. It's stored in a secret and won't be shown again.",
+  "domainCert.badCert": "Paste a PEM certificate that starts with -----BEGIN CERTIFICATE-----.",
+  "domainCert.badKey":
+    "Paste an unencrypted PEM private key starting with -----BEGIN PRIVATE KEY-----, -----BEGIN RSA PRIVATE KEY----- or -----BEGIN EC PRIVATE KEY-----.",
   "domainCert.upload": "Upload file",
   "domainCert.nothing": "The domain already uses this issuer.",
   "domains.default": "Default",
@@ -6185,27 +6222,26 @@ export const en = {
   "check.title": "Regular check",
   "check.offer": "Know when the domain is down",
   "check.offerBody":
-    "Zeabur opens it every minute, and notifies you after 2 minutes without a normal response.",
+    "Checks run every minute, and you get a notification after 2 minutes without a normal response.",
   "check.askAdmin": (name: string) =>
-    `Checking a domain needs ${name}. Ask a cluster administrator to install it.`,
+    `Domain checks require ${name}. Ask a cluster administrator to install it.`,
   "check.password": "The check has no password, so it can't open this domain.",
   "check.range": "Time range",
   "check.range.24h": "24 hours",
   "check.range.7d": "7 days",
   "check.chart": (average: string) => `Response time, ${average} on average`,
-  "check.noResponse": "No normal response in this time.",
-  "check.noOutage": "No outage in this time",
-  "check.outages": "Outages",
+  "check.noResponse": "No normal response during this period.",
+  "check.noOutage": "No outages recorded during this period.",
+  "check.outages": "Outages and gaps in checks",
   "check.down": (start: string, lasted: string) => `${start}, down for ${lasted}`,
   "check.unchecked": (start: string, lasted: string) => `${start}, not checked for ${lasted}`,
   "check.downSince": (start: string) => `${start}, still down`,
-  "check.downUntil": (end: string) => `${end}, reachable again`,
+  "check.downUntil": (end: string) => `${end}, responding normally again`,
   "check.downWeek": "Down for more than 7 days",
   "check.status": (status: number) => `Responded with ${status}`,
   "check.timeout": "Timed out",
   "check.noAnswer": "No response",
-  "check.tells": (list: string) =>
-    `Zeabur notifies ${list} after 2 minutes without a normal response.`,
+  "check.tells": (list: string) => `Notifies ${list} after 2 minutes without a normal response.`,
   "check.tellsNobody": "Nobody is notified when the domain is down.",
   "check.setNotifications": "Set notifications",
   "domainPage.open": "Open site",
@@ -6218,13 +6254,13 @@ export const en = {
   "domainPage.pages": "What visitors see",
   "domainPage.certificate": "HTTPS certificate",
   "domainPage.cert.auto": "Issued and renewed automatically",
-  "domainPage.cert.afterDns": "Issued automatically once DNS is set up",
+  "domainPage.cert.afterDns": "Issued automatically once the DNS records take effect",
   "domainPage.redirect": "Redirect",
   "domainPage.noRedirect": "No redirect, opens this service",
-  "domainPage.movedTo": (to: string) => `Permanently to ${to}`,
-  "domainPage.sentTo": (to: string) => `Temporarily to ${to}`,
-  "domainPage.password": "Password",
-  "domainPage.needsPassword": "Visitors enter a password",
+  "domainPage.movedTo": (to: string) => `Redirects permanently to ${to}`,
+  "domainPage.sentTo": (to: string) => `Redirects temporarily to ${to}`,
+  "domainPage.password": "Password protection",
+  "domainPage.needsPassword": "Visitors need a password",
   "domainPage.noPassword": "No password",
   "domainPage.allowed": "Allowed IP addresses",
   "domainPage.everyone": "Everyone",
@@ -6236,29 +6272,29 @@ export const en = {
   "domainPage.maintenance": "Maintenance mode",
   "domainPage.maintenanceFor": "Show visitors a maintenance page while you update the site",
   "domainPage.seesMaintenance": "Visitors see the maintenance page",
-  "domainPage.toMaintenance": "Visitors see the maintenance page",
-  "domainPage.toSite": "Visitors see the site",
+  "domainPage.toMaintenance": "Visitors will see the maintenance page",
+  "domainPage.toSite": "Visitors will see the site",
   "domainPage.startMaintenance": "Start maintenance",
   "domainPage.endMaintenance": "End maintenance",
-  "domainPage.onlyTraefik": "Can be set only on an Ingress that Traefik serves",
+  "domainPage.onlyTraefik": "Only available for an Ingress served by Traefik",
   "domainCert.byIssuer": (issuer: string) => `Issued by ${issuer}, and renewed before it expires`,
   "domainCert.renewed": "Renewed before it expires",
-  "domainCert.replaceYourself": "You replace it before it expires",
+  "domainCert.replaceYourself": "Replace it yourself before it expires",
   "domainAccess.redirectFor": "For example, from www to the main domain",
-  "domainAccess.temporaryHint": "You can undo it at any time",
+  "domainAccess.temporaryHint": "You can undo it at any time.",
   "domainAccess.passwordFor": "For a test site or an internal tool",
-  "domainAccess.passwordStopsCheck": "The regular check can't open a domain with a password.",
+  "domainAccess.passwordStopsCheck": "Regular checks can't access a password-protected domain.",
   "domainAccess.passwordPlan": (name: string) => `Change the password of ${name}`,
   "domainAccess.random": "Generate",
   "domainAccess.allowFor": "For example, the fixed address of your office or VPN",
   "domainAccess.allowPlan": (name: string) => `Change the allowed IP addresses of ${name}`,
   "domainAccess.theList": "the allowed IP addresses",
   "domainAccess.address": (n: number) => `IP address ${n}`,
-  "domainAccess.mine": "Your address now",
+  "domainAccess.mine": "Your current IP",
   "domainAccess.addAddress": "Add an address",
   "domainAccess.removeAddress": (address: string) => `Remove ${address}`,
   "domainAccess.lockedOut": (mine: string) =>
-    `Your address ${mine} isn't in the list, so you won't be able to open this domain.`,
+    `Your current IP ${mine} isn't in the list, so you won't be able to open this domain after you apply the changes.`,
   "domainAccess.addMine": "Add my address",
   "domainPages.ownPage": "Show this page",
   "domainPages.codeOnly": "Show only the error code",
@@ -6274,13 +6310,13 @@ export const en = {
   "domainAccess.permanent": "Permanent",
   "domainAccess.temporary": "Temporary",
   "domainAccess.permanentHint":
-    "Search engines switch to the new domain and browsers remember it, so visitors may still be redirected after you undo it",
+    "Search engines switch to the new domain and browsers remember it, so visitors may still be redirected after you undo it.",
   "domainAccess.password": "Ask for a password",
-  "domainAccess.passwordHint": "It isn't shown again after you save, so keep a copy",
+  "domainAccess.passwordHint": "It isn't shown again after you save, so keep a copy.",
   "domainAccess.gatewayMoves": (hosts: string) =>
-    `A redirect applies to the whole HTTPRoute, so this domain moves to a route of its own. ${hosts} stay where they are.`,
+    `A redirect applies to the whole HTTPRoute, so this domain moves to a route of its own. The current route still serves ${hosts}.`,
   "domainAccess.passwordSet": "A password is set.",
-  "domainAccess.change": "Change",
+  "domainAccess.change": "Change password",
   "domainAccess.username": "Username",
   "domainAccess.newPassword": "Password",
   "domainAccess.badUser": "Enter a username without spaces or colons.",
@@ -6291,16 +6327,16 @@ export const en = {
   "domainAccess.theRedirect": "this domain's redirect",
   "domainPages.planTitle": (host: string) => `Change the pages of ${host}`,
   "domainPages.maintenance": "Show the maintenance page",
-  "domainPages.maintenanceHint": (service: string) => `${service} keeps running`,
+  "domainPages.maintenanceHint": (service: string) => `${service} keeps running.`,
   "domainPages.errorPagesHint": "Visitors see this page when the service doesn't respond.",
   "domainPages.gatewayMoves": (hosts: string) =>
-    `Maintenance applies to the whole HTTPRoute, so this domain moves to a route of its own. ${hosts} stay where they are.`,
+    `Maintenance applies to the whole HTTPRoute, so this domain moves to a route of its own. The current route still serves ${hosts}.`,
   "domainPages.pagesHint": "Every domain of the project shows the same pages.",
   "domainPages.noServerHint":
-    "Applying this also deploys a small nginx to the project to serve the page.",
+    "Applying this also deploys a small nginx instance in the project to serve the page.",
   "domainPages.page": "Page to edit",
   "domainPages.html": "HTML",
-  "domainPages.tooLarge": "Keep each page under 64 KiB.",
+  "domainPages.tooLarge": "Each page can be up to 64 KiB.",
   "domainPages.nothing": "Nothing changed.",
   "domainPages.inMaintenance": "Maintenance",
   "domainPages.withErrorPages": "Error pages",
@@ -6313,20 +6349,20 @@ export const en = {
   "ports.open": "Open a port",
   "ports.waiting": (port: number) => `Port ${port} waits for an address from the load balancer.`,
   "ports.waitingNodePort": (port: number) =>
-    `Port ${port} waits for an address from the load balancer. Until then, clients connect to the node addresses on a port the cluster chose. A load balancer gives port ${port}.`,
-  "ports.databaseOpen": "Database open to the internet",
+    `Port ${port} is waiting for a load balancer address. Until then, connect to a server address on the port assigned by the cluster. Once the load balancer has an address, use it with port ${port}.`,
+  "ports.databaseOpen": "Database port open outside the cluster",
   "ports.close": (port: string) => `Close port ${port}`,
   "ports.closeShort": "Close",
   "ports.closeTitle": (port: string, name: string) => `Close port ${port} of ${name}`,
   "ports.openTitle": (port: string, name: string) => `Open port ${port} of ${name} to the internet`,
   "ports.openTitleShort": (name: string) => `Open a port of ${name}`,
   "ports.databaseTitle": (name: string) =>
-    `${name} is a database. Anyone on the internet can connect to it.`,
+    `Opening this port exposes the ${name} database outside the cluster`,
   "ports.databaseBody":
     "Its own password is then all that protects the data, and bots try common passwords on open database ports within minutes. When you can, connect from a service in this project through its private address instead.",
   "ports.anyoneTitle": "Anyone on the internet can connect to this port",
   "ports.anyoneBody":
-    "Zeabur puts no password or HTTPS in front of it. The service must check who connects.",
+    "There's no password or HTTPS in front of this port. The service must check who connects.",
   "ports.allOpen": "Every port of this service is already open.",
   "ports.port": "Port",
   "ports.external": "External port",
@@ -6337,12 +6373,12 @@ export const en = {
   "addr.opens": (from: string) => `Opens ${from} to the internet`,
   "addr.project": "Services in this project",
   "addr.cluster": "Services in other projects",
-  "addr.node": "On the nodes",
+  "addr.node": "On the servers",
   "addr.loadBalancer": "Load balancer",
   "addr.nodePortOnly": (port: number) => `Node port ${port}`,
   "addr.nodeHint":
-    "Node ports are from 30000 to 32767 by default. To connect through a node, its firewall must allow the port.",
-  "ip.out.only": (list: string) => `Only ${list}, this project and DNS`,
+    "Node ports are from 30000 to 32767 by default. To connect through a server, its firewall must allow the port.",
+  "ip.out.only": (list: string) => `Only ${list}, this project, and DNS`,
   "ip.out.none": "Only this project and DNS",
   "ip.edit": "Edit",
   "ip.editOut": (name: string) => `Edit where ${name} can connect`,
@@ -6356,7 +6392,7 @@ export const en = {
   "ip.out.note":
     "Other services in this project and DNS stay reachable. The limit works only if the cluster's network plugin enforces NetworkPolicy.",
   "ip.bad": (list: string) => `Not an IP address or CIDR range: ${list}.`,
-  "ip.needOne": "Enter at least one address.",
+  "ip.needOne": "Enter at least one IP address or CIDR range.",
   "ip.nothing": "Nothing changed.",
   "ip.planOut": (name: string) => `Limit where ${name} can connect`,
   "useShared.open": "Read a config file or secret",
@@ -6369,17 +6405,19 @@ export const en = {
   "useShared.which": "Which variables",
   "useShared.allHint": "Every key becomes a variable, including keys added later.",
   "useShared.one": "One key",
-  "useShared.oneHint": "Read one key under a name you choose.",
+  "useShared.oneHint": "Read one key's value into a variable you name.",
   "useShared.key": "Key",
   "useShared.variable": "Variable name",
-  "useShared.badVariable": "Use letters, digits and _, not starting with a digit.",
+  "useShared.badVariable":
+    "Use only A–Z, a–z, 0–9, and underscores. Start with a letter or an underscore.",
   "useShared.exists": (name: string) => `The container already has ${name}.`,
-  "useShared.already": (container: string) => `${container} already reads every key of it.`,
+  "useShared.already": (container: string) =>
+    `${container} already reads all keys from the selected source.`,
   "vars.referenceKept": (source: string) =>
     `${source} stays, with all its keys; only this variable goes.`,
   "useShared.stop": (name: string) => `Stop reading ${name}`,
   "warn.taskImageCopied": (service: string, image: string) =>
-    `The task runs ${image}, ${service}'s image now; a later image change to ${service} doesn't reach it.`,
+    `The task uses ${image}, the current image for ${service}. If ${service} changes its image later, the task keeps using the same image.`,
   "warn.domainMoved": (host: string, from: string, to: string) =>
     `${host} moves from ${from} to a route of its own, ${to}.`,
   "warn.routeDeleted": (route: string, host: string) =>
@@ -6387,15 +6425,15 @@ export const en = {
   "warn.permanentRedirect": (host: string) =>
     `Browsers remember a permanent redirect: if you remove it later, earlier visitors of ${host} still go to the old target until they clear their cache.`,
   "warn.publicDatabase": (name: string) =>
-    `${name} is a database: its own password is all that protects its data from the internet.`,
+    `${name} is a database, and this opens it to the internet. Make sure it asks for a strong password.`,
   "warn.removesCapabilities": (containers: string) =>
     `Strict removes added capabilities from ${containers}. A program that needs one of them can fail.`,
   "warn.publicPortBlocked": (port: string, policies: string) =>
-    `Port ${port} will not answer: connection rule ${policies} lets nothing from the internet in. Add an ingress rule with ipBlock 0.0.0.0/0 on port ${port} to it.`,
+    `Port ${port} won't answer from the internet: connection rules (${policies}) block it. Allow the sources you need on port ${port} in those rules.`,
   "warn.publicPort": (port: string) =>
-    `Port ${port} opens on the nodes' addresses. If another program on a node already uses it, the port stays closed.`,
+    `Port ${port} opens on the servers' addresses. If another program on a server already uses it, the port stays closed.`,
   "warn.passwordOverHttp": (hosts: string) =>
-    `${hosts} has no HTTPS, so the password crosses the network in plain text.`,
+    `Without HTTPS on ${hosts}, the password travels over the network in plain text.`,
   "draft.add": "Add to changes",
   "draft.pendingHere": "has changes waiting for review",
   "draft.count": (n: number) => plural(n, "change pending", "changes pending"),
@@ -6447,13 +6485,11 @@ export const en = {
   "home.state.rolling": (n: number) =>
     n === 1 ? "1 service is rolling out." : `${n} services are rolling out.`,
   "home.state.unchecked": (n: number) =>
-    n === 1 ? "1 project could not be fully checked." : `${n} projects could not be fully checked.`,
+    `Couldn't fully check ${plural(n, "project", "projects")}.`,
   "home.state.empty": "No projects yet.",
   "home.unchecked": (n: number) =>
-    n === 1
-      ? "1 project could not be fully checked, so a problem may be missing here."
-      : `${n} projects could not be fully checked, so a problem may be missing here.`,
-  "problems.unchecked": "Zeabur couldn't check everything, so a problem may be missing here.",
+    `Couldn't fully check ${plural(n, "project", "projects")}, so a problem may be missing here.`,
+  "problems.unchecked": "Couldn't check everything, so a problem may be missing here.",
   "home.recent": "Recent projects",
   "home.firstProject": "Create your first project",
   "home.firstProject.body":
@@ -6468,7 +6504,7 @@ export const en = {
   "home.expiredTokens": (n: number, name: string) =>
     n === 1 ? `The API token ${name} has expired.` : `${n} API tokens have expired.`,
   "home.expiredTokens.fix":
-    "Requests that use it are refused. Replace a token you still need, and delete one you don't.",
+    "Requests using expired tokens are rejected. Replace any you still need and delete any you don't.",
   "home.lastKnown": "Last known",
   "home.affects": "Affects",
   "home.openCluster": "View cluster",
@@ -6476,8 +6512,8 @@ export const en = {
   "origin.component": "Caused by a cluster component",
   "origin.component.hint":
     "A component the cluster runs for every project causes it, such as the ingress controller or cluster DNS.",
-  "origin.zeabur": "Caused by Zeabur",
-  "origin.zeabur.hint": "Zeabur itself causes it. Report it with the copied diagnosis.",
+  "origin.zeabur": "Caused by Zeabur OSS",
+  "origin.zeabur.hint": "Zeabur OSS itself causes it. Report it with the copied diagnosis.",
   "fixer.componentOwner": "This needs the component's owner.",
   "fixer.componentOwner.lead": "This needs the component's owner: ",
   "problems.domains": (n: number) => plural(n, "domain", "domains"),
@@ -6491,7 +6527,7 @@ export const en = {
   "timeline.empty":
     "Nothing has changed lately. The cluster keeps events for about an hour and one write per tool.",
   "timeline.by": (who: string) => `by ${who}`,
-  "timeline.tool.zeabur": "Zeabur",
+  "timeline.tool.zeabur": "Zeabur OSS",
   "timeline.tool.helm": "Helm",
   "timeline.tool.argoCd": "Argo CD",
   "timeline.tool.flux": "Flux",
@@ -6553,7 +6589,7 @@ export const en = {
   "sentence.release.setting.mount": (p: P) =>
     `Mount ${p.path}${p.container ? ` (${p.container})` : ""}`,
   "sentence.release.setting.volume": (p: P) =>
-    `Volume ${p.name}${p.container ? ` (${p.container})` : ""}`,
+    `Disk ${p.name}${p.container ? ` (${p.container})` : ""}`,
   "sentence.release.setting.container": (p: P) => `Container ${p.name}`,
   "sentence.release.setting.variableOrder": (p: P) =>
     `Order of variables${p.container ? ` (${p.container})` : ""}`,
@@ -6571,7 +6607,7 @@ export const en = {
     `Nothing was logged before it stopped${p.exitCode ? ` (exit code ${p.exitCode})` : ""}.`,
   "sentence.failure.check.logs.written": (p: P) =>
     `The last lines before it stopped are in the logs${p.exitCode ? ` (exit code ${p.exitCode})` : ""}.`,
-  "sentence.failure.check.logs.notRead": () => "The logs could not be read.",
+  "sentence.failure.check.logs.notRead": () => "Couldn't read the logs.",
   "sentence.failure.check.config.fine": () =>
     "The image was downloaded, and the settings the app refers to exist.",
   "sentence.failure.check.memory.fine": (p: P) =>
@@ -6579,11 +6615,11 @@ export const en = {
   "sentence.failure.check.node.fine": (p: P) =>
     `${p.node} is ready, and has memory and disk space available.`,
   "sentence.failure.check.node.trouble": (p: P) =>
-    `${p.node} is not ready, is low on memory or disk space, or has a network problem.`,
-  "sentence.failure.check.node.notRead": (p: P) => `The state of ${p.node} could not be read.`,
+    `${p.node} isn't ready, is low on memory or disk space, or has a network problem.`,
+  "sentence.failure.check.node.notRead": (p: P) => `Couldn't read the status of ${p.node}.`,
   "sentence.timeline.release": (p: P) =>
-    `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
-  "sentence.timeline.write.zeabur": (p: P) => `Zeabur last changed ${p.fields || "it"}.`,
+    `Release #${p.revision}${p.images ? ` uses ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
+  "sentence.timeline.write.zeabur": (p: P) => `Zeabur OSS last changed ${p.fields || "it"}.`,
   "sentence.timeline.write.helm": (p: P) => `Helm last changed ${p.fields || "it"}.`,
   "sentence.timeline.write.argoCd": (p: P) =>
     `Argo CD (${p.manager}) last changed ${p.fields || "it"}.`,
@@ -6598,19 +6634,19 @@ export const en = {
   "sentence.timeline.warning.crashLoop": (p: P) =>
     `${p.service} kept crashing and restarting (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.evicted": (p: P) =>
-    `${p.service} was removed from its node (${plural(Number(p.count), "time", "times")}).`,
+    `The cluster evicted replicas of ${p.service} from their servers (${plural(Number(p.count), "warning", "warnings")}).`,
   "sentence.timeline.warning.unschedulable.claimMissing": (p: P) =>
-    `${p.service} couldn't start: the volume ${p.claim} it mounts doesn't exist (${plural(Number(p.count), "time", "times")}).`,
+    `${p.service} couldn't start: disk ${p.claim} doesn't exist (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.unschedulable.claimUnbound": (p: P) =>
-    `${p.service} couldn't start: its volume wasn't ready (${plural(Number(p.count), "time", "times")}).`,
+    `${p.service} couldn't start: its disk wasn't ready (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.unschedulable.cpu": (p: P) =>
-    `${p.service} waited for room: no machine had enough CPU free (${plural(Number(p.count), "time", "times")}).`,
+    `${p.service} waited for room: no server had enough CPU free (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.unschedulable.memory": (p: P) =>
-    `${p.service} waited for room: no machine had enough memory free (${plural(Number(p.count), "time", "times")}).`,
+    `${p.service} waited for room: no server had enough memory free (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.unschedulable.placement": (p: P) =>
-    `${p.service} waited for a machine it is allowed to run on (${plural(Number(p.count), "time", "times")}).`,
+    `${p.service} waited for a server it is allowed to run on (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.unschedulable.other": (p: P) =>
-    `${p.service} waited for a machine to run on (${plural(Number(p.count), "time", "times")}).`,
+    `${p.service} waited for a server to run on (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.imagePull": (p: P) =>
     `${p.service} couldn't download its image (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.probe": (p: P) =>
@@ -6619,7 +6655,7 @@ export const en = {
     `${p.service} couldn't create a replica (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.warning.other": (p: P) =>
     p.reason === "BackOff"
-      ? `${p.service} failed to start and was retried ${plural(Number(p.count), "time", "times")}.`
+      ? `${p.service} keeps failing, so the cluster waits longer between retries (${plural(Number(p.count), "warning", "warnings")}).`
       : `${p.reason} on ${p.service} (${plural(Number(p.count), "time", "times")}).`,
   "sentence.timeline.termination.oomKilled": (p: P) =>
     `${containerEn(p)} ran out of memory and was stopped.`,
@@ -6632,7 +6668,7 @@ export const en = {
   "sentence.rollout.paused": (p: P) =>
     `The rollout of ${p.name} is paused; new replicas start once it is resumed.`,
   "sentence.rollout.waitsForDeletion": (p: P) =>
-    `${p.name} replaces a replica only when that replica is deleted (OnDelete); ${p.updated} of ${p.desired} run the current release.`,
+    `${p.name} replaces a replica only after you delete it (OnDelete). Replicas on the new version: ${p.updated} of ${p.desired}.`,
   "sentence.rollout.stuck.crashLoop": (p: P) =>
     `The rollout of ${p.name} is stuck: a new replica keeps crashing.`,
   "sentence.rollout.stuck.outOfMemory": (p: P) =>
@@ -6640,7 +6676,7 @@ export const en = {
   "sentence.rollout.stuck.imagePull": (p: P) =>
     `The rollout of ${p.name} is stuck: a new replica can't download its image.`,
   "sentence.rollout.stuck.unschedulable": (p: P) =>
-    `The rollout of ${p.name} is stuck: a new replica is waiting for a machine to run on.`,
+    `The rollout of ${p.name} is stuck: a new replica is waiting for a server to run on.`,
   "sentence.rollout.stuck.quota": (p: P) =>
     `The rollout of ${p.name} is stuck: the project's limit refuses new replicas.`,
   "sentence.rollout.stuck.configMissing": (p: P) =>
@@ -6652,14 +6688,14 @@ export const en = {
   "sentence.rollout.stuck.deadlineExceeded": (p: P) =>
     `The rollout of ${p.name} is stuck: it made no progress before its deadline.`,
   "sentence.rollout.stuck.notReady": (p: P) =>
-    `${p.name} has a replica that has not been ready for over 10 minutes.`,
+    `${p.name} has a replica that hasn't been ready for over 10 minutes.`,
   "sentence.rollout.stuck.replicaFailure": (p: P) =>
     `The rollout of ${p.name} is stuck: the cluster can't create a new replica.`,
   // ia:start
   "preview.starts": "What starts",
   "preview.restarts": "What restarts",
   "preview.stops": "What stops",
-  "preview.roll.rolling": (name: string) => `${name} replaces its replicas one at a time.`,
+  "preview.roll.rolling": (name: string) => `${name} replaces its replicas in steps.`,
   "preview.roll.recreate": (name: string) => `${name} stops every replica, then starts new ones.`,
   "preview.roll.onDelete": (name: string) =>
     `${name} uses its new settings only when you delete its old replicas.`,
@@ -6670,7 +6706,7 @@ export const en = {
   "preview.stop": (name: string) => `${name} stops.`,
   "preview.database": (name: string, engine: string, replicas: number) =>
     `The ${engine} database ${name} starts ${plural(replicas, "replica", "replicas")}.`,
-  "preview.domain": (host: string) => `The domain ${host} starts serving.`,
+  "preview.domain": (host: string) => `Adds the domain ${host}.`,
   "preview.pendingRestart": (name: string) => `${name} keeps the old value until it restarts.`,
   "preview.downtime": "Nothing serves for a moment.",
   "preview.interrupts": "It may be down briefly.",
@@ -6681,7 +6717,7 @@ export const en = {
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
   "preview.loss.container": (name: string, paths: string) =>
-    `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
+    `Data in ${paths} of ${name} isn't on a disk. Export it first.`,
   "preview.loss.statefulSet": (name: string) =>
     `The disks of ${name} are deleted with all their data.`,
   "preview.loss.removedReplicas": (name: string) =>
@@ -6721,7 +6757,7 @@ export const en = {
   "files.foldersLeftOut": "Folders can't be uploaded. Open the folder and drop its files.",
   "files.empty": "This folder is empty",
   "files.notFound": (text: string) => `Nothing matches “${text}”`,
-  "files.loading": "Reading the files",
+  "files.loading": "Reading files…",
   "files.name": "Name",
   "files.modified": "Modified",
   "files.size": "Size",
@@ -6735,8 +6771,8 @@ export const en = {
   "files.mark.config": "Config file",
   "files.mark.secret": "Secret",
   "files.mark.temp": "Temporary",
-  "files.mark.volume": "Volume",
-  "files.mark.program": "Program",
+  "files.mark.volume": "Mount",
+  "files.mark.program": "Working directory",
   "files.mark.all": "All files",
   "files.mark.bucket": "Bucket",
   "files.open": "Open",
@@ -6754,7 +6790,7 @@ export const en = {
   "files.pathCopied": "Path copied",
   "files.terminal": "Open in terminal",
   "files.delete": "Delete",
-  "files.deleteMany": (n: number) => `Delete ${n} items`,
+  "files.deleteMany": (n: number) => `Delete ${n} ${n === 1 ? "item" : "items"}`,
   "files.deleteThis": "Delete file",
   "files.selectAll": "Select all",
   "files.undo": "Undo",
@@ -6785,7 +6821,7 @@ export const en = {
   "files.databaseRisk":
     "The database is using these files. Without them it may not start, and data may be lost.",
   "files.taken": (name: string) => `${name} is already here`,
-  "files.takenMany": (n: number) => `${n} names are already in use here`,
+  "files.takenMany": (n: number) => `${n} ${n === 1 ? "name is" : "names are"} already in use here`,
   "files.takenNames": (names: string[], more: number) =>
     more > 0 ? `${names.join(", ")} and ${more} more` : names.join(", "),
   "files.replaceForever": "Replacing removes what is there now, and that can't be undone.",
@@ -6802,10 +6838,10 @@ export const en = {
   "files.searchedLoaded": "Only the files already loaded are searched",
   "files.loadMore": "Load more",
   "files.foundFirst": (n: number) =>
-    `Only the first ${n.toLocaleString("en")} matches are shown. Type more of the name to narrow them.`,
+    `Only the first ${n.toLocaleString("en")} matches are shown. Type more of the name to narrow the results.`,
   "files.firstOf": (shown: number, total: number) =>
     `Showing ${shown.toLocaleString("en")} of at least ${total.toLocaleString("en")} items. Search to find the rest.`,
-  "files.previewHidden": "Open the file to show its contents",
+  "files.previewHidden": "Open the file to see its contents",
   "files.noPreview": "This file can't be previewed",
   "files.tooLarge": (size: string) => `${size} is too large to preview`,
   "files.contents": (name: string) => `Contents of ${name}`,
@@ -6814,9 +6850,9 @@ export const en = {
   "files.hideContents": "Hide contents",
   "files.save": "Save changes",
   "files.saved": (name: string) => `Saved ${name}`,
-  "files.unsaved": (name: string) => `${name} is not saved`,
-  "files.leaveBody": "What you changed is lost if you leave.",
-  "files.outOfReach": "These files can't be read",
+  "files.unsaved": (name: string) => `${name} hasn't been saved`,
+  "files.leaveBody": "If you leave, you'll lose your changes.",
+  "files.outOfReach": "Couldn't read these files",
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
@@ -6824,26 +6860,26 @@ export const en = {
   "bucketFiles.goneText": "Choose another bucket to see its files.",
   "bucketFiles.choose": "Choose a bucket",
   "bucketFiles.buckets": "Buckets",
-  "files.stoppedContainer": (c: string) => `Container ${c} is not running`,
+  "files.stoppedContainer": (c: string) => `Container ${c} isn't running`,
   "files.replica": "Replica",
   "files.container": "Container",
   "files.notRunning": "Not running",
-  "files.stoppedOnly": "The replica is not running",
+  "files.stoppedOnly": "The replica isn't running",
   "files.stoppedSources": "Only config files and secrets can be opened for now.",
-  "files.stoppedBody": "Its files can be browsed once it runs.",
+  "files.stoppedBody": "You can browse the replica's files once it's running.",
   "files.changedMeanwhile":
     "The file changed after you opened it. Copy your text, then cancel to see the file as it is now.",
   "files.note.readOnly": "read-only",
   "files.note.image": "Changes here are lost on restart, so keep important files on a disk",
   "files.note.emptyDir": "Files here are deleted when the replica is replaced",
-  "files.note.other": "Files here are on another kind of volume",
-  "files.stoppedTitle": (replica: string) => `Replica ${replica} is not running`,
+  "files.note.other": "These files come from another type of mount",
+  "files.stoppedTitle": (replica: string) => `Replica ${replica} isn't running`,
   "files.stoppedWhy": (title: string, reason: string) => `${title} (${reason})`,
   "files.seeReplica": (replica: string) => `View replica ${replica}`,
   "files.keyElsewhere": (name: string) =>
-    `This file can't be edited here. Open ${name} to see all it holds.`,
+    `This file can't be edited here. Open ${name} to view all its contents.`,
   "files.viaDebug": (name: string) =>
-    `The image has no tar, so only its volumes can be browsed, through debug container ${name}.`,
+    `The image has no tar, so only its mounted files can be browsed, through debug container ${name}.`,
   "files.note.claim": (name: string) => `On disk ${name}, kept when the replica is replaced`,
   "files.note.configMap": (name: string) => `From config file ${name}, shared by all replicas`,
   "files.note.secret": (name: string) => `From secret ${name}, shared by all replicas`,
@@ -6855,21 +6891,20 @@ export const en = {
   "files.chooseContainer": "Choose a container",
   "files.notRunningTitle": "No replica is running",
   "files.notRunningBody":
-    "Files are read through a running replica. Start one, or wait for the rollout; volumes keep their files meanwhile.",
-  "files.refusedWhat": "browse files",
+    "Browsing files needs a running replica. Start one or wait for the rollout to finish. Files on disks are kept in the meantime.",
+  "files.refusedWhat": "Browsing files",
   "files.refusedRbac":
     "Files are read and written through pods/exec, the same right as the terminal. A cluster administrator can grant it in this project alone:",
   "files.roleLabel": "Role and RoleBinding",
-  "files.noToolsTitle": "The files of this image can't be shown",
+  "files.noToolsTitle": "Can't show the files in this image",
   "files.noToolsBody": "The image has no tar, which reads and writes the files.",
   "files.addDebugBody":
-    "A debug container (busybox) can be added to this replica to read its volumes, not the image's own files. It stays until the replica is replaced.",
+    "You can add a debug container (busybox) to this replica to read the mounted files. It can't read the image's own files and stays until the replica is replaced.",
   "files.addDebug": "Add a debug container",
-  "files.addDebugWhat": "add a debug container",
+  "files.addDebugWhat": "Adding a debug container",
   "files.debugStarting": "Starting the debug container…",
   "files.edit": (name: string) => `Edit ${name}`,
-  "files.uploadTooLarge": (size: string) =>
-    `A file is larger than ${size}, the most Zeabur moves at once.`,
+  "files.uploadTooLarge": (size: string) => `A file exceeds the ${size} limit per file.`,
   "files.uploading": (n: number) => (n === 1 ? "Uploading 1 file" : `Uploading ${n} files`),
   "files.uploaded": "Uploaded",
   "files.waiting": "Waiting",
@@ -6877,13 +6912,13 @@ export const en = {
   "files.of": (done: string, total: string) => `${done} of ${total}`,
   "bucketFiles.noBuckets": "Create one on Overview, then upload files to it here.",
   "bucketFiles.openOverview": "Open Overview",
-  "bucketFiles.refusedWhat": (bucket: string) => `browse the files in ${bucket}`,
+  "bucketFiles.refusedWhat": (bucket: string) => `Browsing the files in ${bucket}`,
   "sentence.files.kernel": () => "/proc, /sys and /dev are kernel interfaces, not ordinary files.",
   "sentence.files.kernel.fix": () => "Read them in the terminal.",
   "sentence.files.imageUnreachable": (p: P) =>
     `${p.path} is in the image's own files, which the debug container doesn't reach.`,
-  "sentence.files.imageUnreachable.fix": () => "Only the volumes can be read through it.",
-  "sentence.files.secret": (p: P) => `This file is in secret ${p.secret}'s volume.`,
+  "sentence.files.imageUnreachable.fix": () => "Only mounted files can be read through it.",
+  "sentence.files.secret": (p: P) => `This file is mounted from the secret ${p.secret}.`,
   "sentence.files.secret.fix": () => "Read its value in the secret's editor, after revealing it.",
   "sentence.files.configMapReadOnly": (p: P) => `These files come from config file ${p.object}.`,
   "sentence.files.configMapReadOnly.fix": () => "Change them in the config file's editor.",
@@ -6891,47 +6926,47 @@ export const en = {
   "sentence.files.secretReadOnly.fix": () => "Change them in the secret's editor.",
   "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
   "sentence.crowdsec.failed.fix": () =>
-    "Check that the Pods in the crowdsec project run, then try again.",
-  "sentence.databases.exportFailed": (p: P) => `Couldn't start the dump: ${p.detail}`,
+    "Check that all Pods in the crowdsec project are running, then try again.",
+  "sentence.databases.exportFailed": (p: P) => `Couldn't start the database export: ${p.detail}`,
   "sentence.databases.exportFailed.fix": () =>
     "Check that the database is running, then try again.",
   "sentence.files.readOnly": (p: P) => `${p.path} is mounted read-only.`,
   "sentence.files.readOnly.fix": () => "Change the mount in Settings to write here.",
   "sentence.files.mountPoint": (p: P) => `${p.path} is or holds a mount point.`,
   "sentence.files.mountPoint.fix": () =>
-    "A mount point can't be moved, copied, renamed or deleted. Work with the files inside it.",
+    "A mount point can't be moved, copied, renamed, or deleted. Work with the files inside it.",
   "sentence.files.mountUnknown": (p: P) =>
-    `Couldn't tell where the volume at ${p.path} really is, so nothing was deleted or moved.`,
+    `Couldn't tell where the disk at ${p.path} really is, so nothing was deleted or moved.`,
   "sentence.files.mountUnknown.fix": () => "Look at the folder in the terminal, and do it there.",
   "sentence.files.noTools": (p: P) => `Container ${p.container} has no ${p.command}.`,
-  "sentence.files.noTools.fix": () => "Add a debug container to read its volumes.",
+  "sentence.files.noTools.fix": () => "Add a debug container to read its disks.",
   "sentence.files.notFound": (p: P) => `${p.path} isn't there.`,
   "sentence.files.notFound.fix": () => "It may have been moved or deleted; go up a folder.",
   "sentence.files.permissionDenied": (p: P) => `The container's user may not change ${p.path}.`,
   "sentence.files.permissionDenied.fix": () =>
-    "The user the container runs as has no rights to this file. Run the image as a user that does, or change the volume's owner.",
+    "The container's user doesn't have permission to access this file. Run the image as a user that does, or change the disk's owner.",
   "sentence.files.readOnlyFileSystem": (p: P) => `${p.path} is on a read-only file system.`,
-  "sentence.files.readOnlyFileSystem.fix": () => "Write to a volume instead.",
+  "sentence.files.readOnlyFileSystem.fix": () => "Write to a disk instead.",
   "sentence.files.exists": (p: P) => `${p.path} already exists.`,
   "sentence.files.exists.fix": () => "Pick another name, or replace it.",
   "sentence.files.notADirectory": (p: P) => `A part of ${p.path} isn't a folder.`,
   "sentence.files.notADirectory.fix": () => "Go up a folder and look again.",
   "sentence.files.isADirectory": (p: P) => `${p.path} is a folder.`,
   "sentence.files.isADirectory.fix": () => "Open it instead.",
-  "sentence.files.noSpace": () => "The volume is full.",
-  "sentence.files.noSpace.fix": () => "Delete something, or make the volume larger in Settings.",
+  "sentence.files.noSpace": () => "The disk is full.",
+  "sentence.files.noSpace.fix": () => "Delete something, or make the disk larger in Settings.",
   "sentence.files.failed": (p: P) => `The container couldn't do this to ${p.path}.`,
   "sentence.files.failed.fix": (p: P) => `It said: ${p.message}`,
   "sentence.files.notAFile": (p: P) => `${p.path} isn't a file.`,
   "sentence.files.notAFile.fix": () => "Only files can be downloaded or previewed.",
   "sentence.files.tooLarge": (p: P) =>
-    `The file is ${Math.ceil(Number(p.size) / 1e6)} MB, more than the ${Math.floor(Number(p.limit) / 1e6)} MB Zeabur moves at once.`,
+    `The file is ${Math.ceil(Number(p.size) / 1e6)} MB, more than the ${Math.floor(Number(p.limit) / 1e6)} MB limit per transfer.`,
   "sentence.files.tooLarge.fix": () => "Copy it with kubectl cp instead.",
   "sentence.files.intoItself": (p: P) => `${p.path} can't be put inside itself.`,
   "sentence.files.intoItself.fix": () => "Pick another folder.",
   "sentence.files.tooLong": (p: P) => `The container is still working on ${p.path}.`,
   "sentence.files.tooLong.fix": () =>
-    "It goes on in the container. Refresh the folder in a while to see the result.",
+    "The container will keep working. Refresh the folder in a while to see the result.",
   "sentence.files.stillWriting": (p: P) => `${p.path} isn't replaced yet.`,
   "sentence.files.stillWriting.fix": (p: P) =>
     `The container is still writing the new one to ${p.left}. Once it's complete, delete the old one and rename the new one.`,

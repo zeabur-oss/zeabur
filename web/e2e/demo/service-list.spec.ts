@@ -6,7 +6,7 @@ test("a project with many services can be searched and filtered by type", async 
   await page.goto("/projects/analytics?view=list")
   const table = page.getByRole("table", { name: "Services" })
   const link = (name: string) => table.getByRole("link", { name, exact: true })
-  const search = page.getByRole("searchbox", { name: "Search by name, image or domain" })
+  const search = page.getByRole("searchbox", { name: "Search by name, image, or domain" })
 
   await expect(search).toBeVisible()
   await page.keyboard.press("/")
@@ -77,7 +77,7 @@ test("a small project has sortable headers and no filter, also from its address"
   const table = page.getByRole("table", { name: "Services" })
   await expect(table.getByRole("link", { name: "worker", exact: true })).toBeVisible()
   await expect(
-    page.getByRole("searchbox", { name: "Search by name, image or domain" }),
+    page.getByRole("searchbox", { name: "Search by name, image, or domain" }),
   ).toHaveCount(0)
   await expect(table.getByRole("columnheader", { name: "Memory" })).toHaveCount(0)
   await table.getByRole("button", { name: "Name" }).click()
