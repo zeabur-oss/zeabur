@@ -387,7 +387,7 @@ mod tests {
 
         cluster.update(|s| {
             s.forbidden_resources
-                .extend(["persistentvolumes".to_owned()])
+                .extend(["persistentvolumes".to_owned()]);
         });
         assert_eq!(plan(&app, none).await["stranded"], Value::Null);
     }
