@@ -1,6 +1,6 @@
-// The name Zeabur shows for a service, a database or an object store: a pencil beside it in the
-// page's header, and a row in the settings.
-import { useState } from "react"
+// The name Zeabur shows for a service, a database or an object store: a menu item that edits it in
+// the page's bar, and a row in the settings.
+import { useRef, useState } from "react"
 import CheckIcon from "~icons/ph/check"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import XIcon from "~icons/ph/x"
@@ -15,6 +15,7 @@ import { renamed } from "@/model/rename"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
+import { MenuItem } from "@zeabur-oss/design-system/components/menu"
 
 const MAX = rules["Change.setServiceDisplayName.displayName"].maxLength
 
@@ -49,49 +50,65 @@ function useRename(project: string, renaming: Renaming, onApplied?: () => void) 
   }
 }
 
-/** The page's title, with a pencil for a person who may change it. */
-export function PageName({ project, renaming }: { project: string; renaming: Renaming }) {
-  const t = useT()
+/** A page's name while it can be edited in place: the menu starts it, the title shows it. */
+export function useNameEdit(project: string, renaming: Renaming) {
   const editable = useEditable(project, renaming)
   const [editing, setEditing] = useState(false)
-  const title = renaming.displayName ?? renaming.fallback
-  if (editing)
-    return <NameForm project={project} renaming={renaming} onClose={() => setEditing(false)} />
+  const started = useRef(false)
+  return {
+    project,
+    renaming,
+    editing,
+    /** Absent when the person may not rename it. */
+    start: editable
+      ? () => {
+          started.current = true
+          setEditing(true)
+        }
+      : undefined,
+    close: () => setEditing(false),
+    /** For the menu: the field keeps the keyboard when the menu closes. */
+    finalFocus: () => {
+      const taken = started.current
+      started.current = false
+      return !taken
+    },
+  }
+}
+
+export type NameEdit = ReturnType<typeof useNameEdit>
+
+export function RenameItem({ edit }: { edit: NameEdit }) {
+  const t = useT()
+  if (!edit.start) return null
   return (
-    <div className="flex min-w-0 items-center gap-1">
-      <h1 className="min-w-0 truncate type-name" title={title} translate="no">
-        {title}
-      </h1>
-      {editable ? (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={t("title.rename", title)}
-          onClick={() => setEditing(true)}
-        >
-          <PencilSimpleIcon aria-hidden="true" />
-        </Button>
-      ) : null}
-    </div>
+    <MenuItem onClick={edit.start}>
+      <PencilSimpleIcon aria-hidden="true" />
+      {t("files.rename")}
+    </MenuItem>
   )
 }
 
-function NameForm({
-  project,
-  renaming,
-  onClose,
-}: {
-  project: string
-  renaming: Renaming
-  onClose: () => void
-}) {
+/** The page's title. */
+export function PageName({ renaming }: { renaming: Renaming }) {
+  const title = renaming.displayName ?? renaming.fallback
+  return (
+    <h1 className="min-w-0 truncate type-name" title={title} translate="no">
+      {title}
+    </h1>
+  )
+}
+
+/** The field that takes the place of the name and of the line under it. */
+export function NameForm({ edit }: { edit: NameEdit }) {
+  const { project, renaming, close: onClose } = edit
   const t = useT()
   const [value, setValue] = useState(renaming.displayName ?? renaming.fallback)
   const rename = useRename(project, renaming, onClose)
   return (
     <>
       <form
-        className="contents"
+        className="flex min-w-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault()
           if (!rename.review(value)) onClose()
@@ -102,10 +119,10 @@ function NameForm({
       >
         <div className="flex min-w-0 items-center gap-1">
           <Input
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the pencil was pressed to type here
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- Rename was chosen to type here
             autoFocus
             size="sm"
-            className="w-48 sm:w-56"
+            className="w-full max-w-56 min-w-0"
             aria-label={t("part.display-name")}
             aria-describedby="rename-hint"
             autoComplete="off"
@@ -129,7 +146,11 @@ function NameForm({
             <XIcon aria-hidden="true" />
           </Button>
         </div>
-        <p id="rename-hint" className="order-last w-full type-meta text-secondary">
+        <p
+          id="rename-hint"
+          className="truncate type-meta text-secondary"
+          title={t("form.nameHint")}
+        >
           {t("form.nameHint")}
         </p>
       </form>

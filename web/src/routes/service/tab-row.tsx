@@ -41,7 +41,7 @@ export function TabRow({ children }: { children: ReactNode }) {
     if (end > row.clientWidth) row.scrollLeft += end - row.clientWidth + 24
   }, [showing])
   return (
-    <div ref={ref} className="flex items-center gap-1 pt-1 pb-3">
+    <div ref={ref} className="flex items-center gap-1">
       <div className="min-w-0 flex-1">{children}</div>
       {overflow === "none" ? null : (
         <Button

@@ -1,8 +1,12 @@
-// The first thing on a service's Overview: how it stands, why, and what to do about it.
+// The first thing on a service's Overview while there is something to say: why it stands as the bar
+// says, and what to do about it.
 import { useState, type ReactNode } from "react"
+import HammerIcon from "~icons/ph/hammer"
+import PackageIcon from "~icons/ph/package"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
+import { ActButton, type Act } from "@/components/act"
 import { More } from "@/components/bits"
 import {
   DiagnosisDrawer,
@@ -12,10 +16,10 @@ import {
   diagnosisKey,
   NextFix,
 } from "@/components/diagnoses"
-import { GateTip, useGate, useHereGate } from "@/components/gate"
+import { useGate, useHereGate } from "@/components/gate"
 import { LineButton, OverviewState } from "@/components/overview-card"
 import { usePlanner } from "@/components/plan/planner"
-import { StatusDot, useStatusWord } from "@/components/status"
+import { StatusDot } from "@/components/status"
 import { UploadProgress } from "@/components/upload-folder"
 import { nextStep, quiet, type ButtonLook } from "@/components/wrong-port"
 import { useI18n, useSentence, useT } from "@/i18n"
@@ -23,12 +27,12 @@ import { formatAgo, formatTime } from "@/lib/format"
 import { routeOf } from "@/model/address-reach"
 import type { Overview } from "@/model/overview"
 import { sinceOf } from "@/model/recent"
-import { isHealthy, replicaCounts, restartsOf, statusOf, type Service } from "@/model/service"
+import { replicaCounts, restartsOf, statusOf, type Service } from "@/model/service"
 import { saidNothing } from "@/model/failure"
 import type { ServicePlace } from "@/routes/search"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
-import { FailureFacts, JustBefore, useFailure } from "@/routes/service/failure"
-import { TaskActions, TaskWhen } from "@/routes/service/task-runs"
+import { FailureFacts, JustBefore } from "@/routes/service/failure"
+import { useCause, useGoBack } from "@/routes/service/standing"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
@@ -44,8 +48,8 @@ interface Standing {
   onTab: OnTab
 }
 
-/** How the service stands, in the project page's word for it: since when or why, and the next step.
- * The rest of a cause opens beside the page. */
+/** Why the service stands as the bar says, and the next step; nothing when neither has more to
+ * say. The rest of a cause opens beside the page. */
 export function StatusCard({
   routes,
   problems,
@@ -56,17 +60,16 @@ export function StatusCard({
   problems: Schemas.Diagnosis[]
 }) {
   const { project, service, said, onTab } = standing
-  const word = useStatusWord()
   const [opened, setOpened] = useState<Schemas.Diagnosis>()
-  const status = statusOf(service)
   const { cause, failure } = useCause(project, service)
+  const plain = usePlain(standing)
   const others = problems.filter((d) => d !== cause)
   // A newer read of the same problem has other counts and times.
   const open = opened && (service.diagnoses?.find((d) => sameProblem(d, opened)) ?? opened)
+  const warnings = said.warnings.length
+  if (!cause && !plain && others.length === 0 && warnings === 0) return null
   return (
     <OverviewState
-      health={status.health}
-      word={word(status)}
       {...(cause
         ? {
             since: <Why cause={cause} service={service} onMore={() => setOpened(cause)} />,
@@ -74,11 +77,11 @@ export function StatusCard({
               <FixActions cause={cause} routes={routes} undo={failure?.rollback} {...standing} />
             ),
           }
-        : { since: <SinceLine {...standing} />, actions: <PlainActions {...standing} /> })}
+        : plain)}
     >
       {failure ? <JustBefore failure={failure} onOpen={() => setOpened(cause)} /> : null}
       <Uploading project={project} service={service} />
-      <Others problems={others} warnings={said.warnings.length} onOpen={setOpened} onTab={onTab} />
+      <Others problems={others} warnings={warnings} onOpen={setOpened} onTab={onTab} />
       {open ? (
         <Opened
           d={open}
@@ -95,13 +98,6 @@ export function StatusCard({
 
 const sameProblem = (a: Schemas.Diagnosis, b: Schemas.Diagnosis) =>
   diagnosisKey(a) === diagnosisKey(b)
-
-/** Why the service stands as it does, and what else is known when that is not. */
-function useCause(project: string, service: Service) {
-  // A state that is fine is not explained by what is wrong beside it, such as an address.
-  const cause = isHealthy(statusOf(service)) ? undefined : service.diagnoses?.[0]
-  return { cause, failure: useFailure(project, service, cause?.causeUnknown === true) }
-}
 
 /** A diagnosis beside the page, with what is known where its cause is not. */
 function Opened({
@@ -143,7 +139,7 @@ function Opened({
   )
 }
 
-/** The cause and how often it restarted, in one line. */
+/** The cause, and how often it restarted where the bar has no room for it. */
 function Why({
   cause,
   service,
@@ -159,10 +155,13 @@ function Why({
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <span className="min-w-0 break-words">
-        {t("common.sentences", [
-          cause.causeUnknown ? t("overview.causeUnknown") : write(cause.cause),
-          ...(restarts > 0 ? [t("overview.restarted", restarts)] : []),
-        ])}
+        {cause.causeUnknown ? t("overview.causeUnknown") : write(cause.cause)}
+        {restarts > 0 ? (
+          <span className="@3xl:hidden">
+            {t("common.gap")}
+            {t("overview.restarted", restarts)}
+          </span>
+        ) : null}
       </span>
       <More onClick={onMore}>
         {t(cause.causeUnknown ? "overview.seeDiagnosis" : "overview.why")}
@@ -189,7 +188,7 @@ function Others({
   if (problems.length === 0 && warnings === 0) return null
   const shown = all ? problems : problems.slice(0, SHOWN)
   return (
-    <div className="mt-3 flex flex-col items-start gap-0.5">
+    <div className="mt-3 first:mt-0 flex flex-col items-start gap-0.5">
       {shown.map((d) => (
         <DiagnosisLine key={diagnosisKey(d)} diagnosis={d} onOpen={onOpen} />
       ))}
@@ -226,25 +225,41 @@ export function Since({ of }: { of: Parameters<typeof sinceOf>[0] }) {
   )
 }
 
-/** What a state without a cause says of itself. */
-function SinceLine({ service, said, rollout }: Standing): ReactNode {
+/** What a state without a cause has to say or offer, beside the bar. */
+function usePlain(standing: Standing): { since?: ReactNode; actions?: ReactNode } | undefined {
+  const { project, service, said, rollout, onTab } = standing
   const t = useT()
+  const back = useGoBack(project, service)
   const { word } = statusOf(service)
   const { tool } = service.provenance
-  if (word === "waitingUpload") return t("builds.waitingUpload", service.name)
-  if (word === "building") return t("overview.building")
-  if (said.rollout.as === "card" && rollout) return <Progress service={service} rollout={rollout} />
-  if (service.schedule?.suspended) return t("tasks.willNotRun")
-  return (
-    <span className="flex flex-wrap items-center gap-x-3">
-      {service.schedule ? <TaskWhen schedule={service.schedule} /> : <Since of={service} />}
-      {tool ? (
-        <Tooltip content={t("common.managedByDetail", tool)}>
-          <span className="cursor-help">{t("overview.managed", tool)}</span>
-        </Tooltip>
-      ) : null}
-    </span>
-  )
+  if (building(service))
+    return {
+      since: word === "building" ? t("overview.building") : t("builds.waitingUpload", service.name),
+      actions: <BuildActions project={project} service={service} onTab={onTab} />,
+    }
+  if (word === "scaledToZero")
+    return {
+      actions: (
+        <Button variant="secondary" onClick={() => onTab("compute")}>
+          {t("overview.replicaSettings")}
+        </Button>
+      ),
+    }
+  if (said.rollout.as === "card" && rollout)
+    return {
+      since: <Progress service={service} rollout={rollout} />,
+      actions: back.plan ? null : (
+        <RollBack project={project} service={service} plan={rollout.rollback} look={aside} />
+      ),
+    }
+  if (!tool) return undefined
+  return {
+    since: (
+      <Tooltip content={t("common.managedByDetail", tool)}>
+        <span className="cursor-help">{t("overview.managed", tool)}</span>
+      </Tooltip>
+    ),
+  }
 }
 
 const aside = { variant: "secondary" } as const satisfies ButtonLook
@@ -257,7 +272,7 @@ const hasPlannedFix = (cause: Schemas.Diagnosis, route?: Schemas.RouteTraceView)
 const heldRollback = (said: Overview, rollout?: RolloutProgress) =>
   said.rollout.as === "line" ? rollout?.rollback : undefined
 
-/** Logs, and the one step that removes the cause. */
+/** The one step that removes the cause; going back is in the bar where that has it. */
 function FixActions({
   cause,
   project,
@@ -273,31 +288,16 @@ function FixActions({
   /** What undoes the change that came just before. */
   undo?: Schemas.PlanRequest | null
 }) {
+  const inBar = useGoBack(project, service).plan !== undefined
   const route = routeOf(cause, routes)
   const planned = hasPlannedFix(cause, route)
   const goBack = planned ? undefined : (undo ?? heldRollback(said, rollout))
   // Where the cause is in the logs and there is nothing to change, they are the next step.
-  const readFirst = cause.remedy === "readLogs" && !planned && !goBack
-  return (
-    <>
-      {/* A failing schedule may have to stop, or run again after a fix. */}
-      {service.schedule ? (
-        <TaskActions project={project} service={service} />
-      ) : (
-        <LogsButton
-          project={project}
-          cause={cause}
-          onTab={onTab}
-          look={readFirst ? nextStep : aside}
-        />
-      )}
-      {goBack ? (
-        <RollBack project={project} service={service} plan={goBack} look={nextStep} />
-      ) : (
-        <NextFix d={cause} project={project} service={service} route={route} />
-      )}
-    </>
-  )
+  if (cause.remedy === "readLogs" && !planned && !goBack && !service.schedule)
+    return <LogsButton project={project} cause={cause} onTab={onTab} look={nextStep} />
+  if (!goBack) return <NextFix d={cause} project={project} service={service} route={route} />
+  if (inBar) return null
+  return <RollBack project={project} service={service} plan={goBack} look={nextStep} />
 }
 
 export function LogsButton({
@@ -323,35 +323,8 @@ export function LogsButton({
   )
 }
 
-/** What people come for when nothing is wrong. */
-function PlainActions(standing: Standing) {
-  const { project, service, said, rollout, onTab } = standing
-  const t = useT()
-  if (service.schedule) return <TaskActions project={project} service={service} />
-  if (statusOf(service).word === "scaledToZero")
-    return (
-      <Button variant="secondary" onClick={() => onTab("compute")}>
-        {t("overview.replicaSettings")}
-      </Button>
-    )
-  if (building(service)) return <BuildActions project={project} service={service} onTab={onTab} />
-  if (said.rollout.as === "card" && rollout)
-    return (
-      <>
-        <LogsButton project={project} onTab={onTab} />
-        <RollBack project={project} service={service} plan={rollout.rollback} look={aside} />
-      </>
-    )
-  return (
-    <>
-      <LogsButton project={project} onTab={onTab} />
-      <NewVersion project={project} service={service} onTab={onTab} />
-    </>
-  )
-}
-
-/** Builds a service again from its source, or opens its image where none is built. */
-export function NewVersion({
+/** Building a service again from its source, or opening its image where none is built. */
+export function useNewVersion({
   project,
   service,
   onTab,
@@ -360,26 +333,34 @@ export function NewVersion({
   const gate = useHereGate("build")
   const { plan, dialog } = usePlanner(project, undefined, true)
   const [made] = useServiceBuilds(project, service).built
-  if (service.kind === "Job" || (service.provenance.tool && !made)) return null
-  if (!made)
-    return (
-      <Button variant="secondary" onClick={() => onTab("images")}>
-        {t("overview.updateImage")}
-      </Button>
-    )
-  const build = made.build.name
+  if (service.kind === "Job" || (service.provenance.tool && !made))
+    return { act: undefined, dialog: null }
+  const act: Act = made
+    ? {
+        label: t("builds.rebuild"),
+        icon: HammerIcon,
+        gate,
+        run: () =>
+          void plan({
+            title: t("title.rebuild", made.build.name),
+            changes: [{ op: "rebuild", build: made.build.name }],
+          }),
+      }
+    : {
+        label: t("overview.updateImage"),
+        icon: PackageIcon,
+        gate: { open: true },
+        run: () => onTab("images"),
+      }
+  return { act, dialog }
+}
+
+export function NewVersion(props: Pick<Standing, "project" | "service" | "onTab">) {
+  const { act, dialog } = useNewVersion(props)
+  if (!act) return null
   return (
     <>
-      <GateTip gate={gate}>
-        <Button
-          variant="secondary"
-          onClick={() =>
-            void plan({ title: t("title.rebuild", build), changes: [{ op: "rebuild", build }] })
-          }
-        >
-          {t("builds.rebuild")}
-        </Button>
-      </GateTip>
+      <ActButton act={{ ...act, icon: undefined }} variant="secondary" />
       {dialog}
     </>
   )
@@ -479,6 +460,26 @@ function HeldRelease({
   )
 }
 
+/** Going back with `plan`; nothing without one. */
+export function useRollBack(project: string, service: Service, plan?: Schemas.PlanRequest | null) {
+  const t = useT()
+  const planner = usePlanner(project)
+  const gate = useGate(project, "changeServices")
+  const act: Act | undefined = plan
+    ? {
+        label: t("rollout.rollBackButton"),
+        gate,
+        run: () =>
+          void planner.plan({
+            title: t("rollout.rollBack", service.name),
+            changes: plan.changes,
+            service: { kind: service.kind, name: service.name },
+          }),
+      }
+    : undefined
+  return { act, dialog: planner.dialog }
+}
+
 function RollBack({
   project,
   service,
@@ -487,31 +488,15 @@ function RollBack({
 }: {
   project: string
   service: Service
-  /** The changes that go back; nothing shows without them. */
   plan?: Schemas.PlanRequest | null
   look?: ButtonLook
 }) {
-  const t = useT()
-  const planner = usePlanner(project)
-  const gate = useGate(project, "changeServices")
-  if (!plan) return null
+  const { act, dialog } = useRollBack(project, service, plan)
+  if (!act) return null
   return (
     <>
-      <GateTip gate={gate}>
-        <Button
-          {...look}
-          onClick={() =>
-            void planner.plan({
-              title: t("rollout.rollBack", service.name),
-              changes: plan.changes,
-              service: { kind: service.kind, name: service.name },
-            })
-          }
-        >
-          {t("rollout.rollBackButton")}
-        </Button>
-      </GateTip>
-      {planner.dialog}
+      <ActButton act={act} {...look} />
+      {dialog}
     </>
   )
 }

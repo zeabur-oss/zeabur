@@ -44,8 +44,6 @@ import {
 } from "@zeabur-oss/design-system/components/popover"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 
-const DOTS = 5
-
 /** The service's replica count, which opens the replicas, the ones in trouble first. */
 export function ReplicasMenu({
   project,
@@ -81,17 +79,12 @@ export function ReplicasMenu({
     <>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
-          render={<Button variant="outline" size="sm" />}
+          render={<Button variant="secondary" />}
           aria-label={counted}
           title={counted}
         >
-          <span aria-hidden="true" className="flex gap-1 empty:hidden">
-            {pods.slice(0, DOTS).map((pod) => (
-              <StatusDot key={pod.name} health={pod.health} />
-            ))}
-          </span>
-          <span className="tabular-nums sm:hidden">{desired}</span>
-          <span className="max-sm:hidden">
+          <span className="tabular-nums @3xl/bar:hidden">{desired}</span>
+          <span className="hidden @3xl/bar:inline">
             <SwapText variant="number">{t("replicas.count", desired)}</SwapText>
           </span>
           <CaretDownIcon aria-hidden="true" data-icon="inline-end" />

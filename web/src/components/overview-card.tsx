@@ -27,8 +27,9 @@ export function OverviewState({
   actions,
   children,
 }: {
-  health: Health
-  word: string
+  /** With `word`, where the page's bar does not say the state. */
+  health?: Health
+  word?: string
   /** One line: since when, or why. */
   since?: ReactNode
   /** Two buttons at most. */
@@ -44,11 +45,13 @@ export function OverviewState({
       className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 px-5 py-5"
     >
       <div className="min-w-0 flex-1 basis-60">
-        <SummaryCardStatus tone={health}>
-          <SummaryCardWord>
-            <SwapText>{word}</SwapText>
-          </SummaryCardWord>
-        </SummaryCardStatus>
+        {health && word ? (
+          <SummaryCardStatus tone={health}>
+            <SummaryCardWord>
+              <SwapText>{word}</SwapText>
+            </SummaryCardWord>
+          </SummaryCardStatus>
+        ) : null}
         {since ? <SummaryCardSince>{since}</SummaryCardSince> : null}
         {children}
       </div>
@@ -58,7 +61,11 @@ export function OverviewState({
 }
 
 export function OverviewFacts({ children }: { children: ReactNode }) {
-  return <dl className="divide-y divide-main border-t border-main empty:hidden">{children}</dl>
+  return (
+    <dl className="divide-y divide-main border-t border-main first:border-t-0 empty:hidden">
+      {children}
+    </dl>
+  )
 }
 
 /** English names a fact in more letters than Chinese does, so on a phone the name goes above. */

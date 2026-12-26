@@ -20,11 +20,11 @@ type Failure = Schemas.ServiceFailure
 
 /** What is known of the failure, asked for only while its cause is not. */
 export function useFailure(project: string, service: Service, unknown: boolean) {
-  const { data } = useQuery({
+  const { data, isPending } = useQuery({
     ...serviceFailureQuery(project, service.kind, service.name),
     enabled: unknown,
   })
-  return unknown ? data : undefined
+  return { failure: unknown ? data : undefined, pending: unknown && isPending }
 }
 
 function useChangeWords() {
@@ -39,10 +39,10 @@ export function JustBefore({ failure, onOpen }: { failure: Failure; onOpen: () =
   const words = useChangeWords()
   const [newest] = failure.changes
   if (failure.justBefore === "nothing")
-    return <p className="mt-3 text-sm text-secondary">{t("failure.nothingBefore")}</p>
+    return <p className="mt-3 first:mt-0 text-sm text-secondary">{t("failure.nothingBefore")}</p>
   if (failure.justBefore !== "changed" || !newest || !failure.since) return null
   return (
-    <div className="mt-3">
+    <div className="mt-3 first:mt-0">
       <LineButton onClick={onOpen}>
         <StatusDot health="warn" />
         <span className="min-w-0 font-medium break-words">

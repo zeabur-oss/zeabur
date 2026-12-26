@@ -4,7 +4,6 @@ import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, CopyButton, More } from "@/components/bits"
@@ -39,7 +38,6 @@ import {
   asksForBackups,
   backsUp,
   backupsOn,
-  dbWord,
   lastRun,
   storageFixed,
   withoutPassword,
@@ -52,7 +50,6 @@ import type { DatabaseTab } from "@/routes/search"
 import { Restored } from "@/routes/database/restore"
 import { RecentHistory, useRecentHistory, type Happened } from "@/routes/service/recent-history"
 import { UsageFacts, useStops } from "@/routes/service/service-history"
-import { Since } from "@/routes/service/status-card"
 import { useOwnedDisk } from "@/routes/store/settings"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -78,7 +75,6 @@ export function DatabaseOverview({
   const troubled = whole
     ? workloadsOf(database, whole).find((s) => (s.diagnoses?.length ?? 0) > 0)
     : undefined
-  const ready = database.status.word === "ready"
   const recent = useRecentHistory(
     project,
     statefulSetOf(database.primary ?? database.pods[0]?.name),
@@ -91,7 +87,7 @@ export function DatabaseOverview({
       <OverviewCard>
         <Standing {...shown} troubled={troubled} />
         <OverviewFacts>
-          <Connection {...shown} linked={!ready && troubled !== undefined} />
+          <Connection {...shown} />
           <LastBackup {...shown} />
           <Disk {...shown} />
           <Replicas {...shown} onLogs={onLogs} />
@@ -108,31 +104,25 @@ export function DatabaseOverview({
   )
 }
 
-/** The state in words, since when or why, and what to do next. */
+/** Why it stands as the bar says, and the next step; nothing when neither has more to say. */
 function Standing({
   troubled,
-  ...shown
+  project,
+  database,
 }: Shown & {
   /** The workload under the database with something wrong. */
   troubled?: Service
 }) {
-  const { project, database } = shown
-  const t = useT()
   const [opened, setOpened] = useState<Schemas.Diagnosis>()
-  const { status } = database
   const { cause, beside } = problemsOf(database, troubled)
+  const said = saidOf(database)
+  if (!cause && !said && beside.length === 0) return null
   return (
     <OverviewState
-      health={status.health === "ok" && beside.length > 0 ? "warn" : status.health}
-      word={t(dbWord(status))}
-      since={
-        cause ? (
-          <Why cause={cause} onMore={() => setOpened(cause)} />
-        ) : (
-          <SinceLine database={database} />
-        )
+      since={cause ? <Why cause={cause} onMore={() => setOpened(cause)} /> : said}
+      actions={
+        cause && troubled ? <NextFix d={cause} project={project} service={troubled} /> : undefined
       }
-      actions={<NextStep {...shown} cause={cause} troubled={troubled} />}
     >
       <Beside problems={beside} onOpen={setOpened} />
       {opened && troubled ? (
@@ -170,13 +160,6 @@ function Why({ cause, onMore }: { cause: Schemas.Diagnosis; onMore: () => void }
 /** What its operator says of a database that is not ready. */
 const saidOf = ({ status, message }: Database) => (status.word === "ready" ? undefined : message)
 
-function SinceLine({ database }: { database: Database }) {
-  const t = useT()
-  const said = saidOf(database)
-  if (said) return said
-  return database.status.health === "progress" ? t("overview.updates") : <Since of={database} />
-}
-
 function OperatorSays({ database }: { database: Database }) {
   const t = useT()
   const said = saidOf(database)
@@ -200,7 +183,7 @@ function Beside({
 }) {
   if (problems.length === 0) return null
   return (
-    <div className="mt-3 flex flex-col items-start gap-0.5">
+    <div className="mt-3 first:mt-0 flex flex-col items-start gap-0.5">
       {problems.map((d) => (
         <DiagnosisLine key={diagnosisKey(d)} diagnosis={d} onOpen={onOpen} />
       ))}
@@ -208,43 +191,8 @@ function Beside({
   )
 }
 
-/** Logs, and the step that removes the cause; without one, how to connect. */
-function NextStep({
-  project,
-  cause,
-  troubled,
-  onTab,
-}: Shown & { cause?: Schemas.Diagnosis; troubled?: Service }) {
-  const t = useT()
-  const logs = useLogsReadable(project)
-  return (
-    <>
-      {logs ? (
-        <Button variant="secondary" onClick={() => onTab("logs")}>
-          {t("deployments.seeLogs")}
-        </Button>
-      ) : null}
-      {cause && troubled ? (
-        <NextFix d={cause} project={project} service={troubled} />
-      ) : (
-        <Button variant="secondary" onClick={() => onTab("connection")}>
-          {t("overview.seeConnection")}
-        </Button>
-      )}
-    </>
-  )
-}
-
 /** What most services need to connect; the Connection tab has the rest. */
-function Connection({
-  project,
-  database,
-  linked,
-  onTab,
-}: Shown & {
-  /** Links to the tab here, while the card's buttons are for a fix. */
-  linked: boolean
-}) {
+function Connection({ project, database, onTab }: Shown) {
   const t = useT()
   const { host, port } = database.connection
   const address = `${host}:${port}`
@@ -254,9 +202,7 @@ function Connection({
         <FactValue>
           <Mono text={address} />
           <CopyButton value={address} of={address} />
-          {linked ? (
-            <More onClick={() => onTab("connection")}>{t("overview.connection")}</More>
-          ) : null}
+          <More onClick={() => onTab("connection")}>{t("overview.connection")}</More>
         </FactValue>
       </OverviewFact>
       <Password project={project} database={database} onTab={onTab} />

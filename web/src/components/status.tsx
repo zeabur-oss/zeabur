@@ -38,6 +38,7 @@ export function useStatusWord() {
   return (status: Status) => plainReason(t, status.cause) ?? t(`status.${status.word}`)
 }
 
+/** The reason and the last exit behind a status, in one line. */
 function useStatusFacts() {
   const t = useT()
   const { locale } = useI18n()
@@ -134,5 +135,36 @@ function FactsPill({
     <Tooltip content={facts}>
       <span className="inline-flex">{pill}</span>
     </Tooltip>
+  )
+}
+
+/** The state on a page's bar: a dot and its word, with the facts behind it on hover. */
+export function BarState({
+  health,
+  word,
+  facts,
+}: {
+  health: Health
+  word: string
+  facts?: string
+}) {
+  const state = (
+    <span className="flex max-w-3/5 shrink-0 items-center gap-1.75 text-sm font-medium text-main">
+      <StatusDot health={health} />
+      <span role="status" className="min-w-0 truncate" title={facts ? undefined : word}>
+        {word}
+      </span>
+      {facts ? <span className="sr-only">{facts}</span> : null}
+    </span>
+  )
+  return facts ? <Tooltip content={facts}>{state}</Tooltip> : state
+}
+
+/** `BarState` for a service, which carries what put it in that state. */
+export function ServiceBarState({ status }: { status: Status }) {
+  const word = useStatusWord()
+  const facts = useStatusFacts()
+  return (
+    <BarState health={status.health} word={word(status)} facts={facts(status.reason, status.pod)} />
   )
 }

@@ -10,9 +10,11 @@ import TrashIcon from "~icons/ph/trash"
 
 import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
+import type { Act } from "@/components/act"
 import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
-import { PageName, type Renaming } from "@/components/rename"
+import { PageTabsList } from "@/components/page-tabs"
+import { RenameItem, type NameEdit } from "@/components/rename"
 
 import { RefreshItem } from "@/components/freshness"
 import { useT } from "@/i18n"
@@ -31,6 +33,7 @@ import {
   type ObjectStorageTab,
 } from "@/routes/search"
 import { TabRow } from "@/routes/service/tab-row"
+import { PageBar, PhoneItems } from "@/routes/store/bar"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,
@@ -40,7 +43,7 @@ import {
   MenuTrigger,
 } from "@zeabur-oss/design-system/components/menu"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 
 /** One tab: its trigger, and what its panel shows while it is the tab shown. */
 export type ShellTab<Tab extends string> = {
@@ -57,11 +60,11 @@ export type ShellTab<Tab extends string> = {
 }
 
 export function StoreShell<Tab extends string>({
-  project,
   icon,
-  renaming,
+  edit,
   state,
-  kind,
+  since,
+  address,
   actions,
   banner,
   tab,
@@ -70,15 +73,16 @@ export function StoreShell<Tab extends string>({
   onTab,
   children,
 }: {
-  project: string
   icon: ReactNode
-  renaming: Renaming
-  /** Its state as a badge. Overview says it on its first card instead. */
+  edit: NameEdit
+  /** Its state (`BarState`), which no tab says again. */
   state: ReactNode
-  /** The engine and version, or the resource's own name, beside the name. */
-  kind?: ReactNode
+  since?: ReactNode
+  /** Where it is reached: the bar's second line. */
+  address: ReactNode
+  /** The menu among them, before the button for what comes next. */
   actions: ReactNode
-  /** Between the header and the tabs. */
+  /** Above every tab's content. */
   banner?: ReactNode
   tab: Tab
   tabs: ShellTab<Tab>[]
@@ -96,31 +100,16 @@ export function StoreShell<Tab extends string>({
       variant="page"
       className={cn("flex flex-1 flex-col", wide && "min-h-0")}
     >
-      <header className="shrink-0">
+      <header className="shrink-0 border-b border-main bg-card">
         <PageColumn width="content">
-          <div className="flex items-center gap-3 py-4 md:py-6">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-main bg-card">
-              {icon}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                <PageName project={project} renaming={renaming} />
-                {kind ? (
-                  <span className="min-w-0 truncate text-sm text-secondary">{kind}</span>
-                ) : null}
-                {tab === "overview" ? null : state}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5">{actions}</div>
-          </div>
-          {banner}
+          <PageBar icon={icon} edit={edit} state={state} since={since} address={address}>
+            {actions}
+          </PageBar>
           <ShellTabList tabs={shown} label={tabsLabel} />
         </PageColumn>
       </header>
-      <PageColumn
-        width="content"
-        className={cn("mt-3 md:mt-5", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}
-      >
+      <PageColumn width="content" className={cn("mt-4", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}>
+        {banner ? <div className="mb-3 flex flex-col gap-2 empty:hidden">{banner}</div> : null}
         <ShellPanels tab={tab} tabs={shown} />
         {children}
       </PageColumn>
@@ -128,7 +117,7 @@ export function StoreShell<Tab extends string>({
   )
 }
 
-/** What is beside a store's title: its engine, and its own name when the title is another. */
+/** What a store is: its engine, and its own name when the title is another. */
 export function useStoreKind(
   engine: ReactNode,
   store: { name: string; displayName?: string | null },
@@ -186,10 +175,13 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   }
 }
 
-/** The ⋯ menu: refresh, copy the object's name, other items, then delete when `onDelete` is given. */
+/** The ⋯ menu: on a phone the bar's buttons, then refresh, rename, copy the object's name, other
+ * items, and delete when `onDelete` is given. */
 export function StoreMenu({
   project,
   updatedAt,
+  edit,
+  acts = [],
   copy,
   deleteGate,
   deleteLabel,
@@ -198,6 +190,9 @@ export function StoreMenu({
 }: {
   project: string
   updatedAt: number
+  edit: NameEdit
+  /** The bar's buttons, which a phone has no room for. */
+  acts?: (Act | undefined)[]
   copy: string
   deleteGate?: Gate
   deleteLabel?: string
@@ -209,12 +204,14 @@ export function StoreMenu({
   return (
     <Menu>
       <MenuTrigger
-        render={<Button variant="outline" size="icon-sm" aria-label={t("service.more")} />}
+        render={<Button variant="secondary" size="icon" aria-label={t("service.more")} />}
       >
         <DotsThreeIcon aria-hidden="true" />
       </MenuTrigger>
-      <MenuContent align="end" className="w-72">
+      <MenuContent align="end" className="w-72" finalFocus={edit.finalFocus}>
+        <PhoneItems acts={acts} />
         <RefreshItem project={project} updatedAt={updatedAt} />
+        <RenameItem edit={edit} />
         <MenuItem onClick={() => void copyName()}>
           <CopyIcon aria-hidden="true" />
           {t("service.copyName")}
@@ -243,9 +240,9 @@ function ShellTabList<Tab extends string>({
 }) {
   return (
     <TabRow>
-      <TabsList aria-label={label} className="w-full">
+      <PageTabsList label={label}>
         {tabs.map(({ id, icon: TabIcon, label, mark }) => (
-          <TabsTrigger key={id} value={id} className="flex-1">
+          <TabsTrigger key={id} value={id}>
             <TabIcon aria-hidden="true" className="max-sm:hidden" />
             <span className="relative">
               {label}
@@ -255,7 +252,7 @@ function ShellTabList<Tab extends string>({
             </span>
           </TabsTrigger>
         ))}
-      </TabsList>
+      </PageTabsList>
     </TabRow>
   )
 }

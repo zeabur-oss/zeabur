@@ -1,20 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
-import { toast } from "sonner"
 import { getRouteApi, useBlocker } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
-import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
-import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
 import ChartBarIcon from "~icons/ph/chart-bar"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 import FolderIcon from "~icons/ph/folder"
-import DotsThreeIcon from "~icons/ph/dots-three"
 import GearSixIcon from "~icons/ph/gear-six"
 import GlobeIcon from "~icons/ph/globe"
 import InfoIcon from "~icons/ph/info"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
-import CopyIcon from "~icons/ph/copy"
-import TrashIcon from "~icons/ph/trash"
 
 import { isStatus, type Schemas, isUnread } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
@@ -22,8 +16,6 @@ import { projectQuery } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
 import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
-import { RefreshItem } from "@/components/freshness"
-import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import {
@@ -33,37 +25,19 @@ import {
   RefusedSome,
   UnreadKinds,
 } from "@/components/refused"
-import type { Renaming } from "@/components/rename"
+import { useNameEdit, type Renaming } from "@/components/rename"
+import { ServiceBarState } from "@/components/status"
 import { ServiceIcon } from "@/components/service-icon"
-import { ServiceStatus } from "@/components/status"
 import { LeaveDialog } from "@/components/leave-dialog"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { DraftBar } from "@zeabur-oss/design-system/components/draft-bar"
 import { usePresence } from "@zeabur-oss/design-system/components/presence"
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuSeparator,
-  MenuTrigger,
-} from "@zeabur-oss/design-system/components/menu"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
-import { diagnosisCopy } from "@/components/diagnoses"
-import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
-import { workloadRef } from "@/lib/objects"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import type { RequestSearch } from "@/model/request-log"
-import {
-  serviceTitle,
-  eventObjects,
-  serviceId,
-  statusOf,
-  type Project,
-  type Service,
-} from "@/model/service"
+import { eventObjects, serviceId, statusOf, type Project, type Service } from "@/model/service"
 import { inServiceTabs, refusedPlaces, useEventsAbout } from "@/routes/project/data"
 import {
   podSearch,
@@ -72,6 +46,7 @@ import {
   type ServicePlace,
   type ServiceTab as Page,
 } from "@/routes/search"
+import { ServiceAddress, ServiceButtons, ServiceSince } from "@/routes/service/bar"
 import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
 import { FilesTab, type FilePlace } from "@/routes/service/files"
@@ -80,12 +55,11 @@ import { RelatedServices } from "@/routes/service/related"
 import { FindingsView } from "@/routes/service/findings"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
-import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { VariablesTab } from "@/routes/service/variables"
 import { Logs } from "@/routes/service/views"
-import { StoreShell, YamlItem, type ShellTab } from "@/routes/store/shell"
+import { StoreShell, type ShellTab } from "@/routes/store/shell"
 
 const tabIcons: Record<Page, Icon> = {
   overview: InfoIcon,
@@ -173,10 +147,6 @@ export function ServicePage() {
   return <ServiceView project={project} service={service} data={view.data} />
 }
 
-/** Two apps can share a label, so the resource name stays in sight under another title. */
-const kindOf = (service: Service) =>
-  serviceTitle(service) === service.name ? undefined : service.name
-
 const renamingOf = (service: Service): Renaming => ({
   name: service.name,
   displayName: service.displayName,
@@ -248,8 +218,6 @@ function ServiceView({
   const setRequests = (change: RequestSearch) =>
     void navigate({ search: (now) => ({ ...now, ...change }), replace: true })
   const unreadable = data.errors
-  const restartable =
-    service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
   const draft = useDraftState()
   const pending = usePresence<HTMLDivElement>(draft.count > 0 || draft.blocked !== undefined)
   const reviewer = usePlanner(project, draft.applied, true)
@@ -260,7 +228,6 @@ function ServiceView({
     enableBeforeUnload: () => unsaved,
     withResolver: true,
   })
-  const planner = usePlanner(project)
   const deleter = usePlanner(
     project,
     () =>
@@ -286,30 +253,9 @@ function ServiceView({
         },
       ],
     })
-  const restart = restartable
-    ? () =>
-        planner.plan({
-          title: t("title.restart", service.name),
-          changes: [
-            {
-              op: "restart",
-              workload: { kind: service.kind, name: service.name },
-            },
-          ],
-        })
-    : undefined
-  const id = `${service.kind}/${service.name}`
+  const edit = useNameEdit(project, renamingOf(service))
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
-  const copyName = () => copyText(id.toLowerCase(), () => toast.success(t("common.copied")))
-  const copyDiagnosis = async () => {
-    try {
-      const { text, onCopied } = await diagnosisCopy(t, project, service)
-      await copyText(text, onCopied)
-    } catch {
-      toast.error(t("diagnosis.copyFailed"))
-    }
-  }
 
   const panels: Record<Page, () => ReactNode> = {
     overview: () =>
@@ -399,24 +345,23 @@ function ServiceView({
   return (
     <DraftProvider draft={draft}>
       <StoreShell
-        project={project}
         icon={<ServiceIcon service={service} size="lg" />}
-        renaming={renamingOf(service)}
-        kind={kindOf(service)}
-        state={<ServiceStatus status={statusOf(service)} swap />}
+        edit={edit}
+        state={<ServiceBarState status={statusOf(service)} />}
+        since={<ServiceSince project={project} service={service} />}
+        address={
+          <ServiceAddress service={service} network={data} unreadable={unreadable} onTab={go} />
+        }
         actions={
-          <>
-            <ReplicasMenu project={project} service={service} onTab={go} />
-            <ServiceActions
-              project={project}
-              service={service}
-              updatedAt={fresh.dataUpdatedAt}
-              onRestart={restart}
-              onDelete={planDeletion}
-              onCopyDiagnosis={() => void copyDiagnosis()}
-              onCopyName={() => void copyName()}
-            />
-          </>
+          <ServiceButtons
+            project={project}
+            service={service}
+            network={data}
+            onTab={go}
+            updatedAt={fresh.dataUpdatedAt}
+            edit={edit}
+            onDelete={planDeletion}
+          />
         }
         banner={
           <>
@@ -445,7 +390,6 @@ function ServiceView({
             }
           />
         ) : null}
-        {planner.dialog}
         {deleter.dialog}
         {reviewer.dialog}
         {leaving.status === "blocked" ? (
@@ -455,94 +399,6 @@ function ServiceView({
         ) : null}
       </StoreShell>
     </DraftProvider>
-  )
-}
-
-function ServiceActions({
-  project,
-  service,
-  updatedAt,
-  onRestart,
-  onDelete,
-  onCopyDiagnosis,
-  onCopyName,
-}: {
-  project: string
-  service: Service
-  updatedAt: number
-  onRestart?: () => void
-  onDelete: () => void
-  onCopyDiagnosis: () => void
-  onCopyName: () => void
-}) {
-  const t = useT()
-  const gates = useGates(project)
-  return (
-    <>
-      {onRestart ? (
-        <>
-          <GateTip gate={gates("changeServices")} className="max-sm:hidden">
-            <Button variant="outline" size="sm" className="max-sm:hidden" onClick={onRestart}>
-              <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-              {t("ops.restart")}
-            </Button>
-          </GateTip>
-          <GateTip gate={gates("changeServices")} className="sm:hidden">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              className="sm:hidden"
-              aria-label={t("ops.restart")}
-              onClick={onRestart}
-            >
-              <ArrowClockwiseIcon aria-hidden="true" />
-            </Button>
-          </GateTip>
-        </>
-      ) : null}
-      <Menu>
-        <MenuTrigger
-          render={<Button variant="outline" size="icon-sm" aria-label={t("service.more")} />}
-        >
-          <DotsThreeIcon aria-hidden="true" />
-        </MenuTrigger>
-        <MenuContent className="min-w-64">
-          <RefreshItem project={project} updatedAt={updatedAt} />
-          <MenuItem onClick={onCopyDiagnosis}>
-            <CopyIcon aria-hidden="true" />
-            {t("diagnosis.copy")}
-          </MenuItem>
-          <MenuItem onClick={onCopyName}>
-            <CopyIcon aria-hidden="true" />
-            {t("service.copyName")}
-          </MenuItem>
-          <YamlItem project={project} root={workloadRef(service)} />
-          {service.documentation ? (
-            <MenuItem
-              render={<a href={service.documentation} target="_blank" rel="noreferrer noopener" />}
-            >
-              <ArrowSquareOutIcon aria-hidden="true" />
-              {t("overview.documentation")}
-              <span className="sr-only"> {t("common.newTab")}</span>
-            </MenuItem>
-          ) : null}
-          <MenuSeparator />
-          {service.provenance.tool ? (
-            <Tooltip content={t("common.managedByDetail", service.provenance.tool)}>
-              <MenuItem disabled>
-                <TrashIcon aria-hidden="true" />
-                {t("service.delete")}
-              </MenuItem>
-            </Tooltip>
-          ) : (
-            <GatedMenuItem gate={gates("deleteServices")} onClick={onDelete}>
-              <TrashIcon aria-hidden="true" />
-              {t("service.delete")}
-            </GatedMenuItem>
-          )}
-        </MenuContent>
-      </Menu>
-    </>
   )
 }
 

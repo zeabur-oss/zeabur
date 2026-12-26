@@ -19,16 +19,13 @@ import { StatusDot } from "@/components/status"
 import { Warnings } from "@/components/store-detail"
 import { useGrowth } from "@/components/storage-class"
 import { useT } from "@/i18n"
-import { dbWord } from "@/model/databases"
 import { onlyServer, survivesOne } from "@/model/disk"
 import { connectable, endpointOf, type ObjectStorage } from "@/model/object-storage"
 import { serviceTitle, type Event } from "@/model/service"
 import { isFull } from "@/model/volume-use"
 import { Buckets } from "@/routes/object-storage/buckets"
 import type { ObjectStorageTab } from "@/routes/search"
-import { Since } from "@/routes/service/status-card"
 import { useOwnedDisk } from "@/routes/store/settings"
-import { useLogsReadable } from "@/api/logs-access"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 interface Shown {
@@ -80,44 +77,24 @@ function useDiskFull(project: string, store: ObjectStorage): boolean {
   return store.status.word === "ready" && fill !== undefined && isFull(fill)
 }
 
-/** The state in words. A full disk stops uploads while every part runs. */
-function Standing(shown: Shown) {
+/** What the bar's state does not say: a full disk stops uploads while every part runs. */
+function Standing({ project, store, onTab }: Shown) {
   const t = useT()
-  const { project, store } = shown
   const full = useDiskFull(project, store)
-  const ready = store.status.word === "ready"
-  const since = !ready && store.message ? store.message : <Since of={store} />
-  return (
-    <OverviewState
-      health={full ? "fail" : store.status.health}
-      word={t(full ? "s3.full" : dbWord(store.status))}
-      since={full ? t("s3.fullHint") : since}
-      actions={<NextStep {...shown} full={full} />}
-    />
-  )
-}
-
-/** Logs, and more room for a full disk that can grow, else the files. */
-function NextStep({ project, store, onTab, full }: Shown & { full: boolean }) {
-  const t = useT()
-  const logs = useLogsReadable(project)
   const { fixed } = useGrowth(project, store.storageClass)
-  return (
-    <>
-      {logs ? (
-        <Button variant="secondary" onClick={() => onTab("logs")}>
-          {t("deployments.seeLogs")}
-        </Button>
-      ) : null}
-      {full && !fixed ? (
-        <Button onClick={() => onTab("settings")}>{t("data.expand")}</Button>
-      ) : (
-        <Button variant="secondary" onClick={() => onTab("files")}>
-          {t("s3.browse")}
-        </Button>
-      )}
-    </>
-  )
+  if (full)
+    return (
+      <OverviewState
+        health="fail"
+        word={t("s3.full")}
+        since={t("s3.fullHint")}
+        actions={
+          fixed ? null : <Button onClick={() => onTab("settings")}>{t("data.expand")}</Button>
+        }
+      />
+    )
+  if (store.status.word === "ready" || !store.message) return null
+  return <OverviewState since={store.message} />
 }
 
 function Endpoint({ store: { connection } }: { store: ObjectStorage }) {

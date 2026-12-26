@@ -105,7 +105,8 @@ function lineLabel(rollout: Rollout): LineLabel {
   return rollout.status === "stuck" && rollout.workload.kind === "Deployment" ? "stuck" : "waits"
 }
 
-function rolloutShown(rollout: Rollout | undefined, diagnoses: Diagnosis[]): RolloutShown {
+/** What the page says of a rollout, by what is wrong with the service. */
+export function rolloutShown(rollout: Rollout | undefined, diagnoses: Diagnosis[]): RolloutShown {
   if (settled(rollout)) return { as: "none" }
   // A build that failed holds back only its own image, not a release under way.
   if (diagnoses.every((d) => d.kind === "buildFailed")) return { as: "card" }

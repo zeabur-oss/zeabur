@@ -5,9 +5,10 @@ import { useState } from "react"
 import { taskRunsQuery } from "@/api/queries"
 import { reading, type Reading, isUnread, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
+import type { Act } from "@/components/act"
 import { EmptyLine } from "@/components/empty-page"
 import { Ago, DayTime, More } from "@/components/bits"
-import { GateTip, useGate } from "@/components/gate"
+import { useGate } from "@/components/gate"
 import type { Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
@@ -16,14 +17,13 @@ import { FactValue, OverviewFact } from "@/components/overview-card"
 import { FoldedRows } from "@/components/section"
 import { Schedule } from "@/components/schedule"
 import { StatusDot } from "@/components/status"
-import { useI18n, useT } from "@/i18n"
+import { useI18n, useT, type Translate } from "@/i18n"
 import { capitalized, formatDay, formatDayTime, formatTime } from "@/lib/format"
 import { podLogsLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
 import { Group } from "@/components/group"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type Run = Schemas.TaskRun
@@ -45,18 +45,23 @@ export function TaskWhen({ schedule }: { schedule: Schemas.TaskSchedule }) {
 /** The runs drawn side by side. */
 const BARS = 14
 
-/** Pauses a CronJob's schedule, or runs it now. */
-export function TaskActions({ project, service }: { project: string; service: Service }) {
+/** Pausing a CronJob's schedule and running it now; neither for another service. */
+export function useTaskActions(project: string, service: Service) {
+  const t = useT()
   const gate = useGate(project, "changeServices")
   const planner = usePlanner(project, undefined, true)
-  const runs = reading(useQuery(taskRunsQuery(project, service.name)))
-  return (
-    <>
-      <PauseButton service={service} gate={gate} planner={planner} />
-      <RunNowButton service={service} runs={runs} gate={gate} planner={planner} />
-      {planner.dialog}
-    </>
-  )
+  const query = useQuery({
+    ...taskRunsQuery(project, service.name),
+    enabled: service.schedule != null,
+  })
+  if (!service.schedule) return { dialog: null }
+  const by = { t, service, gate, planner }
+  return {
+    pause: pauseAct(by),
+    runNow: runNowAct({ ...by, runs: reading(query) }),
+    nextAt: query.data?.nextAt,
+    dialog: planner.dialog,
+  }
 }
 
 const runHealth = (run: Run) => (run.status === "succeeded" ? "ok" : run.health)
@@ -267,38 +272,27 @@ function KeptRuns({ service, runs }: { service: Service; runs: Run[] }) {
   )
 }
 
-type Planner = ReturnType<typeof usePlanner>
-
-/** Stops or starts runs on schedule. */
-function PauseButton({
-  service,
-  gate,
-  planner,
-}: {
+interface Acting {
+  t: Translate
   service: Service
   gate: Gate
-  planner: Planner
-}) {
-  const t = useT()
-  if (!service.schedule || service.provenance.tool) return null
-  const suspended = !!service.schedule.suspended
-  return (
-    <GateTip gate={gate}>
-      <Button
-        variant="secondary"
-        disabled={!gate.open}
-        onClick={() =>
-          planner.plan({
-            title: t(suspended ? "tasks.resumeTitle" : "tasks.pauseTitle", service.name),
-            changes: [{ op: "editTask", cronJob: service.name, paused: !suspended }],
-            service: { kind: service.kind, name: service.name },
-          })
-        }
-      >
-        {t(suspended ? "tasks.resume" : "tasks.pause")}
-      </Button>
-    </GateTip>
-  )
+  planner: ReturnType<typeof usePlanner>
+}
+
+/** Stops or starts runs on schedule. */
+function pauseAct({ t, service, gate, planner }: Acting): Act | undefined {
+  if (service.provenance.tool) return undefined
+  const suspended = service.schedule?.suspended === true
+  return {
+    label: t(suspended ? "tasks.resume" : "tasks.pause"),
+    gate,
+    run: () =>
+      void planner.plan({
+        title: t(suspended ? "tasks.resumeTitle" : "tasks.pauseTitle", service.name),
+        changes: [{ op: "editTask", cronJob: service.name, paused: !suspended }],
+        service: { kind: service.kind, name: service.name },
+      }),
+  }
 }
 
 /** What the task's overlap rule does with the runs that are going. */
@@ -316,56 +310,37 @@ function overlapOf(service: Service, runs: Reading<Schemas.TaskRuns>) {
 
 /** Run now, as the task's overlap rule lets it: not while a run is going when it skips, and
  * saying which runs stop when it replaces. */
-function RunNowButton({
+function runNowAct({
+  t,
   service,
-  runs,
   gate,
   planner,
-}: {
-  service: Service
-  runs: Reading<Schemas.TaskRuns>
-  gate: Gate
-  planner: Planner
-}) {
-  const t = useT()
+  runs,
+}: Acting & { runs: Reading<Schemas.TaskRuns> }): Act {
   const { going, skipped, stops, waits, unread } = overlapOf(service, runs)
-  const button = (
-    <Button
-      variant="secondary"
-      disabled={!gate.open || skipped || waits}
-      onClick={() =>
-        planner.plan({
-          title: t("tasks.runTitle", service.name),
-          changes: [{ op: "runTask", cronJob: service.name }],
-          service: { kind: service.kind, name: service.name },
-          notes: stops
-            ? [
-                t(
-                  "tasks.replaceStops",
-                  t(
-                    "common.list",
-                    going.map((run) => run.name),
-                  ),
-                ),
-              ]
-            : unread
-              ? [t("tasks.runsUnread")]
-              : undefined,
-        })
-      }
-    >
-      {t("tasks.runNow")}
-    </Button>
-  )
-  if (!skipped) return <GateTip gate={gate}>{button}</GateTip>
-  return (
-    <Tooltip content={t("tasks.overlapSkips")}>
-      <span className="inline-flex" tabIndex={0}>
-        {button}
-        <span className="sr-only">{t("tasks.overlapSkips")}</span>
-      </span>
-    </Tooltip>
-  )
+  const names = () =>
+    t(
+      "common.list",
+      going.map((run) => run.name),
+    )
+  const notes = stops
+    ? [t("tasks.replaceStops", names())]
+    : unread
+      ? [t("tasks.runsUnread")]
+      : undefined
+  return {
+    label: t("tasks.runNow"),
+    gate,
+    blocked: skipped ? t("tasks.overlapSkips") : undefined,
+    waits,
+    run: () =>
+      void planner.plan({
+        title: t("tasks.runTitle", service.name),
+        changes: [{ op: "runTask", cronJob: service.name }],
+        service: { kind: service.kind, name: service.name },
+        notes,
+      }),
+  }
 }
 
 function RunList({ project, service, runs }: { project: string; service: Service; runs: Run[] }) {
