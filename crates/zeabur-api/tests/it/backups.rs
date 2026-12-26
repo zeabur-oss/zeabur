@@ -985,7 +985,7 @@ mod tests {
                     .find(|obj| obj.metadata.name.as_deref() == Some("zeabur-1"))
                     .unwrap()
                     .data["spec"] = spec;
-            })
+            });
         };
         filters(json!({"includedNamespaces":["*"],"excludedNamespaces":["shop"]}));
         assert_eq!(

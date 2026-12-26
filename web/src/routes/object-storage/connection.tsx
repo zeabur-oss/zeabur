@@ -14,7 +14,7 @@ export function StoreConnection({ project, store }: { project: string; store: Ob
   return (
     <div className="flex flex-col gap-5">
       {store.httpsOnly ? (
-        <p className="text-sm text-text-secondary">{t("bucketFiles.httpsOnly")}</p>
+        <p className="type-body text-secondary">{t("bucketFiles.httpsOnlyConnection")}</p>
       ) : (
         <ConnectedServices project={project} database={connectable(store)} />
       )}

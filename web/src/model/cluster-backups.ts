@@ -235,14 +235,6 @@ export function scheduleRequest(
     namespaces: form.scope === "cluster" ? [] : [...form.namespaces].sort(),
   }
 }
-
-export function diskWarning(t: Translate, enabled: boolean) {
-  return {
-    title: t("clusterBackups.form.noFiles"),
-    body: t(enabled ? "clusterBackups.form.checkFiles" : "clusterBackups.form.noFilesBody"),
-  }
-}
-
 /** When a backup was taken: when it finished, else when it started. */
 export const takenAt = (backup: Backup) => backup.finishedAt ?? backup.startedAt
 

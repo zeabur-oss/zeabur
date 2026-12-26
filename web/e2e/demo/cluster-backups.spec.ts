@@ -94,6 +94,26 @@ test("a chosen backup that is gone is not replaced by another", async ({ page })
   await expect(form.getByRole("button", { name: "Start restore" })).toBeDisabled()
 })
 
+for (const fsBackup of [true, false])
+  test(`restoring says what is known of the disks' files, file backup ${fsBackup}`, async ({
+    page,
+  }) => {
+    await change(page, "listClusterBackupProjects", [], (body) => ({
+      ...body,
+      items: body.items.map((row) => ({
+        ...row,
+        points: row.points.map((point) => ({ ...point, fsBackup })),
+      })),
+    }))
+    await page.goto("/cluster/backups")
+    await page.getByRole("button", { name: "Restore shop" }).click()
+    const form = page.getByRole("dialog")
+    const lost = form.getByText("The files on disks may not come back")
+    const unsure = form.getByText("Zeabur can't confirm which disks were copied.")
+    await expect(fsBackup ? unsure : lost).toBeVisible()
+    await expect(fsBackup ? lost : unsure).toHaveCount(0)
+  })
+
 /** The page with the project `lab` restored as a copy of `blog`. */
 async function restoredCopy(page: Page, outcome: Schemas.BackupOutcome = "succeeded") {
   await page.route("**/api/v1/cluster/backups", async (route) => {

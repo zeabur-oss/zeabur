@@ -12,7 +12,6 @@ import { Problem } from "@/components/problem"
 import { Steps } from "@/components/restore-form"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { StatusDot } from "@/components/status"
-import { diskWarning } from "@/model/cluster-backups"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { chosenPoint, rowsOfBackup, type ProjectRow } from "@/model/cluster-backup-page"
@@ -264,19 +263,28 @@ function NotBack({ row, point }: { row: ProjectRow; point: Schemas.ProjectRestor
           body: t("clusterBackups.form.missingBody"),
         }
       : undefined,
-    diskWarning(t, point.fsBackup),
+    point.fsBackup
+      ? undefined
+      : { title: t("clusterBackups.form.noFiles"), body: t("clusterBackups.form.noFilesBody") },
     point.partial ? { title: t("clusterBackups.form.partial"), body: undefined } : undefined,
   ].filter((note) => note !== undefined)
-  return notes.map((note) => (
-    <div
-      key={note.title}
-      className="flex flex-col gap-1 rounded-md border border-main px-3 py-2.5 type-body"
-    >
-      <span className="flex items-center gap-2 font-medium text-main">
-        <StatusDot health="warn" />
-        {note.title}
-      </span>
-      {note.body ? <span className="text-secondary">{note.body}</span> : null}
-    </div>
-  ))
+  return (
+    <>
+      {notes.map((note) => (
+        <div
+          key={note.title}
+          className="flex flex-col gap-1 rounded-md border border-main px-3 py-2.5 type-body"
+        >
+          <span className="flex items-center gap-2 font-medium text-main">
+            <StatusDot health="warn" />
+            {note.title}
+          </span>
+          {note.body ? <span className="text-secondary">{note.body}</span> : null}
+        </div>
+      ))}
+      {point.fsBackup ? (
+        <p className="type-body text-secondary">{t("clusterBackups.form.checkFiles")}</p>
+      ) : null}
+    </>
+  )
 }

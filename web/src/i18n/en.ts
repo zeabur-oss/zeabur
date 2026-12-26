@@ -4030,8 +4030,7 @@ export const en = {
   "clusterBackups.form.missing": (names: string) => `The data of ${names} won't come back`,
   "clusterBackups.form.missingBody": "It has no backup, so it is empty in the restored project.",
   "clusterBackups.form.noFiles": "The files on disks may not come back",
-  "clusterBackups.form.checkFiles":
-    "File backup was on. Zeabur can't confirm which disks were copied.",
+  "clusterBackups.form.checkFiles": "Zeabur can't confirm which disks were copied.",
   "clusterBackups.form.noFilesBody": "This backup wasn't set to copy the files on every disk.",
   "clusterBackups.form.partial": "This backup left some items out",
   "clusterBackups.done.running": (name: string) => `Restoring ${name}`,
@@ -4109,7 +4108,7 @@ export const en = {
   "notify.kept": "Unchanged",
   "notify.keptHint": "Leave empty to keep the saved value.",
   "notify.tokenForDestination":
-    "If you use a token, enter a new one when you change the destination.",
+    "Leave blank to keep the saved token. A new destination needs its own.",
   "notify.topicWithServer":
     "To change the destination, enter both the server and the topic. Otherwise leave both blank.",
   "notify.remove": "Remove",
@@ -7040,7 +7039,11 @@ export const en = {
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
-  "bucketFiles.httpsOnly": "This gateway requires HTTPS. Zeabur can't connect to it yet.",
+  "bucketFiles.httpsOnly": "Files can't be opened here yet",
+  "bucketFiles.httpsOnlyText":
+    "This object storage only accepts HTTPS, which Zeabur doesn't support yet.",
+  "bucketFiles.httpsOnlyConnection":
+    "Connection details aren't available here yet. This object storage only accepts HTTPS, which Zeabur doesn't support yet.",
   "bucketFiles.gone": (bucket: string) => `The bucket ${bucket} is gone`,
   "bucketFiles.goneText": "Choose another bucket to see its files.",
   "bucketFiles.choose": "Choose a bucket",

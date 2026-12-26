@@ -4,7 +4,6 @@ import type { Schemas } from "@/api/client"
 import { backupCron, newTime } from "@/lib/backup-time"
 import {
   covers,
-  diskWarning,
   insideCluster,
   locationForm,
   locationProblems,
@@ -113,11 +112,6 @@ describe("the location form", () => {
     expect(insideCluster("https://192.168.1.20:9000")).toBe(false)
     expect(insideCluster("")).toBe(false)
   })
-})
-
-test("disk files stay uncertain with file backup enabled", () => {
-  expect(diskWarning(echoT, true).title).toBe(diskWarning(echoT, false).title)
-  expect(diskWarning(echoT, true).body).toContain("checkFiles")
 })
 
 describe("the schedule form", () => {
