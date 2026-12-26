@@ -578,7 +578,8 @@ function ChannelField({
 
 function keptHint(field: Field, t: Translate) {
   if (field === "accessToken" || field === "bearerToken") return t("notify.tokenForDestination")
-  if (field === "server" || field === "topic") return t("notify.topicWithServer")
+  if (field === "server") return undefined
+  if (field === "topic") return t("notify.topicWithServer")
   return t("notify.keptHint")
 }
 

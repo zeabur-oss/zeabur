@@ -9,6 +9,7 @@ import {
   formatDay,
   formatDayTime,
   formatDuration,
+  formatGoDuration,
   formatTime,
   updatedWords,
 } from "@/lib/format"
@@ -109,6 +110,12 @@ describe("formatDay", () => {
     expect(day("2026-10-13T02:00:00Z", "UTC")).toBe("10/13")
     expect(day("soon", "UTC")).toBe("soon")
   })
+})
+
+test("a Go duration is written out, and one that doesn't read stays", () => {
+  expect(formatGoDuration("36h0m0s", "en")).toBe("1 day 12 hours")
+  expect(formatGoDuration("43200m", "zh-TW")).toBe("30 天")
+  expect(formatGoDuration("1.5h", "en")).toBe("1.5h")
 })
 
 describe("formatDuration", () => {

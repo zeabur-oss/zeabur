@@ -108,6 +108,14 @@ export function formatDuration(ms: number, locale: string, most = 2): string {
     .join(" ")
 }
 
+/** A Go duration ("36h0m0s") as [`formatDuration`] writes it; one that doesn't read stays as it is. */
+export function formatGoDuration(duration: string, locale: string): string {
+  const parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(duration)
+  if (!duration || !parts) return duration
+  const [hours = 0, minutes = 0, seconds = 0] = parts.slice(1).map((part) => Number(part ?? 0))
+  return formatDuration(((hours * 60 + minutes) * 60 + seconds) * 1000, locale, 3)
+}
+
 export function formatDate(iso: string, locale: string, timeZone = shownZone()): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return iso

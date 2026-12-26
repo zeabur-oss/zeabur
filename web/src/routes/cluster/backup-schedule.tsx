@@ -13,8 +13,9 @@ import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
 import { Fact, Facts, Sheet } from "@/components/section"
 import { Problem } from "@/components/problem"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
 import { type BackupTime, backupTimeOf, newTime } from "@/lib/backup-time"
+import { formatGoDuration } from "@/lib/format"
 import {
   scheduleLocation,
   scheduleProblems,
@@ -49,7 +50,7 @@ function LastSuccess({ schedule }: { schedule: Schemas.VeleroSchedule }) {
 
 /** The schedule Zeabur set up, row by row. */
 export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas.VeleroSchedule }) {
-  const t = useT()
+  const { t, locale } = useI18n()
   const scope = useScope()
   return (
     <Sheet>
@@ -79,7 +80,9 @@ export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas
         <Fact label={t("clusterBackups.keeps")}>
           {schedule.keepDays
             ? t("clusterBackups.keepDays", schedule.keepDays)
-            : (schedule.ttl ?? "—")}
+            : schedule.ttl
+              ? formatGoDuration(schedule.ttl, locale)
+              : "—"}
         </Fact>
         <Fact label={t("clusterBackups.covers")}>
           <span className="min-w-0">{scope(schedule.namespaces)}</span>
@@ -105,7 +108,7 @@ export function ScheduleEditor({
   onCancel?: () => void
   onReview: (request: Request) => void
 }) {
-  const t = useT()
+  const { t, locale } = useI18n()
   const id = useId()
   const { form, set, setTried, problems, error } = useCheckedForm(initial, scheduleProblems)
   const projects = useQuery(projectsQuery)
@@ -138,7 +141,7 @@ export function ScheduleEditor({
         >
           <NumberInput
             size="sm"
-            placeholder={current?.ttl ?? undefined}
+            placeholder={current?.ttl ? formatGoDuration(current.ttl, locale) : undefined}
             value={form.keepDays}
             onValue={(days, text) =>
               set({ keepDays: initial.keepDays === undefined && !text.trim() ? undefined : days })
