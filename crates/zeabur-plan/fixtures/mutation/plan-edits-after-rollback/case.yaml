@@ -1,0 +1,26 @@
+description: "After rollback, environment and image edits follow the named container to its new position."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: rollback
+        workload: &web {kind: Deployment, name: web}
+        revision: 2
+      - op: env
+        workload: *web
+        container: app
+        changes: [{op: set, name: MODE, value: debug}]
+      - {op: image, workload: *web, container: app, image: 'web:4'}
+  releases:
+    - - *web
+      - - revision: 2
+          name: web-2
+          images: ['proxy:1', 'web:2']
+          current: false
+          pods: {ready: 0, total: 0}
+          template:
+            metadata: {labels: {app: web}}
+            spec:
+              containers:
+                - {name: proxy, image: 'proxy:1'}
+                - {name: app, image: 'web:2'}

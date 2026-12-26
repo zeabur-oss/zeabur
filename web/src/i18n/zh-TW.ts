@@ -1437,6 +1437,7 @@ export const zhTW: Messages = {
     "專案的開發者有這項權限，在專案的 Namespace 中有 Kubernetes view 角色的人也有。檢視者無法讀取日誌。",
   "logs.historyProxyHint":
     "Zeabur 開源版以你的身分透過 Kubernetes API 讀取日誌儲存服務。能這樣讀取的人可以看到所有專案的日誌，所以通常只有管理員有這項權限。",
+  "logs.proxyRejected": "Zeabur Proxy 拒絕了這個查詢",
   "logs.historyUnavailable": "日誌儲存服務沒有回應",
   "logs.source": "顯示內容",
   "logs.source.app": "應用程式",
@@ -2675,7 +2676,7 @@ export const zhTW: Messages = {
   "warn.deletesOwned": (owner: string, names: string) =>
     `也會刪除為 ${owner} 建立的物件：${names}。`,
   "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
-  "warn.staysRoute": (object: string) => `保留 ${object}：也導向一個會保留的 Service。`,
+  "warn.staysRoute": (object: string) => `保留 ${object}，因為它也會將流量送到其他保留的後端。`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}。`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理。`,
   "warn.staysRouteUses": (object: string, route: string) =>
@@ -5380,6 +5381,19 @@ export const zhTW: Messages = {
   "sentence.problem.summary.delete.replaced": (p) =>
     `原本的 ${p.name} 已經刪除，現在的是同名的新物件。`,
   "sentence.problem.delete.fix.replaced": () => "關閉這個視窗，先確認新的物件再決定要不要刪除。",
+  "sentence.problem.summary.basicAuth.nameTaken": (p) =>
+    `${p.kind} ${p.name} 已存在，且不屬於這個 Ingress。`,
+  "sentence.problem.basicAuth.fix.nameTaken": () => "請改用其他 Ingress，或先騰出這個名稱。",
+  "sentence.problem.summary.certificate.nameTaken": (p) => `其他主機名稱已使用 Secret ${p.name}。`,
+  "sentence.problem.certificate.fix.nameTaken": (p) => `請為 ${p.hostname} 使用獨立的 Ingress。`,
+  "sentence.problem.summary.maintenance.backend": (p) =>
+    `無法確認 ${p.hostname} 的維護頁面使用哪個 Service 和連接埠。`,
+  "sentence.problem.maintenance.fix.backend": () =>
+    "請重新部署 Error pages 範本，再關閉維護模式。也可以用 kubectl 編輯 HTTPRoute。",
+  "sentence.problem.summary.publicPort.mismatch": (p) =>
+    `Service ${p.service} 沒有選取 ${p.name} 的任何副本。`,
+  "sentence.problem.summary.servers.mismatch": () => "無法完全按照你的選擇設定伺服器。",
+  "sentence.problem.servers.fix.mismatch": () => "請逐台選擇伺服器，再選「等其中一台恢復」。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已經有名為 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "重新整理頁面，連接埠可能已經開放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
@@ -5442,6 +5456,8 @@ export const zhTW: Messages = {
       : "這是 Kubernetes 或 Zeabur 開源版保留的名稱。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `叢集拒絕了對 ${p.name} 的變更。` : "叢集拒絕了這項變更。",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "只有工作負載、資料庫和物件儲存支援「owned」。請移除這個欄位再刪除物件。",
   "sentence.problem.summary.refused": () => "這項變更沒有送到叢集。",
   "sentence.problem.summary.too-many-requests": () => "叢集正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 沒有正常回應：${p.detail}`,
@@ -6528,7 +6544,7 @@ export const zhTW: Messages = {
   "files.saved": (name) => `已儲存 ${name}`,
   "files.unsaved": (name) => `${name} 還沒儲存`,
   "files.leaveBody": "離開後，剛才的修改不會保留。",
-  "files.outOfReach": "無法讀取這裡的檔案",
+  "files.outOfReach": "這裡無法開啟這個資料夾",
   "files.uploadsOver": "上傳結束",
   "files.uploadsDone": (n, folder) => `已上傳 ${n} 個檔案到 ${folder}`,
   "bucketFiles.gone": (bucket) => `儲存貯體 ${bucket} 已經不在了`,
@@ -6552,7 +6568,7 @@ export const zhTW: Messages = {
   "files.stoppedWhy": (title, reason) => `${title}（${reason}）`,
   "files.seeReplica": (replica) => `改看副本 ${replica}`,
   "files.keyElsewhere": (name) => `這個檔案無法在這裡編輯，開啟 ${name} 檢視完整內容。`,
-  "files.viaDebug": (name) => `映像檔沒有 tar，只能透過除錯容器 ${name} 瀏覽掛載的檔案。`,
+  "files.viaDebug": (name) => `映像檔沒有 tar，只能瀏覽掛載到除錯容器 ${name} 的檔案。`,
   "files.note.claim": (name) => `來自磁碟 ${name}，更換副本後，這裡的檔案仍會保留`,
   "files.note.configMap": (name) => `來自設定檔 ${name}，所有副本共用這些檔案`,
   "files.note.secret": (name) => `來自機密變數 ${name}，所有副本共用這些檔案`,
@@ -6588,8 +6604,8 @@ export const zhTW: Messages = {
   "bucketFiles.refusedWhat": (bucket) => `瀏覽 ${bucket} 的檔案`,
   "sentence.files.kernel": () => "/proc、/sys 和 /dev 是核心提供的介面，不是一般檔案。",
   "sentence.files.kernel.fix": () => "在終端機裡檢視。",
-  "sentence.files.imageUnreachable": (p) => `${p.path} 是映像檔本身的檔案，除錯容器無法讀取。`,
-  "sentence.files.imageUnreachable.fix": () => "透過除錯容器只能讀取掛載的檔案。",
+  "sentence.files.imageUnreachable": (p) => `除錯容器無法讀取 ${p.path}。`,
+  "sentence.files.imageUnreachable.fix": () => "請選擇已掛載到除錯容器的資料夾。",
   "sentence.files.secret": (p) => `這個檔案來自掛載的機密變數 ${p.secret}。`,
   "sentence.files.secret.fix": () => "到機密變數的編輯器按「顯示」檢視內容。",
   "sentence.files.configMapReadOnly": (p) => `這些檔案來自設定檔 ${p.object}。`,

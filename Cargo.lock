@@ -4147,6 +4147,7 @@ name = "zeabur-kube"
 version = "0.3.15"
 dependencies = [
  "base64 0.23.1",
+ "form_urlencoded",
  "futures-util",
  "http",
  "http-body-util",

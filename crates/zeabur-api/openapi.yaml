@@ -11840,9 +11840,8 @@ components:
             description: |-
               For a workload: also delete what only the service uses, its Kubernetes Services,
               routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-              For any other object, such as a database: also delete what Zeabur made for it and
-              nothing else names (see the `made` module). What stays is named in a warning with
-              the reason.
+              For a database or object store: also delete what Zeabur made for it and nothing
+              else names. The plan says what stays and why. Other kinds must leave `owned` off.
           resource:
             $ref: "#/components/schemas/ResourceRef"
             description: The object's resource.
@@ -16788,7 +16787,7 @@ components:
           - integer
           - "null"
           format: int64
-          description: Its size in bytes; absent for a folder, and in a Secret's volume.
+          description: Size in bytes for regular files outside Secret volumes. Links omit the size.
           minimum: 0
         type:
           $ref: "#/components/schemas/FileEntryType"
@@ -22169,6 +22168,11 @@ components:
         takeOver:
           type: boolean
           description: The write is forced, so Zeabur takes over the fields of `conflicts`.
+        uid:
+          type:
+          - string
+          - "null"
+          description: The `metadata.uid` of the object to delete.
         warnings:
           type: array
           items:
@@ -22898,8 +22902,8 @@ components:
       oneOf:
       - type: object
         description: |-
-          These workloads read a changed ConfigMap or Secret into environment variables, which a
-          running container reads only when it starts: restart them for the change to take effect.
+          Restart these workloads to pick up a changed ConfigMap or Secret in environment
+          variables or mounts that use `subPath` or `subPathExpr`.
         required:
         - workloads
         - type
@@ -27099,6 +27103,11 @@ components:
         op:
           $ref: "#/components/schemas/WriteOp"
           description: What the write does.
+        uid:
+          type:
+          - string
+          - "null"
+          description: The `metadata.uid` of the object to delete, as the plan showed it.
     ReviewedStep:
       type: object
       description: A step as the person reviewed it.

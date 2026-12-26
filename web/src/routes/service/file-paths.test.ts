@@ -47,6 +47,24 @@ describe("where the files open", () => {
     expect(outOfReach({ ...debug, reader: { kind: "container" } }, "/app")).toBe(false)
   })
 
+  test("a debug container opens only folders on mounts it shares", () => {
+    const debug = files({
+      mounts: [
+        mount("/cache", { kind: "claim", subPath: "temp" }),
+        mount("/data", { kind: "claim" }),
+        mount("/data/uploads", { kind: "claim", subPath: "incoming" }),
+        mount("/"),
+      ],
+      reader: { kind: "debugContainer", via: "debug-1" },
+    })
+    expect(startFolder(debug, false)).toBe("/data")
+    expect(outOfReach(debug, "/data/uploads/photo")).toBe(true)
+    expect(packs(debug, "/data/uploads")).toBe(false)
+    expect(outOfReach(debug, "/data/other")).toBe(false)
+    expect([...allowedAt(debug, { path: "/data/uploads/photo", folder: false })]).toEqual([])
+    expect(outOfReach({ ...debug, reader: { kind: "container" } }, "/data/uploads")).toBe(false)
+  })
+
   test("through a debug container the files open at a volume", () => {
     const debug = files({ workingDir: "/app", reader: { kind: "debugContainer", via: "debug-1" } })
     expect(startFolder(debug, false)).toBe("/data")

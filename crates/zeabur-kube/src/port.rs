@@ -129,6 +129,19 @@ impl std::fmt::Debug for ExecStream {
     }
 }
 
+/// The process owns the other end of stdin. Stop writing as soon as it exits.
+pub(crate) async fn write_until_exit<E>(
+    exit: impl Future<Output = ExitStatus>,
+    write: impl Future<Output = Result<(), E>>,
+) -> (ExitStatus, Result<(), E>) {
+    tokio::pin!(exit);
+    tokio::select! {
+        biased;
+        written = write => (exit.await, written),
+        status = &mut exit => (status, Ok(())),
+    }
+}
+
 /// What is kept of a process's standard error, for the message.
 pub(crate) const MAX_ERROR: usize = 4096;
 
@@ -387,6 +400,15 @@ pub trait Cluster: Send + Sync {
         &'a self,
         resource: &'a ResourceRef,
         namespace: Option<&'a str>,
+    ) -> Answer<'a, RawList>;
+
+    /// As [`Self::list_raw`], with a server-side selector for `key=value`.
+    fn list_raw_labelled<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        key: &'a str,
+        value: &'a str,
     ) -> Answer<'a, RawList>;
 
     /// Only the metadata of the objects of a built-in kind in `namespace` (every namespace when

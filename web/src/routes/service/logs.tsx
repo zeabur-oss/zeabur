@@ -477,7 +477,11 @@ function History({
     return (
       <EmptyPage
         icon={WarningIcon}
-        title={t("logs.historyUnavailable")}
+        title={t(
+          data.source.via === "zeabur-proxy" && error.code === 400
+            ? "logs.proxyRejected"
+            : "logs.historyUnavailable",
+        )}
         text={
           <span className="font-mono" translate="no">
             {error.message}

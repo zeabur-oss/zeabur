@@ -178,12 +178,24 @@ impl Planner<'_> {
 
     /// Deletes what the stopped apply was still to delete with the objects of `gone`, by `uid`.
     pub(crate) fn delete_left(&mut self, gone: &[String]) -> Result<(), PlanError> {
+        let deleting_service = self.resume.iter().any(|o| {
+            o.deletes
+                && o.uid.as_ref().is_some_and(|uid| gone.contains(uid))
+                && crate::workload_of(&o.resource(), &o.target.name).is_some()
+        });
         for left in left_deletions(self.resume) {
             let (resource, name) = (left.resource(), left.target.name.as_str());
             if self.objects.iter().any(|w| w.target == left.target)
                 || left.uid.is_none()
                 || self.uid_now(&resource, name)? != left.uid
             {
+                continue;
+            }
+            if deleting_service && self.routes_elsewhere(&left.target, gone) {
+                self.warnings.push(
+                    crate::owned::Stay::new(&left.target.kind, name)
+                        .because(KeptReason::RoutesElsewhere),
+                );
                 continue;
             }
             let (workloads, pods) = self.other_users(&left.target, gone);
@@ -207,6 +219,52 @@ impl Planner<'_> {
             }
         }
         Ok(())
+    }
+
+    fn routes_elsewhere(&self, target: &Target, gone: &[String]) -> bool {
+        let goes = |name: &str| {
+            self.deletes("Service", name)
+                || self.resume.iter().any(|o| {
+                    o.deletes
+                        && o.target.api_version == "v1"
+                        && o.target.kind == "Service"
+                        && o.target.name == name
+                        && o.uid.is_some()
+                        && self
+                            .input
+                            .snapshot
+                            .services
+                            .iter()
+                            .find(|s| s.metadata.name.as_deref() == Some(name))
+                            .is_none_or(|s| {
+                                s.metadata.uid == o.uid
+                                    && (o.done || {
+                                        let (workloads, pods) = self.other_users(&o.target, gone);
+                                        workloads.is_empty() && pods.is_empty()
+                                    })
+                            })
+                })
+        };
+        match target.kind.as_str() {
+            "HTTPRoute" => self
+                .input
+                .http_routes
+                .iter()
+                .find(|r| r.route_name() == target.name)
+                .is_some_and(|r| !r.spec_reads() || !r.routes_only_to(goes)),
+            "Ingress" => self
+                .input
+                .snapshot
+                .ingresses
+                .iter()
+                .find(|r| r.metadata.name.as_ref() == Some(&target.name))
+                .is_some_and(|r| {
+                    zeabur_graph::ingress_backends(r)
+                        .iter()
+                        .any(|(s, _)| !goes(s))
+                }),
+            _ => false,
+        }
     }
 
     /// The Ingress that stays and has the Secret `target` as its certificate. It can lead to no

@@ -1,0 +1,27 @@
+{
+  "impact": [{"kind": "Deployment", "name": "web"}],
+  "objects": [
+    {"target": {"apiVersion": "v1", "kind": "PersistentVolumeClaim", "name": "web-uploads"}},
+    {"target": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"}},
+    {
+      "target": {"apiVersion": "batch/v1", "kind": "CronJob", "name": "web-cleanup"},
+      "write": {
+        "type": "create",
+        "body": {
+          "spec": {
+            "jobTemplate": {"spec": {"template": {"spec": {
+              "containers": [{
+                "name": "app",
+                "volumeMounts": [{"name": "data", "mountPath": "/data"}, {"name": "uploads", "mountPath": "/srv/uploads"}]
+              }],
+              "volumes": [
+                {"name": "data", "persistentVolumeClaim": {"claimName": "web-data"}},
+                {"name": "uploads", "persistentVolumeClaim": {"claimName": "web-uploads"}}
+              ]
+            }}}}
+          }
+        }
+      }
+    }
+  ]
+}

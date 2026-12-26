@@ -1,0 +1,9 @@
+description: "The first hostname gets a separate HTTPRoute for maintenance."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: maintenance
+        route: {kind: HTTPRoute, name: web-www-shop-example-test}
+        hostname: www.shop.example.test
+        enabled: true

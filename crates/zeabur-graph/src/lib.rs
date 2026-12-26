@@ -30,7 +30,7 @@ mod workload;
 
 pub use attribution::{
     attribute, attribution, created_by_claim_template, ingress_backends, is_machinery_secret,
-    relations, spec_references,
+    is_ordinal, mounts_subpath, relations, spec_references,
 };
 pub use connections::{connections, data_store, named_hosts, names_host, readers};
 pub use env::{env, env_from};

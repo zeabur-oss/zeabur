@@ -1435,6 +1435,7 @@ export const zhCN: Messages = {
     "项目的开发者有这项权限，在项目的 Namespace 中有 Kubernetes view 角色的人也有。查看者无法读取日志。",
   "logs.historyProxyHint":
     "Zeabur 开源版以你的身份通过 Kubernetes API 读取日志存储服务。能这样读取的人可以看到所有项目的日志，所以通常只有管理员有这项权限。",
+  "logs.proxyRejected": "Zeabur Proxy 拒绝了这个查询",
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
   "logs.source.app": "应用程序",
@@ -2667,7 +2668,7 @@ export const zhCN: Messages = {
   "warn.deletesOwned": (owner: string, names: string) =>
     `也会删除为 ${owner} 创建的对象：${names}。`,
   "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
-  "warn.staysRoute": (object: string) => `保留 ${object}：也指向一个会保留的 Service。`,
+  "warn.staysRoute": (object: string) => `保留 ${object}，因为它也会将流量发送到其他保留的后端。`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}。`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理。`,
   "warn.staysRouteUses": (object: string, route: string) =>
@@ -5365,6 +5366,19 @@ export const zhCN: Messages = {
   "sentence.problem.summary.delete.replaced": (p) =>
     `原来的 ${p.name} 已经删除，现在的是同名的新对象。`,
   "sentence.problem.delete.fix.replaced": () => "关闭这个窗口，先确认新的对象再决定要不要删除。",
+  "sentence.problem.summary.basicAuth.nameTaken": (p) =>
+    `${p.kind} ${p.name} 已存在，且不属于这个 Ingress。`,
+  "sentence.problem.basicAuth.fix.nameTaken": () => "请改用其他 Ingress，或先腾出这个名称。",
+  "sentence.problem.summary.certificate.nameTaken": (p) => `其他主机名已使用 Secret ${p.name}。`,
+  "sentence.problem.certificate.fix.nameTaken": (p) => `请为 ${p.hostname} 使用独立的 Ingress。`,
+  "sentence.problem.summary.maintenance.backend": (p) =>
+    `无法确认 ${p.hostname} 的维护页面使用哪个 Service 和端口。`,
+  "sentence.problem.maintenance.fix.backend": () =>
+    "请重新部署 Error pages 模板，再关闭维护模式。也可以用 kubectl 编辑 HTTPRoute。",
+  "sentence.problem.summary.publicPort.mismatch": (p) =>
+    `Service ${p.service} 没有选中 ${p.name} 的任何副本。`,
+  "sentence.problem.summary.servers.mismatch": () => "无法完全按照你的选择设置服务器。",
+  "sentence.problem.servers.fix.mismatch": () => "请逐台选择服务器，再选“等其中一台恢复”。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已经有名为 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "刷新页面，端口可能已经开放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
@@ -5427,6 +5441,8 @@ export const zhCN: Messages = {
       : "这是 Kubernetes 或 Zeabur 开源版保留的名称。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `集群拒绝了对 ${p.name} 的变更。` : "集群拒绝了这项变更。",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "只有工作负载、数据库和对象存储支持“owned”。请移除这个字段再删除对象。",
   "sentence.problem.summary.refused": () => "这项变更没有发送到集群。",
   "sentence.problem.summary.too-many-requests": () => "集群正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 没有正常响应：${p.detail}`,
@@ -6511,7 +6527,7 @@ export const zhCN: Messages = {
   "files.saved": (name) => `已保存 ${name}`,
   "files.unsaved": (name) => `${name} 还没保存`,
   "files.leaveBody": "离开后，刚才的修改不会保留。",
-  "files.outOfReach": "无法读取这里的文件",
+  "files.outOfReach": "这里无法打开这个文件夹",
   "files.uploadsOver": "上传结束",
   "files.uploadsDone": (n, folder) => `已上传 ${n} 个文件到 ${folder}`,
   "bucketFiles.gone": (bucket) => `存储桶 ${bucket} 已经不在了`,
@@ -6534,7 +6550,7 @@ export const zhCN: Messages = {
   "files.stoppedWhy": (title, reason) => `${title}（${reason}）`,
   "files.seeReplica": (replica) => `改看副本 ${replica}`,
   "files.keyElsewhere": (name) => `这个文件无法在这里编辑，打开 ${name} 查看完整内容。`,
-  "files.viaDebug": (name) => `镜像没有 tar，只能通过调试容器 ${name} 浏览挂载的文件。`,
+  "files.viaDebug": (name) => `镜像没有 tar，只能浏览挂载到调试容器 ${name} 的文件。`,
   "files.note.claim": (name) => `来自磁盘 ${name}，更换副本后，这里的文件仍会保留`,
   "files.note.configMap": (name) => `来自配置文件 ${name}，所有副本共用这些文件`,
   "files.note.secret": (name) => `来自机密变量 ${name}，所有副本共用这些文件`,
@@ -6570,8 +6586,8 @@ export const zhCN: Messages = {
   "bucketFiles.refusedWhat": (bucket) => `浏览 ${bucket} 的文件`,
   "sentence.files.kernel": () => "/proc、/sys 和 /dev 是内核提供的接口，不是普通文件。",
   "sentence.files.kernel.fix": () => "在终端里查看。",
-  "sentence.files.imageUnreachable": (p) => `${p.path} 是镜像本身的文件，调试容器无法读取。`,
-  "sentence.files.imageUnreachable.fix": () => "通过调试容器只能读取挂载的文件。",
+  "sentence.files.imageUnreachable": (p) => `调试容器无法读取 ${p.path}。`,
+  "sentence.files.imageUnreachable.fix": () => "请选择已挂载到调试容器的文件夹。",
   "sentence.files.secret": (p) => `这个文件来自挂载的机密变量 ${p.secret}。`,
   "sentence.files.secret.fix": () => "到机密变量的编辑器点击“显示”查看内容。",
   "sentence.files.configMapReadOnly": (p) => `这些文件来自配置文件 ${p.object}。`,

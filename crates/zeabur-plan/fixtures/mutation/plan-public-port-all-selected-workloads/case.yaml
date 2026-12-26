@@ -1,0 +1,10 @@
+description: "A public port lists each workload the Service selects and warns about each database."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: publicPort
+        workload: {kind: Deployment, name: web}
+        service: db
+        port: 5432
+        protocol: TCP

@@ -33,7 +33,7 @@ use crate::port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
     ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, RawList, SecretSummary, ServicePort, TerminalSize, Unreadable,
-    WriteRequest, Written,
+    WriteRequest, Written, write_until_exit,
 };
 use crate::{UserClient, names, wide};
 
@@ -165,9 +165,12 @@ async fn list_routes(
     resource: &ResourceRef,
     namespace: &str,
 ) -> Result<Listed<HttpRoute>, ClusterError> {
-    match objects::list_raw(client, resource, Some(namespace)).await {
+    match objects::list_raw(client, resource, Some(namespace), &ListParams::default()).await {
         Ok(list) => Ok(Listed::new(read_routes(&list)?, Vec::new())),
-        Err(error) => refused(error, resource.listed_in(Some(namespace))),
+        Err(error) => match objects::absent_or_not_installed::<()>(client, resource, error).await {
+            Ok(_) => Ok(Listed::new(Vec::new(), Vec::new())),
+            Err(error) => refused(error, resource.listed_in(Some(namespace))),
+        },
     }
 }
 
@@ -274,6 +277,18 @@ impl Drop for Stdin {
         let _closed =
             tokio::io::AsyncWrite::poll_shutdown(std::pin::Pin::new(&mut self.0), &mut cx);
     }
+}
+
+async fn run_with_input(
+    mut stdin: Stdin,
+    input: &[u8],
+    exit: impl Future<Output = ExitStatus>,
+) -> Result<ExitStatus, ClusterError> {
+    use tokio::io::AsyncWriteExt as _;
+    let write = async move { stdin.write_all(input).await };
+    let (status, written) = write_until_exit(exit, write).await;
+    written.map_err(|e| ClusterError::Transport(e.to_string()))?;
+    Ok(status)
 }
 
 /// Secrets of `namespace` without their values, through the Table rendering.
@@ -390,6 +405,38 @@ fn log_params(options: &LogOptions, follow: bool) -> LogParams {
     }
 }
 
+async fn log_lines(
+    client: &kube::Client,
+    namespace: &str,
+    pod: &str,
+    options: &LogOptions,
+    follow: bool,
+) -> Result<LogLines, ClusterError> {
+    names::namespace(namespace)?;
+    names::name(pod)?;
+    let reader = Api::<Pod>::namespaced(client.clone(), namespace)
+        .log_stream(pod, &log_params(options, follow))
+        .await?;
+    Ok(Box::pin(futures_util::stream::try_unfold(
+        reader,
+        move |mut reader| async move {
+            let mut bytes = Vec::new();
+            let n = reader
+                .read_until(b'\n', &mut bytes)
+                .await
+                .map_err(|e| ClusterError::Transport(e.to_string()))?;
+            if n == 0 {
+                return Ok(None);
+            }
+            let mut line = bytes.as_slice();
+            if follow && let Some(content) = line.strip_suffix(b"\n") {
+                line = content.strip_suffix(b"\r").unwrap_or(content);
+            }
+            Ok(Some((String::from_utf8_lossy(line).into_owned(), reader)))
+        },
+    )))
+}
+
 /// The five workload kinds and pods of `namespace`, concurrently, with how many could be read.
 async fn workloads(
     client: &kube::Client,
@@ -421,7 +468,7 @@ async fn workloads(
 }
 
 /// `objects`, unless nothing at all could be read: then kube-apiserver's first refusal.
-fn all_refused(
+pub(crate) fn all_refused(
     objects: NamespaceObjects,
     readable: usize,
 ) -> Result<NamespaceObjects, ClusterError> {
@@ -571,11 +618,12 @@ impl Cluster for UserClient {
         options: &'a LogOptions,
     ) -> Answer<'a, String> {
         bounded(self.deadline, async move {
-            names::namespace(namespace)?;
-            names::name(pod)?;
-            Ok(Api::<Pod>::namespaced(self.kube().clone(), namespace)
-                .logs(pod, &log_params(options, false))
-                .await?)
+            let mut lines = log_lines(self.kube(), namespace, pod, options, false).await?;
+            let mut text = String::new();
+            while let Some(line) = lines.try_next().await? {
+                text.push_str(&line);
+            }
+            Ok(text)
         })
     }
 
@@ -585,19 +633,10 @@ impl Cluster for UserClient {
         pod: &'a str,
         options: &'a LogOptions,
     ) -> Answer<'a, LogLines> {
-        Box::pin(async move {
-            names::namespace(namespace)?;
-            names::name(pod)?;
-            let reader = Api::<Pod>::namespaced(self.kube().clone(), namespace)
-                .log_stream(pod, &log_params(options, true))
-                .await?;
-            let lines: LogLines = Box::pin(
-                reader
-                    .lines()
-                    .map_err(|e| ClusterError::Transport(e.to_string())),
-            );
-            Ok(lines)
-        })
+        bounded(
+            self.deadline,
+            log_lines(self.kube(), namespace, pod, options, true),
+        )
     }
 
     fn exec<'a>(
@@ -606,7 +645,7 @@ impl Cluster for UserClient {
         pod: &'a str,
         request: &'a ExecRequest,
     ) -> Answer<'a, ExecSession> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(pod)?;
             let params = AttachParams::interactive_tty().container(&request.container);
@@ -653,7 +692,6 @@ impl Cluster for UserClient {
         input: &'a [u8],
     ) -> Answer<'a, ExitStatus> {
         Box::pin(async move {
-            use tokio::io::AsyncWriteExt as _;
             names::namespace(namespace)?;
             names::name(pod)?;
             let params = AttachParams::default()
@@ -661,24 +699,21 @@ impl Cluster for UserClient {
                 .stdin(true)
                 .stdout(false)
                 .stderr(false);
-            let mut process = Api::<Pod>::namespaced(self.kube().clone(), namespace)
-                .exec(pod, command.to_vec(), &params)
-                .await?;
+            let pods = Api::<Pod>::namespaced(self.kube().clone(), namespace);
+            let mut process = within(self.deadline, async {
+                Ok(pods.exec(pod, command.to_vec(), &params).await?)
+            })
+            .await?;
             let status = process
                 .take_status()
                 .ok_or_else(|| ClusterError::Decode("the exec stream has no status".to_owned()))?;
-            let mut stdin =
+            let stdin =
                 Stdin(process.stdin().ok_or_else(|| {
                     ClusterError::Decode("the exec stream has no stdin".to_owned())
                 })?);
-            stdin
-                .write_all(input)
-                .await
-                .map_err(|e| ClusterError::Transport(e.to_string()))?;
-            drop(stdin);
-            let status = status.await;
+            let result = run_with_input(stdin, input, async { exit_status(status.await) }).await;
             drop(process);
-            Ok(exit_status(status))
+            result
         })
     }
 
@@ -689,7 +724,7 @@ impl Cluster for UserClient {
         container: &'a str,
         command: &'a [String],
     ) -> Answer<'a, ExecStream> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(pod)?;
             let params = AttachParams::default()
@@ -728,7 +763,7 @@ impl Cluster for UserClient {
         pod: &'a str,
         port: u16,
     ) -> Answer<'a, tokio::io::DuplexStream> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(pod)?;
             let mut forwarder = Api::<Pod>::namespaced(self.kube().clone(), namespace)
@@ -929,7 +964,21 @@ impl Cluster for UserClient {
     ) -> Answer<'a, RawList> {
         bounded(self.deadline, async move {
             names::optional_namespace(namespace)?;
-            objects::list_raw(self.kube(), resource, namespace).await
+            objects::list_raw(self.kube(), resource, namespace, &ListParams::default()).await
+        })
+    }
+
+    fn list_raw_labelled<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        key: &'a str,
+        value: &'a str,
+    ) -> Answer<'a, RawList> {
+        bounded(self.deadline, async move {
+            names::optional_namespace(namespace)?;
+            let params = ListParams::default().labels(&format!("{key}={value}"));
+            objects::list_raw(self.kube(), resource, namespace, &params).await
         })
     }
 
@@ -1061,21 +1110,217 @@ fn proxy_path(service: &ServicePort, path_and_query: &str) -> Result<String, Clu
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn info_and_stream_opening_observe_the_cluster_deadline() {
+        let server = tower::service_fn(|_: http::Request<kube::client::Body>| {
+            std::future::pending::<Result<http::Response<kube::client::Body>, std::io::Error>>()
+        });
+        let client = UserClient {
+            client: kube::Client::new(server, "default"),
+            name: None,
+            deadline: crate::DEADLINE,
+        };
+        let check = async {
+            assert!(matches!(
+                client.zeabur_info().await,
+                Err(crate::ConnectError::Read(_))
+            ));
+            let request = ExecRequest {
+                container: "web".to_owned(),
+                command: vec!["sh".to_owned()],
+            };
+            let command = &request.command;
+            let errors = [
+                client
+                    .follow_pod_logs("shop", "web", &LogOptions::default())
+                    .await
+                    .err(),
+                client.exec("shop", "web", &request).await.err(),
+                client.run("shop", "web", "web", command, &[]).await.err(),
+                client.stream("shop", "web", "web", command).await.err(),
+                client.port_forward("shop", "web", 80).await.err(),
+            ];
+            for error in errors {
+                assert!(
+                    matches!(error, Some(ClusterError::Transport(_))),
+                    "{error:?}"
+                );
+            }
+        };
+        tokio::time::timeout(7 * client.deadline, check)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn route_refusals_depend_on_gateway_discovery() {
+        let resource =
+            ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
+        for installed in [false, true] {
+            let server = tower::service_fn(
+                move |request: http::Request<kube::client::Body>| async move {
+                    let (code, body) = match request.uri().path() {
+                        "/apis/gateway.networking.k8s.io/v1" if installed => (
+                            200,
+                            serde_json::json!({
+                                "groupVersion": "gateway.networking.k8s.io/v1",
+                                "resources": [{"name":"httproutes","singularName":"httproute","namespaced":true,"kind":"HTTPRoute","verbs":["list"]}]
+                            }),
+                        ),
+                        "/apis/gateway.networking.k8s.io/v1" => (
+                            404,
+                            serde_json::json!({"code":404,"status":"Failure","reason":"NotFound"}),
+                        ),
+                        "/apis/gateway.networking.k8s.io/v1/namespaces/shop/httproutes" => (
+                            403,
+                            serde_json::json!({"code":403,"status":"Failure","reason":"Forbidden"}),
+                        ),
+                        path => panic!("{path}"),
+                    };
+                    Ok::<_, std::io::Error>(
+                        http::Response::builder()
+                            .status(code)
+                            .body(kube::client::Body::from(body.to_string().into_bytes()))
+                            .unwrap(),
+                    )
+                },
+            );
+            let client = kube::Client::new(server, "default");
+            let (_, refused) = list_routes(&client, &resource, "shop")
+                .await
+                .unwrap()
+                .partial();
+            assert_eq!(
+                refused.first().map(|r| r.status.code),
+                installed.then_some(403)
+            );
+        }
+    }
+
+    fn log_client(broken: bool) -> UserClient {
+        use hyper::body::{Bytes, Frame};
+        let server = tower::service_fn(move |_: http::Request<kube::client::Body>| async move {
+            let last = if broken {
+                Err(std::io::Error::other("connection reset"))
+            } else {
+                Ok(Frame::data(Bytes::from_static(b"\xaa\xff!\n\nfinished")))
+            };
+            let chunks = futures_util::stream::iter([
+                Ok(Frame::data(Bytes::from_static(b"started\r\n\xe9\x9b"))),
+                last,
+            ]);
+            Ok::<_, std::convert::Infallible>(http::Response::new(http_body_util::StreamBody::new(
+                chunks,
+            )))
+        });
+        UserClient {
+            client: kube::Client::new(server, "default"),
+            name: None,
+            deadline: crate::DEADLINE,
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn snapshot_and_follow_keep_lines_with_invalid_utf8() {
+        let client = log_client(false);
+        let options = LogOptions::default();
+        let text = client.pod_logs("shop", "web", &options).await.unwrap();
+        assert_eq!(text, "started\r\n雪�!\n\nfinished");
+        let lines = client
+            .follow_pod_logs("shop", "web", &options)
+            .await
+            .unwrap();
+        tokio::time::advance(2 * client.deadline).await;
+        assert_eq!(
+            lines.try_collect::<Vec<_>>().await.unwrap(),
+            ["started", "雪�!", "", "finished"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_broken_log_connection_is_a_transport_error() {
+        let client = log_client(true);
+        let options = LogOptions::default();
+        let text = client.pod_logs("shop", "web", &options).await;
+        assert!(matches!(text, Err(ClusterError::Transport(_))));
+        let mut lines = client
+            .follow_pod_logs("shop", "web", &options)
+            .await
+            .unwrap();
+        assert_eq!(lines.try_next().await.unwrap().as_deref(), Some("started"));
+        assert!(matches!(
+            lines.try_next().await,
+            Err(ClusterError::Transport(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn forwarding_selects_slices_by_service_name() {
+        use serde_json::json;
+
+        use crate::forward::ready_pod;
+
+        let server = tower::service_fn(|request: http::Request<kube::client::Body>| async move {
+            let uri = request.uri();
+            let answer = match uri.path() {
+                "/api/v1/namespaces/shop/services/web" => json!({
+                    "apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"},
+                    "spec": {"ports": [{"name": "http", "port": 80, "targetPort": "http"}]}
+                }),
+                "/apis/discovery.k8s.io/v1/namespaces/shop/endpointslices" => {
+                    let selected = form_urlencoded::parse(
+                        uri.query().unwrap_or_default().as_bytes(),
+                    )
+                    .any(|(key, value)| {
+                        key == "labelSelector" && value == "kubernetes.io/service-name=web"
+                    });
+                    assert!(selected, "{uri}");
+                    json!({"items": [{
+                        "metadata": {"labels": {"kubernetes.io/service-name": "web"}},
+                        "addressType": "IPv4", "ports": [{"name": "http", "port": 8080}],
+                        "endpoints": [{"addresses": ["10.0.0.1"], "targetRef": {"kind":"Pod", "name":"web-1"}}]
+                    }]})
+                }
+                _ => panic!("{uri}"),
+            };
+            Ok::<_, std::convert::Infallible>(http::Response::new(kube::client::Body::from(
+                answer.to_string().into_bytes(),
+            )))
+        });
+        let client = UserClient {
+            client: kube::Client::new(server, "default"),
+            name: None,
+            deadline: crate::DEADLINE,
+        };
+        let target = ready_pod(&client, "shop", "web", 80).await.unwrap();
+        assert_eq!((target.pod.as_str(), target.port), ("web-1", 8080));
+    }
+
+    #[tokio::test]
+    async fn setup_returns_the_exit_status_with_input_pending() {
+        let (_reader, writer) = tokio::io::simplex(1024);
+        let input = vec![0; 4096];
+        let setup = run_with_input(Stdin(writer), &input, async { ExitStatus::Exited(1) });
+        let status = tokio::time::timeout(std::time::Duration::from_secs(1), setup)
+            .await
+            .unwrap();
+        assert_eq!(status.unwrap(), ExitStatus::Exited(1));
+    }
+
     #[tokio::test]
     async fn dropped_stdin_reaches_the_reader_as_end_of_file() {
-        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-        let (mut reader, writer) = tokio::io::simplex(64);
-        let mut stdin = Stdin(writer);
-        stdin.write_all(b"kubeconfig").await.unwrap();
-        drop(stdin);
+        use tokio::io::AsyncReadExt as _;
+        let (mut reader, writer) = tokio::io::simplex(4);
         let mut read = Vec::new();
-        tokio::time::timeout(
-            std::time::Duration::from_secs(1),
-            reader.read_to_end(&mut read),
-        )
-        .await
-        .expect("end of file")
-        .unwrap();
+        let setup = run_with_input(Stdin(writer), b"kubeconfig", async {
+            reader.read_to_end(&mut read).await.unwrap();
+            ExitStatus::Exited(0)
+        });
+        let status = tokio::time::timeout(std::time::Duration::from_secs(1), setup)
+            .await
+            .expect("end of file")
+            .unwrap();
+        assert_eq!(status, ExitStatus::Exited(0));
         assert_eq!(read, b"kubeconfig");
     }
 

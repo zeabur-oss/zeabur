@@ -333,26 +333,28 @@ async fn per_group(client: &kube::Client) -> Result<Vec<Group>, ClusterError> {
 /// [server-preferred]: https://github.com/kubernetes/client-go/blob/master/discovery/discovery_client.go
 /// [version-priority]: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/#version-priority
 fn one_version(preferred: &str, every: &[ServedResource]) -> Vec<ServedResource> {
-    let versions = |resource: &str, chosen: &str| -> Vec<String> {
-        every
-            .iter()
-            .filter(|r| r.resource == resource && r.version != chosen)
-            .map(|r| r.version.clone())
-            .collect()
-    };
-    let (preferred_ones, others): (Vec<_>, Vec<_>) =
-        every.iter().partition(|r| r.version == preferred);
-    let mut chosen: Vec<&ServedResource> = preferred_ones;
-    for other in others {
-        if !chosen.iter().any(|r| r.resource == other.resource) {
-            chosen.push(other);
-        }
+    let mut groups = std::collections::BTreeMap::<_, Vec<_>>::new();
+    for resource in every {
+        groups.entry(&resource.resource).or_default().push(resource);
     }
-    chosen
-        .into_iter()
-        .map(|r| ServedResource {
-            other_versions: versions(&r.resource, &r.version),
-            ..r.clone()
+    groups
+        .into_values()
+        .filter_map(|versions| {
+            let chosen = versions
+                .iter()
+                .copied()
+                .find(|r| r.version == preferred)
+                .or_else(|| versions.first().copied())?;
+            let mut other_versions: Vec<_> = versions
+                .into_iter()
+                .filter(|r| r.version != chosen.version)
+                .map(|r| r.version.clone())
+                .collect();
+            other_versions.dedup();
+            Some(ServedResource {
+                other_versions,
+                ..chosen.clone()
+            })
         })
         .collect()
 }
@@ -430,10 +432,11 @@ async fn request_list(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: Option<&str>,
+    params: &ListParams,
 ) -> Result<RawList, kube::Error> {
     let path = DynamicObject::url_path(&resource.api_resource(), namespace);
     let request = Request::new(path)
-        .list(&ListParams::default())
+        .list(params)
         .map_err(kube::Error::BuildRequest)?;
     let body = client.request_text(request).await?.into_bytes();
     Ok(RawList::new(resource, body))
@@ -575,7 +578,7 @@ pub(crate) async fn list_objects(
     resource: &ResourceRef,
     namespace: Option<&str>,
 ) -> Result<Option<Vec<DynamicObject>>, ClusterError> {
-    match request_list(client, resource, namespace).await {
+    match request_list(client, resource, namespace, &ListParams::default()).await {
         Ok(list) => Ok(Some(list.objects()?)),
         Err(error) => absent_or_not_installed(client, resource, error).await,
     }
@@ -587,8 +590,9 @@ pub(crate) async fn list_raw(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: Option<&str>,
+    params: &ListParams,
 ) -> Result<RawList, ClusterError> {
-    Ok(request_list(client, resource, namespace).await?)
+    Ok(request_list(client, resource, namespace, params).await?)
 }
 
 /// The metadata of the objects of a built-in kind that carry `key=value` (see
@@ -1022,6 +1026,23 @@ mod tests {
         assert!(vlogs.served_at("operator.victoriametrics.com/v1beta1"));
         assert!(!vlogs.served_at("operator.victoriametrics.com/v1alpha1"));
         assert!(!vlogs.served_at("other.example.com/v1"));
+    }
+
+    #[test]
+    fn discovery_reports_each_plural_once_in_version_priority_order() {
+        let every = vec![
+            served("v1", "widgets", "Widget"),
+            served("v1beta1", "widgets", "Widget"),
+            served("v1beta1", "widgets", "Widget"),
+            served("v1alpha1", "widgets", "Widget"),
+        ];
+        assert_eq!(
+            one_version("v1beta1", &every),
+            [also_at(
+                served("v1beta1", "widgets", "Widget"),
+                &["v1", "v1alpha1"]
+            )]
+        );
     }
 
     #[test]
