@@ -69,8 +69,10 @@ interface Engine {
   backup: object
   /** Its operator backs it up only on its schedule. */
   scheduleOnly?: boolean
-  /** What its claims' names start with, for an operator that deletes them with the database. */
-  claims?: string
+  /** What its claims' names start with. */
+  claims: string
+  /** Its operator leaves the claims when the database goes. */
+  keepsClaims?: boolean
   /** The command that runs `script` in the server's container of the database `name`. */
   shell: (name: string, script: string, login: Login) => string[]
   /** The script that writes the row `text`, and the one that prints it. */
@@ -182,6 +184,8 @@ if (env("ZEABUR_E2E_MARIADB") === "1")
     variable: `${prefix}_MARIADB_DATABASE_URL`,
     variables: [`${prefix}_MARIADB_MYSQLPASSWORD`, `${prefix}_MARIADB_DATABASE_URL`],
     resource: { group: "k8s.mariadb.com", version: "v1alpha1", resource: "mariadbs" },
+    claims: `storage-${mariadb}-`,
+    keepsClaims: true,
     location: `s3://backups/${mariadb}`,
     backup: {
       apiVersion: "k8s.mariadb.com/v1alpha1",
@@ -486,10 +490,15 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         { op: "delete", resource: db.resource, name: restored.get(db) },
       ])
       expect(gone.status, JSON.stringify(gone.body)).toBe(200)
-      // The claims go with the database, and their volumes with them.
-      const { claims } = db
-      if (claims)
-        await expect.poll(() => claimsOf(developer, claims), { timeout: 300_000 }).toEqual([])
+      for (const claim of db.keepsClaims ? await claimsOf(developer, db.claims) : []) {
+        const resource = { group: "", version: "v1", resource: "persistentvolumeclaims" }
+        const freed = await planAndApply(developer, project, [
+          { op: "delete", resource, name: claim },
+        ])
+        expect(freed.status, JSON.stringify(freed.body)).toBe(200)
+      }
+      // The volumes go with their claims.
+      await expect.poll(() => claimsOf(developer, db.claims), { timeout: 300_000 }).toEqual([])
     }
     await developer.context().close()
   })
