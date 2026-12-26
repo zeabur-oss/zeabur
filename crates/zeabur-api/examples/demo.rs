@@ -3461,7 +3461,7 @@ fn store(path: &str) -> Result<Value, Status> {
 }
 
 /// The sample store's answers about requests: a daily curve, and a burst of 5xx with slower answers
-/// half an hour ago.
+/// half an hour ago. A service without a ready replica has answered with 5xx for ten minutes.
 #[expect(
     clippy::cast_precision_loss,
     reason = "Unix seconds and indexes are far below 2^52"
@@ -3476,6 +3476,15 @@ fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
     }
     let per_minute = (hash(service) % 240 + 30) as f64;
     let burst = |t: i64| (end - 36 * 60..end - 28 * 60).contains(&t);
+    let namespace = label(promql, "namespace=\"");
+    let mut pods = PODS
+        .get()
+        .into_iter()
+        .flatten()
+        .filter(|p| p.namespace == namespace && p.app == service)
+        .peekable();
+    let down = pods.peek().is_some() && pods.all(|p| !p.ready);
+    let failing = |t: i64| down && t >= end - 10 * 60;
     if start == 0 {
         return instant(json!([
             {"metric": {"quantile": "0.5"}, "value": [end, "0.038"]},
@@ -3501,15 +3510,17 @@ fn requests(promql: &str, start: i64, end: i64, step: i64) -> Value {
     };
     let all = per_minute * (step as f64 / 60.0);
     let result = if promql.contains("service_requests_counted") {
-        json!([series(
-            "namespace",
-            label(promql, "namespace=\""),
-            &|_, _| 1.0
-        )])
+        json!([series("namespace", namespace, &|_, _| 1.0)])
     } else if promql.contains("service_requests{") {
         json!([
-            series("code", "2xx", &|_, w| (all * w).round()),
-            series("code", "5xx", &|t, w| if burst(t) {
+            series("code", "2xx", &|t, w| if failing(t) {
+                0.0
+            } else {
+                (all * w).round()
+            }),
+            series("code", "5xx", &|t, w| if failing(t) {
+                (all * w).round()
+            } else if burst(t) {
                 (all * w * 0.12).round()
             } else {
                 0.0
