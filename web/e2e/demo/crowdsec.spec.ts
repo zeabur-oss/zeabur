@@ -73,6 +73,7 @@ test("unparsed logs warn about missed attacks", async ({ page }) => {
   await expect(attacks).toContainText("Set the format of Traefik's access log to JSON.")
   await expect(attacks).not.toContainText("visits checked")
   await attacks.getByText("Latest attacks").click()
+  await expect(attacks).toContainText("New attacks may go unnoticed")
   await expect(attacks).not.toContainText("No attack has been seen.")
 })
 

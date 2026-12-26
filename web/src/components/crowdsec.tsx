@@ -139,9 +139,7 @@ function Decisions({ blocked, attacks, more, canRead }: Schemas.Decisions & { ca
         ) : null}
       </div>
       {latest ? (
-        canRead || attacks.length > 0 ? (
-          <Attacks attacks={attacks} />
-        ) : null
+        <Attacks attacks={attacks} canRead={canRead} />
       ) : (
         <Blocked blocked={blocked} more={more} q={q} onSearch={setQ} />
       )}
@@ -299,10 +297,13 @@ function Allow({ address, onClose }: { address: string; onClose: () => void }) {
   )
 }
 
-function Attacks({ attacks }: { attacks: Schemas.SeenAttack[] }) {
+function Attacks({ attacks, canRead }: { attacks: Schemas.SeenAttack[]; canRead: boolean }) {
   const { t, locale } = useI18n()
   const reasonText = useReason()
-  if (attacks.length === 0) return <EmptyLine className="px-5">{t("crowdsec.noAttacks")}</EmptyLine>
+  if (attacks.length === 0) {
+    const none = canRead ? "crowdsec.noAttacks" : "crowdsec.notReading"
+    return <EmptyLine className="px-5">{t(none)}</EmptyLine>
+  }
   return (
     <ul className="divide-y divide-v2-border">
       {attacks.map(({ address, scenario, at }, index) => (
