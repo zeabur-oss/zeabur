@@ -46,6 +46,8 @@ test.describe("with the kubectl terminal", () => {
     // The terminal of the dry run is behind the drawer, so it closes and keeps what was chosen.
     await drawer.getByRole("button", { name: "Do a dry run" }).click()
     await expect(drawer).toBeHidden()
+    const terminal = page.getByRole("dialog", { name: "Open a kubectl terminal for the cluster" })
+    await terminal.getByRole("button", { name: "Cancel" }).click()
     await page.getByRole("button", { name: "Maintain", exact: true }).click()
     await expect(command).toContainText("--delete-emptydir-data --force")
 
