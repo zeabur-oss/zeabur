@@ -778,7 +778,8 @@ impl<'a> Rendered<'a> {
         inputs
             .iter()
             .map(|(input, key)| format!("# {key}: {}\n", input.description.trim()))
-            .collect()
+            .collect::<Vec<_>>()
+            .concat()
     }
 
     /// The command that makes `secret`. kubectl refuses it when the Secret exists.
@@ -790,7 +791,8 @@ impl<'a> Rendered<'a> {
                     .map_or_else(|| format!("'<{key}>'"), |random| format!("\"$({random})\""));
                 format!(" --from-literal={key}={value}")
             })
-            .collect();
+            .collect::<Vec<_>>()
+            .concat();
         format!("kubectl -n {ns} create secret generic {name}{literals}\n")
     }
 
