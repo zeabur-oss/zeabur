@@ -107,7 +107,7 @@ export const serverZhTw = {
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `路由以名稱 ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} 轉送流量，但只有同名的私有位址（Service）才能接收。` : `${p.from ?? ""} 以名稱 ${p.service ?? ""} 轉送流量，但只有同名的私有位址（Service）才能接收。`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
-    "私有位址會轉送到自己指定的連接埠。用名稱指定時，必須是容器為相同協定宣告的連接埠。",
+    "私有位址會轉送到自己指定的連接埠。用名稱指定時，容器必須宣告同名、同協定的連接埠。",
   "sentence.diagnosis.routeNotAccepted.why": () =>
     "網域的流量入口必須接受這條路由，並找到路由指定的位址，請求才會通過。",
   "sentence.diagnosis.unreachable.fix.noService": () =>
@@ -457,7 +457,7 @@ export const serverZhTw = {
   "sentence.trace.certificate.secretMissing": (p: P) =>
     `${p.route ?? ""} 從機密變數 ${p.secret ?? ""} 讀取 ${p.host ?? ""} 的憑證，但專案中沒有此機密變數。控制器可能改用預設憑證，Zeabur 無法確認使用的是哪一張。`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `控制器尚未回報 ${p.route ?? ""} 最新版本的狀態，無法得知是否已生效。`,
+    `控制器還沒回報 ${p.route ?? ""} 最新版本的狀態，無法得知是否已生效。`,
   "sentence.trace.route.ok": (p: P) => `${p.route ?? ""} 已生效：控制器已在路由的狀態中寫入位址。`,
   "sentence.trace.route.accepted": (p: P) => `Gateway 已接受 ${p.route ?? ""}。`,
   "sentence.trace.route.notAccepted": (p: P) =>

@@ -107,7 +107,7 @@ export const serverZhCn = {
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `路由以名称 ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} 转发流量，但只有同名的私有地址（Service）才能接收。` : `${p.from ?? ""} 以名称 ${p.service ?? ""} 转发流量，但只有同名的私有地址（Service）才能接收。`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
-    "私有地址会转发到自己指定的端口。用名称指定时，必须是容器为相同协议声明的端口。",
+    "私有地址会转发到自己指定的端口。用名称指定时，容器必须声明同名、同协议的端口。",
   "sentence.diagnosis.routeNotAccepted.why": () =>
     "域名的流量入口必须接受这条路由，并找到路由指定的地址，请求才会通过。",
   "sentence.diagnosis.unreachable.fix.noService": () =>
@@ -449,7 +449,7 @@ export const serverZhCn = {
   "sentence.trace.certificate.secretMissing": (p: P) =>
     `${p.route ?? ""} 从机密变量 ${p.secret ?? ""} 读取 ${p.host ?? ""} 的证书，但项目中没有此机密变量。控制器可能改用默认证书，Zeabur 无法确认使用的是哪一张。`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `控制器尚未报告 ${p.route ?? ""} 最新版本的状态，无法得知是否已生效。`,
+    `控制器还没报告 ${p.route ?? ""} 最新版本的状态，无法得知是否已生效。`,
   "sentence.trace.route.ok": (p: P) => `${p.route ?? ""} 已生效：控制器已在路由的状态中写入地址。`,
   "sentence.trace.route.accepted": (p: P) => `Gateway 已接受 ${p.route ?? ""}。`,
   "sentence.trace.route.notAccepted": (p: P) =>

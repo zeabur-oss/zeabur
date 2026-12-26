@@ -487,7 +487,7 @@ export const serverEn = {
   "sentence.trace.certificate.secretMissing": (p: P) =>
     `${p.route ?? ""} reads the certificate for ${p.host ?? ""} from secret ${p.secret ?? ""}, which isn't in the project; the controller may serve a default certificate that Zeabur can't check.`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `${p.route ?? ""}'s controller hasn't reported on its latest version yet, so Zeabur can't tell whether it's in effect.`,
+    `The controller hasn't reported on the latest version of ${p.route ?? ""} yet, so Zeabur can't tell whether it's in effect.`,
   "sentence.trace.route.ok": (p: P) =>
     `${p.route ?? ""} is in effect: its controller wrote an address into its status.`,
   "sentence.trace.route.accepted": (p: P) => `A Gateway accepted ${p.route ?? ""}.`,
