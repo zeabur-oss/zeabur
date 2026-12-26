@@ -633,4 +633,27 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     }
+
+    #[tokio::test]
+    async fn an_object_that_does_not_read_stops_only_a_restore_that_may_need_it() {
+        let endpoint = "http://seaweedfs:8333";
+        let repository = format!("s3:{endpoint}/backups/shop/data");
+        let of = |id, date| snapshot(id, date, &repository, "/data/data");
+        let good = of("aaaaaaaa1111", "2026-10-24T03:00:00Z");
+        let odd = of("bbbbbbbb2222", "yesterday");
+        let mut odd_schedule = schedule(endpoint);
+        odd_schedule.data["spec"]["backup"] = json!(7);
+        let form = |id: &str| json!({"snapshot": id, "into": {"type": "newClaim", "name": "copy"}});
+
+        let cluster = k8up(vec![schedule(endpoint), good.clone(), odd]);
+        let (status, body) = draft(&cluster, &form("aaaaaaaa1111")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = draft(&cluster, &form("bbbbbbbb2222")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(body.to_string().contains("bbbbbbbb"), "{body}");
+
+        let (status, body) = draft(&k8up(vec![odd_schedule, good]), &form("aaaaaaaa1111")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(body.to_string().contains("data-backup"), "{body}");
+    }
 }

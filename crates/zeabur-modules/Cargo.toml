@@ -14,6 +14,7 @@ workspace = true
 zeabur-graph.workspace = true
 zeabur-model = { workspace = true, features = ["openapi"] }
 zeabur-kube.workspace = true
+zeabur-registry.workspace = true
 # `schemars`: the JSON Schema of `LabelSelector` and `Time` in the K8up kinds.
 k8s-openapi = { workspace = true, features = ["schemars"] }
 # The `CustomResource` derive of the third-party kinds (`k8up::crd`, `velero::crd` and others).

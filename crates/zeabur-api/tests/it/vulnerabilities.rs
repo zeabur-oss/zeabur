@@ -15,14 +15,19 @@ mod tests {
 
     /// The columns of the report CRDs.
     fn columns() -> Vec<PrinterColumn> {
-        ["Critical", "High", "Medium", "Low", "Unknown"]
-            .map(|name| PrinterColumn {
-                name: name.to_owned(),
-                type_: "integer".to_owned(),
-                json_path: format!(".report.summary.{}Count", name.to_lowercase()),
-                priority: 1,
-            })
-            .to_vec()
+        let image = ["Repository", "Tag"].map(|name| PrinterColumn {
+            name: name.to_owned(),
+            type_: "string".to_owned(),
+            json_path: format!(".report.artifact.{}", name.to_lowercase()),
+            priority: 0,
+        });
+        let counts = ["Critical", "High", "Medium", "Low", "Unknown"].map(|name| PrinterColumn {
+            name: name.to_owned(),
+            type_: "integer".to_owned(),
+            json_path: format!(".report.summary.{}Count", name.to_lowercase()),
+            priority: 1,
+        });
+        image.into_iter().chain(counts).collect()
     }
 
     fn cluster(objects: Vec<Value>) -> MemoryCluster {
@@ -46,6 +51,9 @@ mod tests {
                 ),
                 served("apps", "v1", "replicasets", "ReplicaSet"),
                 served("apps", "v1", "deployments", "Deployment"),
+                served("apps", "v1", "statefulsets", "StatefulSet"),
+                served("apps", "v1", "daemonsets", "DaemonSet"),
+                served("batch", "v1", "cronjobs", "CronJob"),
                 served(
                     "wgpolicyk8s.io",
                     "v1alpha2",
@@ -110,6 +118,8 @@ mod tests {
                             "ownerReferences": [{"apiVersion": "apps/v1", "kind": kind,
                                 "name": name, "uid": "u", "controller": true}]},
                "report": {"updateTimestamp": "2026-12-25T00:00:00Z",
+                          "registry": {"server": "index.docker.io"},
+                          "artifact": {"repository": "library/app", "tag": "latest"},
                           "summary": {"criticalCount": count("CRITICAL"),
                                       "highCount": count("HIGH"), "mediumCount": 0,
                                       "lowCount": 0, "unknownCount": 0},
@@ -122,7 +132,9 @@ mod tests {
                             "labels": {"trivy-operator.container.name": "web"},
                             "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
                                 "name": name, "uid": "u", "controller": true}]},
-               "report": {"summary": {"criticalCount": 1, "highCount": 0, "mediumCount": 0,
+               "report": {"registry": {"server": "index.docker.io"},
+                          "artifact": {"repository": "library/app", "tag": "latest"},
+                          "summary": {"criticalCount": 1, "highCount": 0, "mediumCount": 0,
                                       "lowCount": 0},
                           "secrets": [{"target": "/app/.env", "title": "AWS Access Key ID",
                                        "severity": "CRITICAL", "category": "AWS",
@@ -261,6 +273,49 @@ mod tests {
         );
         // The one without a finding was scanned too.
         assert_eq!(body["scans"]["services"], 3, "{body}");
+    }
+
+    /// These workloads keep their report after a new image, until the next scan ends.
+    #[tokio::test]
+    async fn a_report_of_the_image_before_does_not_count() {
+        let pods = |tag: &str| json!({"spec": {"containers": [{"name": "main", "image": format!("app:{tag}")}]}});
+        let workload = |kind: &str, tag: &str| {
+            let (version, spec) = if kind == "CronJob" {
+                let job = json!({"spec": {"template": pods(tag)}});
+                (
+                    "batch/v1",
+                    json!({"schedule": "@daily", "jobTemplate": job}),
+                )
+            } else {
+                let spec = json!({"selector": {}, "serviceName": "", "template": pods(tag)});
+                ("apps/v1", spec)
+            };
+            json!({"apiVersion": version, "kind": kind,
+                   "metadata": {"name": "it", "namespace": "shop"}, "spec": spec})
+        };
+        let scan = |kind: &str, tag: &str| {
+            let mut scan = report((kind, "it"), "main", &[("HIGH", "zlib")]);
+            scan["report"]["artifact"]["tag"] = json!(tag);
+            scan
+        };
+        for kind in ["StatefulSet", "DaemonSet", "CronJob"] {
+            let page = format!("/api/v1/projects/shop/services/{kind}/it/vulnerabilities");
+
+            let before = cluster(vec![workload(kind, "2"), scan(kind, "1")]);
+            let body = get(&before, &page).await;
+            assert_eq!(body["unscanned"], json!(["main"]), "{kind}: {body}");
+            assert_eq!(body["vulnerabilities"], json!([]), "{kind}: {body}");
+            assert_eq!(body["complete"], false, "{kind}: {body}");
+            let body = get(&before, CLUSTER).await;
+            assert_eq!(body["items"], json!([]), "{kind}: {body}");
+            assert_eq!(body["scans"]["services"], 0, "{kind}: {body}");
+
+            let after = cluster(vec![workload(kind, "2"), scan(kind, "2")]);
+            let body = get(&after, &page).await;
+            assert_eq!(body["complete"], true, "{kind}: {body}");
+            assert_eq!(body["vulnerabilities"][0]["package"], "zlib", "{kind}");
+            assert_eq!(names(&get(&after, CLUSTER).await), ["it"], "{kind}");
+        }
     }
 
     #[tokio::test]

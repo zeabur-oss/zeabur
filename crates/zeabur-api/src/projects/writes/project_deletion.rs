@@ -346,8 +346,8 @@ async fn backups(
         .map_err(|e| ApiError::from(e.into_problem(&format!("K8up snapshots of {project}"))))?;
     match snapshots {
         Reading::Objects(snapshots) => {
-            let mut unread = Vec::new();
-            out.extend(k8up::stored(&snapshots, &mut unread).into_iter().map(|s| {
+            let (stored, unread) = k8up::stored(&snapshots).partial();
+            out.extend(stored.into_iter().map(|s| {
                 ProjectBackup {
                     kind: BackupKind::Volume,
                     name: s.claim,
