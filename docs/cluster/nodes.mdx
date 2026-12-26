@@ -173,17 +173,13 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 
 ## Open a server terminal
 
-A **Server terminal** opens a shell with full root access on the host. Sign in with an admin account and click **Terminal** on the server. It opens in the panel at the bottom. You can also open the panel from the sidebar and choose the server under **Servers**.
-
-The first terminal creates the namespace `zeabur-node-shell`. If that namespace exists but doesn't allow privileged replicas, Zeabur OSS shows the change it needs, and you confirm it before the terminal opens.
+A **server terminal** is a shell on the host, as root. Sign in with an admin account and click **Terminal** on the server. It opens in the panel at the bottom. You can also open the panel from the sidebar and choose the server under **Servers**. On your own computer, [Zeabur Desktop](../install/desktop.mdx#terminals) opens it in your terminal app, and `zeaburctl ui` shows a command to run in one.
 
 <Callout type="warn">
 The server terminal can modify every file, process, and network interface on the host. Actions in this terminal bypass Zeabur OSS and Kubernetes permission checks and can't be undone.
 </Callout>
 
-The node records an event with who opened the terminal and when.
-
-When you close the terminal, Zeabur OSS removes the terminal replica. A terminal replica lasts at most 30 minutes. If one remains, click **Remove terminal replica** in the list of terminal replicas on the server, review the change, and confirm.
+Zeabur OSS opens it with `kubectl debug node/<node>`, using your own permissions. That starts a temporary replica in `kube-system` on the server, which is deleted when you close the terminal. The node records an event with who opened the terminal and when. A server terminal in the panel at the bottom of the page ends after 30 minutes by default, and one in your own terminal app after four hours. If the connection breaks and a replica is left behind, your next server terminal deletes it.
 
 ## Common failures
 
@@ -192,5 +188,5 @@ When you close the terminal, Zeabur OSS removes the terminal replica. A terminal
 - `drain` is stuck: It's waiting for PodDisruptionBudget to allow eviction or has stopped at a replica that isn't managed by a controller. Run `kubectl get pdb -A` to see which budget is blocking eviction, resolve it, and run the command again.
 - A node is almost out of disk space: Delete old logs or volumes you no longer need, or grow the disk. The kubelet removes unused images on its own when space runs low. To remove them right away, run `sudo crictl rmi --prune` on the node (`sudo k3s crictl rmi --prune` on K3s).
 - A replica is `Pending` on the new node: It uses a `local-path` volume on the old node and must wait for that node to return.
-- A terminal replica **Can't start**: Check its events. A failed image download is a common cause.
+- A server terminal doesn't open: The terminal shows why its replica didn't start. A failed image download is a common cause.
 - After a server node's address changes or you replace the server nodes, **History** in logs and usage stops loading: Zeabur Proxy may reach kube-apiserver only at the addresses it had when you installed or last upgraded Zeabur OSS. Run `helm upgrade` the Zeabur OSS release with the same values, as in [Upgrade](../upgrade/steps.mdx), or list the new addresses in `proxy.apiServer`.

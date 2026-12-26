@@ -33,8 +33,6 @@ import {
   operatorName,
   creatable,
   asksForBackups,
-  shellCommand,
-  shellPod,
   storageProblem,
   targetProblems,
   type Database,
@@ -255,6 +253,9 @@ describe("connecting", () => {
     expect(connectionUri(mongo, "p@ss")).toBe(
       "mongodb://<username>:p%40ss@mongo-rs0.shop.svc:27017/admin?replicaSet=rs0",
     )
+    expect(connectionUri(community)).toBe(
+      "mongodb://app:<password>@mongo-svc.shop.svc:27017/admin?replicaSet=mongo",
+    )
   })
 
   test("from outside the cluster: forward a local port, read the Secret, connect locally", () => {
@@ -303,13 +304,16 @@ describe("connecting", () => {
   })
 
   test("kubectl commands for the object and a shell in the primary", () => {
-    expect(commands("shop", postgres)).toEqual({
+    const shell = { pod: "pg-1", container: "postgres", command: ["psql", "app"] }
+    expect(commands("shop", { ...postgres, shell })).toEqual({
       describe: "kubectl get clusters.postgresql.cnpg.io pg -n shop -o wide",
       shell: "kubectl exec -it -n shop pg-1 -c postgres -- psql app",
     })
-    expect(commands("shop", mongo).shell).toStartWith(
-      "kubectl exec -it -n shop mongo-rs0-0 -c mongod -- bash -c 'mongosh",
+    const quoted = { ...shell, command: ["bash", "-c", "exec mongosh -p \"$(cat 'a b')\""] }
+    expect(commands("shop", { ...postgres, shell: quoted }).shell).toBe(
+      `kubectl exec -it -n shop pg-1 -c postgres -- bash -c 'exec mongosh -p "$(cat '\\''a b'\\'')"'`,
     )
+    expect(commands("shop", postgres).shell).toBeUndefined()
   })
 })
 
@@ -327,42 +331,6 @@ describe("the database's own object", () => {
       resource: "perconaservermongodbs",
       name: "mongo",
     })
-  })
-})
-
-describe("a terminal in the database", () => {
-  test("starts the engine's shell", () => {
-    expect(shellCommand(postgres)).toEqual(["psql", "app"])
-    expect(shellCommand(mongo).slice(0, 2)).toEqual(["bash", "-c"])
-    expect(shellCommand(mongo)[2]).toStartWith("mongosh -u")
-  })
-
-  test("opens mongosh in the first member of a MongoDBCommunity, which holds no password", () => {
-    expect(shellPod(community)).toBe("mongo-0")
-    expect(shellCommand(community)).toEqual(["mongosh", "--port", "27017"])
-    expect(connectionUri(community)).toBe(
-      "mongodb://app:<password>@mongo-svc.shop.svc:27017/admin?replicaSet=mongo",
-    )
-  })
-
-  test("opens mongosh on the port a MongoDBCommunity's members listen on", () => {
-    const moved = { ...community, connection: { ...community.connection, port: 27018 } }
-    expect(shellCommand(moved)).toEqual(["mongosh", "--port", "27018"])
-    expect(commands("shop", moved).shell).toBe(
-      "kubectl exec -it -n shop mongo-0 -c mongod -- mongosh --port 27018",
-    )
-  })
-
-  test("opens mongosh over TLS with MCK's CA when a MongoDBCommunity's members need TLS", () => {
-    const tls = {
-      ...community,
-      connection: { ...community.connection, options: "replicaSet=mongo&tls=true" },
-    }
-    expect(shellCommand(tls)).toEqual([
-      "bash",
-      "-c",
-      "exec mongosh --port 27017 --tls --tlsCAFile /var/lib/tls/ca/*.pem --tlsAllowInvalidHostnames",
-    ])
   })
 })
 
@@ -530,13 +498,6 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       memoryRequest: "",
       memoryLimit: "384Mi",
     })
-  })
-
-  test("Dragonfly's terminal signs in with the password the operator gives the server", () => {
-    const cache = as("dragonfly", "Dragonfly", "dragonflies")
-    expect(commands("shop", { ...cache, primary: "db-1" }).shell).toBe(
-      `kubectl exec -it -n shop db-1 -c dragonfly -- sh -c 'REDISCLI_AUTH="$DFLY_requirepass" exec redis-cli'`,
-    )
   })
 })
 

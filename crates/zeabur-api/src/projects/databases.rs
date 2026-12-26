@@ -147,6 +147,7 @@ pub(crate) async fn read(
         let members = Members::read(cluster, project, now).await.map_err(failed)?;
         for database in &mut items {
             add_members(database, &members);
+            database.shell = Some(database.terminal());
         }
     }
     items.sort_by(|a, b| (a.engine, &a.name).cmp(&(b.engine, &b.name)));

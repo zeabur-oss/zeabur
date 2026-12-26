@@ -70,6 +70,7 @@ use zeabur_kube::{Cluster, ExecRequest, ExitStatus, WriteRequest};
 use zeabur_plan::terminal::{self as plans, TOOLS_CONTAINER, TOOLS_PROJECT_ANNOTATION, ToolsScope};
 
 use crate::access::Handoff;
+use crate::cluster::{require_admin, server_terminal};
 use crate::error::{ApiError, Problems, read_problem, review_refusal};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Person};
@@ -93,6 +94,8 @@ pub(crate) enum Scope {
     Project(String),
     /// The whole cluster, for an administrator: `/api/v1/cluster/tools`.
     Cluster,
+    /// The root shell of this node, from a cluster tools pod.
+    Server(String),
 }
 
 /// Why a cluster tools terminal is for cluster administrators only.
@@ -103,7 +106,7 @@ impl Scope {
     pub(crate) fn tools(&self) -> ToolsScope<'_> {
         match self {
             Self::Project(project) => ToolsScope::Project(project),
-            Self::Cluster => ToolsScope::Cluster,
+            Self::Cluster | Self::Server(_) => ToolsScope::Cluster,
         }
     }
 
@@ -111,7 +114,7 @@ impl Scope {
     fn place(&self) -> String {
         match self {
             Self::Project(project) => format!("in project {project}"),
-            Self::Cluster => format!(
+            Self::Cluster | Self::Server(_) => format!(
                 "across the cluster, starting in namespace {}",
                 plans::CLUSTER_TOOLS_START
             ),
@@ -138,12 +141,10 @@ impl Scope {
                 }
             }
             Self::Cluster => {
-                crate::cluster::node_shells::require_admin(
-                    cluster,
-                    "a kubectl terminal for the cluster",
-                    CLUSTER_ADMIN,
-                )
-                .await
+                require_admin(cluster, "a kubectl terminal for the cluster", CLUSTER_ADMIN).await
+            }
+            Self::Server(_) => {
+                require_admin(cluster, "a server terminal", server_terminal::ROOT).await
             }
         }
     }
@@ -640,6 +641,14 @@ fn script(command: &str, args: &[String]) -> Vec<String> {
     all
 }
 
+/// A terminal in a tools pod.
+struct Opened {
+    pod: Pod,
+    session: zeabur_kube::ExecSession,
+    /// The server terminal's name, see [`server_terminal::close`].
+    server: Option<String>,
+}
+
 /// Opens a terminal in the tools pod: writes the person's current credential into it, then
 /// starts a login shell. `zeabur` is Zeabur's own service account.
 async fn open(
@@ -648,7 +657,8 @@ async fn open(
     settings: &TerminalSettings,
     scope: &Scope,
     name: &str,
-) -> Result<(Pod, zeabur_kube::ExecSession), ApiError> {
+    now: Timestamp,
+) -> Result<Opened, ApiError> {
     let (Some(handoff), Some(cluster)) = (terminal.handoff.as_ref(), zeabur) else {
         return Err(local_mode());
     };
@@ -691,18 +701,35 @@ async fn open(
             )));
         }
     }
+    let mut server = None;
+    let command = if let Scope::Server(node) = scope {
+        // `kubectl debug` names the server's pod only once it runs, so the Event names this one.
+        let pod = (namespace, name);
+        server_terminal::record(&terminal.cluster, &person, node, pod, now).await?;
+        let id = zeabur_core::crypto::random_token::<8>()
+            .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
+        let command = server_terminal::script(node, &settings.debug_image, &id);
+        server = Some(id);
+        command
+    } else {
+        vec!["/bin/sh".to_owned(), "-l".to_owned()]
+    };
     let session = cluster
         .exec(
             namespace,
             name,
             &ExecRequest {
                 container: TOOLS_CONTAINER.to_owned(),
-                command: vec!["/bin/sh".to_owned(), "-l".to_owned()],
+                command,
             },
         )
         .await
         .map_err(|e| read_problem(e, &format!("a terminal in tools pod {name}"), exec_right()))?;
-    Ok((pod, session))
+    Ok(Opened {
+        pod,
+        session,
+        server,
+    })
 }
 
 /// After the last terminal of `pod` closed: deletes the kubeconfig now, and the pod after the
@@ -793,8 +820,13 @@ async fn run(
     let key = format!("{namespace}/{name}");
     state.tools.opened(&key);
     let zeabur = state.terminals.clone();
-    match open(&terminal, zeabur.as_deref(), settings, &scope, &name).await {
-        Ok((pod, session)) => {
+    let now = (state.clock)();
+    match open(&terminal, zeabur.as_deref(), settings, &scope, &name, now).await {
+        Ok(Opened {
+            pod,
+            session,
+            server,
+        }) => {
             let ready = ServerFrame::Ready {
                 container: TOOLS_CONTAINER.to_owned(),
             };
@@ -803,6 +835,9 @@ async fn run(
                     used(zeabur_telemetry::Feature::TerminalOpened);
                 }
                 exec::relay(socket, session, terminal.idle, terminal.signed_out.clone()).await;
+            }
+            if let Some(id) = server {
+                server_terminal::close(terminal.cluster.as_ref(), &id).await;
             }
             if let (Some(closing), Some(zeabur)) =
                 (state.tools.closed(&key, (state.clock)()), zeabur)

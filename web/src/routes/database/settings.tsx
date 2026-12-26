@@ -43,7 +43,6 @@ import {
   memberChoices,
   operatorName,
   resourcesOf,
-  serverContainer,
   shapeForm,
   storageFixed,
   type Amounts,
@@ -331,7 +330,8 @@ type Problems = Partial<Record<keyof Amounts, string>>
 /** What the busiest replica uses now: cores and bytes. */
 function useUse(project: string, database: Database) {
   const usage = useQuery(usageQuery(project)).data
-  return busiest(database, usage).get(serverContainer[database.engine])
+  const server = database.shell?.container
+  return server ? busiest(database, usage).get(server) : undefined
 }
 
 /** What is wrong with each amount: not a quantity, a reserved amount above its maximum, memory
@@ -577,7 +577,7 @@ function Commands({ project, database }: { project: string; database: Database }
   return (
     <ReadOnlySettings value={false}>
       <CommandRow label={t("db.command.describe")} command={describe} />
-      <CommandRow label={t("db.command.shell")} command={shell} />
+      {shell ? <CommandRow label={t("db.command.shell")} command={shell} /> : null}
     </ReadOnlySettings>
   )
 }

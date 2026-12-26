@@ -65,6 +65,16 @@ export const AccountRole = {
 } as const
 
 /**
+ * How terminals open where Zeabur runs on the person's computer.
+ */
+export type OwnTerminalUse = (typeof OwnTerminalUse)[keyof typeof OwnTerminalUse]
+
+export const OwnTerminalUse = {
+  app: "app",
+  command: "command",
+} as const
+
+/**
  * Your role in one adopted project.
  */
 export type ProjectAccess = {
@@ -93,6 +103,7 @@ export type AccountView = {
    * @nullable
    */
   manageSignInUrl?: string | null
+  ownTerminal?: OwnTerminalUse | null
   /**
    * Your role in each adopted project, by name; absent when the projects could not be listed.
    * @nullable
@@ -8045,6 +8056,19 @@ export type DatabaseRestored = {
 }
 
 /**
+ * A terminal in a database: the engine's own shell, signed in where the container holds a
+ * password.
+ */
+export type DatabaseShell = {
+  /** The command, one argument each. */
+  command: string[]
+  /** The server's container. */
+  container: string
+  /** The member that takes writes when it is known, else the first. */
+  pod: string
+}
+
+/**
  * What a service is doing, in one word for a person. An open set: clients must show an unknown
  * value by its [`Health`].
  */
@@ -8194,6 +8218,7 @@ export type Database = {
    */
   resources?: DatabaseResources
   restored?: DatabaseRestored | null
+  shell?: DatabaseShell | null
   /** How it is, for its status dot and word. */
   status: ServiceStatus
   /**
@@ -12104,134 +12129,6 @@ export type NodeServices = {
 }
 
 /**
- * What an apply did.
- */
-export type NodeShellApplied = {
-  /** Its namespace. */
-  namespace: string
-  /** Its node. */
-  node: string
-  /** The pod. */
-  pod: string
-}
-
-/**
- * The writes of a plan to apply.
- */
-export type NodeShellApply = {
-  /** The writes `plan` returned. */
-  writes: ClusterWrite[]
-}
-
-/**
- * A plan that opens a shell on a node or removes a shell pod.
- */
-export type NodeShellPlan = {
-  /** How long it runs at most, in seconds. */
-  deadlineSeconds: number
-  /**
-   * How long it waits for its first session, in seconds.
-   * @minimum 0
-   */
-  firstSessionSeconds: number
-  /** The image it runs. */
-  image: string
-  /** Its namespace. */
-  namespace: string
-  /** The node. */
-  node: string
-  /** `open` or `remove`. */
-  op: string
-  /**
-   * Who opens it (opened it, for a removal).
-   * @nullable
-   */
-  person?: string | null
-  /** The pod. */
-  pod: string
-  /** The writes, in order; `apply` takes them back unchanged. */
-  writes: ClusterWrite[]
-}
-
-/**
- * What to plan.
- */
-export type NodeShellPlanRequest =
-  | {
-      /** The node. */
-      node: string
-      op: "open"
-    }
-  | {
-      op: "remove"
-      /** The pod. */
-      pod: string
-    }
-
-/**
- * How a node shell pod is doing.
- */
-export type ShellPhase = (typeof ShellPhase)[keyof typeof ShellPhase]
-
-export const ShellPhase = {
-  starting: "starting",
-  running: "running",
-  ended: "ended",
-} as const
-
-/**
- * A node shell pod.
- */
-export type NodeShellView = {
-  /**
-   * When it was created.
-   * @nullable
-   */
-  createdAt?: string | null
-  /**
-   * The kubelet's message while starting.
-   * @nullable
-   */
-  message?: string | null
-  /** Whether the person asking opened it, so may enter it. */
-  mine: boolean
-  /** The pod. */
-  name: string
-  /** The node it runs on. */
-  node: string
-  /**
-   * Who opened it.
-   * @nullable
-   */
-  person?: string | null
-  /** How it is doing. */
-  phase: ShellPhase
-  /**
-   * The kubelet's reason: `ErrImagePull` while starting, `DeadlineExceeded` or `Completed`
-   * when ended.
-   * @nullable
-   */
-  reason?: string | null
-  /**
-   * When its deadline stops it.
-   * @nullable
-   */
-  stopsAt?: string | null
-}
-
-/**
- * The node shell pods.
- */
-export type NodeShells = {
-  /** How long a shell runs at most, in seconds. */
-  deadlineSeconds: number
-  /** The namespace the shells run in, never a project's. */
-  namespace: string
-  /** Oldest first. */
-  shells: NodeShellView[]
-}
-
-/**
  * A node whose kubelet minor differs from kube-apiserver's.
  */
 export type NodeSkew = {
@@ -12523,6 +12420,48 @@ export type ObjectRelation = {
   /** The object they name or select. */
   to: LocalObjectRef
 }
+
+/**
+ * The terminal to open.
+ */
+export type OpenTerminal =
+  | {
+      /**
+       * The container; the pod's default one when absent.
+       * @nullable
+       */
+      container?: string | null
+      /**
+       * The folder it starts in, an absolute path. Not for a debug container, which has files
+       * of its own.
+       * @nullable
+       */
+      folder?: string | null
+      op: "container"
+      /** The pod. */
+      pod: string
+      /** The project's namespace. */
+      project: string
+    }
+  | {
+      /** The database. */
+      name: string
+      op: "database"
+      /**
+       * The member; the one that takes writes when absent.
+       * @nullable
+       */
+      pod?: string | null
+      /** The project's namespace. */
+      project: string
+      /** The provider, as the list of databases has it. */
+      provider: string
+    }
+  | {
+      /** The node. */
+      node: string
+      op: "server"
+    }
 
 /**
  * An object that belongs to no service, database or volume.
@@ -15684,6 +15623,51 @@ export type TerminalAccessRequest = {
 }
 
 /**
+ * Why the person gets a command.
+ */
+export type WhyCommand = (typeof WhyCommand)[keyof typeof WhyCommand]
+
+export const WhyCommand = {
+  browser: "browser",
+  noKubectl: "noKubectl",
+  noTerminal: "noTerminal",
+  notStarted: "notStarted",
+} as const
+
+/**
+ * What became of it.
+ */
+export type TerminalOpened =
+  | {
+      /** The image has no shell, so it is in a debug container. */
+      debug: boolean
+      /**
+       * The hours it lasts at most, for a server's.
+       * @minimum 0
+       * @nullable
+       */
+      limitHours?: number | null
+      /**
+       * The app the person chose is not installed any more. Another one opened.
+       * @nullable
+       */
+      missingApp?: string | null
+      type: "opened"
+    }
+  | {
+      /** The command, for a shell. */
+      command: string
+      /**
+       * What the computer said, for `notStarted`.
+       * @nullable
+       */
+      said?: string | null
+      type: "command"
+      /** Why it was not opened. */
+      why: WhyCommand
+    }
+
+/**
  * One thing that happened.
  */
 export type TimelineEntry = {
@@ -16312,6 +16296,11 @@ export type GetClusterRoleRequestParams = {
 export type GetTemplateReadmeParams = {
   /** The language to read it in; English when the release has no README in it. */
   language?: ReadmeLanguage
+}
+
+export type OpenClusterToolsTerminalParams = {
+  /** The server whose own shell opens, in place of the pod's. */
+  node?: string
 }
 
 export type UploadBuildSourceParams = {
@@ -17364,80 +17353,6 @@ export const getClusterIssuers = async (
   })
 }
 
-export const getGetNodeShellsUrl = () => {
-  return `/api/v1/cluster/node-shells`
-}
-
-/**
- * @summary The node shell pods, oldest first; cluster administrators only.
- */
-export const getNodeShells = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<NodeShells> => {
-  return zeaburFetch<NodeShells>(getGetNodeShellsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getApplyNodeShellUrl = () => {
-  return `/api/v1/cluster/node-shells/apply`
-}
-
-/**
- * @summary Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
-makes, then sends them.
- */
-export const applyNodeShell = async (
-  nodeShellApply: NodeShellApply,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<NodeShellApplied> => {
-  return zeaburFetch<NodeShellApplied>(getApplyNodeShellUrl(), {
-    ...options,
-    ...jsonRequestOptions("POST", nodeShellApply, options?.headers),
-  })
-}
-
-export const getPlanNodeShellUrl = () => {
-  return `/api/v1/cluster/node-shells/plan`
-}
-
-/**
- * @summary Works out what opening a shell on a node, or removing a shell pod, writes; writes nothing.
-Refused (`403`, `denied` naming `*` on `*`) unless the person may do everything everywhere.
- */
-export const planNodeShell = async (
-  nodeShellPlanRequest: NodeShellPlanRequest,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<NodeShellPlan> => {
-  return zeaburFetch<NodeShellPlan>(getPlanNodeShellUrl(), {
-    ...options,
-    ...jsonRequestOptions("POST", nodeShellPlanRequest, options?.headers),
-  })
-}
-
-export const getOpenNodeShellTerminalUrl = (pod: string) => {
-  return `/api/v1/cluster/node-shells/${encodeURIComponent(String(pod))}/terminal`
-}
-
-/**
- * The same protocol as `…/pods/{pod}/exec` (`ClientFrame`, `ServerFrame`, close code `4001`);
- * `ready` names the container `shell`. Failures arrive as an `error` frame: someone who may not do
- * everything everywhere, or may not `create` `pods/exec` in the namespace (`403`), a pod that is
- * not a node shell the person opened (`404`), one not running or already open in another terminal
- * (`409`): one terminal per shell. When the terminal closes, Zeabur deletes the pod at once.
- * @summary The shell in a node shell pod the person opened, over a WebSocket.
- */
-export const openNodeShellTerminal = async (
-  pod: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<unknown> => {
-  return zeaburFetch<unknown>(getOpenNodeShellTerminalUrl(pod), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getListNodesUrl = () => {
   return `/api/v1/cluster/nodes`
 }
@@ -18026,21 +17941,38 @@ export const deleteClusterTools = async (
   })
 }
 
-export const getOpenClusterToolsTerminalUrl = (name: string) => {
-  return `/api/v1/cluster/tools/${encodeURIComponent(String(name))}/terminal`
+export const getOpenClusterToolsTerminalUrl = (
+  name: string,
+  params?: OpenClusterToolsTerminalParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/cluster/tools/${encodeURIComponent(String(name))}/terminal?${stringifiedParams}`
+    : `/api/v1/cluster/tools/${encodeURIComponent(String(name))}/terminal`
 }
 
 /**
  * @summary A terminal in a cluster tools pod of the person's, over a WebSocket: the project tools
 terminal's protocol and credential (see the `tools` module), with `kubectl` starting in
 namespace `default`. Failures arrive as an `error` frame, as there, and `403` for
-anyone who may not do everything everywhere.
+anyone who may not do everything everywhere. With `node`, it opens the server's own shell
+instead, made by `kubectl debug` in this pod.
  */
 export const openClusterToolsTerminal = async (
   name: string,
+  params?: OpenClusterToolsTerminalParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
-  return zeaburFetch<unknown>(getOpenClusterToolsTerminalUrl(name), {
+  return zeaburFetch<unknown>(getOpenClusterToolsTerminalUrl(name, params), {
     ...options,
     method: "GET",
   })
@@ -21302,6 +21234,23 @@ export const setSignInSetting = async (
   return zeaburFetch<SignInSetting>(getSetSignInSettingUrl(), {
     ...options,
     ...jsonRequestOptions("PUT", signInChange, options?.headers),
+  })
+}
+
+export const getOpenTerminalUrl = () => {
+  return `/api/v1/terminals`
+}
+
+/**
+ * @summary Opens a terminal in the person's own terminal app, or answers the command to run.
+ */
+export const openTerminal = async (
+  openTerminalBody: OpenTerminal,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TerminalOpened> => {
+  return zeaburFetch<TerminalOpened>(getOpenTerminalUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", openTerminalBody, options?.headers),
   })
 }
 

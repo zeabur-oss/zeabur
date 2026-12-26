@@ -3,7 +3,8 @@
 //! processes; the tools pod starts locked down with no token in its spec, in a terminal namespace
 //! the person cannot read, and kubectl in it acts as the person with the kubeconfig written
 //! through standard input; it is gone once its terminal closes. A second sandbox's person stands
-//! in for Zeabur's own service account, with the rights the chart gives it.
+//! in for Zeabur's own service account, with the rights the chart gives it. And a cluster
+//! administrator's root shell on a server, whose pod `kubectl debug` makes.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -13,7 +14,8 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::http::request::Parts;
 use futures_util::{SinkExt as _, StreamExt as _};
-use kube::api::Api;
+use kube::ResourceExt as _;
+use kube::api::{Api, ListParams};
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
@@ -22,12 +24,14 @@ use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::{Options, Settings};
 use zeabur_core::problem::{Denied, Problem};
 use zeabur_kube::Cluster;
-use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+use zeabur_kube::k8s_openapi::api::core::v1::{Node, Pod};
+use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
 use zeabur_test_support::wait::until;
 
 use crate::common::{apply_body, send};
+use crate::components::administrator;
 use crate::waits::answered;
 
 /// Long enough for a node to pull an image.
@@ -143,9 +147,7 @@ async fn serve(router: Router) -> SocketAddr {
     address
 }
 
-/// Opens the terminal at `path`, types `input`, and returns the first frame and everything the
-/// terminal showed until the process exited.
-async fn session(router: Router, path: &str, input: &str) -> (Value, String) {
+async fn connect(router: Router, path: &str) -> Socket {
     let address = serve(router).await;
     let mut request = format!("ws://{address}{path}")
         .into_client_request()
@@ -153,20 +155,21 @@ async fn session(router: Router, path: &str, input: &str) -> (Value, String) {
     request
         .headers_mut()
         .insert("origin", format!("http://{address}").parse().unwrap());
-    let mut socket: Socket = tokio_tungstenite::connect_async(request).await.unwrap().0;
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+/// Opens the terminal at `path`, types `input` once it shows `prompt`, and returns the first frame
+/// and everything the terminal showed until the process exited.
+async fn session(router: Router, path: &str, prompt: &str, input: &str) -> (Value, String) {
+    let mut socket = connect(router, path).await;
     let mut first = None;
     let mut shown = Vec::new();
+    let mut typed = false;
     let read = async {
         while let Some(message) = socket.next().await {
             match message.unwrap() {
                 Message::Text(text) => {
                     let frame: Value = serde_json::from_str(&text).unwrap();
-                    if frame["type"] == "ready" {
-                        socket
-                            .send(Message::binary(input.as_bytes().to_vec()))
-                            .await
-                            .unwrap();
-                    }
                     if first.is_none() {
                         first = Some(frame.clone());
                     }
@@ -176,6 +179,13 @@ async fn session(router: Router, path: &str, input: &str) -> (Value, String) {
                 }
                 Message::Binary(bytes) => shown.extend_from_slice(&bytes),
                 Message::Ping(_) | Message::Pong(_) | Message::Close(_) | Message::Frame(_) => {}
+            }
+            if !typed && first.is_some() && String::from_utf8_lossy(&shown).contains(prompt) {
+                typed = true;
+                socket
+                    .send(Message::binary(input.as_bytes().to_vec()))
+                    .await
+                    .unwrap();
             }
         }
     };
@@ -237,6 +247,7 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
     let (ready, shown) = session(
         app.clone(),
         &format!("/api/v1/projects/{ns}/pods/paused/exec?container={name}"),
+        "",
         "echo debug-$((40+2)); id -u; ps; exit\r",
     )
     .await;
@@ -271,10 +282,7 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
     let pods = terminals.admin_api::<Pod>();
     let theirs = Api::<Pod>::namespaced(sandbox.user().kube().clone(), terminals.namespace());
     assert!(
-        theirs
-            .list(&kube::api::ListParams::default())
-            .await
-            .is_err(),
+        theirs.list(&ListParams::default()).await.is_err(),
         "the person cannot list tools pods"
     );
     let exec = Denied {
@@ -301,6 +309,7 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
     let (ready, shown) = session(
         app.clone(),
         &format!("/api/v1/projects/{ns}/tools/{name}/terminal"),
+        "",
         "kubectl auth whoami -o jsonpath='{.status.userInfo.username}'; echo; \
          kubectl get configmaps -o name; kubectl get secrets; \
          ls /var/run/secrets/kubernetes.io 2>&1; exit\r",
@@ -330,5 +339,101 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
             Some(left) => Err(format!("{:?}", left.status)),
         },
     )
+    .await;
+}
+
+/// A real `kubectl debug` makes the pod, so this shows that its command, its profile and what it
+/// prints are still what the terminal expects.
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
+async fn a_server_terminal_is_root_on_the_server_and_its_pod_goes_after() {
+    let person = administrator("zeabur-server-terminal").await;
+    let terminals = terminals().await;
+    let app = with_terminals(&person, &terminals);
+    let nodes = Api::<Node>::all(person.admin().clone());
+    let node = nodes.list(&ListParams::default()).await.unwrap().items[0].name_any();
+
+    // The ClusterRoleBinding takes a moment to take effect.
+    let applied = until("a cluster tools pod", WAIT, async || {
+        match send(&app, "POST", "/api/v1/cluster/tools/apply", None).await {
+            (StatusCode::OK, applied) => Ok(applied),
+            (status, refused) => Err(format!("{status}: {refused}")),
+        }
+    })
+    .await;
+    let name = applied["pod"].as_str().unwrap().to_owned();
+    answered(&app, "/api/v1/cluster/tools", WAIT, |t| {
+        t["pods"][0]["ready"] == true
+    })
+    .await;
+
+    // The answer is not in the typed line, which the terminal shows too.
+    let (_, shown) = session(
+        app.clone(),
+        &format!("/api/v1/cluster/tools/{name}/terminal?node={node}"),
+        "# ",
+        "[ -d /var/lib/kubelet/pods ] && echo \"server $(id -u) $((6 * 7))\"; exit\r",
+    )
+    .await;
+    assert!(shown.contains("server 0 42"), "{shown}");
+
+    let events = Api::<Event>::namespaced(person.admin().clone(), "default");
+    let about = ListParams::default().fields("reason=NodeShellOpened");
+    let events = events.list(&about).await.unwrap().items;
+    let opened = events
+        .iter()
+        .find(|e| {
+            e.related
+                .as_ref()
+                .is_some_and(|pod| pod.name.as_deref() == Some(&name))
+        })
+        .expect("an Event about the server");
+    let regarding = opened.regarding.as_ref().unwrap();
+    assert_eq!(regarding.name.as_deref(), Some(node.as_str()));
+
+    server_pods_go(person.admin()).await;
+
+    // The page closes while a command runs, without an `exit`.
+    let mut socket = connect(
+        app,
+        &format!("/api/v1/cluster/tools/{name}/terminal?node={node}"),
+    )
+    .await;
+    let mut shown = String::new();
+    let mut typed = false;
+    tokio::time::timeout(WAIT, async {
+        while !shown.contains("busy 42") {
+            let message = socket.next().await.expect("the terminal is open").unwrap();
+            if let Message::Binary(bytes) = message {
+                shown.push_str(&String::from_utf8_lossy(&bytes));
+            }
+            if !typed && shown.contains("# ") {
+                typed = true;
+                let input = "echo \"busy $((6 * 7))\"; sleep 1000\r";
+                socket
+                    .send(Message::binary(input.as_bytes().to_vec()))
+                    .await
+                    .unwrap();
+            }
+        }
+    })
+    .await
+    .expect("the command runs in time");
+    drop(socket);
+    server_pods_go(person.admin()).await;
+}
+
+/// Waits until no server terminal has a pod.
+async fn server_pods_go(client: &kube::Client) {
+    let pods = Api::<Pod>::namespaced(client.clone(), "kube-system");
+    let ours = ListParams::default().labels("zeabur.com/server-terminal");
+    until("the server's debug pod to go", WAIT, async || {
+        let left = pods.list(&ours).await.unwrap().items;
+        if left.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("{:?}", left[0].status))
+        }
+    })
     .await;
 }

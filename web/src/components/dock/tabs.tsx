@@ -1,30 +1,30 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
+import TerminalWindowIcon from "~icons/ph/terminal-window"
 
 import { isStatus, isUnread } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { clusterToolsQuery, deleteClusterTools } from "@/api/cluster-tools"
+import {
+  applyClusterTools,
+  clusterToolsQuery,
+  deleteClusterTools,
+  refreshClusterTools,
+} from "@/api/cluster-tools"
 import { databasesQuery, debugQuery, projectQuery, refresh, toolsQuery } from "@/api/queries"
 import { ClusterToolsDialog } from "@/components/cluster-tools"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { Session } from "@/components/dock/session"
+import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { useI18n, useT } from "@/i18n"
 import { clearInput, openClusterKubectl, openKubectl, updateShell, type DockTab } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
-import { serverContainer, shellCommand, shellPod } from "@/model/databases"
 import { shortPodName, type Pod } from "@/model/service"
 import { terminalUrl, toolsTerminalUrl } from "@/model/terminal"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionLabel } from "@zeabur-oss/design-system/components/card"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@zeabur-oss/design-system/components/empty"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { databaseKind } from "@/lib/place"
 
@@ -66,15 +66,15 @@ function DatabaseShell({ tab, shown, focus }: ShellTabProps) {
   if (query.isPending) return <LoadingRows label={t("common.loading")} rows={2} />
   if (isUnread(query)) return <Problem error={query.error} />
   if (!database) return <NoPod gone />
-  const server = serverContainer[database.engine]
+  const shell = database.shell ?? undefined
   return (
     <PodShell
       tab={tab}
       shown={shown}
       focus={focus}
       pods={database.pods}
-      containers={[server]}
-      preferred={{ pod: shellPod(database), container: server, command: shellCommand(database) }}
+      containers={shell ? [shell.container] : []}
+      preferred={shell}
     />
   )
 }
@@ -82,12 +82,12 @@ function DatabaseShell({ tab, shown, focus }: ShellTabProps) {
 function NoPod({ gone = false }: { gone?: boolean }) {
   const t = useT()
   return (
-    <Empty className="flex-1">
-      <EmptyHeader>
-        <EmptyTitle>{gone ? t("dock.gone") : t("logs.noPods")}</EmptyTitle>
-        {gone ? null : <EmptyDescription>{t("terminal.noPodsBody")}</EmptyDescription>}
-      </EmptyHeader>
-    </Empty>
+    <EmptyPage
+      icon={TerminalWindowIcon}
+      title={t(gone ? "dock.gone" : "logs.noPods")}
+      text={gone ? undefined : t("terminal.noPodsBody")}
+      framed
+    />
   )
 }
 
@@ -237,23 +237,24 @@ function DebugOffer({
     })
   }
   return (
-    <Empty className="min-h-0 flex-1 overflow-y-auto">
-      <EmptyHeader>
-        <EmptyTitle>{t("terminal.noShell")}</EmptyTitle>
-        <EmptyDescription>
-          {t(ended ? "terminal.debugEnded" : "terminal.noShellBody")}
-        </EmptyDescription>
-      </EmptyHeader>
-      {problem ? <Problem problem={problem} /> : null}
-      {waiting && !problem && !ended ? (
-        <output className="text-sm text-secondary">{t("terminal.debugStarting")}</output>
-      ) : (
-        <Button size="sm" onClick={start}>
-          {t("action.openDebugTerminal")}
-        </Button>
-      )}
-      {dialog}
-    </Empty>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <EmptyPage
+        icon={TerminalWindowIcon}
+        title={t("terminal.noShell")}
+        text={t(ended ? "terminal.debugEnded" : "terminal.noShellBody")}
+        framed
+      >
+        {problem ? <Problem problem={problem} /> : null}
+        {waiting && !problem && !ended ? (
+          <output className="text-sm text-secondary">{t("terminal.debugStarting")}</output>
+        ) : (
+          <Button size="sm" onClick={start}>
+            {t("action.openDebugTerminal")}
+          </Button>
+        )}
+        {dialog}
+      </EmptyPage>
+    </div>
   )
 }
 
@@ -263,10 +264,15 @@ const toolsOf = (project: string | undefined) =>
   project === undefined ? clusterToolsQuery : toolsQuery(project)
 
 /** Plans a tools pod: in a project as any change, for the cluster in a plan of its own. */
-function useStartTools(project: string | undefined, onApplied: () => void) {
+function useStartTools({ project, server }: KubectlTabProps["tab"], onApplied: () => void) {
   const t = useT()
   const planner = usePlanner(project ?? "", onApplied, true)
   const [cluster, setCluster] = useState(false)
+  const direct = useMutation({
+    mutationFn: applyClusterTools,
+    onSuccess: onApplied,
+    onSettled: refreshClusterTools,
+  })
   if (project !== undefined)
     return {
       start: () =>
@@ -276,6 +282,15 @@ function useStartTools(project: string | undefined, onApplied: () => void) {
           quiet: true,
         }),
       dialog: planner.dialog,
+    }
+  // One press opens a server's shell.
+  if (server !== undefined)
+    return {
+      start: () => {
+        if (!direct.isPending) direct.mutate()
+      },
+      starting: direct.isPending,
+      dialog: direct.isError ? <Problem error={direct.error} /> : null,
     }
   return {
     start: () => setCluster(true),
@@ -289,7 +304,7 @@ function useStartTools(project: string | undefined, onApplied: () => void) {
  * the first time, used again after. */
 export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
   const t = useT()
-  const project = tab.project
+  const { project, server } = tab
   const [waiting, setWaiting] = useState(false)
   const tools = useQuery({
     ...toolsOf(project),
@@ -298,10 +313,11 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
   })
   const [open, setOpen] = useState<string>()
   const [attempt, setAttempt] = useState(0)
-  const { start, dialog } = useStartTools(project, () => setWaiting(true))
+  const { start, starting = false, dialog } = useStartTools(tab, () => setWaiting(true))
   const pods = tools.data?.pods ?? []
   const ready = pods.find((p) => p.ready)?.name
-  const shownPod = pods.some((p) => p.name === open) ? open : undefined
+  const current = pods.find((p) => p.name === open)
+  const shownPod = current?.name
   const failed = waiting ? pods.find((p) => p.problem)?.problem : undefined
 
   const attach = (name: string) => {
@@ -339,43 +355,85 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
     )
   if (!tools.data.available)
     return (
-      <Empty className="flex-1">
-        <EmptyHeader>
-          <EmptyTitle>{t("tools.localTitle")}</EmptyTitle>
-          <EmptyDescription>{t("sentence.problem.badRequest.fix.toolsLocally")}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <EmptyPage
+        icon={TerminalWindowIcon}
+        title={t("tools.localTitle")}
+        text={t("sentence.problem.badRequest.fix.toolsLocally")}
+        framed
+      />
     )
   if (shownPod)
     return (
-      <Session
-        url={toolsTerminalUrl(window.location, project, shownPod)}
-        attempt={attempt}
-        project={project ?? tools.data.namespace}
-        shown={shown}
-        focus={focus}
-        grant={project !== undefined}
-        input={tab.input}
-        onTyped={() => clearInput(tab.id)}
-        onReconnect={() => setAttempt(attempt + 1)}
-      />
+      <>
+        <RootNotice server={server} pod={current} />
+        <Session
+          url={toolsTerminalUrl(window.location, project, shownPod, server)}
+          attempt={attempt}
+          project={project ?? tools.data.namespace}
+          shown={shown}
+          focus={focus}
+          grant={project !== undefined}
+          input={tab.input}
+          onTyped={() => clearInput(tab.id)}
+          onReconnect={() => setAttempt(attempt + 1)}
+        />
+      </>
     )
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      <Empty className="flex-1">
-        <EmptyHeader>
-          <EmptyDescription>
-            {project === undefined ? t("clusterTools.about") : t("tools.about")}
-          </EmptyDescription>
-        </EmptyHeader>
-        <Button size="sm" onClick={start} disabled={waiting}>
-          {waiting ? t("tools.starting") : t("action.openToolsTerminal")}
-        </Button>
-      </Empty>
       {failed ? <Problem problem={failed} /> : null}
-      {pods.length > 0 ? <ToolsPods project={project} pods={pods} onOpen={attach} /> : null}
       {dialog}
+      <StartTools tab={tab} onStart={start} starting={waiting || starting} />
+      {pods.length > 0 && server === undefined ? (
+        <ToolsPods project={project} pods={pods} onOpen={attach} />
+      ) : null}
     </div>
+  )
+}
+
+/** Above a server's shell, which stops with the tools pod it runs from. */
+function RootNotice({ server, pod }: { server?: string; pod?: { stopsAt?: string | null } }) {
+  const t = useT()
+  const { locale } = useI18n()
+  if (server === undefined) return null
+  return (
+    <p className="flex shrink-0 flex-wrap justify-between gap-x-4 border-b border-main px-4 py-2 type-meta text-secondary">
+      <span className="text-pretty">{t("nodeShell.notice", server)}</span>
+      {pod?.stopsAt ? <span>{t("tools.stopsAt", formatAgo(pod.stopsAt, locale))}</span> : null}
+    </p>
+  )
+}
+
+function StartTools({
+  tab: { project, server },
+  onStart,
+  starting,
+}: {
+  tab: KubectlTabProps["tab"]
+  onStart: () => void
+  starting: boolean
+}) {
+  const t = useT()
+  const button = (action: string) => (
+    <Button size="sm" onClick={onStart} disabled={starting}>
+      {starting ? t("tools.starting") : action}
+    </Button>
+  )
+  if (server !== undefined)
+    return (
+      <EmptyPage icon={TerminalWindowIcon} title={t("nodeShell.about", server)} framed>
+        {button(t("nodeShell.open"))}
+      </EmptyPage>
+    )
+  return (
+    <EmptyPage
+      icon={TerminalWindowIcon}
+      title={t("tools.terminal")}
+      text={t(project === undefined ? "clusterTools.about" : "tools.about")}
+      framed
+    >
+      {button(t("action.openToolsTerminal"))}
+    </EmptyPage>
   )
 }
 

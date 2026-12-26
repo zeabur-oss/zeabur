@@ -5,6 +5,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export const en = {
   "desktop.menu.about": "About Zeabur",
   "desktop.menu.checkUpdates": "Check for Updates…",
+  "desktop.menu.settings": "Settings…",
   "desktop.menu.services": "Services",
   "desktop.menu.hide": "Hide Zeabur",
   "desktop.menu.hideOthers": "Hide Others",
@@ -84,6 +85,13 @@ export const en = {
   "desktop.update.whatsNew": (version: string) => `What's new in ${version}`,
   "desktop.update.close": "Close",
   "desktop.language": "Language",
+  "desktop.settings.title": "Settings",
+  "desktop.settings.terminal": "Terminal app",
+  "desktop.settings.terminalBody": "Terminals of services and servers open in this app.",
+  "desktop.settings.systemDefault": "System default",
+  "desktop.settings.missing": (app: string) =>
+    `${app} isn't installed anymore, so terminals open in the system default.`,
+  "desktop.settings.failed": "Couldn't save this setting. Try again.",
   "desktop.shellFailed": (shell: string) =>
     `Couldn't read the environment variables of ${shell}, so programs in directories that your shell startup files add to PATH may not be found`,
   "desktop.shellTimeout": (shell: string) =>

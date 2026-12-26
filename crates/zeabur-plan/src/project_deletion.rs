@@ -22,7 +22,7 @@
 //! - **Tools that put objects back.** Objects Helm, Argo CD or Flux manages are deleted with the
 //!   namespace, and the tool can create them again ([`Warning::Recreated`]).
 //! - **Refused**: a namespace Kubernetes keeps for itself (`kube-` prefix), Zeabur's own namespaces
-//!   (its own, its members', its terminals', its node shells'), a namespace of a platform component
+//!   (its own, its members', its terminals', its API tokens'), a namespace of a platform component
 //!   (label [`LABEL_BASELINE`]), a namespace that is not a project, and one that is already
 //!   `Terminating`.
 //!
@@ -74,7 +74,7 @@ pub struct ProjectObject {
 /// What deleting the project reads beyond the project's objects.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeletionInput {
-    /// Zeabur's own namespaces besides the node shells': its own, its members', its terminals'.
+    /// Zeabur's own namespaces besides the API tokens': its own, its members', its terminals'.
     pub zeabur_namespaces: Vec<String>,
     /// The project's database objects.
     pub databases: Vec<ProjectObject>,

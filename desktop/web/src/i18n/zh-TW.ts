@@ -5,6 +5,7 @@ export const zhTW: Messages = {
   // The standard menu items use the terms of the macOS 27 menus (Notes, Safari), found on applelocalization.com.
   "desktop.menu.about": "關於 Zeabur",
   "desktop.menu.checkUpdates": "檢查更新…",
+  "desktop.menu.settings": "設定…",
   "desktop.menu.services": "服務",
   "desktop.menu.hide": "隱藏 Zeabur",
   "desktop.menu.hideOthers": "隱藏其他",
@@ -82,6 +83,13 @@ export const zhTW: Messages = {
   "desktop.update.whatsNew": (version: string) => `${version} 更新內容`,
   "desktop.update.close": "關閉",
   "desktop.language": "語言",
+  "desktop.settings.title": "設定",
+  "desktop.settings.terminal": "終端機 App",
+  "desktop.settings.terminalBody": "服務和伺服器的終端機會在這個 App 開啟。",
+  "desktop.settings.systemDefault": "系統預設",
+  "desktop.settings.missing": (app: string) =>
+    `這台電腦上已經沒有 ${app}，終端機會改用系統預設的 App 開啟。`,
+  "desktop.settings.failed": "無法儲存這項設定，再試一次。",
   "desktop.shellFailed": (shell: string) =>
     `無法讀取 ${shell} 的環境變數，可能找不到由 shell 設定檔加入 PATH 的程式`,
   "desktop.shellTimeout": (shell: string) =>

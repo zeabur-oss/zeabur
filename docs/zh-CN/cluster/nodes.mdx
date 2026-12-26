@@ -173,17 +173,13 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 
 ## 打开服务器终端
 
-**服务器终端**会在主机上打开一个具有完整 root 权限的 shell。用管理员账号登录，点击服务器上的**终端**，就会在下方的面板中打开。也可以从侧边栏打开面板，在**服务器**中选择一台。
-
-第一次打开时会创建 `zeabur-node-shell` 这个 Namespace。如果它已经存在，但不允许 privileged 副本，Zeabur 开源版会先列出需要更改的设置，确认后才会打开终端。
+**服务器终端**会在主机上打开 shell，身份是 root。用管理员账号登录，点击服务器上的**终端**，就会在下方的面板中打开。也可以从侧边栏打开面板，在**服务器**中选择一台。在自己的电脑上，[Zeabur Desktop](../install/desktop.mdx#终端) 会用你的终端应用打开，`zeaburctl ui` 则显示命令，供你在终端中运行。
 
 <Callout type="warn">
 服务器终端可以修改主机上的所有文件、进程和网络接口。在终端中执行的操作不经过 Zeabur 开源版和 Kubernetes 的权限检查，也无法撤销。
 </Callout>
 
-节点会记录一条事件，注明谁在什么时间打开了终端。
-
-关闭终端时，Zeabur 开源版会移除终端副本，副本最多保留 30 分钟。如果副本仍然存在，在服务器上列出的终端副本中点击**移除终端副本**，检查后确认。
+Zeabur 开源版用你自己的权限运行 `kubectl debug node/<node>`，在这台服务器的 `kube-system` 中启动一个临时副本，关闭终端时就会删除。节点会记录一条事件，注明谁在什么时间打开了终端。在页面底部打开的服务器终端默认 30 分钟后结束，在自己电脑的终端应用中打开的则是四小时。如果连接中断并留下副本，下次打开服务器终端时会删除。
 
 ## 常见问题
 
@@ -192,5 +188,5 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 - `drain` 一直没有进展：`drain` 在等待 PodDisruptionBudget 放行，或停在不属于任何控制器的副本上。用 `kubectl get pdb -A` 查看哪个预算阻止了驱逐，处理后再运行一次。
 - 节点的磁盘空间快用完：删除不需要的旧日志或卷，或扩大磁盘。空间不足时，kubelet 会自动删除没用到的镜像。要立即删除，在节点上运行 `sudo crictl rmi --prune`（K3s 用 `sudo k3s crictl rmi --prune`）。
 - 副本在新节点上处于 `Pending` 状态：副本使用的是旧节点的 `local-path` 卷，需要等待旧节点恢复运行。
-- 终端副本**无法启动**：查看该副本的事件，常见原因是镜像下载失败。
+- 服务器终端打不开：终端中会显示副本为什么没有启动，常见原因是镜像下载失败。
 - 服务器节点更换地址或整批替换后，日志和用量的**历史记录**无法加载：Zeabur Proxy 只能连接安装或上次升级 Zeabur 开源版时的 kube-apiserver 地址。按[升级](../upgrade/steps.mdx)使用原来的配置值再运行一次 `helm upgrade`，或将新地址填入 `proxy.apiServer`。

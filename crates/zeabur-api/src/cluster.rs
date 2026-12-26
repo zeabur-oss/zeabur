@@ -76,13 +76,13 @@ pub mod node_health;
 pub mod node_labels;
 pub mod node_manifest;
 pub mod node_services;
-pub mod node_shells;
 pub mod object_store;
 pub mod project_usage;
 pub mod reservation;
 pub mod restore_copy;
 pub mod s3;
 pub mod s3_destinations;
+pub(crate) mod server_terminal;
 mod store_disks;
 pub mod store_fences;
 pub mod templates;
@@ -117,6 +117,21 @@ use crate::views::{
     CapabilityList, Cluster, ClusterEventList, ClusterEventView, ClusterHealth, DiskUsage,
     NodeList, NodeTotals, NodeView, PodScan, Taint, Upgrades,
 };
+
+/// Refused unless kube-apiserver says the person may do everything everywhere; `why` ends the
+/// refusal's sentence.
+pub(crate) async fn require_admin(
+    cluster: &dyn zeabur_kube::Cluster,
+    what: &str,
+    why: &str,
+) -> Result<(), ApiError> {
+    if crate::account::cluster_admin(cluster).await {
+        return Ok(());
+    }
+    let mut refusal = crate::error::review_refusal(what, Denied::new("*", "*", "*", None, None));
+    format!("Only cluster administrators can use {what}: {why}").clone_into(&mut refusal.0.detail);
+    Err(refusal)
+}
 
 /// The most pods or events a cluster-wide read takes.
 pub(crate) const WIDE_LIMIT: usize = 5_000;

@@ -122,6 +122,17 @@ fn first_user(spec: &MongoDBCommunitySpec, name: &str) -> Option<AppUser> {
     })
 }
 
+/// The options of a connection to the replica set `name`.
+fn options(spec: &MongoDBCommunitySpec, name: &str) -> String {
+    let tls = spec
+        .security
+        .as_ref()
+        .and_then(|s| s.tls)
+        .is_some_and(|t| t.enabled);
+    let tls = if tls { "&tls=true" } else { "" };
+    format!("replicaSet={name}{tls}")
+}
+
 /// One `MongoDBCommunity` as an unmanaged database.
 ///
 /// A replica set with no status yet is starting.
@@ -166,15 +177,6 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         .find(|c| c.name == MONGOD)
         .and_then(|c| c.resources.clone());
     let user = first_user(spec, &name);
-    let tls = spec
-        .security
-        .as_ref()
-        .and_then(|s| s.tls)
-        .is_some_and(|t| t.enabled);
-    let mut options = format!("replicaSet={name}");
-    if tls {
-        options.push_str("&tls=true");
-    }
     Ok(Database {
         display_name: databases::display_name(&cluster.metadata),
         provenance: zeabur_graph::provenance(&cluster.metadata),
@@ -224,11 +226,12 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
             secret_name: user.as_ref().map_or_default(|u| u.secret_name.clone()),
             username_key: Some("username".to_owned()),
             password_key: "password".to_owned(),
-            options: Some(options),
+            options: Some(options(spec, &name)),
         },
         app: user,
         backups: Backups::default(),
         backup_abilities: None,
+        shell: None,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
         per_thread_caches: None,
         object: databases::written(cluster),
@@ -303,6 +306,12 @@ mod tests {
         assert_eq!(c.options.as_deref(), Some("replicaSet=mongo"));
         assert_eq!(db.app.as_ref().unwrap().secret_name, "mongo-admin-my-user");
         assert!(db.backups.store.is_none() && db.backups.runs.is_empty());
+        let shell = db.terminal();
+        assert_eq!(
+            (shell.pod.as_str(), shell.container.as_str()),
+            ("mongo-0", "mongod")
+        );
+        assert_eq!(shell.command, ["mongosh", "--port", "27017"]);
     }
 
     #[test]
@@ -327,6 +336,15 @@ mod tests {
         assert_eq!((c.host.as_str(), c.port), ("db.shop.svc", 27018));
         assert_eq!(c.secret_name, "shop-login");
         assert_eq!(c.options.as_deref(), Some("replicaSet=mongo&tls=true"));
+        assert_eq!(
+            db.terminal().command,
+            [
+                "bash",
+                "-c",
+                "exec mongosh --port 27018 --tls --tlsCAFile /var/lib/tls/ca/*.pem \
+                 --tlsAllowInvalidHostnames"
+            ]
+        );
     }
 
     #[test]
