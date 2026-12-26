@@ -24,14 +24,14 @@ Kubernetes is open-source software that runs containers on one or more servers, 
 
 ## Before you begin
 
-- **A Kubernetes cluster**, version 1.30 or later, and a kubeconfig that can manage it. A kubeconfig is the file `kubectl` uses to reach a cluster.
-- **An Ingress controller** that is the cluster's default IngressClass, such as the Traefik that K3s and RKE2 include. Ports 80 and 443 must be open to the internet, so that Let's Encrypt can check the addresses and issue their certificates.
+- **A Kubernetes cluster**, version 1.34 or later, and a kubeconfig that can manage it. A kubeconfig is the file `kubectl` uses to reach a cluster.
+- **An Ingress controller** that is the cluster's default IngressClass, such as the Traefik that K3s and RKE2 include. Ports 80 and 443 must be open to the internet, so that Let's Encrypt can check the addresses and issue their certificates. The ClusterIssuer that the install adds works with Traefik. With another controller, create your own and [set its name](#if-something-goes-wrong). If the internet can't reach the cluster, see [Install on a server without public access](#install-on-a-server-without-public-access).
 - **Tools on your computer**: `kubectl`, Helm 4, and `zeabur-identityctl`.
 - **The version to install.** The examples use `<version>`. Use the version these docs describe, which is the newest heading in the [CHANGELOG](../../CHANGELOG.md), such as `0.3.0` or `0.3.0-beta.2`, without a leading `v`. Always give `--version`, as the examples do. The chart is published at `oci://ghcr.io/zeabur-oss/charts/zeabur`, and its default image is pinned to the digest of the same version. See [Release files and verification](../reference/releases.mdx) for the versions and how to verify them.
 
-Kubernetes must be 1.30 or later because, by default, the chart creates project member roles and uses `ValidatingAdmissionPolicy` to limit which namespace fields Developers can change. That API is generally available starting in 1.30. A namespace is how Kubernetes groups things, and each Zeabur OSS project is one namespace.
+Kubernetes must be 1.34 or later because older versions can't read the configuration that makes kube-apiserver trust Zeabur Identity (`AuthenticationConfiguration` in `apiserver.config.k8s.io/v1`). A namespace is how Kubernetes groups things, and each Zeabur OSS project is one namespace.
 
-KubeSolo does not enforce NetworkPolicy. Zeabur warns that the project policy cannot isolate your services. On other clusters, if your network plugin ignores NetworkPolicy, set the annotation `zeabur.com/network-policy-enforcement: "disabled"` on the `kube-system` namespace to show the same warning. This annotation only reports the problem. Remove it after you enable enforcement and verify isolation.
+KubeSolo does not enforce NetworkPolicy. Zeabur OSS warns that the project policy cannot isolate your services. On other clusters, if your network plugin ignores NetworkPolicy, set the annotation `zeabur.com/network-policy-enforcement: "disabled"` on the `kube-system` namespace to show the same warning. This annotation only reports the problem. Remove it after you enable enforcement and verify isolation.
 
 ## Install Zeabur OSS
 
@@ -55,13 +55,13 @@ With bundled Zeabur Identity, set `identity.issuer` to change the default issuer
 
 ### Let the cluster trust sign-in
 
-Zeabur OSS acts on the cluster with each person's own sign-in token, so kube-apiserver must accept the tokens Zeabur Identity issues. On K3s, this prints the configuration and where to put it:
+Zeabur OSS acts on the cluster with each person's own sign-in token, so kube-apiserver must accept the tokens Zeabur Identity issues. On K3s and RKE2, this prints the configuration and where to put it:
 
 ```sh
 zeabur-identityctl kube-config --issuer "https://identity.$DOMAIN" --distro k3s --discovery public
 ```
 
-On RKE2, use `--distro rke2`. Follow the printed steps on each server node. The cluster starts accepting tokens once Zeabur Identity is up in the next step.
+Follow the printed steps on each control-plane server. On other clusters, use `--distro generic` and pass the file to kube-apiserver with `--authentication-config`. On a managed cluster, use the way your provider offers to set up sign-in with OpenID Connect. The cluster starts accepting tokens once Zeabur Identity is up in the next step.
 
 </Step>
 <Step>
@@ -132,12 +132,95 @@ With `--reset-then-reuse-values`, Helm starts from the new chart's defaults, inc
 
 You can list multiple application domains separated by commas; the first is the default. You can also change them later under **Cluster** → **Settings** → **Addresses of new services**, which checks DNS records and lists the records to add. See [Set up DNS records](../configure/dns.mdx). If `domains.suffixes` is empty and the domain is your own, enter the full domain by hand. New services' certificates come from the ClusterIssuer in `domains.clusterIssuer`, `letsencrypt` by default.
 
+## Install on a server without public access
+
+Let's Encrypt can't check a server that the internet can't reach, so sign the certificates with a CA of your own. Use a CA made for this purpose, not your organization's root CA: the cluster gets its key, and Developers can request certificates from it. Have the CA's certificate and key ready as `ca.crt` and `ca.key`, both in PEM format.
+
+If your domain is in public DNS, you can use Let's Encrypt with a DNS record instead. Then name `letsencrypt-dns` as the ClusterIssuer in the second step, leave out the ConfigMap and `issuer.caBundle.configMap`, [create the DNS-01 issuer](../configure/domains.mdx#create-an-issuer-for-wildcard-domains) in the third step, and skip the last one.
+
+These steps replace the first four steps of [Install Zeabur OSS](#install-zeabur-oss). The cluster still needs outbound internet access to download what it installs.
+
+<Steps>
+<Step>
+
+### Choose a domain that points to the server
+
+Set `DOMAIN` to `<IP>.sslip.io` with the server's private IP address, such as `192.168.1.10.sslip.io`. Some routers and DNS servers drop answers with a private address. In that case, add `zeabur.<domain>` and `identity.<domain>` to your own DNS and use that domain. The cluster's Pods and every computer that opens Zeabur OSS must be able to resolve both names.
+
+</Step>
+<Step>
+
+### Install with your own CA
+
+On a server that Zeatend set up, run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` first. Give Zeabur OSS the CA certificate, so that it trusts Zeabur Identity, and name the ClusterIssuer that you create in the next step:
+
+```sh
+kubectl create namespace zeabur
+kubectl -n zeabur create configmap identity-ca --from-file=ca.crt=ca.crt
+helm install zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+  --version <version> \
+  --namespace zeabur \
+  --set global.domain="$DOMAIN" \
+  --set ingress.clusterIssuer=private-ca \
+  --set identity.ingress.clusterIssuer=private-ca \
+  --set domains.clusterIssuer=private-ca \
+  --set issuer.caBundle.configMap=identity-ca
+```
+
+On clusters other than K3s and RKE2, also add `--set helmController.enabled=true`, as [Install with Helm](#install-with-helm) explains. Keep the link that `helm install` prints.
+
+</Step>
+<Step>
+
+### Create the ClusterIssuer
+
+Wait until cert-manager is installed, then give it the CA. It then issues the certificates for both addresses:
+
+```sh
+kubectl -n zeabur wait --for=condition=complete job/zeabur-components --timeout=15m &&
+  kubectl -n cert-manager create secret tls private-ca --cert=ca.crt --key=ca.key &&
+  kubectl apply -f - <<'EOF'
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: private-ca
+spec:
+  ca:
+    secretName: private-ca
+EOF
+```
+
+If cert-manager was in the cluster before, skip the first command and use its namespace. Go on when `kubectl get certificate -A` shows `True` for `zeabur-tls` and `zeabur-identity-tls`.
+
+</Step>
+<Step>
+
+### Connect kube-apiserver to Zeabur Identity
+
+Leave out `--discovery public`. kube-apiserver then reaches Zeabur Identity inside the cluster, and the command adds the CA it needs to the configuration:
+
+```sh
+zeabur-identityctl kube-config --issuer "https://identity.$DOMAIN" --distro k3s
+```
+
+Follow the printed steps on each control-plane server. On clusters other than K3s and RKE2, use `--distro generic`. If you use Zeatend, run the block in [Let the cluster trust sign-in](one-command.mdx#let-the-cluster-trust-sign-in) instead, without `--discovery public`.
+
+</Step>
+<Step>
+
+### Trust the CA on your computer
+
+Add `ca.crt` to the trusted certificates of your operating system or browser. Browsers create passkeys only on a page whose certificate they trust. Then open the link and [create the admin account](#create-the-admin-account).
+
+</Step>
+</Steps>
+
 ## If something goes wrong
 
 | What you see | What to check |
 | --- | --- |
 | The browser can't open Zeabur OSS | Check that `kubectl -n zeabur rollout status deployment/zeabur` succeeds, then check DNS, the Ingress class, and that ports 80 and 443 are open. |
-| The browser warns about the certificate for minutes | Run `kubectl get certificate -A`. A certificate that stays not ready usually means Let's Encrypt can't reach port 80, or the IP address in an sslip.io domain isn't the public one. |
+| The browser warns about the certificate for minutes | Run `kubectl get certificate -A`. A certificate that stays not ready usually means Let's Encrypt can't reach port 80, or the IP address in an sslip.io domain isn't the public one. If the internet can't reach the cluster, see [Install on a server without public access](#install-on-a-server-without-public-access). |
 | `kubectl -n zeabur get job zeabur-components` shows `Failed` | Zeabur OSS is installed, but its setup didn't finish. `kubectl -n zeabur logs job/zeabur-components --all-containers` shows why. If the log says that the ClusterRoleBinding was not deleted, cert-manager is installed: run `kubectl delete clusterrolebinding zeabur-components`, and you are done. Otherwise, check the log for a failed step or a timeout. Fix the cause, then [run `zeabur-components` again](#run-zeabur-components-again). |
 | `kubectl -n zeabur get job zeabur-components` stays `Running`, and `kubectl -n kube-system get jobs` shows no `helm-install-cert-manager` | The cluster runs no helm-controller. Run the [`helm upgrade` command](#give-new-services-a-public-url) with `--set helmController.enabled=true` in place of its `--set` line, then [run `zeabur-components` again](#run-zeabur-components-again): an upgrade doesn't run it. |
 | On KubeSolo, `kubectl -n kube-system get jobs` shows `helm-install-` Jobs that stay `Suspended` | KubeSolo's admission webhook changes each new Job, so helm-controller suspends it. Hosts that zeatend set up already have the fix. On others, remove `jobs` from the rules of the MutatingWebhookConfiguration `webhook.kubesolo.io` after each KubeSolo start, then delete the suspended Jobs. |

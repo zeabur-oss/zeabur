@@ -9,7 +9,7 @@ Already have a cluster? [Install Zeabur OSS in an existing cluster](existing-clu
 
 ## Before you begin
 
-- **A Linux server** with a public IP address, and ports 80 and 443 open to the internet. Let's Encrypt checks the addresses over port 80. For the memory and disk K3s needs, see Zeatend's [Supported servers and files](https://oss.zeabur.com/docs/zeatend/reference/hosts/). Zeabur OSS runs on top of that. In a test on a server with 1 vCPU and 2 GiB of memory, about 850 MiB of memory was left after Zeabur OSS, Zeabur Identity and cert-manager were installed, and one small app from a prebuilt image ran there. In another test on a server with 2 GiB of memory, about 600 to 700 MiB stayed free with Zeabur OSS, Zeabur Builder and one small build running; see [Build and deploy a service from Git](../deploy/git.mdx).
+- **A Linux server** with a public IP address, and ports 80 and 443 open to the internet. Let's Encrypt checks the addresses over port 80. If the internet can't reach the server, get the tools and set up Kubernetes on this page, then follow [Install on a server without public access](existing-cluster.mdx#install-on-a-server-without-public-access) in place of the other steps. For the memory and disk K3s needs, see Zeatend's [Supported servers and files](https://oss.zeabur.com/docs/zeatend/reference/hosts/). Zeabur OSS runs on top of that. In a test on a server with 1 vCPU and 2 GiB of memory, about 850 MiB of memory was left after Zeabur OSS, Zeabur Identity and cert-manager were installed, and one small app from a prebuilt image ran there. In another test on a server with 2 GiB of memory, about 600 to 700 MiB stayed free with Zeabur OSS, Zeabur Builder and one small build running; see [Build and deploy a service from Git](../deploy/git.mdx).
 - **Root on the server**, over SSH. Run the commands below as root. If you sign in as a regular user, run `sudo -i` first.
 - **Zeatend, Helm 4 and `zeabur-identityctl` on the server.** To get Zeatend, see [Download Zeatend](https://oss.zeabur.com/docs/zeatend/get-started/install/#download-zeatend) in Zeatend's docs. The first step below gets the other two.
 
@@ -28,7 +28,7 @@ Each server also needs at least 30 GiB of disk.
 
 ### Get Helm 4 and `zeabur-identityctl`
 
-A new server has neither tool, and neither needs `gh`, `cosign` or Docker to install. Each block downloads a release from its project, checks the file against the project's checksum, and installs it to `/usr/local/bin`:
+A new server has neither tool, and neither needs `gh`, `cosign` or Docker to install. Each block downloads a release from its project, checks the file against the project's checksum, and installs it to `/usr/local/bin`. Replace `<version>` with [the version of Zeabur OSS to install](existing-cluster.mdx#before-you-begin). `zeabur-identityctl` then has the same version as the Zeabur Identity in that release:
 
 ```sh
 arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
@@ -41,7 +41,10 @@ curl -fsSLO "https://get.helm.sh/helm-$helm-linux-$arch.tar.gz" &&
   install -m 0755 helm /usr/local/bin/helm &&
   helm version --short
 
-ctl=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/zeabur-oss/identity/releases/latest)")
+version='<version>'
+ctl=$(helm show chart oci://ghcr.io/zeabur-oss/charts/zeabur --version "$version" |
+  awk '/name: identity/ {found=1} found && /version:/ {print "v" $2; exit}')
+[ -n "$ctl" ] || echo "Can't read the chart. Check the version."
 base="https://github.com/zeabur-oss/identity/releases/download/$ctl"
 curl -fsSLO "$base/zeabur-identityctl-$ctl-linux-$arch.tar.gz" &&
   curl -fsSLO "$base/SHA256SUMS" &&
