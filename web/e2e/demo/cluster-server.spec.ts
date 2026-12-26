@@ -180,7 +180,7 @@ test("reserving a server says what restarts, and does what the review shows", as
   await expect(entry(/stop for a short time/)).toContainText("shop/db")
   await expect(review).not.toContainText("analytics/alerts")
   await expect(entry(/System parts/)).toContainText("kube-system/metrics-server")
-  await expect(entry(/System parts/)).toContainText("Sites whose domain points to this server")
+  await expect(entry(/System parts/)).toContainText("sites whose domain points to this server")
   await review.getByRole("button", { name: "Back" }).click()
   await expect(drawer.getByRole("checkbox", { name: /^alerts/ })).not.toBeChecked()
   await drawer.getByRole("button", { name: "Review changes" }).click()

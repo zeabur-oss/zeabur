@@ -48,17 +48,18 @@ A K3s cluster that Zeatend set up starts with one such server, which keeps the c
 
 By default, any service can run on a node with room. To keep a node for some of them, such as a GPU server or one for databases, open the server, click **Edit** next to **Who can use it**, and select **Only chosen services**. The services running there are selected already; clear the others and add more by name.
 
-For services on the node that you didn't select, choose whether they **stay for now**, until their replicas are next replaced, or **move out now**. Moving out stops their replicas at once.
+This only decides where new replicas go. Replicas already running on the node stay, those of services you didn't select too. To move them, [take the node down for maintenance](#move-replicas-before-maintenance).
 
 **Review changes** lists the effects before anything is written:
 
 - Selected services get new replicas, because their settings change. A service with one replica that can't run beside its replacement, such as a database, stops for a short time.
-- Parts of the system on the node, such as metrics or volume drivers, are affected when their own settings don't allow the reserved node.
+- When you clear a service that could use a reserved node, its replicas are replaced, and the new ones can't start on this node. If its disk is only on this node, it can't start again.
+- Parts of the system on the node, such as metrics or volume drivers, keep running. If their own settings don't allow the reserved node, they can't start there again after an update or a restart.
 - A selected service can use the node, but can still run on other nodes too.
 
 A service that Helm, Argo CD, or Flux manages can't be selected here, because the tool would write its settings back. Add the toleration below to its chart or Git repository instead.
 
-Zeabur OSS writes the taint `dedicated=<node>:NoSchedule` on the node, or `NoExecute` for **move out now**, and a matching toleration on each selected service.
+Zeabur OSS writes the taint `dedicated=<node>:NoSchedule` on the node, and a matching toleration on each selected service.
 
 Zeabur OSS never changes the taints that other tools set, such as `nvidia.com/gpu`; the drawer lists them. A selected service gets a toleration for those too, so it can also run on other nodes with the same taint.
 
