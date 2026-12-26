@@ -104,7 +104,8 @@ impl Counts {
         }
     }
 
-    const fn add(&mut self, other: Self) {
+    /// Adds the counts of `other`.
+    pub const fn add(&mut self, other: Self) {
         self.critical += other.critical;
         self.high += other.high;
         self.medium += other.medium;
@@ -211,7 +212,27 @@ impl CurrentReplicaSets {
     }
 }
 
-/// The workloads with a finding, the most serious first, from the tables of both report kinds.
+/// The workloads `current` or their own controller runs whose images `vulnerabilities` has a report
+/// of, and when the newest one was written.
+#[must_use]
+pub fn scanned(
+    vulnerabilities: &Table,
+    current: &CurrentReplicaSets,
+) -> (usize, Option<Timestamp>) {
+    let mut workloads = BTreeSet::new();
+    let mut at = None;
+    for row in &vulnerabilities.rows {
+        if let (Some(namespace), Some(controller)) = (&row.namespace, &row.controller)
+            && let Some(workload) = current.workload(namespace, controller)
+        {
+            workloads.insert((namespace, workload));
+            at = at.max(row.written_at);
+        }
+    }
+    (workloads.len(), at)
+}
+
+/// The workloads with a finding, from the tables of both report kinds.
 #[must_use]
 pub fn by_workload(
     vulnerabilities: &Table,
@@ -236,7 +257,7 @@ pub fn by_workload(
     };
     add(vulnerabilities, |(vulnerabilities, _)| vulnerabilities);
     add(secrets, |(_, secrets)| secrets);
-    let mut items: Vec<_> = found
+    found
         .into_iter()
         .map(
             |((namespace, workload), (vulnerabilities, secrets))| WorkloadFindings {
@@ -246,13 +267,7 @@ pub fn by_workload(
                 secrets,
             },
         )
-        .collect();
-    items.sort_by_key(|item| {
-        let mut both = item.vulnerabilities;
-        both.add(item.secrets);
-        std::cmp::Reverse(both)
-    });
-    items
+        .collect()
 }
 
 /// The names of `workload`'s reports in `table`, the table of one namespace.

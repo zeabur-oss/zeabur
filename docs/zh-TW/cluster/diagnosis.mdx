@@ -130,9 +130,9 @@ kubectl -n kube-system get events --sort-by=.lastTimestamp
 
 Kubernetes 預設只保留一小時的事件，更早的事件 kubectl 也查不到。清單是空的，不表示更早以前沒有出過問題。
 
-## 執行期警示（Falco）
+## 可疑行為（Falco）
 
-裝了 Falco 之後，Falco 看到可疑的行為，例如在容器裡開 shell、讀取敏感檔案，就會留下一則警示。服務**概覽**的**執行期警示**列出這個服務的副本的警示，在專案頁，從右上角 **⋯** 選單的**執行期警示**查看。不屬於任何 Namespace 的警示，例如節點本身的程序，會出現在**叢集** → **概覽**的**節點警示**，沒有警示時這個區塊不會出現。
+裝了 Falco 之後，Falco 看到可疑的行為，例如在容器裡開 shell、讀取敏感檔案，就會留下一則警示。警示嚴重時，專案頁的**需要處理**會在 7 天內指出是哪個服務，按**檢視**會打開這個服務的**安全**頁面，列出做了什麼、執行的指令、發生的時間和次數。不屬於任何 Namespace 的警示，例如節點本身的程序，會出現在**叢集** → **概覽**的**伺服器警示**。
 
 警示存在 falcosidekick 寫的 `PolicyReport`：有 Namespace 的放在那個 Namespace 的 `falco-policy-report`，其他的放在 `ClusterPolicyReport` `falco-cluster-policy-report`。從 Zeabur Catalog 安裝的 Falco 每份報告只留最新的 100 則，所以這裡是近期的警示，不是全部。
 
@@ -147,9 +147,9 @@ kubectl get clusterpolicyreport falco-cluster-policy-report -o yaml
 
 ## 已知漏洞（Trivy Operator）
 
-裝了 Trivy Operator 之後，它會掃描服務執行的映像檔。服務**概覽**的**漏洞**會依嚴重程度列出找到幾個。按這一列的數字可以看到有漏洞的套件、映像檔裡的版本、修正的版本，以及漏洞公告的連結。不小心留在映像檔裡的密碼和金鑰也會列在這裡。只計算目前這次部署的映像檔。第一次掃描完成之前，這一列不會出現。
+裝了 Trivy Operator 之後，它會掃描服務執行的映像檔。服務**概覽**的**安全**會顯示最嚴重的問題，按下去可以看到有漏洞的套件、映像檔裡的版本、修正的版本，以及漏洞公告的連結。不小心留在映像檔裡的密碼和金鑰也會列在這裡。只計算目前這次部署的映像檔。
 
-想知道該先更新哪些服務，請到**叢集** → **元件**按 **Trivy Operator**，問題最嚴重的服務排在最前面。由 operator 執行的資料庫不在這兩份清單裡。
+想知道該先處理哪些服務，請到**叢集** → **安全**。這裡列出 Falco 和 Trivy Operator 在每個服務找到的問題，最嚴重的排在最前面。由 operator 執行的資料庫不在這兩份清單裡。
 
 ```sh
 kubectl -n shop get vulnerabilityreports -o wide

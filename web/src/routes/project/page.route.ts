@@ -1,5 +1,10 @@
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
-import { eventsQuery, projectGapsQuery, projectProblemsQuery } from "@/api/queries"
+import {
+  eventsQuery,
+  projectAlertsQuery,
+  projectGapsQuery,
+  projectProblemsQuery,
+} from "@/api/queries"
 import { ensure, load, loadProject } from "@/routes/load"
 import { projectSearch } from "@/routes/search"
 import { rootRoute } from "@/routes/root"
@@ -14,6 +19,7 @@ export const route = createRoute({
   loader: ({ params }) => {
     ensure(projectProblemsQuery(params.project)).catch(() => undefined)
     ensure(projectGapsQuery(params.project)).catch(() => undefined)
+    ensure(projectAlertsQuery(params.project)).catch(() => undefined)
     return load(loadProject(params.project), ensure(eventsQuery(params.project)))
   },
   remountDeps: ({ params }) => params.project,

@@ -2,9 +2,8 @@
 //! `zeabur_modules::trivy_operator`).
 //!
 //! `GET /projects/{p}/services/{kind}/{name}/vulnerabilities` lists one service's findings.
-//! `GET /cluster/vulnerabilities` counts those of every service, the most serious first. Both read
-//! as the person: the second is refused to one who may not list the reports of every namespace.
-//! Only the reports of the opened service are read whole; the counts come from the Table rendering.
+//! The counts of every service are in `GET /cluster/security` (see [`crate::security`]). Only the
+//! reports of the opened service are read whole.
 
 use std::cmp::Reverse;
 
@@ -23,7 +22,7 @@ use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Read;
 use zeabur_modules::trivy_operator::{
     self as trivy, CONTAINER, CurrentReplicaSets, EXPOSED_SECRET_REPORTS, REPLICA_SETS, Secret,
-    VULNERABILITY_REPORTS, Vulnerability, WorkloadFindings,
+    VULNERABILITY_REPORTS, Vulnerability,
 };
 
 use crate::error::{ApiError, Problems};
@@ -60,25 +59,12 @@ pub struct ServiceVulnerabilities {
     pub errors: Vec<Status>,
 }
 
-/// The services whose images have a finding.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ClusterVulnerabilities {
-    /// Why nothing could be read, as in `ServiceVulnerabilities`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<Status>,
-    /// The most serious first.
-    pub items: Vec<WorkloadFindings>,
-    /// What could not be read, so its findings are not known.
-    pub errors: Vec<Status>,
-}
-
 /// The tables of both report kinds, and which `ReplicaSet` each Deployment uses.
-struct Reports {
-    vulnerabilities: Table,
-    secrets: Table,
-    current: CurrentReplicaSets,
-    errors: Vec<Status>,
+pub(crate) struct Reports {
+    pub(crate) vulnerabilities: Table,
+    pub(crate) secrets: Table,
+    pub(crate) current: CurrentReplicaSets,
+    pub(crate) errors: Vec<Status>,
 }
 
 /// `answer`, or why it was not read: `404` when `None`, else the refusal.
@@ -100,7 +86,7 @@ fn or_status<T>(
 impl Reports {
     /// Reads them in `namespace`, or in every one. The inner error is why the vulnerability reports
     /// were not read; without them there is nothing to say.
-    async fn read(
+    pub(crate) async fn read(
         cluster: &dyn Cluster,
         namespace: Option<&str>,
     ) -> Result<Result<Self, Status>, ApiError> {
@@ -290,25 +276,4 @@ pub(crate) async fn service(
     answer.vulnerabilities.sort_by_key(|v| Reverse(v.severity));
     answer.secrets.sort_by_key(|s| Reverse(s.severity));
     Ok(Json(answer))
-}
-
-/// How many findings each service's images have, the most serious first, read as the person.
-#[utoipa::path(get, path = "/api/v1/cluster/vulnerabilities", tag = "cluster",
-    operation_id = "getClusterVulnerabilities",
-    responses((status = 200, body = ClusterVulnerabilities), Problems<401>))]
-pub(crate) async fn cluster(
-    Person(cluster): Person,
-) -> Result<Json<ClusterVulnerabilities>, ApiError> {
-    Ok(Json(match Reports::read(cluster.as_ref(), None).await? {
-        Ok(reports) => ClusterVulnerabilities {
-            error: None,
-            items: trivy::by_workload(&reports.vulnerabilities, &reports.secrets, &reports.current),
-            errors: reports.errors,
-        },
-        Err(status) => ClusterVulnerabilities {
-            error: Some(status),
-            items: Vec::new(),
-            errors: Vec::new(),
-        },
-    }))
 }

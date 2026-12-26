@@ -17,8 +17,12 @@ export const serviceTabs = [
 ] as const
 export type ServiceTab = (typeof serviceTabs)[number]
 
-/** The YAML of a service, for people who know Kubernetes, in `?mode=`. It leads to the Objects page. */
-export type ServiceMode = "yaml"
+/** Second views of a tab, in `?mode=`: what security checks found, and the YAML of a service for
+ * people who know Kubernetes, which leads to the Objects page. */
+const serviceModes = { findings: "overview", yaml: "settings" } as const
+export type ServiceMode = keyof typeof serviceModes
+const modeIn = (tab: ServiceTab = "overview", mode?: ServiceMode | "events") =>
+  mode && mode !== "events" && serviceModes[mode] === tab ? mode : undefined
 
 /** The parts of Settings, each an anchor. */
 const settingsParts = [
@@ -52,6 +56,8 @@ export function servicePlace(place?: ServicePlace): {
     case undefined:
     case "overview":
       return {}
+    case "findings":
+      return { mode: place }
     case "events":
       return { tab: "logs", source: place }
     case "yaml":
@@ -147,7 +153,7 @@ const openDomain = ({ domain, route }: Pick<ServiceSearch, "domain" | "route">) 
 export const serviceSearch = z.pipe(
   z.object({
     tab: choice([...serviceTabs, "events"]),
-    mode: choice(["yaml", "events"]),
+    mode: choice(["findings", "yaml", "events"]),
     pod: text,
     previous: flag,
     range: choice(ranges),
@@ -181,7 +187,7 @@ export const serviceSearch = z.pipe(
     return {
       ...(tab ? ofTab(tab, given, source) : undefined),
       tab: tab === "overview" ? undefined : tab,
-      mode: mode === "yaml" && tab === "settings" ? mode : undefined,
+      mode: modeIn(tab, mode),
       pod,
       range,
       split,

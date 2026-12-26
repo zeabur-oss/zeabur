@@ -300,7 +300,7 @@ function FixActions({
   )
 }
 
-function LogsButton({
+export function LogsButton({
   project,
   cause,
   onTab,
@@ -351,7 +351,11 @@ function PlainActions(standing: Standing) {
 }
 
 /** Builds a service again from its source, or opens its image where none is built. */
-function NewVersion({ project, service, onTab }: Pick<Standing, "project" | "service" | "onTab">) {
+export function NewVersion({
+  project,
+  service,
+  onTab,
+}: Pick<Standing, "project" | "service" | "onTab">) {
   const t = useT()
   const gate = useHereGate("build")
   const { plan, dialog } = usePlanner(project, undefined, true)

@@ -940,11 +940,11 @@ export const serviceVulnerabilitiesQuery = (project: string, kind: string, name:
     refetchInterval: SCAN_POLL_MS,
   })
 
-export const clusterVulnerabilitiesQuery = queryOptions({
-  queryKey: ["cluster", "vulnerabilities"],
-  queryFn: async ({ signal }) => await zeabur.getClusterVulnerabilities({ signal }),
+/** The scans and the alerts of every service. The page of one service polls its alerts sooner. */
+export const clusterSecurityQuery = queryOptions({
+  queryKey: ["cluster", "security"],
+  queryFn: async ({ signal }) => await zeabur.getClusterSecurity({ signal }),
   staleTime: 60_000,
-  refetchInterval: SCAN_POLL_MS,
 })
 
 export const projectAlertsQuery = (project: string) =>

@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { clusterAlertsQuery, clusterGapsQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Unusable } from "@/components/refused"
-import { folded, hasNews } from "@/model/alerts"
+import { hasNews } from "@/model/alerts"
 import { ClusterGaps } from "@/components/gaps"
 import { FoldedRows, PageState, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
@@ -38,10 +38,10 @@ function NodeAlerts() {
   const data = useQuery(clusterAlertsQuery).data
   if (!data || data.error || !hasNews(data)) return null
   return (
-    <Section id="cluster-alerts" title={t("alerts.nodes")} count={folded(data.items).length}>
+    <Section id="cluster-alerts" title={t("alerts.nodes")} count={data.items.length}>
       <div className="flex flex-col gap-2">
         <AlertList alerts={data.items} limit={ALERTS_SHOWN} />
-        <RecentNote nodes />
+        <RecentNote />
         <Unusable errors={data.errors} />
       </div>
     </Section>

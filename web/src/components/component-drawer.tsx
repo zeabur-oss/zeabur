@@ -1,6 +1,7 @@
 // One component in one drawer: what it does and how it is, its settings, and the button that
 // installs, updates or changes it.
 import { useMutation, useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -20,17 +21,15 @@ import { Conflicts, Failures, LogsLink, NotReady, Warnings } from "@/components/
 import { Leftovers, RemovalDialog } from "@/components/component-removal"
 import { ComponentSteps } from "@/components/component-steps"
 import { ComponentUsers } from "@/components/component-users"
-import { CrowdSec } from "@/components/crowdsec"
 import { DocsLink } from "@/components/docs-link"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
-import { VulnerableServices } from "@/components/vulnerable-services"
 import { useT } from "@/i18n"
 import { dismissInstall, type Install, installOf, installs, startInstall } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
-import { type ComponentEntry, notHere } from "@/model/component-list"
+import { type ComponentEntry, notHere, securityComponents } from "@/model/component-list"
 import {
   conflictsOf,
   isChanged,
@@ -231,6 +230,7 @@ function Opened({
           install={install}
           nameOf={(id) => entries.find((e) => e.component.id === id)?.component.displayName ?? id}
           onOther={() => setOther(true)}
+          onClose={onClose}
         />
       </Frame>
       {removing ? (
@@ -245,11 +245,13 @@ function Body({
   install,
   nameOf,
   onOther,
+  onClose,
 }: {
   entry: ComponentEntry
   install: Installing
   nameOf: (id: string) => string
   onOther: () => void
+  onClose: () => void
 }) {
   const t = useT()
   const { component } = entry
@@ -258,11 +260,9 @@ function Body({
     <>
       <Standing entry={entry} install={install} />
       <Purpose component={component} />
-      {installation ? (
-        <InPlace id={component.id} installation={installation} foreign={install.foreign} />
-      ) : null}
+      {installation ? <InPlace installation={installation} foreign={install.foreign} /> : null}
       <Settings install={install} fresh={!installation} nameOf={nameOf} />
-      {installation ? <InUse id={component.id} /> : null}
+      {installation ? <InUse id={component.id} onClose={onClose} /> : null}
       <ComponentFacts entry={entry} />
       <div className="flex flex-wrap gap-2">
         <a
@@ -285,29 +285,37 @@ function Body({
   )
 }
 
-/** What the component does now: the services it reports on, or the ones that use it. */
-function InUse({ id }: { id: string }) {
-  return id === "trivy-operator" ? <VulnerableServices /> : <ComponentUsers id={id} />
+/** What the component does now: the page with what it found, or the services that use it. */
+function InUse({ id, onClose }: { id: string; onClose: () => void }) {
+  const t = useT()
+  if (!securityComponents.includes(id)) return <ComponentUsers id={id} />
+  return (
+    <Sheet>
+      <div className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
+        <span className="min-w-0 flex-1 text-main">{t("findings.inTab")}</span>
+        <Link
+          to="/cluster/security"
+          onClick={onClose}
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          {t("components.view")}
+        </Link>
+      </div>
+    </Sheet>
+  )
 }
 
-/** Who manages an installed component, and what it does right now. */
+/** Who manages an installed component, when Zeabur does not. */
 function InPlace({
-  id,
   installation,
   foreign,
 }: {
-  id: string
   installation: Schemas.Installation
   foreign: boolean
 }) {
-  return (
-    <>
-      {foreign || buttonOf(installation) === undefined ? (
-        <ManagedElsewhere installation={installation} />
-      ) : null}
-      {id === "crowdsec" ? <CrowdSec /> : null}
-    </>
-  )
+  return foreign || buttonOf(installation) === undefined ? (
+    <ManagedElsewhere installation={installation} />
+  ) : null
 }
 
 /** What is wrong, under way or to decide; nothing for a component that is fine. */

@@ -71,6 +71,7 @@ pub mod resolve;
 pub mod resources;
 mod role_yaml;
 pub mod rules;
+pub mod security;
 pub mod services;
 pub mod settings;
 pub mod timeline;
@@ -237,7 +238,7 @@ macro_rules! handlers {
             cluster::events,
             cluster::events_head,
             alerts::cluster,
-            vulnerabilities::cluster,
+            security::cluster,
             gaps::cluster,
             problems::cluster,
             projects::list,

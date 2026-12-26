@@ -132,9 +132,9 @@ kubectl -n kube-system get events --sort-by=.lastTimestamp
 
 Kubernetes keeps events for one hour by default, and kubectl can't retrieve earlier ones either. An empty list doesn't mean nothing went wrong before that.
 
-## Runtime alerts (Falco)
+## Suspicious actions (Falco)
 
-Once installed, Falco writes an alert when it sees suspicious behavior, such as a shell opened in a container or a sensitive file read. **Runtime alerts** on the service **Overview** lists alerts for this service's replicas. On the project page, they are under **Runtime alerts** in the **⋯** menu. Alerts that belong to no Namespace, such as a process on the node itself, appear under **Node alerts** on **Cluster** → **Overview**. When there are no alerts, that section doesn't appear.
+Once installed, Falco writes an alert when it sees suspicious behavior, such as a shell opened in a container or a sensitive file read. For a serious one, the project page names the service under **Needs attention** for 7 days. Click **View** for the service's **Security** page, which shows what was done, the command, when it happened, and how many times. Alerts that belong to no Namespace, such as a process on the node itself, appear under **Server alerts** on **Cluster** → **Overview**.
 
 Alerts are stored in the `PolicyReport` falcosidekick writes: alerts that have a Namespace go in that Namespace's `falco-policy-report`, and the rest go in the `ClusterPolicyReport` `falco-cluster-policy-report`. Falco installed from Zeabur Catalog keeps only the latest 100 alerts in each report, so the list shows only recent alerts.
 
@@ -149,9 +149,9 @@ To send alerts to Slack or email, see [Send cluster alerts to a notification cha
 
 ## Known vulnerabilities (Trivy Operator)
 
-Once installed, Trivy Operator scans the images your services run. **Vulnerabilities** on the service **Overview** shows how many it found, by severity. Click the counts for the package, the version in the image, the version that fixes it, and a link to the advisory. The list also has passwords and keys left in the image. Only the images of the current deployment count. The row doesn't appear until the first scan finishes.
+Once installed, Trivy Operator scans the images your services run. **Security** on the service **Overview** shows the most serious findings. Click it for each package with the version in the image, the version that fixes it, and a link to the advisory. The page also lists passwords and keys left in the image. Only the images of the current deployment count.
 
-To see which services to update first, open **Cluster** → **Components** and click **Trivy Operator**. The services with the most serious findings come first. Databases that an operator runs aren't in either list.
+To see which services to look at first, open **Cluster** → **Security**. It lists what Falco and Trivy Operator found in every service, the most serious first. Databases that an operator runs aren't in either list.
 
 ```sh
 kubectl -n shop get vulnerabilityreports -o wide

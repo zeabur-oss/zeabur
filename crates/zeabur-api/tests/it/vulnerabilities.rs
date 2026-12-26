@@ -1,5 +1,5 @@
-//! What Trivy Operator found in the images of the services: one service's findings, and the counts
-//! of all of them.
+//! What Trivy Operator found in the images of the services and what Falco saw them do: one
+//! service's findings, and the services of the cluster with one.
 
 #[cfg(test)]
 mod tests {
@@ -46,6 +46,12 @@ mod tests {
                 ),
                 served("apps", "v1", "replicasets", "ReplicaSet"),
                 served("apps", "v1", "deployments", "Deployment"),
+                served(
+                    "wgpolicyk8s.io",
+                    "v1alpha2",
+                    "policyreports",
+                    "PolicyReport",
+                ),
             ],
             dynamic: objects
                 .into_iter()
@@ -195,9 +201,46 @@ mod tests {
         assert_eq!(body["complete"], false, "{body}");
     }
 
+    fn deployment(name: &str) -> Value {
+        json!({"apiVersion": "apps/v1", "kind": "Deployment",
+               "metadata": {"name": name, "namespace": "shop"}})
+    }
+
+    /// Falco's report of the shop: `alerts` as `(pod, severity, command)`.
+    fn falco(alerts: &[(&str, &str, &str)]) -> Value {
+        let results: Vec<_> = alerts
+            .iter()
+            .map(|(pod, severity, command)| {
+                json!({"rule": "Terminal shell in container", "source": "Falco",
+                       "policy": "syscall", "severity": severity,
+                       "properties": {"k8s.pod.name": pod, "proc.cmdline": command}})
+            })
+            .collect();
+        json!({"apiVersion": "wgpolicyk8s.io/v1alpha2", "kind": "PolicyReport",
+               "metadata": {"name": "falco-policy-report", "namespace": "shop"},
+               "results": results})
+    }
+
+    /// Who has a finding, in the order of the answer.
+    fn names(body: &Value) -> Vec<&str> {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                item["workload"]["name"]
+                    .as_str()
+                    .or_else(|| item["pod"].as_str())
+            })
+            .map(Option::unwrap)
+            .collect()
+    }
+
+    const CLUSTER: &str = "/api/v1/cluster/security";
+
     #[tokio::test]
     async fn the_cluster_lists_the_services_with_the_most_serious_findings_first() {
-        let body = get(&shop(), "/api/v1/cluster/vulnerabilities").await;
+        let body = get(&shop(), CLUSTER).await;
         assert_eq!(
             body["items"],
             json!([
@@ -209,6 +252,8 @@ mod tests {
                  "secrets": {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}},
             ])
         );
+        // The one without a finding was scanned too.
+        assert_eq!(body["scans"]["services"], 3, "{body}");
     }
 
     #[tokio::test]
@@ -218,14 +263,63 @@ mod tests {
             secret_report("web-1"),
             report(("StatefulSet", "db"), "db", &[("HIGH", "zlib")]),
         ]);
-        let body = get(&cluster, "/api/v1/cluster/vulnerabilities").await;
-        let names: Vec<_> = body["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|item| item["workload"]["name"].as_str().unwrap())
-            .collect();
-        assert_eq!(names, ["web", "db"]);
+        assert_eq!(names(&get(&cluster, CLUSTER).await), ["web", "db"]);
+    }
+
+    /// An alert that repeats counts once, a pod that is gone still has its service, and a pod of no
+    /// service has a row of its own.
+    #[tokio::test]
+    async fn what_a_service_did_counts_with_what_its_image_holds() {
+        let cluster = cluster(vec![
+            deployment("web"),
+            deployment("worker"),
+            replica_set("web-1", "1"),
+            report(("ReplicaSet", "web-1"), "web", &[("HIGH", "zlib")]),
+            falco(&[
+                ("worker-7d9f8c-x2x4z", "critical", "sh"),
+                ("worker-7d9f8c-x2x4z", "critical", "sh"),
+                ("worker-7d9f8c-x2x4z", "low", "id"),
+                ("debug", "low", "sh"),
+                ("web-7d9f8c-x2x4z", "low", "sh"),
+            ]),
+        ]);
+        let body = get(&cluster, CLUSTER).await;
+        assert_eq!(names(&body), ["worker", "web", "debug"], "{body}");
+        assert_eq!(
+            body["items"][0]["alerts"],
+            json!({"count": 2, "recent": true, "severity": "critical"})
+        );
+        let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
+        assert_eq!(alerts["items"].as_array().unwrap().len(), 4, "{alerts}");
+        assert_eq!(alerts["full"], false);
+        let of = |command: &str, pod: &str| {
+            let items = alerts["items"].as_array().unwrap();
+            let found = items
+                .iter()
+                .find(|a| a["command"] == command && a["pod"] == pod);
+            found.unwrap().clone()
+        };
+        let repeated = of("sh", "worker-7d9f8c-x2x4z");
+        assert_eq!(repeated["count"], 2);
+        assert_eq!(repeated["workload"]["name"], "worker");
+        assert!(of("sh", "debug").get("workload").is_none());
+    }
+
+    /// Nobody can mark an alert as seen, so one of last year does not stay the first thing to do.
+    #[tokio::test]
+    async fn an_old_alert_comes_after_what_is_wrong_now() {
+        let mut old = falco(&[("worker-7d9f8c-x2x4z", "critical", "sh")]);
+        old["results"][0]["timestamp"] = json!({"seconds": 1_730_000_000});
+        let cluster = cluster(vec![
+            deployment("worker"),
+            old,
+            report(("StatefulSet", "db"), "db", &[("HIGH", "zlib")]),
+        ]);
+        let body = get(&cluster, CLUSTER).await;
+        assert_eq!(names(&body), ["db", "worker"], "{body}");
+        assert_eq!(body["items"][1]["alerts"]["recent"], false, "{body}");
+        let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
+        assert_eq!(alerts["items"][0]["recent"], false, "{alerts}");
     }
 
     #[tokio::test]
@@ -249,8 +343,9 @@ mod tests {
         let cluster = shop();
         let reports = || "vulnerabilityreports.aquasecurity.github.io".to_owned();
         cluster.update(|s| s.forbidden_resources = [reports()].into());
-        let body = get(&cluster, "/api/v1/cluster/vulnerabilities").await;
-        assert_eq!(body["error"]["code"], 403, "{body}");
+        let body = get(&cluster, CLUSTER).await;
+        assert_eq!(body["scans"]["error"]["code"], 403, "{body}");
+        assert_eq!(body["alerts"], json!({"errors": []}));
         assert!(get(&cluster, WEB).await.get("error").is_none());
 
         cluster.update(|s| s.forbidden_in_namespaces = [reports()].into());
