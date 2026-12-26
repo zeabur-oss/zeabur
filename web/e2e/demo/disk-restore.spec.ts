@@ -70,6 +70,9 @@ test("the backups in an earlier place are listed, and can't be chosen", async ({
   await expect(menu).toContainText(
     "Earlier storage location s3.example.com/old-bucket, can't be restored yet",
   )
+  const earlier = menu.getByRole("group", { name: /^Earlier storage location/ })
+  await expect(earlier.getByRole("menuitem").first()).toBeDisabled()
+  await expect(menu.locator("[aria-current=true]")).toHaveCount(1)
   const items = menu.getByRole("menuitem")
   await expect(items).toHaveCount(3)
   await expect(items.last()).toBeDisabled()

@@ -1,6 +1,6 @@
 // The backups to choose from. When some are in an earlier place, each place has its heading, which
 // the design system's Select doesn't have.
-import { useId } from "react"
+import { useId, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CheckIcon from "~icons/ph/check"
 
@@ -68,26 +68,31 @@ function PlacedBackups({ label, moments, place, earlier, value, onValue }: Backu
           align="start"
           className="max-h-(--available-height) w-(--anchor-width) overflow-y-auto"
         >
-          {place ? <PlaceLabel label={t("restore.placeNow")} place={place} /> : null}
-          {moments.map((m) => (
-            <MenuItem key={m.id} onClick={() => onValue(m.id)}>
-              <span className="min-w-0 flex-1 truncate text-main">{wordsOf(m)}</span>
-              {m.id === value ? <CheckIcon aria-hidden="true" /> : null}
-            </MenuItem>
-          ))}
+          <PlaceGroup label={t("restore.placeNow")} place={place}>
+            {moments.map((m) => (
+              <MenuItem
+                key={m.id}
+                aria-current={m.id === value ? "true" : undefined}
+                onClick={() => onValue(m.id)}
+              >
+                <span className="min-w-0 flex-1 truncate text-main">{wordsOf(m)}</span>
+                {m.id === value ? <CheckIcon aria-hidden="true" /> : null}
+              </MenuItem>
+            ))}
+          </PlaceGroup>
           {earlier.map((group) => (
-            <div key={group.place}>
-              <PlaceLabel
-                label={t("restore.placeBefore")}
-                place={group.place}
-                note={t("restore.notYet")}
-              />
+            <PlaceGroup
+              key={group.place}
+              label={t("restore.placeBefore")}
+              place={group.place}
+              note={t("restore.notYet")}
+            >
               {group.moments.map((m) => (
                 <MenuItem key={m.id} disabled>
                   {wordsOf(m)}
                 </MenuItem>
               ))}
-            </div>
+            </PlaceGroup>
           ))}
         </MenuContent>
       </Menu>
@@ -95,15 +100,31 @@ function PlacedBackups({ label, moments, place, earlier, value, onValue }: Backu
   )
 }
 
-function PlaceLabel({ label, place, note }: { label: string; place: string; note?: string }) {
+interface PlaceGroupProps {
+  label: string
+  place?: string
+  note?: string
+  children: ReactNode
+}
+
+function PlaceGroup({ label, place, note, children }: PlaceGroupProps) {
   const t = useT()
+  const id = useId()
   return (
-    <div className="px-2.5 pt-2 pb-1 type-meta wrap-anywhere text-secondary">
-      {label}{" "}
-      <span className="type-mono" translate="no">
-        {place}
-      </span>
-      {note ? `${t("common.sep")}${note}` : null}
+    <div role="group" aria-labelledby={id}>
+      <div id={id} className="px-2.5 pt-2 pb-1 type-meta wrap-anywhere text-secondary">
+        {label}
+        {place ? (
+          <>
+            {" "}
+            <span className="type-mono" translate="no">
+              {place}
+            </span>
+          </>
+        ) : null}
+        {note ? `${t("common.sep")}${note}` : null}
+      </div>
+      {children}
     </div>
   )
 }

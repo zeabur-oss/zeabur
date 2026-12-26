@@ -206,11 +206,11 @@ function DiskNotes({ row }: { row: DiskRow }) {
   const t = useT()
   return (
     <>
+      {hasUnrestorable(row) ? <NotRestorable stored={row.stored} /> : null}
       {row.standing === "none" && row.projectCopy ? (
         <NoteLine>{t("dataBackups.inProject")}</NoteLine>
       ) : null}
       {row.stopped ? <NoteLine>{t("dataBackups.stopped")}</NoteLine> : null}
-      {hasUnrestorable(row) ? <NotRestorable stored={row.stored} /> : null}
     </>
   )
 }
