@@ -38,6 +38,16 @@ function pushed({ build, run }: BuildOf, image: string): boolean {
   return tag !== undefined && run.tags.includes(tag)
 }
 
+/** The run that made `image`. */
+export const madeBy = (
+  image: string,
+  builds: readonly Build[],
+  runs: readonly BuildRun[],
+): BuildOf | undefined =>
+  builds
+    .flatMap((build) => runsOf(runs, build).map((run) => ({ build, run })))
+    .find((made) => pushed(made, image))
+
 /** One history of `releases` and of the runs of `builds`. A build shows with the first release
  * that runs its image; later releases of the same image changed something else. */
 export function historyOf(

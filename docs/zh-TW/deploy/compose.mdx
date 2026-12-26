@@ -81,7 +81,7 @@ Compose 的 `ports` 不會直接開放節點的主機連接埠。在需要對外
 | `entrypoint`、`command` | 一般映像檔服務會帶入容器指令與參數。換成 operator 管理的服務後，由 operator 啟動。例如 Redis 的 `redis-server --appendonly yes` 不會帶入 Dragonfly。 |
 | 資料服務的 `ports` | 換成 operator 管理後，使用新服務的私有連線。MinIO 的 `9000` 與管理介面 `9001` 不會沿用，應用程式改連 SeaweedFS S3 端點。 |
 | 命名磁碟區 | 每個服務的每個掛載建立自己的 1 GiB 磁碟區，不搬移原資料。同名磁碟區由多服務共用的關係也會拆開。後續容量能否擴充，取決於儲存類別。 |
-| 主機路徑、Docker socket | 不會掛載。原本靠主機目錄提供的設定檔或資料，要另放進磁碟區或設定檔。 |
+| 主機路徑、Docker socket | 不會掛載。匯入後，到服務的[檔案](../configure/logs-terminal.mdx#讓檔案在重新啟動後仍然生效)新增設定檔，路徑要填容器裡的路徑。其他資料請搬到磁碟。 |
 | `depends_on` | 啟動前等待相依服務的 TCP 連接埠可連線。沒有可辨識連接埠的相依服務不會加入等待。 |
 | `healthcheck` | 略過原檢查，改以第一個連接埠的 TCP 連線作為就緒檢查，匯入後可到**設定**調整。 |
 | UDP 連接埠 | 略過。匯入建立的 Kubernetes Service 只有 TCP。 |

@@ -2252,8 +2252,8 @@ paths:
       tags:
       - members
       summary: |-
-        Removes a member's passkey or linked account. Sessions it started keep renewing until they
-        end or are signed out; your own last passkey is refused.
+        Removes a member's passkey or linked account. Sessions last authenticated with it end at
+        once. Issued access tokens work until expiry. Your own last passkey is refused.
       operationId: removeMemberCredential
       parameters:
       - name: username
@@ -2438,6 +2438,43 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/attacks":
+    get:
+      tags:
+      - projects
+      summary: |-
+        The attacks that CrowdSec saw on the project's hosts in the last 7 days, from its newest 100 in
+        the cluster. `404` when CrowdSec is not installed, `403` when the person may not run a command
+        in its Pod, `409` when CrowdSec did not give a whole answer.
+      operationId: getProjectAttacks
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectAttacks"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
           content:
             application/problem+json:
               schema:
@@ -6588,6 +6625,48 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/services/{kind}/{name}/response":
+    get:
+      tags:
+      - services
+      summary: |-
+        Asks a service's public address once and gives its status and time. The address is the first
+        host of the service's routes that is not a wildcard and not a redirect, at `/` when the service
+        serves it, else at the first path that the service serves there. `404` when there is none.
+      operationId: getServiceResponse
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: kind
+        in: path
+        description: deployment, statefulset, daemonset, job or cronjob; any case
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteResponse"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/services/{kind}/{name}/rollout":
     get:
       tags:
@@ -8456,6 +8535,29 @@ components:
           items:
             $ref: "#/components/schemas/Applied"
           description: The objects, in the order written.
+    AttackedHost:
+      type: object
+      description: The attacks on one host.
+      required:
+      - host
+      - blocked
+      - recorded
+      - latest
+      properties:
+        blocked:
+          type: integer
+          description: How many addresses attacked it and were blocked.
+          minimum: 0
+        host:
+          type: string
+          description: The host, as the project's route has it.
+        latest:
+          $ref: "#/components/schemas/LatestAttack"
+          description: The newest attack.
+        recorded:
+          type: integer
+          description: "How many other addresses attacked it: CrowdSec only recorded them."
+          minimum: 0
     Attribution:
       type: object
       description: The resolved ownership of one resource.
@@ -10113,6 +10215,56 @@ components:
             type: string
             enum:
             - data
+      - type: object
+        description: Keep one file across restarts.
+        required:
+        - workload
+        - container
+        - path
+        - content
+        - secret
+        - op
+        properties:
+          container:
+            type: string
+            description: The container that reads it.
+          content:
+            $ref: "#/components/schemas/FileContent"
+            description: The file's bytes.
+          op:
+            type: string
+            enum:
+            - keepFile
+          path:
+            type: string
+            description: Its absolute path.
+          secret:
+            type: boolean
+            description: Keep it in a Secret.
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The service.
+      - type: object
+        description: Stop mounting a file kept through Files.
+        required:
+        - workload
+        - container
+        - path
+        - op
+        properties:
+          container:
+            type: string
+            description: The container that reads it.
+          op:
+            type: string
+            enum:
+            - stopKeepingFile
+          path:
+            type: string
+            description: Its absolute path.
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The service.
       - allOf:
         - $ref: "#/components/schemas/AddDomainChange"
           description: Route a new hostname to a workload.
@@ -16039,6 +16191,25 @@ components:
       enum:
       - zeabur
       - zeabur-catalog
+    FileContent:
+      oneOf:
+      - type: object
+        description: UTF-8 text.
+        required:
+        - text
+        properties:
+          text:
+            type: string
+            description: UTF-8 text.
+      - type: object
+        description: Binary content in standard base64.
+        required:
+        - base64
+        properties:
+          base64:
+            type: string
+            description: Binary content in standard base64.
+      description: Text or base64-encoded file contents.
     FileEntry:
       type: object
       description: One entry of a folder.
@@ -16368,6 +16539,20 @@ components:
             the pod's spec says.
     Fill:
       oneOf:
+      - type: object
+        description: The file contents from a secret keepFile change.
+        required:
+        - change
+        - type
+        properties:
+          change:
+            type: integer
+            description: Index in the request.
+            minimum: 0
+          type:
+            type: string
+            enum:
+            - keptFile
       - type: object
         description: The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
         required:
@@ -18333,6 +18518,20 @@ components:
             type: string
           propertyNames:
             type: string
+    LatestAttack:
+      type: object
+      description: The newest attack on a host.
+      required:
+      - scenario
+      - at
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When CrowdSec reported it.
+        scenario:
+          type: string
+          description: The scenario it matched (`crowdsecurity/http-probing`).
     LeaderLease:
       type: object
       description: A component's leader lease in `kube-system`.
@@ -19613,7 +19812,7 @@ components:
             - string
             - "null"
             format: date-time
-            description: "The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use."
+            description: "The latest sign-in Zeabur Identity knows of: from stored grants and recorded last use."
           linked:
             type: array
             items:
@@ -19646,7 +19845,7 @@ components:
             description: Admin or member.
           sessions:
             type: integer
-            description: Signed-in sessions (grants) that can still renew.
+            description: Stored grants, including sessions that can no longer renew.
             minimum: 0
           username:
             type: string
@@ -19824,6 +20023,11 @@ components:
           - string
           - "null"
           description: "The claim: the PVC's name, or for a StatefulSet's claim template the template's name."
+        keptOriginal:
+          type:
+          - boolean
+          - "null"
+          description: A file kept in Files. True when a replica had a file here before the mount.
         kind:
           type: string
           description: |-
@@ -20497,6 +20701,11 @@ components:
         canReadLogs:
           type: boolean
           description: The person may read logs.
+        dataStore:
+          oneOf:
+          - $ref: "#/components/schemas/DataStore"
+            description: The data store it runs, which decides the icon too.
+          - type: "null"
         elsewhere:
           type: boolean
           description: A replica runs on another node.
@@ -23995,6 +24204,29 @@ components:
           - $ref: "#/components/schemas/AccountRole"
             description: Your role; absent when your rights there could not be read.
           - type: "null"
+    ProjectAttacks:
+      type: object
+      description: The attacks of the last 7 days on a project's hosts.
+      required:
+      - id
+      - hosts
+      properties:
+        hosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttackedHost"
+          description: The hosts that were attacked, by name.
+        id:
+          type: string
+          description: "`projects/{project}/attacks`."
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: >-
+            When the oldest attack read was, when there are more in the 7 days than were
+            read.
     ProjectBackups:
       type: object
       description: A project's backups across providers.
@@ -25073,6 +25305,7 @@ components:
       - works
       - waiting
       - stopped
+      - notUnderstood
       - "off"
       - unknown
     Provenance:
@@ -27120,6 +27353,7 @@ components:
       - minimum
       - maximum
       - triggers
+      - queue
       - state
       properties:
         idle:
@@ -27144,6 +27378,9 @@ components:
         name:
           type: string
           description: The `ScaledObject`'s name.
+        queue:
+          type: boolean
+          description: Whether a trigger counts the work that waits in a queue.
         state:
           $ref: "#/components/schemas/ScalingState"
           description: Whether it works.
@@ -27152,6 +27389,15 @@ components:
           items:
             $ref: "#/components/schemas/ScaleTrigger"
           description: What asks for replicas, as the object has them.
+        waiting:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: >-
+            The work that waits in its queues; absent when it is not known, such as at zero
+            replicas.
+          minimum: 0
         workload:
           $ref: "#/components/schemas/WorkloadRef"
           description: The workload.
@@ -28656,6 +28902,52 @@ components:
         teams:
           $ref: "#/components/schemas/Teams"
           description: How many teams share the cluster.
+    SiteFailure:
+      type: string
+      description: Why a site did not answer.
+      enum:
+      - timeout
+      - refused
+      - certificate
+      - other
+    SiteResponse:
+      type: object
+      description: |-
+        What a service's public address answered.
+
+        It is the answer of `url`. A proxy in front of the cluster, or a route that Zeabur does not see,
+        may answer in place of the service.
+
+        Without `status` and `failed`, nothing was measured: Zeabur does not connect to its address, the
+        proxy that Zeabur uses did not, or Zeabur does not know whether it is served over HTTPS.
+      required:
+      - id
+      - url
+      properties:
+        failed:
+          oneOf:
+          - $ref: "#/components/schemas/SiteFailure"
+            description: Why there was no answer.
+          - type: "null"
+        id:
+          type: string
+          description: "`projects/<project>/services/<kind>/<name>/response`."
+        seconds:
+          type:
+          - number
+          - "null"
+          format: double
+          description: The seconds until the answer began, connection included. Present with `status`.
+        status:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The HTTP status. A redirect is not followed.
+          minimum: 0
+        url:
+          type: string
+          description: The URL that was asked.
     SnapshotKeys:
       type: object
       description: >-
@@ -31685,14 +31977,6 @@ components:
           items:
             $ref: "#/components/schemas/WorkloadRelease"
           description: Newest first. Jobs and CronJobs have none.
-        knownSince:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: |-
-            The time from which every release is listed: Kubernetes removes old ones. Absent when none
-            was removed.
     WorkloadReleasePods:
       type: object
       description: How many of a release's pods there are and how many are ready.

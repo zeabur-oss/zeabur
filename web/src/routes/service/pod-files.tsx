@@ -14,10 +14,13 @@ import { isRefusal } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import { join, nameOf, parentOf } from "@/api/paths"
 import { named } from "@/lib/named"
-import { podRuns, type Pod } from "@/model/service"
+import { useKeeping, type Keeping } from "@/routes/service/kept-file"
+import { podRuns, type Pod, type Service } from "@/model/service"
 import { ContainerFiles, SourceEditor } from "@/routes/service/container-document"
 import { containerSource } from "@/routes/service/container-source"
 import {
+  canKeep,
+  mountOf,
   markOf,
   outOfReach,
   sourceOf,
@@ -34,6 +37,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 export type FilePlace = Record<"pod" | "container" | "path" | "file", string | undefined>
 
 interface PodFilesProps {
+  service?: Service
   project: string
   /** The short name of a replica. */
   nameOf: (pod: Pod) => string
@@ -54,10 +58,13 @@ export function PodFiles(props: PodFilesProps) {
   const t = useT()
   const pods = [...props.pods.filter(podRuns), ...props.pods.filter((p) => !podRuns(p))]
   const pod = named(pods, at.pod, (p) => p.name)
-  const containers = pod ? containersOf(pod) : []
+  const containers = pod
+    ? containersOf(pod)
+    : (props.service?.containers.filter((c) => !c.init).map((c) => c.name) ?? [])
   const container = named(containers, at.container, (c) => c)
+  const keeping = useKeeping(project, props.service, container)
   const picker =
-    pods.length > 1 || containers.length > 1 || !pod || !container ? (
+    pods.length > 1 || containers.length > 1 || (pods.length > 0 && (!pod || !container)) ? (
       <ReplicaPicker
         nameOf={short}
         pods={pods}
@@ -71,24 +78,38 @@ export function PodFiles(props: PodFilesProps) {
       />
     ) : undefined
   if (!pod || !container)
-    return <NoFiles missing={missingOf(pods, pod, containers)} picker={picker} />
+    return (
+      <>
+        <NoFiles
+          missing={missingOf(pods, pod, containers)}
+          picker={picker}
+          keeping={keeping}
+          managed={props.service?.provenance.tool ?? undefined}
+        />
+        {keeping?.dialogs}
+      </>
+    )
   const running = pods.find((p) => podRuns(p) && p.name !== pod.name)
   return (
-    <Container
-      key={`${pod.name}/${container}`}
-      {...props}
-      project={project}
-      pod={pod.name}
-      container={container}
-      stopped={stoppedText(t, pods, short(pod), containers, container)}
-      running={
-        running && {
-          name: short(running),
-          open: () => onGo({ ...at, pod: running.name }),
+    <>
+      <Container
+        keeping={keeping}
+        key={`${pod.name}/${container}`}
+        {...props}
+        project={project}
+        pod={pod.name}
+        container={container}
+        stopped={stoppedText(t, pods, short(pod), containers, container)}
+        running={
+          running && {
+            name: short(running),
+            open: () => onGo({ ...at, pod: running.name }),
+          }
         }
-      }
-      picker={picker}
-    />
+        picker={picker}
+      />
+      {keeping?.dialogs}
+    </>
   )
 }
 
@@ -106,14 +127,35 @@ const missingWords = {
   container: ["files.goneContainer", "files.goneContainerBody"],
 } as const
 
+function offlineBody(t: Translate, managed?: string, keeping?: Keeping) {
+  if (managed) return t("files.keepManaged", managed)
+  if (keeping) return t("files.noReplica")
+}
+
 /** No replica runs, or the one in the address is gone and the person chooses again. */
-function NoFiles({ missing, picker }: { missing: Missing; picker: ReactNode }) {
+function NoFiles({
+  missing,
+  picker,
+  keeping,
+  managed,
+}: {
+  missing: Missing
+  picker: ReactNode
+  keeping?: Keeping
+  managed?: string
+}) {
   const t = useT()
   const [title, body] = missingWords[missing]
   return (
     <FilesFrame>
-      <Unread title={t(title)} body={t(body)} mounts={[]} onEdit={() => undefined}>
-        {missing === "notRunning" ? null : picker}
+      <Unread
+        title={t(title)}
+        body={offlineBody(t, managed, keeping) ?? t(body)}
+        mounts={[]}
+        onEdit={() => undefined}
+      >
+        {picker}
+        {missing === "notRunning" ? keeping?.offline : null}
       </Unread>
     </FilesFrame>
   )
@@ -208,8 +250,40 @@ function Framed({
   )
 }
 
+function useSourceEditor(project: string, keeping?: Keeping) {
+  const [editor, setEditor] = useState<Source>()
+  const edit = (source: Source) => {
+    const kept = keeping?.files.find(
+      (m) => m.object?.name === source.name && m.kind === source.kind,
+    )
+    if (kept) keeping?.replace(kept.mountPath, source.kind === "Secret")
+    else setEditor(source)
+  }
+  return {
+    edit,
+    editor: <SourceEditor project={project} source={editor} onClose={() => setEditor(undefined)} />,
+  }
+}
+
+function locationOf(
+  t: Translate,
+  data: Files,
+  database: boolean,
+  at: FilePlace,
+  onGo: PodFilesProps["onGo"],
+) {
+  const folder = at.path ?? startFolder(data, database)
+  const path = at.file ? join(folder, at.file) : folder
+  const go = ({ folder: next, file }: At) => onGo({ ...at, path: next, file })
+  const places = placesOf(t, data, path, (next, mount) =>
+    go(mount?.file ? { folder: parentOf(next), file: nameOf(next) } : { folder: next }),
+  )
+  return { folder, path, go, places }
+}
+
 function Container(
   props: PodFilesProps & {
+    keeping?: Keeping
     pod: string
     container: string
     /** The sentence for a replica or container that does not run. */
@@ -221,7 +295,7 @@ function Container(
   const { project, pod, container, database = false, at, picker, onTerminal, onGo } = props
   const t = useT()
   // Kept here, so the editor stays open when the replica starts or stops meanwhile.
-  const [editor, setEditor] = useState<Source>()
+  const { edit, editor } = useSourceEditor(project, props.keeping)
   const why = useGateReason()(useHereGate("openTerminal"))
   const { data, isPending, error, waiting, wait } = useFiles(project, pod, container)
   const refused = (problem: unknown) =>
@@ -239,15 +313,13 @@ function Container(
       </Framed>
     )
   const reader: ContainerPlace = { project, pod, container, via: data.reader.via ?? undefined }
-  const folder = at.path ?? startFolder(data, database)
-  const path = at.file ? join(folder, at.file) : folder
-  const go = ({ folder: next, file }: At) => onGo({ ...at, path: next, file })
-  const places = placesOf(t, data, path, (next, mount) =>
-    go(mount?.file ? { folder: parentOf(next), file: nameOf(next) } : { folder: next }),
-  )
+  const managed = props.service?.provenance.tool ?? undefined
+  const { folder, path, go, places } = locationOf(t, data, database, at, onGo)
   if (reads(data) && !outOfReach(data, path))
     return (
       <Reachable
+        keeping={props.keeping}
+        managed={managed}
         reader={reader}
         files={data}
         why={why}
@@ -262,19 +334,21 @@ function Container(
     )
   return (
     <>
-      <Framed picker={picker} places={reads(data) ? places : editable(data, places, setEditor)}>
+      <Framed picker={picker} places={reads(data) ? places : editable(data, places, edit)}>
         <Unreachable
           files={data}
           reader={reader}
           places={places}
+          keeping={props.keeping}
+          managed={managed}
           stopped={props.stopped}
           running={props.running}
-          onEdit={setEditor}
+          onEdit={edit}
         >
           <DebugOffer place={reader} files={data} waiting={waiting} onWaiting={wait} />
         </Unreachable>
       </Framed>
-      <SourceEditor project={project} source={editor} onClose={() => setEditor(undefined)} />
+      {editor}
     </>
   )
 }
@@ -292,6 +366,8 @@ const editable = (files: Files, places: Place[], onEdit: (source: Source) => voi
 
 /** Why the folder cannot be read, and what helps. */
 function Unreachable({
+  keeping,
+  managed,
   files: { reader: by, mounts },
   reader,
   places,
@@ -300,6 +376,8 @@ function Unreachable({
   children,
   onEdit,
 }: {
+  keeping?: Keeping
+  managed?: string
   files: Files
   reader: ContainerPlace
   places: Place[]
@@ -314,11 +392,16 @@ function Unreachable({
     return (
       <Unread
         title={by.reason ? t("files.stoppedWhy", stopped, by.reason) : stopped}
-        body={t(mounts.some(sourceOf) ? "files.stoppedSources" : "files.stoppedBody")}
-        mounts={mounts}
+        body={
+          offlineBody(t, managed, keeping) ??
+          t(mounts.some(sourceOf) ? "files.stoppedSources" : "files.stoppedBody")
+        }
+        mounts={mounts.filter((m) => !keeping?.files.some((f) => f.mountPath === m.path))}
         running={running}
         onEdit={onEdit}
-      />
+      >
+        {keeping?.offline}
+      </Unread>
     )
   if (by.kind === "none")
     return (
@@ -351,7 +434,31 @@ function Unreachable({
   )
 }
 
+function withKeeping(
+  source: FileSource,
+  mounts: Mount[],
+  folder: string,
+  t: Translate,
+  managed?: string,
+  keeping?: Keeping,
+): FileSource {
+  if (managed)
+    return {
+      ...source,
+      note: (path) =>
+        canKeep(mountOf(mounts, path)) ? t("files.keepManaged", managed) : source.note(path),
+    }
+  if (!keeping) return { ...source }
+  return {
+    ...source,
+    stopKeeping: keeping.stop,
+    newFile: canKeep(mountOf(mounts, folder)) ? (path) => keeping.add(path, source) : undefined,
+  }
+}
+
 function Reachable({
+  keeping,
+  managed,
   reader,
   files,
   why,
@@ -363,6 +470,8 @@ function Reachable({
   renderProblem,
   onGo,
 }: {
+  keeping?: Keeping
+  managed?: string
   reader: ContainerPlace
   files: Files
   why?: string
@@ -376,19 +485,34 @@ function Reachable({
 }) {
   const t = useT()
   const { pod, container, project } = reader
-  const source: FileSource = containerSource(t, reader, files, {
+  const source = containerSource(t, reader, files, {
     why,
     database,
     openTerminal: onTerminal && ((folder) => onTerminal({ pod, container }, folder)),
   })
-  const open = useMemo(() => ({ project, mounts: files.mounts }), [project, files.mounts])
+  const open = useMemo(
+    () => ({ project, mounts: files.mounts, keeping }),
+    [project, files.mounts, keeping],
+  )
   return (
     <ContainerFiles value={open}>
+      {keeping?.files
+        .filter(
+          (m) => !files.mounts.some((p) => p.path === m.mountPath && p.object === m.object?.name),
+        )
+        .map((m) => (
+          <div key={m.mountPath} className="flex flex-wrap items-center gap-2 pb-2 text-sm">
+            <span className="wrap-anywhere">{t("files.notHere", m.mountPath)}</span>
+            <Button variant="outline" size="sm" onClick={keeping.stop(m.mountPath)?.run}>
+              {keeping.stop(m.mountPath)?.label}
+            </Button>
+          </div>
+        ))}
       {reader.via ? (
         <p className="px-1 pb-3 type-meta text-secondary">{t("files.viaDebug", reader.via)}</p>
       ) : null}
       <FileManager
-        source={source}
+        source={withKeeping(source, files.mounts, at.folder, t, managed, keeping)}
         at={at}
         places={places}
         placesTitle={t("files.places")}

@@ -31,7 +31,7 @@ export function weekdayName(locale: string, day: number, weekday: "long" | "shor
 
 /** A space where Han text meets a Latin word ("檢視 Secrets 需要…"). */
 export const latinStart = (text: string) => (/^[A-Za-z0-9/]/.test(text) ? " " : "")
-export const latinEnd = (text: string) => (/[A-Za-z0-9]$/.test(text) ? " " : "")
+export const latinEnd = (text: string) => (/[A-Za-z0-9/]$/.test(text) ? " " : "")
 
 /** What happened to a subject ("redis keeps restarting"), or alone without one ("Keeps restarting"). */
 export const didEn = (what: string) => (subject: string) =>

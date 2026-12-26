@@ -43,21 +43,14 @@ css=0
 for f in $entry_css; do css=$((css + $(brotli_size "$f"))); done
 check "first-load CSS" "$css" 24576
 
-# The charts of a service page (shadcn/ui's Chart, Recharts) load on their own once it shows
-# history, never with the first page: Recharts in a chunk the pages share, and each page's own.
-shared=0
-for f in "$dist"/assets/chart-????????.js; do
-  [[ -e "$f" ]] && shared=$((shared + $(brotli_size "assets/${f##*/}")))
-done
-# trend-chart also shades spans of time, such as an outage.
-for chart in trend-chart:104448 lane-chart:102400; do
-  name="${chart%%:*}"
-  charts=("$dist/assets/$name"-*.js)
-  if [[ ! -e "${charts[0]}" ]]; then
-    echo "error: no $name chunk in $dist/assets" >&2
-    status=1
-  else
-    check "$name (lazy)" "$((shared + $(brotli_size "assets/${charts[0]##*/}")))" "${chart##*:}"
-  fi
-done
+# The chart of a service page (shadcn/ui's Chart, Recharts) loads on its own once it shows
+# history, never with the first page. It draws every trend: lines, limits, marks for deployments,
+# and shaded spans of time, such as an outage.
+charts=("$dist"/assets/trend-chart-*.js)
+if [[ ! -e "${charts[0]}" ]]; then
+  echo "error: no trend-chart chunk in $dist/assets" >&2
+  status=1
+else
+  check "trend-chart (lazy)" "$(brotli_size "assets/${charts[0]##*/}")" 107520
+fi
 exit $status

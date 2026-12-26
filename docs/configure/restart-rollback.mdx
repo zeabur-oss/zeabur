@@ -83,7 +83,7 @@ A rollback counts as a deployment. **Deployments** gives the restored revision a
 </Step>
 </Steps>
 
-When a deployment is stuck, **Overview** shows a **Roll back** button to return to the last working version.
+When a new version fails, the top of the service's page shows a **Roll back** button to return to the last working version.
 
 How far back you can roll back depends on the workload's `revisionHistoryLimit`, which keeps 10 revisions by default. Jobs and CronJobs don't keep releases.
 

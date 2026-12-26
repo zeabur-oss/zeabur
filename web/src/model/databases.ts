@@ -561,7 +561,7 @@ export const dbWord = (status: Schemas.ServiceStatus) => {
     case "paused":
       return `db.state.${status.word}` as const
     case "rollingOut":
-      return "db.state.progressing" as const
+      return "status.rollingOut" as const
     default:
       return "db.state.unknown" as const
   }

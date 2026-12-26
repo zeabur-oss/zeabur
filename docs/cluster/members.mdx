@@ -86,7 +86,7 @@ The link expires in 7 days and works once. The full link is shown only now. If y
 
 ### Check that they can sign in
 
-The person opens the link and adds a passkey or a password. Until they do, their row on **Members** says **Sign-in not set up** and when the link expires. Afterwards it shows their last sign-in, and says so when they have only one way to sign in. Then ask them to sign in and open a project you gave them.
+The person opens the link and chooses **Create passkey**, sets a password or links an account if a provider is available. Until they do, their row on **Members** says **Sign-in not set up** and when the link expires. Afterwards it shows their last sign-in, and says so when they have only one way to sign in. Then ask them to sign in and open a project you gave them.
 
 ![Members page listing each member's access and last sign-in](../images/shots/members-list.avif)
 
@@ -110,6 +110,10 @@ After you make a member an admin, a password, GitHub, or Google alone no longer 
 To add a backup device for a member, click the member, then click **Create link** next to **Add a device**. The link works once. It expires in 24 hours, or in 7 days if the person has no way to sign in yet. Their passkeys and sessions stay, and an earlier link that wasn't used stops working.
 
 If a device is lost or stolen, click **Reset sign-in** next to **Device lost or stolen**. This removes their passkeys, linked accounts, password, and sessions, then gives you a new link to send them. No one can sign in to the account until someone opens that link. A device that is already signed in can keep working for up to 10 minutes.
+
+Removing a passkey or linked account ends the sessions that last used it. Apps can still use an access token for up to 10 minutes.
+
+**Reset sign-in** cancels invitations from **Members**. If the person also has an unused link from `zeabur-identityctl setup-link`, use `zeabur-identityctl setup-link --username <name> --reset` instead to cancel both kinds of link and issue a new one.
 
 ![Reset sign-in dialog, listing what is removed](../images/shots/members-reset.avif)
 

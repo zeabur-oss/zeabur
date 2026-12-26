@@ -2,7 +2,15 @@ import { useRef, useState, type DragEvent } from "react"
 import { toast } from "sonner"
 
 import type { Listed } from "@/api/file-pages"
+import { parentOf, within } from "@/api/paths"
 import { useT } from "@/i18n"
+
+export function canDrop(entries: readonly Listed[], folder: string) {
+  return (
+    !entries.some((e) => e.folder && within(folder, e.path)) &&
+    entries.some((e) => parentOf(e.path) !== folder)
+  )
+}
 
 const MOVED = "application/x-zeabur-files"
 
@@ -30,6 +38,8 @@ export function useDropping({
   const t = useT()
   const [over, setOver] = useState<string>()
   const moving = useRef<Listed[]>([])
+  const accepts = (event: DragEvent, folder: string) =>
+    takes(folder) && (!event.dataTransfer.types.includes(MOVED) || canDrop(moving.current, folder))
   const carries = ({ dataTransfer: { types } }: DragEvent) =>
     types.includes(MOVED) || types.includes("Files")
   return {
@@ -42,7 +52,10 @@ export function useDropping({
         event.dataTransfer.effectAllowed = "move"
         event.dataTransfer.setData(MOVED, "")
       },
-      onDragEnd: () => setOver(undefined),
+      onDragEnd: () => {
+        moving.current = []
+        setOver(undefined)
+      },
     }),
     onto: (folder: string) => ({
       onDragOver: (event: DragEvent) => {
@@ -50,7 +63,7 @@ export function useDropping({
         // Also where nothing may be put, so that the browser does not open the file.
         event.preventDefault()
         event.stopPropagation()
-        const taken = takes(folder)
+        const taken = accepts(event, folder)
         if (!taken) event.dataTransfer.dropEffect = "none"
         setOver(taken ? folder : undefined)
       },
@@ -63,7 +76,7 @@ export function useDropping({
         event.preventDefault()
         event.stopPropagation()
         setOver(undefined)
-        if (!takes(folder)) return
+        if (!accepts(event, folder)) return
         if (event.dataTransfer.types.includes(MOVED)) return onMove(moving.current, folder)
         const { files, folders } = dropped(event.dataTransfer)
         if (folders) toast.info(t("files.foldersLeftOut"))
