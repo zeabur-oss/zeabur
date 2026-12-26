@@ -165,6 +165,10 @@ export function GatedMenuItem({
         {children}
       </MenuItem>
     )
+  return <DisabledMenuItem reason={reason}>{children}</DisabledMenuItem>
+}
+
+export function DisabledMenuItem({ reason, children }: { reason: string; children: ReactNode }) {
   return (
     <MenuItem disabled>
       <span className="flex min-w-0 flex-col gap-0.5">

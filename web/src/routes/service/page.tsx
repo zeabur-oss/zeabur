@@ -249,6 +249,7 @@ function ServiceView({
   const setRequests = (change: RequestSearch) =>
     void navigate({ search: (now) => ({ ...now, ...change }), replace: true })
   const unreadable = data.errors
+  const refusedPods = refusedAmong(unreadable, ["pods"])
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
   const draft = useDraftState()
@@ -373,7 +374,12 @@ function ServiceView({
         />
       </div>
     ),
-    files: () => <FilesTab project={project} service={service} at={at} onGo={openFiles} />,
+    files: () =>
+      !service.pods.length && refusedPods.length ? (
+        <UnreadKinds errors={refusedPods} />
+      ) : (
+        <FilesTab project={project} service={service} at={at} onGo={openFiles} />
+      ),
     settings: () => (
       <SettingsTab
         project={project}

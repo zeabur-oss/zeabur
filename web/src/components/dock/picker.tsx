@@ -14,6 +14,7 @@ import { GateNote, useClusterAdmin, useGate } from "@/components/gate"
 import { useOpenTerminal } from "@/components/open-terminal"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { refusedAmong, UnreadKinds } from "@/components/refused"
 import { nodeReady, serverState } from "@/components/server-state"
 import { ServiceIcon } from "@/components/service-icon"
 import { plainReason, StatusDot } from "@/components/status"
@@ -113,6 +114,7 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
   const view = useQuery(projectQuery(project))
   const databases = useQuery(databasesQuery(project))
   const tools = useTools(project)
+  const refusedPods = refusedAmong(view.data?.errors ?? [], ["pods"])
   const places = terminalPlaces(view.data, databases.data?.items ?? [])
   const { choice, choose } = useChoice(places, !!tools, servers)
   if (view.isPending)
@@ -136,7 +138,9 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
         {[view, databases]
           .map(unreadWhy)
           .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
-        {choice || view.data ? (
+        {choice?.kind === "place" && !choice.place.pods.length && refusedPods.length ? (
+          <UnreadKinds errors={refusedPods} />
+        ) : choice || view.data ? (
           <Chosen project={project} choice={choice} tools={tools?.pods ?? []} />
         ) : null}
       </PlacePanel>

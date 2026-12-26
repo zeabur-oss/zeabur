@@ -10,6 +10,7 @@ import { saidEdit, useHold, type SaidEdit } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
+import { refusedAmong, UnreadKinds } from "@/components/refused"
 import { StartFields } from "@/components/start-fields"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
@@ -42,7 +43,10 @@ const keepable = (value: string) => /^\d+$/.test(value) && Number(value) <= KEPT
 export function TaskRows({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const [adding, setAdding] = useState(false)
-  const tasks = (useQuery(projectQuery(project)).data?.services ?? []).filter(
+  const data = useQuery(projectQuery(project)).data
+  const refused = refusedAmong(data?.errors ?? [], ["cronjobs.batch"])
+  if (refused.length) return <UnreadKinds errors={refused} />
+  const tasks = (data?.services ?? []).filter(
     (s) => s.kind === "CronJob" && s.schedule?.taskOf === service.name,
   )
   return (

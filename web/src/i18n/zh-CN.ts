@@ -2161,7 +2161,8 @@ export const zhCN: Messages = {
   "projectSettings.buildInvalid": "输入大于 0 的数字。",
   "projectSettings.pauseAll": "暂停所有服务",
   "projectSettings.pauseAllHint": "服务会停止，直到你恢复运行。",
-  "projectSettings.pauseUnread": "无法读取数据库或对象存储，目前不能暂停服务。",
+  "projectSettings.pauseUnread": (what) => `无法读取${latinStart(what)}${what}，目前无法暂停服务。`,
+  "projectSettings.restartUnread": (what) => `无法读取${latinStart(what)}${what}。`,
   "projectSettings.nothingToPause": "目前没有可以暂停的服务",
   "projectSettings.pause": "暂停",
   "project.menu": "项目的其他操作",
@@ -3865,6 +3866,8 @@ export const zhCN: Messages = {
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.recordRelease": "保存部署记录",
   "add.recordNote": "保留每次部署的设置和 YAML 变更，之后可以还原到较早的版本。",
+  "add.releaseDifference": (workload, recorded) =>
+    `工作负载版本为 v${workload}，部署记录为 v${recorded}。`,
   "add.releaseVersion": (n) => `当前部署版本为 v${n}`,
   "add.releaseAction": "部署操作",
   "add.replayNote": "更新时会保留你改过的 YAML。",

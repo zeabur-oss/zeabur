@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test"
 
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 /** Fails every read of these paths of the API. */
@@ -218,6 +219,7 @@ test("one key of a secret can be chosen only once the keys are read", async ({ p
     await page.clock.runFor(10_000)
     await expect(failed(drawer)).toBeVisible()
   }).toPass()
+  await expect(drawer.getByRole("button", { name: "Review changes" })).toBeDisabled()
 })
 
 test.describe("with the kubectl terminal", () => {
@@ -237,3 +239,164 @@ test.describe("with the kubectl terminal", () => {
     await expect(drawer.getByRole("button", { name: "Move replicas" })).toBeDisabled()
   })
 })
+
+const denied = (kind: string, group = ""): Schemas.Status => ({
+  code: 403,
+  reason: "Forbidden",
+  message: "list refused",
+  details: { kind, group },
+})
+
+const postgres = denied("clusters", "postgresql.cnpg.io")
+
+test("a refused database list keeps the project and sidebar from claiming emptiness", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/default/databases", (route) =>
+    route.fulfill({
+      json: {
+        items: [],
+        errors: [postgres],
+        operators: [{ engine: "postgresql", module: "cloudnative-pg", error: postgres }],
+      },
+    }),
+  )
+  await page.goto("/projects/default")
+  await expect(page.getByRole("main")).toContainText(
+    "Viewing clusters.postgresql.cnpg.io needs more permissions.",
+  )
+  await expect(page.getByText("Couldn't read this project's services.")).toBeVisible()
+  await expect(page.getByText("No services yet")).toBeHidden()
+  await expect(page.getByRole("main")).not.toContainText("No services here")
+  await page.unrouteAll()
+  await page.reload()
+  await expect(page.getByRole("main")).toContainText("No services here")
+})
+
+const menu = (page: Page) =>
+  page.getByRole("button", { name: "More actions for this project" }).click()
+
+test("Activity distinguishes unread events from an empty fallback", async ({ page }) => {
+  await fail(page, "projects/shop/timeline", "projects/shop/events")
+  await page.clock.install()
+  await page.goto("/projects/shop")
+  await menu(page)
+  await page.getByRole("menuitem", { name: "Activity" }).click()
+  const activity = page.getByRole("dialog", { name: "Activity" })
+  await expect(async () => {
+    await page.clock.runFor(10_000)
+    await expect(failed(activity)).toBeVisible({ timeout: 500 })
+  }).toPass()
+  await expect(activity).not.toContainText("No recent events")
+  await page.route("**/api/v1/projects/shop/events", (route) =>
+    route.fulfill({ json: { items: [], totalSize: 0 } }),
+  )
+  await page.reload()
+  await menu(page)
+  await page.getByRole("menuitem", { name: "Activity" }).click()
+  await expect(activity).toContainText("No recent events")
+})
+
+async function partialProject(page: Page, error: Schemas.Status) {
+  await page.route("**/api/v1/projects/shop", async (route) => {
+    const response = await route.fetch()
+    const project: Schemas.ProjectDocument = await response.json()
+    project.errors.push(error)
+    if (error.details?.kind === "cronjobs")
+      project.services = project.services.filter((s) => s.kind !== "CronJob")
+    if (error.details?.kind === "statefulsets")
+      project.services = project.services.filter((s) => s.kind !== "StatefulSet")
+    if (error.details?.kind === "pods") for (const service of project.services) service.pods = []
+    await route.fulfill({ response, json: project })
+  })
+}
+
+test("unread schedules block Pause but leave Restart all available", async ({ page }) => {
+  await partialProject(page, denied("cronjobs", "batch"))
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings")
+  await expect(page.getByRole("tabpanel", { name: "Settings" })).toContainText(
+    "Viewing CronJobs needs more permissions.",
+  )
+  await page.goto("/projects/shop")
+  await menu(page)
+  await expect(page.getByRole("menuitem", { name: "Restart all services" })).toBeEnabled()
+  await page.goto("/projects/shop/settings")
+  await expect(page.getByRole("main")).toContainText("Couldn't read CronJobs")
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
+})
+
+for (const path of ["services/Deployment/web", "databases/mongodb/sessions"])
+  test(`Files and the terminal explain unread pods for ${path}`, async ({ page }) => {
+    await partialProject(page, denied("pods"))
+    await page.route("**/api/v1/projects/shop/databases", async (route) => {
+      const response = await route.fetch()
+      const data: Schemas.ProjectDatabases = await response.json()
+      for (const database of data.items) database.pods = []
+      await route.fulfill({ response, json: data })
+    })
+    await page.goto(`/projects/shop/${path}?tab=files`)
+    const why = "Viewing Pods needs more permissions."
+    await expect(page.getByRole("tabpanel", { name: "Files" })).toContainText(why)
+    await page
+      .getByRole("navigation", { name: "Project sections" })
+      .getByRole("button", { name: "Terminal" })
+      .click()
+    await expect(page.getByRole("region", { name: "Terminal" })).toContainText(why)
+  })
+
+test("Restart all and Pause name the missing workload kind", async ({ page }) => {
+  await partialProject(page, denied("statefulsets", "apps"))
+  await page.goto("/projects/shop")
+  await menu(page)
+  const restart = page.getByRole("menuitem", { name: /Restart all services/ })
+  await expect(restart).toBeDisabled()
+  await expect(restart).toContainText("Couldn't read StatefulSets.")
+  await page.goto("/projects/shop/settings")
+  await expect(page.getByRole("main")).toContainText("Couldn't read StatefulSets")
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
+})
+
+for (const path of ["databases", "object-storage"])
+  test(`Pause names a refused provider in ${path} but skips absent providers`, async ({ page }) => {
+    const error = path === "databases" ? postgres : denied("seaweeds", "seaweed.seaweedfs.com")
+    const provider = (failure: Schemas.Status) => {
+      const errors = failure.code === 404 ? [] : [failure]
+      return path === "databases"
+        ? {
+            items: [],
+            errors,
+            operators: [{ engine: "postgresql", module: "cloudnative-pg", error: failure }],
+          }
+        : { items: [], errors, module: "seaweedfs-operator", error: failure }
+    }
+    await page.route(`**/api/v1/projects/shop/${path}`, (route) =>
+      route.fulfill({ json: provider(error) }),
+    )
+    await page.goto("/projects/shop/settings")
+    const pause = page.getByRole("button", { name: "Pause", exact: true })
+    await expect(page.getByRole("main")).toContainText(
+      `Couldn't read ${error.details?.kind}.${error.details?.group}`,
+    )
+    await expect(pause).toBeDisabled()
+    await page.unrouteAll()
+    await partialProject(page, denied("pods"))
+    await page.route(`**/api/v1/projects/shop/${path}`, (route) => {
+      const absent = { ...error, code: 404, reason: "NotFound" }
+      return route.fulfill({ json: provider(absent) })
+    })
+    await page.reload()
+    await expect(pause).toBeEnabled()
+  })
+
+for (const failure of ["refused", "malformed"])
+  test(`a ${failure} scaling rule prevents manual scaling`, async ({ page }) => {
+    const error = denied("scaledobjects", "keda.sh")
+    const partial =
+      failure === "refused" ? { error, errors: [] } : { errors: [{ ...error, code: 422 }] }
+    await page.route("**/api/v1/projects/shop/scaling", (route) =>
+      route.fulfill({ json: { ...partial, items: [], canCreate: { allowed: true } } }),
+    )
+    await page.goto("/projects/shop/services/Deployment/web?tab=settings")
+    await expect(page.getByText(/so the number of replicas can't be changed now/)).toBeVisible()
+    await expect(page.getByRole("textbox", { name: "Replicas" })).toBeDisabled()
+  })

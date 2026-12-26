@@ -114,9 +114,10 @@ export default function UseSharedDrawer({
     variable: one.variable,
     key: one.key,
   })
+  const disabled = !name || (mode === "one" && (!!one.unread || !one.key))
   const review = () => {
     setTried(true)
-    if (!change) return
+    if (disabled || !change) return
     step.plan({
       title: t("useShared.planTitle", name, service.name),
       service: workload,
@@ -130,7 +131,7 @@ export default function UseSharedDrawer({
       onClose={onClose}
       title={t("useShared.title", service.name)}
       description={t("useShared.lead")}
-      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={!name} />}
+      footer={<ReviewFooter onCancel={onClose} onReview={review} disabled={disabled} />}
     >
       <ReviewForm onReview={review}>
         <GroupField
