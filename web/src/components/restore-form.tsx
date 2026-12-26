@@ -1,6 +1,7 @@
 // The form that restores a database or a volume: when to go back to, where to, and what happens.
 import { useState, type ReactNode } from "react"
 
+import { BackupSelect } from "@/components/backup-select"
 import { Segmented } from "@/components/bits"
 import { FormField, NameField } from "@/components/form-field"
 import { PlanDrawer, ReviewForm } from "@/components/plan/plan-drawer"
@@ -14,6 +15,7 @@ import {
   insideRange,
   restoreChoice,
   type Moment,
+  type MomentPlace,
   type RestoreChoice,
   type RestoreForm as Form,
   type TimeRange,
@@ -22,14 +24,11 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
-import { Select } from "@zeabur-oss/design-system/components/select"
 
-/** What restoring over the current files offers; a database is always restored into a new one. */
+/** The choice between a new disk and the current one. Without it the restore makes a new one. */
 interface Places {
-  /** Why a new one cannot be used, when it cannot. */
-  noNew?: string
-  /** Why the current one cannot be restored over, when it cannot. */
-  noCurrent?: string
+  newHint: string
+  currentHint: string
   /** What the person ticks before the current files are cleared. */
   understood: string
   /** What the current one waits for first; the restore cannot start while it is there. */
@@ -41,10 +40,16 @@ interface RestoreFormProps {
   /** The database or the service whose volume it is. */
   name: string
   moments: Moment[]
+  /** Where `moments` are, said when `earlier` has some in another place. */
+  place?: string
+  /** Backups that are shown and can't be chosen. */
+  earlier?: MomentPlace[]
   range?: TimeRange
   /** The backup the person chose in the list. */
   start?: string
   places?: Places
+  /** The place chosen first; a new one unless it says otherwise. */
+  into?: Form["into"]
   newName: {
     label: string
     initial: string
@@ -53,6 +58,8 @@ interface RestoreFormProps {
   }
   /** What to know before the chosen backup is restored, or the time when none is chosen. */
   note?: (backup?: string, time?: Date) => string | undefined
+  /** What the backups are read with, when that isn't how the service is backed up now. */
+  source?: ReactNode
   /** What happens, in order, for the time in words. */
   steps: (when: string, into: Form["into"], name: string) => string[]
   /** What the restored data will not have. */
@@ -100,7 +107,15 @@ export function RestoreForm(props: RestoreFormProps) {
       }
     >
       <ReviewForm onReview={start}>
-        <WhenField form={form} set={set} moments={moments} range={range} />
+        <WhenField
+          form={form}
+          set={set}
+          moments={moments}
+          place={props.place}
+          earlier={props.earlier}
+          range={range}
+        />
+        {props.source}
         {note ? <p className="type-body text-secondary">{note}</p> : null}
         {places ? <WhereField places={places} into={form.into} set={set} /> : null}
         {form.into === "new" ? (
@@ -112,8 +127,8 @@ export function RestoreForm(props: RestoreFormProps) {
             onChange={(value) => set({ name: value })}
           />
         ) : null}
-        <Steps lines={lines} missing={props.missing?.(form.into)} />
         {held}
+        <Steps lines={lines} missing={props.missing?.(form.into)} />
         {places && form.into === "current" && !held ? (
           <label className="flex items-start gap-2.5 type-body text-main">
             <Checkbox checked={form.sure} onCheckedChange={(on) => set({ sure: on === true })} />
@@ -126,11 +141,11 @@ export function RestoreForm(props: RestoreFormProps) {
   )
 }
 
-const initialForm = ({ moments, range, start, places, newName }: RestoreFormProps): Form => ({
+const initialForm = ({ moments, range, start, into, newName }: RestoreFormProps): Form => ({
   mode: range && start === undefined ? "time" : "backup",
   backup: start ?? moments[0]?.id ?? "",
   time: range?.to,
-  into: places?.noNew ? "current" : "new",
+  into: into ?? "new",
   name: newName.initial,
   sure: false,
 })
@@ -195,14 +210,18 @@ function WhenField({
   form,
   set,
   moments,
+  place,
+  earlier = [],
   range,
 }: {
   form: Form
   set: (patch: Partial<Form>) => void
   moments: Moment[]
+  place?: string
+  earlier?: MomentPlace[]
   range?: TimeRange
 }) {
-  const { t, locale } = useI18n()
+  const t = useT()
   return (
     <div className="flex flex-col gap-3">
       {range && moments.length > 0 ? (
@@ -220,15 +239,12 @@ function WhenField({
         <TimeField time={form.time} range={range} onTime={(time) => set({ time })} />
       ) : (
         <FormField label={t("restore.when")}>
-          <Select
-            size="sm"
-            className="w-full"
+          <BackupSelect
+            moments={moments}
+            place={place}
+            earlier={earlier}
             value={form.backup}
-            onValueChange={(backup) => set({ backup })}
-            items={moments.map((m) => ({
-              value: m.id,
-              label: m.at ? formatDayTime(m.at, locale) : m.id,
-            }))}
+            onValue={(backup) => set({ backup })}
           />
         </FormField>
       )}
@@ -294,17 +310,11 @@ function WhereField({
         value={into}
         onValueChange={(value) => set({ into: value as Form["into"], sure: false })}
       >
-        <RadioOption
-          value="new"
-          disabled={!!places.noNew}
-          label={t("restore.newDisk")}
-          description={places.noNew ?? t("restore.newDiskHint")}
-        />
+        <RadioOption value="new" label={t("restore.newDisk")} description={places.newHint} />
         <RadioOption
           value="current"
-          disabled={!!places.noCurrent}
           label={t("restore.currentDisk")}
-          description={places.noCurrent ?? t("restore.currentDiskHint")}
+          description={places.currentHint}
         />
       </RadioGroup>
     </div>

@@ -7,6 +7,12 @@ export interface Moment {
   at?: string
 }
 
+/** Backups in another place than the ones that can be restored. */
+export interface MomentPlace {
+  place: string
+  moments: Moment[]
+}
+
 /** The times between which any one can be restored. */
 export interface TimeRange {
   from: Date
