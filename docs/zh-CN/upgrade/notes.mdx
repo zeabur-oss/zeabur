@@ -83,6 +83,13 @@ kubectl -n kube-system get helmcharts.helm.cattle.io \
 
 如果你自己托管 Zeabur Catalog 镜像，升级时要在同一条命令里更改地址，请按照[自己托管的 Catalog](catalog-v4.mdx#自己托管的-catalog)升级。其他集群请按照[升级 Zeabur 开源版](steps.mdx)升级。
 
+如果你用 `kubectl` 应用 chart 的 YAML，或把 `identity.crds.upgrade` 设为 `false`，请先更新 Zeabur Identity 的 CRD。没有更新的话，升级后可以登录，但无法修改密码。使用 Helm、Flux 或 Argo CD 升级时，CRD 会自动更新。
+
+```sh
+helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.4.0 --untar
+kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+```
+
 两种做法都要先留快照，最后按照[升级后](steps.mdx#升级后)检查一遍。
 
 ### 升级之后

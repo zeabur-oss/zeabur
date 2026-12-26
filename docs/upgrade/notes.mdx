@@ -83,6 +83,13 @@ Without this step, the next update of Velero can drop its storage location and s
 
 If you host your own copy of Zeabur Catalog, its address changes in the same command: follow [Your own Catalog](catalog-v4.mdx#your-own-catalog). Everyone else follows [Upgrade Zeabur OSS](steps.mdx).
 
+If you apply the chart's YAML with `kubectl`, or set `identity.crds.upgrade` to `false`, update Zeabur Identity's CRDs first. Without them, people can sign in after the upgrade, but can't change their password. Helm, Flux and Argo CD update the CRDs themselves.
+
+```sh
+helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.4.0 --untar
+kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+```
+
 Either way, take the snapshot first, and finish with the checks in [After you upgrade](steps.mdx#after-you-upgrade).
 
 ### After you upgrade
