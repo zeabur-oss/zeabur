@@ -1701,7 +1701,7 @@ export const en = {
   "storage.problem.badSize": "Enter a size such as 1 GiB.",
   "storage.problem.shrinks": "A disk can grow but never shrink.",
   "storage.problem.badName": "Use lowercase letters, digits and -.",
-  "storage.problem.nameTaken": "This volume name is already in use. Choose another name.",
+  "storage.problem.nameTaken": "This name is already in use. Choose another one.",
   "storage.problem.badClaimName": "Use lowercase letters, digits, - and ., at most 253 characters.",
   "storage.problem.noClass": "Choose one, or the disk stays pending.",
   "storage.class": "Storage class",
@@ -2415,7 +2415,7 @@ export const en = {
   "pauseAll.scaled": (names: string) =>
     `Can't pause ${names} here because scaling rules control the replica count.`,
   "pauseAll.rulesUnread":
-    "Couldn't read all the scaling rules. Can't pause services together right now.",
+    "Couldn't read all the scaling rules, so services can't be paused together now.",
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again.`,
   "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here.",
@@ -3255,7 +3255,7 @@ export const en = {
   "vars.moveToSecret": "Move to a secret",
   "vars.moveBack": "Move back to the service",
   "vars.moveLead":
-    "The service will read the value from the secret. This variable still takes priority over imported values. Earlier versions of the service keep the old value. If it's a password, set a new password after the move.",
+    "The service will read the value from the secret. This variable still takes priority over an imported one with the same name. Earlier versions of the service keep the old value. If it's a password, set a new password after the move.",
   "vars.moveSecret": "Secret",
   "vars.moveNew": "New secret",
   "vars.moveNewName": "Name of the new secret",

@@ -1548,7 +1548,7 @@ export const zhCN: Messages = {
   "storage.problem.badSize": "输入容量，例如 1 GiB。",
   "storage.problem.shrinks": "只能扩容，不能缩小。",
   "storage.problem.badName": "只能用小写字母、数字和 -。",
-  "storage.problem.nameTaken": "卷名重复了，请换个名称。",
+  "storage.problem.nameTaken": "这个名称已被使用，请换一个。",
   "storage.problem.badClaimName": "只能用小写字母、数字、- 和 .，最多 253 个字符。",
   "storage.problem.noClass": "选择一个，否则磁盘会一直等待创建。",
   "storage.class": "存储类",
@@ -2191,8 +2191,9 @@ export const zhCN: Messages = {
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍会定时运行`,
   "pauseAll.scheduledHint": "要停止服务，在服务的“设置”中暂停定时。",
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不会暂停`,
-  "pauseAll.scaled": (names) => `${names}${latinEnd(names)}已启用自动扩缩，无法在这里暂停。`,
-  "pauseAll.rulesUnread": "部分自动扩缩规则读取失败，暂时无法批量暂停服务。",
+  "pauseAll.scaled": (names) =>
+    `${names}${latinEnd(names)}的副本数由自动扩缩规则控制，无法在这里暂停。`,
+  "pauseAll.rulesUnread": "无法读取所有自动扩缩规则，目前不能一次暂停所有服务。",
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暂停后会自动恢复。`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}会继续运行`,
   "pauseAll.othersHint": "这类服务无法从这里暂停。",
@@ -2937,7 +2938,7 @@ export const zhCN: Messages = {
   "vars.moveToSecret": "移到机密变量",
   "vars.moveBack": "移回服务",
   "vars.moveLead":
-    "服务会从机密变量中读取这个值，同名变量仍以这个变量为准。旧版服务里还保留着原来的值。如果是密码，移入后请换用新密码。",
+    "服务会改从机密变量中读取这个值。与导入的变量同名时，仍以这个变量为准。服务的旧版本里还保留着原来的值，如果是密码，移动后请换成新密码。",
   "vars.moveSecret": "机密变量",
   "vars.moveNew": "新的机密变量",
   "vars.moveNewName": "新机密变量的名称",
@@ -5513,7 +5514,7 @@ export const zhCN: Messages = {
     `${service}${latinEnd(service)}会优先在${latinStart(servers)}${servers}${latinEnd(servers)}运行。`,
   "confirm.servers.labels": (labels) =>
     `有${latinStart(labels)}${labels}${latinEnd(labels)}标签的服务器`,
-  "scaling.automatic": "副本数由自动扩缩规则控制，服务可能会重新启动。",
+  "scaling.automatic": "副本数由自动扩缩规则控制，服务之后可能会再次启动。",
   "scaling.unread": "无法读取自动扩缩规则，目前不能修改副本数。",
   "scaling.title": "按时段调整",
   "scaling.none": "例如上班时间多开几个副本",

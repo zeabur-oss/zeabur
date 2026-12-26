@@ -1550,7 +1550,7 @@ export const zhTW: Messages = {
   "storage.problem.badSize": "輸入容量，例如 1 GiB。",
   "storage.problem.shrinks": "只能擴充，不能縮小。",
   "storage.problem.badName": "只能用小寫字母、數字和 -。",
-  "storage.problem.nameTaken": "這個磁碟區名稱已經用過了，請換個名稱。",
+  "storage.problem.nameTaken": "這個名稱已經用過了，請換一個。",
   "storage.problem.badClaimName": "只能用小寫字母、數字、- 和 .，最多 253 個字元。",
   "storage.problem.noClass": "選擇一個，否則磁碟會一直等待建立。",
   "storage.class": "儲存類別",
@@ -2199,7 +2199,7 @@ export const zhTW: Messages = {
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不會暫停`,
   "pauseAll.scaled": (names) =>
     `${names}${latinEnd(names)}的副本數由自動擴縮規則決定，無法在這裡暫停。`,
-  "pauseAll.rulesUnread": "無法讀取所有自動擴縮規則，暫時不能一起暫停服務。",
+  "pauseAll.rulesUnread": "無法讀取所有自動擴縮規則，目前不能一次暫停所有服務。",
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暫停後會自動恢復。`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}會繼續執行`,
   "pauseAll.othersHint": "這類服務無法從這裡暫停。",
@@ -2946,7 +2946,7 @@ export const zhTW: Messages = {
   "vars.moveToSecret": "移到機密變數",
   "vars.moveBack": "移回服務",
   "vars.moveLead":
-    "服務會改從機密變數讀取這個值，仍會優先使用這個變數。舊版服務會保留原本的值。如果是密碼，移動後請換成新密碼。",
+    "服務會改從機密變數讀取這個值。和匯入的變數同名時，仍以這個變數為準。服務的舊版本還留著原本的值，如果是密碼，移動後請換成新密碼。",
   "vars.moveSecret": "機密變數",
   "vars.moveNew": "新的機密變數",
   "vars.moveNewName": "新機密變數的名稱",
@@ -5529,7 +5529,7 @@ export const zhTW: Messages = {
     `${service}${latinEnd(service)}會優先在${latinStart(servers)}${servers}${latinEnd(servers)}執行。`,
   "confirm.servers.labels": (labels) =>
     `有${latinStart(labels)}${labels}${latinEnd(labels)}標籤的伺服器`,
-  "scaling.automatic": "自動擴縮規則會決定副本數，服務可能會再啟動。",
+  "scaling.automatic": "副本數由自動擴縮規則控制，服務之後可能會再次啟動。",
   "scaling.unread": "無法讀取自動擴縮規則，目前不能修改副本數。",
   "scaling.title": "依時段調整",
   "scaling.none": "例如上班時間多開幾個副本",
