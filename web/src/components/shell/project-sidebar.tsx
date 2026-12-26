@@ -266,27 +266,35 @@ const attention = (health: Health) => health === "fail" || health === "warn"
 const health = ({ root, database }: Listed) =>
   database ? database.status.health : rootHealth(root)
 
+const listedOf = (data?: Project) =>
+  data
+    ? {
+        roots: projectRoots(data.services, data.owners ?? []),
+        services: withoutOwnedJobs(data).services,
+      }
+    : { roots: [], services: [] }
+
 // The databases are read on their own: a person may list them when the project document is
 // refused.
 function Services({ project, data }: { project: string; data?: Project }) {
   const t = useT()
   const databases = reading(useQuery(databasesQuery(project)))
-  const roots = data ? projectRoots(data.services, data.owners ?? []) : []
+  const { roots, services } = listedOf(data)
   const groups = groupListed(roots, databases.state === "known" ? databases.data.items : [])
   if (groups.length > 0)
     return (
-      <ServiceMenus
-        key={project}
-        project={project}
-        services={data ? withoutOwnedJobs(data).services : []}
-      >
+      <ServiceMenus key={project} project={project} services={services}>
         <ServiceGroups project={project} groups={groups} />
       </ServiceMenus>
     )
   if (!data || databases.state === "loading") return null
   return (
     <p className="px-2 py-1 text-xs text-tertiary">
-      {t(databases.state === "failed" ? "clusterUsage.servicesUnreadable" : "project.noServices")}
+      {t(
+        databases.state === "failed" || databases.data.errors.length
+          ? "clusterUsage.servicesUnreadable"
+          : "project.noServices",
+      )}
     </p>
   )
 }

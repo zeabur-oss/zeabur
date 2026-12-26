@@ -2438,8 +2438,12 @@ export const en = {
   "projectSettings.buildInvalid": "Enter a number above 0.",
   "projectSettings.pauseAll": "Pause all services",
   "projectSettings.pauseAllHint": "Services stop until you resume them.",
-  "projectSettings.pauseUnread":
-    "Couldn't read the databases or object storage, so the services can't be paused now.",
+  "projectSettings.pauseUnread": (what: string) =>
+    `Couldn't read ${what}, so the services can't be paused now.`,
+  "projectSettings.restartUnread": (what: string) => `Couldn't read ${what}.`,
+  "projectSettings.unreadServices": "services",
+  "projectSettings.unreadDatabases": "databases",
+  "projectSettings.unreadStores": "object storage",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -2524,8 +2528,13 @@ export const en = {
   "icon.game": "Game",
   "icon.heart": "Heart",
   "icon.briefcase": "Briefcase",
-  "objects.about": (root: string) =>
-    `${root} is made of these objects. Select one to see or edit its YAML.`,
+  "objects.traffic": "Traffic",
+  "objects.running": "Running",
+  "objects.variablesAndFiles": "Variables and files",
+  "objects.maintenance": "Maintenance page",
+  "objects.maintenanceWhy": "Shows the maintenance page to visitors",
+  "objects.allHosts": "All hosts",
+  "objects.unlinked": "No other objects are linked to this one.",
   "objects.pick": "Select a service to see the objects it is made of",
   "objects.search": "Search by name or kind, such as Ingress",
   "objects.services": "Services",
@@ -2534,9 +2543,6 @@ export const en = {
   "objects.foundOf": (kind: string, root: string) => `${kind}, part of ${root}`,
   "objects.byKind": "See all objects by kind",
   "objects.all": "All objects",
-  "objects.dashed": "Objects with a dashed border are created automatically and are read-only.",
-  "objects.path": "From the address to the replicas",
-  "objects.uses": (root: string) => `Used by ${root}`,
   "objects.list": (root: string) => `Objects of ${root}`,
   "objects.back": "Kubernetes objects",
   "objects.login": (name: string) => `Login for ${name}`,
@@ -2546,11 +2552,6 @@ export const en = {
   "objects.partOf": (root: string) => `Part of ${root}`,
   "objects.missing": "Doesn't exist",
   "objects.unknown": "Couldn't be read",
-  "objects.replicas": (n: number) => (n === 1 ? `${n} replica` : `${n} replicas`),
-  "objects.replicasWhy": (root: string) => `Each one runs a copy of ${root}`,
-  "objects.runs": (n: number) => (n === 1 ? `${n} run` : `${n} runs`),
-  "objects.runsWhy": "Records of past runs",
-  "objects.many": (n: number, kind: string) => `${n} ${kind} objects`,
   "objects.is.domain": "Domain",
   "objects.why.domain": "Sends traffic from a domain to the private address",
   "objects.is.address": "Private address",
@@ -2602,15 +2603,15 @@ export const en = {
   "objects.unplaced.unread": (what: string) =>
     `${what} couldn't be read, so its service isn't known`,
   "objects.unplacedRow": (kind: string, why: string) => `${kind}, ${why}`,
-  "objects.pointsTo": (field: string, what: string) => `${field} points to ${what}`,
-  "objects.namedIn": (holder: string, field: string) => `Named in ${field} of ${holder}`,
+  "objects.pointsTo": (field: string, what: string) => `${what}, linked through ${field}`,
+  "objects.namedIn": (holder: string, field: string) => `${holder}, linked through its ${field}`,
   "objects.relations": (n: number) => (n === 1 ? `${n} relation` : `${n} relations`),
   "objects.shared": (names: string) => `Also used by ${names}. Changes here apply there too.`,
   "objects.generated.banner": (maker: string) =>
     `Created by ${maker}, which overwrites direct changes.`,
   "objects.goTo": (what: string) => `Go to ${what}`,
   "objects.viewOnly": "Read-only",
-  "objects.hasError": "Error",
+  "objects.hasError": "Has errors",
   "objects.edited": "Edited",
   "objects.unchecked":
     "This kind's fields couldn't be read, so typos aren't marked while you type. The cluster still checks your changes before they apply.",
@@ -4361,6 +4362,8 @@ export const en = {
   "add.recordRelease": "Save deployment history",
   "add.recordNote":
     "Keep the settings and YAML edits of each deployment, so you can go back to an earlier one.",
+  "add.releaseDifference": (workload: string, recorded: string) =>
+    `v${workload} is running, but the last recorded deployment is v${recorded}.`,
   "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
   "add.releaseAction": "Deployment action",
   "add.replayNote": "An upgrade keeps the YAML edits you made.",
@@ -4903,6 +4906,7 @@ export const en = {
     `Changes haven't reached the storage location since ${at}`,
   "dbBackups.logFailed": "Changes aren't reaching the storage location",
   "dbBackups.runUnread": "Couldn't read this backup, so it's unclear whether it succeeded.",
+  "dbBackups.earlier": "This backup is in an earlier storage location.",
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.placeUnknown": "Nothing records where this backup is stored, so it can't be restored.",
@@ -4938,9 +4942,11 @@ export const en = {
   "restore.moved": (services: string, copy: string) => `Now using ${copy}: ${services}`,
   "restore.originalKept": (name: string) =>
     `${name} is kept with the original data. Delete it once you're sure`,
-  "restore.stillOriginal": (services: string) => `Still using the original data: ${services}`,
+  "restore.stillOriginal": (services: string) => `original data still used by ${services}`,
   "restore.db.create": (name: string, when: string) =>
     `${name} is created with the data as of ${when}`,
+  "restore.db.earlierKeys": (name: string) =>
+    `This backup is in an earlier storage location and is read with the current keys. The restore fails if they don't have access. ${name} isn't affected.`,
   "restore.db.unchanged": (name: string) =>
     `${name} keeps running, and the restore doesn't change its data`,
   "restore.db.check": "You check the data, then decide whether to switch",
@@ -4966,8 +4972,11 @@ export const en = {
     "Couldn't check whether the disk is in use, so you can't restore to it now.",
   "restore.volume.startAfter": (service: string) =>
     `${service} is stopped. Start it when the restore is done`,
+  "restore.db.mariaFailed": (name: string) =>
+    `The restore stopped after several attempts. ${name} is unchanged. Check the access keys of the backup location, then restore into a new database.`,
   "restore.db.unknown": (name: string) => `Couldn't confirm that ${name} has the restored data`,
-  "restore.db.unknownHint": "It may be empty. Check its data before you use it.",
+  "restore.db.unknownHint":
+    "It may be empty. Open the new database and look for your tables and recent rows. Keep the original until then.",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}.`,
   "restore.volume.create": (name: string, when: string) =>
@@ -5167,8 +5176,10 @@ export const en = {
   "db.backup.saidNewKeys": (secret: string) => `Replace the access keys in secret ${secret}.`,
   "db.backup.saidCopyKeys": (secret: string, destination: string) =>
     `Replace the access keys in secret ${secret} with the keys of ${destination}.`,
-  "db.backup.moved": (where: string) =>
-    `Earlier backups stay at ${where}. Restoring from them needs these old settings.`,
+  "db.backup.moved": (where: string) => `Earlier backups stay at ${where}.`,
+  "db.backup.movedKeys":
+    "You can restore from them without switching back, as long as the current keys can read them.",
+  "db.backup.movedCleanup": "MariaDB stops deleting old backups there until you switch back.",
   "db.backup.movedList":
     "Earlier backups leave the list within about half an hour. To restore from them, switch back to the old location and back up once, then choose a time.",
   "db.backup.movedPitr":
@@ -5193,6 +5204,8 @@ export const en = {
   "db.restored.incomplete":
     "This database may be empty or incomplete. Don't point services to it yet.",
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,
+  "db.restored.removeChecked": (name: string) =>
+    `After you have checked the data, delete ${name} if you no longer need it.`,
   "db.restored.remove": (name: string) => `When you no longer need ${name}, delete it.`,
   "db.restored.open": (name: string) => `Open ${name}`,
   "db.restored.from": (name: string, time: string) => `Restored from ${name}'s backup of ${time}`,

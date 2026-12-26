@@ -63,8 +63,9 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const containers = useEdit(now.containers)
   const before = { replicas: replicas.before, containers: containers.before }
   const values = { replicas: replicas.value, containers: containers.value }
-  // With hours, the number is part of the rule that keeps them.
-  const fixed = (compute: ComputeValues) => (rule ? { ...compute, replicas: undefined } : compute)
+  // Only a known absence of a rule permits a manual scale.
+  const manual = !rule && !unread && !loading
+  const fixed = (compute: ComputeValues) => (manual ? compute : { ...compute, replicas: undefined })
   const changes = readOnly ? [] : computeChanges(workload, fixed(before), fixed(values))
   useHold(
     "compute",
@@ -72,10 +73,10 @@ export function ComputeRows({ project, service }: { project: string; service: Se
       ? {
           changes,
           said: computeSaid(t, amount, fixed(before), fixed(values)),
-          blocked: computeValid(values) ? undefined : t("form.computeBlocked"),
+          blocked: computeValid(fixed(values)) ? undefined : t("form.computeBlocked"),
           scope: { ops: ["scale", "resources"], workload },
           applied: () => {
-            replicas.applied()
+            if (manual) replicas.applied()
             containers.applied()
           },
         }
@@ -135,7 +136,7 @@ function ReplicasRow({
   onChange: (replicas: string) => void
 }) {
   const t = useT()
-  const problem = replicasProblem(replicas)
+  const problem = unread ? undefined : replicasProblem(replicas)
   return (
     <SettingRow
       label={t("form.replicas")}

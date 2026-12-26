@@ -8882,8 +8882,9 @@ components:
           oneOf:
           - $ref: "#/components/schemas/BackupLocation"
             description: |-
-              Where it is, for a backup of a database, from the object of the backup itself. When
-              `restoreFrom` is absent, this is not where the database keeps its backups now.
+              Where it is, for a backup of a database, from the object of the backup itself. A restore
+              reads it there. When `restoreFrom` is absent, this is not where the database keeps its
+              backups now, and its operator restores from that place only.
           - type: "null"
         locationUnknown:
           type: boolean
@@ -15106,7 +15107,7 @@ components:
           - integer
           - "null"
           format: int32
-          description: Current release revision, when the project keeps release records.
+          description: Active revision in the release index, used for upgrades and restores.
           minimum: 0
         releaseUnreadable:
           type: boolean
@@ -15126,6 +15127,13 @@ components:
         template:
           type: string
           description: The template's id (`miniflux`).
+        workloadRevision:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Revision on the workload, preferring the template's main workload.
+          minimum: 0
     DeployedTemplates:
       type: object
       description: The templates of Zeabur Catalog deployed in a project.
