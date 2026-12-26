@@ -14,7 +14,18 @@ test("the backups of a project are a tab with an address, and each row has one a
   await expect(page).toHaveURL(/\/projects\/shop\/data\?tab=backups$/)
   // The Disks tab's table can still be there while the new tab loads.
   const table = main(page).getByRole("tabpanel", { name: "Backups" }).getByRole("table")
-  await expect(table.getByRole("row", { name: /old-uploads/ })).toContainText("No backup")
+  const disk = table.getByRole("row", { name: /old-uploads/ })
+  await expect(disk).toContainText("Included in the project backup")
+  await expect(disk).toContainText("No separate disk backup")
+  const schedule = table.getByRole("row", { name: /redis/ }).getByText(/^Every day at/)
+  await expect(schedule).toBeVisible()
+  const daily = await schedule.innerText()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(
+    main(page).getByText(daily, { exact: true }).filter({ visible: true }).first(),
+  ).toBeVisible()
+  await expect(main(page).getByRole("button", { name: "Start backups old-uploads" })).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 900 })
   await expect(table.getByRole("button", { name: /^Restore/ })).not.toHaveCount(0)
 
   await table.getByRole("button", { name: "Start backups old-uploads" }).click()

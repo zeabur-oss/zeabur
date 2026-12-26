@@ -1,9 +1,9 @@
 // Cluster → Disks: which server runs out of space, and which disks are on it.
-import { useQuery } from "@tanstack/react-query"
+import { hashKey, useQuery } from "@tanstack/react-query"
 import { Link, useNavigate, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { isUnread, shownData, type Schemas } from "@/api/client"
+import { toProblem, isUnread, shownData, type Schemas } from "@/api/client"
 import { clusterDisksQuery, nodesQuery, projectsQuery } from "@/api/queries"
 import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
@@ -42,13 +42,20 @@ const nameOf = (shown: Parameters<typeof diskName>[0]) => diskName(shown, servic
 
 function Disks() {
   const nodes = useQuery(nodesQuery)
-  const disks = shownData(useQuery(clusterDisksQuery))?.disks
+  const query = useQuery(clusterDisksQuery)
+  const disks = shownData(query)?.disks
   const navigate = useNavigate({ from: "/cluster/disks" })
   const servers = serverDisks(nodes.data?.items ?? [])
   const choose = (server: string) => {
     void navigate({ search: (s) => ({ ...s, server, withoutPod: undefined }), replace: true })
     document.getElementById("disk-all")?.scrollIntoView({ block: "start" })
   }
+  if (
+    isUnread(nodes) &&
+    isUnread(query) &&
+    hashKey([toProblem(nodes.error)]) === hashKey([toProblem(query.error)])
+  )
+    return <Problem error={query.error} />
   const chooses = servers.length > 1 && !unreadError(disks)
   return (
     <>
@@ -172,11 +179,16 @@ function Unread({ read }: { read: Schemas.ClusterDisks }) {
 /** For someone who may not list the disks of every project at once: the way to each project's. */
 function ByProject() {
   const t = useT()
-  const projects = readable(useQuery(projectsQuery).data?.items ?? []).filter((p) => p.adopted)
+  const query = useQuery(projectsQuery)
+  const projects = readable(shownData(query)?.items ?? []).filter((p) => p.adopted)
   return (
     <>
       <p className="type-body text-secondary">{t("disk.cluster.refused")}</p>
-      {projects.length > 0 ? (
+      {isUnread(query) ? (
+        <Problem error={query.error} />
+      ) : query.isPending ? (
+        <LoadingRows label={t("common.loading")} rows={2} />
+      ) : projects.length > 0 ? (
         <Section id="disk-projects" title={t("disk.cluster.byProject")}>
           <FoldedRows items={projects} limit={PROJECTS} keyOf={(project) => project.name}>
             {(project) => (

@@ -8,7 +8,7 @@ import ListMagnifyingGlassIcon from "~icons/ph/list-magnifying-glass"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import TrashIcon from "~icons/ph/trash"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { DnsHint } from "@/components/domain-setup"
 import { useGate, useGateReason } from "@/components/gate"
 import { Group } from "@/components/group"
@@ -55,7 +55,10 @@ export function DomainPage(props: Props) {
   const { project, service, network, entry, staged, suffixes } = props
   const t = useT()
   const planner = usePlanner(project)
-  const state = useDomainStates(project, service, [entry], props.shown).of(entry)
+  const domains = useDomainStates(project, service, [entry], props.shown)
+  const result = domains.of(entry)
+  const unread = isUnread(domains.trace)
+  const state = unread ? { ...result, route: undefined, waiting: undefined } : result
   const [range, setRange] = useState<UptimeRange>("7d")
   const owner = routesOf(network, service).find((r) => r.name === entry.ingress)
   const { host } = entry
@@ -71,14 +74,7 @@ export function DomainPage(props: Props) {
         {t("tab.networking")}
       </Link>
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="type-title wrap-anywhere text-main" translate={host ? "no" : undefined}>
-            {host ?? t("net.anyHost")}
-          </h2>
-          <p className="flex flex-wrap gap-x-3 text-xs text-secondary empty:hidden">
-            <Targets entry={entry} endpoints={endpointsOf(network, service)} />
-          </p>
-        </div>
+        <DomainTitle entry={entry} network={network} service={service} />
         <div className="flex shrink-0 items-center gap-2">
           {url ? (
             <a
@@ -106,6 +102,7 @@ export function DomainPage(props: Props) {
       ) : null}
       <DomainStatus
         shown={props.shown}
+        unread={unread}
         project={project}
         service={service}
         host={host}
@@ -136,6 +133,21 @@ export function DomainPage(props: Props) {
         />
       ) : null}
       {planner.dialog}
+    </div>
+  )
+}
+
+function DomainTitle({ entry, network, service }: Pick<Props, "entry" | "network" | "service">) {
+  const t = useT()
+  const { host } = entry
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <h2 className="type-title wrap-anywhere text-main" translate={host ? "no" : undefined}>
+        {host ?? t("net.anyHost")}
+      </h2>
+      <p className="flex flex-wrap gap-x-3 text-xs text-secondary empty:hidden">
+        <Targets entry={entry} endpoints={endpointsOf(network, service)} />
+      </p>
     </div>
   )
 }

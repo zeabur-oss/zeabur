@@ -238,6 +238,7 @@ function Installed({
   const [editing, setEditing] = useState<Editing>()
   const cause = causeOf(data, projects.rows, projects.live.isSuccess)
   const step = useStep(data, cause, onPlan, setEditing)
+  const denied = [gate, restoreGate].flatMap((g) => (g.open ? [] : [t(`gate.action.${g.action}`)]))
   const unreadable = unreadableObjects(data)
   const stopped = !["ok", "running", "waiting", "data", "unknown"].includes(cause.kind)
   return (
@@ -254,6 +255,9 @@ function Installed({
           <RefusedKinds errors={data.errors} />
         </CauseCard>
       )}
+      {denied.length > 0 ? (
+        <p className="type-meta text-secondary">{t("gate.askCluster", t("common.list", denied))}</p>
+      ) : null}
       <ProjectRestores data={data} gate={restoreGate} onPlan={onPlan} />
       <ProjectsSection
         projects={projects}

@@ -25765,6 +25765,13 @@ components:
         id:
           type: string
           description: "`projects/{project}/usage`."
+        maxMemoryLimitBytes:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: The smallest container memory maximum in bytes, omitted when unknown or unset.
+          minimum: 0
         pods:
           $ref: "#/components/schemas/Listed_PodUsage"
           description: |-

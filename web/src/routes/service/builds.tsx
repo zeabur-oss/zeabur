@@ -93,6 +93,7 @@ export function SourceSection({
           waiting={waiting}
         />
         <Row
+          stackActions
           title={title}
           facts={[
             several ? container : null,
@@ -154,15 +155,25 @@ function builtBy(t: Translate, builder: string | null | undefined) {
   return t("builds.builtWith", method ? t(`add.method.${method}`) : builder)
 }
 
+export function RepositoryName({ url }: { url: string }) {
+  return (
+    <span className="type-mono" title={url} translate="no">
+      {url.replace(/^https?:\/\//, "")}
+    </span>
+  )
+}
+
 /** The repository or the uploaded folder, and the branch or the digest of what was built. */
 function sourceOf(t: Translate, build: Build) {
   if (build.archive)
     return { title: t("builds.sourceUpload"), digest: shortSha(build.archiveDigest) }
   const branch = branchOf(build)
   return {
-    title: (
-      <span className="type-mono" title={build.gitUrl ?? undefined} translate="no">
-        {build.gitUrl?.replace(/^https?:\/\//, "") ?? build.name}
+    title: build.gitUrl ? (
+      <RepositoryName url={build.gitUrl} />
+    ) : (
+      <span className="type-mono" translate="no">
+        {build.name}
       </span>
     ),
     branch: branch ? t("builds.onBranch", branch) : t("builds.defaultBranch"),
