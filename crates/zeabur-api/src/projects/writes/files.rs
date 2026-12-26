@@ -85,7 +85,7 @@ pub(super) async fn modes(
 ///
 /// Kubernetes gives the mounted file to root. So the bits of an owner or a group that isn't root
 /// go to everyone, or the program could not read its own file.
-fn mounted_mode(rights: &Rights) -> i32 {
+const fn mounted_mode(rights: &Rights) -> i32 {
     let mut mode = rights.mode & 0o777;
     if rights.owner != 0 {
         mode |= (rights.mode >> 6) & 0o5;
@@ -128,7 +128,10 @@ pub(super) fn fill(
             .iter_mut()
             .find(|op| op["op"] == "add" && op["path"] == "/data/file")
             .and_then(|op| op.get_mut("value")),
-        _ => None,
+        Write::MergePatch { .. }
+        | Write::Delete { .. }
+        | Write::Apply { .. }
+        | Write::EphemeralContainers { .. } => None,
     }
     .ok_or_else(invalid)?;
     *slot = STANDARD
