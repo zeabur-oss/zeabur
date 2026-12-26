@@ -66,7 +66,7 @@ test("a domain's page has every setting, by keyboard on a phone", async ({ page 
   for (const name of [
     "HTTPS certificate",
     "Redirect",
-    "Password",
+    "Password protection",
     "Allowed IP addresses",
     "Error page",
   ])
@@ -92,7 +92,7 @@ test("a setting waits in the draft and is taken back on its row", async ({ page 
   await drawer.getByRole("button", { name: "Generate" }).click()
   await expect(drawer.getByRole("textbox", { name: "Password" })).not.toHaveValue("")
   await drawer.getByRole("button", { name: "Add to changes" }).click()
-  await expect(access).toContainText("Visitors enter a password")
+  await expect(access).toContainText("Visitors need a password")
   await expect(access).toContainText("Changed")
   await access.getByRole("button", { name: "Undo Password" }).click()
   await expect(access).not.toContainText("Changed")
@@ -110,7 +110,7 @@ test("an allow list without the person's own address says so", async ({ page }) 
   const first = drawer.getByRole("textbox", { name: "IP address 1" })
   await expect(first).toHaveValue("198.51.100.24")
   await first.fill("203.0.113.0/24")
-  await expect(drawer).toContainText("Your address 198.51.100.24 isn't in the list")
+  await expect(drawer).toContainText("Your current IP 198.51.100.24 isn't in the list")
   await drawer.getByRole("button", { name: "Add my address" }).click()
   await expect(drawer.getByRole("textbox", { name: "IP address 2" })).toHaveValue("198.51.100.24")
   await expect(drawer).not.toContainText("isn't in the list")

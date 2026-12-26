@@ -41,12 +41,12 @@ export const en = {
   "desktop.sourceFile": "File",
   "desktop.sourceRemove": (name: string) => `Remove ${name}`,
   "desktop.sourceMissing": "File not found",
-  "desktop.sourceError": "Can't read this file",
+  "desktop.sourceError": "Couldn't read this file",
   "desktop.addSource": "Add a source",
   "desktop.addFiles": "Choose files",
   "desktop.firstTitle": "No kubeconfig yet",
   "desktop.firstBody": (path: string) =>
-    `Zeabur reads ${path} by default. Add a kubeconfig file to get started.`,
+    `Zeabur Desktop reads ${path} by default. Add a kubeconfig file to get started.`,
   "desktop.colContext": "Context",
   "desktop.colServer": "Server",
   "desktop.colUser": "User",
@@ -64,14 +64,14 @@ export const en = {
   "desktop.update.check": "Check for updates",
   "desktop.update.checking": "Checking for updates…",
   "desktop.update.available": (version: string) => `Update to ${version}`,
-  "desktop.update.title": (version: string) => `Zeabur ${version} is available`,
+  "desktop.update.title": (version: string) => `Zeabur Desktop ${version} is available`,
   "desktop.update.current": (version: string) => `You're using ${version}.`,
   "desktop.update.install": "Update and restart",
   "desktop.update.later": "Later",
   "desktop.update.package":
     "Download the new .deb or .rpm package from the release page and install it the same way you installed this version.",
   "desktop.update.download":
-    "This copy of Zeabur can't update itself. Download the new version from the release page.",
+    "This copy of Zeabur Desktop can't update itself. Download the new version from the release page.",
   "desktop.update.openReleases": "Open the release page",
   "desktop.update.latest": (version: string) => `${version} is the latest version.`,
   "desktop.update.retry": "Try again",
@@ -97,7 +97,7 @@ export const en = {
   "desktop.shellTimeout": (shell: string) =>
     `Reading the environment variables of ${shell} took more than 10 seconds, so programs in directories that your shell startup files add to PATH may not be found`,
   "desktop.shellFix":
-    "If Zeabur can't find an exec plugin, set exec.command in the kubeconfig to the plugin's full path, such as /opt/homebrew/bin/aws.",
+    "If an exec plugin can't be found, set exec.command in the kubeconfig to the plugin's full path, such as /opt/homebrew/bin/aws.",
   "desktop.clusterOpening": (name: string) => `Opening ${name}…`,
   "desktop.clusterOpeningBody": "Connecting to the cluster with your kubeconfig.",
   "desktop.clusterFailed": (name: string) => `Couldn't open ${name}`,

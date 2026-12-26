@@ -19,12 +19,12 @@ test.beforeEach(async ({ page }) => {
 test("an expired token is renewed from its row, and its kubeconfig takes the address", async ({
   page,
 }) => {
-  await page.getByRole("button", { name: "Renew grafana" }).click()
+  await page.getByRole("button", { name: "Issue a new token for grafana" }).click()
   const token = page.getByRole("dialog", { name: "grafana" })
   await expect(token).toContainText("Programs that use this token can't connect")
-  await token.getByRole("button", { name: "Renew" }).click()
+  await token.getByRole("button", { name: "Issue new token" }).click()
   await expect(token).toContainText("Issues a new token for grafana")
-  await token.getByRole("button", { name: "Renew" }).click()
+  await token.getByRole("button", { name: "Issue new token" }).click()
 
   const shown = page.getByRole("dialog", { name: "Token for grafana" })
   const address = shown.getByRole("textbox", { name: "Kubernetes API address" })
@@ -102,7 +102,9 @@ test("the tokens open for a person who may not read the members", async ({ page 
   )
   await page.goto("/members")
   const main = page.getByRole("main")
-  await expect(main.getByRole("region", { name: "Members" })).toContainText("needs more rights")
+  await expect(main.getByRole("region", { name: "Members" })).toContainText(
+    "needs more permissions",
+  )
   await main.getByRole("tab", { name: "API tokens" }).click()
   await expect(main.getByRole("button", { name: "backup-bot" })).toBeVisible()
 })
@@ -112,9 +114,9 @@ test("rights given outside Zeabur are told apart in the token's drawer", async (
   await page.getByRole("button", { name: "grafana", exact: true }).click()
   const rights = page
     .getByRole("dialog")
-    .getByRole("region", { name: "Rights that differ from the roles" })
+    .getByRole("region", { name: "Permissions that differ from the roles" })
   // Its other projects agree with their roles, so nothing is said about them.
   await expect(rights.getByRole("listitem")).toHaveText([
-    "Can also read secret values in payments, given outside Zeabur.RoleBinding grafana-secrets",
+    "Can also read secret values in payments, granted outside Zeabur OSS.RoleBinding grafana-secrets",
   ])
 })

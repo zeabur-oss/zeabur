@@ -105,7 +105,7 @@ K3s 的工作節點也是透過 6443 加入。對網際網路關閉 6443 時，�
 
 **檢查變更**畫面不顯示 Secret 的值，你看不到的值，例如 GitHub App 的私鑰，會加密後帶到套用步驟。寫進 ConfigMap 的值仍是明文，誰能讀 ConfigMap 由 RBAC 決定。
 
-已登錄的 S3 目的地，連線資訊放在 ConfigMap，金鑰放在 Secret。Chart 讓所有登入的人讀得到目的地清單，但讀不到那些 Secret。備份選用目的地時，金鑰會複製一份到備份所在的 Namespace。之後換金鑰，[已複製的副本](../cluster/s3-destinations.mdx)也要一起更新。
+已登錄的存放位置，連線資訊放在 ConfigMap，金鑰放在 Secret。Chart 讓所有登入的人讀得到存放位置清單，但讀不到那些 Secret。備份選用存放位置時，金鑰會複製一份到備份所在的 Namespace。之後換金鑰，[已複製的副本](../cluster/s3-destinations.mdx)也要一起更新。
 
 ## 檢查變更與套用
 

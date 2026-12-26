@@ -29,7 +29,7 @@ GitHub Actions 可以替你建置映像檔，不必升級主機或另外買編�
 
 - 專案已經連結 GitHub 時，**來源**預設是 **GitHub**。在**儲存庫**搜尋並選擇儲存庫即可。
 - 還沒連結時，**儲存庫**上方會出現一行**連結 GitHub**，按下去依情況帶你走下一步：
-  - 叢集還沒有 GitHub App：帶你到**叢集** → **設定** → **從 GitHub 部署**建立 App，做法見[用 GitHub App 部署私有儲存庫](../cluster/github-app.mdx)。建立好後按**回到從 Git 部署**。
+  - 叢集還沒有 GitHub App：帶你到**叢集** → **設定** → **從 GitHub 部署**建立 App，做法見[用 GitHub App 部署私有儲存庫](../cluster/github-app.mdx)。建立好後按**返回「從 Git 部署」**。
   - App 還沒安裝到放儲存庫的帳號：在 GitHub 選帳號和儲存庫安裝，回到這個分頁後畫面會自動更新。
   - App 已經安裝，但還沒開放給這個專案：檢查變更後按**套用**，就把這個帳號開放給目前的專案。帳號不只一個時，先從選單挑帳號。
 
@@ -96,7 +96,7 @@ GitHub 上的公開儲存庫，Zeabur 開源版會自己決定怎麼建置：有
 
 表單旁的**將會建立**列出這次會建立的東西，想先看完整內容就按**檢視 YAML**。確認後按**部署**。有需要你決定的事，例如高風險或叢集的警告時，會先列出變更，等你確認才套用。
 
-接著會打開服務頁面。在**部署紀錄**分頁查看建置狀態，按**展開詳細資料**看各次建置的步驟：每個步驟花了多久、是否使用快取、哪一步失敗；展開步驟可以看它的輸出，**原始日誌**則是完整記錄。第一次建置完成前，服務的映像檔標籤是 `pending`，還沒有可執行的版本。建置結束十分鐘後，建置用的副本和日誌會一起刪除，之後只剩步驟清單，不含輸出。
+接著會打開服務頁面。在**部署紀錄**分頁查看建置狀態，按**展開詳細資訊**看各次建置的步驟：每個步驟花了多久、是否使用快取、哪一步失敗；展開步驟可以看它的輸出，**原始日誌**則是完整記錄。第一次建置完成前，服務的映像檔標籤是 `pending`，還沒有可執行的版本。建置結束十分鐘後，建置用的副本和日誌會一起刪除，之後只剩步驟清單，不含輸出。
 
 </Step>
 </Steps>
@@ -123,7 +123,7 @@ Zeabur Builder 每分鐘檢查一次分支。有新的提交時，Builder 會建
 
 服務**設定**的**來源與版本**中，**新建置完成後自動部署**預設開啟，控制的是建置完成後要不要馬上上線。
 
-要馬上建置一次，在**部署紀錄**按**重新建置**，檢查變更後套用。Zeabur Builder 會用分支最新的提交。想先確認建置結果再上線，就關閉**新建置完成後自動部署**，檢查後套用。建置成功後按**部署最新版**，檢查並套用映像檔變更。
+要馬上建置一次，在**部署紀錄**按**重新建置**，檢查變更後套用。Zeabur Builder 會用分支最新的提交。想先確認建置結果再上線，就關閉**新建置完成後自動部署**，檢查後套用。建置成功後按**部署最新映像檔**，檢查並套用映像檔變更。
 
 要改建置資料夾、Dockerfile 或建置變數，到服務**設定**的**來源與版本**，在**建置選項**那一列按**編輯**。改完直接從側邊面板檢查並套用，下次建置就會用到。
 
@@ -137,7 +137,7 @@ Zeabur Builder 每分鐘檢查一次分支。有新的提交時，Builder 會建
 
 想讓每次建置都請模型重寫 Dockerfile，例如應用程式的目錄結構改了，就開啟**每次建置都重新規劃**，再檢查並套用。開啟後每次建置都會用到 token；關閉則沿用已儲存的 Dockerfile。
 
-要讓現有服務改用 Agent，到服務**設定**的**來源與版本**，在**來源**那一列按**變更儲存庫**。在側邊面板的**建置方式**選 **Agent**，再檢查並套用。
+要讓現有服務改用 Agent，到服務**設定**的**來源與版本**，在**來源**那一列按**修改儲存庫**。在側邊面板的**建置方式**選 **Agent**，再檢查並套用。
 
 ## 用 kubectl 做同樣的事
 
@@ -288,7 +288,7 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 | **重新建置** | `kubectl -n shop annotate build web --overwrite builder.zeabur.com/rebuild="$(date -u +%Y-%m-%dT%H:%M:%SZ)"` |
 | 關閉**新建置完成後自動部署** | `kubectl -n shop annotate deployment web keel.sh/policy-` |
 | 開啟**新建置完成後自動部署** | `kubectl -n shop annotate deployment web keel.sh/policy=force` |
-| **部署最新版** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.latestImage}')"` |
+| **部署最新映像檔** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.latestImage}')"` |
 
 移除 Zeabur 開源版之後，Zeabur Builder 和 Keel 仍會繼續建置和部署，這兩個元件不需要 Zeabur 開源版。
 
@@ -299,7 +299,7 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 | **從 Git 部署**下方寫著**需要…，目前還沒安裝** | 點這行字，照視窗列出的指令一次裝好。改用別的 registry 時，管理員在 Zeabur 開源版 chart 設定 `builds.registry`，改用 Zeabur Builder 自己的 Helm chart 安裝，見 [Zeabur Builder 文件](https://oss.zeabur.com/docs/builder/)。 |
 | 儲存庫存取遭拒 | 使用部署金鑰時，在**部署紀錄**按**顯示部署金鑰**，確認已加到正確的儲存庫。使用權杖時，檢查讀取範圍與有效期限。修正後**重新建置**。 |
 | 找不到分支或建置器 | 依建置頁的原因檢查儲存庫分支，以及叢集內對應的 Railpack 或 Dockerfile 建置器。 |
-| 建置成功，服務仍使用舊映像檔 | 檢查**新建置完成後自動部署**和 Keel 狀態，或按**部署最新版**手動套用。 |
+| 建置成功，服務仍使用舊映像檔 | 檢查**新建置完成後自動部署**和 Keel 狀態，或按**部署最新映像檔**手動套用。 |
 | 容器啟動後沒有回應 | 查看服務**日誌**，確認程式監聽的連接埠與表單相同，再查看**網路**的連線檢查。 |
 
 ## 應用程式監聽別的連接埠時

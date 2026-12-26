@@ -10,7 +10,7 @@ To keep files uploaded to an application, open the service's **Settings** → **
 - Know the path the application writes data to, such as `/data`. Files in the container that aren't on a disk disappear when the replica is replaced.
 - The cluster must have an available storage class, and you must have permission to add disks and modify the service.
 - If Helm, Argo CD, or Flux manages the service, make changes in the original values or Git repository.
-- For backups, the cluster must have K8up installed, and you'll need writable S3-compatible storage and access keys. An administrator can register an [S3 destination](../cluster/s3-destinations.mdx) so you can select it in the backup form.
+- For backups, the cluster must have K8up installed, and you'll need writable S3-compatible storage and access keys. An administrator can register a [storage location](../cluster/s3-destinations.mdx) so you can select it in the backup form.
 - When you upgrade the K8up Helm chart, Helm doesn't update the CRDs in `crds/`. After upgrading, run `kubectl apply` yourself to apply the new CRDs.
 
 ![Storage and disk backup settings for the redis service](../images/shots/service-storage.avif)
@@ -89,7 +89,7 @@ In the service's **Settings**, find the disk under **Backups** and click **Back 
 </Step>
 <Step>
 
-### Set the S3 destination and retention rules
+### Set the storage location and retention rules
 
 The top of the form shows which user runs the backup. By default, it follows the service's user:
 
@@ -99,7 +99,7 @@ The top of the form shows which user runs the backup. By default, it follows the
 
 If the project only allows Strict services and the backup needs to run as root, the form explains why and prevents you from creating the backup. Click **Open security settings** to change the service to **Strict**, or ask an administrator to allow Compatible services in the project.
 
-Select a registered S3 destination, or enter the **Endpoint**, **Bucket**, **Access key ID**, and **Secret access key** yourself. Enter a **Region** if the storage provider requires one.
+Select a registered storage location, or enter the **Endpoint**, **Bucket**, **Access key ID**, and **Secret access key** yourself. Enter a **Region** if the storage provider requires one.
 
 If you leave **Folder** blank, it defaults to `<project>/<PVC name>`. For example, the disk `data-redis-0` in project `shop` uses `shop/data-redis-0`.
 
@@ -114,7 +114,7 @@ Click **Review changes** in the panel. This panel has its own apply step; its ch
 
 The review screen lists the secret that stores the keys and repository password, the backup labels and annotations on the disk, and the K8up Schedule. If the backup doesn't run as root, it also includes a PodConfig. For the disk `data-redis-0`, for example, both the secret and Schedule are named `data-redis-0-backup`.
 
-Review and apply the changes. If you select a registered S3 destination, its keys are copied to a secret in the project. If the destination's keys change later, you must update this copy separately.
+Review and apply the changes. If you select a registered storage location, its keys are copied to a secret in the project. If the storage location's keys change later, you must update this copy separately.
 
 </Step>
 <Step>

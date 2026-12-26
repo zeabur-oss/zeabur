@@ -50,13 +50,22 @@ function useDetail(cause: Cause, data: Schemas.ClusterBackups): string {
   if (["ok", "waiting", "running"].includes(cause.kind))
     return data.nextRun ? t("clusterBackups.cause.next", formatDayTime(data.nextRun, locale)) : ""
   if (["unknown", "timesUnknown"].includes(cause.kind)) return ""
-  return [
-    data.verdict.reason,
-    cause.affected > 0 ? t("clusterBackups.cause.affects", cause.affected) : "",
-    cause.kind === "data" ? t("common.list", cause.projects) : told(t, cause, data.notice),
-  ]
-    .filter(Boolean)
-    .join(t("common.sep"))
+  const affected =
+    cause.affected === 0
+      ? undefined
+      : cause.kind === "data" && cause.projects.length > 0
+        ? t(
+            "clusterBackups.cause.affectsProjects",
+            cause.affected,
+            t("common.list", cause.projects),
+          )
+        : t("clusterBackups.cause.affects", cause.affected)
+  return t("common.sentences", [
+    affected,
+    cause.kind === "data" ? undefined : told(t, cause, data.notice),
+    // Kubernetes' own words, which end as they are.
+    data.verdict.reason ?? undefined,
+  ])
 }
 
 export function CauseCard({
