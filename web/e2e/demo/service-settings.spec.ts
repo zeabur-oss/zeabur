@@ -343,3 +343,10 @@ test("a new disk asks for a storage class when the cluster can't choose one", as
   await page.getByRole("option", { name: /local-path/ }).click()
   await expect(form).not.toContainText("the disk stays pending")
 })
+
+test("a service whose volume does not exist has no empty Backups section", async ({ page }) => {
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings")
+  const title = page.locator("#storage-backups")
+  await expect(title).toBeAttached()
+  await expect(title).toBeHidden()
+})
