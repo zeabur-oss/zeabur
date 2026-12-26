@@ -3611,6 +3611,8 @@ export const en = {
   "dataBackups.unknown": "Can't tell",
   "dataBackups.unsupported": "Can't back up this database",
   "dataBackups.failing": "New backups are failing",
+  "dataBackups.noRestorable": "No backup to restore",
+  "dataBackups.stopped": "Automatic backups are stopped",
   "dataBackups.inProject": "Copied by the whole-project backup",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
@@ -3636,8 +3638,6 @@ export const en = {
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
   "dataBackups.none.data": "This project has no databases or disks",
   "dataBackups.none.why": "Backups cover the data in databases and disks.",
-  "restore.volume.noService": "Can't tell which service to stop first",
-  "restore.volume.checkNew": "You check the files on the new disk",
   "volumeRestore.noSnapshot": "No stored backup of this disk was found.",
   "backups.title": "Backups",
   "backups.namespace": "All objects in the project",
@@ -3698,8 +3698,6 @@ export const en = {
 
   "backups.volume.liveFiles":
     "Files a running database is writing may be copied in an unfinished state. Back a database up with its own backups, or back up its dump instead with",
-  "volumeRestore.check":
-    "A restore can read as done even when it failed, so check the files before you use them",
   "volumeRestore.swapTitle": (service: string, into: string) => `Switch ${service} to ${into}`,
   "volumeRestore.swapDowntime": (service: string) =>
     `${service} stops, then starts again, so it is down for a short time.`,
@@ -4833,9 +4831,7 @@ export const en = {
   "restore.thatTime": "the time of that backup",
   "restore.where": "Restore to where",
   "restore.newDisk": "A new disk",
-  "restore.newDiskHint": "Check the files first, then decide whether to switch.",
   "restore.currentDisk": "The current disk",
-  "restore.currentDiskHint": "Clears the files there now. This can't be undone.",
   "restore.happens": "What happens",
   "restore.understood": (name: string) =>
     `I understand that the files ${name} has now will be deleted`,
@@ -4864,8 +4860,6 @@ export const en = {
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,
   "restore.db.done": (name: string) => `${name} is restored. Check its data`,
-  "restore.volume.fixed": "This service always uses its own disk and can't switch to a new one",
-  "restore.volume.cannotStop": "This kind of service can't be stopped to restore its current disk.",
   "restore.volume.stop": (service: string) => `${service} stays stopped until you start it`,
   "restore.volume.checkingUse": "Checking whether the disk is in use",
   "restore.volume.inUse": (name: string) => `${name} uses this disk. Stop it before you restore.`,
@@ -4882,24 +4876,54 @@ export const en = {
   "restore.db.unknownHint": "It may be empty. Check its data before you use it.",
   "restore.volume.clear": (when: string) =>
     `The current disk is cleared and gets the files as of ${when}.`,
-  "restore.volume.checkStart": (service: string) => `You check the files, then start ${service}`,
   "restore.volume.create": (name: string, when: string) =>
     `${name} is created with the files as of ${when}`,
   "restore.volume.unchanged": (service: string) =>
     `${service} keeps running, and the restore doesn't change its files`,
-  "restore.volume.check": "You check the files, then decide whether to switch",
   "restore.volume.missing": "Files written after that time aren't on the new disk.",
   "restore.volume.lost":
     "Files added after that time will be deleted, and changes made after that time will be lost.",
   "restore.volume.restoring": (claim: string) => `Restoring ${claim}`,
   "restore.volume.creating": (name: string) => `Creating ${name}`,
   "restore.volume.failed": (name: string) => `${name} couldn't be restored`,
-  "restore.volume.done": (name: string) => `${name} is restored. Check its files`,
-  "restore.volume.doneOver": "The disk is restored. Check its files",
-  "restore.volume.stillOriginal": (service: string) => `${service} still uses the original disk`,
-  "restore.volume.stillStopped": (service: string) => `${service} is still stopped`,
+  "restore.place": "Storage location",
+  "restore.keys": "Keys",
+  "restore.placeNow": "Current storage location",
+  "restore.placeBefore": "Earlier storage location",
+  "restore.notYet": "can't be restored yet",
+  "restore.volume.newHint": (service: string) =>
+    `Doesn't affect ${service}, but ${service} can't switch to this disk.`,
+  "restore.volume.currentHint": "Clears the files there now. This can't be undone.",
+  "restore.volume.currentRunning": (services: string) =>
+    `Clears the files there now. This can't be undone. Stop ${services} first.`,
+  "restore.volume.over": "Restore to the current disk",
+  "restore.volume.stoppedKeys":
+    "Automatic backups are stopped. The restore uses the keys they had.",
+  "restore.volume.sourceKept": (claim: string) => `The files on ${claim} don't change`,
+  "restore.volume.keepsOwn": (service: string) =>
+    `${service} keeps running and keeps its original disk`,
+  "restore.volume.thenSwitch": (service: string) =>
+    `When it's done, you decide whether ${service} switches to the new disk`,
+  "restore.volume.thenStart": (service: string) => `When it's done, you start ${service}`,
+  "restore.volume.filesFrom": (at: string) => `Files as of ${at}`,
+  "restore.volume.done": (name: string) => `${name} is restored`,
+  "restore.volume.doneOver": (service: string) => `The disk of ${service} is restored`,
+  "restore.volume.switchThenCheck": (service: string) =>
+    `${service} still uses the original disk. Switch, then check the files. You can switch back if something is wrong`,
+  "restore.volume.onlyOwn": (service: string) =>
+    `${service} can only use its own disk. To get these files back, restore to the current disk`,
+  "restore.volume.startThenCheck": (service: string) =>
+    `${service} is still stopped. Start it, then check the files`,
+  "restore.volume.checkFiles": "check the files",
+  "restore.volume.moveBack": "Switch back to the original disk",
   "restore.volume.originalKept": (claim: string) =>
-    `The original disk ${claim} is kept. Delete it once you're sure`,
+    `Check the files. The original disk ${claim} is kept, and you can delete it once you're sure`,
+  "restore.volume.earlier": (count: number, place: string) =>
+    count === 1
+      ? `1 backup in ${place} can't be restored yet`
+      : `${count} backups in ${place} can't be restored yet`,
+  "restore.volume.keysGone": (secret: string) =>
+    `The Secret ${secret} is gone. It has the keys of the backups`,
 
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which doesn't support backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",

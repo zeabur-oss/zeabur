@@ -9,13 +9,7 @@ If you're skipping versions, start at the version you run now and read every sec
 
 ## v0.3 → v0.4.0
 
-Deleting or stopping something now removes only what Zeabur OSS made for it. Two kinds of objects from v0.3 don't say who made them, so they stay behind:
-
-- **The PodConfig of a disk's backups.** After you stop the backups of a disk that you set up in v0.3, delete it before you set them up again:
-
-  ```sh
-  kubectl -n <project> delete podconfig <disk>-backup
-  ```
+Deleting or stopping something now removes only what Zeabur OSS made for it. One kind of object from v0.3 doesn't say who made it, so it stays behind:
 
 - **The Secret of your own certificate**, when you added it together with the service's first domain. After you move that domain to an issuer, delete the Secret that the review says stays:
 

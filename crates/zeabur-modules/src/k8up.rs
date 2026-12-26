@@ -124,6 +124,10 @@ pub const RESTORES: Read = Read {
 /// of the claim's backups.
 pub const VOLUME_LABEL: &str = "zeabur.com/backup-volume";
 
+/// The annotation that names, on a claim, the repository that its backups were last set up to go
+/// to, as restic names it. Its keys are still there when the `Schedule` is not.
+pub const REPOSITORY_ANNOTATION: &str = "zeabur.com/backup-repository";
+
 /// The annotation that selects a claim (`"true"`).
 pub const BACKUP_ANNOTATION: &str = "k8up.io/backup";
 
@@ -201,7 +205,24 @@ fn destination(schedule: &K8upSchedule) -> Option<String> {
 /// The S3 repository of `backend`, as restic names it.
 fn repository(backend: &Backend) -> Option<String> {
     let (endpoint, bucket) = s3(backend)?;
-    Some(format!("s3:{}/{bucket}", endpoint.trim_end_matches('/')))
+    Some(s3_repository(endpoint, bucket))
+}
+
+/// The repository in `bucket`, a bucket and folder, of `endpoint`, as restic names it.
+#[must_use]
+pub fn s3_repository(endpoint: &str, bucket: &str) -> String {
+    format!("s3:{}/{bucket}", endpoint.trim_end_matches('/'))
+}
+
+/// The endpoint and the bucket with its folder of `repository`, when it is S3: `repository()` the
+/// other way round.
+#[must_use]
+pub fn s3_location(repository: &str) -> Option<(&str, &str)> {
+    let url = repository.strip_prefix("s3:")?;
+    let host = url.find("://").map_or(0, |at| at + "://".len());
+    let end = host + url.get(host..)?.find('/')?;
+    let (endpoint, bucket) = (url.get(..end)?, url.get(end + 1..)?);
+    (end > host && !bucket.is_empty()).then_some((endpoint, bucket))
 }
 
 /// The endpoint and bucket of `backend`, when it is S3.
@@ -233,16 +254,21 @@ fn retention(schedule: &K8upSchedule) -> BTreeMap<String, i64> {
     .collect()
 }
 
-/// What a `Backup` or a `Restore` of a `Schedule` takes from it: the backend, Pod security context
-/// and Pod config of the schedule's backups, else the schedule's own.
-struct Inherited {
-    backend: Option<Backend>,
-    pod_security_context: Option<PodSecurityContext>,
-    pod_config_ref: Option<LocalObjectReference>,
+/// Where a `Backup` or a `Restore` finds the repository, and what its pods run as.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobSettings {
+    /// The repository and its keys.
+    pub backend: Option<Backend>,
+    /// The pods' security context.
+    pub pod_security_context: Option<PodSecurityContext>,
+    /// The `PodConfig` of the pods.
+    pub pod_config_ref: Option<LocalObjectReference>,
 }
 
-impl Inherited {
-    fn of(schedule: &K8upSchedule) -> Self {
+impl JobSettings {
+    /// Those of `schedule`'s backups, else the schedule's own.
+    #[must_use]
+    pub fn of(schedule: &K8upSchedule) -> Self {
         let spec = &schedule.spec;
         let own = spec.backup.as_ref().map(|b| &b.run);
         Self {
@@ -264,11 +290,11 @@ impl Inherited {
 /// none.
 #[must_use]
 pub fn backup(schedule: &K8upSchedule, name: &str) -> Backup {
-    let inherited = Inherited::of(schedule);
+    let settings = JobSettings::of(schedule);
     let spec = BackupSpec {
-        backend: inherited.backend,
-        pod_security_context: inherited.pod_security_context,
-        pod_config_ref: inherited.pod_config_ref,
+        backend: settings.backend,
+        pod_security_context: settings.pod_security_context,
+        pod_config_ref: settings.pod_config_ref,
         ..schedule
             .spec
             .backup
@@ -285,17 +311,8 @@ pub fn backup(schedule: &K8upSchedule, name: &str) -> Backup {
     }
 }
 
-/// What stopping the backups of one claim deletes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Stop {
-    /// The `Schedule` that backs the claim up alone.
-    pub schedule: String,
-    /// The `PodConfig` its backups use, when every other schedule reads and none names it.
-    pub pod_config: Option<String>,
-}
-
-/// What stopping the backups of `claim` deletes. `None` when every schedule reads and none backs it
-/// up alone.
+/// The name of the `Schedule` that stopping the backups of `claim` deletes. `None` when every
+/// schedule reads and none backs it up alone.
 ///
 /// The selector decides, not the name. A schedule that does not read is the claim's when it has
 /// [`VOLUME_LABEL`] with the claim's name. Of several, it is the one that the page shows: the first
@@ -310,21 +327,20 @@ pub struct Stop {
     clippy::disallowed_types,
     reason = "takes the generic list (`crate::Reading::Objects`)"
 )]
-pub fn stop(schedules: &[DynamicObject], claim: &str) -> Result<Option<Stop>, NotReadable> {
+pub fn stop(schedules: &[DynamicObject], claim: &str) -> Result<Option<String>, NotReadable> {
     let read: Vec<(&DynamicObject, Result<K8upSchedule, NotReadable>)> = schedules
         .iter()
         .map(|object| (object, try_parsed(object)))
         .collect();
-    let Some((at, (object, own))) = read
+    let Some((object, _)) = read
         .iter()
-        .enumerate()
-        .filter(|(_, (object, schedule))| {
+        .filter(|(object, schedule)| {
             schedule.as_ref().map_or_else(
                 |_| labelled_volume(object.metadata.labels.as_ref()),
                 only_volume,
             ) == Some(claim)
         })
-        .min_by_key(|(_, (object, schedule))| {
+        .min_by_key(|(object, schedule)| {
             let runs = schedule.as_ref().is_ok_and(has_time);
             (!runs, object.metadata.name.as_ref())
         })
@@ -332,41 +348,7 @@ pub fn stop(schedules: &[DynamicObject], claim: &str) -> Result<Option<Stop>, No
         let unread = read.into_iter().find_map(|(_, schedule)| schedule.err());
         return unread.map_or(Ok(None), Err);
     };
-    let pod_config = own
-        .as_ref()
-        .ok()
-        .and_then(|s| Inherited::of(s).pod_config_ref)
-        .map(|r| r.name)
-        .filter(|name| {
-            read.iter()
-                .enumerate()
-                .filter(|(i, _)| *i != at)
-                .all(|(_, (other, schedule))| {
-                    schedule.is_ok() && !uses_pod_config(&other.data, name)
-                })
-        });
-    Ok(object.metadata.name.clone().map(|schedule| Stop {
-        schedule,
-        pod_config,
-    }))
-}
-
-/// Whether a `podConfigRef` anywhere in `value` names `name`: each job of a `Schedule` can have one
-/// of its own.
-#[expect(
-    clippy::disallowed_types,
-    clippy::disallowed_methods,
-    reason = "a job Zeabur does not read can name the `PodConfig` too"
-)]
-fn uses_pod_config(value: &Value, name: &str) -> bool {
-    match value {
-        Value::Array(items) => items.iter().any(|v| uses_pod_config(v, name)),
-        Value::Object(fields) => fields.iter().any(|(key, v)| {
-            (key == "podConfigRef" && v.get("name").and_then(Value::as_str) == Some(name))
-                || uses_pod_config(v, name)
-        }),
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => false,
-    }
+    Ok(object.metadata.name.clone())
 }
 
 /// The condition of `kind` in `status` that is true.
@@ -497,7 +479,8 @@ pub fn restorable(
             name: volume.name.clone(),
             engine: None,
         };
-        match taken_of(&read, &from, &volume.name)
+        match taken_of(&read, &volume.name)
+            .filter(|s| s.spec.repository == from)
             .map(|s| s.spec.date.0)
             .max()
         {
@@ -521,16 +504,11 @@ pub fn restorable(
     out
 }
 
-/// The snapshots of `claim` in `repository`.
-fn taken_of<'a>(
-    snapshots: &'a [Snapshot],
-    repository: &str,
-    claim: &str,
-) -> impl Iterator<Item = &'a Snapshot> {
+/// The snapshots of `claim`.
+fn taken_of<'a>(snapshots: &'a [Snapshot], claim: &str) -> impl Iterator<Item = &'a Snapshot> {
     let path = format!("/data/{claim}");
     snapshots
         .iter()
-        .filter(move |o| o.spec.repository == repository)
         .filter(move |o| o.spec.paths.contains(&path))
         .filter(|o| !o.spec.id.is_empty())
 }
@@ -588,11 +566,15 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     row
 }
 
-/// A snapshot of a claim that can be restored.
+/// A snapshot of a claim.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = VolumeSnapshot)]
 pub struct SnapshotView {
+    /// `repository` is not where the claim's backups go now or, without a schedule, where they
+    /// were last set up to go. It cannot be restored yet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub elsewhere: bool,
     /// restic's ID.
     pub id: String,
     /// When it was taken.
@@ -713,7 +695,12 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
     by_name.or_else(by_label)
 }
 
-/// The snapshots of `claim` in the repository of `schedule`, newest first.
+/// The snapshots of `claim` in every repository, newest first, each with whether it is in the one
+/// of `schedule`.
+///
+/// Without a schedule it is the one `noted` on the claim ([`REPOSITORY_ANNOTATION`]), or the newest
+/// snapshot's. The newest one is not there when the backups moved and stopped before the first one
+/// in the new repository.
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
@@ -723,15 +710,23 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
 )]
 pub fn snapshots(
     objects: &[DynamicObject],
-    schedule: &K8upSchedule,
+    schedule: Option<&K8upSchedule>,
+    noted: Option<&str>,
     claim: &str,
 ) -> Listed<SnapshotView, NotReadable> {
-    let Some(repository) = destination(schedule) else {
-        return Listed::new(Vec::new(), Vec::new());
-    };
     let (read, unread) = each::<Snapshot>(objects).partial();
-    let mut out: Vec<SnapshotView> = taken_of(&read, &repository, claim)
+    let kept_at = schedule.map_or_else(
+        || {
+            noted.map(str::to_owned).or_else(|| {
+                let newest = taken_of(&read, claim).max_by_key(|o| o.spec.date.0);
+                newest.map(|o| o.spec.repository.clone())
+            })
+        },
+        destination,
+    );
+    let mut out: Vec<SnapshotView> = taken_of(&read, claim)
         .map(|o| SnapshotView {
+            elsewhere: kept_at.as_ref() != Some(&o.spec.repository),
             id: o.spec.id.clone(),
             taken_at: o.spec.date.0,
             repository: o.spec.repository.clone(),
@@ -856,9 +851,9 @@ pub enum RestoreInto<'a> {
     },
 }
 
-/// A `Restore` named `name` of `snapshot` of `claim`, with `schedule`'s backend and Pod security,
-/// labelled for `claim` and owned by it, so that it goes with the claim in the project and is
-/// deleted with it.
+/// A `Restore` named `name` of `snapshot` of `claim`, with the backend and Pod security of
+/// `settings`, labelled for `claim` and owned by it, so that it goes with the claim in the project
+/// and is deleted with it.
 ///
 /// Edge: the `Restore` as JSON, the object of a `create` change.
 ///
@@ -870,13 +865,12 @@ pub enum RestoreInto<'a> {
     reason = "the `Restore` as JSON, the object of a create change"
 )]
 pub fn restore(
-    schedule: &K8upSchedule,
+    settings: JobSettings,
     claim: &PersistentVolumeClaim,
     name: &str,
     snapshot: &str,
     into: RestoreInto<'_>,
 ) -> Result<Value, serde_json::Error> {
-    let inherited = Inherited::of(schedule);
     let owner = OwnerReference {
         api_version: PersistentVolumeClaim::API_VERSION.to_owned(),
         kind: PersistentVolumeClaim::KIND.to_owned(),
@@ -916,9 +910,9 @@ pub fn restore(
                 }),
             }),
             delete,
-            backend: inherited.backend,
-            pod_security_context: inherited.pod_security_context,
-            pod_config_ref: inherited.pod_config_ref,
+            backend: settings.backend,
+            pod_security_context: settings.pod_security_context,
+            pod_config_ref: settings.pod_config_ref,
         },
         status: None,
     })
@@ -1023,7 +1017,7 @@ mod tests {
                 }
             })
         );
-        assert_eq!(Inherited::of(&parsed).pod_config_ref, None);
+        assert_eq!(JobSettings::of(&parsed).pod_config_ref, None);
     }
 
     #[test]
@@ -1051,7 +1045,7 @@ mod tests {
             })
         );
         assert_eq!(
-            Inherited::of(&parsed)
+            JobSettings::of(&parsed)
                 .pod_config_ref
                 .map(|r| r.name)
                 .as_deref(),
@@ -1063,7 +1057,14 @@ mod tests {
         let owned = json!([{"apiVersion": "v1", "kind": "PersistentVolumeClaim",
                             "name": "uploads", "uid": "uid-uploads", "controller": true}]);
         assert_eq!(
-            restore(&parsed, &uploads, "r", "abc", RestoreInto::NewClaim("copy")).unwrap(),
+            restore(
+                JobSettings::of(&parsed),
+                &uploads,
+                "r",
+                "abc",
+                RestoreInto::NewClaim("copy")
+            )
+            .unwrap(),
             json!({
                 "apiVersion": "k8up.io/v1", "kind": "Restore",
                 "metadata": {"name": "r", "labels": {VOLUME_LABEL: "uploads"},
@@ -1074,7 +1075,7 @@ mod tests {
         );
         assert_eq!(
             restore(
-                &parsed,
+                JobSettings::of(&parsed),
                 &uploads,
                 "r",
                 "abc",
@@ -1535,18 +1536,9 @@ mod tests {
             made
         };
         let all = [of("archived", None), of("nightly", Some("0 3 * * *"))];
+        assert_eq!(stop(&all, "uploads").unwrap().as_deref(), Some("nightly"));
         assert_eq!(
-            stop(&all, "uploads")
-                .unwrap()
-                .map(|s| s.schedule)
-                .as_deref(),
-            Some("nightly")
-        );
-        assert_eq!(
-            stop(&all[..1], "uploads")
-                .unwrap()
-                .map(|s| s.schedule)
-                .as_deref(),
+            stop(&all[..1], "uploads").unwrap().as_deref(),
             Some("archived")
         );
     }
@@ -1562,11 +1554,28 @@ mod tests {
         )]));
         assert_eq!(
             stop(&[broken], "uploads"),
-            Ok(Some(Stop {
-                schedule: "uploads-backup".to_owned(),
-                pod_config: None,
-            }))
+            Ok(Some("uploads-backup".to_owned()))
         );
+    }
+
+    #[test]
+    fn a_repository_splits_into_what_a_backend_names_it_with() {
+        for (repository, expected) in [
+            (
+                "s3:https://s3.test/backups/shop/data",
+                Some(("https://s3.test", "backups/shop/data")),
+            ),
+            (
+                "s3:http://seaweedfs:8333/backups",
+                Some(("http://seaweedfs:8333", "backups")),
+            ),
+            ("s3:s3.test/backups", Some(("s3.test", "backups"))),
+            ("s3:https://s3.test", None),
+            ("s3:https://s3.test/", None),
+            ("rest:https://backups.test/shop", None),
+        ] {
+            assert_eq!(s3_location(repository), expected, "{repository}");
+        }
     }
 
     #[test]
@@ -1610,7 +1619,7 @@ mod tests {
     }
 
     #[test]
-    fn the_snapshots_of_a_claim_are_those_of_the_schedules_repository_newest_first() {
+    fn the_snapshots_of_a_claim_say_where_they_are_newest_first() {
         let schedule: K8upSchedule = try_parsed(&schedule(json!({
             "backend": {"s3": {"endpoint": "https://s3.test/", "bucket": "b"}},
             "backup": {"schedule": "0 3 * * *"}
@@ -1629,15 +1638,24 @@ mod tests {
                 at("old", "2026-10-01T03:00:00Z"),
                 at("new", "2026-10-02T03:00:00Z"),
                 at("bad", "yesterday"),
-                snapshot("elsewhere", "s3:https://other/b", json!(["/data/uploads"])),
+                snapshot("earlier", "s3:https://other/b", json!(["/data/uploads"])),
             ],
-            &schedule,
+            Some(&schedule),
+            None,
             "uploads",
         )
         .partial();
+        let listed: Vec<_> = listed
+            .iter()
+            .map(|s| (s.id.as_str(), s.repository.as_str(), s.elsewhere))
+            .collect();
         assert_eq!(
-            listed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
-            ["new", "old"]
+            listed,
+            [
+                ("new", "s3:https://s3.test/b", false),
+                ("old", "s3:https://s3.test/b", false),
+                ("earlier", "s3:https://other/b", true),
+            ]
         );
         assert_eq!(unread.len(), 1);
         assert_eq!(unread[0].name, "bad");

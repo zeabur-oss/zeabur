@@ -136,10 +136,14 @@ Keep a separate copy of `RESTIC_PASSWORD` from the backup secret. This is the re
 
 ## Restore files from a backup
 
-In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**, then where the files go:
+In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**. The files go to a new disk, and the original disk stays as it is. When the restore is done, click **Switch** in the same place to move the service to the new disk, then check the files. If something is wrong, click **Switch back to the original disk**.
 
-- **A new disk** restores the files to a new disk and leaves the original unchanged. Check the files, then click **Switch** in the same place to move the service to the new disk. If something is wrong, click **Switch back to the original data**. A StatefulSet always uses its own disks, so it can't choose this.
-- **The current disk** stops the service, clears the files there now, then puts the backup in their place. The cleared files can't be recovered, so **Clear and restore** opens only after you tick the confirmation. Check the files, then start the service.
+A StatefulSet can only use the disks it made for itself. For such a disk, choose where the files go:
+
+- **A new disk** keeps the current files, but the service can't switch to it.
+- **The current disk** clears the files there now, then puts the backup in their place. The cleared files can't be recovered. Stop the service first, tick the confirmation, then click **Clear and restore**. When the restore is done, start the service and check the files.
+
+You can still restore a disk after you stop its backups. Keep its backup secret, because the restore reads the backups with the keys in it. Backups in an earlier storage location are listed, but can't be restored yet.
 
 If you don't have permission to restore and need an administrator to do it, gather the following:
 
@@ -341,7 +345,7 @@ spec:
     runAsUser: 0
 ```
 
-**Stop backups** deletes only the Schedule (and PodConfig), keeping the secret:
+**Stop backups** deletes only the Schedule. The secret and the PodConfig stay, because a restore needs them:
 
 ```sh
 kubectl -n demo delete schedule.k8up.io web-uploads-backup
@@ -377,7 +381,7 @@ The disk's `STATUS` should be `Bound`, and `CAPACITY` shows its current size. Ex
 
 To discard storage changes you haven't applied, click **Discard** at the bottom of the page. To remove an applied mount, click **Edit** on its row, click **Unmount disk** in the drawer, then review and apply the pending change. Removing a mount only stops the container from mounting the disk. The disk and its data remain.
 
-To stop backups, click **Stop backups** next to the disk in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret also remains, with the password needed to restore those backups. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
+To stop backups, click **Stop backups** next to the disk in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret and the PodConfig also remain, because restoring those backups needs them. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
 
 To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
 

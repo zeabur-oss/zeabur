@@ -6,6 +6,7 @@ import { diskName, type ProjectDisk } from "@/model/project-disks"
 import { serviceTitle } from "@/model/service"
 import type { ProviderState } from "@/lib/status"
 import { k8upState, labelable, scheduleOf } from "@/model/volume-backups"
+import { storedBackups, type StoredBackups } from "@/model/volume-restores"
 
 type Data = Schemas.ProjectBackups
 
@@ -17,11 +18,11 @@ export interface BackupRow {
   name: string
   restorableTo?: string
   /** `none`: no backup covers it. `waiting`: scheduled, and none has finished. */
-  standing: "restorable" | "none" | "waiting" | "unknown" | "unsupported"
+  standing: "restorable" | "none" | "waiting" | "reading" | "unknown" | "unsupported"
   failing: boolean
   failingSince?: string
   schedules: { cron: string; paused: boolean }[]
-  offer?: Offer
+  offers: Offer[]
   /** The component that backs it up is not installed. */
   uninstalled: boolean
   /** Where its failing backups are written, to tell one cause from another. */
@@ -37,6 +38,35 @@ export type DiskRow = BackupRow & {
   inProject: boolean
   /** A finished whole-project backup covers them. */
   projectCopy: boolean
+  /** It has stored backups and no schedule makes new ones. */
+  stopped?: boolean
+  /** What is stored of it, read when the project's backups name none to restore. */
+  stored?: StoredBackups
+}
+
+/** What `volumes/{claim}/restores` says of a disk. */
+export type StoredRead = "reading" | "unread" | Schemas.VolumeRestores
+
+/** The project's backups only name a time to restore to in the place a schedule names now. A disk
+ * without one may still have stored backups. */
+export const mayHaveStored = (row: DatabaseRow | DiskRow): row is DiskRow =>
+  row.kind === "disk" && !row.uninstalled && (row.standing === "none" || row.standing === "waiting")
+
+export function withStored(row: DiskRow, read: StoredRead): DiskRow {
+  if (read === "reading") return { ...row, standing: "reading", offers: [] }
+  if (read === "unread" || read.error) return { ...row, standing: "unknown", offers: [] }
+  const stored = storedBackups(read)
+  const [newest] = stored.restorable
+  if (!newest) return { ...row, stored }
+  const stopped = !read.schedule
+  return {
+    ...row,
+    stored,
+    stopped,
+    restorableTo: newest.takenAt,
+    standing: "restorable",
+    offers: stopped ? ["restore", ...row.offers] : ["restore"],
+  }
 }
 
 export interface ProjectBackupsSource {
@@ -64,6 +94,8 @@ export function backupRows(source: ProjectBackupsSource): (DatabaseRow | DiskRow
   return [...databases, ...disks]
 }
 
+const listed = (offer: Offer | undefined) => (offer ? [offer] : [])
+
 const supported = (database: Database) => !database.unmanaged && !!database.backupAbilities
 
 function databaseRow(source: ProjectBackupsSource, database: Database): DatabaseRow {
@@ -80,7 +112,7 @@ function databaseRow(source: ProjectBackupsSource, database: Database): Database
     failing,
     failingSince: standing.failingSince ?? undefined,
     schedules: schedules.map(({ cron, paused }) => ({ cron, paused })),
-    offer: databaseOffer(source, database),
+    offers: listed(databaseOffer(source, database)),
     uninstalled: standing.state === "notInstalled",
     location: failing
       ? locationOf(source.data, store?.secretName ?? undefined, store?.endpoint ?? undefined)
@@ -125,7 +157,7 @@ function diskRow(
     standing: diskStanding(coverage, schedule),
     failing,
     schedules: scheduleWords(schedule),
-    offer: diskOffer(claim, coverage, schedule, tool === "installed"),
+    offers: listed(diskOffer(claim, coverage, schedule, tool === "installed")),
     uninstalled: uninstalled(tool, restorableTo),
     location: failing ? diskLocation(data, claim, schedule) : undefined,
     inProject: copiedByVelero(coverage),
