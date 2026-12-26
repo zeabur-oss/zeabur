@@ -8,7 +8,7 @@ An API token lets a script or CI job work with the cluster without anyone's sign
 ## Before you begin
 
 - You're an admin. Only admins can create, renew, change, and delete API tokens. See [Permissions](./permissions.mdx).
-- The machine that uses the token can reach kube-apiserver on TCP 6443.
+- The machine that uses the token can reach the configured Kubernetes API address and port.
 
 ## Create a token
 
@@ -86,7 +86,7 @@ Then write it to a file in the job:
     kubectl set image deployment/web web=ghcr.io/acme/web:${{ github.sha }}
 ```
 
-The runner must reach the API address on TCP 6443. When the token expires, click **Issue new token** on its row and store the new kubeconfig again. A token you renew early keeps working until it expires, so you have time to replace it.
+The runner must reach the API address and port in the kubeconfig. When the token expires, open it from the list and click **Issue new token**. Review the change, click **Issue new token** again, and store the new kubeconfig. A token you renew early keeps working until it expires, so you have time to replace it.
 
 To open a database from your computer or upload a folder from CI with this kubeconfig, see [Connect from your computer or CI](../deploy/from-outside.mdx).
 </Step>
@@ -109,7 +109,7 @@ TOKEN='<token>'
 
 ## What a token can do
 
-A token has only the roles you give it in projects, plus `zeabur-member`, which lets it read node and namespace names. A **Viewer** token can see the status of a project's services. A **Developer** token can also:
+A token gets the roles you give it in projects, plus `zeabur-member`, which lets it read node and namespace names. When an admin saves its access, a token with **Developer** in at least one project also gets `zeabur-registry-client` if the build registry runs in the cluster. This lets it forward a port to the registry to upload folders. A **Viewer** token can see the status of a project's services. A **Developer** token can also:
 
 - Change a service's image and replicas, and restart it.
 - Read and edit secrets, and set variables.
@@ -253,11 +253,11 @@ curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -X PATCH \
 
 ## Renew, change, and delete
 
-Click the token, then **Issue new token**, to get a new token with the same name and access. Tokens issued before keep working until they expire.
+Click the token, then **Issue new token**. Review the change and click **Issue new token** again to get a new token with the same name and access. Tokens issued before keep working until they expire.
 
 To change the token's roles, choose them under **Access**, click **Review changes**, then **Save access**. The change applies to every token issued for it.
 
-To stop a token at once, click **Delete token** at the bottom. Every token issued for it stops working, and requests get `401 Unauthorized`.
+To stop a token at once, click **Delete token** at the bottom, then **Delete token** again in the confirmation dialog. Every token issued for it stops working, and requests get `401 Unauthorized`.
 
 A token doesn't belong to the person who created it. It keeps working after they leave, until it expires or an admin deletes it.
 

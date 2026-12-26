@@ -185,7 +185,7 @@ zeaburctl up --service web
 
 `gh release download` without a tag takes the latest release. To pin a version, put its tag after `download`, such as `v0.3.3`. To also check the signature, see [Releases and verification](../reference/releases.mdx).
 
-In CI, the command asks nothing. It needs `--service`, and `--project` when the kubeconfig doesn't start in a project. `--yes` lets it make the service on the first run; without it, the command stops when the service doesn't exist. `--port` is only for a new service. Without it, the new service takes no connections. A service that already exists keeps its build settings.
+In CI, the command asks nothing. It needs `--service`, and `--project` when the kubeconfig sets no project and there are several. `--yes` lets it make the service on the first run; without it, the command stops when the service doesn't exist. `--port` is only for a new service. Without it, the new service takes no connections. A service that already exists keeps its build settings.
 
 ## If it doesn't work
 
