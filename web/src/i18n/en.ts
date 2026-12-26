@@ -3874,11 +3874,11 @@ export const en = {
   "clusterBackups.chosenProjectsHint": "Only the projects you select.",
   "clusterBackups.volumes": "Disks",
   "clusterBackups.fsOn": "File backup is on for mounted disks",
-  "clusterBackups.fsOff": "File backup isn't set for all disks",
+  "clusterBackups.fsOff": "File backup isn't on for every disk",
   "clusterBackups.time": "Time",
   "clusterBackups.pickTime": "Choose a time",
   "clusterBackups.asSet": (words: string) => `As set: ${words}`,
-  "clusterBackups.keepCustom": "Leave blank to keep the current retention.",
+  "clusterBackups.keepCustom": "Leave empty to keep the current retention.",
   "clusterBackups.keep": "Keep, in days",
   "clusterBackups.pause": "Pause",
   "clusterBackups.resume": "Resume",
@@ -4018,7 +4018,7 @@ export const en = {
   "clusterBackups.form.create": (into: string, source: string) =>
     `Make the new project ${into}; ${source} keeps running`,
   "clusterBackups.form.recreate": (source: string) => `Make ${source} again under its own name`,
-  "clusterBackups.form.copy": "Restore its services, settings and any files the backup contains",
+  "clusterBackups.form.copy": "Restore its services, settings, and any files the backup contains",
   "clusterBackups.form.copyNoFiles": "Restore its services and settings",
   "clusterBackups.form.pause": (step: string) => `${step}; scheduled jobs stay paused`,
   "clusterBackups.form.domains": "Domains stay on the original project",
@@ -4027,7 +4027,7 @@ export const en = {
   "clusterBackups.form.missing": (names: string) => `The data of ${names} won't come back`,
   "clusterBackups.form.missingBody": "It has no backup, so it is empty in the restored project.",
   "clusterBackups.form.noFiles": "The files on disks may not come back",
-  "clusterBackups.form.checkFiles": "Zeabur can't confirm which disks were copied.",
+  "clusterBackups.form.checkFiles": "Can't tell which disks' files are in this backup.",
   "clusterBackups.form.noFilesBody": "This backup wasn't set to copy the files on every disk.",
   "clusterBackups.form.partial": "This backup left some items out",
   "clusterBackups.done.running": (name: string) => `Restoring ${name}`,
@@ -4105,9 +4105,9 @@ export const en = {
   "notify.kept": "Unchanged",
   "notify.keptHint": "Leave empty to keep the saved value.",
   "notify.tokenForDestination":
-    "Leave blank to keep the saved token. A new destination needs its own.",
+    "Leave empty to keep the saved token. If you change where it sends, enter the token too.",
   "notify.topicWithServer":
-    "To change the destination, enter both the server and the topic. Otherwise leave both blank.",
+    "To change where it sends, enter both the server and the topic, even for https://ntfy.sh. Leave both empty to keep them.",
   "notify.remove": "Remove",
   "notify.unmanaged": "Created outside Zeabur OSS. Change it where it was created.",
   "notify.events": "When to notify",
@@ -7037,10 +7037,9 @@ export const en = {
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
   "bucketFiles.httpsOnly": "Files can't be opened here yet",
-  "bucketFiles.httpsOnlyText":
-    "This object storage only accepts HTTPS, which Zeabur doesn't support yet.",
+  "bucketFiles.httpsOnlyText": "This object storage accepts only HTTPS, which isn't supported yet.",
   "bucketFiles.httpsOnlyConnection":
-    "Connection details aren't available here yet. This object storage only accepts HTTPS, which Zeabur doesn't support yet.",
+    "Can't show connection details yet. This object storage accepts only HTTPS, which isn't supported yet.",
   "bucketFiles.gone": (bucket: string) => `The bucket ${bucket} is gone`,
   "bucketFiles.goneText": "Choose another bucket to see its files.",
   "bucketFiles.choose": "Choose a bucket",
