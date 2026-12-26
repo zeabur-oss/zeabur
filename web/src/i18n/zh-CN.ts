@@ -5110,6 +5110,11 @@ export const zhCN: Messages = {
     "在你自己的终端里运行 kubectl 和 helm，使用的是和 Zeabur 同一份 kubeconfig。",
   "sentence.problem.summary.edit.changedSince": (p) => `你开始编辑之后，有人改了 ${p.field}。`,
   "sentence.problem.edit.fix.changedSince": () => "先复制要保留的内容，放弃更改后再编辑一次。",
+  "sentence.problem.summary.podSecurity.breaksLevel": (p) =>
+    `“${p.profile === "restricted" ? "严格" : "兼容"}”不允许 ${p.name} 的 YAML 里有 ${p.settings}。`,
+  "sentence.problem.summary.podSecurity.reachesHost": (p) =>
+    `${p.name} 的 YAML 里有 ${p.settings}，让服务可以访问所在的服务器。“${p.profile === "restricted" ? "严格" : "兼容"}”不允许这样。`,
+  "sentence.problem.podSecurity.fix.editYaml": () => "先在 YAML 里修改，再试一次。",
   "sentence.problem.summary.delete.replaced": (p) =>
     `原来的 ${p.name} 已经删除，现在的是同名的新对象。`,
   "sentence.problem.delete.fix.replaced": () => "关闭这个窗口，先确认新的对象再决定要不要删除。",
@@ -5298,6 +5303,7 @@ export const zhCN: Messages = {
   "security.label": "运行权限",
   "security.profile.mixed": "在 YAML 中设置",
   "security.about.mixed": "YAML 中只有“严格”的部分设置",
+  "security.about.breaksStrict": (settings) => `“严格”不允许 YAML 里的 ${settings}`,
   "security.about.reachesHost": "这个服务可以访问所在的服务器，要在 YAML 里更改",
   "images.version": "版本",
   "images.versionHint": "镜像标签，例如 1.5.0",
@@ -5826,6 +5832,8 @@ export const zhCN: Messages = {
   "warn.permanentRedirect": (host) =>
     `浏览器会记住永久重定向。即使之后取消，访问过 ${host} 的访客在清除缓存前，仍会转到原先设置的目标。`,
   "warn.publicDatabase": (name) => `${name} 是数据库：面对互联网，只剩数据库自己的密码保护数据。`,
+  "warn.removesCapabilities": (containers) =>
+    `“严格”会移除 ${containers} 额外添加的 capability，需要这些 capability 的程序可能会出错。`,
   "warn.publicPortBlocked": (port, policies) =>
     `端口 ${port} 不会有响应：连接规则 ${policies} 不允许来自互联网的连接。请在此规则中加入一条 ingress 规则，允许端口 ${port} 的 ipBlock 0.0.0.0/0。`,
   "warn.publicPort": (port) =>

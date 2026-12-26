@@ -1,0 +1,85 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "MariaDB",
+        "name": "shop"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "storage-shop-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "4"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "storage-shop-1"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "5"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "galera-shop-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "6"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "galera-shop-1"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "7"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "MariaDB",
+        "name": "shop"
+      },
+      "dependents": [
+        {
+          "kind": "StatefulSet",
+          "name": "shop"
+        }
+      ]
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "storage-shop-0"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "storage-shop-1"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "galera-shop-0"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "galera-shop-1"
+    }
+  ]
+}

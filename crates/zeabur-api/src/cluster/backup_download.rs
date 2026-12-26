@@ -32,7 +32,7 @@ use zeabur_modules::velero::cluster::Download;
 use zeabur_modules::velero::crd::{Backup, BackupStorageLocation, DownloadRequest};
 use zeabur_modules::velero::{self, cluster as v};
 
-use super::backups::{GROUP, chosen_location, not_installed, objects, typed};
+use super::backups::{GROUP, chosen_location, locations, not_installed, typed};
 use super::object_store::{authority, customer_key_headers, fetched};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::Path;
@@ -157,10 +157,10 @@ pub(crate) async fn fetch(
     what: Download,
 ) -> Result<axum::body::Body, ApiError> {
     let namespace = super::backups::installed_velero(cluster).await?;
-    let super::backups::Found::Read(found) = objects(cluster, &namespace).await? else {
-        return Err(not_installed());
-    };
-    let namespace = found.namespace.as_str();
+    let locations = locations(cluster, &namespace)
+        .await?
+        .ok_or_else(not_installed)?;
+    let namespace = namespace.as_str();
     let stored: Backup = cluster
         .find_object(&velero::BACKUPS.resource(), Some(namespace), backup)
         .await
@@ -190,12 +190,11 @@ pub(crate) async fn fetch(
         .storage_location
         .as_deref()
         .and_then(|name| {
-            found
-                .locations
+            locations
                 .iter()
                 .find(|l| l.metadata.name.as_deref() == Some(name))
         })
-        .or_else(|| chosen_location(&found.locations))
+        .or_else(|| chosen_location(&locations))
         .ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::NotFound,
@@ -327,7 +326,7 @@ async fn archived<T: DeserializeOwned + Send + 'static>(
 ) -> Result<Vec<T>, ApiError> {
     let body = fetch(state, cluster, backup, Download::BackupContents).await?;
     let packed = collected(body, ARCHIVE_BYTES).await?;
-    tokio::task::spawn_blocking(move || objects_in(&packed, &pick))
+    tokio::task::spawn_blocking(move || objects_in(&packed, ARCHIVE_BYTES as u64, &pick))
         .await
         .map_err(|e| e.to_string())
         .flatten()
@@ -338,11 +337,28 @@ async fn archived<T: DeserializeOwned + Send + 'static>(
         })
 }
 
+/// The objects that `pick` keys in the gzipped archive `packed`; an error when it unpacks to more
+/// than `limit` bytes.
+///
+/// An archive that ends between two entries reads as complete, so one byte past the limit is read:
+/// it tells an archive that was cut from one that ends there.
 fn objects_in<T: DeserializeOwned>(
     packed: &[u8],
+    limit: u64,
     pick: &impl Fn(&str, &str) -> Option<String>,
 ) -> Result<Vec<T>, String> {
-    let unpacked = flate2::read::GzDecoder::new(packed).take(ARCHIVE_BYTES as u64);
+    let mut unpacked = flate2::read::GzDecoder::new(packed).take(limit.saturating_add(1));
+    let found = objects_of(&mut unpacked, pick);
+    if unpacked.limit() == 0 {
+        return Err(format!("it unpacks to more than {limit} bytes"));
+    }
+    found
+}
+
+fn objects_of<T: DeserializeOwned>(
+    unpacked: impl std::io::Read,
+    pick: &impl Fn(&str, &str) -> Option<String>,
+) -> Result<Vec<T>, String> {
     let mut archive = tar::Archive::new(unpacked);
     let mut found: BTreeMap<String, T> = BTreeMap::new();
     for entry in archive.entries().map_err(|e| e.to_string())? {
@@ -401,4 +417,37 @@ pub(crate) async fn download(
         crate::pods::files::disposition(&format!("{backup}.tar.gz")),
     );
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+
+    use super::*;
+
+    /// Two objects of one block each, so that each entry takes two blocks of 512 bytes.
+    fn archive() -> Vec<u8> {
+        let mut tar = tar::Builder::new(Vec::new());
+        for name in ["a", "b"] {
+            let text = format!("\"{name}\"");
+            let mut header = tar::Header::new_ustar();
+            header.set_size(text.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            let path = format!("resources/configmaps/namespaces/shop/{name}.json");
+            tar.append_data(&mut header, path, text.as_bytes()).unwrap();
+        }
+        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        packed.write_all(&tar.into_inner().unwrap()).unwrap();
+        packed.finish().unwrap()
+    }
+
+    #[test]
+    fn an_archive_cut_between_two_objects_is_refused() {
+        let read = |limit| {
+            objects_in::<String>(&archive(), limit, &|_resource, rest| Some(rest.to_owned()))
+        };
+        assert_eq!(read(1 << 20).unwrap(), ["a", "b"]);
+        assert!(read(1024).unwrap_err().contains("more than 1024 bytes"));
+    }
 }

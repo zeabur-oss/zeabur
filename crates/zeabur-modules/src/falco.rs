@@ -253,26 +253,48 @@ fn once(alerts: Vec<Alert>) -> Vec<Alert> {
     found
 }
 
-/// The workload of `workloads` whose controller gives a pod the name `pod`. For a pod that is gone:
-/// one that is there names its controller itself.
+/// An object whose controller makes pods, and the service that those pods are of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Maker {
+    /// What it is.
+    pub kind: MakerKind,
+    /// Its name, which the names of its pods start with.
+    pub name: String,
+    /// The service: the workload itself, the Deployment of a `ReplicaSet`, or the `CronJob` of a
+    /// Job.
+    pub service: WorkloadRef,
+}
+
+/// The kinds of [`Maker`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MakerKind {
+    /// A workload. The pods of a Deployment have the names of its `ReplicaSet`s.
+    Workload(WorkloadKind),
+    /// One version of a Deployment.
+    ReplicaSet,
+}
+
+/// The service whose controller gave a pod the name `pod`. For a pod that is gone: one that is
+/// there names its controller itself.
 ///
-/// It is the one with the longest name, as `web-api-7d9f-x2x4z` is of `web-api` and not of `web`.
-/// None when two fit equally: two kinds of one name, such as a `DaemonSet` and a `Job`, or two long
+/// It is of the maker with the longest name, as `web-api-7d9f-x2x4z` is of `web-api-7d9f` and not
+/// of `web`. None when two services fit equally: a `DaemonSet` and a `Job` of one name, or two long
 /// names that are the same where Kubernetes cuts them.
 #[must_use]
-pub fn workload_of<'a>(
+pub fn service_of<'a>(
     pod: &str,
-    workloads: impl IntoIterator<Item = &'a WorkloadRef>,
+    makers: impl IntoIterator<Item = &'a Maker>,
 ) -> Option<&'a WorkloadRef> {
-    let fitting: Vec<(usize, &WorkloadRef)> = workloads
+    let fitting: Vec<(usize, &WorkloadRef)> = makers
         .into_iter()
-        .filter_map(|workload| Some((shared(pod, workload)?, workload)))
+        .filter_map(|maker| Some((shared(pod, maker)?, &maker.service)))
         .collect();
     let longest = fitting.iter().map(|(shared, _)| *shared).max()?;
     let mut found = fitting
         .into_iter()
-        .filter_map(|(shared, workload)| (shared == longest).then_some(workload));
-    found.next().filter(|_| found.next().is_none())
+        .filter_map(|(shared, service)| (shared == longest).then_some(service));
+    let service = found.next()?;
+    found.all(|other| other == service).then_some(service)
 }
 
 /// The random end of a pod's name, and the longest text Kubernetes keeps before it ([names]).
@@ -281,9 +303,9 @@ pub fn workload_of<'a>(
 const RANDOM: usize = 5;
 const KEPT_NAME: usize = 58;
 
-/// How much of the workload's name the name of its pod starts with; `None` for another's pod.
-fn shared(pod: &str, workload: &WorkloadRef) -> Option<usize> {
-    let WorkloadRef { kind, name } = workload;
+/// How much of the maker's name the name of its pod starts with; `None` for another's pod.
+fn shared(pod: &str, maker: &Maker) -> Option<usize> {
+    let Maker { kind, name, .. } = maker;
     let whole = pod
         .strip_prefix(name.as_str())
         .and_then(|rest| rest.strip_prefix('-'))
@@ -291,7 +313,11 @@ fn shared(pod: &str, workload: &WorkloadRef) -> Option<usize> {
     if whole {
         return Some(name.len());
     }
-    if *kind == WorkloadKind::StatefulSet || pod.len() != KEPT_NAME + RANDOM {
+    let random_end = !matches!(
+        kind,
+        MakerKind::Workload(WorkloadKind::StatefulSet | WorkloadKind::Deployment)
+    );
+    if !random_end || pod.len() != KEPT_NAME + RANDOM {
         return None;
     }
     let (kept, end) = pod.split_at_checked(KEPT_NAME)?;
@@ -302,7 +328,7 @@ fn shared(pod: &str, workload: &WorkloadRef) -> Option<usize> {
     let indexed = kept
         .strip_suffix('-')
         .and_then(|kept| kept.rsplit_once('-'))
-        .filter(|(_, index)| *kind == WorkloadKind::Job && number(index))
+        .filter(|(_, index)| *kind == MakerKind::Workload(WorkloadKind::Job) && number(index))
         .map(|(kept, _)| kept);
     [Some(kept), indexed]
         .into_iter()
@@ -311,14 +337,10 @@ fn shared(pod: &str, workload: &WorkloadRef) -> Option<usize> {
             if format!("{name}-").starts_with(kept) {
                 return Some(kept.len().min(name.len()));
             }
-            // The cut is in what the controller puts after the name.
+            // The cut is in the time that a CronJob puts after its name.
             let made = kept.strip_prefix(name.as_str())?.strip_prefix('-')?;
-            let fits = match kind {
-                WorkloadKind::Deployment => hash(made),
-                WorkloadKind::CronJob => number(made),
-                WorkloadKind::DaemonSet | WorkloadKind::Job | WorkloadKind::StatefulSet => false,
-            };
-            fits.then_some(name.len())
+            (*kind == MakerKind::Workload(WorkloadKind::CronJob) && number(made))
+                .then_some(name.len())
         })
 }
 
@@ -330,21 +352,17 @@ fn number(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The hash of a pod template, in the name of a `ReplicaSet`.
-fn hash(s: &str) -> bool {
-    (1..=10).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
-}
-
 /// Whether a controller of `kind` ends the name of a pod with `rest`, after its own name and `-`.
-fn names(kind: WorkloadKind, rest: &str) -> bool {
+fn names(kind: MakerKind, rest: &str) -> bool {
     let numbered = |s: &str| {
         s.split_once('-')
             .is_some_and(|(n, end)| number(n) && random(end))
     };
+    let MakerKind::Workload(kind) = kind else {
+        return random(rest);
+    };
     match kind {
-        WorkloadKind::Deployment => rest
-            .split_once('-')
-            .is_some_and(|(made, end)| hash(made) && random(end)),
+        WorkloadKind::Deployment => false,
         WorkloadKind::StatefulSet => number(rest),
         WorkloadKind::DaemonSet => random(rest),
         // An Indexed Job puts the index before the random end.
@@ -514,26 +532,48 @@ mod tests {
         assert_eq!(alerts[0].origin.field_path.as_deref(), Some("results[2]"));
     }
 
-    #[test]
-    fn a_pod_is_of_the_workload_whose_controller_would_name_it() {
-        use WorkloadKind::{CronJob, DaemonSet, Deployment, Job, StatefulSet};
-        let workloads = [
-            (Deployment, "web"),
-            (Deployment, "web-api"),
-            (StatefulSet, "db"),
-            (DaemonSet, "agent"),
-            (CronJob, "nightly"),
-            (DaemonSet, "sync"),
-            (Job, "sync"),
-            (Job, "batch"),
-        ]
-        .map(|(kind, name)| WorkloadRef {
-            kind,
+    /// A workload that makes its pods itself.
+    fn maker(kind: WorkloadKind, name: &str) -> Maker {
+        Maker {
+            kind: MakerKind::Workload(kind),
             name: name.to_owned(),
-        });
-        for (pod, workload) in [
+            service: WorkloadRef {
+                kind,
+                name: name.to_owned(),
+            },
+        }
+    }
+
+    fn replica_set(name: &str, deployment: &str) -> Maker {
+        Maker {
+            kind: MakerKind::ReplicaSet,
+            name: name.to_owned(),
+            ..maker(WorkloadKind::Deployment, deployment)
+        }
+    }
+
+    #[test]
+    fn a_pod_is_of_the_service_whose_controller_would_name_it() {
+        use WorkloadKind::{CronJob, DaemonSet, Deployment, Job, StatefulSet};
+        let makers = [
+            maker(Deployment, "web"),
+            replica_set("web-7d9f8c", "web"),
+            maker(Deployment, "web-api"),
+            replica_set("web-api-7d9f8c", "web-api"),
+            maker(StatefulSet, "db"),
+            maker(DaemonSet, "agent"),
+            maker(CronJob, "nightly"),
+            maker(DaemonSet, "sync"),
+            maker(Job, "sync"),
+            maker(Job, "batch"),
+        ];
+        for (pod, service) in [
             ("web-7d9f8c-x2x4z", Some("web")),
             ("web-api-7d9f8c-x2x4z", Some("web-api")),
+            // Of a Job or a DaemonSet that is gone.
+            ("web-migrate-x2x4z", None),
+            ("web-db-x2x4z", None),
+            ("web-x2x4z", None),
             ("db-0", Some("db")),
             ("db-backup", None),
             ("agent-x2x4z", Some("agent")),
@@ -544,34 +584,38 @@ mod tests {
             ("batch-x2x4z", Some("batch")),
             ("batch-0-x2x4z", Some("batch")),
         ] {
-            let found = workload_of(pod, &workloads).map(|w| w.name.as_str());
-            assert_eq!(found, workload, "{pod}");
+            let found = service_of(pod, &makers).map(|w| w.name.as_str());
+            assert_eq!(found, service, "{pod}");
         }
     }
 
     #[test]
-    fn a_long_name_that_kubernetes_cuts_still_tells_the_workload() {
-        use WorkloadKind::{CronJob, DaemonSet, Deployment, Job};
+    fn a_long_name_that_kubernetes_cuts_still_tells_the_service() {
+        use WorkloadKind::{CronJob, DaemonSet, Job};
         let long = "a".repeat(52);
-        let named = |kind, name: String| WorkloadRef { kind, name };
-        let of = |pod: String, workloads: &[WorkloadRef]| {
+        let of = |pod: String, makers: &[Maker]| {
             assert_eq!(pod.len(), 63, "{pod}");
-            workload_of(&pod, workloads).cloned()
+            service_of(&pod, makers).map(|service| service.name.clone())
         };
 
-        let agent = named(DaemonSet, format!("{long}-agent-of-all"));
-        let web = named(Deployment, long.clone());
-        let nightly = named(CronJob, format!("{long}b"));
-        let batch = named(Job, format!("{long}-batch-of-all"));
-        let all = [agent.clone(), web.clone(), nightly.clone(), batch.clone()];
+        let agent = format!("{long}-agent-of-all");
+        let nightly = format!("{long}b");
+        let batch = format!("{long}-batch-of-all");
+        let all = [
+            maker(DaemonSet, &agent),
+            replica_set(&format!("{long}-7d9f8c6b5"), &long),
+            replica_set(&format!("{long}-7d9f8xxxx"), &long),
+            maker(CronJob, &nightly),
+            maker(Job, &batch),
+        ];
         // The name itself, the hash of the pod template, the time of a run, and a kept index.
         assert_eq!(of(format!("{long}-agentx2x4z"), &all), Some(agent));
-        assert_eq!(of(format!("{long}-7d9f8x2x4z"), &all), Some(web));
+        assert_eq!(of(format!("{long}-7d9f8x2x4z"), &all), Some(long.clone()));
         assert_eq!(of(format!("{long}b-2901x2x4z"), &all), Some(nightly));
         assert_eq!(of(format!("{long}-ba-0-x2x4z"), &all), Some(batch));
 
         // Two names that are the same up to the cut.
-        let two = ["one", "two"].map(|end| named(DaemonSet, format!("{long}-agent-{end}")));
+        let two = ["one", "two"].map(|end| maker(DaemonSet, &format!("{long}-agent-{end}")));
         assert_eq!(of(format!("{long}-agentx2x4z"), &two), None);
     }
 

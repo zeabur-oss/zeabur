@@ -28,6 +28,7 @@ use crate::connections::{connections, data_store};
 use crate::env::{env, env_from_in, key_count};
 use crate::mounts::mounts_in;
 use crate::network::{ports, route_rules};
+use crate::pod_security::{self, Violation};
 use crate::pods::{WorkloadPods, summaries};
 use crate::restart::Writes;
 use crate::snapshot::{ByName, Snapshot, name_of};
@@ -222,88 +223,39 @@ fn run_as(spec: &PodSpec) -> Option<RunAs> {
     (run_as != RunAs::default()).then_some(run_as)
 }
 
-/// The capabilities that the `baseline` level lets a container add [pss].
-///
-/// [pss]: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
-const BASELINE_CAPABILITIES: [&str; 13] = [
-    "AUDIT_WRITE",
-    "CHOWN",
-    "DAC_OVERRIDE",
-    "FOWNER",
-    "FSETID",
-    "KILL",
-    "MKNOD",
-    "NET_BIND_SERVICE",
-    "SETFCAP",
-    "SETGID",
-    "SETPCAP",
-    "SETUID",
-    "SYS_CHROOT",
-];
+/// The profile of a pod whose `violations` are given: `restricted` when it meets that level,
+/// `baseline` when it meets that one and nothing in it stops an image that runs as root.
+fn security_profile(spec: &PodSpec, violations: &[Violation]) -> Option<PodSecurityLevel> {
+    match pod_security::level(violations) {
+        PodSecurityLevel::Restricted => Some(PodSecurityLevel::Restricted),
+        PodSecurityLevel::Baseline if lets_root_run(spec) => Some(PodSecurityLevel::Baseline),
+        PodSecurityLevel::Baseline | PodSecurityLevel::Privileged => None,
+    }
+}
 
-/// Whether the pod can reach the host in a way that the `baseline` level refuses: a namespace or
-/// a path of the host, a privileged container, or a capability beyond `BASELINE_CAPABILITIES`.
-#[must_use]
-pub fn reaches_host(spec: &PodSpec) -> bool {
-    let beyond = |own: &SecurityContext| {
-        own.privileged == Some(true)
-            || own
+/// Whether the pod and its containers have none of the settings of `restricted` that stop an
+/// image that runs as root: `runAsNonRoot: true` and the dropped `ALL`.
+fn lets_root_run(spec: &PodSpec) -> bool {
+    let non_root = spec
+        .security_context
+        .as_ref()
+        .and_then(|c| c.run_as_non_root);
+    let compatible = |own: &SecurityContext| {
+        own.run_as_non_root != Some(true)
+            && !own
                 .capabilities
                 .iter()
-                .flat_map(|c| c.add.iter().flatten())
-                .any(|name| !BASELINE_CAPABILITIES.contains(&name.as_str()))
+                .flat_map(|c| c.drop.iter().flatten())
+                .any(|name| name == "ALL")
     };
-    [spec.host_network, spec.host_pid, spec.host_ipc].contains(&Some(true))
-        || spec.volumes.iter().flatten().any(|v| v.host_path.is_some())
-        || spec
+    non_root != Some(true)
+        && spec
             .init_containers
             .iter()
             .flatten()
             .chain(&spec.containers)
             .filter_map(|container| container.security_context.as_ref())
-            .any(beyond)
-}
-
-/// The profile whose settings the pod and all its containers have, so that asking for it again
-/// would change nothing: `restricted`, `baseline`, or `None` for a mix of the two and for a pod
-/// that can reach the host.
-fn security_profile(spec: &PodSpec) -> Option<PodSecurityLevel> {
-    if reaches_host(spec) {
-        return None;
-    }
-    let pod = spec.security_context.as_ref();
-    let non_root = pod.and_then(|c| c.run_as_non_root) == Some(true);
-    let confined = pod
-        .and_then(|c| c.seccomp_profile.as_ref())
-        .is_some_and(|p| matches!(p.type_.as_str(), "RuntimeDefault" | "Localhost"));
-    let contexts: Vec<_> = spec
-        .init_containers
-        .iter()
-        .flatten()
-        .chain(&spec.containers)
-        .map(|container| container.security_context.as_ref())
-        .collect();
-    let drops_all = |own: &SecurityContext| {
-        own.capabilities
-            .iter()
-            .flat_map(|c| c.drop.iter().flatten())
-            .any(|name| name == "ALL")
-    };
-    let strict = |own: &SecurityContext| {
-        own.allow_privilege_escalation == Some(false)
-            && own.run_as_non_root != Some(false)
-            && drops_all(own)
-            && own
-                .seccomp_profile
-                .as_ref()
-                .is_none_or(|p| p.type_ != "Unconfined")
-    };
-    if non_root && confined && contexts.iter().all(|own| own.is_some_and(strict)) {
-        return Some(PodSecurityLevel::Restricted);
-    }
-    let compatible = |own: &SecurityContext| own.run_as_non_root != Some(true) && !drops_all(own);
-    (!non_root && contexts.iter().all(|own| own.is_none_or(compatible)))
-        .then_some(PodSecurityLevel::Baseline)
+            .all(compatible)
 }
 
 /// The Service port that `object` opens to the internet, when it is a public port.
@@ -681,6 +633,10 @@ fn service<'a>(
     let me = workload.reference();
     let summary = summarise_with(snapshot, workload, conventions);
     let pods = summaries(snapshot, pods);
+    let violations = workload.pod_spec().map_or_default(pod_security::violations);
+    let pod_security = workload
+        .pod_spec()
+        .and_then(|spec| security_profile(spec, &violations));
     let mut service = Service {
         id: zeabur_model::id::service(&snapshot.namespace, me.kind, &me.name),
         status: crate::health::status(
@@ -706,8 +662,12 @@ fn service<'a>(
             .and_then(zeabur_model::ConfigReload::from_annotations),
         image_updates: None,
         run_as: workload.pod_spec().and_then(run_as),
-        pod_security: workload.pod_spec().and_then(security_profile),
-        reaches_host: workload.pod_spec().is_some_and(reaches_host),
+        reaches_host: violations.iter().any(Violation::reaches_host),
+        breaks_restricted: match pod_security {
+            Some(_) => Vec::new(),
+            None => violations.into_iter().map(|v| v.setting).collect(),
+        },
+        pod_security,
         selector: workload.selector().map(|selector| WorkloadSelector {
             match_labels: selector.match_labels.clone().unwrap_or_default(),
             expressions: selector
@@ -894,6 +854,7 @@ mod tests {
     use zeabur_model::{PodSecurityLevel, RunAs, TransportProtocol};
 
     use super::{endpoint, run_as, security_profile};
+    use crate::pod_security::{Violation, violations};
 
     #[test]
     fn a_public_port_opens_one_protocol_of_its_number() {
@@ -961,7 +922,7 @@ mod tests {
             }))
             .unwrap();
             change(&mut spec);
-            security_profile(&spec)
+            security_profile(&spec, &violations(&spec))
         };
         assert_eq!(profile_with(|_| {}), Some(PodSecurityLevel::Restricted));
         // The init container alone still drops every capability.
@@ -981,12 +942,22 @@ mod tests {
             Some(PodSecurityLevel::Baseline)
         );
         assert_eq!(profile_with(|spec| spec.security_context = None), None);
+        assert_eq!(
+            profile_with(|spec| {
+                let own = spec.containers[0].security_context.as_mut().unwrap();
+                own.capabilities.as_mut().unwrap().add = Some(vec!["CHOWN".to_owned()]);
+            }),
+            None
+        );
     }
 
     #[test]
     fn a_pod_that_can_reach_the_host_has_no_profile() {
-        let profile = |spec: serde_json::Value| {
-            security_profile(&serde_json::from_value::<PodSpec>(spec).unwrap())
+        let judged = |spec: serde_json::Value| {
+            let spec = serde_json::from_value::<PodSpec>(spec).unwrap();
+            let found = violations(&spec);
+            let reaches = found.iter().any(Violation::reaches_host);
+            (security_profile(&spec, &found), reaches)
         };
         let container = |context: serde_json::Value| json!([{"name": "app", "image": "app", "securityContext": context}]);
         for reaches in [
@@ -1000,12 +971,12 @@ mod tests {
             json!({"containers": container(json!({})),
                    "volumes": [{"name": "logs", "hostPath": {"path": "/var/log"}}]}),
         ] {
-            assert_eq!(profile(reaches.clone()), None, "{reaches}");
+            assert_eq!(judged(reaches.clone()), (None, true), "{reaches}");
         }
         assert_eq!(
-            profile(json!({"containers": container(json!({"privileged": false,
+            judged(json!({"containers": container(json!({"privileged": false,
                 "capabilities": {"add": ["NET_BIND_SERVICE"]}})), "hostNetwork": false})),
-            Some(PodSecurityLevel::Baseline)
+            (Some(PodSecurityLevel::Baseline), false)
         );
     }
 }

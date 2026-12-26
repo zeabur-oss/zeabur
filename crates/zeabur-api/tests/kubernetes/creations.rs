@@ -15,8 +15,8 @@ use kube::api::{Api, DeleteParams, DynamicObject, PostParams};
 use kube::core::{ApiResource, GroupVersionKind};
 use serde_json::{Value, json};
 use tracing_subscriber::util::SubscriberInitExt as _;
-use zeabur_kube::k8s_openapi::api::core::v1::ResourceQuota;
-use zeabur_test_support::sandbox::{Sandbox, create};
+use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeClaim, Pod};
+use zeabur_test_support::sandbox::{Sandbox, create, quota_refuses};
 use zeabur_test_support::wait::until;
 
 use crate::common::{app, apply_body, send};
@@ -508,6 +508,13 @@ async fn a_quota_refuses_at_the_plan_or_part_way_with_a_cleanup() {
         },
     )
     .await;
+    quota_refuses(
+        &sandbox.admin_api::<PersistentVolumeClaim>(),
+        json!({"metadata": {"name": "data"},
+               "spec": {"accessModes": ["ReadWriteOnce"],
+                        "resources": {"requests": {"storage": "1Gi"}}}}),
+    )
+    .await;
     let app = app(sandbox.user());
 
     let claim = "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: data\nspec:\n  \
@@ -581,27 +588,11 @@ async fn the_pods_a_plan_starts_carry_the_limit_range_defaults_into_the_quota() 
                "spec": {"hard": {"requests.memory": "600Mi"}}}),
     )
     .await;
-    let quota = Api::<ResourceQuota>::namespaced(admin.clone(), &ns);
-    until(
-        "the quota to count memory",
-        Duration::from_secs(60),
-        async || {
-            let status = quota
-                .get("memory")
-                .await
-                .unwrap()
-                .status
-                .unwrap_or_default();
-            if status
-                .used
-                .as_ref()
-                .is_some_and(|used| used.contains_key("requests.memory"))
-            {
-                Ok(())
-            } else {
-                Err(format!("{status:?}"))
-            }
-        },
+    quota_refuses(
+        &sandbox.admin_api::<Pod>(),
+        json!({"metadata": {"name": "big"},
+               "spec": {"containers": [{"name": "app", "image": "busybox:1.37",
+                   "resources": {"requests": {"memory": "700Mi"}, "limits": {"memory": "700Mi"}}}]}}),
     )
     .await;
     let app = app(sandbox.user());

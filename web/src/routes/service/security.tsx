@@ -2,17 +2,17 @@ import { useQuery } from "@tanstack/react-query"
 
 import { buildsQuery, namespaceQuery } from "@/api/queries"
 import { saidEdit, useHold } from "@/components/plan/draft"
+import { bounded } from "@/components/plan/groups"
 import { useEdit } from "@/components/plan/use-edit"
 import { ProjectRestricted, useAbout } from "@/components/security-profile"
 import { SettingRow, useReadOnly } from "@/components/setting-rows"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { builtContainers } from "@/model/builds"
 import { profileChanges, profiles, type Profile } from "@/model/pod-security"
 import type { Service } from "@/model/service"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-/** Strict or Compatible settings for an existing service. The plan's review shows what Kubernetes
- * warns about the result. */
+/** Strict or Compatible settings for an existing service. */
 export function SecurityRow({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const readOnly = useReadOnly()
@@ -45,7 +45,7 @@ export function SecurityRow({ project, service }: { project: string; service: Se
         profile ? (
           <About project={project} service={service} profile={profile} />
         ) : (
-          t(service.reachesHost ? "security.about.reachesHost" : "security.about.mixed")
+          mixedAbout(t, service)
         )
       }
       value={profile ? t(`security.profile.${profile}`) : mixed.label}
@@ -61,6 +61,16 @@ export function SecurityRow({ project, service }: { project: string; service: Se
       />
     </SettingRow>
   )
+}
+
+/** Why the service has neither profile. */
+function mixedAbout(t: Translate, service: Service): string {
+  if (service.reachesHost) return t("security.about.reachesHost")
+  const set = (service.breaksRestricted ?? []).flatMap((s) =>
+    s.value === undefined || s.value === null ? [] : [`${s.field}: ${s.value}`],
+  )
+  if (set.length === 0) return t("security.about.mixed")
+  return t("security.about.breaksStrict", bounded(t, [...new Set(set)]).text)
 }
 
 /** What the profile lets the containers do, and whether the project admits it. */

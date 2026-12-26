@@ -5127,6 +5127,11 @@ export const zhTW: Messages = {
     "在你自己的終端機執行 kubectl 和 helm，用的是和 Zeabur 同一份 kubeconfig。",
   "sentence.problem.summary.edit.changedSince": (p) => `你開始編輯之後，有人改了 ${p.field}。`,
   "sentence.problem.edit.fix.changedSince": () => "先複製要保留的內容，捨棄變更後再編輯一次。",
+  "sentence.problem.summary.podSecurity.breaksLevel": (p) =>
+    `「${p.profile === "restricted" ? "嚴格" : "相容"}」不允許 ${p.name} 的 YAML 裡有 ${p.settings}。`,
+  "sentence.problem.summary.podSecurity.reachesHost": (p) =>
+    `${p.name} 的 YAML 裡有 ${p.settings}，讓服務可以存取所在的伺服器。「${p.profile === "restricted" ? "嚴格" : "相容"}」不允許這樣。`,
+  "sentence.problem.podSecurity.fix.editYaml": () => "先在 YAML 裡修改，再試一次。",
   "sentence.problem.summary.delete.replaced": (p) =>
     `原本的 ${p.name} 已經刪除，現在的是同名的新物件。`,
   "sentence.problem.delete.fix.replaced": () => "關閉這個視窗，先確認新的物件再決定要不要刪除。",
@@ -5316,6 +5321,7 @@ export const zhTW: Messages = {
   "security.label": "執行權限",
   "security.profile.mixed": "在 YAML 中設定",
   "security.about.mixed": "YAML 中只有「嚴格」的部分設定",
+  "security.about.breaksStrict": (settings) => `「嚴格」不允許 YAML 裡的 ${settings}`,
   "security.about.reachesHost": "這個服務可以存取所在的伺服器，要在 YAML 裡變更",
   "images.version": "版本",
   "images.versionHint": "映像檔標籤，例如 1.5.0",
@@ -5846,6 +5852,8 @@ export const zhTW: Messages = {
   "warn.permanentRedirect": (host) =>
     `瀏覽器會記住永久轉址。即使之後取消，造訪過 ${host} 的訪客在清除快取前，仍會轉到原本設定的目的地。`,
   "warn.publicDatabase": (name) => `${name} 是資料庫：面對網際網路，只剩資料庫自己的密碼保護資料。`,
+  "warn.removesCapabilities": (containers) =>
+    `「嚴格」會移除 ${containers} 額外加上的 capability，需要這些 capability 的程式可能會出錯。`,
   "warn.publicPortBlocked": (port, policies) =>
     `連接埠 ${port} 不會有回應：連線規則 ${policies} 不允許來自網際網路的連線。請在此規則中加入一條 ingress 規則，允許連接埠 ${port} 的 ipBlock 0.0.0.0/0。`,
   "warn.publicPort": (port) =>

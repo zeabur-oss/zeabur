@@ -66,7 +66,7 @@ pub use network::{
     Endpoint, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol, Route, RouteMiddleware,
     RouteRule, RouteTls, TransportProtocol,
 };
-pub use pod_security::{PodSecurityLevel, RunAs};
+pub use pod_security::{PodSecurityLevel, PodSecuritySetting, RunAs};
 pub use project::{
     Connection, ConnectionEvidence, DataStore, Owner, PageServer, Project, Relation, RelationKind,
     Resource, ResourceKind, Service, ServiceRole, WorkloadSelector,

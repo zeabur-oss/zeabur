@@ -340,6 +340,44 @@ where
         .expect("created");
 }
 
+/// Waits until a quota of the namespace refuses `object`, which is over it, with dry runs.
+///
+/// kube-apiserver admits against its own watch of the quotas, which can be behind the status that
+/// a read of the quota returns.
+///
+/// # Panics
+///
+/// When `object` is not an object of its kind, or no quota refuses it within a minute.
+#[expect(
+    clippy::expect_used,
+    reason = "a test cannot go on without its objects"
+)]
+pub async fn quota_refuses<'de, K>(api: &Api<K>, object: impl Deserializer<'de>)
+where
+    K: kube::Resource
+        + Clone
+        + serde::de::DeserializeOwned
+        + serde::Serialize
+        + std::fmt::Debug
+        + Send
+        + Sync,
+{
+    let object = K::deserialize(object).expect("an object of its kind");
+    let dry_run = PostParams {
+        dry_run: true,
+        ..PostParams::default()
+    };
+    until("a quota's refusal", Duration::from_secs(60), async || {
+        let answer = api.create(&dry_run, &object).await;
+        if matches!(&answer, Err(kube::Error::Api(s)) if s.message.contains("exceeded quota")) {
+            Ok(())
+        } else {
+            Err(format!("{answer:?}"))
+        }
+    })
+    .await;
+}
+
 /// Deletes a sandbox's namespace, and the cluster-scoped objects it names, when dropped, also while
 /// a failed assertion unwinds, so a failed run leaves nothing behind.
 ///
