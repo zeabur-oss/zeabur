@@ -62,12 +62,16 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 
 **Tailscale**
 
+面板和伺服器上的服務共用 TCP 443，照下面的步驟設定後，服務的公開網域也不再對網際網路開放。
+
 1. 在伺服器安裝 Tailscale 並加入團隊的 tailnet。
 2. 把兩個網域指向伺服器的 Tailscale 位址（`100.` 開頭），或用 split DNS 只在 tailnet 內解析。
 3. 防火牆對網際網路關閉 TCP 443，只允許 `tailscale0` 介面進來。
 4. 成員的電腦也安裝 Tailscale，加入同一個 tailnet。
 
 **Cloudflare Zero Trust**
+
+TCP 443 維持開放，服務的公開網域照常使用。
 
 1. 在伺服器執行 `cloudflared`，建立 Tunnel，把兩個網域轉到 `https://localhost:443`，並開啟 `noTLSVerify`。
 2. 兩個網域的 DNS 紀錄用橘色雲朵（經過 Cloudflare）。
@@ -76,7 +80,6 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 有幾個連線不能關：
 
 - `access.mode: domain` 時，Let's Encrypt 用 HTTP-01 驗證，TCP 80 要對網際網路開放。改用 DNS-01 簽發憑證就可以關掉，見[建立萬用字元網域的簽發者](../configure/domains.mdx#建立萬用字元網域的簽發者)。
-- 服務自己的公開網域照舊對外，不受影響。
 - RKE2 的節點加入用 TCP 9345，和 Kubernetes API 一樣不經過面板，只開給節點。
 
 ## Kubernetes API
@@ -237,9 +240,9 @@ tools 副本預設最多執行 30 分鐘。最後一個終端機關閉時，Zeab
 
 ### 伺服器終端機
 
-**伺服器終端機**用 privileged 副本、host PID／network／IPC 和 `nsenter` 進入主機，取得完整的 root 權限，在裡面做的事不會經過**檢查變更**。
+**伺服器終端機**用 privileged 副本，並使用 host PID／network／IPC 和主機的整個檔案系統，所以有主機完整的 root 權限，在裡面做的事不會經過**檢查變更**。
 
-伺服器終端機只給叢集管理員，終端機副本放在專用的 privileged Namespace。角色綁定允許在所有 Namespace 的副本裡執行指令的帳號（例如 CloudNativePG 的 operator）也進得去。Zeabur 開源版照樣開啟：這類帳號本來就能在叢集裡每個副本執行指令，擋下終端機也保護不了什麼。每次開啟都會在節點上記一筆 Event，`kubectl describe node` 看得到誰在什麼時候開過。終端機關閉時 Zeabur 開源版刪除終端機副本。
+伺服器終端機只給叢集管理員，`kubectl debug` 會用管理員自己的權限在 `kube-system` 建立終端機副本。角色綁定允許在所有 Namespace 的副本裡執行指令的帳號（例如 CloudNativePG 的 operator）也進得去。Zeabur 開源版照樣開啟：這類帳號本來就能在叢集裡每個副本執行指令，擋下終端機也保護不了什麼。每次開啟都會在節點上記一筆 Event，`kubectl describe node` 看得到誰在什麼時候開過。終端機關閉時會刪除副本，副本最多執行四小時。如果你執行的是從 `zeaburctl ui` 或 Zeabur Desktop 複製的指令，用完要自行刪除副本，節點上也不會有這筆 Event。
 
 ## 指標與歷史日誌
 

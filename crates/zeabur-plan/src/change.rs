@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::id::ObjectKey;
 use zeabur_model::{
-    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
+    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, TransportProtocol,
+    UpdateWindow, WorkloadRef,
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
@@ -407,6 +408,11 @@ pub enum Change {
         name: String,
         /// The edited object, YAML (JSON is YAML too).
         yaml: String,
+        /// The object as it was read when the edit began. What changed since stays, and the plan
+        /// is refused (`changed_since`) where that is a field the edit changes too. Without it,
+        /// the copy replaces the object as it is now.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
         /// Take only `spec` from the copy, merged into the object's spec as a JSON merge patch
         /// (RFC 7386: a null removes a field), and keep the rest of the object, its metadata too.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -445,8 +451,9 @@ pub enum Change {
     /// method and paths.
     SetBuild(SetBuildChange),
     /// Stop building a service (see the `built_service` module): delete the `Build` of its name
-    /// and the credentials Secret only it reads, pin each container that runs what it built to
-    /// that image's digest, and stop Keel when no other `Build` makes the service's images.
+    /// and the Secrets of its credentials and variables that only it reads, pin each container that
+    /// runs what it built to that image's digest, and stop Keel when no other `Build` makes the
+    /// service's images.
     #[serde(rename_all = "camelCase")]
     RemoveBuild {
         /// The service.
@@ -483,6 +490,10 @@ pub enum Change {
         /// for an object it just created; when left out, the version the plan reads.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resource_version: Option<String>,
+        /// The `metadata.uid` of the object the person saw, so that one that has its name by now
+        /// is not deleted in its place; when left out, whichever object the plan reads.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uid: Option<String>,
         /// For a workload: also delete what only the service uses, its Kubernetes Services,
         /// routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
         /// For any other object, such as a database: also delete what Zeabur made for it and
@@ -493,7 +504,8 @@ pub enum Change {
         /// With `owned`, for a workload: the objects to delete with it, from those the plan
         /// offers. When left out, the offered objects Zeabur made for the service, but a
         /// PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-        /// plan names it.
+        /// plan names it. For a MongoDB or an object store: the claims to delete with it, from
+        /// those that only have the name of one of its data claims.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         with: Option<Vec<ObjectName>>,
     },
@@ -1136,6 +1148,8 @@ pub struct PublicPortChange {
     pub service: String,
     /// The Service port.
     pub port: i32,
+    /// The protocol of that port: a Service can have the same number on more than one.
+    pub protocol: TransportProtocol,
     /// The port on the internet: the `port` of the `LoadBalancer` Service. Without it, the
     /// Service port. A close ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1742,7 +1756,8 @@ pub struct PlannedObject {
     pub uid: Option<String>,
     /// The write.
     pub write: Write,
-    /// For an object a `create` makes, the index of that change in the request.
+    /// For an object a `create` makes or an `edit` writes, the index of that change in the
+    /// request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<usize>,
     /// What kube-apiserver warned about when the plan dry-ran the write, or a Pod the write
@@ -2186,10 +2201,10 @@ pub enum Warning {
         reclaim_policy: Option<String>,
     },
     /// Deleting the service also deletes these objects: it made them and nothing else uses
-    /// them.
+    /// them, or the person chose them.
     #[serde(rename_all = "camelCase")]
     DeletesOwned {
-        /// The deleted workload.
+        /// The deleted workload, database or object store.
         target: ObjectName,
         /// The objects, in the order they are deleted.
         objects: Vec<ObjectName>,
@@ -2345,6 +2360,8 @@ pub enum Warning {
         workload: WorkloadRef,
         /// The port on the internet.
         port: i32,
+        /// Its protocol.
+        protocol: TransportProtocol,
         /// What kind of data store the workload is, when it is one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         data_store: Option<zeabur_model::DataStore>,
@@ -2360,6 +2377,8 @@ pub enum Warning {
         workload: WorkloadRef,
         /// The port.
         port: i32,
+        /// Its protocol.
+        protocol: TransportProtocol,
         /// The policies that isolate its pods, by name.
         policies: Vec<String>,
     },

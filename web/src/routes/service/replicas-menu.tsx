@@ -13,11 +13,11 @@ import DotsThreeIcon from "~icons/ph/dots-three"
 import { useLogsReadable } from "@/api/logs-access"
 import { usageQuery } from "@/api/queries"
 import { More } from "@/components/bits"
-import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
+import { type Gate, GatedMenuItem, GateTip, useGate } from "@/components/gate"
+import { useOpening, useOpenTerminal, useOwnTerminal } from "@/components/open-terminal"
 import { usePlanner } from "@/components/plan/planner"
 import { plainReason, StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
-import { openShell } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { podLogsLink, podObjectLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -312,6 +312,8 @@ function ReplicaActions({
   onRestart: () => void
 }) {
   const t = useT()
+  const open = useOpenTerminal()
+  const own = useOwnTerminal()
   const logs = useLogsReadable(project)
   const terminal = useGate(project, "openTerminal")
   const change = useGate(project, "changeServices")
@@ -329,19 +331,14 @@ function ReplicaActions({
         </Link>
       ) : null}
       {!isTask(service.kind) && podRuns(pod) ? (
-        <GateTip gate={terminal}>
-          <Button
-            variant="ghost"
-            size="xs"
-            aria-label={t("pod.terminalOf", pod.name)}
-            onClick={() => {
-              onLeave()
-              openShell(project, service, pod.name)
-            }}
-          >
-            {t("tab.terminal")}
-          </Button>
-        </GateTip>
+        <TerminalButton
+          pod={pod}
+          gate={terminal}
+          onOpen={(container) => {
+            if (own !== "app") onLeave()
+            open.service(project, service, pod.name, container)
+          }}
+        />
       ) : null}
       <Link
         {...serviceLink(project, service, { tab: "files", pod: pod.name })}
@@ -377,5 +374,47 @@ function ReplicaActions({
         </MenuContent>
       </Menu>
     </span>
+  )
+}
+
+/** Outside the dock, which has a choice of its own, a replica with several containers asks which. */
+function TerminalButton({
+  pod,
+  gate,
+  onOpen,
+}: {
+  pod: Pod
+  gate: Gate
+  onOpen: (container?: string) => void
+}) {
+  const t = useT()
+  const asks = useOwnTerminal() === "app" && pod.containers.length > 1
+  const look = {
+    variant: "ghost",
+    size: "xs",
+    "aria-label": t("pod.terminalOf", pod.name),
+    loading: useOpening("container", pod.name),
+  } as const
+  if (!asks)
+    return (
+      <GateTip gate={gate}>
+        <Button {...look} onClick={() => onOpen()}>
+          {t("tab.terminal")}
+        </Button>
+      </GateTip>
+    )
+  return (
+    <Menu>
+      <GateTip gate={gate}>
+        <MenuTrigger render={<Button {...look} />}>{t("tab.terminal")}</MenuTrigger>
+      </GateTip>
+      <MenuContent align="end">
+        {pod.containers.map((name) => (
+          <MenuItem key={name} onClick={() => onOpen(name)}>
+            <span translate="no">{name}</span>
+          </MenuItem>
+        ))}
+      </MenuContent>
+    </Menu>
   )
 }

@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::crd::{
     Backup, BackupSpec, BackupStorage, Capabilities, MariaDbRef, PodMetadata, PodSecurityContext,
-    S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, Tls,
+    S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, SqlJob, SqlJobServer,
+    SqlJobSpec, Tls,
 };
 use crate::database_backups::{Names, Target};
 use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
@@ -15,7 +16,7 @@ use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 /// The label of a catalogue template's Pods.
 const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 
-/// The user and group of mariadb-operator's backup Jobs.
+/// The user and group of mariadb-operator's Jobs.
 const USER: i64 = 999;
 
 /// mariadb-operator's S3 storage: the endpoint without its scheme, TLS from it.
@@ -89,6 +90,28 @@ fn backup_pods(object: &Json) -> PodMetadata {
     PodMetadata { labels }
 }
 
+fn restricted_pod() -> PodSecurityContext {
+    PodSecurityContext {
+        run_as_non_root: Some(true),
+        run_as_user: Some(USER),
+        run_as_group: Some(USER),
+        fs_group: Some(USER),
+        fs_group_change_policy: Some("OnRootMismatch".to_owned()),
+        seccomp_profile: Some(SeccompProfile {
+            type_: "RuntimeDefault".to_owned(),
+        }),
+    }
+}
+
+fn restricted_container() -> SecurityContext {
+    SecurityContext {
+        allow_privilege_escalation: Some(false),
+        capabilities: Some(Capabilities {
+            drop: vec!["ALL".to_owned()],
+        }),
+    }
+}
+
 /// A `Backup` of the database `database`, `object` as written, named `name`, its Pods restricted.
 fn backup_of(database: &str, object: &Json, name: &str, storage: BackupStorage) -> Backup {
     Backup::new(
@@ -102,22 +125,8 @@ fn backup_of(database: &str, object: &Json, name: &str, storage: BackupStorage) 
             storage,
             compression: Some("gzip".to_owned()),
             pod_metadata: Some(backup_pods(object)),
-            pod_security_context: Some(PodSecurityContext {
-                run_as_non_root: Some(true),
-                run_as_user: Some(USER),
-                run_as_group: Some(USER),
-                fs_group: Some(USER),
-                fs_group_change_policy: Some("OnRootMismatch".to_owned()),
-                seccomp_profile: Some(SeccompProfile {
-                    type_: "RuntimeDefault".to_owned(),
-                }),
-            }),
-            security_context: Some(SecurityContext {
-                allow_privilege_escalation: Some(false),
-                capabilities: Some(Capabilities {
-                    drop: vec!["ALL".to_owned()],
-                }),
-            }),
+            pod_security_context: Some(restricted_pod()),
+            security_context: Some(restricted_container()),
         },
     )
 }
@@ -253,6 +262,35 @@ pub fn restore(
             target_recovery_time: point.to_owned(),
         },
     )
+}
+
+/// The `SqlJob` that makes the copy `name` use the users of the backup it started from.
+///
+/// The restore writes them into the server's tables, which the server reads only at its start or
+/// on `FLUSH PRIVILEGES`. Until then it knows no app user and the operator cannot set one up.
+/// `object` is the original as written, and `spec` the copy's.
+///
+/// None when `root` has no password: a `SqlJob` needs one.
+#[must_use]
+pub fn load_users(name: &str, object: &Json, spec: &ClusterEdit) -> Option<SqlJob> {
+    let password = spec.root_password_secret_key_ref.as_ref()?;
+    Some(SqlJob::new(
+        &format!("{name}-load-users"),
+        SqlJobSpec {
+            maria_db_ref: SqlJobServer {
+                name: Some(name.to_owned()),
+            },
+            username: "root".to_owned(),
+            password_secret_key_ref: SecretKeySelector {
+                name: password.name.clone(),
+                key: password.key.clone(),
+            },
+            sql: Some("FLUSH PRIVILEGES;".to_owned()),
+            pod_metadata: Some(backup_pods(object)),
+            pod_security_context: Some(restricted_pod()),
+            security_context: Some(restricted_container()),
+        },
+    ))
 }
 
 /// The database with `members`, replicating when more than one, `resources` when given, and

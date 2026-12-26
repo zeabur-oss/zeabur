@@ -29,11 +29,13 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 )]
 use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
 use zeabur_core::problem::{Denied, Problem, Status};
 use zeabur_model::adapters::provenance::Tool;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
+use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 
 /// What a [`Cluster`] call answers: a boxed future, so the port can be a trait object
@@ -41,6 +43,9 @@ use crate::objects::{AccessRules, ResourceRef, ServedResource};
 ///
 /// [boxfuture]: https://docs.rs/futures-util/latest/futures_util/future/type.BoxFuture.html
 pub type Answer<'a, T> = BoxFuture<'a, Result<T, ClusterError>>;
+
+/// What [`Cluster::list_each`] gives each object of a list to, as kube-apiserver sent it.
+pub type EachObject<'a> = dyn FnMut(&RawValue) -> Result<(), ClusterError> + Send + 'a;
 
 /// Lines of a followed log, as they arrive.
 pub type LogLines = Pin<Box<dyn Stream<Item = Result<String, ClusterError>> + Send>>;
@@ -165,6 +170,12 @@ pub trait Cluster: Send + Sync {
     /// the default `system:public-info-viewer` role).
     fn version(&self) -> Answer<'_, String>;
 
+    /// The JSON Schema of `kind`, from kube-apiserver's OpenAPI v3 documents
+    /// ([`crate::kind_schema`]); `None` when the cluster does not describe the kind.
+    /// Every authenticated person may read it through the default `system:discovery` role; a
+    /// cluster that removed that binding refuses it with `403`.
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>>;
+
     /// The body of kube-apiserver's `/readyz?verbose`, one `[+]name ok` or `[-]name failed: …`
     /// line per check [k8s-health], whether the server is ready (`200`) or not (`500`). Every
     /// authenticated person may read it through the default `system:public-info-viewer` role;
@@ -268,9 +279,19 @@ pub trait Cluster: Send + Sync {
         limit: usize,
     ) -> Answer<'a, Option<ClusterWorkloads>>;
 
-    /// The names of the PersistentVolumeClaims of every namespace, in pages of 500, stopping
-    /// after `limit`.
-    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims>;
+    /// Gives each object of `resource` in `namespace` (every namespace, or a cluster-scoped kind,
+    /// when `None`) to `each`, in pages of 500, stopping after `limit`: `true` when the limit
+    /// stopped it, `None` when its API is not installed. No object is kept, so a large cluster
+    /// costs the memory of one page. Not for Secrets, whose values it would give.
+    ///
+    /// [`ClusterExt::list_reduced`] decodes the objects.
+    fn list_each<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        limit: usize,
+        each: &'a mut EachObject<'a>,
+    ) -> Answer<'a, Option<bool>>;
 
     /// Events of every namespace, in pages of 500, stopping after `limit`.
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents>;
@@ -434,6 +455,32 @@ pub trait Cluster: Send + Sync {
 
 /// The typed reads built on [`Cluster`], for every implementation and for `dyn Cluster`.
 pub trait ClusterExt: Cluster {
+    /// The objects [`Cluster::list_each`] reads, each decoded as `T` and reduced by `keep` before
+    /// the next: `T` needs only the fields that `keep` reads.
+    fn list_reduced<T: DeserializeOwned, K: Send>(
+        &self,
+        resource: &ResourceRef,
+        namespace: Option<&str>,
+        limit: usize,
+        mut keep: impl FnMut(T) -> K + Send,
+    ) -> impl Future<Output = Result<Option<Reduced<K>>, ClusterError>> + Send {
+        async move {
+            let mut items = Vec::new();
+            let mut each = |object: &RawValue| {
+                let object = serde_json::from_str(object.get())
+                    .map_err(|e| ClusterError::Decode(e.to_string()))?;
+                items.push(keep(object));
+                Ok(())
+            };
+            let read = self
+                .list_each(resource, namespace, limit, &mut each)
+                .await?;
+            // The last page can hold more than the limit.
+            items.truncate(limit);
+            Ok(read.map(|truncated| Reduced { items, truncated }))
+        }
+    }
+
     /// Every object of the built-in kind `K` in `namespace` (every namespace, or a
     /// cluster-scoped kind, when `None`), as [`Cluster::list_raw`] reads them, decoded once from
     /// the bytes kube-apiserver sent.
@@ -735,22 +782,22 @@ pub struct ContainerResources {
     pub sidecar: bool,
 }
 
-/// One PersistentVolumeClaim, by its names.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ClaimName {
-    /// Its namespace.
-    pub namespace: String,
-    /// Its name.
-    pub name: String,
-}
-
-/// The claims of the whole cluster, as far as they were read.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ClusterClaims {
-    /// The claims read.
-    pub claims: Vec<ClaimName>,
+/// The objects of a list, reduced to what their reader needs, as far as they were read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reduced<K> {
+    /// The objects read.
+    pub items: Vec<K>,
     /// `true` when the limit stopped the read before the last page.
     pub truncated: bool,
+}
+
+impl<K> Default for Reduced<K> {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            truncated: false,
+        }
+    }
 }
 
 /// Events of the whole cluster, as far as they were read.

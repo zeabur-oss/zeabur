@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { ToolsStatus } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
 
 const dock = (page: Page) => page.getByRole("region", { name: "Terminal" })
@@ -58,22 +59,52 @@ test("a person who may not open a terminal reads why before connecting", async (
   await expect(connect(page)).toHaveCount(0)
 })
 
-test("kubectl is last and lists the terminals that run", async ({ page }) => {
-  await page.route("**/api/v1/projects/shop/tools", (route) =>
-    route.fulfill({
-      json: {
-        available: true,
-        namespace: "zeabur-terminals",
-        pods: [{ name: "zeabur-tools-a", ready: true }],
-      },
-    }),
-  )
-  await page.goto("/projects/shop/services/Deployment/web")
-  await openDock(page)
-  const kubectl = services(page).getByRole("button").last()
-  await expect(kubectl).toHaveText("kubectl")
-  await kubectl.click()
-  await expect(dock(page).getByRole("button", { name: "Stop" })).toBeEnabled()
-  await connect(page).click()
-  await expect(dock(page).getByRole("tab", { name: "kubectl shop" })).toBeVisible()
+test.describe("with the kubectl terminal", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_TOOLS: "1" } })
+
+  test("kubectl is last; it starts after a review, lists the one that runs and stops it", async ({
+    page,
+  }) => {
+    const running = async () => {
+      const answer = await page.request.get("/api/v1/projects/shop/tools")
+      return ((await answer.json()) as ToolsStatus).pods.filter((pod) => pod.ready).length
+    }
+    await page.goto("/projects/shop/services/Deployment/web")
+    await openDock(page)
+    const kubectl = services(page).getByRole("button").last()
+    await expect(kubectl).toHaveText("kubectl")
+    await kubectl.click()
+    await connect(page).click()
+    const review = page.getByRole("dialog", { name: "Open kubectl terminal" })
+    await expect(review).toContainText("kubectl and helm act as")
+    await review.getByRole("button", { name: "Open kubectl terminal" }).click()
+    const tab = dock(page).getByRole("tab", { name: "kubectl shop" })
+    await expect(tab).toHaveAttribute("aria-selected", "true")
+    await expect(dock(page).getByText("Connected", { exact: true })).toBeVisible()
+    expect(await running()).toBe(1)
+
+    // Asked for again: the running one is used, with no review.
+    await tab.press("Delete")
+    await expect(tab).toHaveCount(0)
+    await kubectl.click()
+    await connect(page).click()
+    await expect(dock(page).getByText("Connected", { exact: true })).toBeVisible()
+    expect(await running()).toBe(1)
+
+    await dock(page).getByRole("button", { name: "New terminal", exact: true }).click()
+    await kubectl.click()
+    await dock(page).getByRole("button", { name: "Stop", exact: true }).click()
+    await expect.poll(running).toBe(0)
+  })
+
+  test("the cluster page opens the cluster's kubectl terminal", async ({ page }) => {
+    await page.goto("/cluster")
+    await page.getByRole("button", { name: "Open kubectl terminal" }).click()
+    await page
+      .getByRole("dialog", { name: "Open a kubectl terminal for the cluster" })
+      .getByRole("button", { name: "Open kubectl terminal" })
+      .click()
+    await expect(dock(page).getByRole("tab", { name: /^kubectl / })).toBeVisible()
+    await expect(dock(page).getByText("Connected", { exact: true })).toBeVisible()
+  })
 })

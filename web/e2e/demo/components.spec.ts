@@ -230,6 +230,18 @@ async function alreadyInstalled(page: Page, component: string, displayName: stri
   )
 }
 
+test("a component says that the services using it are unread", async ({ page }) => {
+  await alreadyInstalled(page, "cloudnative-pg", "CloudNativePG")
+  await page.route("**/api/v1/cluster/components/cloudnative-pg/users", (route) =>
+    route.fulfill({ status: 403, json: { title: "Forbidden", status: 403 } }),
+  )
+  await page.goto("/cluster/components")
+  await page.getByRole("button", { name: "CloudNativePG" }).click()
+  await expect(page.getByRole("dialog", { name: "CloudNativePG" })).toContainText(
+    "Couldn't read which services use it.",
+  )
+})
+
 test("a removal says what the component is for and which databases use the component", async ({
   page,
 }) => {
@@ -276,14 +288,12 @@ test("without the catalog, the page says what still works", async ({ page }) => 
   await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled()
 })
 
-test("the vulnerability scanner lists the services that need a newer image", async ({ page }) => {
-  await alreadyInstalled(page, "trivy-operator", "Trivy Operator")
+test("a security component leads to the page with what it found", async ({ page }) => {
   await page.goto("/cluster/components")
   await page.getByRole("button", { name: "Trivy Operator" }).click()
-  const services = page.getByRole("region", { name: "Services with known vulnerabilities" })
-  await expect(services.getByRole("listitem")).toHaveCount(1)
-  await services.getByRole("link", { name: /web.*1 critical/ }).click()
-  await expect(page).toHaveURL(/\/projects\/shop\/services\/Deployment\/web/)
+  await page.getByRole("dialog").getByRole("link", { name: "View" }).click()
+  await expect(page).toHaveURL(/\/cluster\/security$/)
+  await expect(page.getByRole("dialog")).toHaveCount(0)
 })
 
 test("a chart's own setting has a field, and the field and the YAML edit one value", async ({

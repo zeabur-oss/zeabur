@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import * as zeabur from "@/api/zeabur"
+import { secretKeysQuery } from "@/api/queries"
 import { clusterQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import type { DeployedTemplate } from "@/api/zeabur"
@@ -83,8 +83,7 @@ export type TemplateInputs = ReturnType<typeof useTemplateInputs>
  * list never holds a value. */
 function useProjectSecrets(project: string, template: AppTemplate): readonly ProjectSecret[] {
   const query = useQuery({
-    queryKey: ["project", project, "secret-keys"],
-    queryFn: async ({ signal }) => await zeabur.listSecretKeys(project, { signal }),
+    ...secretKeysQuery(project),
     enabled: template.inputs.some((i) => i.namesSecret),
   })
   return query.data?.items ?? []

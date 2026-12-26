@@ -234,6 +234,7 @@ fn spec_edit(
         resource,
         name: name.to_owned(),
         yaml,
+        base: None,
         spec_only: true,
     }))
 }
@@ -712,6 +713,7 @@ pub(crate) async fn remove(
         },
         name: backup,
         resource_version: None,
+        uid: None,
         owned: false,
         with: None,
     }])))

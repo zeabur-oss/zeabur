@@ -187,6 +187,37 @@ pub struct BackupSpec {
     pub security_context: Option<SecurityContext>,
 }
 
+/// `SqlJob`: SQL that runs once on a `MariaDB`, after it is ready.
+#[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[kube(
+    group = "k8s.mariadb.com",
+    version = "v1alpha1",
+    kind = "SqlJob",
+    plural = "sqljobs",
+    namespaced
+)]
+#[serde(rename_all = "camelCase")]
+pub struct SqlJobSpec {
+    /// The `MariaDB` it runs on.
+    pub maria_db_ref: SqlJobServer,
+    /// The user it runs as.
+    pub username: String,
+    /// Where that user's password is.
+    pub password_secret_key_ref: SecretKeySelector,
+    /// What it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sql: Option<String>,
+    /// The labels of its Job's Pods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_metadata: Option<PodMetadata>,
+    /// Its Pods' security settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_security_context: Option<PodSecurityContext>,
+    /// Its containers' security settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_context: Option<SecurityContext>,
+}
+
 /// Labels of the Pods an object makes.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
 pub struct PodMetadata {
@@ -252,6 +283,14 @@ pub struct Capabilities {
 pub struct MariaDbRef {
     /// Its name.
     pub name: String,
+}
+
+/// The `MariaDB` of a `SqlJob`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct SqlJobServer {
+    /// Its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// When a `Backup` runs.

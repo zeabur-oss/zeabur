@@ -69,6 +69,13 @@ impl ChildEnv {
             .map(|(_, value)| value.as_os_str())
     }
 
+    /// Every variable, for a child process.
+    pub(crate) fn vars(&self) -> impl Iterator<Item = (&OsStr, &OsStr)> {
+        self.vars
+            .iter()
+            .map(|(name, value)| (name.as_os_str(), value.as_os_str()))
+    }
+
     pub(crate) fn set(&mut self, name: OsString, value: OsString) {
         for (key, old) in &mut self.vars {
             if same_name(key, &name) {

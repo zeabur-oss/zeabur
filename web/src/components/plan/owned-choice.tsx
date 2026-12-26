@@ -1,4 +1,4 @@
-// The objects a service's deletion offers to take with it, as a list the person chooses from.
+// The objects a deletion offers to take with it, as a list the person chooses from.
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
@@ -32,16 +32,19 @@ export function useOwnedPlan(project: string, given: PlanAsk) {
   })
   const offered = asChosen(offeredOf(ask.changes, plan.data), chosen)
   if (!plan.data || !offered) return { ask, plan, offered, choose }
-  const data = { ...plan.data, warnings: withoutOffered(plan.data.warnings) }
+  const data = { ...plan.data, warnings: withoutOffered(plan.data.warnings, offered) }
   // Only the data changes, so the result keeps its state.
   return { ask, plan: { ...plan, data } as typeof plan, offered, choose }
 }
 
 export function OwnedChoice({
+  service,
   offered,
   disabled,
   onChoose,
 }: {
+  /** The deletion is of a service, not of a database or a store. */
+  service: boolean
   /** Nothing to choose from shows nothing. */
   offered: Offered[] | undefined
   disabled: boolean
@@ -52,8 +55,10 @@ export function OwnedChoice({
   if (!offered) return null
   return (
     <fieldset className="mt-4 flex flex-col gap-2" disabled={disabled}>
-      <legend className="type-label">{t("plan.ownedChoice")}</legend>
-      <p className="type-meta text-muted-foreground">{t("plan.ownedChoiceHint")}</p>
+      <legend className="type-label">{t(service ? "plan.ownedChoice" : "plan.namedDisks")}</legend>
+      <p className="type-meta text-muted-foreground">
+        {t(service ? "plan.ownedChoiceHint" : "plan.namedDisksHint")}
+      </p>
       <ul className="flex flex-col gap-1.5">
         {offered.map(({ object, selected }) => {
           const id = `owned-${object.kind}-${object.name}`

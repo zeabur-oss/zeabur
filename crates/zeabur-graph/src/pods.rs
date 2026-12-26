@@ -153,6 +153,17 @@ pub(crate) fn controls(workload: Workload<'_>, meta: &ObjectMeta) -> bool {
     })
 }
 
+/// Whether `pod` is a ready endpoint: its `Ready` condition is `True`, which also waits for its
+/// readiness gates, and it is not being deleted.
+pub(crate) fn ready(pod: &Pod) -> bool {
+    pod.metadata.deletion_timestamp.is_none()
+        && pod
+            .status
+            .iter()
+            .flat_map(|status| status.conditions.iter().flatten())
+            .any(|condition| condition.type_ == "Ready" && condition.status == "True")
+}
+
 /// A pod as a service shows it, at `now` (its age).
 #[must_use]
 pub fn summary(namespace: &str, pod: &Pod, now: Option<Timestamp>) -> PodSummary {
@@ -165,7 +176,7 @@ pub fn summary(namespace: &str, pod: &Pod, now: Option<Timestamp>) -> PodSummary
         id: zeabur_model::id::pod(namespace, name),
         name: name.to_owned(),
         phase: status.and_then(|s| s.phase.clone()).unwrap_or_default(),
-        ready: !statuses.is_empty() && statuses.iter().all(|c| c.ready),
+        ready: ready(pod),
         restarts: statuses.iter().map(|c| c.restart_count).sum(),
         health: Health::Warn,
         containers: pod
@@ -317,6 +328,7 @@ mod tests {
             "metadata": {"name": name, "labels": {"app": "web"}, "ownerReferences": owners},
             "spec": {"containers": [{"name": "app", "image": "app:1"}]},
             "status": {"phase": "Running", "startTime": "2026-10-01T10:00:00Z",
+                "conditions": [{"type": "Ready", "status": if crashing { "False" } else { "True" }}],
                 "containerStatuses": [{"name": "app", "image": "app:1", "imageID": "",
                     "ready": !crashing, "restartCount": if crashing { 9 } else { 0 },
                     "state": state}]}})
@@ -335,6 +347,23 @@ mod tests {
 
     fn service<'a>(services: &'a [Service], name: &str) -> &'a Service {
         services.iter().find(|s| s.workload.name == name).unwrap()
+    }
+
+    #[test]
+    fn a_pod_is_ready_by_its_condition_and_not_while_it_is_deleted() {
+        let ready = |change: fn(&mut Value)| {
+            let mut object = pod("web-1", &json!([]), false);
+            change(&mut object);
+            summary("shop", &serde_json::from_value(object).unwrap(), None).ready
+        };
+        assert!(ready(|_| {}));
+        assert!(!ready(|pod| {
+            pod["spec"]["readinessGates"] = json!([{"conditionType": "example.com/in-pool"}]);
+            pod["status"]["conditions"][0]["status"] = json!("False");
+        }));
+        assert!(!ready(|pod| {
+            pod["metadata"]["deletionTimestamp"] = json!("2026-10-01T11:00:00Z");
+        }));
     }
 
     #[test]

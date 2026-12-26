@@ -1,6 +1,8 @@
 import { createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router"
 import { clusterQuery, rolloutQuery, traceQuery } from "@/api/queries"
 import { serviceServersQuery } from "@/api/service-servers"
+import { workloadRef } from "@/lib/objects"
+import { objectsLink } from "@/lib/place"
 import { canonicalKind, isTask } from "@/model/service"
 import { isPlacedKind, placedKinds } from "@/model/service-servers"
 import { ensure, load, loadProject } from "@/routes/load"
@@ -22,6 +24,9 @@ export const route = createRoute({
         hash: location.hash,
         replace: true,
       })
+    // Its YAML is with the other objects that it is made of.
+    if (search.mode === "yaml")
+      throw redirect({ ...objectsLink(params.project, workloadRef(params)), replace: true })
   },
   // The rollout and the cluster's name are in the status at the top, so they are read first.
   loaderDeps: ({ search }) => ({ overview: !search.tab, settings: search.tab === "settings" }),

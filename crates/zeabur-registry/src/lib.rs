@@ -24,6 +24,7 @@ use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use zeabur_core::secret;
+use zeabur_http::named;
 
 use crate::reference::Reference;
 
@@ -57,7 +58,7 @@ pub struct Get {
 impl fmt::Debug for Get {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Get")
-            .field("url", &self.url)
+            .field("url", &named(&self.url))
             .field("accept", &self.accept)
             .field("authorization", &self.authorization.as_ref().map(|_| "…"))
             .finish_non_exhaustive()
@@ -369,7 +370,8 @@ fn manifest_path(reference: &Reference, tag_or_digest: &str) -> String {
 fn check_realm(realm: &str, base: &str) -> Result<(), Unreadable> {
     let refuse = |why: &str| {
         Err(Unreadable::Unexpected(format!(
-            "the token service {realm} {why}"
+            "the token service {} {why}",
+            named(realm)
         )))
     };
     let Ok(uri) = realm.parse::<Uri>() else {
@@ -462,7 +464,8 @@ fn join(base: &str, location: &str) -> Result<String, Unreadable> {
     } else if location.starts_with("http://") {
         if base.starts_with("https://") {
             Err(Unreadable::Unexpected(format!(
-                "a redirect to {location}, which is not an HTTPS URL"
+                "a redirect to {}, which is not an HTTPS URL",
+                named(location)
             )))
         } else {
             Ok(location.to_owned())
@@ -471,7 +474,8 @@ fn join(base: &str, location: &str) -> Result<String, Unreadable> {
         Ok(format!("{}{location}", origin(base)))
     } else {
         Err(Unreadable::Unexpected(format!(
-            "a redirect to {location}, which Zeabur does not follow"
+            "a redirect to {}, which Zeabur does not follow",
+            named(location)
         )))
     }
 }
@@ -1112,6 +1116,31 @@ mod tests {
         assert!(
             urls.iter().all(|url| url.starts_with("https://")),
             "{urls:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_error_names_an_address_by_its_scheme_host_and_path() {
+        let read = async |answer: fn() -> Answer| match read_from(
+            &Scripted::new(move |_| answer()),
+            REGISTRY,
+        )
+        .await
+        {
+            Err(Unreadable::Unexpected(why)) => why,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            read(|| redirect("http://me:word@cdn.test/blob?signature=abc#part")).await,
+            "a redirect to http://cdn.test/blob, which is not an HTTPS URL"
+        );
+        assert_eq!(
+            read(|| redirect("blob?signature=abc")).await,
+            "a redirect to blob, which Zeabur does not follow"
+        );
+        assert_eq!(
+            read(|| challenge(r#"Bearer realm="http://auth.test/token?key=abc""#)).await,
+            "the token service http://auth.test/token is not HTTPS"
         );
     }
 

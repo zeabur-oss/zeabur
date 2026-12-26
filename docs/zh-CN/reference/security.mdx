@@ -62,12 +62,16 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 
 **Tailscale**
 
+面板和服务器上的服务共用 TCP 443，按下面的步骤设置后，服务的公开域名也不再对互联网开放。
+
 1. 在服务器上安装 Tailscale，加入团队的 tailnet。
 2. 将两个域名指向服务器的 Tailscale 地址（以 `100.` 开头），或使用 split DNS，只在 tailnet 内解析。
 3. 在防火墙上关闭面向互联网的 TCP 443，只允许从 `tailscale0` 接口接入。
 4. 在成员的电脑上也安装 Tailscale，加入同一个 tailnet。
 
 **Cloudflare Zero Trust**
+
+TCP 443 保持开放，服务的公开域名照常使用。
 
 1. 在服务器上运行 `cloudflared`，创建 Tunnel，将两个域名转发到 `https://localhost:443`，并开启 `noTLSVerify`。
 2. 将两个域名的 DNS 记录设为橙色云朵（经过 Cloudflare）。
@@ -76,7 +80,6 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 以下连接不能关闭：
 
 - `access.mode: domain` 时，Let's Encrypt 使用 HTTP-01 验证，TCP 80 必须向互联网开放。改用 DNS-01 签发证书后即可关闭，见[创建通配符域名的签发者](../configure/domains.mdx#创建通配符域名的签发者)。
-- 服务自身的公开域名仍照常对外，不受影响。
 - RKE2 的节点加入使用 TCP 9345，与 Kubernetes API 一样不经过面板，只允许节点访问。
 
 ## Kubernetes API
@@ -237,9 +240,9 @@ tools 副本默认最多运行 30 分钟。最后一个终端关闭时，Zeabur 
 
 ### 服务器终端
 
-**服务器终端**使用 privileged 副本、host PID／network／IPC 和 `nsenter` 进入主机，获得完整的 root 权限。在其中执行的操作不会经过**检查变更**。
+**服务器终端**使用 privileged 副本，以及 host PID／network／IPC 和主机的整个文件系统，因此拥有主机完整的 root 权限。在其中执行的操作不会经过**检查变更**。
 
-服务器终端仅供集群管理员使用，副本位于专用的 privileged Namespace。角色绑定允许在所有 Namespace 的副本中运行命令的账号（例如 CloudNativePG 的 operator）也能进入。Zeabur 开源版仍会打开终端：这类账号本来就能在集群中的每个副本运行命令，拒绝打开也起不了多少保护作用。每次打开都会在节点上记录一条事件，通过 `kubectl describe node` 可以看到谁在什么时间打开过。终端关闭时，Zeabur 开源版会删除副本。
+服务器终端仅供集群管理员使用，`kubectl debug` 会用管理员自己的权限在 `kube-system` 创建副本。角色绑定允许在所有 Namespace 的副本中运行命令的账号（例如 CloudNativePG 的 operator）也能进入。Zeabur 开源版仍会打开终端：这类账号本来就能在集群中的每个副本运行命令，拒绝打开也起不了多少保护作用。每次打开都会在节点上记录一条事件，通过 `kubectl describe node` 可以看到谁在什么时间打开过。终端关闭时会删除副本，副本最多运行四小时。如果你运行的是从 `zeaburctl ui` 或 Zeabur Desktop 复制的命令，用完后请自行删除副本，节点上也不会有这条事件。
 
 ## 指标与历史日志
 

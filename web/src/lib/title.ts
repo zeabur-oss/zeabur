@@ -26,6 +26,7 @@ const own: Partial<Record<Place["route"], Parts>> = {
   "/cluster/components": (t) => cluster(t, t("settings.components")),
   "/cluster/events": (t) => cluster(t, t("clusterEvents.title")),
   "/cluster/github-app/continue": (t) => cluster(t, t("cluster.github")),
+  "/cluster/security": (t) => cluster(t, t("findings.title")),
   "/cluster/settings": (t) => cluster(t, t("cluster.settings")),
   "/settings": (t) => [t("shell.settings")],
   "/account": (t) => [t("shell.account")],
@@ -37,6 +38,7 @@ const own: Partial<Record<Place["route"], Parts>> = {
 export function titleParts(place: Place, t: Translate): string[] {
   const { project = "" } = place
   const name = place.service ?? place.database ?? place.objectStorage
+  if (place.root) return [t("project.entry.objects"), place.root.name, project]
   if (name) return [name.slice(name.lastIndexOf("/") + 1), project]
   if (place.server) return cluster(t, place.server)
   return own[place.route]?.(t, project) ?? []

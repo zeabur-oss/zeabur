@@ -33,12 +33,18 @@ const storage: ProjectStorage = {
   errors: [],
 }
 
-const field = (value: string) =>
-  renderToStaticMarkup(createElement(StorageClassField, { storage, value, onChange: () => {} }))
+const field = (value: string | undefined, of = storage) =>
+  renderToStaticMarkup(createElement(StorageClassField, { storage: of, value, onChange: () => {} }))
 
 describe("Choosing where a new volume goes", () => {
   test("says whether its data stays after the volume is deleted", () => {
     expect(field("local-path")).toContain("Deleting the disk deletes its data.")
     expect(field("kept")).toContain("Data stays after the disk is deleted.")
+  })
+
+  test("without a default class there is still one to choose", () => {
+    const only = { ...storage, classes: { items: [kept] } }
+    expect(field(undefined, only)).toContain("Choose a storage class")
+    expect(field(undefined, only)).toContain("The cluster has no default storage class.")
   })
 })

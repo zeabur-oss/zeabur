@@ -1,5 +1,5 @@
-//! What Trivy Operator found in the images of the services: one service's findings, and the counts
-//! of all of them.
+//! What Trivy Operator found in the images of the services and what Falco saw them do: one
+//! service's findings, and the services of the cluster with one.
 
 #[cfg(test)]
 mod tests {
@@ -45,6 +45,13 @@ mod tests {
                     "ExposedSecretReport",
                 ),
                 served("apps", "v1", "replicasets", "ReplicaSet"),
+                served("apps", "v1", "deployments", "Deployment"),
+                served(
+                    "wgpolicyk8s.io",
+                    "v1alpha2",
+                    "policyreports",
+                    "PolicyReport",
+                ),
             ],
             dynamic: objects
                 .into_iter()
@@ -55,6 +62,16 @@ mod tests {
                 .into(),
             ..State::default()
         })
+    }
+
+    /// The Deployment `web` with these containers and the init container `migrate`.
+    fn web(containers: &[&str]) -> Value {
+        let named = |name: &&str| json!({"name": name, "image": "app"});
+        let containers: Vec<_> = containers.iter().map(named).collect();
+        json!({"apiVersion": "apps/v1", "kind": "Deployment",
+               "metadata": {"name": "web", "namespace": "shop"},
+               "spec": {"selector": {}, "template": {"spec": {
+                   "initContainers": [named(&"migrate")], "containers": containers}}}})
     }
 
     fn replica_set(name: &str, revision: &str) -> Value {
@@ -108,6 +125,8 @@ mod tests {
     /// `web` runs its second release; the report of the first is still there.
     fn shop() -> MemoryCluster {
         cluster(vec![
+            web(&["web", "proxy"]),
+            report(("ReplicaSet", "web-2"), "migrate", &[]),
             replica_set("web-1", "9"),
             replica_set("web-2", "10"),
             report(("ReplicaSet", "web-1"), "web", &[("CRITICAL", "old")]),
@@ -154,11 +173,74 @@ mod tests {
         assert_eq!(body["vulnerabilities"][0]["fixedVersion"], "1.1");
         assert_eq!(body["secrets"][0]["file"], "/app/.env");
         assert!(!body.to_string().contains("KEY="), "{body}");
+        assert_eq!(body["complete"], true, "{body}");
     }
 
     #[tokio::test]
+    async fn a_container_without_a_report_of_the_newest_release_is_named() {
+        let cluster = cluster(vec![
+            web(&["web", "proxy"]),
+            replica_set("web-1", "1"),
+            replica_set("web-2", "2"),
+            report(("ReplicaSet", "web-1"), "proxy", &[]),
+            report(("ReplicaSet", "web-2"), "migrate", &[]),
+            report(("ReplicaSet", "web-2"), "web", &[]),
+        ]);
+        let body = get(&cluster, WEB).await;
+        assert_eq!(body["vulnerabilities"], json!([]));
+        assert_eq!(body["unscanned"], json!(["proxy"]), "{body}");
+        assert_eq!(body["complete"], false, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_person_who_may_not_read_the_service_learns_that_its_containers_are_not_known() {
+        let cluster = shop();
+        cluster.update(|s| s.forbidden_in_namespaces = ["deployments.apps".to_owned()].into());
+        let body = get(&cluster, WEB).await;
+        assert_eq!(body["errors"][0]["code"], 403, "{body}");
+        assert_eq!(body["complete"], false, "{body}");
+    }
+
+    fn deployment(name: &str) -> Value {
+        json!({"apiVersion": "apps/v1", "kind": "Deployment",
+               "metadata": {"name": name, "namespace": "shop"}})
+    }
+
+    /// Falco's report of the shop: `alerts` as `(pod, severity, command)`.
+    fn falco(alerts: &[(&str, &str, &str)]) -> Value {
+        let results: Vec<_> = alerts
+            .iter()
+            .map(|(pod, severity, command)| {
+                json!({"rule": "Terminal shell in container", "source": "Falco",
+                       "policy": "syscall", "severity": severity,
+                       "properties": {"k8s.pod.name": pod, "proc.cmdline": command}})
+            })
+            .collect();
+        json!({"apiVersion": "wgpolicyk8s.io/v1alpha2", "kind": "PolicyReport",
+               "metadata": {"name": "falco-policy-report", "namespace": "shop"},
+               "results": results})
+    }
+
+    /// Who has a finding, in the order of the answer.
+    fn names(body: &Value) -> Vec<&str> {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                item["workload"]["name"]
+                    .as_str()
+                    .or_else(|| item["pod"].as_str())
+            })
+            .map(Option::unwrap)
+            .collect()
+    }
+
+    const CLUSTER: &str = "/api/v1/cluster/security";
+
+    #[tokio::test]
     async fn the_cluster_lists_the_services_with_the_most_serious_findings_first() {
-        let body = get(&shop(), "/api/v1/cluster/vulnerabilities").await;
+        let body = get(&shop(), CLUSTER).await;
         assert_eq!(
             body["items"],
             json!([
@@ -170,6 +252,8 @@ mod tests {
                  "secrets": {"critical": 0, "high": 0, "medium": 0, "low": 0, "unknown": 0}},
             ])
         );
+        // The one without a finding was scanned too.
+        assert_eq!(body["scans"]["services"], 3, "{body}");
     }
 
     #[tokio::test]
@@ -179,19 +263,135 @@ mod tests {
             secret_report("web-1"),
             report(("StatefulSet", "db"), "db", &[("HIGH", "zlib")]),
         ]);
-        let body = get(&cluster, "/api/v1/cluster/vulnerabilities").await;
-        let names: Vec<_> = body["items"]
+        assert_eq!(names(&get(&cluster, CLUSTER).await), ["web", "db"]);
+    }
+
+    /// An alert that repeats counts once, a pod that is gone still has its service, and a pod of no
+    /// service has a row of its own.
+    #[tokio::test]
+    async fn what_a_service_did_counts_with_what_its_image_holds() {
+        let cluster = cluster(vec![
+            deployment("web"),
+            deployment("worker"),
+            replica_set("web-1", "1"),
+            report(("ReplicaSet", "web-1"), "web", &[("HIGH", "zlib")]),
+            falco(&[
+                ("worker-7d9f8c-x2x4z", "critical", "sh"),
+                ("worker-7d9f8c-x2x4z", "critical", "sh"),
+                ("worker-7d9f8c-x2x4z", "low", "id"),
+                ("debug", "low", "sh"),
+                ("web-7d9f8c-x2x4z", "low", "sh"),
+            ]),
+        ]);
+        let body = get(&cluster, CLUSTER).await;
+        assert_eq!(names(&body), ["worker", "web", "debug"], "{body}");
+        assert_eq!(
+            body["items"][0]["alerts"],
+            json!({"count": 2, "recent": true, "severity": "critical"})
+        );
+        let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
+        assert_eq!(alerts["items"].as_array().unwrap().len(), 4, "{alerts}");
+        assert_eq!(alerts["full"], false);
+        let of = |command: &str, pod: &str| {
+            let items = alerts["items"].as_array().unwrap();
+            let found = items
+                .iter()
+                .find(|a| a["command"] == command && a["pod"] == pod);
+            found.unwrap().clone()
+        };
+        let repeated = of("sh", "worker-7d9f8c-x2x4z");
+        assert_eq!(repeated["count"], 2);
+        assert_eq!(repeated["workload"]["name"], "worker");
+        assert!(of("sh", "debug").get("workload").is_none());
+    }
+
+    /// The names of these pods say nothing, or name another service. Those of `web` are the same
+    /// with the pod gone.
+    #[tokio::test]
+    async fn a_pod_that_is_there_is_of_the_service_that_controls_it() {
+        let owned = |api: &str, kind: &str, name: &str, by: (&str, &str)| {
+            json!({"apiVersion": api, "kind": kind,
+                   "metadata": {"name": name, "namespace": "shop",
+                                "labels": {"pod-template-hash": "7d9f8c"},
+                                "ownerReferences": [{"apiVersion": "v1", "kind": by.0,
+                                    "name": by.1, "uid": "u", "controller": true}]}})
+        };
+        let pod = |name: &str, by| owned("v1", "Pod", name, by);
+        let alone = json!({"apiVersion": "v1", "kind": "Pod",
+                           "metadata": {"name": "web-7d9f8c-alone", "namespace": "shop"}});
+        let of = json!({"batch": "CronJob/nightly", "one": "Deployment/web",
+                        "web-7d9f8c-alone": null, "web-7d9f8c-x2x4z": "Deployment/web",
+                        "web-7d9f8c-zzzzz": null});
+        let alerts: Vec<_> = of.as_object().unwrap().keys().cloned().collect();
+        let alerts: Vec<_> = alerts
+            .iter()
+            .map(|pod| (pod.as_str(), "low", "sh"))
+            .collect();
+        let cluster = cluster(vec![
+            deployment("web"),
+            json!({"apiVersion": "batch/v1", "kind": "CronJob",
+                   "metadata": {"name": "nightly", "namespace": "shop"}}),
+            owned("batch/v1", "Job", "by-hand", ("CronJob", "nightly")),
+            pod("batch", ("Job", "by-hand")),
+            pod("one", ("ReplicaSet", "web-7d9f8c")),
+            pod("web-7d9f8c-zzzzz", ("Cluster", "web")),
+            alone,
+            falco(&alerts),
+        ]);
+        cluster.update(|s| {
+            for (group, version, resource, kind) in [
+                ("", "v1", "pods", "Pod"),
+                ("batch", "v1", "jobs", "Job"),
+                ("batch", "v1", "cronjobs", "CronJob"),
+            ] {
+                let served = ServedResource::readable(group, version, resource, kind, true);
+                s.served.push(served);
+            }
+        });
+        let body = get(&cluster, "/api/v1/projects/shop/alerts").await;
+        let found: serde_json::Map<_, _> = body["items"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|item| item["workload"]["name"].as_str().unwrap())
+            .map(|alert| {
+                let workload = alert.get("workload").map(|of| {
+                    format!(
+                        "{}/{}",
+                        of["kind"].as_str().unwrap(),
+                        of["name"].as_str().unwrap()
+                    )
+                });
+                (alert["pod"].as_str().unwrap().to_owned(), json!(workload))
+            })
             .collect();
-        assert_eq!(names, ["web", "db"]);
+        assert_eq!(Value::Object(found), of, "{body}");
+    }
+
+    /// Nobody can mark an alert as seen, so one of last year does not stay the first thing to do.
+    #[tokio::test]
+    async fn an_old_alert_comes_after_what_is_wrong_now() {
+        let mut old = falco(&[("worker-7d9f8c-x2x4z", "critical", "sh")]);
+        old["results"][0]["timestamp"] = json!({"seconds": 1_730_000_000});
+        let cluster = cluster(vec![
+            deployment("worker"),
+            old,
+            report(("StatefulSet", "db"), "db", &[("HIGH", "zlib")]),
+        ]);
+        let body = get(&cluster, CLUSTER).await;
+        assert_eq!(names(&body), ["db", "worker"], "{body}");
+        assert_eq!(body["items"][1]["alerts"]["recent"], false, "{body}");
+        let alerts = get(&cluster, "/api/v1/projects/shop/alerts").await;
+        assert_eq!(alerts["items"][0]["recent"], false, "{alerts}");
     }
 
     #[tokio::test]
     async fn a_service_that_was_not_scanned_yet_has_no_scan_time() {
-        let body = get(&cluster(vec![replica_set("web-1", "1")]), WEB).await;
+        let body = get(
+            &cluster(vec![web(&["web"]), replica_set("web-1", "1")]),
+            WEB,
+        )
+        .await;
+        assert_eq!(body["complete"], false, "{body}");
         assert!(body.get("scannedAt").is_none(), "{body}");
         assert!(body.get("error").is_none(), "{body}");
     }
@@ -205,8 +405,9 @@ mod tests {
         let cluster = shop();
         let reports = || "vulnerabilityreports.aquasecurity.github.io".to_owned();
         cluster.update(|s| s.forbidden_resources = [reports()].into());
-        let body = get(&cluster, "/api/v1/cluster/vulnerabilities").await;
-        assert_eq!(body["error"]["code"], 403, "{body}");
+        let body = get(&cluster, CLUSTER).await;
+        assert_eq!(body["scans"]["error"]["code"], 403, "{body}");
+        assert_eq!(body["alerts"], json!({"errors": []}));
         assert!(get(&cluster, WEB).await.get("error").is_none());
 
         cluster.update(|s| s.forbidden_in_namespaces = [reports()].into());

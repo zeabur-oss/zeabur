@@ -33,6 +33,10 @@
 //!   after the object. Backups in object storage stay.
 //! - **A `SeaweedFS` store** (`Seaweed`) keeps its claims: the operator's StatefulSets retain them
 //!   [seaweed-retain]. The plan deletes each claim itself, after the object.
+//! - **Which claims are its own** comes from the StatefulSets that the MongoDB or the store owns:
+//!   the claims that their claim templates make for a replica or a pod they have. A claim that only
+//!   has a name such a StatefulSet would give, from an older database or from before it was scaled
+//!   down, stays unless the person chooses it (`with`). Any other claim that a pod mounts stays.
 //! - **A ConfigMap, Secret or claim in use**: the plan names the workloads that still read or mount
 //!   it, whose new pods will not start without it; a claim a pod uses stays until no pod does
 //!   [k8s-in-use].
@@ -54,7 +58,8 @@
 
 use std::collections::BTreeSet;
 
-use k8s_openapi::api::core::v1::Volume;
+use k8s_openapi::api::apps::v1::StatefulSet;
+use k8s_openapi::api::core::v1::{Pod, Volume};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::Deserialize;
 #[expect(
@@ -62,15 +67,26 @@ use serde::Deserialize;
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
-use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
+use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, created_by_claim_template};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::{GATEWAY_GROUP, LocalObjectRef, RelationKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{
+    GATEWAY_GROUP, LocalObjectRef, Message, RelationKind, WorkloadKind, WorkloadRef,
+};
 
 use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
 use crate::json::{ReadError, list_at, meta_of, read, read_at};
-use crate::plan::{ErrorKind, PlanError, Planner, Working, error, shown, to_json, yaml};
+use crate::owned::{Owned, made_for};
+use crate::plan::{ErrorKind, PlanError, Planner, Words, Working, error, shown, to_json, yaml};
 use crate::rules::managed_code;
+
+fn persistent_volume_claims() -> ResourceRef {
+    ResourceRef {
+        group: String::new(),
+        version: "v1".to_owned(),
+        resource: "persistentvolumeclaims".to_owned(),
+    }
+}
 
 /// Why `resource` is never deleted here, if it is not.
 fn refused(resource: &ResourceRef) -> Option<&'static str> {
@@ -88,7 +104,8 @@ fn refused(resource: &ResourceRef) -> Option<&'static str> {
 /// The finalizer that has the Percona operator delete a MongoDB's claims with it.
 pub const MONGODB_CLAIMS_FINALIZER: &str = "percona.com/delete-psmdb-pvc";
 
-/// The data claims of `PerconaServerMongoDB` `cluster` in `snapshot`, by name.
+/// The claims of `snapshot` that have the name of a data claim of `PerconaServerMongoDB`
+/// `cluster`.
 ///
 /// They are `mongod-data-<cluster>-<replset>-<n>`, from its replica sets' StatefulSets
 /// (`-nv-<n>` and `-hidden-<n>` for non-voting and hidden members), and from its config servers
@@ -97,7 +114,7 @@ pub const MONGODB_CLAIMS_FINALIZER: &str = "percona.com/delete-psmdb-pvc";
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Result<Vec<String>, ReadError> {
+fn named_for_mongodb(cluster: &Value, snapshot: &Snapshot) -> Result<Vec<String>, ReadError> {
     let cluster: MongoCluster = read(cluster)?;
     let name = cluster.metadata.name.unwrap_or_default();
     let mut replsets: Vec<&str> = cluster
@@ -159,7 +176,7 @@ struct MongoSharding {
     enabled: bool,
 }
 
-/// The data claims of `Seaweed` `store` in `snapshot`, by name.
+/// The claims of `snapshot` that have the name of a data claim of `Seaweed` `store`.
 ///
 /// They are `mount<d>-<store>-volume-<n>` for the volume servers, and
 /// `<store>-master-<store>-master-<n>` and `<store>-filer-<store>-filer-<n>` when the master and
@@ -168,7 +185,7 @@ struct MongoSharding {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>, ReadError> {
+fn named_for_seaweed(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>, ReadError> {
     let name = meta_of(store)?.name.unwrap_or_default();
     let name = name.as_str();
     let ordinal = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -195,7 +212,51 @@ fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>
         .collect())
 }
 
-/// The data claims that go with deleting `object`, a `resource`, by name.
+/// The claims that hold the data of a database or an object store that is deleted, by name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DataClaims {
+    /// The claims that its StatefulSets made and still use.
+    pub made: Vec<String>,
+    /// The claims that only have the name of one.
+    pub named: Vec<String>,
+}
+
+/// Whether `claim` comes from a claim template of StatefulSet `set`, for a replica it has or for
+/// one of its `pods`. A claim that a pod mounts and no template made belongs to somebody else.
+fn uses_claim(set: &StatefulSet, pods: &[Pod], claim: &str) -> bool {
+    let set_name = set.metadata.name.as_deref().unwrap_or_default();
+    let Some(spec) = &set.spec else {
+        return false;
+    };
+    let of_template = spec.volume_claim_templates.iter().flatten().any(|t| {
+        let template = t.metadata.name.as_deref().unwrap_or_default();
+        created_by_claim_template(claim, template, set_name)
+    });
+    let first = spec.ordinals.as_ref().and_then(|o| o.start).unwrap_or(0);
+    // `replicas` is 1 when it is absent.
+    let ordinals = first..first.saturating_add(spec.replicas.unwrap_or(1));
+    let ordinal = claim.rsplit('-').next().and_then(|n| n.parse().ok());
+    let of_replica = ordinal.is_some_and(|n: i32| ordinals.contains(&n));
+    let uid = set.metadata.uid.as_deref();
+    let mounted = || {
+        pods.iter()
+            .filter(|pod| made_for(&pod.metadata, uid, None))
+            .flat_map(|pod| pod.spec.iter().flat_map(|s| s.volumes.iter().flatten()))
+            .filter_map(|v| v.persistent_volume_claim.as_ref())
+            .any(|c| c.claim_name == claim)
+    };
+    of_template && (of_replica || mounted())
+}
+
+/// Whether deleting a `resource` leaves data claims that the plan has to delete itself.
+fn has_data_claims(resource: &ResourceRef) -> bool {
+    matches!(
+        (resource.group.as_str(), resource.resource.as_str()),
+        ("psmdb.percona.com", "perconaservermongodbs") | ("seaweed.seaweedfs.com", "seaweeds")
+    )
+}
+
+/// The data claims of `object`, a `resource` that is deleted.
 ///
 /// # Errors
 ///
@@ -208,15 +269,64 @@ pub fn data_claims(
     resource: &ResourceRef,
     object: &Value,
     snapshot: &Snapshot,
-) -> Result<Vec<String>, ReadError> {
-    match (resource.group.as_str(), resource.resource.as_str()) {
-        ("psmdb.percona.com", "perconaservermongodbs") => mongodb_data_claims(object, snapshot),
-        ("seaweed.seaweedfs.com", "seaweeds") => seaweed_data_claims(object, snapshot),
-        _ => Ok(Vec::new()),
-    }
+) -> Result<DataClaims, ReadError> {
+    let named = match (resource.group.as_str(), resource.resource.as_str()) {
+        ("psmdb.percona.com", "perconaservermongodbs") => named_for_mongodb(object, snapshot)?,
+        ("seaweed.seaweedfs.com", "seaweeds") => named_for_seaweed(object, snapshot)?,
+        _ => return Ok(DataClaims::default()),
+    };
+    let uid = meta_of(object)?.uid;
+    let made: Vec<String> = snapshot
+        .persistent_volume_claims
+        .iter()
+        .filter(|c| zeabur_graph::controller_of(&c.metadata).is_none())
+        .filter_map(|c| c.metadata.name.clone())
+        .filter(|claim| {
+            snapshot
+                .stateful_sets
+                .iter()
+                .filter(|set| made_for(&set.metadata, uid.as_deref(), None))
+                .any(|set| uses_claim(set, &snapshot.pods, claim))
+        })
+        .collect();
+    let named = named.into_iter().filter(|c| !made.contains(c)).collect();
+    Ok(DataClaims { made, named })
+}
+
+/// Whether the operator deletes the data claims of the object of `meta` itself.
+fn operator_deletes_claims(meta: &ObjectMeta) -> bool {
+    meta.finalizers
+        .iter()
+        .flatten()
+        .any(|f| f == MONGODB_CLAIMS_FINALIZER)
 }
 
 impl Planner<'_> {
+    /// Refuses the deletion of `name` when it is no longer the object with `uid`, which the person
+    /// saw. A new `resourceVersion` is not enough to tell: each status update makes one.
+    pub(crate) fn refuse_replaced(
+        &self,
+        resource: &ResourceRef,
+        name: &str,
+        uid: &str,
+    ) -> Result<(), PlanError> {
+        let object = self.deletable_object(resource, name)?;
+        if meta_of(&object).is_ok_and(|meta| meta.uid.as_deref() == Some(uid)) {
+            return Ok(());
+        }
+        Err(PlanError {
+            words: Some(Box::new(Words {
+                summary: Message::new("problem.summary.delete.replaced").with("name", name),
+                fix: Message::new("problem.delete.fix.replaced"),
+            })),
+            ..error(
+                ErrorKind::Conflict,
+                "replaced",
+                format!("{name} was deleted, and a new object has its name."),
+            )
+        })
+    }
+
     #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
     #[expect(
         clippy::disallowed_methods,
@@ -330,13 +440,9 @@ impl Planner<'_> {
             name: name.to_owned(),
         };
         let mut dependents = self.dependents(&this, &api_version, &meta);
-        let operator_deletes_claims = meta
-            .finalizers
-            .iter()
-            .flatten()
-            .any(|f| f == MONGODB_CLAIMS_FINALIZER);
+        let operator_deletes_claims = operator_deletes_claims(&meta);
         if operator_deletes_claims {
-            for claim in &data_claims {
+            for claim in data_claims.made.iter().chain(&data_claims.named) {
                 let claim = ObjectName {
                     kind: "PersistentVolumeClaim".to_owned(),
                     name: claim.clone(),
@@ -362,13 +468,14 @@ impl Planner<'_> {
             self.claim_data_warning(&this)?;
         }
         if !operator_deletes_claims {
-            for claim in &data_claims {
+            for claim in &data_claims.made {
                 self.delete_data_claim(claim)?;
             }
         }
         let mut users: Vec<WorkloadRef> = Vec::new();
         for workload in self.users(&this) {
             if !self.deletes(workload.kind.as_str(), &workload.name)
+                && !self.goes_with_its_owner(&workload)?
                 && self.still_mounts(&workload, &this)?
             {
                 users.push(workload);
@@ -395,19 +502,64 @@ impl Planner<'_> {
         with: Option<&[ObjectName]>,
     ) -> Result<(), PlanError> {
         let workload = crate::owned::workload_of(resource, name);
-        if with.is_some() && !(owned && workload.is_some()) {
+        if with.is_some() && !(owned && (workload.is_some() || has_data_claims(resource))) {
             return Err(error(
                 ErrorKind::BadRequest,
                 "with_without_service",
-                "`with` chooses what goes with a workload deleted with `owned`.",
+                "`with` chooses what goes with a workload, a MongoDB or an object store deleted \
+                 with `owned`.",
             ));
         }
         self.delete(resource, name, expected)?;
+        self.offer_data_claims(resource, name, with)?;
         match workload {
             Some(workload) if owned => self.delete_owned(&workload, with),
             None if owned => self.delete_made(resource, name),
             _ => Ok(()),
         }
+    }
+
+    /// Deletes, after root `name`, the claims that only have the name of its data claims and that
+    /// `with` chooses, and names the others.
+    fn offer_data_claims(
+        &mut self,
+        resource: &ResourceRef,
+        name: &str,
+        with: Option<&[ObjectName]>,
+    ) -> Result<(), PlanError> {
+        if !has_data_claims(resource) {
+            return Ok(());
+        }
+        let object = self.deletable_object(resource, name)?;
+        if operator_deletes_claims(&meta_of(&object)?) {
+            return Ok(());
+        }
+        let claims = Owned {
+            offered: data_claims(resource, &object, self.input.snapshot)?
+                .named
+                .into_iter()
+                .map(|claim| (persistent_volume_claims(), claim))
+                .collect(),
+            ..Owned::default()
+        };
+        let (chosen, stays) = claims.choose(with);
+        for (resource, claim) in &chosen {
+            self.delete(resource, claim, None)?;
+        }
+        if !chosen.is_empty() {
+            self.warnings.push(Warning::DeletesOwned {
+                target: ObjectName {
+                    kind: read_at::<String>(&object, "/kind")?.unwrap_or_default(),
+                    name: name.to_owned(),
+                },
+                objects: chosen
+                    .iter()
+                    .map(|(_, claim)| ObjectName::of("PersistentVolumeClaim", claim))
+                    .collect(),
+            });
+        }
+        self.warnings.extend(stays);
+        Ok(())
     }
 
     /// Deletes, after `workload`, the objects only it uses that `with` chooses, and names what
@@ -425,16 +577,7 @@ impl Planner<'_> {
             self.input.http_routes,
             workload,
         );
-        if let Some(policy) = crate::ip_limits::owned_policy(self, name) {
-            let resource = ResourceRef {
-                group: "networking.k8s.io".to_owned(),
-                version: "v1".to_owned(),
-                resource: "networkpolicies".to_owned(),
-            };
-            // The egress limit Zeabur made for the service.
-            owned.made.insert(ObjectName::of("NetworkPolicy", &policy));
-            owned.offered.push((resource, policy));
-        }
+        crate::ip_limits::offer_policy(self, name, &mut owned)?;
         self.offer_builds(workload, &mut owned)?;
         let (chosen, stays) = owned.choose(with);
         let at = self.warnings.len();
@@ -516,6 +659,19 @@ impl Planner<'_> {
         self.objects
             .iter()
             .any(|w| w.deleted && w.target.kind == kind && w.target.name == name)
+    }
+
+    /// Whether the plan deletes an object that owns `workload`, so the garbage collector deletes
+    /// the workload.
+    fn goes_with_its_owner(&self, workload: &WorkloadRef) -> Result<bool, PlanError> {
+        let workload = self.workload(workload)?;
+        for deleted in self.objects.iter().filter(|w| w.deleted) {
+            let owner = meta_of(&deleted.current)?;
+            if made_for(workload.meta(), owner.uid.as_deref(), None) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether `workload` still mounts claim `target` after the changes before this one. An
@@ -716,7 +872,7 @@ impl Planner<'_> {
 
     /// The workloads that read ConfigMap or Secret `target` (into variables or as files) or
     /// mount claim `target`, also one their claim templates made.
-    fn users(&self, target: &ObjectName) -> Vec<WorkloadRef> {
+    pub(crate) fn users(&self, target: &ObjectName) -> Vec<WorkloadRef> {
         if !matches!(
             target.kind.as_str(),
             "ConfigMap" | "Secret" | "PersistentVolumeClaim"
@@ -737,7 +893,8 @@ impl Planner<'_> {
                 | RelationKind::Route
                 | RelationKind::ScaleTarget
                 | RelationKind::Owner
-                | RelationKind::ThroughOwner => false,
+                | RelationKind::ThroughOwner
+                | RelationKind::Declared => false,
             })
             .map(|r| &r.workload)
             .collect();

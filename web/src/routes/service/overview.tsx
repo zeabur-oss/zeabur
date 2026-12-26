@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
-import { projectAlertsQuery, projectQuery, releasesQuery } from "@/api/queries"
-import { AlertList, RecentNote } from "@/components/alerts"
+import { projectQuery, releasesQuery } from "@/api/queries"
 import { Ago, CopyButton } from "@/components/bits"
 import {
   FactValue,
@@ -18,7 +16,6 @@ import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
-import { alertsFor, folded } from "@/model/alerts"
 import type { Edge } from "@/model/connections"
 import { wentBack } from "@/model/recent"
 import { hasUsage, templateAmounts } from "@/model/usage"
@@ -35,8 +32,8 @@ import {
 } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
 import { Domains } from "@/routes/service/addresses"
-import { Group } from "@/components/group"
 import { ScalingFact } from "@/routes/service/event-scaling"
+import { SecurityFact } from "@/routes/service/findings"
 import { LogTail } from "@/routes/service/log-tail"
 import { useRecentHistory } from "@/routes/service/recent-history"
 import { RelatedFacts } from "@/routes/service/related"
@@ -45,7 +42,6 @@ import { ServiceHistory, UsageFacts } from "@/routes/service/service-history"
 import { useStanding } from "@/routes/service/standing"
 import { StatusCard } from "@/routes/service/status-card"
 import { RecentRuns, TaskFacts } from "@/routes/service/task-runs"
-import { VulnerabilityFact } from "@/routes/service/vulnerabilities"
 
 type OnTab = (place: ServicePlace, pod?: string) => void
 
@@ -112,7 +108,7 @@ export function OverviewTab({
           <ScalingFact project={project} service={service} />
           <RelatedFacts project={project} service={service} services={services} edges={edges} />
           <SignInFacts project={project} service={service} />
-          <VulnerabilityFact project={project} service={service} />
+          <SecurityFact project={project} service={service} onTab={onTab} />
           <CreatedBy project={project} service={service} />
         </OverviewFacts>
       </OverviewCard>
@@ -123,7 +119,6 @@ export function OverviewTab({
       {service.kind === "CronJob" ? (
         <RecentRuns project={project} service={service} onAll={() => onTab("deployments")} />
       ) : null}
-      <Alerts project={project} service={service} />
     </div>
   )
 }
@@ -242,38 +237,5 @@ function ImageRef({ image }: { image: string }) {
       <span className="truncate">{repository}</span>
       {version ? <span className="truncate">{version}</span> : null}
     </span>
-  )
-}
-
-const ALERTS_SHOWN = 3
-
-/** What Falco saw in this service's containers; the project page lists them all. */
-function Alerts({ project, service }: { project: string; service: Service }) {
-  const t = useT()
-  const data = useQuery(projectAlertsQuery(project)).data
-  const alerts = data && !data.error ? alertsFor(data.items, service) : []
-  if (alerts.length === 0) return null
-  return (
-    <Group
-      id="alerts"
-      title={t("alerts.title")}
-      action={
-        folded(alerts).length > ALERTS_SHOWN ? (
-          <Link
-            to="/projects/$project"
-            params={{ project }}
-            className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
-          >
-            {t("common.all")}
-            <CaretRightIcon className="size-3.5" aria-hidden="true" />
-          </Link>
-        ) : undefined
-      }
-    >
-      <div className="flex flex-col gap-2 px-4 py-3">
-        <AlertList alerts={alerts} limit={ALERTS_SHOWN} />
-        <RecentNote />
-      </div>
-    </Group>
   )
 }

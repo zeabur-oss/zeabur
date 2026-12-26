@@ -4,11 +4,11 @@ import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { Segmented } from "@/components/bits"
 import { ServiceEvents } from "@/components/event-frame"
+import { useOpenTerminal } from "@/components/open-terminal"
 import { refusedAmong } from "@/components/refused"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
-import { openShell } from "@/lib/dock"
-import { isTask, type Event, type Service } from "@/model/service"
+import { isTask, type Service } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
 import type { RequestSearch } from "@/model/request-log"
 import type { LogSource } from "@/routes/service/log-toolbar"
@@ -87,12 +87,13 @@ export function Logs({
   onPreviousChange,
   search,
   onSearch,
-  events,
+  about,
   unreadable,
 }: {
   project: string
   service: Service
-  events: Event[]
+  /** What the events are about. */
+  about: readonly string[]
   unreadable: Schemas.Status[]
   pod?: string
   container?: string
@@ -103,6 +104,7 @@ export function Logs({
   search: RequestSearch
   onSearch: (change: RequestSearch) => void
 }) {
+  const open = useOpenTerminal()
   const logs = useLogsReadable(project)
   // Requests reach a service through a Kubernetes Service.
   const reachable = service.endpointNames.length > 0
@@ -115,7 +117,7 @@ export function Logs({
       <div className="flex min-h-0 flex-1 flex-col">
         <ServiceEvents
           project={project}
-          events={events}
+          about={about}
           pod={pod}
           onAllPods={() => onPodChange(undefined)}
           refused={refusedAmong(unreadable, refusedPlaces.events)}
@@ -142,7 +144,9 @@ export function Logs({
               pods: service.pods,
               containers: service.containers.map((c) => c.name),
               history: service,
-              shell: isTask(service.kind) ? undefined : (name) => openShell(project, service, name),
+              shell: isTask(service.kind)
+                ? undefined
+                : (name, container) => open.service(project, service, name, container),
             }}
             pod={pod}
             onPodChange={onPodChange}
@@ -163,7 +167,7 @@ export function Logs({
 export function MemberLogs({
   project,
   source,
-  events,
+  about,
   unreadable,
   showsEvents,
   onSource,
@@ -174,7 +178,8 @@ export function MemberLogs({
 }: {
   project: string
   source: LogSource
-  events: Event[]
+  /** What the events are about. */
+  about: readonly string[]
   unreadable: Schemas.Status[]
   showsEvents: boolean
   onSource: (source?: "events") => void
@@ -200,7 +205,7 @@ export function MemberLogs({
       {showsEvents || !logs ? (
         <ServiceEvents
           project={project}
-          events={events}
+          about={about}
           pod={pod}
           onAllPods={() => onPodChange(undefined)}
           refused={refusedAmong(unreadable, refusedPlaces.events)}

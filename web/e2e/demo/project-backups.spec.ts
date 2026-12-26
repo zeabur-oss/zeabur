@@ -65,6 +65,8 @@ test("a stored backup of a disk no service uses restores into a new disk", async
   await main(page).getByRole("button", { name: "Restore old-uploads" }).click()
   const form = page.getByRole("dialog", { name: "Restore old-uploads" })
   await expect(form.getByRole("radio", { name: /current/i })).toBeDisabled()
+  await expect(form).toContainText("Can't tell which service to stop first")
+  await expect(form).not.toContainText("No service uses this disk")
   const name = await form.getByRole("textbox").inputValue()
   await form.getByRole("button", { name: "Start restore" }).click()
   const plan = page.getByRole("dialog", { name: "New disk from a backup point of old-uploads" })
@@ -73,7 +75,7 @@ test("a stored backup of a disk no service uses restores into a new disk", async
 
   await page.reload()
   await expect(main(page)).toContainText(`Creating ${name}`)
-  await expect(main(page).getByRole("row", { name })).toContainText("Unused disk")
+  await expect(main(page).getByRole("row", { name })).toContainText("No Pod using it")
 })
 
 test("backups that could not be read do not read as no backup", async ({ page }) => {

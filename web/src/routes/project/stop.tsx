@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { reading, type Reading } from "@/api/client"
 import { databasesQuery, objectStorageQuery, projectQuery } from "@/api/queries"
 import { AdoptButton } from "@/components/adopt"
 import { GateTip, useGates } from "@/components/gate"
@@ -25,13 +26,17 @@ export function StopProject({ project }: { project: string }) {
   )
 }
 
-/** The names of the project's databases and object storage, and if they are still being read. */
-function useStores(project: string) {
-  const databases = useQuery(databasesQuery(project))
-  const objects = useQuery(objectStorageQuery(project))
+/** The names of the project's databases and object storage, once both are read. */
+function useStores(project: string): Reading<string[]> {
+  const databases = reading(useQuery(databasesQuery(project)))
+  const objects = reading(useQuery(objectStorageQuery(project)))
+  if (databases.state === "failed") return databases
+  if (objects.state === "failed") return objects
+  if (databases.state === "loading" || objects.state === "loading") return { state: "loading" }
   return {
-    names: [...(databases.data?.items ?? []), ...(objects.data?.items ?? [])].map((s) => s.name),
-    reading: databases.isPending || objects.isPending,
+    state: "known",
+    data: [...databases.data.items, ...objects.data.items].map((s) => s.name),
+    stale: databases.stale || objects.stale,
   }
 }
 
@@ -42,7 +47,7 @@ function PauseRow({ project }: { project: string }) {
   const planner = usePlanner(project)
   const gate = useGates(project)("scale")
   const { pausable, scheduled, managed, others } = pausingOf(view?.services ?? [])
-  const running = [...others, ...stores.names]
+  const running = [...others, ...(stores.state === "known" ? stores.data : [])]
   const names = (list: string[]) => bounded(t, list).text
   const pause = () =>
     planner.plan({
@@ -90,14 +95,18 @@ function PauseRow({ project }: { project: string }) {
       sub={
         view && pausable.length === 0
           ? t("projectSettings.nothingToPause")
-          : t("projectSettings.pauseAllHint")
+          : t(
+              stores.state === "failed"
+                ? "projectSettings.pauseUnread"
+                : "projectSettings.pauseAllHint",
+            )
       }
     >
       <GateTip gate={gate}>
         <Button
           variant="outline"
           size="sm"
-          disabled={stores.reading || pausable.length === 0}
+          disabled={stores.state !== "known" || pausable.length === 0}
           onClick={pause}
         >
           {t("projectSettings.pause")}

@@ -1,5 +1,15 @@
+import type { Page } from "@playwright/test"
+
+import type { MembersView } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
 import { changeMember } from "./change-member"
+
+/** The member as the server has them; undefined when there is none. */
+async function stored(page: Page, username: string) {
+  const { items } = (await (await page.request.get("/api/v1/members")).json()) as MembersView
+  if ("error" in items) throw new Error(JSON.stringify(items.error))
+  return items.items.find((member) => member.username === username)
+}
 
 test.beforeEach(async ({ page }) => {
   // The demo's time: later, every link in it has expired.
@@ -35,7 +45,7 @@ test("the review of all access names a project that another admin gave meanwhile
   await expect(bob).toContainText("Bob Chen loses access to lab")
 })
 
-test("a role changes in the drawer and is reviewed there", async ({ page }) => {
+test("a role changes in the drawer once it is reviewed there", async ({ page }) => {
   await page.getByRole("button", { name: "Bob Chen" }).click()
   const bob = page.getByRole("dialog", { name: "Bob Chen" })
   await expect(bob.getByRole("button", { name: "Review changes" })).toHaveCount(0)
@@ -45,13 +55,29 @@ test("a role changes in the drawer and is reviewed there", async ({ page }) => {
   await expect(bob).toContainText("Bob Chen can no longer change shop")
   await bob.getByRole("button", { name: "Back" }).click()
   await expect(bob.getByRole("combobox", { name: "Role in shop" })).toContainText("Viewer")
+  await bob.getByRole("button", { name: "Review changes" }).click()
+  await bob.getByRole("button", { name: "Save access" }).click()
+  await expect(bob).toHaveCount(0)
+  expect((await stored(page, "bob"))?.projects).toContainEqual({ project: "shop", role: "viewer" })
 })
 
-test("a reset names what it removes before it runs", async ({ page }) => {
+test("a reset names what it removes, removes it and gives a new link", async ({ page }) => {
   await page.getByRole("button", { name: "Carol Lin" }).click()
   await page.getByRole("button", { name: "Reset sign-in" }).click()
   const reset = page.getByRole("dialog", { name: "Reset sign-in for Carol Lin?" })
   await expect(reset).toContainText("1 passkey and 1 linked account")
+  await reset.getByRole("button", { name: "Reset sign-in" }).click()
+  await expect(page.getByRole("dialog", { name: "Link for Carol Lin" })).toBeVisible()
+  expect(await stored(page, "carol")).toMatchObject({ passkeys: [], linked: [] })
+})
+
+test("a removed member is gone", async ({ page }) => {
+  await page.getByRole("button", { name: "Bob Chen" }).click()
+  await page.getByRole("button", { name: "Remove member" }).click()
+  const ask = page.getByRole("dialog", { name: "Remove Bob Chen?" })
+  await ask.getByRole("button", { name: "Remove Bob Chen" }).click()
+  await expect(page.getByRole("main").getByRole("button", { name: "Bob Chen" })).toHaveCount(0)
+  expect(await stored(page, "bob")).toBeUndefined()
 })
 
 test("a link that was not copied is not lost by closing the drawer", async ({ page }) => {

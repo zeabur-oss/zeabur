@@ -1,5 +1,5 @@
 import { isUnreachable } from "@/api/client"
-import { eventsQuery, namespaceQuery, projectQuery, queryClient } from "@/api/queries"
+import { namespaceQuery, projectQuery, queryClient } from "@/api/queries"
 
 // Data. Each route's loader asks TanStack Query for what its page reads, so a page opens with its
 // data instead of a loading state (and hovering a link loads it ahead, `defaultPreload`). Query
@@ -28,6 +28,6 @@ export const load = (...reads: Promise<unknown>[]) =>
       )
   })
 
-/** The project document and its newest events, which every project page reads. */
+/** The project document, which every page of a project reads. */
 export const loadProject = (project: string) =>
-  load(ensure(projectQuery(project)), ensure(eventsQuery(project)), ensure(namespaceQuery(project)))
+  load(ensure(projectQuery(project)), ensure(namespaceQuery(project)))

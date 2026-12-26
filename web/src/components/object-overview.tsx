@@ -185,5 +185,5 @@ function ObjectEvents({ project, kind, name }: { project: string; kind: string; 
   if (events.isPending) return <LoadingRows label={t("common.loading")} rows={3} />
   if (isUnread(events))
     return <Problem error={events.error} what={t("refused.see", t("project.events"))} />
-  return <EventList events={events.data.items} oneObject />
+  return <EventList events={events.data} oneObject />
 }

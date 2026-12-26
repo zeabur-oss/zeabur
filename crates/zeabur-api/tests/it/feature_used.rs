@@ -16,7 +16,7 @@ mod tests {
     use zeabur_telemetry::{Feature, Source};
 
     use crate::common::{apply_body, send};
-    use crate::support::{Seen, TestApi, recorder, taken};
+    use crate::support::{Seen, TestApi, recorder, sent, taken};
 
     fn cluster() -> MemoryCluster {
         let namespace: Namespace = serde_json::from_value(json!({"metadata": {"name": "shop",
@@ -100,7 +100,7 @@ mod tests {
         let (app, seen) = api(&cluster());
         let planned = plan(&app, &changes).await;
         assert_eq!(apply(&app, &changes, &planned).await, StatusCode::OK);
-        taken(&seen)
+        sent(&seen, 1).await
     }
 
     fn deployment() -> Value {
@@ -138,12 +138,15 @@ mod tests {
         let planned = plan(&app, &changes).await;
         assert_eq!(taken(&seen), Vec::<Feature>::new());
         assert_eq!(apply(&app, &changes, &planned).await, StatusCode::OK);
-        assert_eq!(taken(&seen), [Feature::ServiceCreated(Source::Image)]);
+        assert_eq!(
+            sent(&seen, 1).await,
+            [Feature::ServiceCreated(Source::Image)]
+        );
 
         let (app, seen) = api(&cluster());
         applied_via(&app, &changes, Some("compose")).await;
         assert_eq!(
-            taken(&seen),
+            sent(&seen, 2).await,
             [Feature::ServiceCreated(Source::Image), Feature::Compose]
         );
     }
@@ -163,14 +166,15 @@ mod tests {
 
     #[tokio::test]
     async fn without_the_program_an_apply_reads_nothing_extra() {
-        let reads = |used: Option<zeabur_api::used::Used>| async move {
+        let reads = |reports: bool| async move {
             let cluster = cluster();
             let settings = Settings {
                 namespace: Some("zeabur".to_owned()),
                 ..settings()
             };
             let mut api = TestApi::new(&cluster).with_settings(settings);
-            if let Some(used) = used {
+            let (used, seen) = recorder();
+            if reports {
                 api = api.with_used(used);
             }
             let app = api.router();
@@ -180,20 +184,23 @@ mod tests {
             let planned = plan(&app, &add).await;
             let before = cluster.inspect(|s| s.object_reads).unwrap();
             assert_eq!(apply(&app, &add, &planned).await, StatusCode::OK);
+            if reports {
+                sent(&seen, 1).await;
+            }
             cluster.inspect(|s| s.object_reads).unwrap() - before
         };
-        let used: zeabur_api::used::Used = std::sync::Arc::new(|_| {});
-        assert!(reads(Some(used)).await > reads(None).await);
+        assert!(reads(true).await > reads(false).await);
     }
 
     #[tokio::test]
     async fn a_suggestion_fix_is_sent_with_what_its_changes_used() {
         let (app, seen) = api(&cluster());
         let open = json!([{"op": "publicPort",
-            "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080}]);
+            "workload": {"kind": "Deployment", "name": "web"}, "service": "web", "port": 8080,
+            "protocol": "TCP"}]);
         applied_via(&app, &open, Some("suggestion")).await;
         assert_eq!(
-            taken(&seen),
+            sent(&seen, 2).await,
             [Feature::PublicPortOpened, Feature::SuggestionApplied]
         );
     }

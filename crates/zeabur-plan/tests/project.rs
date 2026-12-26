@@ -173,7 +173,6 @@ mod tests {
             "kube-system",
             "kube-public",
             "kube-node-lease",
-            "zeabur-node-shell",
             "zeabur-api-tokens",
             "zeabur-s3-destinations",
         ] {

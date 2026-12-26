@@ -7,6 +7,7 @@ import { More } from "@/components/bits"
 import {
   DiagnosisDrawer,
   DiagnosisLine,
+  aboutReplicas,
   diagnosisAction,
   diagnosisKey,
   NextFix,
@@ -299,7 +300,7 @@ function FixActions({
   )
 }
 
-function LogsButton({
+export function LogsButton({
   project,
   cause,
   onTab,
@@ -313,7 +314,7 @@ function LogsButton({
   const t = useT()
   const logs = useLogsReadable(project)
   // The replicas' logs know nothing of the way to them or of a build.
-  if (!logs || cause?.remedy === "setNetworking" || cause?.remedy === "readBuild") return null
+  if (!logs || (cause && !aboutReplicas(cause))) return null
   const { tab, pod } = cause ? diagnosisAction(cause) : { tab: "logs", pod: undefined }
   return (
     <Button {...look} onClick={() => onTab("logs", tab === "logs" ? pod : cause?.pods[0])}>
@@ -350,7 +351,11 @@ function PlainActions(standing: Standing) {
 }
 
 /** Builds a service again from its source, or opens its image where none is built. */
-function NewVersion({ project, service, onTab }: Pick<Standing, "project" | "service" | "onTab">) {
+export function NewVersion({
+  project,
+  service,
+  onTab,
+}: Pick<Standing, "project" | "service" | "onTab">) {
   const t = useT()
   const gate = useHereGate("build")
   const { plan, dialog } = usePlanner(project, undefined, true)

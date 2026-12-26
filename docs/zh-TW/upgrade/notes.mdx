@@ -7,6 +7,24 @@ description: 每一版不相容的變更，以及升級前要先做的事。一�
 
 一次跨好幾版升級時，從你目前的版本開始，依序看過到目標版本為止的每一節。新的版本寫在最上面。
 
+## v0.3 → v0.4.0
+
+刪除或停止一項東西時，現在只會移除 Zeabur 開源版為它建立的物件。v0.3 建立的物件裡，有兩種沒有記錄是誰建立的，所以會留下來：
+
+- **磁碟備份的 PodConfig**：停止 v0.3 設定的磁碟備份之後，如果要重新設定，先刪除這個物件：
+
+  ```sh
+  kubectl -n <專案> delete podconfig <磁碟>-backup
+  ```
+
+- **你自己的憑證的 Secret**：只有和服務的第一個網域一起加入的憑證會這樣。把這個網域改用簽發者的憑證之後，刪除檢查變更時列為保留的 Secret：
+
+  ```sh
+  kubectl -n <專案> delete secret <Secret 名稱>
+  ```
+
+移走伺服器上的副本前，Zeabur 開源版不再預測每個服務會受到什麼影響，改成列出這台伺服器上有什麼，並可以點**先試跑**讓 Kubernetes 檢查。除非你勾選，移走副本時也不再刪除暫存空間（`emptyDir`）。請看[要先移走副本再維護](../cluster/nodes.mdx#要先移走副本再維護)。
+
 ## v0.3.0 → v0.3.2
 
 只有裝了 Zeabur Builder 的叢集要做。升級 Zeabur 開源版之後，馬上把 Zeabur Builder 升到 0.3.0。升級之前，上傳資料夾會失敗，畫面顯示「Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer」，映像檔表單也讀不到建置好的映像檔。從 Git 部署不受影響。

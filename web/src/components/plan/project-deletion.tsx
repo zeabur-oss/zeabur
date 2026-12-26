@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import WarningIcon from "~icons/ph/warning"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { CoverageState, lastOf, useBackups, type Coverage } from "@/components/backups"
@@ -18,12 +18,13 @@ import { SettingsGroup } from "@/components/setting-rows"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { useI18n, useT, type Translate } from "@/i18n"
-import { formatAgo } from "@/lib/format"
+import { formatDayTime } from "@/lib/format"
 import { backUpNowSummary } from "@/model/databases"
 import {
   backupFates,
   dataFate,
   type DataFate,
+  lastClusterBackup,
   recentBackup,
   restoreAfterDeletion,
   volumeFates,
@@ -92,19 +93,20 @@ function BackupAlerts({ deletion }: { deletion: DeletesProject }) {
   )
 }
 
-/** How the project can come back, as a row; none when nothing of it is kept. */
+/** The backups that are left of the project, as a row; none when nothing of it is kept. */
 function RestoreRow({ project, backups }: { project: string; backups: Schemas.BackupDeletion[] }) {
   const t = useT()
   const { locale } = useI18n()
-  const cluster = useBackups(project).data?.cluster
+  const { data } = useBackups(project)
   switch (restoreAfterDeletion(backups)) {
     case "project": {
-      const at =
-        cluster?.type === "last" && cluster.outcome === "succeeded" ? cluster.at : undefined
+      const at = lastClusterBackup(data)
       return (
         <GroupRow
-          title={at ? t("deletion.restorableTo", formatAgo(at, locale)) : t("deletion.restorable")}
-          sub={t("deletion.restoreWhere")}
+          title={t("deletion.clusterBackup")}
+          sub={
+            at ? t("deletion.lastAndWhere", formatDayTime(at, locale)) : t("deletion.restoreWhere")
+          }
         >
           <Link
             to="/cluster/backups"
@@ -150,8 +152,11 @@ export function ProjectDeletion({
   reopen: (ask: PlanAsk) => void
 }) {
   const t = useT()
-  const backups = useBackups(project).data
-  const databases = useQuery(databasesQuery(project)).data?.items ?? []
+  const backupsRead = reading(useBackups(project))
+  const databasesRead = reading(useQuery(databasesQuery(project)))
+  const backups = backupsRead.state === "known" ? backupsRead.data : undefined
+  const databases = databasesRead.state === "known" ? databasesRead.data.items : []
+  const unread = [backupsRead, databasesRead].find((read) => read.state === "failed")
   const { staying } = backupFates(deletion.backups)
   const [failure, setFailure] = useState<unknown>(undefined)
   const backUpButton = (onClick: () => void) => (
@@ -234,7 +239,8 @@ export function ProjectDeletion({
         ) : null}
         <RestoreRow project={project} backups={deletion.backups} />
       </Card>
-      {stores.length > 0 ? (
+      {unread ? <Problem error={unread.error} /> : null}
+      {backups && stores.length > 0 ? (
         <SettingsGroup title={t("deletion.notBackedUp")}>
           {stores.map(({ key, name, coverage, action }) => (
             <GroupRow key={key} title={name} mono>

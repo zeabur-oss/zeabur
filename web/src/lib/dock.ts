@@ -22,6 +22,8 @@ export type DockTab =
       kind: "kubectl"
       /** The project it acts in; the whole cluster when absent. */
       project?: string
+      /** The server whose own shell it is, opened from the cluster's tools pod. */
+      server?: string
       /** Bumped by each explicit ask, which attaches or plans a tools pod without another click. */
       asked: number
       /** The tools pod the last ask named. */
@@ -41,15 +43,6 @@ export type DockTab =
       database?: DatabaseRef
       /** Typed into the terminal once it is open, in place of the line being typed. */
       input?: string
-    }
-  | {
-      id: string
-      kind: "node"
-      node: string
-      /** Bumped by each explicit ask, which starts a terminal when the tab has none open. */
-      asked: number
-      /** The shell pod, which only lives as long as its terminal; absent until one is started. */
-      pod?: string
     }
 
 export interface DockState {
@@ -171,6 +164,9 @@ export const openKubectl = (project: string, options?: KubectlOptions) =>
 /** Opens the kubectl terminal for the whole cluster, as `openKubectl` does a project's. */
 export const openClusterKubectl = (options?: KubectlOptions) => openTools(undefined, options)
 
+/** Opens a server's own shell, or shows it. */
+export const openServerShell = (server: string) => openTools(undefined, {}, server)
+
 interface KubectlOptions {
   pod?: string
   /** Typed into the terminal once it is open, in place of the line being typed. */
@@ -185,13 +181,21 @@ const typed = (command: string | undefined, run = false) =>
   command === undefined ? undefined : `\u0015${command}${run ? "\r" : ""}`
 
 /** `@` is in no namespace's name, so the cluster's never meets a project's. */
-const kubectlId = (project: string | undefined) =>
-  project === undefined ? "kubectl@cluster" : `kubectl:${project}`
+const kubectlId = (project: string | undefined, server: string | undefined) =>
+  server !== undefined
+    ? `server@${server}`
+    : project === undefined
+      ? "kubectl@cluster"
+      : `kubectl:${project}`
 
-function openTools(project: string | undefined, { pod, command, run }: KubectlOptions = {}) {
+function openTools(
+  project: string | undefined,
+  { pod, command, run }: KubectlOptions = {},
+  server?: string,
+) {
   const state = dock.get()
   const input = typed(command, run)
-  const id = kubectlId(project)
+  const id = kubectlId(project, server)
   const found = state.tabs.find((tab) => tab.id === id)
   const tabs = found
     ? state.tabs.map((tab) =>
@@ -199,32 +203,8 @@ function openTools(project: string | undefined, { pod, command, run }: KubectlOp
           ? { ...tab, asked: tab.asked + 1, pod, input }
           : tab,
       )
-    : [...state.tabs, { id, kind: "kubectl" as const, project, asked: 1, pod, input }]
+    : [...state.tabs, { id, kind: "kubectl" as const, project, server, asked: 1, pod, input }]
   dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
-}
-
-/** Shows the node's root shell, or starts one; with `pod`, the shell in that pod. */
-export function openNodeShell(node: string, pod?: string) {
-  const state = dock.get()
-  const found = state.tabs.find(
-    (tab) => tab.kind === "node" && tab.node === node && (!pod || tab.pod === pod),
-  )
-  const id = found?.id ?? `node:${++opened}`
-  const tabs = found
-    ? state.tabs.map((tab) =>
-        tab === found && tab.kind === "node" && !pod ? { ...tab, asked: tab.asked + 1 } : tab,
-      )
-    : [...state.tabs, { id, kind: "node" as const, node, pod, asked: pod ? 0 : 1 }]
-  dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
-}
-
-/** The pod the node's terminal runs in, once it is started. */
-export function setNodeShellPod(id: string, pod: string) {
-  update({
-    tabs: dock
-      .get()
-      .tabs.map((tab) => (tab.id === id && tab.kind === "node" ? { ...tab, pod } : tab)),
-  })
 }
 
 export function updateShell(id: string, patch: { pod?: string; container?: string }) {
@@ -240,9 +220,7 @@ export function updateShell(id: string, patch: { pod?: string; container?: strin
 export function clearInput(id: string) {
   const state = dock.get()
   update({
-    tabs: state.tabs.map((tab) =>
-      tab.id === id && tab.kind !== "node" ? { ...tab, input: undefined } : tab,
-    ),
+    tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, input: undefined } : tab)),
   })
 }
 

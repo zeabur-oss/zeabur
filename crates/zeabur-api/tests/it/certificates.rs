@@ -6,11 +6,11 @@ mod tests {
     use std::collections::BTreeMap;
 
     use axum::http::StatusCode;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Service};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, WriteBody};
+    use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
     use crate::common::{app, apply_body, send};
 
@@ -119,6 +119,74 @@ mod tests {
                    "notAfter": "2126-01-01T00:00:00Z"})
         );
         assert!(!dates.to_string().contains(key_line()));
+    }
+
+    /// An own certificate goes when its hostname moves to an issuer, and stays while the pods that
+    /// could mount it cannot be read.
+    #[tokio::test]
+    async fn an_own_certificate_goes_with_the_move_to_an_issuer_unless_pods_are_unread() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "cert-manager.io",
+                "v1",
+                "clusterissuers",
+                "ClusterIssuer",
+                false,
+            ));
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
+                    "metadata": {"name": "letsencrypt"},
+                    "spec": {"acme": {"server": "https://acme.example.test/directory",
+                        "privateKeySecretRef": {"name": "letsencrypt"},
+                        "solvers": [{"http01": {"ingress": {}}}]}},
+                    "status": {"conditions": [{"type": "Ready", "status": "True"}]}
+                }))
+                .unwrap(),
+            );
+        });
+        let app = app(&cluster);
+        let own = json!([{"op": "addDomain",
+            "workload": {"kind": "Deployment", "name": "web"}, "hostname": "shop.example.test",
+            "certificate": {"type": "own", "certificate": CERT, "key": KEY}}]);
+        let base = "/api/v1/projects/shop";
+        let ask = json!({"changes": own});
+        let (status, planned) = send(&app, "POST", &format!("{base}/plan"), Some(&ask)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let body = apply_body(&own, &planned);
+        let (status, applied) = send(&app, "POST", &format!("{base}/apply"), Some(&body)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+
+        let objects = planned["objects"].as_array().unwrap().iter();
+        let route = objects
+            .map(|o| &o["target"])
+            .find(|t| t["kind"] == "Ingress")
+            .unwrap();
+        let ask = json!({"changes": [{"op": "certificate",
+            "route": {"kind": "Ingress", "name": route["name"]}, "hostname": "shop.example.test",
+            "certificate": {"type": "issuer", "name": "letsencrypt"}}]});
+        let deleted = |planned: &Value| -> Vec<Value> {
+            let objects = planned["objects"].as_array().unwrap().iter();
+            let deletes = objects.filter(|o| o["write"]["type"] == "delete");
+            deletes.map(|o| o["target"]["name"].clone()).collect()
+        };
+        let (status, planned) = send(&app, "POST", &format!("{base}/plan"), Some(&ask)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(deleted(&planned), ["web-shop-example-test-cert"]);
+
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods".to_owned());
+        });
+        let (status, planned) = send(&app, "POST", &format!("{base}/plan"), Some(&ask)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(deleted(&planned), Vec::<Value>::new());
+        let stays = json!({"type": "stays", "reason": "notSelected",
+            "object": {"kind": "Secret", "name": "web-shop-example-test-cert"}});
+        assert!(
+            planned["warnings"].as_array().unwrap().contains(&stays),
+            "{planned}"
+        );
     }
 
     /// A key that is not the certificate's is refused at its field, without echoing it.

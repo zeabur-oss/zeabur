@@ -7,7 +7,8 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { buildsQuery, clusterQuery, creatableQuery } from "@/api/queries"
 import { SecurityProfileField } from "@/components/security-profile"
 import type { Check } from "@/components/add/check"
-import { FoldedFields, PublicFields } from "@/components/add/create-form"
+import { PublicFields } from "@/components/add/create-form"
+import { FoldedFields } from "@/components/folded-fields"
 import { useTakenNames } from "@/components/add/taken"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { useT } from "@/i18n"
@@ -20,7 +21,13 @@ import {
   type BuiltService,
   type GitService,
 } from "@/model/git-service"
-import { builtName, imageOptions, parseEnv, rightsOf, suggestedHost } from "@/model/image-service"
+import {
+  builtName,
+  imageOptions,
+  envVariables,
+  rightsOf,
+  suggestedHost,
+} from "@/model/image-service"
 import type { Profile } from "@/model/pod-security"
 import type { FieldProblem } from "@/model/image-service"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -64,8 +71,8 @@ export function resolveBuilt<F extends BuiltForm>(
     found: FoundFiles
     options: ReturnType<typeof imageOptions>
     suffix: string | undefined
-    env: ReturnType<typeof parseEnv>
-    buildEnv: ReturnType<typeof parseEnv>
+    env: ReturnType<typeof envVariables>
+    buildEnv: ReturnType<typeof envVariables>
   },
 ) {
   const { found, options } = context
@@ -165,8 +172,8 @@ export function builtForm<F extends BuiltForm>(
   found: FoundFiles,
 ) {
   const { form, choices, project, options, domains, taken } = fields
-  const env = parseEnv(fields.env)
-  const buildEnv = parseEnv(fields.buildEnv)
+  const env = envVariables(fields.env)
+  const buildEnv = envVariables(fields.buildEnv)
   return {
     ...fields,
     ...resolveBuilt(form, choices, {

@@ -2,7 +2,6 @@ import { ServerState } from "@/components/server-state"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { NodeShellPods } from "@/components/node-shell"
 import { ColumnNames, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { podsOf } from "@/lib/amount"
@@ -75,9 +74,6 @@ function ServerCard({ node, skew }: { node: NodeView; skew?: Schemas.NodeSkew })
           </CardFact>
         </dl>
         <ServerMeters node={node} />
-        <div className="relative empty:hidden">
-          <NodeShellPods node={node.name} />
-        </div>
       </div>
       <div className="flex justify-between gap-3 border-t border-v2-border px-5 py-3 type-meta text-secondary">
         <Replicas node={node} />
@@ -182,9 +178,6 @@ function ServerRow({ node, skew }: { node: NodeView; skew?: Schemas.NodeSkew }) 
         <div className="absolute top-3 right-3 @3xl:static @3xl:-mr-2 @3xl:justify-self-end">
           <ServerActions node={node} compact />
         </div>
-      </div>
-      <div className="relative mt-2 empty:hidden">
-        <NodeShellPods node={node.name} />
       </div>
     </li>
   )

@@ -74,7 +74,7 @@ In the project's sidebar, click **Data**. **Disks** lists each disk with the ser
 
 - A disk that is full or almost full is named at the top. Click **Expand disk** to enter a larger size.
 - Click **Edit** or **View** on a row to open the same panel as in the service's **Settings**. A change there opens a review before anything is applied.
-- A disk marked **Unused** is one that nothing refers to. Click **Delete** to remove it and its files.
+- **No Pod using it** marks a disk that belongs to no service or database Zeabur knows, and that no Pod mounts now. A stopped service or a scheduled job has no Pod, but may still need the disk. Click **Delete** to remove it and its files.
 - A database's disk can't be resized or deleted here.
 
 ## Set up disk backups
@@ -379,7 +379,7 @@ To discard storage changes you haven't applied, click **Discard** at the bottom 
 
 To stop backups, click **Stop backups** next to the disk in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret also remains, with the password needed to restore those backups. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
 
-To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says whether the files can be restored from a backup. If there is no backup, click **Back up first**. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
+To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
 
 <Callout type="warn">
 The dialog also says whether the data is deleted with the disk (reclaim policy `Delete`) or stays in the cluster (`Retain`). Data that stays must be handled by an administrator, through the remaining PersistentVolume.

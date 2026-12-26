@@ -5,6 +5,7 @@ metadata:
   uid: deployment-worker
   namespace: demo
 spec:
+  replicas: 1
   selector:
     matchLabels:
       app: worker
@@ -16,6 +17,14 @@ spec:
       containers:
         - name: worker
           image: example/worker:1.0
+status:
+  replicas: 1
+  updatedReplicas: 1
+  readyReplicas: 1
+  availableReplicas: 1
+  conditions:
+    - type: Available
+      status: "True"
 ---
 apiVersion: apps/v1
 kind: ReplicaSet

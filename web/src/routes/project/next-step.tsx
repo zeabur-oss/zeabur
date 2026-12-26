@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import StackIcon from "~icons/ph/stack"
 
+import { reading } from "@/api/client"
 import { objectStorageQuery } from "@/api/queries"
 import { CreateServiceButton, useAddChoices } from "@/components/add/menu"
 import { EmptyPage } from "@/components/empty-page"
+import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { ObjectStorageSection } from "@/routes/project/side"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
@@ -12,7 +14,7 @@ import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 export function NextStep({ project }: { project: string }) {
   const t = useT()
   const viewer = useAddChoices(project)?.none === true
-  const stores = useQuery(objectStorageQuery(project)).data?.items.length ?? 0
+  const stores = reading(useQuery(objectStorageQuery(project)))
   return (
     <PageColumn gap="md" className="mb-12">
       <EmptyPage
@@ -22,7 +24,10 @@ export function NextStep({ project }: { project: string }) {
       >
         {viewer ? null : <CreateServiceButton project={project} />}
       </EmptyPage>
-      {stores ? <ObjectStorageSection project={project} /> : null}
+      {stores.state === "failed" ? <Problem error={stores.error} /> : null}
+      {stores.state === "known" && stores.data.items.length > 0 ? (
+        <ObjectStorageSection project={project} />
+      ) : null}
     </PageColumn>
   )
 }

@@ -346,11 +346,11 @@ pub fn deployment(deployment: &Deployment) -> Readiness {
 
 /// A StatefulSet, by kstatus `stsConditions`.
 ///
-/// With `OnDelete` it is current at once: its pods change only when someone deletes them. With
-/// a partition, it is current once the replicas at or above the partition run the update
-/// revision. Otherwise it is current once every replica is current and `status.currentRevision`
-/// is `status.updateRevision`. In all cases it first needs exactly `spec.replicas` replicas, all
-/// ready.
+/// In all cases it first needs exactly `spec.replicas` replicas, all ready; kstatus skips this
+/// with `OnDelete`. With `OnDelete` it is then current: its pods take a new template only when
+/// someone deletes them. With a partition, it is current once the replicas at or above the
+/// partition run the update revision. Otherwise it is current once every replica is current and
+/// `status.currentRevision` is `status.updateRevision`.
 #[must_use]
 pub fn stateful_set(stateful_set: &StatefulSet) -> Readiness {
     let status = stateful_set.status.as_ref();
@@ -362,9 +362,6 @@ pub fn stateful_set(stateful_set: &StatefulSet) -> Readiness {
     }
     let spec = stateful_set.spec.as_ref();
     let strategy = spec.and_then(|spec| spec.update_strategy.as_ref());
-    if strategy.and_then(|strategy| strategy.type_.as_deref()) == Some("OnDelete") {
-        return Readiness::current(Reason::OnDelete);
-    }
     let wanted = spec.and_then(|spec| spec.replicas).unwrap_or(1);
     let count = |field: Option<i32>| field.unwrap_or_default();
     let replicas = status.map_or(0, |status| status.replicas);
@@ -382,6 +379,9 @@ pub fn stateful_set(stateful_set: &StatefulSet) -> Readiness {
     }
     if replicas > wanted {
         return Readiness::in_progress(Reason::ExtraPods);
+    }
+    if strategy.and_then(|strategy| strategy.type_.as_deref()) == Some("OnDelete") {
+        return Readiness::current(Reason::OnDelete);
     }
     if let Some(partition) = partition {
         if updated < wanted - partition {
@@ -658,6 +658,22 @@ mod tests {
 
     fn of(status: Status, reason: Reason) -> Readiness {
         Readiness { status, reason }
+    }
+
+    #[test]
+    fn an_on_delete_stateful_set_is_current_only_with_every_replica_ready() {
+        let with_ready = |ready: i32| {
+            stateful_set(&typed(json!({
+                "metadata": {"name": "db", "generation": 1},
+                "spec": {"replicas": 2, "selector": {}, "serviceName": "db", "template": {},
+                         "updateStrategy": {"type": "OnDelete"}},
+                "status": {"observedGeneration": 1, "replicas": 2, "readyReplicas": ready,
+                           "currentRevision": "a", "updateRevision": "b"},
+            })))
+        };
+        assert_eq!(with_ready(0), of(Status::InProgress, Reason::LessReady));
+        assert_eq!(with_ready(1), of(Status::InProgress, Reason::LessReady));
+        assert_eq!(with_ready(2), of(Status::Current, Reason::OnDelete));
     }
 
     #[test]

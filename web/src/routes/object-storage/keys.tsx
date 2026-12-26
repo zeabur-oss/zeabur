@@ -310,7 +310,7 @@ function KeyNote({
         <Link
           to="/projects/$project/objects"
           params={{ project }}
-          search={{ object: objectKey(keyAddress(name)), view: "yaml" }}
+          search={{ object: objectKey(keyAddress(name)) }}
           className="underline underline-offset-2 hover:text-main"
         >
           {t("s3.keyYaml")}

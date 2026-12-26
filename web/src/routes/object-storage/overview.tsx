@@ -1,4 +1,7 @@
 // An object store's Overview: how it stands, where to reach it, how full it is, and its buckets.
+import { useQuery } from "@tanstack/react-query"
+import { reading } from "@/api/client"
+import { projectQuery } from "@/api/queries"
 import { CopyButton } from "@/components/bits"
 import { useReaders } from "@/components/connection"
 import { useRoom } from "@/components/disks/words"
@@ -152,6 +155,7 @@ function Space({ project, store, onTab }: Shown) {
 function UsedBy({ project, store, onTab }: Shown) {
   const t = useT()
   const readers = useReaders(project, connectable(store))
+  const services = reading(useQuery(projectQuery(project)))
   return (
     <OverviewFact label={t("disk.fact.usedBy")}>
       <LineButton onClick={() => onTab("connection")}>
@@ -160,7 +164,7 @@ function UsedBy({ project, store, onTab }: Shown) {
               "common.list",
               readers.map((r) => serviceTitle(r.service)),
             )
-          : t("connect.none")}
+          : t(services.state === "failed" ? "components.usersUnread" : "connect.none")}
       </LineButton>
     </OverviewFact>
   )

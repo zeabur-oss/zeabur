@@ -21,12 +21,13 @@ mod links;
 mod menu;
 mod output;
 mod sources;
+mod terminal;
 mod update;
 #[cfg(windows)]
 mod win32;
 
 use std::ffi::{OsStr, OsString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Mutex, PoisonError, RwLock};
 
@@ -44,6 +45,18 @@ struct Saved {
     added: Vec<PathBuf>,
     /// Default paths the person removed from the list.
     hidden_defaults: Vec<PathBuf>,
+    /// The terminal app that terminals open in ([`terminal`]); `None` for the system's default.
+    terminal: Option<String>,
+}
+
+impl Saved {
+    /// What `settings.json` in `config_dir` holds; the defaults when it does not read.
+    fn read(config_dir: &Path) -> Self {
+        std::fs::read(config_dir.join("settings.json"))
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
 }
 
 struct App {
@@ -233,7 +246,8 @@ async fn start_cluster(window: tauri::WebviewWindow, app: State<'_, App>) -> Res
         .read()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    let link = app.clusters.start(window.label(), &env).await?;
+    let terminal = std::sync::Arc::new(terminal::Own(window.app_handle().clone()));
+    let link = app.clusters.start(window.label(), &env, terminal).await?;
     let url = link.parse::<tauri::Url>().map_err(|e| e.to_string())?;
     window.navigate(url).map_err(|e| e.to_string())
 }
@@ -280,10 +294,7 @@ fn label_hash(key: &str) -> String {
 
 fn setup(tauri_app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_dir = tauri_app.path().app_config_dir()?;
-    let saved = std::fs::read(config_dir.join("settings.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
+    let saved = Saved::read(&config_dir);
     tauri_app.manage(App {
         config_dir,
         saved: Mutex::new(saved),
@@ -339,7 +350,8 @@ fn main() -> ExitCode {
     let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(update::Updates::default());
+        .manage(update::Updates::default())
+        .manage(terminal::SettingsRequest::default());
     #[cfg(target_os = "macos")]
     let builder = builder.on_menu_event(menu::on_menu_event);
     let app = builder
@@ -352,6 +364,9 @@ fn main() -> ExitCode {
             start_cluster,
             back_to_chooser,
             menu::set_menu,
+            terminal::terminals,
+            terminal::choose_terminal,
+            terminal::take_settings_request,
             update::found_update,
             update::take_check_request,
             update::check_update,
@@ -381,5 +396,28 @@ fn main() -> ExitCode {
             output::warn(&err.to_string());
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_chosen_terminal_app_is_there_after_a_restart() {
+        let config_dir =
+            std::env::temp_dir().join(format!("zeabur-desktop-saved-{}", std::process::id()));
+        let app = App {
+            config_dir: config_dir.clone(),
+            saved: Mutex::default(),
+            env: RwLock::default(),
+            shell: Mutex::new(ShellRead::Pending),
+            clusters: cluster::Clusters::default(),
+        };
+        app.update(|saved| saved.terminal = Some("kitty".to_owned()))
+            .unwrap();
+        let read = Saved::read(&config_dir);
+        std::fs::remove_dir_all(&config_dir).unwrap();
+        assert_eq!(read.terminal.as_deref(), Some("kitty"));
     }
 }

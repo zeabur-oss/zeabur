@@ -1,0 +1,11 @@
+description: "Port 53 is open on TCP and on UDP. Closing UDP deletes the Service that opens UDP and leaves TCP open."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: publicPort
+        workload: {kind: Deployment, name: dns}
+        service: dns
+        port: 53
+        protocol: UDP
+        remove: true

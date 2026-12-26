@@ -11,14 +11,13 @@ import { refusedAmong } from "@/components/refused"
 import { useT } from "@/i18n"
 import { restartAll, restartable } from "@/routes/project/restart"
 import type { Project } from "@/model/service"
-import { folded } from "@/model/alerts"
 import { refusedPlaces, useProjectEvents } from "@/routes/project/data"
-import { Activity, Alerts, Domains, hasDomains, useProjectAlerts } from "@/routes/project/side"
+import { Activity, Domains, hasDomains } from "@/routes/project/side"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 
-type Part = "activity" | "alerts" | "domains"
+type Part = "activity" | "domains"
 
 export function ProjectMenu({
   project,
@@ -31,33 +30,19 @@ export function ProjectMenu({
 }) {
   const t = useT()
   const [open, setOpen] = useState<Part>()
-  const alerts = useProjectAlerts(project)
   const events = useProjectEvents(project)
   const routes = refusedAmong(unreadable, refusedPlaces.routes)
   // With the workloads of databases, which restart too.
   const services = useQuery(projectQuery(project)).data?.services.filter(restartable) ?? []
   const planner = usePlanner(project)
   const gate = useGates(project)("changeServices")
-  const parts: { part: Part; title: string; label?: string; body: () => ReactNode }[] = [
+  const parts: { part: Part; title: string; body: () => ReactNode }[] = [
     ...(hasDomains(data, routes)
       ? [
           {
             part: "domains" as const,
             title: t("common.domains"),
             body: () => <Domains project={project} data={data} refused={routes} />,
-          },
-        ]
-      : []),
-    ...(alerts
-      ? [
-          {
-            part: "alerts" as const,
-            title: t("alerts.title"),
-            label:
-              alerts.items.length > 0
-                ? [t("alerts.title"), folded(alerts.items).length].join(t("common.gap"))
-                : undefined,
-            body: () => <Alerts project={project} services={data.services} />,
           },
         ]
       : []),
@@ -91,7 +76,7 @@ export function ProjectMenu({
           ) : null}
           {parts.map((p) => (
             <MenuItem key={p.part} onClick={() => setOpen(p.part)}>
-              {p.label ?? p.title}
+              {p.title}
             </MenuItem>
           ))}
         </MenuContent>

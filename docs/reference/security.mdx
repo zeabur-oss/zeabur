@@ -62,12 +62,16 @@ Sign-in requires two domains: the values of `access.zeabur` and `access.identity
 
 **Tailscale**
 
+The dashboard and the services on the server share TCP 443, so these steps also close the services' public domains to the internet.
+
 1. Install Tailscale on the server and join the team's tailnet.
 2. Point both domains to the server's Tailscale address, which starts with `100.`, or use split DNS to resolve them only within the tailnet.
 3. Block internet access to TCP 443 in the firewall. Allow connections only through the `tailscale0` interface.
 4. Install Tailscale on members' computers and join the same tailnet.
 
 **Cloudflare Zero Trust**
+
+TCP 443 stays open, so services' public domains keep working.
 
 1. Run `cloudflared` on the server, create a Tunnel, route both domains to `https://localhost:443`, and enable `noTLSVerify`.
 2. Set both domains' DNS records to the orange cloud setting, which proxies traffic through Cloudflare.
@@ -76,7 +80,6 @@ Sign-in requires two domains: the values of `access.zeabur` and `access.identity
 Some connections must stay open:
 
 - With `access.mode: domain`, Let's Encrypt uses HTTP-01 validation, so TCP 80 must be open to the internet. You can close it if you switch to DNS-01 for certificate issuance. See [Create an issuer for wildcard domains](../configure/domains.mdx#create-an-issuer-for-wildcard-domains).
-- Services' own public domains remain publicly accessible and aren't affected.
 - On RKE2, nodes join through TCP 9345. Like the Kubernetes API, it doesn't go through the dashboard, so open it only to nodes.
 
 ## Kubernetes API
@@ -237,9 +240,9 @@ Tools replicas run for at most 30 minutes by default. When the last terminal clo
 
 ### Server terminal
 
-The **Server terminal** uses a privileged replica, the host's PID, network, and IPC namespaces, and `nsenter` to enter the host with full root access. Actions in this terminal bypass **Review changes**.
+The **Server terminal** uses a privileged replica with the host's PID, network, and IPC namespaces and its whole file system, so it has full root access to the host. Actions in this terminal bypass **Review changes**.
 
-Only cluster administrators can use the server terminal. Its replica runs in a dedicated privileged namespace. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. Zeabur OSS deletes the replica when the terminal closes.
+Only cluster administrators can use the server terminal. `kubectl debug` creates its replica in `kube-system` with their own permissions. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. The replica is deleted when the terminal closes, and stops after four hours at most. If you run a command copied from `zeaburctl ui` or Zeabur Desktop, delete the replica yourself. That command records no such Event.
 
 ## Metrics and historical logs
 

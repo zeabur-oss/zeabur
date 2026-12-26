@@ -1,0 +1,10 @@
+description: "A redirect of a-b.example.test makes a middleware of its own and leaves the one of a.b.example.test, whose name without a hash both share."
+operation: mutation.plan
+params:
+  kinds: [{group: traefik.io, kind: Middleware, plural: middlewares, namespaced: true}]
+  request:
+    changes:
+      - op: redirect
+        route: {kind: Ingress, name: shop}
+        hostname: a-b.example.test
+        to: example.test

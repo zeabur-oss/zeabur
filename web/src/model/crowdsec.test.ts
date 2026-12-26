@@ -4,7 +4,7 @@ import type { Schemas } from "@/api/client"
 import { reasonOf, standingOf } from "@/model/crowdsec"
 
 const state = (over: Partial<Schemas.CrowdSec> = {}): Schemas.CrowdSec => ({
-  reading: { state: "works", lines: 10 },
+  reading: { state: "works", lines: 10, nodes: 1, answered: 1 },
   blocking: { state: "works" },
   decisions: { blocked: [], more: false, attacks: [] },
   ...over,
@@ -12,7 +12,7 @@ const state = (over: Partial<Schemas.CrowdSec> = {}): Schemas.CrowdSec => ({
 
 describe("the standing", () => {
   test("names the first step that stopped", () => {
-    const reading = { state: "stopped", lines: 0 } as const
+    const reading = { state: "stopped", lines: 0, nodes: 1, answered: 1 } as const
     const blocking = { state: "stopped" } as const
     expect(standingOf(state())).toBe("works")
     expect(standingOf(state({ blocking }))).toBe("notBlocking")
@@ -21,7 +21,7 @@ describe("the standing", () => {
   })
 
   test("a stopped step comes before one that is off or could not be read", () => {
-    const unread = { state: "unknown", lines: 0 } as const
+    const unread = { state: "unknown", lines: 0, nodes: 1, answered: 1 } as const
     expect(standingOf(state({ reading: unread, blocking: { state: "off" } }))).toBe("recording")
     expect(standingOf(state({ reading: unread }))).toBe("unread")
   })

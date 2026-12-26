@@ -30,6 +30,7 @@ import { DescribeYaml } from "@/components/describe-yaml"
 import { plannedObjects } from "@/components/plan/planned-objects"
 import { DataLosses, PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
+import { deletesService } from "@/model/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
 import { RefusedAgain, UncertainNow } from "@/components/plan/stopped"
@@ -60,7 +61,8 @@ import { generatedSecrets } from "@/model/app-templates"
 import { destinationOf } from "@/model/destination"
 import { leftOf } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
-import { projectDeletionOf, restoreAfterDeletion } from "@/model/project-deletion"
+import { portName } from "@/model/public-ports"
+import { projectDeletionOf } from "@/model/project-deletion"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
 import { GroupRow } from "@/components/group"
@@ -95,7 +97,7 @@ function sayPlan(
   const deletion = projectDeletionOf(plan.warnings)
   const intro = ask.summary?.rows
     ? ask.summary.lines.join(t("common.gap"))
-    : deletion && t(`deletion.intro.${restoreAfterDeletion(deletion.backups) ?? "none"}`)
+    : deletion && t("deletion.intro")
   if (!intro) return { description }
   const { action } = ask.summary ?? description
   const brief: Description = { lines: [], more: {}, action, said: [], listsRemovals: false }
@@ -302,7 +304,12 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
           grouped={grouped}
         />
       ) : null}
-      <OwnedChoice offered={offered} disabled={plan.isFetching} onChoose={choose} />
+      <OwnedChoice
+        service={deletesService(ask.changes)}
+        offered={offered}
+        disabled={plan.isFetching}
+        onChoose={choose}
+      />
       {plan.data && !plan.isFetching ? (
         <>
           <Readers
@@ -340,15 +347,18 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
 const losesData = ({ preview }: Schemas.PlanResponse) =>
   preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
 
+/** Whether it loses data and the ask, with a summary of its own, has no tick for it. */
+const losesUnsaid = (ask: PlanAsk, plan?: Schemas.PlanResponse) =>
+  !!ask.summary?.rows && !ask.tick && !!plan && losesData(plan)
+
 /** What the person does before the plan can be applied: the ask's tick, else the name to type. An
  * ask with its own summary and no tick gets one when its plan loses data. */
 function useConfirmation(project: string, ask: PlanAsk, plan?: Schemas.PlanResponse) {
   const t = useT()
   const [ticked, setTicked] = useState(false)
   const [typed, setTyped] = useState("")
-  const summed = !!ask.summary?.rows
-  const unsaid = summed && !ask.tick && !!plan && losesData(plan)
-  const high = unsaid || (!summed && plan?.risk.level === "high")
+  const unsaid = losesUnsaid(ask, plan)
+  const high = unsaid || (!ask.summary?.rows && cutsOff(plan?.risk))
   const tick = unsaid ? () => t("plan.loss.understood") : ask.tick
   if (tick)
     return {
@@ -408,6 +418,10 @@ const keepsData = ({ warnings }: Schemas.PlanResponse) => {
   const claims = warnings.filter((w) => w.type === "claimDataMayBeLost")
   return claims.length > 0 && claims.every((w) => w.reclaimPolicy === "Retain")
 }
+
+/** Whether the plan deletes or shuts something off, not only writes an edited YAML as it is. */
+const cutsOff = (risk?: Schemas.Risk) =>
+  risk?.level === "high" && risk.reasons.some(({ reason }) => reason !== "yamlEdit")
 
 /** The plan's apply button; none for a plan the cluster refused. */
 function ApplyButton({
@@ -774,7 +788,16 @@ function PlanBody({
       {grouped ? <PlanGroups edits={description.edits} outcomes={description.outcomes} /> : null}
     </>
   )
-  return <DescribeYaml describe={described} yaml={plannedObjects(plan.objects)} />
+  const yaml = plannedObjects(plan.objects)
+  // A person who wrote YAML reviews the lines that change, not a description of them.
+  if (plan.risk.reasons.some(({ reason }) => reason === "yamlEdit"))
+    return (
+      <div className="flex flex-col gap-3">
+        {described}
+        {yaml}
+      </div>
+    )
+  return <DescribeYaml describe={described} yaml={yaml} />
 }
 
 /** "Type <name> to confirm", where the name is a button that types it. */
@@ -1124,9 +1147,13 @@ function accessWarning(
     case "publicPort":
       return warning.dataStore
         ? t("warn.publicDatabase", warning.workload.name)
-        : t("warn.publicPort", warning.port)
+        : t("warn.publicPort", portName(warning.port, warning.protocol))
     case "publicPortBlocked":
-      return t("warn.publicPortBlocked", warning.port, t("common.list", warning.policies))
+      return t(
+        "warn.publicPortBlocked",
+        portName(warning.port, warning.protocol),
+        t("common.list", warning.policies),
+      )
     default:
       return routeWarning(t, warning)
   }

@@ -15,11 +15,16 @@ declare global {
 //
 // With ZEABUR_E2E_DEMO, each test has a demo server of its own (playwright.demo.config.ts), so no
 // test sees what another changed.
-export const test = base.extend<{ cspViolations: string[] }>({
-  baseURL: async ({ baseURL }, use) => {
+export const test = base.extend<{
+  cspViolations: string[]
+  /** What the test's own demo server gets besides (crates/zeabur-api/examples/demo.rs). */
+  demoEnv: Record<string, string>
+}>({
+  demoEnv: [{}, { option: true }],
+  baseURL: async ({ baseURL, demoEnv }, use) => {
     const program = process.env.ZEABUR_E2E_DEMO
     if (!program) return use(baseURL)
-    const demo = await startDemo(program)
+    const demo = await startDemo(program, demoEnv)
     await use(demo.url)
     await demo.stop()
   },

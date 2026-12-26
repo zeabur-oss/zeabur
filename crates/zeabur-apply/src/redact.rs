@@ -1,5 +1,8 @@
-//! Keeps what a Secret holds out of a problem: a message from kube-apiserver or a policy may quote
-//! the object, as a `422` to a patch does.
+//! Keeps what a Secret holds out of a problem.
+//!
+//! A message from kube-apiserver or a policy may quote the object, as a `422` to a patch does.
+//! Values are hidden in the cluster's text before a problem
+//! is made of it, so a value that is a common word changes none of Zeabur's own text.
 
 use std::collections::BTreeMap;
 
@@ -10,33 +13,104 @@ use serde::Deserialize;
     reason = "a plan write carries the raw object of any kind"
 )]
 use serde_json::Value;
-use zeabur_core::problem::Problem;
-use zeabur_kube::WriteBody;
+use zeabur_core::problem::Kind;
+use zeabur_graph::manifest::HIDDEN;
+use zeabur_kube::{ClusterError, ObjectTarget, WriteBody};
 
-/// `problem` with each of `values` in it hidden.
-#[must_use]
-pub fn scrubbed(problem: Problem, mut values: Vec<String>) -> Problem {
-    values.retain(|v| !v.is_empty());
-    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
-    if values.is_empty() {
-        return problem;
+/// What the Secrets of a plan hold, in every form a message may quote it.
+#[derive(Debug, Default)]
+pub struct SecretValues(Vec<String>);
+
+impl SecretValues {
+    /// Adds the values `body` writes, when the object of `kind` in `api_version` is a Secret.
+    pub fn add_written(&mut self, api_version: &str, kind: &str, body: &WriteBody) {
+        if is_secret(api_version, kind) {
+            written_values(body, &mut self.0);
+        }
     }
-    let Ok(mut json) = serde_json::to_value(&problem) else {
-        return problem;
-    };
-    scrub(&mut json, &values);
-    serde_json::from_value(json).unwrap_or(problem)
+
+    /// Adds the values `object` holds, when it is a Secret.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "an object as the plan read it, any shape"
+    )]
+    pub fn add_held(&mut self, api_version: &str, kind: &str, object: &Value) {
+        if is_secret(api_version, kind) {
+            body_values(object, &mut self.0);
+        }
+    }
+
+    /// Hides each value in `text`, which came from the cluster. Values that overlap in it are
+    /// hidden as one.
+    pub fn hide(&self, text: &mut String) {
+        let mut hidden = vec![false; text.len()];
+        for value in &self.0 {
+            for (at, _) in text.match_indices(value.as_str()) {
+                hidden
+                    .iter_mut()
+                    .skip(at)
+                    .take(value.len())
+                    .for_each(|h| *h = true);
+            }
+        }
+        if !hidden.contains(&true) {
+            return;
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut inside = false;
+        for (c, hide) in text
+            .char_indices()
+            .map(|(at, c)| (c, hidden.get(at) == Some(&true)))
+        {
+            if !hide {
+                out.push(c);
+            } else if !inside {
+                out.push_str(HIDDEN);
+            }
+            inside = hide;
+        }
+        *text = out;
+    }
+
+    /// `error`, the answer to a write of `target`, with each value hidden in what the cluster
+    /// wrote. Its code, a reason of Kubernetes' own and the object that was sent stay.
+    #[must_use]
+    pub fn hidden_in(&self, mut error: ClusterError, target: &ObjectTarget) -> ClusterError {
+        match &mut error {
+            ClusterError::Status(status) => {
+                self.hide(&mut status.message);
+                if Kind::from_reason(&status.reason).is_none() {
+                    self.hide(&mut status.reason);
+                }
+                if let Some(details) = &mut status.details {
+                    let group = target.resource().group;
+                    let sent = [&target.kind, &target.plural, &target.name, &group];
+                    for text in [&mut details.kind, &mut details.name, &mut details.group] {
+                        if !sent.contains(&&*text) {
+                            self.hide(text);
+                        }
+                    }
+                    for cause in &mut details.causes {
+                        self.hide(&mut cause.field);
+                        self.hide(&mut cause.reason);
+                        self.hide(&mut cause.message);
+                    }
+                }
+            }
+            ClusterError::Transport(message) | ClusterError::Decode(message) => self.hide(message),
+            ClusterError::InvalidName(_) => {}
+        }
+        error
+    }
 }
 
-/// Whether an object of `kind` in `api_version` is a Secret.
-#[must_use]
-pub fn is_secret(api_version: &str, kind: &str) -> bool {
+fn is_secret(api_version: &str, kind: &str) -> bool {
     api_version == "v1" && kind == "Secret"
 }
 
 /// The values `body` puts in a Secret: in a body's `data` and `stringData`, and in the value of
 /// an `add`, `replace` or `test` operation on either.
-pub fn written_values(body: &WriteBody, values: &mut Vec<String>) {
+fn written_values(body: &WriteBody, values: &mut Vec<String>) {
     match body {
         WriteBody::Create(object)
         | WriteBody::CreateAs { object, .. }
@@ -77,7 +151,7 @@ pub fn written_values(body: &WriteBody, values: &mut Vec<String>) {
     clippy::disallowed_types,
     reason = "a body as the plan carries and sends it, any shape"
 )]
-pub fn body_values(body: &Value, values: &mut Vec<String>) {
+fn body_values(body: &Value, values: &mut Vec<String>) {
     /// A Secret's `data` and `stringData` as a body holds them, any shape.
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -152,28 +226,6 @@ fn push_text(text: &str, values: &mut Vec<String>) {
     }
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-fn scrub(value: &mut Value, secrets: &[String]) {
-    match value {
-        Value::String(text) => scrub_text(text, secrets),
-        Value::Array(items) => items.iter_mut().for_each(|v| scrub(v, secrets)),
-        Value::Object(map) => map.values_mut().for_each(|v| scrub(v, secrets)),
-        Value::Null | Value::Bool(_) | Value::Number(_) => {}
-    }
-}
-
-/// `text` with each of `secrets` in it hidden.
-pub fn scrub_text(text: &mut String, secrets: &[String]) {
-    for secret in secrets {
-        if text.contains(secret.as_str()) {
-            *text = text.replace(secret.as_str(), zeabur_graph::manifest::HIDDEN);
-        }
-    }
-}
-
 fn decode(value: &str) -> Option<String> {
     use base64::Engine as _;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -190,17 +242,42 @@ fn encode(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use zeabur_core::problem::Kind;
 
     use super::*;
+
+    fn hidden(values: &[&str], text: &str) -> String {
+        let mut text = text.to_owned();
+        SecretValues(values.iter().map(|v| (*v).to_owned()).collect()).hide(&mut text);
+        text
+    }
 
     #[test]
     fn a_value_of_several_lines_is_hidden_where_a_refusal_quotes_it_as_json() {
         let body = json!({"stringData": {"cloud": "[default]\naws_secret_access_key=hunter22"}});
-        let quoted = Problem::new(Kind::PolicyDenied, format!("denied: {body}"));
-        let mut values = Vec::new();
-        written_values(&WriteBody::Create(body), &mut values);
-        let problem = scrubbed(quoted, values);
-        assert!(!problem.detail.contains("hunter22"), "{}", problem.detail);
+        let mut text = format!("denied: {body}");
+        let mut values = SecretValues::default();
+        values.add_written("v1", "Secret", &WriteBody::Create(body));
+        values.hide(&mut text);
+        assert!(!text.contains("hunter22"), "{text}");
+    }
+
+    #[test]
+    fn values_that_overlap_leave_no_part_of_each_other() {
+        for (values, text, shown) in [
+            (
+                &["is-hunt", "hunter22"][..],
+                "is-hunter22 is weak",
+                "(hidden) is weak",
+            ),
+            (
+                &["hunter22", "hunter"],
+                "hunter22 or hunter",
+                "(hidden) or (hidden)",
+            ),
+            (&["hunter22", "hidden", "d"], "hunter22", "(hidden)"),
+            (&["", "密碼"], "TOKEN 密碼 é", "TOKEN (hidden) é"),
+        ] {
+            assert_eq!(hidden(values, text), shown);
+        }
     }
 }

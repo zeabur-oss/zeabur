@@ -502,6 +502,7 @@ pub fn database(
         app: app_user(&spec.users, &name),
         backups,
         backup_abilities: None,
+        shell: None,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
         per_thread_caches: caches,
         object: databases::written(cluster),

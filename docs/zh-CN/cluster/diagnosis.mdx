@@ -130,9 +130,9 @@ kubectl -n kube-system get events --sort-by=.lastTimestamp
 
 Kubernetes 默认只保留一小时的事件，更早的事件用 kubectl 也查不到。列表为空，不表示更早之前没有出过问题。
 
-## 运行时告警（Falco）
+## 可疑行为（Falco）
 
-安装 Falco 后，Falco 检测到可疑行为，例如在容器内启动 shell、读取敏感文件，就会记录一条告警。服务**概览**的**运行时告警**列出该服务副本的告警，在项目页，从右上角 **⋯** 菜单的**运行时告警**查看。不属于任何 Namespace 的告警，例如节点自身进程的告警，会出现在**集群** → **概览**的**节点告警**中。没有告警时，这个区域不会显示。
+安装 Falco 后，Falco 检测到可疑行为，例如在容器内启动 shell、读取敏感文件，就会记录一条告警。告警严重时，项目页的**需要处理**会在 7 天内指出是哪个服务，点击**查看**会打开该服务的**安全**页面，列出做了什么、执行的命令、发生的时间和次数。不属于任何 Namespace 的告警，例如节点自身进程的告警，会出现在**集群** → **概览**的**服务器告警**中。
 
 告警保存在 falcosidekick 写入的 `PolicyReport` 中：属于某个 Namespace 的告警保存在该 Namespace 的 `falco-policy-report` 中，其余告警保存在 `ClusterPolicyReport` `falco-cluster-policy-report` 中。从 Zeabur Catalog 安装的 Falco 每份报告只保留最新的 100 条，因此这里展示的是近期告警，而非全部告警。
 
@@ -147,9 +147,9 @@ kubectl get clusterpolicyreport falco-cluster-policy-report -o yaml
 
 ## 已知漏洞（Trivy Operator）
 
-安装 Trivy Operator 后，它会扫描服务运行的镜像。服务**概览**的**漏洞**会按严重程度列出找到几个。点击这一行的数字可以看到有漏洞的软件包、镜像中的版本、修复的版本，以及漏洞公告的链接。不小心留在镜像中的密码和密钥也会列在这里。只计算当前这次部署的镜像。第一次扫描完成之前，这一行不会显示。
+安装 Trivy Operator 后，它会扫描服务运行的镜像。服务**概览**的**安全**会显示最严重的问题，点击后可以看到有漏洞的软件包、镜像中的版本、修复的版本，以及漏洞公告的链接。不小心留在镜像中的密码和密钥也会列在这里。只计算当前这次部署的镜像。
 
-想知道应该先更新哪些服务，请到**集群** → **组件**点击 **Trivy Operator**，问题最严重的服务排在最前面。由 operator 运行的数据库不在这两份列表中。
+想知道应该先处理哪些服务，请到**集群** → **安全**。这里列出 Falco 和 Trivy Operator 在每个服务找到的问题，最严重的排在最前面。由 operator 运行的数据库不在这两份列表中。
 
 ```sh
 kubectl -n shop get vulnerabilityreports -o wide

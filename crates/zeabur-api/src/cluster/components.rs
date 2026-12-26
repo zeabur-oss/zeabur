@@ -124,8 +124,7 @@ use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, 
 use zeabur_modules::try_parsed;
 
 use super::catalog::Catalog;
-use super::node_shells::require_admin;
-use super::store_disks;
+use super::{require_admin, store_disks};
 use crate::conflicts::conflicts;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -1069,17 +1068,7 @@ impl World {
     }
 
     async fn read(state: &AppState, cluster: &dyn Cluster) -> Result<Self, ApiError> {
-        let current = super::catalog::current(state).await;
-        let snapshot = current.snapshot.ok_or_else(|| {
-            ApiError::from(Problem::new(
-                Kind::Unavailable,
-                format!(
-                    "Zeabur cannot reach Zeabur Catalog at {}: {}",
-                    state.catalog.url(),
-                    current.error.unwrap_or_default()
-                ),
-            ))
-        })?;
+        let (snapshot, _) = super::catalog::read(state).await?;
         let facts = engine::facts::facts(&PersonCluster::new(cluster))
             .await
             .map_err(|e| read_problem(e, "the cluster's installed components"))?;

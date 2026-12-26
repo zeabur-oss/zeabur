@@ -8,23 +8,26 @@ import { applyNodeMaintenance, nodeMaintenancePlanQuery, nodesQuery, refresh } f
 import { Command } from "@/components/bits"
 import { PlanFrame } from "@/components/cluster-plan"
 import { Consequence, Frame } from "@/components/members/frame"
+import { UnreadKinds } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import { store } from "@/lib/stores"
 import { cn } from "@/lib/utils"
+import { ConfirmEffects } from "@/routes/cluster/confirm-effects"
 import { useMoveBlocker } from "@/routes/cluster/server-maintain"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
-import { Label } from "@zeabur-oss/design-system/components/label"
 
 /** The server just removed. Its card and its page are gone, so the cluster page has what is left
  * to do. */
 const removed = store<Pick<Schemas.MaintenancePlan, "node" | "leave"> | undefined>(undefined)
 
-/** What nobody gets back: the cluster, or the data on this machine alone. */
+/** What nobody gets back: the cluster, or the data on this machine alone, or that one of them was not
+ * read. */
 const NEEDS_CONFIRMATION = new Set<Schemas.MaintenanceWarning["type"]>([
   "onlyNode",
   "lastControlPlane",
-  "localVolumes",
+  "localDisks",
+  "serversNotChecked",
+  "dataNotChecked",
 ])
 
 function warningText(t: Translate, warning: Schemas.MaintenanceWarning): string {
@@ -36,17 +39,18 @@ function warningText(t: Translate, warning: Schemas.MaintenanceWarning): string 
       return t("maint.warn.lastControlPlane")
     case "fewControlPlanes":
       return t("maint.warn.fewControlPlanes", warning.left)
+    case "serversNotChecked":
+      return t("maint.warn.serversNotChecked")
+    case "dataNotChecked":
+      return t("maint.warn.dataNotChecked")
     case "podsLeft":
       return t("maint.warn.podsLeft", warning.pods)
-    case "localVolumes":
-      return t(
-        "maint.warn.localVolumes",
-        warning.workloads.map(({ namespace, name }) => `${namespace}/${name}`),
-      )
+    case "localDisks":
+      return t("maint.warn.localDisks", warning.disks)
   }
 }
 
-const needsConfirmation = ({ warnings }: Schemas.MaintenancePlan) =>
+export const needsConfirmation = ({ warnings }: Pick<Schemas.MaintenancePlan, "warnings">) =>
   warnings.some(({ type }) => NEEDS_CONFIRMATION.has(type))
 
 export function RemoveDialog({
@@ -110,7 +114,7 @@ function MoveFirst({ node, onMove }: { node: string; onMove: () => void }) {
 
 /** What the removal does; `confirmed` is absent when it needs no second confirmation. */
 function Consequences({
-  plan: { node, warnings },
+  plan: { node, warnings, errors },
   confirmed,
   onConfirm,
 }: {
@@ -131,15 +135,14 @@ function Consequences({
           </ul>
         </Consequence>
       ) : null}
+      <UnreadKinds errors={errors} />
       {confirmed === undefined ? null : (
-        <div className="flex items-start gap-2">
-          <Checkbox
-            id="confirm-remove"
-            checked={confirmed}
-            onCheckedChange={(on) => onConfirm(on === true)}
-          />
-          <Label htmlFor="confirm-remove">{t("maint.remove.confirm", node)}</Label>
-        </div>
+        <ConfirmEffects
+          id="confirm-remove"
+          text={t("maint.remove.confirm", node)}
+          confirmed={confirmed}
+          onConfirm={onConfirm}
+        />
       )}
     </>
   )
