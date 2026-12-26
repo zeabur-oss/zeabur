@@ -177,6 +177,7 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 ### 需要什么
 
 - 集群已安装 Zeabur Builder。未安装时，命令会在上传前停止，请改用镜像部署。
+- 集群已安装 Keel，构建完成后才会自动部署。命令不会检查是否已安装。未安装时，构建完成后在服务的**部署记录**中点击**部署最新镜像**，检查变更后应用。
 - `kube-public` Namespace 中有 Zeabur 开源版 chart 创建的 `zeabur-info` 配置文件。命令从这里读取 registry 的地址，已登录集群的用户都能读取。没有这个配置文件时，命令无法创建新服务，也不会转发端口。
 - 能连接 registry。如果 registry 位于集群中（例如 `zot.zot.svc:5000`），命令会通过 Kubernetes API 转发端口，类似 `kubectl port-forward`。这需要 registry 所在 Namespace 的 `get services`、`list endpointslices` 和 `pods/portforward` 的 `get`、`create` 权限，任何项目的开发者都有，见[构建用 registry 中的镜像](./permissions.mdx#构建用-registry-中的镜像)。命令使用 Zeabur Builder 向所有已登录用户公开的 CA 来验证 registry 的证书。
 
