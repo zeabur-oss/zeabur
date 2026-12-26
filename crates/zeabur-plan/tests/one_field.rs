@@ -1,4 +1,5 @@
-//! A change of one setting of a health check or of the resources leaves the others as they are.
+//! A change of one setting of a health check, of the resources or of the start command leaves the
+//! others as they are.
 
 #![allow(
     clippy::disallowed_types,
@@ -24,6 +25,7 @@ mod tests {
                 "metadata": {"labels": {"app": "web"}},
                 "spec": {"containers": [{
                     "name": "web", "image": "example/web:1",
+                    "command": ["/web"], "args": ["--listen", "8443"],
                     "ports": [{"name": "https", "containerPort": 8443}, {"containerPort": 9000}],
                     "readinessProbe": {
                         "httpGet": {
@@ -198,5 +200,31 @@ mod tests {
                 ),
             ])
         );
+    }
+    #[test]
+    fn a_start_command_replaces_command_and_args_together() {
+        let set = |set: Value| written(json!({"op": "startCommand", "set": set}));
+        let without = |fields: &[&str]| {
+            let mut object = web();
+            let container = object.pointer_mut(CONTAINER).unwrap();
+            for field in fields {
+                container.as_object_mut().unwrap().remove(*field);
+            }
+            object
+        };
+        let mut shell = without(&["args"]);
+        shell.pointer_mut(CONTAINER).unwrap()["command"] =
+            json!(["/bin/sh", "-c", "echo $$$$ $$(PORT) $(date +%F)"]);
+        assert_eq!(
+            set(json!({"type": "shell", "line": "echo $$ $(PORT) $(date +%F)"})).unwrap(),
+            shell
+        );
+        for own in [
+            json!(null),
+            json!({"type": "shell", "line": " \n"}),
+            json!({"type": "program"}),
+        ] {
+            assert_eq!(set(own).unwrap(), without(&["command", "args"]));
+        }
     }
 }

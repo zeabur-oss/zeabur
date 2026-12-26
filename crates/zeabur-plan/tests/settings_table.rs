@@ -80,6 +80,11 @@ mod tests {
             json!({"op": "probe", "probe": "readiness", "set": {"periodSeconds": 20}}),
             &["c/readinessProbe/periodSeconds"],
         )],
+        Change::StartCommand { .. } => [row(
+            ALL,
+            json!({"op": "startCommand", "set": {"type": "shell", "line": "exec /web"}}),
+            &["c/command/0", "c/command/1", "c/command/2", "c/args"],
+        )],
         Change::Port { .. } => [row(
             ALL,
             json!({"op": "port", "from": 8443, "to": 8444}),

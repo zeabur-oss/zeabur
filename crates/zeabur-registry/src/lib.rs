@@ -140,6 +140,10 @@ pub struct Inspected {
     pub exposed_ports: Vec<(u16, String)>,
     /// `config.User`, empty when the image sets none.
     pub user: String,
+    /// `config.Entrypoint`, empty when the image sets none.
+    pub entrypoint: Vec<String>,
+    /// `config.Cmd`, empty when the image sets none.
+    pub cmd: Vec<String>,
 }
 
 /// Why nothing was read.
@@ -242,6 +246,8 @@ pub async fn inspect(
         digest,
         exposed_ports: ports(inner.exposed_ports.unwrap_or_default().keys()),
         user: inner.user.unwrap_or_default(),
+        entrypoint: inner.entrypoint.unwrap_or_default(),
+        cmd: inner.cmd.unwrap_or_default(),
     })
 }
 
@@ -626,6 +632,10 @@ struct RuntimeConfig {
     exposed_ports: Option<std::collections::BTreeMap<String, serde::de::IgnoredAny>>,
     #[serde(rename = "User")]
     user: Option<String>,
+    #[serde(rename = "Entrypoint")]
+    entrypoint: Option<Vec<String>>,
+    #[serde(rename = "Cmd")]
+    cmd: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]

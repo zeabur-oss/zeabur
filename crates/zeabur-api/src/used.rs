@@ -529,7 +529,8 @@ mod tests {
         assert_eq!(
             features(
                 json!([{"op": "scheduleTask", "from": web(), "name": "nightly",
-                             "schedule": "0 3 * * *", "command": "./cleanup"}])
+                             "schedule": "0 3 * * *",
+                             "command": {"type": "shell", "line": "./cleanup"}}])
             ),
             [Feature::CronJobCreated]
         );

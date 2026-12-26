@@ -7,6 +7,7 @@ use crate::attribution::Attribution;
 use crate::is_false;
 use crate::kernel::quantity::{self, ResourceList};
 use crate::source::{ObjectRef, ObjectReference, Source};
+use crate::start_command::StartCommand;
 
 /// One container of a workload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +22,9 @@ pub struct Container {
     /// An init container (including a restartable "sidecar").
     #[serde(default, skip_serializing_if = "is_false")]
     pub init: bool,
+    /// What it runs; absent when it runs its image's own command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_command: Option<StartCommand>,
     /// The `env` entries, in order.
     pub env: Vec<EnvVar>,
     /// The `envFrom` imports, in order.

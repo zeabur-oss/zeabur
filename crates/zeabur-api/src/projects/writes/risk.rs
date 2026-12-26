@@ -233,6 +233,7 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::AddVolume { .. }
         | Change::LabelVolume(_)
         | Change::Probe { .. }
+        | Change::StartCommand { .. }
         | Change::Port { .. }
         | Change::SetServiceDisplayName { .. }
         | Change::SetRootDisplayName { .. }
