@@ -1390,6 +1390,26 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_backup_is_used_only_from_the_location_it_names() {
+        let mut gone = backup("zeabur-1", "Completed");
+        gone.data["spec"]["storageLocation"] = json!("earlier");
+        let location = store(KEY, Vec::new()).await;
+        let cluster = velero(vec![location, schedule(), gone]);
+        let app = app(&cluster);
+        let download = "/api/v1/cluster/backups/zeabur-1/download";
+        let restore = json!({"op": "restore", "backup": "zeabur-1", "namespace": "shop", "into": "shop-copy"});
+        for (method, url, body) in [
+            ("GET", download, None),
+            ("POST", "/api/v1/cluster/backups/plan", Some(&restore)),
+        ] {
+            let (status, problem) = send(&app, method, url, body).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{url}: {problem}");
+            let detail = problem["detail"].as_str().unwrap();
+            assert!(detail.contains("location earlier"), "{url}: {detail}");
+        }
+    }
+
     /// A person who may create a `DownloadRequest` but not read it back is told the `list` they
     /// miss, the request the watch starts with.
     #[tokio::test]

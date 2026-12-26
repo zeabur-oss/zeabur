@@ -32,7 +32,7 @@ use zeabur_modules::velero::cluster::Download;
 use zeabur_modules::velero::crd::{Backup, BackupStorageLocation, DownloadRequest};
 use zeabur_modules::velero::{self, cluster as v};
 
-use super::backups::{GROUP, chosen_location, locations, not_installed, typed};
+use super::backups::{GROUP, location_of, locations, not_installed, typed};
 use super::object_store::{authority, customer_key_headers, fetched};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::Path;
@@ -185,22 +185,7 @@ pub(crate) async fn fetch(
             format!("Backup {backup} has not finished, so it cannot be read."),
         )));
     }
-    let location = stored
-        .spec
-        .storage_location
-        .as_deref()
-        .and_then(|name| {
-            locations
-                .iter()
-                .find(|l| l.metadata.name.as_deref() == Some(name))
-        })
-        .or_else(|| chosen_location(&locations))
-        .ok_or_else(|| {
-            ApiError::from(Problem::new(
-                Kind::NotFound,
-                format!("The location of backup {backup} could not be read."),
-            ))
-        })?;
+    let location = location_of(&stored, &locations)?;
 
     let name = request_name(backup, &(state.clock)())?;
     let request = v::DOWNLOAD_REQUESTS.resource().target(namespace, &name);

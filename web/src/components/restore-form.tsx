@@ -1,4 +1,4 @@
-// The form that restores a database or a volume: when to go back to, where to, and what happens.
+// The form that restores a database or a volume: when to go back to, and what happens.
 import { useState, type ReactNode } from "react"
 
 import { Segmented } from "@/components/bits"
@@ -21,15 +21,10 @@ import {
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Input } from "@zeabur-oss/design-system/components/input"
-import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-/** What restoring over the current files offers; a database is always restored into a new one. */
-interface Places {
-  /** Why a new one cannot be used, when it cannot. */
-  noNew?: string
-  /** Why the current one cannot be restored over, when it cannot. */
-  noCurrent?: string
+/** What a restore over the current files needs first. */
+interface Over {
   /** What the person ticks before the current files are cleared. */
   understood: string
   /** What the current one waits for first; the restore cannot start while it is there. */
@@ -44,7 +39,8 @@ interface RestoreFormProps {
   range?: TimeRange
   /** The backup the person chose in the list. */
   start?: string
-  places?: Places
+  /** The files go over the current ones; without it, into a new database or volume. */
+  over?: Over
   newName: {
     label: string
     initial: string
@@ -64,15 +60,17 @@ interface RestoreFormProps {
 
 export function RestoreForm(props: RestoreFormProps) {
   const t = useT()
-  const { project, name, moments, range, places, newName, onClose } = props
+  const { project, name, moments, range, over, newName, onClose } = props
   const [form, setForm] = useState<Form>(() => initialForm(props))
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }))
   const problem = newName.problem(form.name)
-  const held = form.into === "current" && places?.held
+  const held = over?.held
   const choice = held ? undefined : restoreChoice(form, moments, range, problem)
   const when = useWhen(form, moments)
   const note =
-    form.mode === "backup" ? props.note?.(form.backup) : props.note?.(undefined, form.time)
+    form.mode === "backup"
+      ? (moments.find((m) => m.id === form.backup)?.refused ?? props.note?.(form.backup))
+      : props.note?.(undefined, form.time)
   const lines = props.steps(when, form.into, form.name)
   const { step, failure, busy, start } = useStart(project, onClose, () =>
     choice
@@ -102,7 +100,6 @@ export function RestoreForm(props: RestoreFormProps) {
       <ReviewForm onReview={start}>
         <WhenField form={form} set={set} moments={moments} range={range} />
         {note ? <p className="type-body text-secondary">{note}</p> : null}
-        {places ? <WhereField places={places} into={form.into} set={set} /> : null}
         {form.into === "new" ? (
           <NameField
             label={newName.label}
@@ -114,10 +111,10 @@ export function RestoreForm(props: RestoreFormProps) {
         ) : null}
         <Steps lines={lines} missing={props.missing?.(form.into)} />
         {held}
-        {places && form.into === "current" && !held ? (
+        {over && !held ? (
           <label className="flex items-start gap-2.5 type-body text-main">
             <Checkbox checked={form.sure} onCheckedChange={(on) => set({ sure: on === true })} />
-            {places.understood}
+            {over.understood}
           </label>
         ) : null}
         {failure ? <Problem error={failure} /> : null}
@@ -126,11 +123,11 @@ export function RestoreForm(props: RestoreFormProps) {
   )
 }
 
-const initialForm = ({ moments, range, start, places, newName }: RestoreFormProps): Form => ({
+const initialForm = ({ moments, range, start, over, newName }: RestoreFormProps): Form => ({
   mode: range && start === undefined ? "time" : "backup",
-  backup: start ?? moments[0]?.id ?? "",
+  backup: start ?? (moments.find((m) => !m.refused) ?? moments[0])?.id ?? "",
   time: range?.to,
-  into: places?.noNew ? "current" : "new",
+  into: over ? "current" : "new",
   name: newName.initial,
   sure: false,
 })
@@ -271,43 +268,6 @@ function TimeField({
         }}
       />
     </FormField>
-  )
-}
-
-function WhereField({
-  places,
-  into,
-  set,
-}: {
-  places: Places
-  into: Form["into"]
-  set: (patch: Partial<Form>) => void
-}) {
-  const t = useT()
-  return (
-    <div className="flex flex-col gap-2">
-      <span id="restore-where" className="type-body font-medium text-main">
-        {t("restore.where")}
-      </span>
-      <RadioGroup
-        aria-labelledby="restore-where"
-        value={into}
-        onValueChange={(value) => set({ into: value as Form["into"], sure: false })}
-      >
-        <RadioOption
-          value="new"
-          disabled={!!places.noNew}
-          label={t("restore.newDisk")}
-          description={places.noNew ?? t("restore.newDiskHint")}
-        />
-        <RadioOption
-          value="current"
-          disabled={!!places.noCurrent}
-          label={t("restore.currentDisk")}
-          description={places.noCurrent ?? t("restore.currentDiskHint")}
-        />
-      </RadioGroup>
-    </div>
   )
 }
 

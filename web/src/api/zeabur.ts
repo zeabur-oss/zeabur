@@ -16194,11 +16194,15 @@ export type VolumeRestore = {
 }
 
 /**
- * A snapshot of a claim that can be restored.
+ * A snapshot of a claim.
  */
 export type VolumeSnapshot = {
+  /** `repository` is not where the claim's backups go now, so it cannot be restored yet. */
+  elsewhere?: boolean
   /** restic's ID. */
   id: string
+  /** The restic repository it is in, such as `s3:https://s3.example.com/backups`. */
+  repository: string
   /** When it was taken. */
   takenAt: string
 }
@@ -16210,6 +16214,11 @@ export type VolumeRestores = {
   error?: Status | null
   /** What could not be read. A K8up object that does not read leaves out only itself. */
   errors: Status[]
+  /**
+   * The claim can be restored over, once nothing uses it: a StatefulSet's claim template made it,
+   * so its service cannot use a new one. Every other claim is restored into a new claim only.
+   */
+  overClaim?: boolean
   /**
    * The claim this one was restored from, while that one is still there: a service that moved
    * to this claim can go back to it.
@@ -16223,7 +16232,10 @@ export type VolumeRestores = {
    * @nullable
    */
   schedule?: string | null
-  /** The snapshots of the claim, newest first. Only these times can be restored. */
+  /**
+   * The snapshots of the claim, newest first. Only these times can be restored, except from a
+   * repository the claim's backups no longer go to.
+   */
   snapshots: VolumeSnapshot[]
 }
 
@@ -21111,8 +21123,8 @@ export const getPlanVolumeRestoreUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
-Nothing is written.
+claim and the `Restore`. Into the claim itself, for one that a StatefulSet's claim template
+made: the `Restore`, once nothing uses the claim. Nothing is written.
  */
 export const planVolumeRestore = async (
   project: ProjectName,

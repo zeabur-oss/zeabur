@@ -493,7 +493,8 @@ pub fn restorable(
             name: volume.name.clone(),
             engine: None,
         };
-        match taken_of(&read, &from, &volume.name)
+        match taken_of(&read, &volume.name)
+            .filter(|s| s.spec.repository == from)
             .map(|s| s.spec.date.0)
             .max()
         {
@@ -517,16 +518,11 @@ pub fn restorable(
     out
 }
 
-/// The snapshots of `claim` in `repository`.
-fn taken_of<'a>(
-    snapshots: &'a [Snapshot],
-    repository: &str,
-    claim: &str,
-) -> impl Iterator<Item = &'a Snapshot> {
+/// The snapshots of `claim`.
+fn taken_of<'a>(snapshots: &'a [Snapshot], claim: &str) -> impl Iterator<Item = &'a Snapshot> {
     let path = format!("/data/{claim}");
     snapshots
         .iter()
-        .filter(move |o| o.spec.repository == repository)
         .filter(move |o| o.spec.paths.contains(&path))
         .filter(|o| !o.spec.id.is_empty())
 }
@@ -584,15 +580,20 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     row
 }
 
-/// A snapshot of a claim that can be restored.
+/// A snapshot of a claim.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = VolumeSnapshot)]
 pub struct SnapshotView {
+    /// `repository` is not where the claim's backups go now, so it cannot be restored yet.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub elsewhere: bool,
     /// restic's ID.
     pub id: String,
     /// When it was taken.
     pub taken_at: Timestamp,
+    /// The restic repository it is in, such as `s3:https://s3.example.com/backups`.
+    pub repository: String,
 }
 
 /// A `Restore` of a claim's backups.
@@ -722,8 +723,8 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
     by_name.or_else(by_label)
 }
 
-/// The snapshots of `claim` in the repository of `schedule`, newest first. A snapshot that does
-/// not read goes to `unread`.
+/// The snapshots of `claim` in every repository, newest first, each with whether it is in the one
+/// of `schedule`. A snapshot that does not read goes to `unread`.
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
@@ -734,18 +735,18 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
 )]
 pub fn snapshots(
     objects: &[DynamicObject],
-    schedule: &K8upSchedule,
+    schedule: Option<&K8upSchedule>,
     claim: &str,
     unread: &mut Vec<NotReadable>,
 ) -> Vec<SnapshotView> {
-    let Some(repository) = destination(schedule) else {
-        return Vec::new();
-    };
+    let kept_at = schedule.and_then(destination);
     let read: Vec<Snapshot> = each(objects, unread);
-    let mut out: Vec<SnapshotView> = taken_of(&read, &repository, claim)
+    let mut out: Vec<SnapshotView> = taken_of(&read, claim)
         .map(|o| SnapshotView {
+            elsewhere: kept_at.as_ref() != Some(&o.spec.repository),
             id: o.spec.id.clone(),
             taken_at: o.spec.date.0,
+            repository: o.spec.repository.clone(),
         })
         .collect();
     out.sort_by_key(|s| std::cmp::Reverse(s.taken_at));
@@ -1642,7 +1643,7 @@ mod tests {
     }
 
     #[test]
-    fn the_snapshots_of_a_claim_are_those_of_the_schedules_repository_newest_first() {
+    fn the_snapshots_of_a_claim_say_where_they_are_newest_first() {
         let schedule: K8upSchedule = try_parsed(&schedule(json!({
             "backend": {"s3": {"endpoint": "https://s3.test/", "bucket": "b"}},
             "backup": {"schedule": "0 3 * * *"}
@@ -1662,15 +1663,23 @@ mod tests {
                 at("old", "2026-10-01T03:00:00Z"),
                 at("new", "2026-10-02T03:00:00Z"),
                 at("bad", "yesterday"),
-                snapshot("elsewhere", "s3:https://other/b", json!(["/data/uploads"])),
+                snapshot("earlier", "s3:https://other/b", json!(["/data/uploads"])),
             ],
-            &schedule,
+            Some(&schedule),
             "uploads",
             &mut unread,
         );
+        let listed: Vec<_> = listed
+            .iter()
+            .map(|s| (s.id.as_str(), s.repository.as_str(), s.elsewhere))
+            .collect();
         assert_eq!(
-            listed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
-            ["new", "old"]
+            listed,
+            [
+                ("new", "s3:https://s3.test/b", false),
+                ("old", "s3:https://s3.test/b", false),
+                ("earlier", "s3:https://other/b", true),
+            ]
         );
         assert_eq!(unread.len(), 1);
         assert_eq!(unread[0].name, "bad");

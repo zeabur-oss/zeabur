@@ -1,8 +1,10 @@
 //! Restoring a volume from its K8up backups:
 //!
-//! - `GET /projects/{p}/volumes/{claim}/restores`: the snapshots of the claim and its restores.
+//! - `GET /projects/{p}/volumes/{claim}/restores`: the snapshots of the claim, its restores, and
+//!   whether it can be restored over.
 //! - `POST /projects/{p}/volumes/{claim}/restores/plan`: the changes that restore one snapshot,
-//!   into a new claim or into the claim itself. Nothing is written.
+//!   into a new claim or into the claim itself. Nothing is written. Only a claim that a
+//!   StatefulSet's claim template made is restored into itself: its service can use no other.
 //! - `GET /projects/{p}/volumes/{claim}/users`: what a restore into the claim itself waits for. The
 //!   plan of one is refused while a pod mounts the claim, also a pod that is ending, or a workload
 //!   can start one: it would write while the restore replaces and deletes files.
@@ -14,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::{Controller, Stage, Workload};
+use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{
     PersistentVolumeClaim, PersistentVolumeClaimSpec, VolumeResourceRequirements,
 };
@@ -50,7 +53,13 @@ pub struct VolumeRestores {
     /// The schedule of the claim's backups. Without one the claim cannot be restored.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
-    /// The snapshots of the claim, newest first. Only these times can be restored.
+    /// The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
+    /// it, so its service cannot use a new one. Every other claim is restored into a new claim
+    /// only.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub over_claim: bool,
+    /// The snapshots of the claim, newest first. Only these times can be restored, except from a
+    /// repository the claim's backups no longer go to.
     pub snapshots: Vec<SnapshotView>,
     /// The restores of the claim's backups, newest first.
     pub restores: Vec<RestoreView>,
@@ -117,6 +126,7 @@ pub(crate) async fn get(
     let mut out = VolumeRestores {
         error: None,
         schedule: None,
+        over_claim: false,
         snapshots: Vec::new(),
         restores: Vec::new(),
         restored_from: None,
@@ -126,14 +136,17 @@ pub(crate) async fn get(
         Ok(from) => out.restored_from = from,
         Err(error) => out.errors.push(crate::views::status_of(error)),
     }
+    match cluster.list::<StatefulSet>(Some(&project)).await {
+        Ok(sets) => out.over_claim = from_template(&sets, &claim),
+        Err(error) => out.errors.push(crate::views::status_of(error)),
+    }
     match found {
         Ok([schedules, snapshots, restores]) => {
             let mut unread = Vec::new();
             out.restores = k8up::restores(&restores, &claim, &mut unread);
-            if let Some(schedule) = k8up::schedule_of(&schedules, &claim, &mut unread) {
-                out.schedule.clone_from(&schedule.metadata.name);
-                out.snapshots = k8up::snapshots(&snapshots, &schedule, &claim, &mut unread);
-            }
+            let schedule = k8up::schedule_of(&schedules, &claim, &mut unread);
+            out.snapshots = k8up::snapshots(&snapshots, schedule.as_ref(), &claim, &mut unread);
+            out.schedule = schedule.and_then(|s| s.metadata.name);
             out.errors.extend(unread.iter().map(NotReadable::status));
         }
         Err(error) => out.error = Some(error),
@@ -160,8 +173,8 @@ pub enum RestoreTarget {
         /// The new claim's name.
         name: String,
     },
-    /// The claim itself, which nothing may use ([`ClaimUsers`]). The files the snapshot does not
-    /// have are deleted.
+    /// The claim itself, which a StatefulSet's claim template must have made and nothing may use
+    /// ([`ClaimUsers`]). The files the snapshot does not have are deleted.
     Claim {
         /// The replicas to start the claim's service again with. The `Restore` notes them.
         replicas: Option<i32>,
@@ -293,12 +306,25 @@ fn users_of(snapshot: &zeabur_graph::Snapshot, claim: &str) -> Vec<ClaimUser> {
     all.into_iter().collect()
 }
 
-async fn claim_users(
+/// Whether a claim template of one of `sets` made `claim`.
+fn from_template(sets: &[StatefulSet], claim: &str) -> bool {
+    sets.iter().any(|set| {
+        let name = set.metadata.name.as_deref().unwrap_or_default();
+        set.spec
+            .iter()
+            .flat_map(|spec| spec.volume_claim_templates.iter().flatten())
+            .filter_map(|template| template.metadata.name.as_deref())
+            .any(|template| zeabur_graph::created_by_claim_template(claim, template, name))
+    })
+}
+
+/// The project's workloads and pods with `claim`, and what of them could not be read.
+async fn around_claim(
     cluster: &dyn Cluster,
     project: &str,
     claim: &str,
     now: Timestamp,
-) -> Result<ClaimUsers, ApiError> {
+) -> Result<(zeabur_graph::Snapshot, Vec<Status>), ApiError> {
     let mut objects = cluster
         .namespace_workloads(project)
         .await
@@ -311,11 +337,7 @@ async fn claim_users(
         },
         ..PersistentVolumeClaim::default()
     }];
-    let (snapshot, errors) = snapshot(objects, now);
-    Ok(ClaimUsers {
-        items: users_of(&snapshot, claim),
-        errors,
-    })
+    Ok(snapshot(objects, now))
 }
 
 /// What uses `claim`, read as the person. It can be restored into only when nothing does.
@@ -330,20 +352,23 @@ pub(crate) async fn users(
     Path((project, claim)): Path<(String, String)>,
 ) -> Result<Json<ClaimUsers>, ApiError> {
     let now = (state.clock)();
-    claim_users(cluster.as_ref(), &project, &claim, now)
-        .await
-        .map(Json)
+    let (snapshot, errors) = around_claim(cluster.as_ref(), &project, &claim, now).await?;
+    Ok(Json(ClaimUsers {
+        items: users_of(&snapshot, &claim),
+        errors,
+    }))
 }
 
-/// Refuses a restore into `claim` while something uses it, or when that is not known.
-async fn unused(
+/// Refuses a restore into `claim` when no StatefulSet's claim template made it, while something
+/// uses it, or when that is not known.
+async fn can_restore_over(
     cluster: &dyn Cluster,
     project: &str,
     claim: &str,
     now: Timestamp,
 ) -> Result<(), ApiError> {
-    let users = claim_users(cluster, project, claim, now).await?;
-    if let Some(status) = users.errors.first() {
+    let (snapshot, errors) = around_claim(cluster, project, claim, now).await?;
+    if let Some(status) = errors.first() {
         return Err(ApiError::from(Problem::new(
             Kind::from_status(&status.reason, status.code),
             format!(
@@ -352,15 +377,25 @@ async fn unused(
             ),
         )));
     }
-    if users.items.is_empty() {
+    if !from_template(&snapshot.stateful_sets, claim) {
+        return Err(ApiError::from(Problem::new(
+            Kind::Invalid,
+            format!(
+                "The disk {claim} can't be restored over, because only a disk that a StatefulSet \
+                 made for itself can. Restore into a new disk, check its files, then switch the \
+                 service to it."
+            ),
+        )));
+    }
+    let users = users_of(&snapshot, claim);
+    if users.is_empty() {
         return Ok(());
     }
-    let names: Vec<_> = users.items.into_iter().map(|user| user.name).collect();
+    let names: Vec<_> = users.into_iter().map(|user| user.name).collect();
     Err(ApiError::from(Problem::new(
         Kind::Conflict,
         format!(
-            "The disk {claim} is still in use by {}. Stop it and wait until it has ended, or \
-             restore into a new disk.",
+            "The disk {claim} is still in use by {}. Stop it and wait until it has ended.",
             names.join(", ")
         ),
     )))
@@ -390,14 +425,14 @@ fn may_write(snapshot: &zeabur_graph::Snapshot, workload: Workload<'_>) -> bool 
 }
 
 /// The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-/// claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
-/// Nothing is written.
+/// claim and the `Restore`. Into the claim itself, for one that a StatefulSet's claim template
+/// made: the `Restore`, once nothing uses the claim. Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/restores/plan", tag = "projects",
     operation_id = "planVolumeRestore",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
            ("claim" = String, Path, description = "The claim")),
     request_body = RestoreForm,
-    responses((status = 200, body = Draft), Problems<404>, Problems<409>))]
+    responses((status = 200, body = Draft), Problems<404>, Problems<409>, Problems<422>))]
 pub(crate) async fn draft(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -422,13 +457,19 @@ pub(crate) async fn draft(
         })?;
     let mut unread = Vec::new();
     let schedule = k8up::schedule_of(&schedules, &claim, &mut unread).ok_or_else(no_schedule)?;
-    if !k8up::snapshots(&snapshots, &schedule, &claim, &mut unread)
-        .iter()
-        .any(|s| s.id == form.snapshot)
-    {
-        return Err(missing(format!(
-            "snapshot {} of claim {claim}",
-            form.snapshot
+    let snapshot = k8up::snapshots(&snapshots, Some(&schedule), &claim, &mut unread)
+        .into_iter()
+        .filter(|s| s.id == form.snapshot)
+        .min_by_key(|s| s.elsewhere)
+        .ok_or_else(|| missing(format!("snapshot {} of claim {claim}", form.snapshot)))?;
+    if snapshot.elsewhere {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!(
+                "This backup is in {}. The backups of the disk {claim} don't go there now, so it \
+                 can't be restored yet.",
+                snapshot.repository
+            ),
         )));
     }
     let read = |e| read_problem(e, &format!("project {project}"), project_read(&project));
@@ -464,7 +505,7 @@ pub(crate) async fn draft(
             ]
         }
         RestoreTarget::Claim { replicas } => {
-            unused(cluster.as_ref(), &project, &claim, now).await?;
+            can_restore_over(cluster.as_ref(), &project, &claim, now).await?;
             let replicas = replicas.filter(|r| *r > 0).unwrap_or(1);
             vec![restore(RestoreInto::Claim { replicas })?]
         }

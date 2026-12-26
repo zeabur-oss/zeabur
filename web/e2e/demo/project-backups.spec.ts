@@ -34,6 +34,32 @@ const k8up = (kind: string, name: string, spec: object) => ({
   object: { apiVersion: "k8up.io/v1", kind, metadata: { name }, spec },
 })
 
+test("a backup of a disk in an earlier place names it and can't be restored", async ({ page }) => {
+  await page.route("**/api/v1/projects/shop/volumes/data-redis-0/restores", async (route) => {
+    const response = await route.fetch()
+    const read = (await response.json()) as Schemas.VolumeRestores
+    const [newest, ...rest] = read.snapshots
+    if (!newest) throw new Error("the demo has no backup of the disk")
+    const repository = "s3:https://old.test/backups"
+    const snapshots = [{ ...newest, repository, elsewhere: true }, ...rest]
+    await route.fulfill({ response, json: { ...read, snapshots } })
+  })
+  await page.route("**/api/v1/projects/shop/volumes/*/users", (route) =>
+    route.fulfill({ json: { items: [], errors: [] } }),
+  )
+  await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings")
+  await page.getByRole("button", { name: "Restore", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Restore redis" })
+  await form.getByRole("checkbox").click()
+  const start = form.getByRole("button", { name: "Clear and restore" })
+  await expect(start).toBeEnabled()
+
+  await form.getByRole("combobox").click()
+  await page.getByRole("option").first().click()
+  await expect(form).toContainText("This backup is in https://old.test/backups")
+  await expect(start).toBeDisabled()
+})
+
 test("a stored backup of a disk no service uses restores into a new disk", async ({ page }) => {
   await page.route(/\/api\/v1\/projects\/shop\/backups$/, async (route) => {
     const response = await route.fetch()
@@ -64,9 +90,6 @@ test("a stored backup of a disk no service uses restores into a new disk", async
   await page.reload()
   await main(page).getByRole("button", { name: "Restore old-uploads" }).click()
   const form = page.getByRole("dialog", { name: "Restore old-uploads" })
-  await expect(form.getByRole("radio", { name: /current/i })).toBeDisabled()
-  await expect(form).toContainText("Can't tell which service to stop first")
-  await expect(form).not.toContainText("No service uses this disk")
   const name = await form.getByRole("textbox").inputValue()
   await form.getByRole("button", { name: "Start restore" }).click()
   const plan = page.getByRole("dialog", { name: "New disk from a backup point of old-uploads" })

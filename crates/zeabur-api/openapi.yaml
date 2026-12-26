@@ -7277,8 +7277,8 @@ paths:
       - projects
       summary: |-
         The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-        claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
-        Nothing is written.
+        claim and the `Restore`. Into the claim itself, for one that a StatefulSet's claim template
+        made: the `Restore`, once nothing uses the claim. Nothing is written.
       operationId: planVolumeRestore
       parameters:
       - name: project
@@ -7311,6 +7311,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
           content:
             application/problem+json:
               schema:
@@ -26070,8 +26075,8 @@ components:
             - newClaim
       - type: object
         description: |-
-          The claim itself, which nothing may use ([`ClaimUsers`]). The files the snapshot does not
-          have are deleted.
+          The claim itself, which a StatefulSet's claim template must have made and nothing may use
+          ([`ClaimUsers`]). The files the snapshot does not have are deleted.
         required:
         - type
         properties:
@@ -31171,6 +31176,11 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: What could not be read. A K8up object that does not read leaves out only itself.
+        overClaim:
+          type: boolean
+          description: |-
+            The claim can be restored over, once nothing uses it: a StatefulSet's claim template made it,
+            so its service cannot use a new one. Every other claim is restored into a new claim only.
         restoredFrom:
           type:
           - string
@@ -31192,17 +31202,26 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/VolumeSnapshot"
-          description: The snapshots of the claim, newest first. Only these times can be restored.
+          description: |-
+            The snapshots of the claim, newest first. Only these times can be restored, except from a
+            repository the claim's backups no longer go to.
     VolumeSnapshot:
       type: object
-      description: A snapshot of a claim that can be restored.
+      description: A snapshot of a claim.
       required:
       - id
       - takenAt
+      - repository
       properties:
+        elsewhere:
+          type: boolean
+          description: "`repository` is not where the claim's backups go now, so it cannot be restored yet."
         id:
           type: string
           description: restic's ID.
+        repository:
+          type: string
+          description: The restic repository it is in, such as `s3:https://s3.example.com/backups`.
         takenAt:
           type: string
           format: date-time
