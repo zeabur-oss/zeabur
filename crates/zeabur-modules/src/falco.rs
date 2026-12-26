@@ -253,9 +253,10 @@ fn once(alerts: Vec<Alert>) -> Vec<Alert> {
     found
 }
 
-/// The workload of `workloads` whose controller gives a pod the name `pod`: the one with the
-/// longest name, as `web-api-7d9f-x2x4z` is of `web-api` and not of `web`.
+/// The workload of `workloads` whose controller gives a pod the name `pod`. For a pod that is gone:
+/// one that is there names its controller itself.
 ///
+/// It is the one with the longest name, as `web-api-7d9f-x2x4z` is of `web-api` and not of `web`.
 /// None when two fit equally: two kinds of one name, such as a `DaemonSet` and a `Job`, or two long
 /// names that are the same where Kubernetes cuts them.
 #[must_use]
@@ -348,7 +349,8 @@ fn names(kind: WorkloadKind, rest: &str) -> bool {
         WorkloadKind::DaemonSet => random(rest),
         // An Indexed Job puts the index before the random end.
         WorkloadKind::Job => random(rest) || numbered(rest),
-        WorkloadKind::CronJob => numbered(rest),
+        // **Run now** makes a Job named `<cron job>-manual-<time>`.
+        WorkloadKind::CronJob => numbered(rest.strip_prefix("manual-").unwrap_or(rest)),
     }
 }
 
@@ -536,6 +538,7 @@ mod tests {
             ("db-backup", None),
             ("agent-x2x4z", Some("agent")),
             ("nightly-29012345-x2x4z", Some("nightly")),
+            ("nightly-manual-1023101530-x2x4z", Some("nightly")),
             ("webhook-7d9f8c-x2x4z", None),
             ("sync-x2x4z", None),
             ("batch-x2x4z", Some("batch")),

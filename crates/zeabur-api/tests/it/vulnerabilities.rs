@@ -305,6 +305,68 @@ mod tests {
         assert!(of("sh", "debug").get("workload").is_none());
     }
 
+    /// The names of these pods say nothing, or name another service. Those of `web` are the same
+    /// with the pod gone.
+    #[tokio::test]
+    async fn a_pod_that_is_there_is_of_the_service_that_controls_it() {
+        let owned = |api: &str, kind: &str, name: &str, by: (&str, &str)| {
+            json!({"apiVersion": api, "kind": kind,
+                   "metadata": {"name": name, "namespace": "shop",
+                                "labels": {"pod-template-hash": "7d9f8c"},
+                                "ownerReferences": [{"apiVersion": "v1", "kind": by.0,
+                                    "name": by.1, "uid": "u", "controller": true}]}})
+        };
+        let pod = |name: &str, by| owned("v1", "Pod", name, by);
+        let alone = json!({"apiVersion": "v1", "kind": "Pod",
+                           "metadata": {"name": "web-7d9f8c-alone", "namespace": "shop"}});
+        let of = json!({"batch": "CronJob/nightly", "one": "Deployment/web",
+                        "web-7d9f8c-alone": null, "web-7d9f8c-x2x4z": "Deployment/web",
+                        "web-7d9f8c-zzzzz": null});
+        let alerts: Vec<_> = of.as_object().unwrap().keys().cloned().collect();
+        let alerts: Vec<_> = alerts
+            .iter()
+            .map(|pod| (pod.as_str(), "low", "sh"))
+            .collect();
+        let cluster = cluster(vec![
+            deployment("web"),
+            json!({"apiVersion": "batch/v1", "kind": "CronJob",
+                   "metadata": {"name": "nightly", "namespace": "shop"}}),
+            owned("batch/v1", "Job", "by-hand", ("CronJob", "nightly")),
+            pod("batch", ("Job", "by-hand")),
+            pod("one", ("ReplicaSet", "web-7d9f8c")),
+            pod("web-7d9f8c-zzzzz", ("Cluster", "web")),
+            alone,
+            falco(&alerts),
+        ]);
+        cluster.update(|s| {
+            for (group, version, resource, kind) in [
+                ("", "v1", "pods", "Pod"),
+                ("batch", "v1", "jobs", "Job"),
+                ("batch", "v1", "cronjobs", "CronJob"),
+            ] {
+                let served = ServedResource::readable(group, version, resource, kind, true);
+                s.served.push(served);
+            }
+        });
+        let body = get(&cluster, "/api/v1/projects/shop/alerts").await;
+        let found: serde_json::Map<_, _> = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|alert| {
+                let workload = alert.get("workload").map(|of| {
+                    format!(
+                        "{}/{}",
+                        of["kind"].as_str().unwrap(),
+                        of["name"].as_str().unwrap()
+                    )
+                });
+                (alert["pod"].as_str().unwrap().to_owned(), json!(workload))
+            })
+            .collect();
+        assert_eq!(Value::Object(found), of, "{body}");
+    }
+
     /// Nobody can mark an alert as seen, so one of last year does not stay the first thing to do.
     #[tokio::test]
     async fn an_old_alert_comes_after_what_is_wrong_now() {
