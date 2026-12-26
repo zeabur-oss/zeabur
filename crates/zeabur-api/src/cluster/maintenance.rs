@@ -32,7 +32,6 @@ use crate::views::unread;
 use crate::writes::{self, ClusterWrite, WriteTarget};
 
 pub mod drain;
-pub(super) mod places;
 
 /// What a plan changes on a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -400,7 +399,7 @@ async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> 
     clippy::disallowed_types,
     reason = "the node as kube-apiserver answered it"
 )]
-pub(super) fn typed(node: DynamicObject) -> Result<Node, ApiError> {
+fn typed(node: DynamicObject) -> Result<Node, ApiError> {
     node.try_parse::<Node>()
         .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem("a node")))
 }

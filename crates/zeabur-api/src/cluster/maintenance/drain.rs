@@ -14,8 +14,7 @@ use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, ResourceRe
 use zeabur_model::adapters::selector;
 use zeabur_model::kernel::names::TOOLS_LABEL;
 
-use super::places::{claims, volumes_of};
-use super::{hostname, is_cordoned, kept_on, movable, read_node};
+use super::{bound_volumes, hostname, is_cordoned, kept_on, movable, read_node};
 use crate::cluster::node_services::NodeWorkload;
 use crate::cluster::{WIDE_LIMIT, optional};
 use crate::error::{ApiError, Problems, list_of};
@@ -252,4 +251,23 @@ fn selects(budget: &PodDisruptionBudget, pod: &Pod) -> bool {
     budget.metadata.namespace == pod.metadata.namespace
         && selector
             .is_some_and(|s| selector::matches(s, pod.metadata.labels.as_ref().unwrap_or(&none)))
+}
+
+/// The volumes behind the claims of `pods`, listed only when there is a claim.
+async fn volumes_of(
+    cluster: &dyn Cluster,
+    pods: &[Pod],
+) -> Result<BTreeMap<String, PersistentVolume>, ClusterError> {
+    if pods.iter().any(|pod| claims(pod).next().is_some()) {
+        bound_volumes(cluster).await
+    } else {
+        Ok(BTreeMap::new())
+    }
+}
+
+fn claims(pod: &Pod) -> impl Iterator<Item = &str> {
+    pod.spec
+        .iter()
+        .flat_map(|s| s.volumes.iter().flatten())
+        .filter_map(|v| Some(v.persistent_volume_claim.as_ref()?.claim_name.as_str()))
 }

@@ -150,6 +150,13 @@ mod tests {
         body
     }
 
+    async fn is_reserved(app: &axum::Router) -> bool {
+        let (_, body) = send(app, "GET", "/api/v1/cluster/nodes", None).await;
+        let nodes = body["items"].as_array().unwrap();
+        let node = nodes.iter().find(|n| n["name"] == "vps-3").unwrap();
+        node["reserved"].as_bool().unwrap()
+    }
+
     async fn plan(app: &axum::Router, request: Value) -> Value {
         let path = format!("{NODE}/reservation/plan");
         let (status, body) = send(app, "POST", &path, Some(&request)).await;
@@ -177,12 +184,6 @@ mod tests {
             .collect()
     }
 
-    /// Whether `plan` has `workload` in its list of effects `list`.
-    fn told(plan: &Value, list: &str, workload: &Value) -> bool {
-        let effects = plan[list].as_array().unwrap();
-        effects.iter().any(|effect| effect["workload"] == *workload)
-    }
-
     fn written(plan: &Value) -> Vec<String> {
         plan["writes"]
             .as_array()
@@ -204,7 +205,6 @@ mod tests {
     #[tokio::test]
     async fn an_open_node_lists_what_a_person_can_choose() {
         let body = get(&app(&cluster())).await;
-        assert_eq!(body["reserved"], false, "{body}");
         assert_eq!(with(&body, "here"), ["api", "chart", "web", "orders"]);
         assert_eq!(with(&body, "allowed"), Vec::<&str>::new());
         let fixed = |name: &str| {
@@ -241,16 +241,14 @@ mod tests {
             json!([{"workload": service("Deployment", "api"), "stops": true},
                    {"workload": service("MariaDB", "orders"), "stops": true}])
         );
-        assert_eq!(plan["leaving"], json!([]));
         assert_eq!(plan["system"][0]["name"], "agent");
         assert_eq!(
             taints(&cluster),
             json!([{"key": "dedicated", "value": "vps-3", "effect": "NoSchedule"}])
         );
+        assert!(is_reserved(&app).await);
 
         let body = get(&app).await;
-        assert_eq!(body["reserved"], true);
-        assert_eq!(body["now"], false);
         assert_eq!(with(&body, "allowed"), ["api", "orders"]);
         let again = self::plan(&app, request).await;
         assert_eq!(
@@ -283,131 +281,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_running_job_of_a_chosen_cron_job_stays() {
-        let app = app(&with_nightly());
-        let nightly = service("CronJob", "nightly");
-        let now = get(&app).await;
+    async fn a_running_job_stands_for_its_cron_job() {
+        let now = get(&app(&with_nightly())).await;
         let services = now["services"].as_array().unwrap();
+        let nightly = service("CronJob", "nightly");
         let listed = services.iter().find(|s| s["workload"] == nightly).unwrap();
         assert_eq!(listed["here"], true);
-
-        let plan = plan(
-            &app,
-            json!({"type": "chosen", "services": [nightly], "now": true}),
-        )
-        .await;
-        let writes = plan["writes"].as_array().unwrap();
-        assert!(
-            writes
-                .iter()
-                .any(|w| w["target"]["kind"] == "Pod" && w["target"]["name"] == "nightly-1-vps-3"),
-            "{plan}"
-        );
     }
 
     #[tokio::test]
-    async fn a_running_job_of_a_cron_job_left_out_stays_until_it_ends() {
-        let app = app(&with_nightly());
-        let nightly = service("CronJob", "nightly");
-        let chosen = json!({"type": "chosen", "services": [nightly], "now": true});
-        let kept = reserve(&app, chosen).await;
-        assert_eq!(kept["staying"], json!([]));
-        let left = reserve(&app, json!({"type": "chosen", "services": [], "now": true})).await;
-        assert_eq!(left["staying"], json!([nightly]));
-    }
-
-    #[tokio::test]
-    async fn the_others_leave_at_once_only_when_asked_and_the_chosen_stay() {
-        let cluster = cluster();
-        let app = app(&cluster);
-        let plan = reserve(
-            &app,
-            json!({"type": "chosen", "services": [service("Deployment", "api")], "now": true}),
-        )
-        .await;
-        assert_eq!(
-            written(&plan),
-            ["Pod/api-vps-3", "Deployment/api", "Node/vps-3"],
-            "the running pod may stay before the others have to go"
-        );
-        assert_eq!(
-            plan["leaving"],
-            json!([{"workload": service("Deployment", "chart"), "stops": true},
-                   {"workload": service("Deployment", "web"), "stops": false},
-                   {"workload": service("MariaDB", "orders"), "stops": true}])
-        );
-        assert_eq!(plan["lost"], json!([service("Pod", "toolbox")]));
-        assert_eq!(taints(&cluster)[0]["effect"], "NoExecute");
-    }
-
-    /// `orders` with its data on a disk of vps-3.
-    fn with_local_disk() -> MemoryCluster {
-        let cluster = cluster_with(|shop| {
-            let orders = shop.pods.last_mut().and_then(|pod| pod.spec.as_mut());
-            orders.unwrap().volumes = Some(vec![read(json!({"name": "storage",
-                "persistentVolumeClaim": {"claimName": "storage-orders-0"}}))]);
-        });
-        cluster.update(|s| {
-            s.served.push(ServedResource::readable(
-                "",
-                "v1",
-                "persistentvolumes",
-                "PersistentVolume",
-                false,
-            ));
-            s.dynamic.push(read(json!({
-                "apiVersion": "v1", "kind": "PersistentVolume", "metadata": {"name": "pvc-1"},
-                "spec": {"claimRef": {"namespace": "shop", "name": "storage-orders-0"},
-                         "nodeAffinity": {"required": {"nodeSelectorTerms": [
-                             {"matchExpressions": [{"key": "kubernetes.io/hostname",
-                                 "operator": "In", "values": ["vps-3"]}]}]}}}
-            })));
-        });
-        cluster
-    }
-
-    #[tokio::test]
-    async fn a_database_with_its_disk_here_is_named_as_unable_to_start_elsewhere() {
-        let orders = service("MariaDB", "orders");
-        for now in [true, false] {
-            let app = app(&with_local_disk());
-            let chosen =
-                |services: Value| json!({"type": "chosen", "services": services, "now": now});
-            let others = plan(&app, chosen(json!([]))).await;
-            assert_eq!(others["stuck"], json!([orders]), "now: {now}");
-            assert!(
-                !told(&others, "leaving", &orders),
-                "it does not move: {others}"
-            );
-            let kept = reserve(&app, chosen(json!([orders]))).await;
-            assert_eq!(kept["stuck"], json!([]), "a chosen service comes back here");
-            let left_out = plan(&app, chosen(json!([]))).await;
-            assert_eq!(left_out["stuck"], json!([orders]), "now: {now}");
-            assert!(!told(&left_out, "replaced", &orders), "{left_out}");
-        }
-    }
-
-    #[tokio::test]
-    async fn a_reservation_that_leaves_no_other_place_names_every_service() {
-        let cluster = cluster();
-        cluster.update(|s| {
-            s.nodes[0].status = read(json!({"conditions": [{"type": "Ready", "status": "False"}]}));
-        });
-        let plan = plan(&app(&cluster), json!({"type": "chosen", "services": []})).await;
-        assert_eq!(
-            plan["stuck"],
-            json!([
-                service("Deployment", "api"),
-                service("Deployment", "chart"),
-                service("Deployment", "web"),
-                service("MariaDB", "orders")
-            ]),
-            "a pod that nothing starts again has no place to look for"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_rollout_strategy_says_what_a_change_stops_or_leaves_here() {
+    async fn the_rollout_strategy_says_what_a_change_stops() {
         let cluster = cluster_with(|shop| {
             shop.deployments.push(read(deployment(
                 "in-place",
@@ -429,22 +312,12 @@ mod tests {
             service("Deployment", "in-place"),
             service("StatefulSet", "by-hand"),
         );
-        let chosen = json!({"type": "chosen", "services": [in_place, by_hand], "now": true});
+        let chosen = json!({"type": "chosen", "services": [in_place, by_hand]});
         let first = reserve(&app, chosen).await;
         assert_eq!(
             first["replaced"],
             json!([{"workload": in_place, "stops": true}])
         );
-        let left = reserve(&app, json!({"type": "chosen", "services": [], "now": true})).await;
-        assert_eq!(left["staying"], json!([by_hand]));
-        // With no other node to take them, the running pod still stays.
-        cluster.update(|s| {
-            s.nodes[0].status = read(json!({"conditions": [{"type": "Ready", "status": "False"}]}));
-        });
-        let again = plan(&app, json!({"type": "chosen", "services": [], "now": true})).await;
-        assert_eq!(again["staying"], json!([by_hand]));
-        let stuck = again["stuck"].as_array().unwrap();
-        assert!(!stuck.is_empty() && !stuck.contains(&by_hand), "{again}");
     }
 
     #[tokio::test]
@@ -459,6 +332,18 @@ mod tests {
 
         let open = reserve(&app, json!({"type": "all"})).await;
         assert_eq!(written(&open), ["Node/vps-3"]);
+        assert_eq!(taints(&cluster), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn opening_a_node_reads_only_the_node() {
+        let own = json!([{"key": "dedicated", "value": "vps-3", "effect": "NoSchedule"}]);
+        let cluster = with_taints(cluster(), own);
+        cluster.update(|s| {
+            let others = ["deployments", "mariadbs", "namespaces", "pods"];
+            s.forbidden_resources.extend(others.map(str::to_owned));
+        });
+        reserve(&app(&cluster), json!({"type": "all"})).await;
         assert_eq!(taints(&cluster), Value::Null);
     }
 
@@ -478,8 +363,8 @@ mod tests {
         let cluster = with_taints(cluster(), theirs.clone());
         let app = app(&cluster);
         let body = get(&app).await;
-        assert_eq!(
-            body["reserved"], false,
+        assert!(
+            !is_reserved(&app).await,
             "another tool's taint is not a reservation"
         );
         assert_eq!(body["limited"], true);
@@ -490,7 +375,7 @@ mod tests {
         let plan = reserve(&app, request).await;
         assert_eq!(written(&plan), ["Deployment/api", "Node/vps-3"]);
         let body = get(&app).await;
-        assert_eq!(body["reserved"], true);
+        assert!(is_reserved(&app).await);
         assert_eq!(body["others"], theirs);
         assert_eq!(with(&body, "allowed"), ["api"]);
 
@@ -550,16 +435,10 @@ mod tests {
             }
         });
         let app = app(&cluster);
-        let chosen = |now: bool| json!({"type": "chosen", "services": [], "now": now});
         let chart = service("Deployment", "chart");
-        let here = reserve(&app, chosen(false)).await;
+        let here = reserve(&app, json!({"type": "chosen", "services": []})).await;
         assert_eq!(here["stillAllowed"], json!([chart]));
         assert_eq!(with(&get(&app).await, "allowed"), ["chart"]);
-
-        let gone = plan(&app, chosen(true)).await;
-        assert_eq!(gone["stillAllowed"], json!([]));
-        let leaving = gone["leaving"].as_array().unwrap();
-        assert!(leaving.iter().any(|e| e["workload"] == chart), "{gone}");
     }
 
     #[tokio::test]
@@ -568,6 +447,8 @@ mod tests {
         let path = format!("{NODE}/reservation/apply");
         for target in [
             json!({"apiVersion": "v1", "kind": "Node", "plural": "nodes", "name": "vps-1"}),
+            json!({"apiVersion": "v1", "kind": "Pod", "plural": "pods",
+                   "namespace": "shop", "name": "api-vps-3"}),
             json!({"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
                    "namespace": "shop", "name": "a"}),
         ] {
