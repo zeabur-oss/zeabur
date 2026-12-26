@@ -1140,9 +1140,9 @@ paths:
       tags:
       - cluster
       summary: |-
-        What draining the node would do to each service on it: which one stops, waits or cannot start
-        elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
-      operationId: previewNodeDrain
+        The services a drain of the node would move, with what is only on this node, and the pods that
+        wait for a node while it is cordoned. Reads only; refused reads are in `errors`.
+      operationId: getNodeDrain
       parameters:
       - name: node
         in: path
@@ -1155,7 +1155,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/DrainPreview"
+                $ref: "#/components/schemas/NodeDrain"
         "403":
           content:
             application/problem+json:
@@ -15284,170 +15284,53 @@ components:
             enum:
             - otherPorts
       description: A note of a draft. An open set.
-    DrainEffect:
-      oneOf:
-      - type: object
-        description: |-
-          More than one `PodDisruptionBudget` selects a pod. The eviction API answers `500` for it
-          whatever they allow, so the drain does not finish until only one selects it.
-        required:
-        - budgets
-        - type
-        properties:
-          budgets:
-            type: array
-            items:
-              type: string
-            description: The `PodDisruptionBudgets`, sorted.
-          type:
-            type: string
-            enum:
-            - refused
-      - type: object
-        description: |-
-          A claim is bound to a PersistentVolume whose node affinity names only this node: the pod
-          does not start until the node takes pods again.
-        required:
-        - claim
-        - volume
-        - type
-        properties:
-          claim:
-            type: string
-            description: The PersistentVolumeClaim.
-          type:
-            type: string
-            enum:
-            - localVolume
-          volume:
-            type: string
-            description: The PersistentVolume.
-      - type: object
-        description: |-
-          No other node takes it now: each is not ready, takes no new pods, has a taint the pod does
-          not tolerate, or does not match the pod's required node selector or node affinity or that
-          of its volume.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - noOtherNode
-      - type: object
-        description: |-
-          The nodes or the PersistentVolumes were not read, so whether another node takes it is not
-          known.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - notChecked
-      - type: object
-        description: |-
-          Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
-          it gets `--force`.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - unmanaged
-      - type: object
-        description: No replica on another node is ready, so the service stops until a new one is.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - interrupted
-      - type: object
-        description: |-
-          A `PodDisruptionBudget` allows fewer disruptions now than the service has running pods on
-          the node, so the drain waits for replicas that come back.
-        required:
-        - budget
-        - disruptionsAllowed
-        - onlyHere
-        - type
-        properties:
-          budget:
-            type: string
-            description: The `PodDisruptionBudget`.
-          disruptionsAllowed:
-            type: integer
-            format: int32
-            description: The budget's `status.disruptionsAllowed`; zero when no pod may stop now.
-          onlyHere:
-            type: boolean
-            description: |-
-              No replica on another node is ready. With no disruption allowed either, the drain does
-              not go on until the service has another replica.
-          type:
-            type: string
-            enum:
-            - held
-      description: What a drain does to a service. An open set.
     DrainPodSelector:
       type: string
       description: The drain flag that leaves Zeabur's terminal pods out.
       default: --pod-selector='!zeabur.com/tools'
-    DrainPreview:
-      type: object
-      description: What draining a node would do to the services on it now.
-      required:
-      - services
-      - podScan
-      - errors
-      properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: Reads the person was refused; what they would show is left out.
-        podScan:
-          $ref: "#/components/schemas/PodScan"
-          description: |-
-            How much of the pods on the other nodes were read. Unless `complete`, no service has the
-            `interrupted` effect, and whether it stops is not known.
-        services:
-          type: array
-          items:
-            $ref: "#/components/schemas/DrainedService"
-          description: Each service a drain would move, the ones it hurts first.
     DrainedService:
       type: object
       description: A service with pods that a drain evicts.
       required:
       - workload
       - pods
-      - effects
-      - scratchPods
+      - localDisks
+      - emptyDir
+      - budgets
+      - conflictingBudgets
       properties:
-        effects:
+        budgets:
           type: array
           items:
-            $ref: "#/components/schemas/DrainEffect"
-          description: >-
-            What happens to it, worst first. Empty when its replicas on other nodes keep
-            running.
+            type: string
+          description: The `PodDisruptionBudget`s that select its pods and allow no disruption now.
+        conflictingBudgets:
+          type: array
+          items:
+            type: string
+          description: |-
+            The `PodDisruptionBudget`s of a pod that more than one selects. The eviction API answers
+            `500` for it whatever they allow, so the drain does not finish until only one is left.
+        emptyDir:
+          type: boolean
+          description: |-
+            A pod has an `emptyDir`, whose files go with the pod. `kubectl drain` refuses it without
+            `--delete-emptydir-data`.
+        localDisks:
+          type: array
+          items:
+            type: string
+          description: Its claims bound to a PersistentVolume that only this node has.
         pods:
           type: array
           items:
             type: string
-          description: Its pods on the node.
-        scratchPods:
-          type: array
-          items:
-            type: string
-          description: Those of `pods` with an `emptyDir` on disk, whose files the drain deletes.
+          description: "Its pods on the node, those being deleted included: `kubectl drain` waits for them."
         workload:
           $ref: "#/components/schemas/NodeWorkload"
-          description: What the pods run for.
+          description: |-
+            What the pods run for. A `Pod` has no controller, so nothing creates it again, and
+            `kubectl drain` refuses it without `--force`.
     EgressLimitChange:
       type: object
       description: A [`Change::EgressLimit`].
@@ -19104,20 +18987,22 @@ components:
             enum:
             - podsLeft
       - type: object
-        description: "Pods on it use a volume that only this node has: without the node they cannot start."
+        description: |-
+          Claims bound to a PersistentVolume that only this node has, whether a pod uses them now or
+          not.
         required:
-        - workloads
+        - disks
         - type
         properties:
+          disks:
+            type: array
+            items:
+              type: string
+            description: The claims, as `namespace/name`.
           type:
             type: string
             enum:
-            - localVolumes
-          workloads:
-            type: array
-            items:
-              $ref: "#/components/schemas/NodeWorkload"
-            description: What they run for.
+            - localDisks
       - type: object
         description: |-
           The cluster's nodes were not read, so it may be the only one or the last control-plane
@@ -20133,6 +20018,35 @@ components:
       - cordon
       - uncordon
       - remove
+    NodeDrain:
+      type: object
+      description: What is on a node, and what waits for one.
+      required:
+      - services
+      - waiting
+      - waitingPartial
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused; what they would show is left out.
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/DrainedService"
+          description: Each service with a pod that a drain evicts, by namespace and name.
+        waiting:
+          type: array
+          items:
+            $ref: "#/components/schemas/WaitingPod"
+          description: |-
+            While the node is cordoned, the pods of the whole cluster that the scheduler finds no node
+            for. Empty for a node that takes new pods.
+        waitingPartial:
+          type: boolean
+          description: Not every pod of the cluster was read, so more may wait than `waiting` has.
     NodeIssue:
       type: object
       description: One thing wrong with a node.
@@ -20763,9 +20677,9 @@ components:
           - "null"
           format: int64
           description: |-
-            The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
-            mirrors, finished pods and those in `pinnedPods`); absent when pods, or the
-            PersistentVolumes their claims use, cannot be listed.
+            The pods placed here that `kubectl drain` moves (all but a DaemonSet's, static pods'
+            mirrors and finished pods); absent when the pods cannot be listed, or not all of them were
+            read.
           minimum: 0
         name:
           type: string
@@ -20776,15 +20690,6 @@ components:
         osImage:
           type: string
           description: The operating system image.
-        pinnedPods:
-          type:
-          - integer
-          - "null"
-          format: int64
-          description: |-
-            Pods maintenance leaves here because a volume they use is only on this node, not counted
-            in `movablePods`; absent when `movablePods` is.
-          minimum: 0
         readiness:
           $ref: "#/components/schemas/ObjectReadiness"
           description: Its kstatus readiness.
@@ -31274,6 +31179,23 @@ components:
         image:
           type: string
           description: An image with `sh` and `nc`.
+    WaitingPod:
+      type: object
+      description: A pod the scheduler finds no node for.
+      required:
+      - workload
+      - pod
+      - message
+      properties:
+        message:
+          type: string
+          description: The message of its `PodScheduled` condition, as the scheduler wrote it.
+        pod:
+          type: string
+          description: Its name.
+        workload:
+          $ref: "#/components/schemas/NodeWorkload"
+          description: What it runs for.
     WarningKind:
       type: string
       description: What an event says went wrong, from its reason. An open set.

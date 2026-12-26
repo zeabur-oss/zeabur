@@ -10,10 +10,10 @@ import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ClusterProblem } from "@/components/cluster-problem"
 import { NodeShellPods } from "@/components/node-shell"
 import { LoadingRows } from "@/components/page"
-import { Entry, Fact, Facts, Sheet } from "@/components/section"
+import { Fact, Facts, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner } from "@/components/unreachable"
-import { useSentence, useT, type Translate } from "@/i18n"
+import { useSentence, useT } from "@/i18n"
 import { podsOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
@@ -40,6 +40,7 @@ import {
   useFillText,
 } from "@/routes/cluster/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
+import { isMaintenance, Maintenance, MaintenanceUnread } from "@/routes/cluster/server-leftovers"
 import { ServerSettings } from "@/routes/cluster/server-settings"
 import { Notes } from "@/routes/cluster/servers"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
@@ -97,6 +98,7 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   return (
     <>
       <Wrong node={node} data={data} />
+      {node.cordoned ? <MaintenanceUnread node={node.name} /> : null}
       <div className="flex flex-col gap-3">
         <Room node={node} />
         {memoryPressure(node) ? (
@@ -114,23 +116,6 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   )
 }
 
-const MAINTENANCE = new Set<Schemas.NodeIssueKind>(["cordoned", "draining", "maintenance"])
-
-/** Whether its replicas stay, are leaving or have left. */
-function maintenanceText(t: Translate, node: NodeView, kind: Schemas.NodeIssueKind): string {
-  const pinned = node.pinnedPods ?? 0
-  const stays = pinned > 0 ? t("node.pinnedLeft", pinned) : undefined
-  if (kind === "draining")
-    return t("common.sentences", [
-      t("server.leaving", node.movablePods ?? 0),
-      stays,
-      t("node.draining.fix"),
-    ])
-  if (kind === "maintenance")
-    return t("common.sentences", [t("node.maintenance.why"), stays ?? t("node.maintenance.off")])
-  return t("server.kept")
-}
-
 /** The problems and the maintenance of this server, from the lists the cluster page shows. */
 function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
@@ -140,10 +125,10 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
     useQuery(clusterProblemsQuery).data?.items.filter((problem) => problem.nodes?.some(here)) ?? []
   const attention = data.attention.flatMap((group) => {
     const nodes = group.nodes.filter((at) => at.node === node.name)
-    return nodes.length > 0 && !MAINTENANCE.has(group.kind) ? [{ ...group, nodes }] : []
+    return nodes.length > 0 && !isMaintenance(group) ? [{ ...group, nodes }] : []
   })
   const items = nodeItems(t, write, { attention }, problems)
-  const maintenance = node.issues.find((issue) => MAINTENANCE.has(issue.kind))
+  const maintenance = node.issues.find(isMaintenance)
   if (problems.length + items.length === 0 && !maintenance) return null
   return (
     <Sheet>
@@ -153,11 +138,7 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
       {items.map((item) => (
         <AttentionEntry key={item.key} item={{ ...item, link: <AddServer nodes={data.items} /> }} />
       ))}
-      {maintenance ? (
-        <Entry health={maintenance.health} title={t("server.noNew")}>
-          <p className="text-pretty text-secondary">{maintenanceText(t, node, maintenance.kind)}</p>
-        </Entry>
-      ) : null}
+      {maintenance ? <Maintenance node={node} issue={maintenance} /> : null}
     </Sheet>
   )
 }

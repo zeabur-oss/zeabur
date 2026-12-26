@@ -409,7 +409,7 @@ export const en = {
   "server.noNew": "No new replicas are placed here",
   "server.kept": "The running ones stay.",
   "server.leaving": (n: number) =>
-    `${plural(n, "replica is", "replicas are")} still moving to other servers.`,
+    `${plural(n, "replica is", "replicas are")} still leaving this server.`,
   "server.services": "Running services",
   "server.services.ownProjects": "Only the projects you can open are shown.",
   "server.services.partial":
@@ -585,18 +585,14 @@ export const en = {
   "node.word.maintenance": "In maintenance",
   "node.word.draining": "Moving replicas off",
   "node.drainingLeft": (n: number) => `Moving replicas off, ${n} left`,
-  "node.pinnedLeft": (n: number) =>
-    n === 1
-      ? "1 replica stays, because its data is only on this server. It stops while the server is off."
-      : `${n} replicas stay, because their data is only on this server. They stop while the server is off.`,
   "node.maintenance": (n: number, node: string) =>
     n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
-  "node.maintenance.why": "The replicas that can move are on other servers.",
+  "node.maintenance.why": "Only the services that run on every server are left.",
   "node.maintenance.off": "You can turn the server off or remove it.",
   "node.maintenance.fix": "When the work is done, end the maintenance on the server's page.",
   "node.draining": (n: number, node: string) =>
     n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} servers`,
-  "node.draining.why": "Their services start them again on other servers.",
+  "node.draining.why": "If a replica finds no other server, the server's page says why.",
   "node.draining.fix": "If they stop moving, select Move replicas in the server's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
   "cluster.used": (used: string) => `${used} used`,
@@ -660,15 +656,15 @@ export const en = {
     "For a restart. The replicas stop while the server is off and start again with it.",
   "maint.keep.already": "The server is already in maintenance, and the replicas left on it stay.",
   "maint.move": "Move the replicas to other servers",
-  "maint.move.hint": "For a longer stop, or before you remove the server.",
+  "maint.move.hint":
+    "For a longer stop, or before you remove the server. A service with one replica stops for a short time.",
   "maint.move.noServer": "No other server takes new replicas now.",
   "maint.move.notRead": "Couldn't read the other servers, so the replicas can't move yet.",
   "maint.move.noTerminal":
     "The move runs in the kubectl terminal, which you cannot use in this cluster.",
   "maint.move.run": "Move replicas",
+  "maint.move.allowFirst": "Allow the deletions above first",
   "maint.move.first": "Move replicas first",
-  "maint.move.unchecked":
-    "Zeabur does not check whether the other servers have enough CPU and memory left. A replica that does not fit waits until there is enough.",
   "maint.start": "Start maintenance",
   "maint.end": "End maintenance",
   "maint.title.end": (node: string) => `End the maintenance of ${node}`,
@@ -683,47 +679,39 @@ export const en = {
     `More than half of the servers that manage the cluster must be running. Without ${node}, too few are left, and you may not be able to open Zeabur either.`,
   "maint.off.serversNotChecked": (node: string) =>
     `If it is, you can't open Zeabur or deploy while ${node} is off.`,
-  "maint.affects": "Effects on your services",
+  "maint.affects": "Services on this server",
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",
-  "maint.effect.localVolume": (claim: string, node: string) =>
-    `Its disk ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
-  "maint.effect.noOtherNode": "No other server can take it now. It stays stopped until one can.",
-  "maint.effect.notChecked":
-    "Couldn't check whether another server can take it, so it may stay stopped.",
-  "maint.effect.held":
-    "It cannot lose another replica now. The move waits until its other replicas are back.",
-  "maint.effect.heldAlone":
-    "It cannot lose its only replica. Add another replica first, or the move waits here.",
-  "maint.effect.refused": (budgets: string[]) =>
+  "maint.fact.localDisks": (disks: string[], node: string) =>
+    `Its ${disks.length === 1 ? "disk" : "disks"} ${listEn(disks)} ${disks.length === 1 ? "is" : "are"} only on ${node}. A replica that uses ${disks.length === 1 ? "it" : "them"} can't start on another server.`,
+  "maint.fact.budgets": (budgets: string[]) =>
+    `None of its replicas may stop now (${budgets.length === 1 ? "PodDisruptionBudget" : "PodDisruptionBudgets"} ${listEn(budgets)}). The move waits until one may.`,
+  "maint.fact.conflictingBudgets": (budgets: string[]) =>
     `It can't be moved, because more than one PodDisruptionBudget selects it (${listEn(budgets)}). Remove all but one, or the move doesn't finish.`,
-  "maint.effect.turns": (n: number) =>
-    n === 1
-      ? "Only 1 of its replicas can stop at a time. The move takes them in turns."
-      : `Only ${n} of its replicas can stop at a time. The move takes them in turns.`,
-  "maint.effect.unmanaged":
-    "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
-  "maint.effect.interrupted":
-    "No other server has a ready replica of it, so it stops for a short time.",
   "maint.scratch": (n: number) =>
-    n === 1 ? "1 replica loses its scratch space" : `${n} replicas lose their scratch space`,
-  "maint.scratch.why": "Files there are deleted when a replica moves. Files on disks are kept.",
-  "maint.brief": (n: number) =>
-    n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
-  "maint.brief.why":
-    "No other server has a ready replica of them. They start again on another server.",
+    n === 1 ? "1 service has scratch space here" : `${n} services have scratch space here`,
+  "maint.scratch.why":
+    "Files there are deleted when a replica moves. Until you allow the deletion, the command moves nothing. Files on disks are kept.",
+  "maint.scratch.delete": "Delete this scratch space",
+  "maint.unmanaged": (n: number) =>
+    n === 1 ? "1 service won't start again" : `${n} services won't start again`,
+  "maint.unmanaged.why": (n: number) =>
+    `Nothing creates ${n === 1 ? "its replica" : "their replicas"} again after the move. Until you allow the deletion, the command moves nothing.`,
+  "maint.unmanaged.delete": (n: number): string =>
+    n === 1 ? "Delete this replica" : "Delete these replicas",
   "maint.others": (n: number) => plural(n, "other service", "other services"),
-  "maint.others.stay": "Their replicas on other servers keep running.",
-  "maint.others.unknown":
-    "Zeabur could not read every replica in the cluster, so some of these may stop for a short time.",
+  "maint.dryRun": "Do a dry run",
+  "maint.dryRun.hint": (maintained: boolean) =>
+    `A dry run moves nothing. The terminal shows which replicas Kubernetes refuses to move, but not whether the other servers have room. To continue, choose ${maintained ? "Move replicas in the server's menu" : "Maintain"} again. Your choices are kept.`,
+  "maint.waiting": "A replica waits for a server. The scheduler's reason:",
+  "maint.waiting.view": "View service",
+  "maint.waiting.partial":
+    "Not every replica in the cluster was read, so more may wait for a server.",
   "maint.command": "Runs in the kubectl terminal",
   "maint.options": "Change options",
   "maint.remove": "Remove server",
   "maint.title.remove": (node: string) => `Remove ${node}`,
   "maint.drain.ignoreDaemonsets": "Keep the services that run on every server",
-  "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
-  "maint.drain.force":
-    "Also delete replicas that no controller manages; they are not created again",
   "maint.drain.timeout": "Stop waiting after (optional)",
   "maint.drain.open": "Fill in the command without running it",
   "maint.lead.remove": (node: string) =>
@@ -751,8 +739,10 @@ export const en = {
     "Couldn't check whether some data is only on this machine. Removing the server may lose it.",
   "maint.warn.podsLeft": (n: number) =>
     n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
-  "maint.warn.localVolumes": (services: string[]) =>
-    `The volumes of ${listEn(services)} are only on this machine. ${services.length === 1 ? "It" : "They"} cannot start on another server.`,
+  "maint.warn.localDisks": (disks: string[]) =>
+    disks.length === 1
+      ? `The disk ${disks[0]} is only on this machine. A service that uses it can't start on another server.`
+      : `The disks ${listEn(disks)} are only on this machine. A service that uses them can't start on another server.`,
 
   // Projects
   "projects.title": "Projects",
