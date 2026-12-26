@@ -201,7 +201,13 @@ fn destination(schedule: &K8upSchedule) -> Option<String> {
 /// The S3 repository of `backend`, as restic names it.
 fn repository(backend: &Backend) -> Option<String> {
     let (endpoint, bucket) = s3(backend)?;
-    Some(format!("s3:{}/{bucket}", endpoint.trim_end_matches('/')))
+    Some(s3_repository(endpoint, bucket))
+}
+
+/// The repository in `bucket`, a bucket and folder, of `endpoint`, as restic names it.
+#[must_use]
+pub fn s3_repository(endpoint: &str, bucket: &str) -> String {
+    format!("s3:{}/{bucket}", endpoint.trim_end_matches('/'))
 }
 
 /// The endpoint and the bucket with its folder of `repository`, when it is S3: `repository()` the
@@ -561,8 +567,9 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
 #[serde(rename_all = "camelCase")]
 #[schema(as = VolumeSnapshot)]
 pub struct SnapshotView {
-    /// `repository` is not where the claim's backups go now or, without a schedule, where the
-    /// newest one is. It cannot be restored yet.
+    /// `repository` is not where the claim's backups go now. Without a schedule: not the one its
+    /// keys Secret is for, or not that of the newest backup when the Secret does not say. It
+    /// cannot be restored yet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub elsewhere: bool,
     /// restic's ID.

@@ -219,6 +219,11 @@ mod tests {
             copy["object"]["stringData"]["AWS_DEFAULT_REGION"], "eu",
             "{body}"
         );
+        assert_eq!(
+            copy["object"]["stringData"]["RESTIC_REPOSITORY"],
+            "s3:https://s3.test/backups/shop/data",
+            "{body}"
+        );
         assert_eq!(copy["object"]["stringData"].get("AWS_ACCESS_KEY_ID"), None);
         assert_eq!(copy["object"]["stringData"].get("RESTIC_PASSWORD"), None);
         assert_eq!(

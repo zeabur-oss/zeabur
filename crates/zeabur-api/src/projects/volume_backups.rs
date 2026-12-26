@@ -51,6 +51,8 @@ const ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
 const SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
 /// The region, which restic reads from the job's variables.
 pub(super) const REGION: &str = "AWS_DEFAULT_REGION";
+/// The repository that the keys are for, as restic names it.
+pub(super) const REPOSITORY: &str = "RESTIC_REPOSITORY";
 
 /// The longest label value, which the claim's name is.
 const LABEL_VALUE_MAX: usize = 63;
@@ -229,11 +231,17 @@ async fn has_password(cluster: &dyn Cluster, project: &str, name: &str) -> Resul
     }
 }
 
-/// The Secret `name` with the bucket's keys, the repository's password and the region: a
+/// The Secret `name` with the bucket's keys, the repository `place` they are for, its password and
+/// the region: a
 /// `create` with typed keys, or an edit of them when earlier backups left the Secret; a
 /// `copyS3Keys` with a destination's. The apply makes the password, and keeps the one of earlier
 /// backups, which opens them.
-fn keys_secret(name: &str, form: &VolumeBackupForm, kept: bool) -> Result<Change, ApiError> {
+fn keys_secret(
+    name: &str,
+    form: &VolumeBackupForm,
+    place: String,
+    kept: bool,
+) -> Result<Change, ApiError> {
     let generate = BTreeMap::from([(
         PASSWORD.to_owned(),
         Random {
@@ -241,7 +249,7 @@ fn keys_secret(name: &str, form: &VolumeBackupForm, kept: bool) -> Result<Change
             encoding: RandomEncoding::Base64url,
         },
     )]);
-    let mut values = BTreeMap::new();
+    let mut values = BTreeMap::from([(REPOSITORY.to_owned(), place)]);
     let region = form.region.trim();
     if !region.is_empty() {
         values.insert(REGION.to_owned(), region.to_owned());
@@ -474,7 +482,8 @@ pub(crate) async fn draft(
     check(&claim, &form)?;
     let name = k8up::schedule_name(&claim);
     let kept = has_password(cluster.as_ref(), &project, &name).await?;
-    let mut changes = vec![keys_secret(&name, &form, kept)?];
+    let place = k8up::s3_repository(form.endpoint.trim(), &repository(&form, &project, &claim));
+    let mut changes = vec![keys_secret(&name, &form, place, kept)?];
     let left = pod_config(cluster.as_ref(), &project, &name).await?;
     let mut pods = match form.run_as {
         BackupUser::User {
