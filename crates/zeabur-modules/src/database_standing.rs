@@ -27,8 +27,7 @@ const LATE_AFTER: SignedDuration = SignedDuration::from_hours(1);
 pub enum BackupState {
     /// A schedule backs it up, and the newest finished backup succeeded.
     Ok,
-    /// Its log archive or its newest finished backup failed, or one of its schedules takes no
-    /// backups.
+    /// Its log archive or its newest finished backup failed, or its schedule takes no backups.
     Failing,
     /// A backup has run for so long that it keeps the next ones from starting.
     Stalled,
@@ -166,11 +165,8 @@ pub fn missed(
     (now.duration_since(second) > LATE_AFTER).then_some(first)
 }
 
-/// When the first of the schedules in `times` stopped, from the newest of `runs`.
-///
-/// A run does not say which schedule took it. After the newest one, a schedule that missed two of
-/// its times has stopped, whatever the others do.
-fn any_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
+/// When every schedule in `times` stopped, from the newest of `runs`.
+fn all_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
     let newest = runs
         .iter()
         .filter(|r| r.error.is_none())
@@ -178,7 +174,9 @@ fn any_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp>
         .max()?;
     times
         .iter()
-        .filter_map(|time| missed(newest, now, |after| time.next_after(after)))
+        .map(|time| missed(newest, now, |after| time.next_after(after)))
+        .collect::<Option<Vec<_>>>()?
+        .into_iter()
         .min()
 }
 
@@ -241,11 +239,10 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         .iter()
         .filter(|s| !s.paused && s.error.is_none())
         .collect();
-    let times: Vec<Time> = active
-        .iter()
-        .filter_map(|s| Time::of_cron(&s.cron))
-        .collect();
-    let missed = any_missed(&backups.runs, &times, now);
+    let times: Option<Vec<Time>> = active.iter().map(|s| Time::of_cron(&s.cron)).collect();
+    let missed = times
+        .as_deref()
+        .and_then(|times| all_missed(&backups.runs, times, now));
     let in_use = backups.store.as_ref().is_some_and(|s| s.in_use);
     let archive = backups.archive_failure.as_ref().filter(|_| in_use);
     let broken = finished.filter(|r| failed(r));
@@ -412,29 +409,6 @@ mod tests {
         assert_eq!(stopped.state, BackupState::Failing);
         assert_eq!(stopped.failing_since, Some(at("2026-10-25T03:00:00Z")));
         assert_eq!(stopped.restorable_to, Some(at("2026-10-24T03:00:00Z")));
-    }
-
-    #[test]
-    fn a_daily_schedule_that_stopped_fails_while_a_weekly_one_still_runs() {
-        // 2026-10-26 is a Monday; the weekly one runs on Fridays.
-        let mut db = database(
-            MYSQL,
-            vec![run("weekly", Outcome::Succeeded, "2026-10-23T04:00:00Z")],
-        );
-        let daily = db.backups.schedules[0].clone();
-        db.backups.schedules.push(Schedule {
-            cron: "0 4 * * 5".to_owned(),
-            ..daily
-        });
-        let found = of(&db);
-        assert_eq!(found.state, BackupState::Failing);
-        assert_eq!(found.failing_since, Some(at("2026-10-24T03:00:00Z")));
-
-        // A daily backup has run since.
-        db.backups
-            .runs
-            .insert(0, run("daily", Outcome::Succeeded, "2026-10-26T03:00:00Z"));
-        assert_eq!(of(&db).state, BackupState::Ok);
     }
 
     #[test]
