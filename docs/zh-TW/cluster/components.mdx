@@ -232,7 +232,7 @@ Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面�
 
 ### 讓 CrowdSec 能解析存取日誌
 
-CrowdSec 從 Traefik 的存取日誌找出攻擊，日誌必須是 JSON 格式。請把 Traefik chart 的 `accessLog.format` 設為 `json`。Traefik 如果是用 Zeabur 開源版安裝的，請看[修改元件的設定值](#修改元件的設定值)；如果是 K3s 或 RKE2 內建的，請看[修改內建元件的設定](#修改內建元件的設定)。
+CrowdSec 從 Traefik 的存取日誌找出攻擊，日誌必須是 JSON 格式。請把 Traefik chart 的 `accessLog.format` 設為 `json`；v41 以前的 chart，這個設定叫做 `logs.access.format`。Traefik 如果是用 Zeabur 開源版安裝的，請看[修改元件的設定值](#修改元件的設定值)；如果是 K3s 或 RKE2 內建的，請看[修改內建元件的設定](#修改內建元件的設定)。
 
 ### 排查安裝問題
 
