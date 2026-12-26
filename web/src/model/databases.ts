@@ -510,7 +510,9 @@ export function backupsNotes(t: Translate, database: Database, target: BackupTar
   if (!current || !moves(database, target, current)) return []
   return [
     t("db.backup.moved", where(database, current)),
-    ...(database.engine === "postgresql" ? [t("db.backup.movedPitr")] : []),
+    ...(database.engine === "postgresql"
+      ? [t("db.backup.movedList"), t("db.backup.movedPitr")]
+      : []),
   ]
 }
 

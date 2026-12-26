@@ -4580,6 +4580,8 @@ export const zhTW: Messages = {
   "db.backup.saidCopyKeys": (secret, destination) =>
     `機密變數 ${secret} 會改存 ${destination} 的存取金鑰。`,
   "db.backup.moved": (where) => `之前的備份會留在 ${where}。要從那些備份還原，需要用舊的設定。`,
+  "db.backup.movedList":
+    "大約半小時內，之前的備份會從清單消失。要從那些備份還原，先改回舊的存放位置並備份一次，再選擇時間點。",
   "db.backup.movedPitr":
     "下一次排程備份完成後，才能從新的存放位置還原到某個時間點。這次修改不會觸發備份。",
   "db.backup.saidOff": (name, where) => `停止把 ${name} 備份到 ${where}。`,

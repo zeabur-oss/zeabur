@@ -5051,6 +5051,8 @@ export const en = {
     `Replace the access keys in secret ${secret} with the keys of ${destination}.`,
   "db.backup.moved": (where: string) =>
     `Earlier backups stay at ${where}. Restoring from them needs these old settings.`,
+  "db.backup.movedList":
+    "Earlier backups leave the list within about half an hour. To restore from them, switch back to the old location and back up once, then choose a time.",
   "db.backup.movedPitr":
     "You can restore to a point in time from the new location after the next scheduled backup finishes. This change doesn't start a backup.",
   "db.backup.saidOff": (name: string, where: string) => `Stop backing up ${name} to ${where}.`,

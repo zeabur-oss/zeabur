@@ -4567,6 +4567,8 @@ export const zhCN: Messages = {
   "db.backup.saidCopyKeys": (secret, destination) =>
     `将机密变量 ${secret} 中的访问密钥替换为 ${destination} 的密钥。`,
   "db.backup.moved": (where) => `之前的备份会留在 ${where}。要从那些备份还原，需要用旧的设置。`,
+  "db.backup.movedList":
+    "大约半小时内，之前的备份会从列表消失。要从那些备份还原，先改回旧的存放位置并备份一次，再选择时间点。",
   "db.backup.movedPitr":
     "下一次定时备份完成后，才能从新的存放位置还原到某个时间点。这次修改不会触发备份。",
   "db.backup.saidOff": (name, where) => `停止把 ${name} 备份到 ${where}。`,

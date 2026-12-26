@@ -53,7 +53,7 @@
 //!   changed only how long backups are kept hides the earlier ones until the next backup.
 //!
 //! No object says whether a segment is missing in the middle. A failure that ends leaves no gap by
-//! itself: PostgreSQL keeps a segment and tries again until it is archived [pg-archiving]. Two
+//! itself: PostgreSQL keeps a segment and tries again until it is archived [pg-archiving]. Three
 //! events can leave one:
 //!
 //! - Another instance becomes the primary (`status.currentPrimaryTimestamp`). The old primary
@@ -63,6 +63,8 @@
 //!   plugin on and resumes the `ScheduledBackup` in one change, so the last write of that object
 //!   says when. A new hour for the backups counts too, as the object does not say which field
 //!   changed. A plugin that another tool turned off and on is not seen.
+//! - The `ObjectStore` points to another place and back. The segments of the time between are in
+//!   the other place. A write that changed only how long backups are kept counts too.
 //!
 //! A base backup that finished after such an event starts a complete archive, since it waits for
 //! its own segments. So a time before the end of the first one that began after the last event may
@@ -335,6 +337,16 @@ fn written(object: &DynamicObject) -> Option<Timestamp> {
         .max()
 }
 
+/// When `object` was last written after it was made.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
+)]
+fn changed(object: &DynamicObject) -> Option<Timestamp> {
+    let made = object.metadata.creation_timestamp.as_ref().map(|t| t.0);
+    written(object).filter(|time| made.is_none_or(|made| *time > made))
+}
+
 /// When the `ScheduledBackup`s of the cluster `name` were last written after they were made.
 #[expect(
     clippy::disallowed_types,
@@ -344,20 +356,17 @@ fn schedule_changed(name: &str, scheduled: &[DynamicObject]) -> Option<Timestamp
     scheduled
         .iter()
         .filter(|o| cluster_of(o) == Some(name))
-        .filter_map(|o| {
-            let made = o.metadata.creation_timestamp.as_ref().map(|t| t.0);
-            written(o).filter(|time| made.is_none_or(|made| *time > made))
-        })
+        .filter_map(changed)
         .max()
 }
 
 /// The last event that can leave a gap in the archive: see the module's "Recovery window".
 fn last_break(
     promoted: Timestamp,
-    schedule_changed: Option<Timestamp>,
+    settings_changed: Option<Timestamp>,
     runs: &[Run],
 ) -> ArchiveBreak {
-    let (reason, at) = schedule_changed
+    let (reason, at) = settings_changed
         .filter(|at| *at > promoted)
         .map_or((ArchiveBreakReason::PrimaryChanged, promoted), |at| {
             (ArchiveBreakReason::ScheduleChanged, at)
@@ -385,7 +394,7 @@ struct Archive<'a> {
     spec: &'a ClusterSpec,
     status: &'a ClusterStatus,
     store: Option<&'a StoreRead<'a>>,
-    schedule_changed: Option<Timestamp>,
+    settings_changed: Option<Timestamp>,
     /// Every backup of the cluster.
     runs: &'a [Run],
 }
@@ -398,7 +407,7 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         spec,
         status,
         store,
-        schedule_changed,
+        settings_changed,
         runs,
     } = archive;
     let archiving = status
@@ -445,7 +454,7 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         ));
         return None;
     };
-    let archive_break = Some(last_break(promoted, schedule_changed, runs)).filter(|b| b.at > first);
+    let archive_break = Some(last_break(promoted, settings_changed, runs)).filter(|b| b.at > first);
     Some(RecoveryWindow {
         earliest_at: first,
         lag_seconds,
@@ -730,7 +739,8 @@ pub fn database(
             spec,
             status: &status,
             store: window_store,
-            schedule_changed: schedule_changed(&name, scheduled),
+            settings_changed: schedule_changed(&name, scheduled)
+                .max(read_store.as_ref().and_then(|s| changed(s.object))),
             runs: &found.runs,
         },
         &mut backup_errors,

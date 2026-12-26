@@ -356,8 +356,17 @@ mod tests {
                     }
                 }
             });
-            let (_, run) = listed(&cluster, "pg-1").await;
+            let (database, run) = listed(&cluster, "pg-1").await;
             assert_eq!(run["restoreFrom"].is_string(), known, "{next}: {run}");
+            if known {
+                // What was archived in another place meanwhile would be missing.
+                assert_eq!(
+                    database["backups"]["standing"]["archiveBreak"],
+                    json!({"reason": "scheduleChanged", "at": "2026-10-21T12:00:00Z",
+                           "completeFrom": "2026-10-22T03:05:00Z"}),
+                    "{database}"
+                );
+            }
             let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "copy").await;
             if known {
                 assert_eq!(status, StatusCode::OK, "{body}");
