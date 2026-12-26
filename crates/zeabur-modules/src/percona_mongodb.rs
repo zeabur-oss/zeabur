@@ -114,10 +114,10 @@ const fn outcome(word: Option<BackupState>) -> Outcome {
 /// The bucket and the folder in it.
 fn destination(s3: &S3) -> Option<String> {
     let bucket = filled(s3.bucket.as_ref())?;
-    Some(match filled(s3.prefix.as_ref()) {
-        Some(prefix) => format!("s3://{bucket}/{prefix}"),
-        None => format!("s3://{bucket}"),
-    })
+    Some(filled(s3.prefix.as_ref()).map_or_else(
+        || format!("s3://{bucket}"),
+        |prefix| format!("s3://{bucket}/{prefix}"),
+    ))
 }
 
 fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<String>) -> Store {

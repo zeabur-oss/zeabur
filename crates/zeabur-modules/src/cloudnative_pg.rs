@@ -691,13 +691,15 @@ pub fn database(
         .iter()
         .filter(|r| r.outcome == Outcome::Succeeded)
         .max_by_key(|r| r.time());
-    let window_store = in_use_store.filter(|s| match newest_run {
-        Some(run) => run.location.is_some() && run.location == kept_at,
-        None => since_written(
-            s.window(&server)
-                .and_then(|w| w.last_successful_backup_time.as_ref())
-                .map(|t| t.0),
-        ),
+    let window_store = in_use_store.filter(|s| {
+        let last = || {
+            let window = s.window(&server)?;
+            window.last_successful_backup_time.as_ref().map(|t| t.0)
+        };
+        newest_run.map_or_else(
+            || since_written(last()),
+            |run| run.location.is_some() && run.location == kept_at,
+        )
     });
     let recovery_window = recovery_window(
         &Archive {
