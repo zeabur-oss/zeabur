@@ -8,7 +8,7 @@ When a service has a problem, check the output in the **Logs** tab first. Then c
 ## Before you begin
 
 - Viewing logs, events, and usage requires permission to read the project. Opening a terminal or using **Files** requires permission to run commands in replicas (`pods/exec`). Developers in the project have this permission.
-- All of these features require a running replica. If the replica count is 0 or the replicas haven't started, the screen shows **No replica is running**.
+- A shell needs a running replica. With none, the screen shows **No replica is running**, and you can still see events and saved logs.
 - Logs from replaced replicas and usage **History** require additional storage services in the cluster. See the sections below.
 
 ## View logs
@@ -28,11 +28,11 @@ When a replica is replaced, its logs disappear from the cluster. To read logs fr
 
 ### Logs from replaced replicas
 
-A time range lists logs from all replicas, including those that have been replaced. It reads from a log storage service and requires a cluster administrator to enable `proxy.enabled` in Zeabur OSS's Helm chart. By default, it reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
+A time range lists logs from all replicas, including those that have been replaced. It reads from a log storage service. For project members to see it, a cluster administrator enables `proxy.enabled` in Zeabur OSS's Helm chart. The proxy reads from VictoriaLogs at the address set in `proxy.logs.url`. If the cluster doesn't have VictoriaLogs, set `proxy.logs.enabled` to false. When log history isn't enabled, the screen shows **Log history isn't turned on**.
 
 ## View requests
 
-When someone says the site is down or slow, open the **Logs** tab and click **Requests**. It lists every request that reached the service through a domain, newest first, with its time, status code, method, URL, and response time.
+When someone says the site is down or slow, open the **Logs** tab and click **Requests**. It lists the requests that reached the service through a domain in the chosen time range, up to 1,000, newest first, with the time, status code, method, URL, and response time.
 
 - Click **5xx** to see only failed requests, or use the **Any response time** menu to see only those that took longer than, say, 1 second.
 - Enter `/api/checkout` or `POST /api` in **Search method or path** to keep only matching requests.
@@ -106,12 +106,12 @@ The terminal closes automatically after 15 minutes without input or output. Clic
 
 ### When the image has no shell
 
-Minimal images such as distroless don't have a shell. The terminal explains this and shows **Open debug terminal**. Clicking it adds a busybox debug container to the same replica, with a name starting with `zeabur-debug-`. It can see the application's running processes and mounts the same volumes.
+Minimal images such as distroless don't have a shell. The terminal explains this and shows **Open debug terminal**. Click it, then review and apply: the same replica gets a busybox debug container with a name starting with `zeabur-debug-`. You need `patch` on `pods/ephemeralcontainers`. It can see the application's running processes and mounts the same volumes, except those mounted with `subPath`.
 
 ![The terminal explaining that the image has no shell, with a button to open a debug terminal](../images/shots/terminal-no-shell.avif)
 
 <Callout type="warn">
-Kubernetes can't remove a debug container early. It stays in the replica until the replica is replaced, for example when you restart the service. A terminal you open later in the same replica uses this debug container.
+Kubernetes can't remove a debug container early. It stays in the replica until the replica is replaced, for example when you restart the service. To use this debug container again, choose **Open debug terminal** for the same container.
 </Callout>
 
 ### When you don't have permission
@@ -146,9 +146,9 @@ File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't ha
 
 ## Open a kubectl terminal
 
-To use kubectl or helm in the browser, click **Terminal** at the bottom of the sidebar, choose **kubectl**, and click **Connect**. You can also select **Open kubectl terminal** from search. Zeabur OSS starts a temporary container for you in the `zeabur-terminals` namespace. The kubectl and helm commands inside run as you, with your permissions, and default to the current project.
+When Zeabur OSS runs in the cluster, you can use kubectl or helm in the browser. Click **Terminal** at the bottom of the sidebar, choose **kubectl**, and click **Connect**. You can also select **Open kubectl terminal** from search. Zeabur OSS starts a temporary container for you in the `zeabur-terminals` namespace. The kubectl and helm commands inside run as you, with your permissions, and default to the current project.
 
-If you open it outside a project, such as on the **Cluster** page, it opens a cluster-wide kubectl terminal. Check that the dialog title is **Open a kubectl terminal for the cluster**. It defaults to the `default` namespace, and you can work in any namespace you have permission to access.
+Admins can open a cluster-wide one with **Open kubectl terminal** on the **Cluster** page. Check that the dialog title is **Open a kubectl terminal for the cluster**. It defaults to the `default` namespace, and you can work in any namespace you have permission to access.
 
 This container runs for at most 30 minutes and is deleted 1 minute after the last terminal closes. Its credentials expire. Reopening the terminal replaces them with new ones.
 
@@ -209,10 +209,12 @@ Set `name` under `subjects` to that person's Kubernetes username.
 ```sh
 kubectl -n demo get pod -l app.kubernetes.io/name=web -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.ephemeralContainers[*].name}{"\n"}{end}'
 kubectl -n zeabur-terminals get pods
-kubectl auth can-i create pods/exec -n demo --as=alice@example.com
+kubectl auth can-i get pods -n demo --as=alice@example.com
+kubectl auth can-i get pods --subresource=exec -n demo --as=alice@example.com
+kubectl auth can-i create pods --subresource=exec -n demo --as=alice@example.com
 ```
 
-The first command lists each replica and its debug containers. Replicas where you've opened a debug terminal have a container name starting with `zeabur-debug-`. The second command lists current kubectl terminals, with names starting with `zeabur-tools-`. Only administrators can see them. If the third command returns `yes`, that person can open a terminal.
+The first command lists each replica and its debug containers. Replicas where you've opened a debug terminal have a container name starting with `zeabur-debug-`. The second command lists current kubectl terminals, with names starting with `zeabur-tools-`. Only administrators can see them. The last three commands should all return `yes` for that person to have the required terminal permissions.
 
 ## Troubleshooting
 
@@ -222,10 +224,10 @@ The first command lists each replica and its debug containers. Replicas where yo
 | **No previous run: the container hasn't restarted yet.** | The container hasn't crashed. Check the logs for the current run instead. |
 | **The request list needs VictoriaLogs** | Click **Install VictoriaLogs**, or ask an administrator to install it. |
 | **Requests aren't recorded on this cluster** | Something other than the Traefik that Zeabur installs serves the cluster's domains, so there is no list. |
-| **Log history isn't turned on** | Ask an administrator to enable `proxy.enabled` in the Helm chart. |
+| **Log history isn't turned on** | Click **Install VictoriaLogs**, or ask an administrator to set up log storage. |
 | **History** of logs or usage stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
 | **Metrics Server isn't installed** | Click **Install Metrics Server**, or ask a cluster administrator to install it. |
 | **Closed after 15 minutes without input or output.** | Click **Reopen**. |
 | The terminal doesn't respond and says permission is required | Give the Role and RoleBinding shown on the screen to an administrator to apply. |
-| **This image doesn't have tar.** | Click **Add a debug container** to read volumes through a debug container. |
+| **Can't show the files in this image** | Click **Add a debug container** to read volumes through a debug container. |
 | The debug container stays in the replica | Kubernetes can't remove it. Restart the service to replace the replica. |

@@ -93,7 +93,7 @@ spec:
 
 ### 查看问题和创建顺序
 
-编辑器旁会列出 **N 个问题**，点击某个问题会跳转到对应行。需要先修正问题，才能检查变更：
+编辑器旁会提醒你可能缺少的权限，点击行号会跳转到对应行。其他问题在点击**检查变更**时才会检查：
 
 - YAML 格式错误，或缺少 `apiVersion`、`kind`、`metadata.name`。
 - 对象属于整个集群，例如 Namespace。
@@ -102,7 +102,7 @@ spec:
 - 同一个对象写了两次。
 - 已有同名对象。创建不会修改已有对象，要修改就打开该对象的 YAML。
 
-**创建顺序**列出实际执行的顺序：先创建配置文件、机密变量、磁盘和 ServiceAccount，再创建 Service，然后是工作负载，最后是其他对象，让工作负载启动时能读取所需内容。
+**按 YAML 中的顺序**按 YAML 列出对象。实际的创建顺序在检查变更时会列出：先创建配置文件、机密变量、磁盘和 ServiceAccount，再创建 Service，然后是工作负载，最后是其他对象，让工作负载启动时能读取所需内容。
 
 ![在 shop 创建对象的编辑器，粘贴了三份 YAML，右侧的创建顺序依次为 ConfigMap、Service、Deployment](../images/shots/objects-create.avif)
 
@@ -132,9 +132,9 @@ Kubernetes 无法一次撤销多个对象的创建。集群拒绝其中一个对
 
 点击一个对象就会打开它的 YAML，标题旁写出是哪个字段把它和其他对象连在一起，例如 `spec.selector`。对象也被其他服务使用时，会列出那些服务，修改后会一起生效。要查看对象的状态和**状况**，从 **⋯** 菜单选择**查看状态**。
 
-服务没有用到的对象列在**不属于任何服务**，旁边写出原因，例如**没有服务使用**。要查看 Namespace 中的全部对象，点击**按类型查看全部对象**，再用**筛选对象**按名称查找。其他对象生成的对象会标注**自动生成**和**由 Deployment 创建**这类来源，例如 Deployment 生成的 ReplicaSet 和 Pod。
+服务没有用到的对象列在**不属于任何服务**，旁边写出原因，例如**没有服务使用**。要查看 Namespace 中的全部对象，点击**按类型查看全部对象**，再用**筛选对象**按名称查找。开启**自动生成**，可以看到由其他对象生成的对象，例如 Deployment 的 ReplicaSet，并标注来源，例如**由 Deployment 管理**。
 
-机密变量的 YAML 在 `data` 下列出用 base64 编码的值，和 Kubernetes 中存储的格式一致。要以普通文本查看，请到服务变量的**机密变量**，点击该机密变量的名称，详见[变量](./variables.mdx)。审阅界面中的机密变量值会显示为 `(hidden)`。
+机密变量的 YAML 在 `data` 下列出用 base64 编码的值，和 Kubernetes 中存储的格式一致。要以普通文本查看，请到服务的**变量**标签页，点击该机密变量名称旁的眼睛图标，详见[变量](./variables.mdx)。审阅界面中的机密变量值会显示为 `(hidden)`。
 
 ## 编辑对象的 YAML
 
@@ -160,16 +160,16 @@ Kubernetes 无法一次撤销多个对象的创建。集群拒绝其中一个对
 
 ### 检查并应用
 
-点击**检查变更**。检查页面会逐行列出修改内容，以及服务是否会中断。**技术细节**中有 **YAML 差异**和**字段所有者**，后者列出上次写入各个字段的工具，例如 `kubectl` 或 `helm`。确认后应用。集群拒绝时，会指出是哪个对象的哪一行。
+点击**检查变更**。检查页面会逐行列出修改内容，以及服务是否会中断。你修改的字段如果上次由 `kubectl` 或 `helm` 这类工具写入，**字段所有者**会列出来。确认后应用。集群拒绝时，会指出是哪个对象的哪一行。
 
 </Step>
 </Steps>
 
-Zeabur 开源版只写入你修改的字段，写入每处修改前，都会确认集群中的值与开始编辑时相同。编辑期间有人修改了同一个对象时，应用会失败，需要重新打开后再修改一次。
+Zeabur 开源版只写入你修改的字段。编辑期间有人修改了同一个对象时，检查变更会同时保留双方的修改，双方都改了同一个字段时会告诉你。应用前又有变动的话，要重新检查一次。
 
-`status`、`resourceVersion`、`ownerReferences` 这类由集群维护的字段，即使修改也不会写入。Pod、ReplicaSet 这类由其他对象生成的对象不能编辑或删除，需要修改其所属对象。
+`status`、`resourceVersion`、`ownerReferences` 这类由集群维护的字段，即使修改也不会写入。Pod、ReplicaSet 这类由其他对象生成的对象，需要修改其所属对象。Pod 可以删除，所属对象会重新创建一个。
 
-如果修改了用 `kubectl apply` 写入的字段，检查页面会提醒**下次运行 kubectl apply 时会把 hello 的 …改回去**。这时也要更新你手上的 YAML 文件，否则下次 apply 又会覆盖这些修改。
+如果修改了用 `kubectl apply` 写入的字段，检查页面会提醒**下次运行 kubectl apply 时会把 hello 的 … 改回原值**。这时也要更新你手上的 YAML 文件，否则下次 apply 又会覆盖这些修改。
 
 ## 删除对象
 
@@ -200,15 +200,15 @@ kubectl -n demo get deployment hello -o yaml
 kubectl -n demo get deployment hello --show-managed-fields -o jsonpath='{.metadata.managedFields[*].manager}'
 ```
 
-前两行确认对象都已存在。`-o yaml` 的内容与你在 Zeabur 开源版中看到的 YAML 相同。最后一行列出写入过这个对象的程序，与检查页面中**字段所有者**的数据来源相同。
+前两行确认对象都已存在。`-o yaml` 的配置与你在 Zeabur 开源版中看到的 YAML 相同，只是 Zeabur 开源版不显示 `status` 和集群自己维护的字段。最后一行列出写入过这个对象的程序，与检查页面中**字段所有者**的数据来源相同。
 
 ## 遇到问题
 
 | 页面提示或结果 | 处理方法 |
 | --- | --- |
-| **Namespace … 属于整个集群，Zeabur 开源版只在项目内创建对象。** | 用 kubectl 创建，或请管理员处理。 |
-| **这个集群没有提供 Certificate（cert-manager.io/v1）。** | 先安装提供这类对象的组件，或确认 `apiVersion` 是否拼写有误。 |
-| **已有名为 hello 的 Deployment。创建不会修改已有对象。** | 改用该对象的 YAML 修改，或换一个名称。 |
+| `Namespace belongs to the whole cluster; Zeabur creates objects in a project.` | 用 kubectl 创建，或请管理员处理。 |
+| **The cluster does not serve Certificate (cert-manager.io/v1).** | 先安装提供这类对象的组件，或确认 `apiVersion` 是否拼写有误。 |
+| **项目 demo 中已有 Deployment hello。** | 改用该对象的 YAML 修改，或换一个名称。 |
 | **没有全部完成** | 查看拒绝原因，选择**删除刚创建的 1 个**，或关闭窗口后修正剩余对象。 |
 | 编辑或删除时提示对象由 Helm、Argo CD 或 Flux 管理 | 回到对应工具的 values 或 Git 仓库修改。 |
 | **由 hello 生成，直接修改会被覆盖** | 这类对象由其他对象生成，例如 Pod。点击**前往 hello**，修改生成它的对象。 |

@@ -16,7 +16,7 @@ When you finish this page, the **Projects** page has a new project you can deplo
 ## Before you begin
 
 - You need permission to create projects. If you can't find **Create project**, ask an administrator to create the project and add you to it.
-- Pick a project name. It can contain only lowercase letters, numbers, and hyphens. It must start and end with a letter or number, can't exceed 63 characters, and can't start with `kube-`.
+- Choose a display name of up to 64 characters. **Name in the cluster** can contain only lowercase letters, numbers, and hyphens. It must start and end with a letter or number, can't exceed 63 characters, and can't start with `kube-`.
 
 ## Create a project
 
@@ -49,7 +49,7 @@ If the cluster already runs an application, you can turn its namespace into a pr
 
 Zeabur OSS only adds the project label `zeabur.com/project: "true"` to the namespace. The services, data, and security settings in it stay unchanged.
 
-To stop showing it in Zeabur OSS, open the project's **Settings** and click **Remove** in the **Remove from Zeabur OSS** row. This only removes the project label. The namespace and everything in it stay intact. To delete it along with its contents, see [Delete a project](./delete-project.mdx).
+To stop showing it as a project, open the project's **Settings** and click **Remove** in the **Remove from Zeabur OSS** row. This only removes the project label. The namespace and everything in it stay intact. To delete it along with its contents, see [Delete a project](./delete-project.mdx).
 
 ## Change the name, description, and icon
 
@@ -89,7 +89,7 @@ After isolation, services within the project can still reach each other. Zeabur 
 
 All services in a ticked project can reach all services in this one. To change who may connect, tick or untick projects in the same drawer. To end the isolation, choose **All projects**.
 
-Network rules for single services, and rules you wrote with kubectl, stay as they are. Whether isolation takes effect depends on whether the cluster's network plugin (CNI) supports NetworkPolicy.
+Network rules for single services stay as they are. Changing the isolation replaces `zeabur-project` and other rules that let namespaces reach the whole project, including ones you wrote with kubectl. Whether isolation takes effect depends on whether the cluster's network plugin (CNI) supports NetworkPolicy.
 
 ## Verify the result
 
@@ -99,9 +99,9 @@ The **Projects** page lists the project with the name, description, and icon you
 
 | Message or result | What to do next |
 | --- | --- |
-| **A namespace with this name already exists. You can use the existing namespace instead.** | Choose another name, or add that namespace to Zeabur OSS from **Other services in the cluster**. |
+| **This name is in use. Choose another one.** | Choose another name, or add that namespace to Zeabur OSS from **Other services in the cluster**. |
 | The cluster returns **Only an admin can change the namespace's labels** when adding or removing a project | Only administrators can change namespace labels. Ask an administrator to make the change. |
-| **Kubernetes reserves this namespace for its own components. It can't be used as a project.** | Namespaces that start with `kube-` can't be projects. The same goes for `zeabur-api-tokens` and `zeabur-s3-destinations`, which only administrators may use. |
+| **This name is reserved for Kubernetes or Zeabur OSS.** | Namespaces that start with `kube-` can't be projects. The same goes for `zeabur-api-tokens` and `zeabur-s3-destinations`, which only administrators may use. |
 | The review screen for a new project has no isolation item | The cluster has no namespace labeled `zeabur.com/platform: "true"`. Zeabur OSS can't tell where the Ingress controller runs, so it doesn't isolate the project, to keep public domains working. The Ingress controller is the component that passes domain traffic to services. Ask an administrator to label its namespace, then isolate the project from its **Settings**. |
 | The public domain doesn't open after isolation | The Ingress controller's namespace doesn't have the `zeabur.com/platform: "true"` label. Add the label, or add a rule to `zeabur-project` that lets it in. |
 
@@ -234,7 +234,7 @@ kubectl -n demo delete networkpolicy zeabur-allow-from-shop zeabur-project
 
 ```sh
 kubectl get namespace demo --show-labels
-kubectl get namespace -l zeabur.com/project=true
+kubectl get namespace -l zeabur.com/project
 kubectl -n demo get networkpolicy
 kubectl -n demo get serviceaccount default -o jsonpath='{.automountServiceAccountToken}'
 ```

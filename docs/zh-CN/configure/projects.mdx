@@ -16,7 +16,7 @@ description: 创建项目、将已有的 Namespace 加入 Zeabur 开源版、修
 ## 开始前
 
 - 你需要有创建项目的权限。找不到**创建项目**时，请管理员帮你创建项目，再把你加进去。
-- 想好项目名称。名称只能使用小写字母、数字和连字符，开头和结尾必须是字母或数字，最多 63 个字符，也不能以 `kube-` 开头。
+- 项目的显示名称最多 64 个字符。**在集群中的名称**只能使用小写英文字母、数字和连字符，开头和结尾必须是字母或数字，最多 63 个字符，也不能以 `kube-` 开头。
 
 ## 创建项目
 
@@ -49,7 +49,7 @@ description: 创建项目、将已有的 Namespace 加入 Zeabur 开源版、修
 
 Zeabur 开源版只会为 Namespace 添加项目标签 `zeabur.com/project: "true"`。其中的服务、数据和安全配置都不会改变。
 
-不想再在 Zeabur 开源版中看到这个 Namespace 时，打开项目**设置**，在**从 Zeabur 开源版移除**这一行点击**移除**。这只会移除项目标签，Namespace 及其中的所有内容都会保留。要连同内容一起删除，见[删除项目](./delete-project.mdx)。
+不想再将这个 Namespace 显示为项目时，打开项目**设置**，在**从 Zeabur 开源版移除**这一行点击**移除**。这只会移除项目标签，Namespace 及其中的所有内容都会保留。要连同内容一起删除，见[删除项目](./delete-project.mdx)。
 
 ## 修改名称、描述和图标
 
@@ -89,7 +89,7 @@ Zeabur 开源版只会为 Namespace 添加项目标签 `zeabur.com/project: "tru
 
 勾选的项目中，所有服务都能连接到这个项目的所有服务。要改成别的项目，在同一个抽屉中调整勾选。要取消隔离，选择**所有项目**。
 
-单个服务的网络规则，以及你用 kubectl 编写的规则，都会保持原样。隔离是否真正生效，取决于集群的网络插件（CNI）是否支持 NetworkPolicy。
+单个服务的网络规则会保持原样。修改隔离设置时，`zeabur-project` 和其他让 Namespace 访问整个项目的规则会被替换，包括你用 kubectl 编写的。隔离是否真正生效，取决于集群的网络插件（CNI）是否支持 NetworkPolicy。
 
 ## 确认结果
 
@@ -99,10 +99,10 @@ Zeabur 开源版只会为 Namespace 添加项目标签 `zeabur.com/project: "tru
 
 | 界面或结果 | 处理方法 |
 | --- | --- |
-| **已经有同名的 Namespace，可以改用已有的 Namespace。** | 换一个名称，或在**集群里的其他服务**中将那个 Namespace 加入 Zeabur 开源版。 |
+| **这个名称已被使用，换一个名称。** | 换一个名称，或在**集群里的其他服务**中将那个 Namespace 加入 Zeabur 开源版。 |
 | 加入或移除项目时，集群返回 **Only an admin can change the namespace's labels** | 只有管理员能修改 Namespace 的标签，请管理员操作。 |
-| **这是 Kubernetes 为自身组件保留的 Namespace，不能作为项目。** | 以 `kube-` 开头的 Namespace 不能作为项目。`zeabur-api-tokens` 和 `zeabur-s3-destinations` 只有管理员能使用，也不能作为项目。 |
-| 创建项目时，检查页面没有隔离这一项 | 集群中没有带 `zeabur.com/platform: "true"` 标签的 Namespace。Zeabur 开源版无法判断 Ingress controller 在哪里，所以不隔离，以免公开域名打不开。Ingress controller 是把域名的流量转给服务的组件。请管理员为 Ingress controller 所在的 Namespace 添加标签，再到**网络**点击**隔离**。 |
+| **这是 Kubernetes 或 Zeabur 开源版保留的名称。** | 以 `kube-` 开头的 Namespace 不能作为项目。`zeabur-api-tokens` 和 `zeabur-s3-destinations` 只有管理员能使用，也不能作为项目。 |
+| 创建项目时，检查页面没有隔离这一项 | 集群中没有带 `zeabur.com/platform: "true"` 标签的 Namespace。Zeabur 开源版无法判断 Ingress controller 在哪里，所以不隔离，以免公开域名打不开。Ingress controller 是把域名的流量转给服务的组件。请管理员为 Ingress controller 所在的 Namespace 添加标签，再打开项目**设置**中的**高级**，在**来自其他项目的连接**这一行点击**编辑**，选择**仅限允许的项目**，然后点击**保存变更**。 |
 | 隔离后公开域名无法打开 | Ingress controller 所在的 Namespace 没有 `zeabur.com/platform: "true"` 标签。为那个 Namespace 添加标签，或在 `zeabur-project` 中添加一条允许连入的规则。 |
 
 ## 用 kubectl 完成相同操作
@@ -234,7 +234,7 @@ kubectl -n demo delete networkpolicy zeabur-allow-from-shop zeabur-project
 
 ```sh
 kubectl get namespace demo --show-labels
-kubectl get namespace -l zeabur.com/project=true
+kubectl get namespace -l zeabur.com/project
 kubectl -n demo get networkpolicy
 kubectl -n demo get serviceaccount default -o jsonpath='{.automountServiceAccountToken}'
 ```

@@ -93,7 +93,7 @@ spec:
 
 ### 看問題和建立順序
 
-編輯器旁邊會列出 **N 個問題**，點一則會跳到那一行。有問題時要先修正才能檢查變更：
+編輯器旁邊會提醒你可能缺少的權限，點行號會跳到那一行。其他問題在按**檢查變更**時才會檢查：
 
 - YAML 格式錯誤，或缺少 `apiVersion`、`kind`、`metadata.name`。
 - 屬於整個叢集的物件，例如 Namespace。
@@ -102,7 +102,7 @@ spec:
 - 同一個物件寫了兩次。
 - 已經有同名的物件。建立不會修改既有的物件，要修改就開啟那個物件的 YAML。
 
-**建立順序**列出實際的順序：先建立設定檔、機密變數、磁碟與 ServiceAccount，再建立 Service，然後是工作負載，最後是其他物件，讓工作負載啟動時讀得到需要的物件。
+**依 YAML 中的順序**照 YAML 列出物件。實際的建立順序在檢查變更時會列出：先建立設定檔、機密變數、磁碟與 ServiceAccount，再建立 Service，然後是工作負載，最後是其他物件，讓工作負載啟動時讀得到需要的物件。
 
 ![在 shop 建立物件的編輯器，貼上三份 YAML，右側的建立順序依序是 ConfigMap、Service、Deployment](../images/shots/objects-create.avif)
 
@@ -132,9 +132,9 @@ Kubernetes 無法一次復原多個物件。叢集拒絕其中一個時，前面
 
 點一個物件就會開啟它的 YAML，標題旁寫出是哪個欄位把它和其他物件連在一起，例如 `spec.selector`。物件也被其他服務使用時，會列出那些服務，修改後會一起生效。要看物件的狀態和**狀況**，從 **⋯** 選單選**檢視狀態**。
 
-服務沒有用到的物件列在**不屬於任何服務**，旁邊寫出原因，例如**沒有服務使用**。要看 Namespace 裡的全部物件，按**依種類檢視全部物件**，再用**篩選物件**依名稱找。由其他物件產生的會標**自動產生**和**由 Deployment 建立**這類來源，例如 Deployment 產生的 ReplicaSet 和 Pod。
+服務沒有用到的物件列在**不屬於任何服務**，旁邊寫出原因，例如**沒有服務使用**。要看 Namespace 裡的全部物件，按**依種類檢視全部物件**，再用**篩選物件**依名稱找。開啟**自動產生**，可以看到由其他物件產生的物件，例如 Deployment 的 ReplicaSet，並標示來源，例如**由 Deployment 管理**。
 
-機密變數的 YAML 在 `data` 底下列出用 base64 編碼的值，和 Kubernetes 裡儲存的格式相同。要看成一般文字，到服務變數的**機密變數**，按該機密變數的名稱，詳見[變數](./variables.mdx)。審閱畫面裡的機密變數值會顯示成 `(hidden)`。
+機密變數的 YAML 在 `data` 底下列出用 base64 編碼的值，和 Kubernetes 裡儲存的格式相同。要看成一般文字，到服務的**變數**分頁，按該機密變數名稱旁的眼睛圖示，詳見[變數](./variables.mdx)。審閱畫面裡的機密變數值會顯示成 `(hidden)`。
 
 ## 編輯物件的 YAML
 
@@ -160,16 +160,16 @@ Kubernetes 無法一次復原多個物件。叢集拒絕其中一個時，前面
 
 ### 檢查並套用
 
-按**檢查變更**。檢查畫面逐行列出改了什麼，也寫出服務會不會中斷。**技術細節**裡有 **YAML 差異**和**欄位擁有者**，後者列出每個欄位上次由誰寫入，例如 `kubectl` 或 `helm`。確認後套用。叢集拒絕時，會指出是哪個物件的哪一行。
+按**檢查變更**。檢查畫面逐行列出改了什麼，也寫出服務會不會中斷。你改的欄位如果上次是由 `kubectl` 或 `helm` 這類工具寫入，**欄位擁有者**會列出來。確認後套用。叢集拒絕時，會指出是哪個物件的哪一行。
 
 </Step>
 </Steps>
 
-Zeabur 開源版只寫入你改的欄位，每一處都先確認叢集裡的值和你開始編輯時相同。編輯期間有人改了同一個物件，套用會失敗，要重新開啟再改一次。
+Zeabur 開源版只寫入你改的欄位。編輯期間有人改了同一個物件時，檢查變更會同時保留你們兩邊的修改，兩邊都改到同一個欄位時會告訴你。套用前又有變動的話，要重新檢查一次。
 
-`status`、`resourceVersion`、`ownerReferences` 這類由叢集維護的欄位，改了也不會寫入。Pod、ReplicaSet 這類由其他物件產生的物件不能編輯或刪除，要修改產生這些物件的上層物件。
+`status`、`resourceVersion`、`ownerReferences` 這類由叢集維護的欄位，改了也不會寫入。Pod、ReplicaSet 這類由其他物件產生的物件，要改產生它們的上層物件。Pod 可以刪除，上層物件會再建立一個。
 
-改了用 `kubectl apply` 寫入的欄位時，檢查畫面會提醒**下次執行 kubectl apply 時會把 hello 的 …改回去**。這時也要更新你手上的 YAML 檔，否則下次 apply 又會覆蓋回去。
+改了用 `kubectl apply` 寫入的欄位時，檢查畫面會提醒**下次執行 kubectl apply 時會把 hello 的 … 改回原值**。這時也要更新你手上的 YAML 檔，否則下次 apply 又會覆蓋回去。
 
 ## 刪除物件
 
@@ -200,15 +200,15 @@ kubectl -n demo get deployment hello -o yaml
 kubectl -n demo get deployment hello --show-managed-fields -o jsonpath='{.metadata.managedFields[*].manager}'
 ```
 
-前兩行確認物件都在。`-o yaml` 的內容和你在 Zeabur 開源版看到的 YAML 相同。最後一行列出寫過這個物件的程式，和檢查畫面**欄位擁有者**的資料來源相同。
+前兩行確認物件都在。`-o yaml` 的設定和你在 Zeabur 開源版看到的 YAML 相同，只是 Zeabur 開源版不顯示 `status` 和叢集自己維護的欄位。最後一行列出寫過這個物件的程式，和檢查畫面**欄位擁有者**的資料來源相同。
 
 ## 遇到問題
 
 | 畫面或結果 | 接著處理 |
 | --- | --- |
-| **Namespace … 屬於整個叢集，Zeabur 開源版只在專案內建立物件。** | 用 kubectl 建立，或請管理員處理。 |
-| **這個叢集沒有提供 Certificate（cert-manager.io/v1）。** | 先安裝提供這種物件的元件，或確認 `apiVersion` 有沒有打錯。 |
-| **已經有名為 hello 的 Deployment。建立不會修改既有的物件。** | 改用那個物件的 YAML 修改，或換一個名稱。 |
+| `Namespace belongs to the whole cluster; Zeabur creates objects in a project.` | 用 kubectl 建立，或請管理員處理。 |
+| **The cluster does not serve Certificate (cert-manager.io/v1).** | 先安裝提供這種物件的元件，或確認 `apiVersion` 有沒有打錯。 |
+| **專案 demo 中已有 Deployment hello。** | 改用那個物件的 YAML 修改，或換一個名稱。 |
 | **沒有全部完成** | 看叢集拒絕的原因，選**刪除剛建立的 1 個**，或關閉視窗後修正剩下的。 |
 | 編輯或刪除時說由 Helm、Argo CD 或 Flux 管理 | 回到那個工具的 values 或 Git 儲存庫修改。 |
 | **由 hello 產生，直接修改會被覆蓋** | 物件由其他物件產生，例如 Pod。按**前往 hello**，修改產生它的物件。 |
