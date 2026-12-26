@@ -283,7 +283,9 @@ export const objectList = (over: Partial<Schemas.ObjectList> = {}): Schemas.Obje
 
 export const falcoAlert = (over: Partial<Schemas.FalcoAlert> = {}): Schemas.FalcoAlert => ({
   origin: origin("Pod", "web"),
+  count: 1,
   output: "alert",
+  recent: true,
   rule: "Terminal shell in container",
   severity: "high",
   source: "syscall",

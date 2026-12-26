@@ -196,6 +196,9 @@ const resourceNames: Record<string, string> = {
   "storageclasses.storage.k8s.io": "StorageClasses",
   "scaledjobs.keda.sh": "ScaledJobs",
   "events.events.k8s.io": "Events",
+  "policyreports.wgpolicyk8s.io": "PolicyReports",
+  "vulnerabilityreports.aquasecurity.github.io": "VulnerabilityReports",
+  "exposedsecretreports.aquasecurity.github.io": "ExposedSecretReports",
 }
 
 export function incompleteBuilds(errors: readonly Schemas.Status[]): boolean {

@@ -405,6 +405,121 @@ export type AgentBuilder = {
 }
 
 /**
+ * Falco's priority as falcosidekick maps it to a report severity.
+ */
+export type FalcoSeverity = (typeof FalcoSeverity)[keyof typeof FalcoSeverity]
+
+export const FalcoSeverity = {
+  info: "info",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  critical: "critical",
+} as const
+
+/**
+ * How many different alerts, and how serious the worst is.
+ */
+export type AlertCount = {
+  /**
+   * How many; one that repeats counts once.
+   * @minimum 0
+   */
+  count: number
+  /** Whether one is of the last 7 days. */
+  recent: boolean
+  /** The most serious one's: of the last 7 days when there are such. */
+  severity: FalcoSeverity
+}
+
+/**
+ * The request kube-apiserver refused with `403`, as Zeabur made it.
+ *
+ * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
+ * the object (`details.kind`, `details.group`, `details.name`) but not the verb [api-conventions],
+ * and its message is not an interface, so these come from the request, not from the answer.
+ *
+ * [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
+ * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
+ */
+export type Denied = {
+  /** The API group; empty for the core group. */
+  group: string
+  /**
+   * The object's name.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * The object's namespace.
+   * @nullable
+   */
+  namespace?: string | null
+  /** The resource (plural, `deployments`). */
+  resource: string
+  /** The request verb (`create`, `patch`, …). */
+  verb: string
+}
+
+/**
+ * One field that failed: a `meta/v1` `StatusCause`.
+ */
+export type StatusCause = {
+  /** The field's path (`spec.replicas`, `spec.template.spec.containers[0].image`). */
+  field?: string
+  /** What is wrong with the field. */
+  message?: string
+  /** The cause (`FieldValueInvalid`, `FieldValueRequired`, …). */
+  reason?: string
+}
+
+/**
+ * What a [`Status`] names: the object, the fields, and how long to wait.
+ */
+export type StatusDetails = {
+  /** The fields that failed. */
+  causes?: StatusCause[]
+  /** The API group. */
+  group?: string
+  /** The kind, or, on a refusal or an absent API, the resource (`deployments`). */
+  kind?: string
+  /** The object's name. */
+  name?: string
+  /**
+   * How long to wait before trying again.
+   * @minimum 0
+   * @nullable
+   */
+  retryAfterSeconds?: number | null
+}
+
+/**
+ * A `meta/v1` `Status`: why a request or a read failed.
+ */
+export type Status = {
+  /**
+   * HTTP status code.
+   * @minimum 0
+   */
+  code: number
+  denied?: Denied | null
+  details?: StatusDetails | null
+  /** What happened, as kube-apiserver wrote it. */
+  message: string
+  /** Machine-readable reason (`Forbidden`, `NotFound`, `Invalid`, …). */
+  reason: string
+}
+
+/**
+ * How far the alerts could be read.
+ */
+export type AlertReports = {
+  error?: Status | null
+  /** What could not be read, so its alerts, or the services they are of, are not known. */
+  errors: Status[]
+}
+
+/**
  * Its settings that are not secret, by the request's field names (`chatId`, `to`, `from`,
  * `smarthost`, `username`); empty for one Zeabur did not make.
  */
@@ -2720,84 +2835,6 @@ export type Awaited = {
    * @nullable
    */
   reason?: string | null
-}
-
-/**
- * The request kube-apiserver refused with `403`, as Zeabur made it.
- *
- * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
- * the object (`details.kind`, `details.group`, `details.name`) but not the verb [api-conventions],
- * and its message is not an interface, so these come from the request, not from the answer.
- *
- * [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
- * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
- */
-export type Denied = {
-  /** The API group; empty for the core group. */
-  group: string
-  /**
-   * The object's name.
-   * @nullable
-   */
-  name?: string | null
-  /**
-   * The object's namespace.
-   * @nullable
-   */
-  namespace?: string | null
-  /** The resource (plural, `deployments`). */
-  resource: string
-  /** The request verb (`create`, `patch`, …). */
-  verb: string
-}
-
-/**
- * One field that failed: a `meta/v1` `StatusCause`.
- */
-export type StatusCause = {
-  /** The field's path (`spec.replicas`, `spec.template.spec.containers[0].image`). */
-  field?: string
-  /** What is wrong with the field. */
-  message?: string
-  /** The cause (`FieldValueInvalid`, `FieldValueRequired`, …). */
-  reason?: string
-}
-
-/**
- * What a [`Status`] names: the object, the fields, and how long to wait.
- */
-export type StatusDetails = {
-  /** The fields that failed. */
-  causes?: StatusCause[]
-  /** The API group. */
-  group?: string
-  /** The kind, or, on a refusal or an absent API, the resource (`deployments`). */
-  kind?: string
-  /** The object's name. */
-  name?: string
-  /**
-   * How long to wait before trying again.
-   * @minimum 0
-   * @nullable
-   */
-  retryAfterSeconds?: number | null
-}
-
-/**
- * A `meta/v1` `Status`: why a request or a read failed.
- */
-export type Status = {
-  /**
-   * HTTP status code.
-   * @minimum 0
-   */
-  code: number
-  denied?: Denied | null
-  details?: StatusDetails | null
-  /** What happened, as kube-apiserver wrote it. */
-  message: string
-  /** Machine-readable reason (`Forbidden`, `NotFound`, `Invalid`, …). */
-  reason: string
 }
 
 /**
@@ -5500,6 +5537,87 @@ export type ClusterRoleRequest = {
 }
 
 /**
+ * How many findings of each severity, compared by the most serious one first.
+ */
+export type TrivyCounts = {
+  /**
+   * Critical.
+   * @minimum 0
+   */
+  critical: number
+  /**
+   * High.
+   * @minimum 0
+   */
+  high: number
+  /**
+   * Low.
+   * @minimum 0
+   */
+  low: number
+  /**
+   * Medium.
+   * @minimum 0
+   */
+  medium: number
+  /**
+   * Without a severity.
+   * @minimum 0
+   */
+  unknown: number
+}
+
+/**
+ * What was found in one service.
+ */
+export type ServiceFindings = {
+  alerts?: AlertCount | null
+  /** Its project. */
+  namespace: string
+  /**
+   * The pod, when it is of no service.
+   * @nullable
+   */
+  pod?: string | null
+  /** Exposed secrets. */
+  secrets: TrivyCounts
+  /** Known vulnerabilities. */
+  vulnerabilities: TrivyCounts
+  workload?: WorkloadRef | null
+}
+
+/**
+ * How far the scans of the images could be read.
+ */
+export type ImageScans = {
+  error?: Status | null
+  /** What could not be read, so its findings are not known. */
+  errors: Status[]
+  /**
+   * When the newest report was written; absent before the first.
+   * @nullable
+   */
+  scannedAt?: string | null
+  /**
+   * The services whose images were scanned.
+   * @minimum 0
+   */
+  services: number
+}
+
+/**
+ * The services with a finding, and how far each source could be read.
+ */
+export type ClusterSecurity = {
+  /** The alerts of what runs. */
+  alerts: AlertReports
+  /** The most serious first. */
+  items: ServiceFindings[]
+  /** The scans of the images. */
+  scans: ImageScans
+}
+
+/**
  * What an apply did.
  */
 export type ClusterToolsApplied = {
@@ -6060,62 +6178,6 @@ export type ClusterUsage = {
    * @nullable
    */
   window?: string | null
-}
-
-/**
- * How many findings of each severity, compared by the most serious one first.
- */
-export type TrivyCounts = {
-  /**
-   * Critical.
-   * @minimum 0
-   */
-  critical: number
-  /**
-   * High.
-   * @minimum 0
-   */
-  high: number
-  /**
-   * Low.
-   * @minimum 0
-   */
-  low: number
-  /**
-   * Medium.
-   * @minimum 0
-   */
-  medium: number
-  /**
-   * Without a severity.
-   * @minimum 0
-   */
-  unknown: number
-}
-
-/**
- * What the images of one workload hold.
- */
-export type TrivyWorkload = {
-  /** Its project. */
-  namespace: string
-  /** Exposed secrets. */
-  secrets: TrivyCounts
-  /** Known vulnerabilities. */
-  vulnerabilities: TrivyCounts
-  /** The workload. */
-  workload: WorkloadRef
-}
-
-/**
- * The services whose images have a finding.
- */
-export type ClusterVulnerabilities = {
-  error?: Status | null
-  /** What could not be read, so its findings are not known. */
-  errors: Status[]
-  /** The most serious first. */
-  items: TrivyWorkload[]
 }
 
 /**
@@ -9333,19 +9395,6 @@ export type ExposedPort = {
 }
 
 /**
- * Falco's priority as falcosidekick maps it to a report severity.
- */
-export type FalcoSeverity = (typeof FalcoSeverity)[keyof typeof FalcoSeverity]
-
-export const FalcoSeverity = {
-  info: "info",
-  low: "low",
-  medium: "medium",
-  high: "high",
-  critical: "critical",
-} as const
-
-/**
  * One alert.
  */
 export type FalcoAlert = {
@@ -9360,11 +9409,16 @@ export type FalcoAlert = {
    */
   container?: string | null
   /**
-   * When it happened.
+   * How many times the report has it: the same rule, container and command.
+   * @minimum 0
+   */
+  count: number
+  /**
+   * When it happened, the last time.
    * @nullable
    */
   happenedAt?: string | null
-  /** The report result it was read from. */
+  /** The report result it was read from, the newest one. */
   origin: ObjectReference
   /** Falco's own sentence, with every field it names. */
   output: string
@@ -9373,6 +9427,8 @@ export type FalcoAlert = {
    * @nullable
    */
   pod?: string | null
+  /** Whether it happened in the last 7 days, or at a time that is not known. */
+  recent: boolean
   /** The rule that fired (`Terminal shell in container`). */
   rule: string
   /** How serious Falco's rule says it is. */
@@ -9384,6 +9440,7 @@ export type FalcoAlert = {
    * @nullable
    */
   user?: string | null
+  workload?: WorkloadRef | null
 }
 
 /**
@@ -14857,9 +14914,11 @@ export type RuntimeAlerts = {
    * alerts are not known.
    */
   errors: Status[]
+  /** The report holds as many alerts as it keeps, so older ones can be gone. */
+  full: boolean
   /**
-   * Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
-   * Falco), so older ones may be gone.
+   * Newest first, each once. A report keeps its newest alerts only (100 when Zeabur Catalog
+   * installs Falco), so older ones may be gone.
    */
   items: FalcoAlert[]
 }
@@ -17768,6 +17827,23 @@ export const planS3Destinations = async (
   })
 }
 
+export const getGetClusterSecurityUrl = () => {
+  return `/api/v1/cluster/security`
+}
+
+/**
+ * @summary The services of the cluster with a finding in their images or in what they did, the most serious
+first, read as the person.
+ */
+export const getClusterSecurity = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterSecurity> => {
+  return zeaburFetch<ClusterSecurity>(getGetClusterSecurityUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getApplyStoreFenceUrl = (name: string) => {
   return `/api/v1/cluster/store-fences/${encodeURIComponent(String(name))}/apply`
 }
@@ -18015,22 +18091,6 @@ export const getClusterUsage = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ClusterUsage> => {
   return zeaburFetch<ClusterUsage>(getGetClusterUsageUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getGetClusterVulnerabilitiesUrl = () => {
-  return `/api/v1/cluster/vulnerabilities`
-}
-
-/**
- * @summary How many findings each service's images have, the most serious first, read as the person.
- */
-export const getClusterVulnerabilities = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ClusterVulnerabilities> => {
-  return zeaburFetch<ClusterVulnerabilities>(getGetClusterVulnerabilitiesUrl(), {
     ...options,
     method: "GET",
   })

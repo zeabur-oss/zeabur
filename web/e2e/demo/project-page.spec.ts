@@ -5,9 +5,8 @@ test("a failure, the failing backups and the suggestions share Needs attention",
 }) => {
   await page.goto("/projects/shop?view=list")
   const attention = page.getByRole("region", { name: "Needs attention" })
-  await expect(attention.getByRole("listitem").filter({ hasText: "worker" })).toContainText(
-    "keeps crashing",
-  )
+  const worker = attention.getByRole("listitem").filter({ hasText: "worker" })
+  await expect(worker.filter({ hasText: "keeps crashing" })).toBeVisible()
   await expect(attention.getByRole("link", { name: "View backups" })).toHaveAttribute(
     "href",
     "/projects/shop/data?tab=backups",

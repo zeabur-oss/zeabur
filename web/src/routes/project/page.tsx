@@ -32,6 +32,7 @@ import { ProjectData, refusedPlaces } from "@/routes/project/data"
 import { NextStep } from "@/routes/project/next-step"
 import { ProjectMenu } from "@/routes/project/project-menu"
 import { ServicesTable } from "@/routes/project/services-table"
+import { PodAlerts } from "@/routes/project/suspects"
 import { projectSearch, type ProjectView } from "@/routes/search"
 
 const route = getRouteApi("/projects/$project")
@@ -115,11 +116,13 @@ function ProjectBody({
       <BuildWarning errors={unreadable} />
       <DatabasesUnread read={databases} bare={bare} />
       {empty ? <NoServices project={project} /> : null}
-      {view === "map" ? (
-        <MapView project={project} data={data} unreadable={unreadable} />
-      ) : view === "list" ? (
-        <ListView project={project} data={data} unreadable={unreadable} />
-      ) : null}
+      <PodAlerts project={project}>
+        {view === "map" ? (
+          <MapView project={project} data={data} unreadable={unreadable} />
+        ) : view === "list" ? (
+          <ListView project={project} data={data} unreadable={unreadable} />
+        ) : null}
+      </PodAlerts>
     </>
   )
 }

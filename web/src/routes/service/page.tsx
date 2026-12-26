@@ -77,6 +77,7 @@ import { DeploymentsTab } from "@/routes/service/deployments"
 import { FilesTab, type FilePlace } from "@/routes/service/files"
 import { NetworkingTab } from "@/routes/service/networking"
 import { RelatedServices } from "@/routes/service/related"
+import { FindingsView } from "@/routes/service/findings"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
 import { ReplicasMenu } from "@/routes/service/replicas-menu"
@@ -311,17 +312,20 @@ function ServiceView({
   }
 
   const panels: Record<Page, () => ReactNode> = {
-    overview: () => (
-      <OverviewTab
-        project={project}
-        service={service}
-        services={data.services}
-        network={data}
-        edges={edges}
-        events={events}
-        onTab={go}
-      />
-    ),
+    overview: () =>
+      search.mode === "findings" ? (
+        <FindingsView project={project} service={service} onTab={go} />
+      ) : (
+        <OverviewTab
+          project={project}
+          service={service}
+          services={data.services}
+          network={data}
+          edges={edges}
+          events={events}
+          onTab={go}
+        />
+      ),
     logs: () => (
       <Logs
         project={project}

@@ -1640,6 +1640,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/security:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The services of the cluster with a finding in their images or in what they did, the most serious
+        first, read as the person.
+      operationId: getClusterSecurity
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClusterSecurity"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/store-fences/{name}/apply":
     post:
       tags:
@@ -1989,25 +2008,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/ClusterUsage"
         "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/vulnerabilities:
-    get:
-      tags:
-      - cluster
-      summary: >-
-        How many findings each service's images have, the most serious first, read as
-        the person.
-      operationId: getClusterVulnerabilities
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ClusterVulnerabilities"
-        "401":
           content:
             application/problem+json:
               schema:
@@ -7994,6 +7994,43 @@ components:
             enum:
             - serviceAccount
       description: What a project needs for the `agent` builder's runs to sign in to the model.
+    AlertCount:
+      type: object
+      description: How many different alerts, and how serious the worst is.
+      required:
+      - count
+      - recent
+      - severity
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: How many; one that repeats counts once.
+          minimum: 0
+        recent:
+          type: boolean
+          description: Whether one is of the last 7 days.
+        severity:
+          $ref: "#/components/schemas/FalcoSeverity"
+          description: "The most serious one's: of the last 7 days when there are such."
+    AlertReports:
+      type: object
+      description: How far the alerts could be read.
+      required:
+      - errors
+      properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why nothing could be read, as in `ImageScans`.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: >-
+            What could not be read, so its alerts, or the services they are of, are not
+            known.
     AlertmanagerChannel:
       type: object
       description: One channel, without its secrets.
@@ -12200,6 +12237,25 @@ components:
           description: >-
             A `ClusterRole` and its `ClusterRoleBinding` to the person, as YAML ready to
             apply.
+    ClusterSecurity:
+      type: object
+      description: The services with a finding, and how far each source could be read.
+      required:
+      - items
+      - scans
+      - alerts
+      properties:
+        alerts:
+          $ref: "#/components/schemas/AlertReports"
+          description: The alerts of what runs.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceFindings"
+          description: The most serious first.
+        scans:
+          $ref: "#/components/schemas/ImageScans"
+          description: The scans of the images.
     ClusterToolsApplied:
       type: object
       description: What an apply did.
@@ -12288,28 +12344,6 @@ components:
           - string
           - "null"
           description: The window CPU is averaged over, as metrics-server writes it (`15s`).
-    ClusterVulnerabilities:
-      type: object
-      description: The services whose images have a finding.
-      required:
-      - items
-      - errors
-      properties:
-        error:
-          oneOf:
-          - $ref: "#/components/schemas/Status"
-            description: Why nothing could be read, as in `ServiceVulnerabilities`.
-          - type: "null"
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: What could not be read, so its findings are not known.
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/TrivyWorkload"
-          description: The most serious first.
     ClusterWrite:
       type: object
       description: "One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged."
@@ -15673,6 +15707,8 @@ components:
       required:
       - rule
       - severity
+      - recent
+      - count
       - output
       - source
       - origin
@@ -15687,15 +15723,20 @@ components:
           - string
           - "null"
           description: The container it concerns.
+        count:
+          type: integer
+          format: int32
+          description: "How many times the report has it: the same rule, container and command."
+          minimum: 0
         happenedAt:
           type:
           - string
           - "null"
           format: date-time
-          description: When it happened.
+          description: When it happened, the last time.
         origin:
           $ref: "#/components/schemas/ObjectReference"
-          description: The report result it was read from.
+          description: The report result it was read from, the newest one.
         output:
           type: string
           description: Falco's own sentence, with every field it names.
@@ -15704,6 +15745,9 @@ components:
           - string
           - "null"
           description: The pod it concerns.
+        recent:
+          type: boolean
+          description: Whether it happened in the last 7 days, or at a time that is not known.
         rule:
           type: string
           description: The rule that fired (`Terminal shell in container`).
@@ -15718,6 +15762,13 @@ components:
           - string
           - "null"
           description: The user it ran as.
+        workload:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: |-
+              The service of that pod, told by the pod's name, as the pod can be gone; absent for a pod
+              of no service, and when the services could not be read.
+          - type: "null"
     FalcoSeverity:
       type: string
       description: Falco's priority as falcosidekick maps it to a report severity.
@@ -17380,6 +17431,35 @@ components:
       - minor
       - major
       - sameTag
+    ImageScans:
+      type: object
+      description: How far the scans of the images could be read.
+      required:
+      - errors
+      - services
+      properties:
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why nothing could be read: `404 NotFound` when the reports are not served, the refusal when
+              the person may not read them.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What could not be read, so its findings are not known.
+        scannedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When the newest report was written; absent before the first.
+        services:
+          type: integer
+          description: The services whose images were scanned.
+          minimum: 0
     ImageServiceChange:
       type: object
       description: A [`crate::Change::CreateImageService`].
@@ -26548,6 +26628,7 @@ components:
       description: Falco's recent alerts in one place.
       required:
       - items
+      - full
       - errors
       properties:
         error:
@@ -26564,13 +26645,16 @@ components:
           description: |-
             What could not be read: a refusal, or a report that does not read as its kind, so its
             alerts are not known.
+        full:
+          type: boolean
+          description: The report holds as many alerts as it keeps, so older ones can be gone.
         items:
           type: array
           items:
             $ref: "#/components/schemas/FalcoAlert"
           description: |-
-            Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
-            Falco), so older ones may be gone.
+            Newest first, each once. A report keeps its newest alerts only (100 when Zeabur Catalog
+            installs Falco), so older ones may be gone.
     S3Destination:
       type: object
       description: One S3 destination, without its keys.
@@ -27586,6 +27670,38 @@ components:
           description: |-
             The earliest failure on record of the replicas that fail now. Absent when none fails, or
             the cluster holds no time.
+    ServiceFindings:
+      type: object
+      description: What was found in one service.
+      required:
+      - namespace
+      - vulnerabilities
+      - secrets
+      properties:
+        alerts:
+          oneOf:
+          - $ref: "#/components/schemas/AlertCount"
+            description: What Falco saw it do; absent for nothing.
+          - type: "null"
+        namespace:
+          type: string
+          description: Its project.
+        pod:
+          type:
+          - string
+          - "null"
+          description: The pod, when it is of no service.
+        secrets:
+          $ref: "#/components/schemas/TrivyCounts"
+          description: Exposed secrets.
+        vulnerabilities:
+          $ref: "#/components/schemas/TrivyCounts"
+          description: Known vulnerabilities.
+        workload:
+          oneOf:
+          - $ref: "#/components/schemas/WorkloadRef"
+            description: The service; absent for a pod of no service.
+          - type: "null"
     ServiceMetrics:
       type: object
       description: A service's CPU, memory and restarts over a range, one sample per pod and time.
@@ -29649,27 +29765,6 @@ components:
         title:
           type: string
           description: What it is about, in the advisory's words.
-    TrivyWorkload:
-      type: object
-      description: What the images of one workload hold.
-      required:
-      - namespace
-      - workload
-      - vulnerabilities
-      - secrets
-      properties:
-        namespace:
-          type: string
-          description: Its project.
-        secrets:
-          $ref: "#/components/schemas/TrivyCounts"
-          description: Exposed secrets.
-        vulnerabilities:
-          $ref: "#/components/schemas/TrivyCounts"
-          description: Known vulnerabilities.
-        workload:
-          $ref: "#/components/schemas/WorkloadRef"
-          description: The workload.
     TrustedHostKey:
       type: object
       description: A host key a deploy key's Secret trusts.
