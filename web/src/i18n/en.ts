@@ -6835,6 +6835,7 @@ export const en = {
     "Without a running replica, we can't tell whether the image has a file here or whether the path goes through a link.",
   "files.noReplica": "You can add a file now. Browse the other files once a replica starts.",
   "files.newHint": "Enter a full path, then add the contents for the next time the service starts.",
+  "files.newFile.next": "Continue",
   "files.fromComputer": "Or choose a file from your computer",
   "files.keepManaged": (tool: string) =>
     `${tool} manages this service. To keep a file, change it in ${tool}.`,

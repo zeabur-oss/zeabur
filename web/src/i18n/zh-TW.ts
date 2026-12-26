@@ -6176,6 +6176,7 @@ export const zhTW: Messages = {
     "沒有正在執行的副本，無法確認映像檔裡有沒有這個檔案，也無法確認路徑是否經過連結。",
   "files.noReplica": "副本執行後才能瀏覽檔案，現在可以先新增要保留的檔案。",
   "files.newHint": "輸入完整路徑後再填寫內容。服務下次啟動時就會使用這個檔案。",
+  "files.newFile.next": "繼續",
   "files.fromComputer": "或從電腦選擇檔案",
   "files.keepManaged": (tool) => `這個服務由 ${tool} 管理，要保留檔案請在 ${tool} 修改。`,
   "files.notHere": (path) => `這個副本還沒用到保留的 ${path}。`,

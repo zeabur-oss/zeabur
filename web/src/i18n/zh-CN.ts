@@ -6160,6 +6160,7 @@ export const zhCN: Messages = {
     "没有运行中的副本，无法确认镜像里是否已有这个文件，也无法判断路径中是否有链接。",
   "files.noReplica": "副本启动后才能浏览文件。现在可以先添加要保留的文件。",
   "files.newHint": "填写完整路径和文件内容。下次启动服务时，这个文件就会生效。",
+  "files.newFile.next": "继续",
   "files.fromComputer": "也可以选择本地文件",
   "files.keepManaged": (tool) => `这个服务由 ${tool} 管理。请在 ${tool} 中修改要保留的文件。`,
   "files.notHere": (path) => `这个副本还没用上保留的 ${path}。`,

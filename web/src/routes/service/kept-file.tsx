@@ -263,7 +263,7 @@ function NewFile(props: NewFileProps) {
       )
     return (
       <Button size="sm" disabled={!nameOf(path)} onClick={() => setWriting(true)}>
-        {t("components.continue")}
+        {t("files.newFile.next")}
       </Button>
     )
   }
