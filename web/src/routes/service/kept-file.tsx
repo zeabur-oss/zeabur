@@ -96,14 +96,14 @@ export function useKeeping(
     content: Schemas.FileContent,
     secret: boolean,
     onApplied: () => void,
-    unknown = false,
+    { added = false, unknown = false } = {},
   ) => {
     plan(
       {
         title: t("files.keepTitle", path),
         changes: [{ op: "keepFile", workload, container, path, content, secret }],
         notes: [
-          t("files.readOnlyReview"),
+          t("files.readOnlyReview", stop(path)?.restore ?? !added),
           ...(!secret ? [t("files.passwordReview")] : []),
           ...(unknown ? [t("files.unknownReview")] : []),
         ],
@@ -156,13 +156,10 @@ export function useKeeping(
             {...adding}
             close={close}
             keep={(path, content, secret) =>
-              keep(
-                path,
-                content,
-                secret,
-                close,
-                !adding.source && adding.replaceSecret === undefined,
-              )
+              keep(path, content, secret, close, {
+                added: true,
+                unknown: !adding.source && adding.replaceSecret === undefined,
+              })
             }
           />
         ) : null}

@@ -6169,8 +6169,8 @@ export const zhTW: Messages = {
   "files.deleteReview": (path) => `不再保留 ${path}。如果映像檔裡有同名檔案，就會再看到它。`,
   "files.keepTitle": (path) => `保留 ${path}`,
   "files.keepReview": (name, path) => `重新啟動或更換副本後，${name} 都會使用這個版本的 ${path}。`,
-  "files.readOnlyReview":
-    "檔案會屬於 root，程式無法修改。如果程式啟動時要寫入這個檔案，可能無法啟動。可以到「檔案」復原。",
+  "files.readOnlyReview": (original) =>
+    `檔案會屬於 root，程式無法修改。如果程式啟動時要寫入這個檔案，可能無法啟動。可以到「檔案」${original ? "恢復原本的檔案" : "刪除這個檔案"}。`,
   "files.passwordReview": "檔案裡有密碼或金鑰時，請改選「儲存為機密變數」。",
   "files.unknownReview":
     "沒有正在執行的副本，無法確認映像檔裡有沒有這個檔案，也無法確認路徑是否經過連結。",
@@ -6178,7 +6178,7 @@ export const zhTW: Messages = {
   "files.newHint": "輸入完整路徑，要包含檔名。",
   "files.newFile.next": "繼續",
   "files.fromComputer": "從電腦選擇檔案",
-  "files.unpick": "改成自己輸入",
+  "files.unpick": "改為自行輸入內容",
   "files.keepManaged": (tool) => `這個服務由 ${tool} 管理，要保留檔案請在 ${tool} 修改。`,
   "files.notHere": (path) => `這個副本還沒用到保留的 ${path}。`,
   "sentence.files.file_too_large": () => "無法保留超過 1 MiB 的檔案。",

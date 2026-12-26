@@ -6153,16 +6153,16 @@ export const zhCN: Messages = {
   "files.deleteReview": (path) => `删除保留的 ${path}。如果镜像里有这个文件，原文件会重新出现。`,
   "files.keepTitle": (path) => `保留 ${path}`,
   "files.keepReview": (name, path) => `${name} 重启或更换副本后，仍会使用这个版本的 ${path}。`,
-  "files.readOnlyReview":
-    "文件归 root 所有，程序无法修改。如果程序启动时要写入这个文件，可能会启动失败。可以到“文件”里撤销。",
+  "files.readOnlyReview": (original) =>
+    `文件归 root 所有，程序无法修改。如果程序启动时要写入这个文件，可能会启动失败。可以到“文件”里${original ? "恢复原文件" : "删除这个文件"}。`,
   "files.passwordReview": "如果文件中有密码或密钥，请选择“保存为机密变量”。",
   "files.unknownReview":
     "没有运行中的副本，无法确认镜像里是否已有这个文件，也无法判断路径中是否有链接。",
   "files.noReplica": "副本启动后才能浏览文件。现在可以先添加要保留的文件。",
-  "files.newHint": "填写完整路径，包括文件名。",
+  "files.newHint": "输入完整路径，包括文件名。",
   "files.newFile.next": "继续",
   "files.fromComputer": "从电脑选择文件",
-  "files.unpick": "改为手动输入",
+  "files.unpick": "改为手动输入内容",
   "files.keepManaged": (tool) => `这个服务由 ${tool} 管理。请在 ${tool} 中修改要保留的文件。`,
   "files.notHere": (path) => `这个副本还没用上保留的 ${path}。`,
   "sentence.files.file_too_large": () => "无法保留超过 1 MiB 的文件。",

@@ -6828,8 +6828,8 @@ export const en = {
   "files.keepTitle": (path: string) => `Keep ${path}`,
   "files.keepReview": (name: string, path: string) =>
     `${name} will use this version of ${path} even after a restart.`,
-  "files.readOnlyReview":
-    "The file will belong to root. The program can't change it and may fail to start if it tries. You can undo this in Files.",
+  "files.readOnlyReview": (original: boolean) =>
+    `The file will belong to root. The program can't change it and may fail to start if it tries. ${original ? "You can restore the original file" : "You can delete the file"} in Files.`,
   "files.passwordReview": "If the file contains a password or key, choose Save as a secret.",
   "files.unknownReview":
     "Without a running replica, Zeabur OSS can't tell whether the image has a file here or whether the path goes through a link.",
