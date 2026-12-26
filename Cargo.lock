@@ -4113,8 +4113,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-identity-api"
-version = "0.3.16"
-source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.16#90d8f34e152d0f64e750ee870aba87edb56d15c3"
+version = "0.4.0"
+source = "git+https://github.com/zeabur-oss/identity?tag=v0.4.0#11359412154685841da1555bf6d1fc6d9186fc4c"
 dependencies = [
  "aws-lc-rs",
  "k8s-openapi",
@@ -4128,8 +4128,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-identity-core"
-version = "0.3.16"
-source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.16#90d8f34e152d0f64e750ee870aba87edb56d15c3"
+version = "0.4.0"
+source = "git+https://github.com/zeabur-oss/identity?tag=v0.4.0#11359412154685841da1555bf6d1fc6d9186fc4c"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",

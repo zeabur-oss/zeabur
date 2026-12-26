@@ -872,6 +872,19 @@ export const DataKind = {
 } as const
 
 /**
+ * Text or base64-encoded file contents.
+ */
+export type FileContent =
+  | {
+      /** UTF-8 text. */
+      text: string
+    }
+  | {
+      /** Binary content in standard base64. */
+      base64: string
+    }
+
+/**
  * The kinds of route object.
  */
 export type RouteKind = (typeof RouteKind)[keyof typeof RouteKind]
@@ -2058,6 +2071,28 @@ export type Change =
       name: string
       op: "data"
     }
+  | {
+      /** The container that reads it. */
+      container: string
+      /** The file's bytes. */
+      content: FileContent
+      op: "keepFile"
+      /** Its absolute path. */
+      path: string
+      /** Keep it in a Secret. */
+      secret: boolean
+      /** The service. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The container that reads it. */
+      container: string
+      op: "stopKeepingFile"
+      /** Its absolute path. */
+      path: string
+      /** The service. */
+      workload: WorkloadRef
+    }
   | (AddDomainChange & {
       op: "addDomain"
     })
@@ -2655,6 +2690,14 @@ export type S3Keys = {
  * `uid` of an object an earlier write makes.
  */
 export type Fill =
+  | {
+      /**
+       * Index in the request.
+       * @minimum 0
+       */
+      change: number
+      type: "keptFile"
+    }
   | {
       type: "deployKey"
     }
@@ -3601,6 +3644,7 @@ export const ProtectionState = {
   works: "works",
   waiting: "waiting",
   stopped: "stopped",
+  notUnderstood: "notUnderstood",
   off: "off",
   unknown: "unknown",
 } as const
@@ -7424,6 +7468,11 @@ export type Mount = {
    */
   claimName?: string | null
   /**
+   * A file kept in Files. True when a replica had a file here before the mount.
+   * @nullable
+   */
+  keptOriginal?: boolean | null
+  /**
    * The volume source kind (`PersistentVolumeClaim`, `ConfigMap`, `Secret`, `Projected`,
    * `DownwardAPI`, `EmptyDir`, `Ephemeral`, `Other`), or `Unknown` when no volume has the
    * mount's name.
@@ -10794,7 +10843,7 @@ export type MemberView = MemberActions & {
   /** `members/<username>`. */
   id: string
   /**
-   * The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
+   * The latest sign-in Zeabur Identity knows of: from stored grants and recorded last use.
    * @nullable
    */
   lastSignInAt?: string | null
@@ -10814,7 +10863,7 @@ export type MemberView = MemberActions & {
   /** Admin or member. */
   role: MemberRole
   /**
-   * Signed-in sessions (grants) that can still renew.
+   * Stored grants, including sessions that can no longer renew.
    * @minimum 0
    */
   sessions: number
@@ -18399,8 +18448,8 @@ export const getRemoveMemberCredentialUrl = (username: string, id: string) => {
 }
 
 /**
- * @summary Removes a member's passkey or linked account. Sessions it started keep renewing until they
-end or are signed out; your own last passkey is refused.
+ * @summary Removes a member's passkey or linked account. Sessions last authenticated with it end at
+once. Issued access tokens work until expiry. Your own last passkey is refused.
  */
 export const removeMemberCredential = async (
   username: string,

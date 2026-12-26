@@ -66,6 +66,8 @@ pub enum ProtectionState {
     Waiting,
     /// It does not run, or stopped.
     Stopped,
+    /// The agents parsed none of the lines they read.
+    NotUnderstood,
     /// The component's settings turn it off.
     Off,
     /// It could not be read.
@@ -209,6 +211,8 @@ struct Metrics {
 struct SourceMetrics {
     #[serde(default)]
     reads: u64,
+    #[serde(default)]
+    parsed: u64,
 }
 
 #[derive(Deserialize)]
@@ -417,16 +421,18 @@ async fn reading(cluster: &dyn Cluster, all: &[Pod]) -> Result<LogReading, ApiEr
         .collect()
         .await;
     let answered = answers.iter().flatten().count();
-    let lines = answers
+    let (lines, understood) = answers
         .iter()
         .flatten()
         .flat_map(|metrics| metrics.acquisition.values())
-        .map(|source| source.reads)
-        .sum();
+        .fold((0, false), |(lines, understood), source| {
+            (lines + source.reads, understood || source.parsed > 0)
+        });
     let state = match lines {
         _ if stopped => ProtectionState::Stopped,
         _ if answered < answers.len() => ProtectionState::Unknown,
         0 => ProtectionState::Waiting,
+        _ if !understood => ProtectionState::NotUnderstood,
         _ => ProtectionState::Works,
     };
     Ok(LogReading {

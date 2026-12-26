@@ -48,7 +48,7 @@ DOMAIN=203.0.113.10.sslip.io
 
 要用自己的網域，例如 `example.com`，把 `zeabur.example.com` 和 `identity.example.com`（或 `*.example.com`）指向 Ingress controller，再設定 `DOMAIN=example.com`。
 
-內建 Zeabur Identity 的簽發者網址預設為 `https://identity.<global.domain>`，可用 `identity.issuer` 自訂。若 Helm 提示設定衝突，請移除 `issuer.url` 或將它設為相同網址。使用外部提供者時，請設定 `identity.enabled: false` 並指定 `issuer.url`。下方的 `--issuer` 也要使用相同網址。
+內建 Zeabur Identity 的簽發者網址預設為 `https://identity.<global.domain>`，可用 `identity.issuer` 自訂。若 Helm 提示設定衝突，請移除 `issuer.url` 或將它設為相同網址。使用外部提供者時，請設定 `identity.enabled: false` 並指定 `issuer.url`。用戶端密碼放在 Namespace `zeabur` 的 Secret 裡，key 是 `client-secret`，再把 `issuer.clientSecret.existingSecret` 設成這個 Secret 的名稱。下方的 `--issuer` 也要使用相同網址。
 
 </Step>
 <Step>
@@ -82,7 +82,7 @@ Zeabur 開源版用 helm-controller 安裝元件，K3s 和 RKE2 都內建。其�
 這一個指令會做完這些事：
 
 - 把 Zeabur 開源版裝進 `zeabur` Namespace，Zeabur Identity 裝進 `zeabur-identity`。
-- 在 Zeabur Identity 註冊 Zeabur 開源版，並把 client secret 存進叢集。實際值不會進入 Helm 的安裝紀錄。
+- 在 Zeabur Identity 註冊 Zeabur 開源版，並把 client secret 存進叢集。
 - 從 Zeabur Catalog 安裝 cert-manager，做法和**叢集** → **元件**相同，並附上 ClusterIssuer `letsencrypt`。`helm install` 結束後由一個 Job 來裝，大約幾分鐘。失敗會重試約 45 分鐘。
 - 新增專案成員用的 ClusterRole 和 Namespace admission policy。chart 不會把成員角色給任何人，登入後由管理員在**成員**設定每個人的權限。
 
@@ -93,7 +93,7 @@ Zeabur 開源版用 helm-controller 安裝元件，K3s 和 RKE2 都內建。其�
 
 ### 建立管理員帳號
 
-打開上一步的連結，建立通行密鑰。安裝完後，憑證可能要等一分鐘。瀏覽器警告憑證有問題時，稍等一下再重新整理。
+打開上一步的連結，按**建立通行密鑰**。安裝完後，憑證可能要等一分鐘。瀏覽器警告憑證有問題時，稍等一下再重新整理。
 
 通行密鑰存好後，頁面會連到 Zeabur 開源版。打開它，用通行密鑰登入。管理員帳號有整個叢集的權限，Zeabur 開源版這邊不用另外設定。
 
@@ -138,7 +138,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 | --- | --- |
 | 瀏覽器打不開 Zeabur 開源版 | 先確認 `kubectl -n zeabur rollout status deployment/zeabur` 成功，再核對 DNS、Ingress class，以及 80 和 443 埠是否開放。 |
 | 瀏覽器警告憑證有問題，好幾分鐘都沒消失 | 執行 `kubectl get certificate -A`。憑證一直沒就緒，通常是 Let's Encrypt 連不到 80 埠，或 sslip.io 網域裡的 IP 不是公開 IP。 |
-| `kubectl -n zeabur get job zeabur-components` 顯示 `Failed` | Zeabur 開源版已經裝好，但後續設定沒有完成。`kubectl -n zeabur logs job/zeabur-components --all-containers` 會顯示原因。記錄說 ClusterRoleBinding was not deleted 時，cert-manager 已經裝好，執行 `kubectl delete clusterrolebinding zeabur-components` 就完成了。其他原因代表 cert-manager 沒裝上，排除原因後[重新執行 `zeabur-components`](#重新執行-zeabur-components)。 |
+| `kubectl -n zeabur get job zeabur-components` 顯示 `Failed` | Zeabur 開源版已經裝好，但後續設定沒有完成。`kubectl -n zeabur logs job/zeabur-components --all-containers` 會顯示原因。記錄說 ClusterRoleBinding was not deleted 時，cert-manager 已經裝好，執行 `kubectl delete clusterrolebinding zeabur-components` 就完成了。其他情況下，查看日誌，確認哪一步失敗，或是安裝是否逾時。排除原因後[重新執行 `zeabur-components`](#重新執行-zeabur-components)。 |
 | `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也沒有 `helm-install-cert-manager` | 叢集沒有在跑 helm-controller。執行 [`helm upgrade` 指令](#讓新服務有公開網址)，把其中的 `--set` 那行換成 `--set helmController.enabled=true`。升級不會執行 `zeabur-components`，所以接著要[重新執行一次](#重新執行-zeabur-components)。 |
 | 在 KubeSolo 上，`kubectl -n kube-system get jobs` 的 `helm-install-` Job 一直是 `Suspended` | KubeSolo 的 admission webhook 會改動每個新的 Job，helm-controller 就把它暫停。用 zeatend 設定的主機已經處理好。其他主機每次啟動 KubeSolo 後，從 MutatingWebhookConfiguration `webhook.kubesolo.io` 的規則拿掉 `jobs`，再刪掉暫停的 Job。 |
 | 叢集已經有 cert-manager | 安裝不會動它。確認叢集有名為 `letsencrypt` 的 ClusterIssuer，或把 `ingress.clusterIssuer`、`identity.ingress.clusterIssuer` 和 `domains.clusterIssuer` 改成你的 ClusterIssuer。 |
@@ -148,7 +148,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 | 新服務就緒，但網址打不開 | 核對應用程式網域的 DNS 和憑證。Zeabur 開源版和服務用的是不同網域，要分別設定。 |
 | 升級後要重新登入 | chart 只執行一個 Zeabur 開源版副本，登入狀態存在記憶體裡。換新副本後要重新登入。 |
 
-表格裡的指令用到 `kubectl` 和 `zeaburctl`，新的 K3s 伺服器上兩個都沒有。在伺服器上，把表格裡的 `kubectl` 寫成 `k3s kubectl`。`zeaburctl` 見[發行檔與驗證](../reference/releases.mdx)。
+在 K3s 伺服器上，可以把表格裡的 `kubectl` 換成 `k3s kubectl`。
 
 Zeabur 開源版自己的 ServiceAccount 不會替登入者讀取叢集，只用來管理 `zeabur-terminals` 裡的 kubectl 終端機副本，以及儲存上次讀到的 Zeabur Catalog 內容，見[安全性](../reference/security.mdx#登入與認證資訊)。
 
@@ -209,6 +209,8 @@ Zeabur 開源版拒絕連線的目標和沒有代理時相同。Registry 或備�
 這個設定不影響提供記錄與指標的 Zeabur Proxy（`proxy.*`）。以 Identity 登入和呼叫 Kubernetes API 都不經過代理。如果代理會檢查 TLS，也要信任代理的 CA，見[信任私有 CA](#信任私有-ca)。
 
 ## 用 GitOps 管理 chart
+
+使用隨附的 Zeabur Identity 時，`helm upgrade` 會先執行 Job 更新 Identity 的 CRD，再更新伺服器。Argo CD 會自行套用 CRD。若你自行套用 YAML，請先套用新版 CRD，再套用 Deployment。若要自行管理 CRD，請設定 `identity.crds.upgrade=false`。
 
 Zeabur 開源版用一把金鑰簽署檢查過的變更，透過 Zeabur Identity 登入時則用一組用戶端密碼。chart 在首次安裝時建立這兩樣，之後用 `helm upgrade` 升級會讀回同一份。Argo CD 或 `helm template` 不連叢集就產生 manifest，每次都會換新的。金鑰換了，已檢查、還沒套用的變更就會失效；用戶端密碼換了，Zeabur 開源版重新啟動前都無法登入。這時先建立固定的金鑰和用戶端密碼：
 

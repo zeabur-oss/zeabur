@@ -230,6 +230,10 @@ The URL must start with `https://`. The catalog only says which charts and image
 
 - The components page reports insufficient permissions: Give the cluster administrator the list of missing permissions shown on the page.
 
+### Make the access log readable for CrowdSec
+
+CrowdSec finds attacks in Traefik's access log and can only read it as JSON. In the values of Traefik's chart, set `accessLog.format` to `json`. In chart versions before v41, the name is `logs.access.format`. If Zeabur OSS installed Traefik, follow [Change a component's values](#change-a-components-values). If K3s or RKE2 installed it, follow [Change settings of built-in components](#change-settings-of-built-in-components).
+
 ### Troubleshoot an installation
 
 The failed step shows the cause and time. Check the current release and ready workloads before trying again. If another tool deployed the release after the failure, check who manages it first. Retrying can overwrite that deployment.

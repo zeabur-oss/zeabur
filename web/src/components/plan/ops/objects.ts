@@ -35,7 +35,15 @@ function sorted<E extends { op: string }>(
 const listOf = (t: Translate, items: string[]) => (items.length > 0 ? t("common.list", items) : "")
 
 export const objectOps: OpsOf<
-  "env" | "data" | "envImport" | "edit" | "create" | "delete" | "copyS3Keys"
+  | "env"
+  | "keepFile"
+  | "stopKeepingFile"
+  | "data"
+  | "envImport"
+  | "edit"
+  | "create"
+  | "delete"
+  | "copyS3Keys"
 > = {
   env: {
     sentence: (t, c, plan) => {
@@ -49,6 +57,14 @@ export const objectOps: OpsOf<
       return t("confirm.env", list(removed), list(added), list(changed), c.workload.name)
     },
     action: (t) => t("action.saveVariables"),
+  },
+  keepFile: {
+    sentence: (t, c) => t("files.keepReview", c.workload.name, c.path),
+    action: (t, c) => t(c.secret ? "files.saveSecret" : "files.keep"),
+  },
+  stopKeepingFile: {
+    sentence: (t, c) => t("files.deleteReview", c.path),
+    action: (t) => t("files.delete"),
   },
   data: {
     sentence: (t, c, plan) => {

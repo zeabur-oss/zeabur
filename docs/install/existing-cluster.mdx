@@ -48,7 +48,7 @@ DOMAIN=203.0.113.10.sslip.io
 
 To use your own domain, such as `example.com`, point `zeabur.example.com` and `identity.example.com`, or `*.example.com`, at the Ingress controller, and set `DOMAIN=example.com`.
 
-With bundled Zeabur Identity, set `identity.issuer` to change the default issuer (`https://identity.<global.domain>`). If Helm reports a conflict, remove `issuer.url` or set it to the same URL. For an external provider, set `identity.enabled: false` and specify `issuer.url`. Use the same URL for `--issuer` below.
+With bundled Zeabur Identity, set `identity.issuer` to change the default issuer (`https://identity.<global.domain>`). If Helm reports a conflict, remove `issuer.url` or set it to the same URL. For an external provider, set `identity.enabled: false` and specify `issuer.url`. Put the client secret in a Secret in the namespace `zeabur`, under the key `client-secret`, and set `issuer.clientSecret.existingSecret` to its name. Use the same URL for `--issuer` below.
 
 </Step>
 <Step>
@@ -82,7 +82,7 @@ Zeabur OSS installs components with helm-controller. K3s and RKE2 run it. On oth
 This one command does all of the following:
 
 - Installs Zeabur OSS in the `zeabur` namespace, and Zeabur Identity in `zeabur-identity`.
-- Registers Zeabur OSS in Zeabur Identity and stores the client secret in the cluster. The value stays out of Helm's release records.
+- Registers Zeabur OSS in Zeabur Identity and stores the client secret in the cluster.
 - Installs cert-manager from Zeabur Catalog, the same way **Cluster** → **Components** does, with the ClusterIssuer `letsencrypt`. A Job does this after `helm install` returns, which takes a few minutes. It retries for about 45 minutes.
 - Adds the ClusterRoles and namespace admission policy for project members. The chart doesn't give the member roles to anyone. After signing in, an admin sets each person's access on **Members**.
 
@@ -93,7 +93,7 @@ When `helm install` finishes, it prints the link that creates the first admin ac
 
 ### Create the admin account
 
-Open the link from the previous step and create a passkey. The certificates can take a minute after the install. If the browser warns about the certificate, wait and reload.
+Open the link from the previous step and click **Create passkey**. The certificates can take a minute after the install. If the browser warns about the certificate, wait and reload.
 
 When the passkey is saved, the page links to Zeabur OSS. Open it and sign in with the passkey. An admin account has full rights over the cluster, with nothing more to set up in Zeabur OSS.
 
@@ -138,7 +138,7 @@ You can list multiple application domains separated by commas; the first is the 
 | --- | --- |
 | The browser can't open Zeabur OSS | Check that `kubectl -n zeabur rollout status deployment/zeabur` succeeds, then check DNS, the Ingress class, and that ports 80 and 443 are open. |
 | The browser warns about the certificate for minutes | Run `kubectl get certificate -A`. A certificate that stays not ready usually means Let's Encrypt can't reach port 80, or the IP address in an sslip.io domain isn't the public one. |
-| `kubectl -n zeabur get job zeabur-components` shows `Failed` | Zeabur OSS is installed, but its setup didn't finish. `kubectl -n zeabur logs job/zeabur-components --all-containers` shows why. If the log says that the ClusterRoleBinding was not deleted, cert-manager is installed: run `kubectl delete clusterrolebinding zeabur-components`, and you are done. Otherwise cert-manager is missing: fix the cause, then [run `zeabur-components` again](#run-zeabur-components-again). |
+| `kubectl -n zeabur get job zeabur-components` shows `Failed` | Zeabur OSS is installed, but its setup didn't finish. `kubectl -n zeabur logs job/zeabur-components --all-containers` shows why. If the log says that the ClusterRoleBinding was not deleted, cert-manager is installed: run `kubectl delete clusterrolebinding zeabur-components`, and you are done. Otherwise, check the log for a failed step or a timeout. Fix the cause, then [run `zeabur-components` again](#run-zeabur-components-again). |
 | `kubectl -n zeabur get job zeabur-components` stays `Running`, and `kubectl -n kube-system get jobs` shows no `helm-install-cert-manager` | The cluster runs no helm-controller. Run the [`helm upgrade` command](#give-new-services-a-public-url) with `--set helmController.enabled=true` in place of its `--set` line, then [run `zeabur-components` again](#run-zeabur-components-again): an upgrade doesn't run it. |
 | On KubeSolo, `kubectl -n kube-system get jobs` shows `helm-install-` Jobs that stay `Suspended` | KubeSolo's admission webhook changes each new Job, so helm-controller suspends it. Hosts that zeatend set up already have the fix. On others, remove `jobs` from the rules of the MutatingWebhookConfiguration `webhook.kubesolo.io` after each KubeSolo start, then delete the suspended Jobs. |
 | The cluster already has cert-manager | The install leaves it as it is. Make sure it has a ClusterIssuer named `letsencrypt`, or set `ingress.clusterIssuer`, `identity.ingress.clusterIssuer` and `domains.clusterIssuer` to yours. |
@@ -148,7 +148,7 @@ You can list multiple application domains separated by commas; the first is the 
 | A new service is ready, but its URL doesn't open | Check the application domain's DNS and certificate. Zeabur OSS and your services use different domains, set up separately. |
 | You have to sign in again after an upgrade | The chart runs one Zeabur OSS replica, and sessions live in memory. A new replica means signing in again. |
 
-The commands in this table use `kubectl` and `zeaburctl`. A new K3s server has neither. On the server, write `k3s kubectl` where the table says `kubectl`. For `zeaburctl`, see [Release files and verification](../reference/releases.mdx).
+On a K3s server, you can use `k3s kubectl` wherever the table says `kubectl`.
 
 Zeabur OSS's own ServiceAccount doesn't read the cluster on behalf of the signed-in person. It only manages the kubectl terminal's replicas in `zeabur-terminals` and stores the last Zeabur Catalog content it read. See [Security](../reference/security.mdx#sign-in-and-credentials).
 
@@ -209,6 +209,8 @@ Zeabur OSS still refuses the same targets as without a proxy. A registry or back
 This setting does not change Zeabur Proxy (`proxy.*`), which serves logs and metrics. Signing in with Identity and requests to the Kubernetes API don't use the proxy. If the proxy inspects TLS, also trust its CA. See [Trust a private CA](#trust-a-private-ca).
 
 ## Manage the chart with GitOps
+
+With the bundled Zeabur Identity chart, `helm upgrade` runs a Job to update Identity’s CRDs before updating the server. Argo CD applies the CRDs itself. If you apply YAML yourself, apply the new CRDs before the Deployment. Set `identity.crds.upgrade=false` if you manage the CRDs yourself.
 
 Zeabur OSS uses a key to sign reviewed changes, and a client secret to sign people in through Zeabur Identity. The chart creates both on the first install and reads them back on subsequent `helm upgrade` runs. Argo CD and `helm template` generate manifests without connecting to the cluster, so they create new ones each time. A new key invalidates changes you reviewed but haven't applied yet, and a new client secret stops sign-in until Zeabur OSS restarts. For these tools, create both first:
 

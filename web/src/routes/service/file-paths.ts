@@ -12,6 +12,9 @@ export function mountOf(mounts: Mount[], path: string): Mount | undefined {
     .reduce<Mount | undefined>((a, m) => (!a || m.path.length > a.path.length ? m : a), undefined)
 }
 
+export const canKeep = (mount: Mount | undefined) =>
+  mount?.kind === "image" || mount?.kind === "emptyDir"
+
 /** Where the files open: a database at its disk, anything else where its program starts. */
 export function startFolder(files: Files, database: boolean): string {
   const folders = files.mounts.filter((m) => !m.file && m.kind !== "image")
