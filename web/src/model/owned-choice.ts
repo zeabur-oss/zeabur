@@ -52,6 +52,10 @@ const rank = (o: ObjectName) => {
   return at === -1 ? order.length : at
 }
 
+/** Why an object stays though the person may choose it. A chosen certificate Secret stays while its
+ * Ingress does; it is still the person's choice. */
+const choosable: string[] = ["notSelected", "usedByRoute", "repositoryOnly"]
+
 /** What the plan offers to delete with the service, in a fixed order whatever is selected:
  * what it deletes with it, and what stays only because it was not chosen. A database or a store
  * offers only disks. */
@@ -65,16 +69,9 @@ export function offeredOf(
   const offered: Offered[] = plan.warnings.flatMap((w): Offered[] => {
     if (w.type === "deletesOwned" && w.target.name === deletion.name)
       return w.objects.filter(offers).map((object) => ({ object, selected: true }))
-    if (w.type === "stays" && w.reason === "repositoryOnly" && offers(w.object))
-      return [{ object: w.object, selected: false, repositoryOnly: true }]
-    // A chosen certificate Secret stays while its Ingress does; it is still the person's choice.
-    if (
-      w.type === "stays" &&
-      (w.reason === "notSelected" || w.reason === "usedByRoute") &&
-      offers(w.object)
-    )
-      return [{ object: w.object, selected: false }]
-    return []
+    if (w.type !== "stays" || !choosable.includes(w.reason) || !offers(w.object)) return []
+    const offer = { object: w.object, selected: false }
+    return [w.reason === "repositoryOnly" ? { ...offer, repositoryOnly: true } : offer]
   })
   if (offered.length === 0) return undefined
   return offered.sort(

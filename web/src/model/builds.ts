@@ -43,6 +43,10 @@ export function buildChoices(service: Service) {
   })
 }
 
+/** Whether a Build makes one of the service's images, known or still to choose. */
+export const isBuilt = (service: Service, builds: readonly Build[]) =>
+  builds.length > 0 || buildChoices(service).length > 0
+
 export type BuildChoice = ReturnType<typeof buildChoices>[number]
 
 /** The regular container a source change builds for: the one that runs the Build's image, or the

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useState, type ComponentProps } from "react"
 import { toast } from "sonner"
 
 import { shownData, unreadWhy, type Schemas, type Problem as ProblemBody } from "@/api/client"
@@ -93,46 +93,70 @@ export function ChooseSource({
   )
 }
 
-function details(t: Translate, build: Build, run: BuildRun | undefined, duplicate: boolean) {
+function LastRun({ run }: { run: BuildRun | undefined }) {
+  const t = useT()
   const at = run?.finishedAt ?? run?.startedAt ?? run?.createdAt
-  const sep = t("common.sep")
   return (
-    <span className="wrap-anywhere">
-      {duplicate ? build.name + sep : null}
-      {build.contextDir ? build.contextDir + sep : null}
+    <>
       {phaseWord(t, run)}
       {at ? (
         <>
-          {sep}
+          {t("common.sep")}
           <Ago iso={at} />
         </>
       ) : null}
-      {duplicate ? null : sep + build.name}
-    </span>
+    </>
   )
 }
 
-function SourceDialog({
+/** The Builds to choose from. Two with the same repository and branch start with their names. */
+function Sources({
   project,
-  service,
-  choice,
-  rebuild,
-  close,
-}: Props & { rebuild: boolean; close: () => void }) {
+  candidates,
+  ...group
+}: { project: string; candidates: string[] } & ComponentProps<typeof RadioGroup>) {
   const t = useT()
-  const [selected, select] = useState("")
-  const [yaml, showYaml] = useState(false)
+  const sep = t("common.sep")
   const query = useQuery(buildsQuery(project))
   const data = shownData(query)
-  const builds = data?.builds.filter((b) => choice.candidates.includes(b.name)) ?? []
-  const runs = listItems(data?.runs) ?? []
+  const error = unreadWhy(query)
+  if (!data) return error ? <Problem error={error} /> : null
+  const runs = listItems(data.runs) ?? []
+  const builds = data.builds.filter((b) => candidates.includes(b.name))
+  return (
+    <RadioGroup {...group}>
+      {builds.map((build) => {
+        const text = label(t, build)
+        const duplicate = builds.some((b) => b !== build && label(t, b) === text)
+        return (
+          <RadioOption
+            key={build.name}
+            value={build.name}
+            label={<span className="wrap-anywhere">{text}</span>}
+            description={
+              <span className="wrap-anywhere">
+                {duplicate ? build.name + sep : null}
+                {build.contextDir ? build.contextDir + sep : null}
+                <LastRun run={runsOf(runs, build)[0]} />
+                {duplicate ? null : sep + build.name}
+              </span>
+            }
+          />
+        )
+      })}
+    </RadioGroup>
+  )
+}
+
+/** The plan of the choice, made as soon as a Build is selected; the dialog is its review. */
+function useChoice({ project, service, choice, rebuild, close }: DialogProps, selected: string) {
+  const t = useT()
   const workload = { kind: service.kind, name: service.name }
   const changes: Schemas.Change[] = [
     { op: "chooseBuild", workload, container: choice.container, build: selected },
   ]
   if (rebuild) changes.push({ op: "rebuild", build: selected })
   const plan = useQuery({ ...projectPlanQuery(project, { changes }), enabled: !!selected })
-  const error = unreadWhy(query) ?? unreadWhy(plan)
   const save = useMutation<void, ProblemBody, Schemas.PlanResponse>({
     mutationFn: async (reviewed) => {
       const result = await applyPlan(project, changes, reviewed)
@@ -144,17 +168,24 @@ function SourceDialog({
       close()
     },
   })
+  return { plan, save, ready: !plan.isFetching && !save.isPending ? plan.data : undefined }
+}
+
+type DialogProps = Props & { rebuild: boolean; close: () => void }
+
+function SourceDialog(props: DialogProps) {
+  const { project, service, choice, rebuild, close } = props
+  const t = useT()
+  const [selected, select] = useState("")
+  const [yaml, showYaml] = useState(false)
+  const { plan, save, ready } = useChoice(props, selected)
+  const error = unreadWhy(plan)
   const title = t(
     "builds.chooseTitle",
     service.containers.length > 1 ? choice.container : service.name,
   )
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!next && !save.isPending) close()
-      }}
-    >
+    <Dialog open onOpenChange={(next) => !next && !save.isPending && close()}>
       <DialogContent>
         <DialogHeader closeLabel={t("common.close")}>
           <DialogTitle>{title}</DialogTitle>
@@ -164,7 +195,9 @@ function SourceDialog({
           {yaml && plan.data ? (
             plannedObjects(plan.data.objects)
           ) : (
-            <RadioGroup
+            <Sources
+              project={project}
+              candidates={choice.candidates}
               aria-label={title}
               value={selected}
               disabled={save.isPending}
@@ -172,20 +205,7 @@ function SourceDialog({
                 select(String(value))
                 save.reset()
               }}
-            >
-              {builds.map((build) => {
-                const text = label(t, build)
-                const duplicate = builds.some((b) => b !== build && label(t, b) === text)
-                return (
-                  <RadioOption
-                    key={build.name}
-                    value={build.name}
-                    label={<span className="wrap-anywhere">{text}</span>}
-                    description={details(t, build, runsOf(runs, build)[0], duplicate)}
-                  />
-                )
-              })}
-            </RadioGroup>
+            />
           )}
           {error ? <Problem error={error} /> : null}
           {save.error ? <Problem problem={save.error} /> : null}
@@ -200,11 +220,7 @@ function SourceDialog({
           >
             {t(yaml ? "describe.describe" : "tab.yaml")}
           </Button>
-          <Button
-            size="sm"
-            disabled={!plan.data || plan.isFetching || save.isPending}
-            onClick={() => plan.data && save.mutate(plan.data)}
-          >
+          <Button size="sm" disabled={!ready} onClick={() => ready && save.mutate(ready)}>
             {t(rebuild ? "builds.useRebuild" : "builds.useSource")}
           </Button>
         </DialogFooter>
