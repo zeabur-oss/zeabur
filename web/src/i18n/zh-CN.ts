@@ -4355,8 +4355,7 @@ export const zhCN: Messages = {
   "dbBackups.runUnread": "无法读取这条备份，无法确认是否成功。",
   "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
   "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
-  "dbBackups.placeUntilNext":
-    "备份之后改过备份设置。下一次备份完成后，才能确认这个备份能不能还原。",
+  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这个备份能否还原。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
