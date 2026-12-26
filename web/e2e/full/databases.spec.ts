@@ -478,6 +478,8 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.goto(
         `/projects/${encodeURIComponent(project)}/services/Deployment/${service}?tab=variables`,
       )
+      // The row moves into its group once the databases are read, and an open menu would close.
+      await expect(developer.getByRole("main")).toContainText(`From database ${db.name}`)
       await developer.getByRole("button", { name: `Actions for ${db.variable}` }).click()
       await developer.getByRole("menuitem", { name: "Disconnect" }).click()
       const title = `Disconnect ${service} from ${db.name}`
