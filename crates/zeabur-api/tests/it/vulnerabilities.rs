@@ -82,6 +82,13 @@ mod tests {
                                 "name": "web", "uid": "u-web", "controller": true}]}})
     }
 
+    /// The version `7d9f8c` of `deployment`.
+    fn version_of(deployment: &str) -> Value {
+        let mut version = replica_set(&format!("{deployment}-7d9f8c"), "1");
+        version["metadata"]["ownerReferences"][0]["name"] = json!(deployment);
+        version
+    }
+
     /// A report on `container` of the workload `of`, with `findings` as `(severity, package)`.
     fn report(of: (&str, &str), container: &str, findings: &[(&str, &str)]) -> Value {
         let (kind, name) = of;
@@ -273,6 +280,8 @@ mod tests {
         let cluster = cluster(vec![
             deployment("web"),
             deployment("worker"),
+            version_of("web"),
+            version_of("worker"),
             replica_set("web-1", "1"),
             report(("ReplicaSet", "web-1"), "web", &[("HIGH", "zlib")]),
             falco(&[
@@ -319,9 +328,10 @@ mod tests {
         let pod = |name: &str, by| owned("v1", "Pod", name, by);
         let alone = json!({"apiVersion": "v1", "kind": "Pod",
                            "metadata": {"name": "web-7d9f8c-alone", "namespace": "shop"}});
+        // The Job `web-migrate` is gone, and so is the pod `web-7d9f8c-x2x4z`.
         let of = json!({"batch": "CronJob/nightly", "one": "Deployment/web",
                         "web-7d9f8c-alone": null, "web-7d9f8c-x2x4z": "Deployment/web",
-                        "web-7d9f8c-zzzzz": null});
+                        "web-7d9f8c-zzzzz": null, "web-migrate-x2x4z": null});
         let alerts: Vec<_> = of.as_object().unwrap().keys().cloned().collect();
         let alerts: Vec<_> = alerts
             .iter()
@@ -329,6 +339,7 @@ mod tests {
             .collect();
         let cluster = cluster(vec![
             deployment("web"),
+            version_of("web"),
             json!({"apiVersion": "batch/v1", "kind": "CronJob",
                    "metadata": {"name": "nightly", "namespace": "shop"}}),
             owned("batch/v1", "Job", "by-hand", ("CronJob", "nightly")),
@@ -367,6 +378,21 @@ mod tests {
         assert_eq!(Value::Object(found), of, "{body}");
     }
 
+    /// Without the names of the versions, a pod that is gone is of no service, and the answer says
+    /// what is missing.
+    #[tokio::test]
+    async fn a_pod_that_is_gone_is_not_guessed_when_the_versions_cannot_be_read() {
+        let cluster = cluster(vec![
+            deployment("web"),
+            version_of("web"),
+            falco(&[("web-7d9f8c-x2x4z", "low", "sh")]),
+        ]);
+        cluster.update(|s| s.forbidden_in_namespaces = ["replicasets.apps".to_owned()].into());
+        let body = get(&cluster, "/api/v1/projects/shop/alerts").await;
+        assert!(body["items"][0].get("workload").is_none(), "{body}");
+        assert_eq!(body["errors"][0]["code"], 403, "{body}");
+    }
+
     /// Nobody can mark an alert as seen, so one of last year does not stay the first thing to do.
     #[tokio::test]
     async fn an_old_alert_comes_after_what_is_wrong_now() {
@@ -374,6 +400,7 @@ mod tests {
         old["results"][0]["timestamp"] = json!({"seconds": 1_730_000_000});
         let cluster = cluster(vec![
             deployment("worker"),
+            version_of("worker"),
             old,
             report(("StatefulSet", "db"), "db", &[("HIGH", "zlib")]),
         ]);

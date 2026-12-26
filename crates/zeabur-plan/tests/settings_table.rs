@@ -257,7 +257,6 @@ mod tests {
                     "readinessProbe": {
                         "httpGet": {
                             "path": "/healthz", "port": "https", "scheme": "HTTPS",
-                            "host": "web.example.com",
                             "httpHeaders": [{"name": "X-Check", "value": "zeabur"}]
                         },
                         "initialDelaySeconds": 60, "periodSeconds": 15, "timeoutSeconds": 5,
