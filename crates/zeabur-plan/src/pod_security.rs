@@ -232,16 +232,12 @@ fn breaks_level(
     left: &[Violation],
     one_container: bool,
 ) -> PlanError {
-    let settings = left
-        .iter()
-        .map(
-            |v| match v.setting.container.as_ref().filter(|_| !one_container) {
-                Some(container) => format!("{} ({container})", v.setting),
-                None => v.setting.to_string(),
-            },
-        )
-        .collect::<Vec<_>>()
-        .join(", ");
+    let named = |v: &Violation| {
+        let container = v.setting.container.as_ref().filter(|_| !one_container);
+        let of = container.map_or_else(String::new, |name| format!(" ({name})"));
+        format!("{}{of}", v.setting)
+    };
+    let settings = left.iter().map(named).collect::<Vec<_>>().join(", ");
     let name = if profile == PodSecurityLevel::Restricted {
         "Strict"
     } else {
