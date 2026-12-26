@@ -599,8 +599,23 @@ pub(crate) async fn list_labelled(
     namespace: Option<&str>,
     selector: &str,
 ) -> Result<Vec<ObjectMeta>, ClusterError> {
+    selected_metadata(
+        client,
+        resource,
+        namespace,
+        &ListParams::default().labels(selector),
+    )
+    .await
+}
+
+pub(crate) async fn selected_metadata(
+    client: &kube::Client,
+    resource: &ResourceRef,
+    namespace: Option<&str>,
+    params: &ListParams,
+) -> Result<Vec<ObjectMeta>, ClusterError> {
     let list = api(client, resource, namespace)
-        .list_metadata(&ListParams::default().labels(selector))
+        .list_metadata(params)
         .await?;
     Ok(list
         .items

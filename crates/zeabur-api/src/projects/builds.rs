@@ -496,9 +496,14 @@ async fn read(
         None
     } else {
         match crate::cluster::modules::read_in(cluster, &CLUSTER_BUILDERS, None).await? {
-            Reading::Objects(objects) => {
-                zeabur_builder::agent_builder(&zeabur_modules::try_parsed_all(&objects)?)
-            }
+            Reading::Objects(objects) => objects
+                .iter()
+                .find(|o| {
+                    o.metadata.name.as_deref() == Some(zeabur_builder::AGENT)
+                        && o.data["spec"]["type"] == "agent"
+                })
+                .map(zeabur_builder::read_agent)
+                .transpose()?,
             Reading::NotInstalled(_) | Reading::Refused(_) => None,
         }
     };

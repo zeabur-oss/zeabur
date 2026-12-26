@@ -302,6 +302,16 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.list_metadata(resource, namespace)
     }
 
+    fn named_metadata<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        name: &'a str,
+    ) -> Answer<'a, Vec<ObjectMeta>> {
+        self.note(scoped("named_metadata", resource, namespace));
+        self.inner.named_metadata(resource, namespace, name)
+    }
+
     fn list_served_metadata<'a>(
         &'a self,
         resource: &'a ResourceRef,

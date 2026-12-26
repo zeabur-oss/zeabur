@@ -814,14 +814,16 @@ fn outside_keys() -> Vec<DynamicObject> {
     ]
 }
 
-/// The `agent` builder, ready, signing in with the key in each project's Secret `model`.
+use zeabur_api::cluster::ai_builder::{LABEL as AI_LABEL, SECRET as AI_SECRET};
+
+/// The AI builder, set up for blog.
 fn agent_builder() -> DynamicObject {
     serde_json::from_value(json!({
         "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
-        "metadata": {"name": "agent"},
-        "spec": {"type": "agent", "agent": {"image": "ghcr.io/zeabur-oss/builder-job:v0.3.2",
+        "metadata": {"name": "agent", "resourceVersion": "1"},
+        "spec": {"type": "agent", "agent": {
             "model": {"provider": "anthropic", "model": "claude-sonnet-5-5",
-            "auth": {"type": "apiKey", "apiKey": {"name": "model", "key": "api-key"}}}},
+            "auth": {"type": "apiKey", "apiKey": {"name": AI_SECRET, "key": "api-key"}}}},
             "frontend": {"type": "dockerfile.v0"}},
         "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready",
             "lastTransitionTime": "2026-10-23T08:00:00Z"}]}
@@ -5223,6 +5225,12 @@ async fn main() -> std::io::Result<()> {
         maintenance(s);
         storage(s);
         s3_destinations(s);
+        if let Some(blog) = s.objects.get_mut("blog") {
+            blog.secrets.push(SecretSummary {
+                secret: from(json!({"metadata":{"name":AI_SECRET,"namespace":"blog","resourceVersion":"1","labels":{AI_LABEL:"true"}},"type":"Opaque"})),
+                key_count: 1,
+            });
+        }
         crowdsec(s);
         // A debug container's patch tests the pod's uid.
         for (namespace, objects) in &mut s.objects {
@@ -5636,9 +5644,8 @@ mod tests {
 
     #[test]
     fn the_agent_builder_reads_as_its_definition() {
-        let builders =
-            zeabur_modules::try_parsed_all(&[agent_builder()]).expect("a ClusterBuilder");
-        let agent = zeabur_modules::zeabur_builder::agent_builder(&builders).expect("the agent");
+        let agent =
+            zeabur_modules::zeabur_builder::read_agent(&agent_builder()).expect("the agent");
         assert_eq!(agent.health, zeabur_model::Health::Ok);
     }
 
