@@ -34,10 +34,6 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::TypeMeta;
-#[expect(
-    clippy::disallowed_types,
-    reason = "a module reads any kind through the generic list path"
-)]
 use zeabur_kube::{DynamicObject, Listed};
 use zeabur_model::kernel::names::LABEL_DATABASE;
 
