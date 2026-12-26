@@ -268,7 +268,7 @@ mod tests {
                         "limits": {"cpu": "1", "memory": "256Mi", "ephemeral-storage": "2Gi"},
                         "claims": [{"name": "device"}]
                     },
-                    "securityContext": {"runAsUser": 1234, "capabilities": {"add": ["NET_ADMIN"]}},
+                    "securityContext": {"runAsUser": 1234, "capabilities": {"add": ["NET_BIND_SERVICE"]}},
                     "lifecycle": {"preStop": {"exec": {"command": ["sleep", "5"]}}}
                 }, {"name": "side", "image": "example/side:1"}]
             }
