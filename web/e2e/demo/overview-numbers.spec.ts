@@ -168,8 +168,8 @@ test.describe("without a metrics store, the site answers", () => {
 
   test("502, which visitors see", async ({ page }) => {
     await page.goto("/projects/analytics/services/Deployment/dashboard")
-    await expect(place(page, "Site")).toContainText("HTTP 502")
-    await expect(place(page, "Site")).toContainText("Visitors see an error page")
+    await expect(place(page, "Website")).toContainText("HTTP 502")
+    await expect(place(page, "Website")).toContainText("Visitors see an error page")
   })
 
   test("nothing in time, which says only that the cluster couldn't reach it", async ({ page }) => {
