@@ -394,6 +394,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pasted_policies_have_the_same_risk_as_objects() {
+        let app = app(&cluster());
+        for (spec, risk) in [
+            (
+                json!({"podSelector": {}}),
+                json!({"level": "high", "reasons": [{"reason": "isolates"}]}),
+            ),
+            (
+                json!({"podSelector": {}, "ingress": [{}]}),
+                json!({"level": "normal", "reasons": []}),
+            ),
+        ] {
+            let policy = json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+                "metadata": {"name": "web"}, "spec": spec});
+            for change in [
+                json!({"op": "create", "object": policy}),
+                json!({"op": "create", "yaml": serde_saphyr::to_string(&policy).unwrap()}),
+            ] {
+                let planned = plan(&app, &json!({"changes": [change]})).await;
+                assert_eq!(planned.get("risk"), Some(&risk), "{change}");
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_ready_made_network_policy_is_created_once() {
         let cluster = cluster();
         let app = app(&cluster);
@@ -1985,6 +2010,52 @@ mod tests {
             app,
             "/api/v1/projects/shop/apply",
             &apply_body(&request["changes"], &planned),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(deleted_names(&cluster), Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_build_secret_shared_after_review_is_kept() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "builder.zeabur.com",
+                "v1alpha1",
+                "builds",
+                "Build",
+                true,
+            ));
+            s.dynamic.push(serde_json::from_value(json!({
+                "apiVersion":"builder.zeabur.com/v1alpha1", "kind":"Build",
+                "metadata":{"name":"web","namespace":"shop","uid":"u-web","resourceVersion":"4"},
+                "spec":{"builderRef":"dockerfile","output":{"image":"example/app"},
+                    "source":{"type":"git","git":{"url":"git@github.com:acme/web.git",
+                        "credentialsRef":{"name":"web-git"}}}}
+            })).unwrap());
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.secrets.push(zeabur_kube::SecretSummary {
+                secret: serde_json::from_value(json!({
+                    "metadata":{"name":"web-git","namespace":"shop","uid":"u-git","resourceVersion":"5"}
+                })).unwrap(),
+                key_count: 1,
+            });
+        });
+        let app = app(&cluster);
+        let changes = json!([{"op":"removeBuild","workload":{"kind":"Deployment","name":"web"}}]);
+        let planned = plan(&app, &json!({"changes":changes})).await;
+        assert!(planned_names(&planned).contains(&"web-git"), "{planned}");
+        cluster.update(|s| {
+            let mut other = s.dynamic[0].clone();
+            other.metadata.name = Some("worker".into());
+            other.metadata.uid = Some("u-worker".into());
+            s.dynamic.push(other);
+        });
+        let (status, problem) = post(
+            app,
+            "/api/v1/projects/shop/apply",
+            &apply_body(&changes, &planned),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");

@@ -10,6 +10,11 @@ export const accountQuery = queryOptions({
   queryFn: async ({ signal }) => await zeabur.getAccount({ signal }),
 })
 
+export const clusterAdminQuery = queryOptions({
+  queryKey: ["account", "cluster-admin"],
+  queryFn: async ({ signal }) => await zeabur.getClusterAdmin({ signal }),
+})
+
 export const membersQuery = queryOptions({
   queryKey: ["members"],
   queryFn: async ({ signal }) => await zeabur.listMembers({ signal }),

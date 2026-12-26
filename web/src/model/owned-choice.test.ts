@@ -33,6 +33,15 @@ const warnings: Schemas.PlanWarning[] = [
 ]
 
 describe("offeredOf", () => {
+  it("offers a repository match without choosing it", () => {
+    const object = { kind: "Build", name: "other" }
+    const offered = offeredOf([deletion], {
+      warnings: [{ type: "stays", reason: "repositoryOnly", object }],
+    })
+    expect(offered).toEqual([{ object, selected: false, repositoryOnly: true }])
+    expect(asChosen(offered, [object])).toEqual([{ object, selected: true, repositoryOnly: true }])
+  })
+
   it("lists what goes and what was not chosen, routes first and claims last", () => {
     expect(offeredOf([deletion], { warnings })).toEqual([
       { object: { kind: "Ingress", name: "web" }, selected: true },

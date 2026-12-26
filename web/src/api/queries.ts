@@ -6,7 +6,7 @@ import {
   type QueryKey,
 } from "@tanstack/react-query"
 
-import { ApiError, isUnreachable, type Schemas } from "@/api/client"
+import { ApiError, isStatus, isUnreachable, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 
 /** `setTimeout` fires at once for a delay above 2^31 - 1 ms. */
@@ -72,6 +72,7 @@ const changed = new Map<string, number>()
 export const projectChanged = (project: string) => {
   changed.set(project, Date.now())
   void refresh(clusterDisksQuery)
+  void refresh(backupProjectsQuery)
   return refreshProject(project)
 }
 
@@ -153,6 +154,20 @@ export const projectsQuery = queryOptions({
   queryKey: ["projects"],
   queryFn: async ({ signal }) => await zeabur.listProjects({ signal }),
 })
+
+export const projectNamesQuery = queryOptions({
+  queryKey: ["projects", "names"],
+  queryFn: async ({ signal }) => await zeabur.listProjectNames({ signal }),
+})
+
+/** The role can go before the namespace. Only then do we need the project list. */
+export const deletionFallbackQuery = (error: Error | null) =>
+  queryOptions({
+    ...projectNamesQuery,
+    enabled: !!error && !isStatus(error, 404),
+    staleTime: 0,
+    refetchInterval: POLL,
+  })
 
 /** What every project uses now, for the projects page: one read, when the page opens. */
 export const projectsUsageQuery = queryOptions({
@@ -295,6 +310,28 @@ export const volumeRestoresQuery = (project: string, claim: string) =>
         query,
         query.state.data?.restores.some((restore) => restore.outcome === "running"),
         query.state.data?.errors,
+      ),
+  })
+
+/** The disks on the backups page share K8up's lists and the project's StatefulSets. */
+export const projectVolumeRestoresQuery = (project: string, claims: string[]) =>
+  queryOptions({
+    queryKey: ["project", project, "volume-restores", claims],
+    enabled: claims.length > 0,
+    queryFn: async ({ signal }) => {
+      const reads = objectLists(claims).map((names) =>
+        zeabur.listVolumeRestores(project, { claims: names }, { signal }),
+      )
+      return (await Promise.all(reads)).flatMap(({ items }) => items)
+    },
+    select: (items) => new Map(items.map(({ claim, read }) => [claim, read])),
+    refetchInterval: (query) =>
+      soon(
+        query,
+        query.state.data?.some(({ read }) =>
+          read.restores.some((restore) => restore.outcome === "running"),
+        ),
+        query.state.data?.flatMap(({ read }) => read.errors),
       ),
   })
 
@@ -552,15 +589,22 @@ export async function applyStoreFence(name: string, plan: Schemas.StoreFencePlan
 export const clusterBackupsQuery = queryOptions({
   queryKey: ["cluster", "backups"],
   queryFn: async ({ signal }) => await zeabur.getClusterBackups({ signal }),
-  refetchInterval: CLUSTER_POLL,
+  refetchOnWindowFocus: "always",
+  refetchInterval: ({ state: { data } }) =>
+    !!data &&
+    [data.backups, data.restores].some(
+      (list) => "items" in list && list.items.some((run) => run.outcome === "running"),
+    ) &&
+    CLUSTER_POLL,
   retryOnMount: false,
 })
 
-/** Every project as the backups hold it. Polled slowly: it reads each project. */
+/** Every project as the backups hold it. */
 export const backupProjectsQuery = queryOptions({
   queryKey: ["cluster", "backups", "projects"],
   queryFn: async ({ signal }) => await zeabur.listClusterBackupProjects({ signal }),
-  refetchInterval: 60_000,
+  refetchOnWindowFocus: "always",
+  refetchInterval: (query) => !!query.state.data?.running && 60_000,
 })
 
 export const clusterBackupsPlanQuery = (request: Schemas.BackupsPlanRequest) =>
@@ -896,6 +940,14 @@ export const clusterProblemsQuery = queryOptions({
   refetchOnWindowFocus: "always",
 })
 
+/** Only an unready server or one with a reported problem can have affected services. */
+export const serverProblemsQuery = (node: Pick<Schemas.NodeView, "conditions">, problem: boolean) =>
+  queryOptions({
+    ...clusterProblemsQuery,
+    enabled:
+      problem || node.conditions.find((condition) => condition.type === "Ready")?.status !== "True",
+  })
+
 /** Same origin, so EventSource sends the cookie. */
 export function followUrl(project: string, pod: string, options: LogOptions): string {
   return zeabur.getFollowPodLogsUrl(project, pod, {
@@ -914,10 +966,16 @@ export const buildsQuery = (project: string) =>
   })
 
 /** `phase` is in the key, so a run that finishes between two polls reads its final phases once. */
-export const buildPhasesQuery = (project: string, run: string, phase: string | null | undefined) =>
+export const buildPhasesQuery = (
+  project: string,
+  run: string,
+  phase: string | null | undefined,
+  finished: boolean,
+) =>
   queryOptions({
     queryKey: ["project", project, "builds", run, "phases", phase],
     queryFn: async ({ signal }) => await zeabur.getBuildRunPhases(project, run, { signal }),
+    refetchInterval: (query) => !finished && soon(query, true, [], 3_000),
   })
 
 export const backupsQuery = (project: string) =>
@@ -1006,9 +1064,10 @@ export const usageQuery = (project: string) =>
     refetchInterval: 15_000,
   })
 
-/** What the Vertical Pod Autoscaler's recommender suggests for the project's services. */
-export const uptimeQuery = (project: string, url: string[]) =>
+/** The current uptime checks of the visible domains. */
+export const uptimeQuery = (project: string, url: string[], shown: boolean) =>
   queryOptions({
+    enabled: shown,
     queryKey: ["project", project, "uptime", url],
     queryFn: async ({ signal }) => await zeabur.getProjectUptime(project, { url }, { signal }),
     // One check a minute.
@@ -1017,8 +1076,14 @@ export const uptimeQuery = (project: string, url: string[]) =>
   })
 
 /** What the regular check of one URL measured over a range. */
-export const uptimeHistoryQuery = (project: string, url: string, range: "24h" | "7d") =>
+export const uptimeHistoryQuery = (
+  project: string,
+  url: string,
+  range: "24h" | "7d",
+  shown: boolean,
+) =>
   queryOptions({
+    enabled: shown,
     queryKey: ["project", project, "uptime-history", url, range],
     queryFn: async ({ signal }) =>
       await zeabur.getDomainUptimeHistory(project, { url, range }, { signal }),

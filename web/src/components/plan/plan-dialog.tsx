@@ -1011,6 +1011,7 @@ function staysSentence(
     routesElsewhere: () => t("warn.staysRoute", object),
     controlled: () => t("warn.staysControlled", object, owner),
     managed: () => t("warn.staysManaged", object, warning.tool ?? ""),
+    repositoryOnly: () => [object, t("builds.alsoPushes")].join(t("common.sep")),
     notSelected: () => t("warn.staysNotSelected", object),
     usedByDatabase: () => t("warn.staysDatabase", object, warning.database ?? ""),
     usedByRoute: () => t("warn.staysRouteUses", object, owner),

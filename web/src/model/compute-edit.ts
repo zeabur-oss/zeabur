@@ -1,6 +1,6 @@
 // A service's replicas and each container's CPU and memory as typed, and the changes that save them.
 import type { Schemas } from "@/api/client"
-import { aboveLimit, isAmount, type Dimension } from "@/lib/amount"
+import { aboveLimit, isAmount, parseAmount, type Dimension } from "@/lib/amount"
 import type { Service } from "@/model/service"
 import type { TypedAmounts } from "@/model/usage-warning"
 
@@ -49,9 +49,22 @@ export function amountProblem(amounts: TypedAmounts, key: AmountKey): ComputePro
   return undefined
 }
 
-export const computeValid = ({ replicas, containers }: Compute) =>
+export const exceededMemoryMax = (limit: string, before?: string, maximum?: number) =>
+  limit !== before && maximum !== undefined && (parseAmount(limit, "bytes") ?? 0) > maximum
+    ? maximum
+    : undefined
+
+export const computeValid = (
+  { replicas, containers }: Compute,
+  maximum?: number,
+  before?: Compute,
+) =>
   (replicas === undefined || !replicasProblem(replicas)) &&
-  containers.every((c) => amountKeys.every((key) => !amountProblem(c, key)))
+  containers.every(
+    (c, i) =>
+      amountKeys.every((key) => !amountProblem(c, key)) &&
+      exceededMemoryMax(c.memoryLimit, before?.containers[i]?.memoryLimit, maximum) === undefined,
+  )
 
 const boundOf = {
   cpuRequest: ["requests", "cpu"],

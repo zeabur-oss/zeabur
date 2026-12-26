@@ -183,7 +183,8 @@ function Change({ entry, changed }: { entry: Entry; changed: Changed }) {
   const write = useSentence()
   const { locale } = useI18n()
   const time = new Intl.DateTimeFormat(locale, {
-    hour: "numeric",
+    hour: "2-digit",
+    hourCycle: "h23",
     minute: "2-digit",
     timeZone: shownZone(),
   }).format(new Date(entry.at))

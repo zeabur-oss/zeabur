@@ -113,10 +113,9 @@ test.describe("with Longhorn", () => {
   })
 
   test("readers see who can change the setting", async ({ page }) => {
-    await page.route("**/api/v1/account", async (route) => {
-      const response = await route.fetch()
-      await route.fulfill({ response, json: { ...(await response.json()), clusterAdmin: false } })
-    })
+    await page.route("**/api/v1/account/cluster-admin", (route) =>
+      route.fulfill({ json: { allowed: false } }),
+    )
     await page.goto("/cluster")
     const section = page.getByRole("region", { name: "Suggestions" })
     await expect(section).toContainText("1 → 2")
@@ -180,5 +179,32 @@ test("a refused suggestion read stays visible without findings", async ({ page }
     route.fulfill({ json: { items: [], errors } }),
   )
   await page.goto("/cluster")
-  await expect(page.getByRole("region", { name: "Suggestions" })).toContainText("helmchartconfigs")
+  await expect(page.getByRole("region", { name: "Suggestions" })).toContainText(
+    "cluster component settings",
+  )
+})
+
+test("project usage tells a failed read from an empty sample", async ({ page }) => {
+  let code = 500
+  await page.route("**/api/v1/projects/analytics/usage", async (route) => {
+    if (code === 500) return route.fulfill({ status: 500, json: {} })
+    const pods = code
+      ? { error: { code, reason: "Unavailable", message: "No metrics" } }
+      : { items: [] }
+    await route.fulfill({ json: { pods } })
+  })
+  for (const [status, text] of [
+    [500, "Couldn't read usage"],
+    [403, "You don't have permission to view usage"],
+    [404, "Metrics Server isn't installed"],
+    [503, "Couldn't read usage"],
+    [0, "No sample"],
+  ] as const) {
+    code = status
+    await page.goto("/cluster")
+    const usage = page.getByRole("region", { name: "Project usage" })
+    await usage.getByRole("button", { name: "Services of analytics" }).click()
+    await expect(usage).toContainText(text)
+    if (status) await expect(usage).not.toContainText("No sample")
+  }
 })

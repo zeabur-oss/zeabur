@@ -277,3 +277,47 @@ test("a label of another server is added with one click, and removed", async ({ 
   await drawer.getByRole("button", { name: "Save labels" }).click()
   await expect(settings).toContainText("No labels.")
 })
+
+test("a disconnected server shows last measurements and unclassified services when it can't list projects", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/nodes", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const json = await response.json()
+    const node = json.items.find((n: { name: string }) => n.name === "vps-1")
+    node.conditions = [{ type: "Ready", status: "Unknown" }]
+    node.issues = [{ kind: "notReady", health: "fail" }]
+    await route.fulfill({ response, json })
+  })
+  let pods = true
+  await page.route("**/api/v1/cluster/nodes/vps-1/services", async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.errors = (pods ? ["namespaces"] : ["namespaces", "pods"]).map((kind) => ({
+      code: 403,
+      reason: "Forbidden",
+      message: kind,
+      details: { kind },
+    }))
+    if (pods) for (const item of json.items) item.project = false
+    else {
+      json.items = []
+      json.podScan = "unreadable"
+    }
+    await route.fulfill({ response, json })
+  })
+  await page.goto("/cluster/servers/vps-1")
+  const services = page.getByRole("region", { name: "Services assigned to this server" })
+  await expect(
+    page.getByText("Usage shows the last measurements this server reported."),
+  ).toBeVisible()
+  await services.getByRole("button", { name: /more$/ }).click()
+  await expect(services.getByText("geoip", { exact: true })).toBeVisible()
+  await expect(services).toContainText("the projects that services belong to")
+  await expect(services).not.toContainText(/No project services|outside projects/)
+  pods = false
+  await page.reload()
+  await expect(services).toContainText("needs more permissions")
+  await expect(services).not.toContainText(/No project services|Only services from projects/)
+})

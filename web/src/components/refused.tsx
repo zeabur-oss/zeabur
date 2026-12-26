@@ -10,7 +10,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { EmptyPage } from "@/components/empty-page"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { fixes } from "@/i18n/en-fixes"
 import { invalidText, isRefused, resourceOf, unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
@@ -175,31 +175,53 @@ function Details({ rules, sentences, status, children }: RefusalDetails) {
   )
 }
 
-const resourceNames: Record<string, string> = {
-  secrets: "Secrets",
-  configmaps: "ConfigMaps",
-  persistentvolumeclaims: "PersistentVolumeClaims",
-  services: "Services",
-  nodes: "Nodes",
-  "ingresses.networking.k8s.io": "Ingresses",
-  "httproutes.gateway.networking.k8s.io": "HTTPRoutes",
-  "networkpolicies.networking.k8s.io": "NetworkPolicies",
-  "deployments.apps": "Deployments",
-  "statefulsets.apps": "StatefulSets",
-  "daemonsets.apps": "DaemonSets",
-  "jobs.batch": "Jobs",
-  "cronjobs.batch": "CronJobs",
-  pods: "Pods",
-  "poddisruptionbudgets.policy": "PodDisruptionBudgets",
-  persistentvolumes: "PersistentVolumes",
-  namespaces: "Namespaces",
-  "storageclasses.storage.k8s.io": "StorageClasses",
-  "scaledjobs.keda.sh": "ScaledJobs",
-  "events.events.k8s.io": "Events",
-  "policyreports.wgpolicyk8s.io": "PolicyReports",
-  "vulnerabilityreports.aquasecurity.github.io": "VulnerabilityReports",
-  "exposedsecretreports.aquasecurity.github.io": "ExposedSecretReports",
-}
+const resourceNames = new Map(
+  Object.entries({
+    secrets: "refused.secrets",
+    configmaps: "refused.config",
+    persistentvolumeclaims: "refused.disks",
+    services: "refused.addresses",
+    nodes: "refused.servers",
+    serviceaccounts: "apiTokens.title",
+    "ingresses.networking.k8s.io": "refused.domains",
+    "httproutes.gateway.networking.k8s.io": "refused.domains",
+    "networkpolicies.networking.k8s.io": "refused.connections",
+    "deployments.apps": "refused.services",
+    "statefulsets.apps": "refused.services",
+    "daemonsets.apps": "refused.services",
+    "jobs.batch": "refused.jobs",
+    "cronjobs.batch": "refused.scheduled",
+    pods: "refused.replicas",
+    "poddisruptionbudgets.policy": "refused.availability",
+    persistentvolumes: "refused.disks",
+    namespaces: "refused.membership",
+    "storageclasses.storage.k8s.io": "refused.classes",
+    "scaledjobs.keda.sh": "refused.jobs",
+    "events.events.k8s.io": "refused.events",
+    "policyreports.wgpolicyk8s.io": "refused.checks",
+    "vulnerabilityreports.aquasecurity.github.io": "refused.checks",
+    "exposedsecretreports.aquasecurity.github.io": "refused.checks",
+    "backups.k8up.io": "refused.backups",
+    "backups.velero.io": "refused.backups",
+    "snapshots.k8up.io": "refused.backups",
+    "schedules.k8up.io": "refused.schedules",
+    "restores.k8up.io": "refused.restores",
+    "schedules.velero.io": "refused.schedules",
+    "restores.velero.io": "refused.restores",
+    "backupstoragelocations.velero.io": "s3d.what",
+    "buckets.seaweed.seaweedfs.com": "refused.buckets",
+    "clusters.postgresql.cnpg.io": "projectSettings.unreadDatabases",
+    "innodbclusters.mysql.oracle.com": "projectSettings.unreadDatabases",
+    "mariadbs.k8s.mariadb.com": "projectSettings.unreadDatabases",
+    "mongodbcommunity.mongodbcommunity.mongodb.com": "projectSettings.unreadDatabases",
+    "perconaservermongodbs.psmdb.percona.com": "projectSettings.unreadDatabases",
+    "dragonflies.dragonflydb.io": "projectSettings.unreadDatabases",
+    "seaweeds.seaweed.seaweedfs.com": "projectSettings.unreadStores",
+    "invitations.identity.zeabur.com": "refused.setupLinks",
+    "helmcharts.helm.cattle.io": "refused.componentSettings",
+    "helmchartconfigs.helm.cattle.io": "refused.componentSettings",
+  } as const),
+)
 
 export function incompleteBuilds(errors: readonly Schemas.Status[]): boolean {
   return errors.some(
@@ -241,24 +263,26 @@ export function refusedElsewhere(
   return refusals(errors).filter((e) => !placed.includes(resourceOf(e)))
 }
 
-export const resourceName = (error: Schemas.Status) =>
-  resourceNames[resourceOf(error)] ?? resourceOf(error)
+export const resourceName = (t: Translate, error: Schemas.Status) =>
+  t(resourceNames.get(resourceOf(error)) ?? "refused.other")
 
 export function RefusedKinds({
   errors,
+  what,
   line,
 }: {
   errors: readonly Schemas.Status[]
+  what?: string
   line?: boolean
 }) {
   const t = useT()
   const refused = refusals(errors)
   if (refused.length === 0) return null
-  const names = refused.map(resourceName)
+  const names = new Set(refused.map((e) => resourceName(t, e)))
   return (
     <Refused
       refusal="unreadable"
-      what={t("refused.see", t("common.list", names))}
+      what={t("refused.see", what ?? t("common.list", [...names]))}
       missing={missingRights(refused)}
       line={line}
     >
@@ -268,8 +292,12 @@ export function RefusedKinds({
 }
 
 /** In the place of a list that was not read: why. */
-export function UnreadList({ error }: { error: Schemas.Status }) {
-  return isRefused(error) ? <RefusedKinds errors={[error]} line /> : <Unusable errors={[error]} />
+export function UnreadList({ error, what }: { error: Schemas.Status; what?: string }) {
+  return isRefused(error) ? (
+    <RefusedKinds errors={[error]} what={what} line />
+  ) : (
+    <Unusable errors={[error]} />
+  )
 }
 
 /** What could not be read, whatever the reason. */
@@ -298,6 +326,7 @@ function KubernetesAnswers({ errors }: { errors: readonly Schemas.Status[] }) {
     <ul className="flex flex-col gap-1 font-mono text-xs text-muted-foreground">
       {errors.map((e) => (
         <li key={resourceOf(e)} className="break-words">
+          {!e.denied && resourceOf(e) ? resourceOf(e) + " " : null}
           {e.code} {e.reason}: {e.message}
         </li>
       ))}

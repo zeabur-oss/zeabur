@@ -1,12 +1,13 @@
 // The page of a project whose Namespace is Terminating: how the deletion is going and what still
 // cleans up. When it stalls, Force delete, a plan that removes the finalizers.
 import { useQuery } from "@tanstack/react-query"
+import { useState } from "react"
 import { Link } from "@tanstack/react-router"
 import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
 import { isStatus } from "@/api/client"
-import { namespaceQuery, projectsQuery } from "@/api/queries"
+import { deletionFallbackQuery, namespaceQuery, POLL } from "@/api/queries"
 import { DocsLink } from "@/components/docs-link"
 import { EmptyPage } from "@/components/empty-page"
 import { usePlanner } from "@/components/plan/planner"
@@ -21,26 +22,25 @@ import { useProjectSummary } from "@/lib/project-name"
 import { projectTitle } from "@/model/project"
 import { heldKind } from "@/model/project-deletion"
 
-const POLL_MS = 5_000
-
 /** Whether the project is being deleted. The last answer stays when the Namespace is gone. */
 export const useDeletion = (project: string) => !!useProjectSummary(project)?.deleting
 
 export function ProjectDeleting({ project }: { project: string }) {
-  const title = projectTitle(useProjectSummary(project), project)
+  const [gone, setGone] = useState(false)
   const namespace = useQuery({
     ...namespaceQuery(project),
-    refetchInterval: (query) => (isStatus(query.state.error, 404) ? false : POLL_MS),
+    enabled: !gone,
+    refetchInterval: (query) => (isStatus(query.state.error, 404) ? false : POLL),
     retry: false,
   })
-  // The person's role can go before the Namespace does; then only the project list tells.
-  const list = useQuery({
-    ...projectsQuery,
-    enabled: namespace.isError,
-    refetchInterval: POLL_MS,
-  }).data
-  const gone =
-    isStatus(namespace.error, 404) || (list && !list.items.some((p) => p.name === project))
+  const title = projectTitle(namespace.data, project)
+  const list = useQuery(deletionFallbackQuery(gone ? null : namespace.error))
+  const missing =
+    namespace.isError &&
+    list.isFetchedAfterMount &&
+    list.isSuccess &&
+    !list.data.items.some((p) => p.name === project)
+  if (!gone && (isStatus(namespace.error, 404) || missing)) setGone(true)
   return (
     <PageColumn width="content" gap="xl" className="mt-6 mb-20 md:mt-8">
       {gone ? (

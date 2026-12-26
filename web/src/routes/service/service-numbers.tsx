@@ -140,7 +140,7 @@ function useRequestFacts(project: string, service: Service, range: Range, enable
 
 /** The regular check of the first domain that has one, what it measured, and its last day. */
 function useCheckFacts(project: string, urls: string[], enabled: boolean) {
-  const uptime = useQuery({ ...uptimeQuery(project, urls), enabled })
+  const uptime = useQuery(uptimeQuery(project, urls, enabled))
   const found = uptime.data?.domains.find(
     ({ check, measured }) => check && (measured?.duration != null || measured?.up != null),
   )
@@ -151,10 +151,9 @@ function useCheckFacts(project: string, urls: string[], enabled: boolean) {
       : uptime.isPending
         ? "loading"
         : "none"
-  const history = useQuery({
-    ...uptimeHistoryQuery(project, found?.url ?? "", "24h"),
-    enabled: found !== undefined,
-  })
+  const history = useQuery(
+    uptimeHistoryQuery(project, found?.url ?? "", "24h", found !== undefined),
+  )
   return { found, state, at: uptime.dataUpdatedAt, history }
 }
 
