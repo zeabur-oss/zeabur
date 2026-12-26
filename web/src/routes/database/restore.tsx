@@ -11,7 +11,8 @@ import { useTargets } from "@/components/connect"
 import { GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
 import { RestoreForm } from "@/components/restore-form"
-import { HideButton, RestoreRow, RestoreRows, useShownRestores } from "@/components/restore-rows"
+import { HideButton, RestoreRow, useShownRestores } from "@/components/restore-rows"
+import { RestoreSource } from "@/components/restore-source"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime, formatTime } from "@/lib/format"
 import { databaseLink } from "@/lib/place"
@@ -64,13 +65,23 @@ export function DatabaseRestore({
     <RestoreForm
       project={project}
       name={database.name}
-      moments={points.map((p) => ({ id: p.backup, at: p.time }))}
+      moments={points.map((p) => ({ id: p.backup, at: p.time, place: p.place }))}
+      place={database.backups.store?.destination}
       range={recoveryRange(database)}
       start={start}
       note={(_backup, time) => {
         const gap = time && possibleGap(database, time)
         return gap && t(`restore.db.${gap.reason}`, formatDayTime(gap.at, locale))
       }}
+      source={(backup) =>
+        backup?.place ? (
+          <RestoreSource
+            place={backup.place}
+            secret={database.backups.store?.secretName}
+            note={t("restore.db.earlierKeys", database.name)}
+          />
+        ) : null
+      }
       newName={{
         label: t("db.restore.name"),
         initial: freeName(restoredName(database.name, new Date()), taken),
@@ -121,6 +132,7 @@ function restoreNotes(
 }
 
 /** The databases restored from this one: how far each is, and moving the services over. */
+/** The rows of the databases restored from `database`. */
 export function DatabaseRestores({ project, database }: { project: string; database: Database }) {
   const all = useQuery(databasesQuery(project)).data?.items ?? []
   const { copies } = restoreKin(database, all)
@@ -129,7 +141,7 @@ export function DatabaseRestores({ project, database }: { project: string; datab
     (copy) => `${project}/${copy.engine}/${copy.name}/${copy.createdAt ?? ""}`,
   )
   return (
-    <RestoreRows>
+    <>
       {shown.map((copy) => (
         <CopyRow
           key={copy.name}
@@ -139,7 +151,7 @@ export function DatabaseRestores({ project, database }: { project: string; datab
           onHide={() => hide(copy)}
         />
       ))}
-    </RestoreRows>
+    </>
   )
 }
 

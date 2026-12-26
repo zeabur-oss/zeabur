@@ -15,7 +15,7 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 interface BackupSelectProps {
   label: string
   moments: Moment[]
-  /** Where `moments` are. */
+  /** Where backups go now. */
   place?: string
   /** What can't be restored yet, by place. */
   earlier: MomentPlace[]
@@ -31,7 +31,7 @@ function useWords() {
 export function BackupSelect(props: BackupSelectProps) {
   const { label, moments, earlier, value, onValue } = props
   const wordsOf = useWords()
-  if (earlier.length > 0) return <PlacedBackups {...props} />
+  if (earlier.length > 0 || moments.some((m) => m.place)) return <PlacedBackups {...props} />
   return (
     <FormField label={label}>
       <Select
@@ -50,6 +50,7 @@ function PlacedBackups({ label, moments, place, earlier, value, onValue }: Backu
   const id = useId()
   const wordsOf = useWords()
   const chosen = moments.find((m) => m.id === value)
+  const places = [...new Set(moments.map((m) => m.place))].sort((a, b) => Number(!!a) - Number(!!b))
   return (
     <div className="flex flex-col gap-2">
       <span id={`${id}-label`} className="type-body font-medium text-main">
@@ -68,18 +69,26 @@ function PlacedBackups({ label, moments, place, earlier, value, onValue }: Backu
           align="start"
           className="max-h-(--available-height) w-(--anchor-width) overflow-y-auto"
         >
-          <PlaceGroup label={t("restore.placeNow")} place={place}>
-            {moments.map((m) => (
-              <MenuItem
-                key={m.id}
-                aria-current={m.id === value ? "true" : undefined}
-                onClick={() => onValue(m.id)}
-              >
-                <span className="min-w-0 flex-1 truncate text-main">{wordsOf(m)}</span>
-                {m.id === value ? <CheckIcon aria-hidden="true" /> : null}
-              </MenuItem>
-            ))}
-          </PlaceGroup>
+          {places.map((at) => (
+            <PlaceGroup
+              key={at ?? ""}
+              label={t(at ? "restore.placeBefore" : "restore.placeNow")}
+              place={at ?? place}
+            >
+              {moments
+                .filter((m) => m.place === at)
+                .map((m) => (
+                  <MenuItem
+                    key={m.id}
+                    aria-current={m.id === value ? "true" : undefined}
+                    onClick={() => onValue(m.id)}
+                  >
+                    <span className="min-w-0 flex-1 truncate text-main">{wordsOf(m)}</span>
+                    {m.id === value ? <CheckIcon aria-hidden="true" /> : null}
+                  </MenuItem>
+                ))}
+            </PlaceGroup>
+          ))}
           {earlier.map((group) => (
             <PlaceGroup
               key={group.place}

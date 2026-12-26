@@ -113,6 +113,33 @@ test("a backup elsewhere or of an unknown place says so and is not offered", asy
   await expect(row("Oct 24").getByRole("button")).toHaveCount(0)
 })
 
+test("a backup in an earlier place is restored from there, with the keys of now", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/lab/databases", async (route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as Schemas.ProjectDatabases
+    const [, earlier] = list.items.find((db) => db.name === "mysql")?.backups.runs ?? []
+    if (earlier) earlier.location = { destination: "s3://old-bucket/moco/lab/mysql" }
+    await route.fulfill({ response, json: list })
+  })
+  await page.goto("/projects/lab/databases/mysql/mysql?tab=backups")
+  await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Restore mysql" })
+  await expect(form).not.toContainText("mysql-backups-s3")
+  await form.getByRole("button", { name: /Restore to/ }).click()
+  await expect(
+    page.getByRole("group", { name: "Current storage location s3://lab-backups/moco/lab/mysql" }),
+  ).toBeVisible()
+  await page
+    .getByRole("group", { name: /Earlier storage location/ })
+    .getByRole("menuitem")
+    .click()
+  await expect(form).toContainText("s3://old-bucket/moco/lab/mysql")
+  await expect(form).toContainText("mysql-backups-s3")
+  await expect(form.getByRole("button", { name: "Start restore" })).toBeEnabled()
+})
+
 test("each engine offers only what its operator can do", async ({ page }) => {
   await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
   await expect(backups(page)).toContainText("Restorable to")

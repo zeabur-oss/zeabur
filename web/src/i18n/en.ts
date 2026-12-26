@@ -4811,6 +4811,7 @@ export const en = {
     `Changes haven't reached the storage location since ${at}`,
   "dbBackups.logFailed": "Changes aren't reaching the storage location",
   "dbBackups.runUnread": "Couldn't read this backup, so it's unclear whether it succeeded.",
+  "dbBackups.earlier": "This backup is in an earlier storage location.",
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.placeUnknown": "Nothing records where this backup is stored, so it can't be restored.",
@@ -4847,6 +4848,8 @@ export const en = {
   "restore.stillOriginal": (services: string) => `Still using the original data: ${services}`,
   "restore.db.create": (name: string, when: string) =>
     `${name} is created with the data as of ${when}`,
+  "restore.db.earlierKeys": (name: string) =>
+    `This backup is in an earlier storage location and is read with the current keys. The restore fails if they don't have access. ${name} isn't affected.`,
   "restore.db.unchanged": (name: string) =>
     `${name} keeps running, and the restore doesn't change its data`,
   "restore.db.check": "You check the data, then decide whether to switch",

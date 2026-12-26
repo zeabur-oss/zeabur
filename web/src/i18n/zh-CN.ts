@@ -4352,6 +4352,7 @@ export const zhCN: Messages = {
   "dbBackups.logFailedSince": (at) => `从 ${at} 起，数据库的变更没有送到存放位置`,
   "dbBackups.logFailed": "数据库的变更没有送到存放位置",
   "dbBackups.runUnread": "无法读取这条备份，无法确认是否成功。",
+  "dbBackups.earlier": "这个备份在之前的存放位置。",
   "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
   "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
   "dbBackups.outcome.failed": "备份失败",
@@ -4389,6 +4390,8 @@ export const zhCN: Messages = {
   "restore.originalKept": (name) => `原来的数据仍然保留在 ${name}，确认无误后可以删除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原来的数据`,
   "restore.db.create": (name, when) => `创建 ${name}，数据停在${latinStart(when)}${when}`,
+  "restore.db.earlierKeys": (name) =>
+    `这个备份在之前的存放位置，会用目前的密钥读取。密钥没有权限时还原会失败，${name} 不受影响。`,
   "restore.db.unchanged": (name) => `${name} 照常运行，还原不会改动里面的数据`,
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",

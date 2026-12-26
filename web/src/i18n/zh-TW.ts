@@ -4364,6 +4364,7 @@ export const zhTW: Messages = {
   "dbBackups.logFailedSince": (at) => `從 ${at} 起，資料庫的變更沒有送到存放位置`,
   "dbBackups.logFailed": "資料庫的變更沒有送到存放位置",
   "dbBackups.runUnread": "無法讀取這筆備份，無法確認是否成功。",
+  "dbBackups.earlier": "這個備份在之前的存放位置。",
   "dbBackups.elsewhere": "這個備份在之前的存放位置。把存放位置改回去，就能還原。",
   "dbBackups.placeUnknown": "沒有存放位置的紀錄，無法還原這個備份。",
   "dbBackups.outcome.failed": "備份失敗",
@@ -4401,6 +4402,8 @@ export const zhTW: Messages = {
   "restore.originalKept": (name) => `原本的資料仍然保留在 ${name}，確認無誤後可以刪除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原本的資料`,
   "restore.db.create": (name, when) => `建立 ${name}，資料停在${latinStart(when)}${when}`,
+  "restore.db.earlierKeys": (name) =>
+    `這個備份在之前的存放位置，會用目前的金鑰讀取。金鑰沒有權限時還原會失敗，${name} 不受影響。`,
   "restore.db.unchanged": (name) => `${name} 照常運作，還原不會動到裡面的資料`,
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",

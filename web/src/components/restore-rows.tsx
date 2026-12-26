@@ -6,7 +6,6 @@ import { hiddenRestores, hideRestore } from "@/lib/stores"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Container } from "@zeabur-oss/design-system/components/container"
 import type { Tone } from "@zeabur-oss/design-system/variants/tone"
-import { Children } from "react"
 
 /** The restores still worth a look: each until the person hides it. */
 export function useShownRestores<T>(restores: T[], keyOf: (restore: T) => string) {
@@ -17,12 +16,17 @@ export function useShownRestores<T>(restores: T[], keyOf: (restore: T) => string
   }
 }
 
-/** How far each restore is and what is left to do, at the top of the page it started on. */
+/** One card for how far each restore is and what is left to do, at the top of the page it started
+ * on. Its rows decide for themselves whether there is something to say. */
 export function RestoreRows({ children }: { children: ReactNode }) {
   const t = useT()
-  if (Children.toArray(children).length === 0) return null
   return (
-    <Container title={t("restore.action")} aria-label={t("restore.action")} variant="list">
+    <Container
+      title={t("restore.action")}
+      aria-label={t("restore.action")}
+      variant="list"
+      className="not-has-[li]:hidden"
+    >
       <ul className="flex flex-col divide-y divide-main">{children}</ul>
     </Container>
   )
