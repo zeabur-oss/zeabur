@@ -416,7 +416,10 @@ struct PlanParams {
 /// The resource (plural) of a kind, for the fixtures' objects.
 fn plural(kind: &str) -> String {
     let lower = kind.to_ascii_lowercase();
-    if lower.ends_with('y') {
+    // The plural of its definition is its singular.
+    if kind == "MongoDBCommunity" {
+        lower
+    } else if lower.ends_with('y') {
         format!("{}ies", lower.trim_end_matches('y'))
     } else if lower.ends_with('s') {
         format!("{lower}es")

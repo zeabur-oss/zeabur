@@ -1,0 +1,97 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "MongoDBCommunity",
+        "name": "mongo"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "data-volume-mongo-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "4"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "logs-volume-mongo-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "5"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "data-volume-mongo-arb-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "6"
+      }
+    },
+    {
+      "target": {
+        "kind": "PersistentVolumeClaim",
+        "name": "logs-volume-mongo-arb-0"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "7"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesDependents",
+      "target": {
+        "kind": "MongoDBCommunity",
+        "name": "mongo"
+      },
+      "dependents": [
+        {
+          "kind": "StatefulSet",
+          "name": "mongo"
+        },
+        {
+          "kind": "StatefulSet",
+          "name": "mongo-arb"
+        }
+      ]
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "data-volume-mongo-0"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "logs-volume-mongo-0"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "data-volume-mongo-arb-0"
+    },
+    {
+      "type": "claimDataMayBeLost",
+      "claim": "logs-volume-mongo-arb-0"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "data-volume-mongo-1"
+      },
+      "reason": "notSelected"
+    }
+  ]
+}

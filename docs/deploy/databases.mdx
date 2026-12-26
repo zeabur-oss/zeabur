@@ -760,7 +760,9 @@ A MongoDB created from a Compose file starts with automatic updates off.
 
 To remove only the app's connection, open the **Connection** tab, then select **Disconnect** in the service's **⋯** menu under **Services that use it**. This removes the related environment variables and keeps the database and secrets.
 
-To delete a database, select **Delete database** from **More** in the top-right corner. Before applying, review the deletion list, services still using the database, and the volumes' reclaim policies. Backups in S3 remain and are handled by the destination's lifecycle policy.
+To delete a database, select **Delete database** from **More** in the top-right corner. Before applying, review the deletion list and the services still using the database. Backups in S3 remain and are handled by the destination's lifecycle policy.
+
+The database's disks are deleted with it, and the review lists each one. If a disk's reclaim policy is `Retain`, its data stays in the PersistentVolume. A disk that only has a matching name, such as one left by an older database of the same name, stays unless you select it.
 
 If you can't list everything Zeabur OSS made for the database, the review says some objects may stay. A cluster administrator can find them by the database's label, check them, and delete them. For the database `orders` in the project `shop`:
 
@@ -769,5 +771,5 @@ kubectl -n shop get secret,configmap,job,cronjob -l zeabur.com/database=orders
 ```
 
 <Callout type="warn">
-Deleting a database removes the running database and may delete its volumes and data. First, confirm that you've completed a backup or export and that all services have switched to the database you want to keep.
+Deleting a database removes the running database and its disks. The data is gone unless the reclaim policy keeps it. First, confirm that you've completed a backup or export and that all services have switched to the database you want to keep.
 </Callout>

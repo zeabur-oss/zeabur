@@ -1,0 +1,100 @@
+apiVersion: mongodbcommunity.mongodb.com/v1
+kind: MongoDBCommunity
+metadata:
+  name: mongo
+  namespace: demo
+  uid: u-mongo
+  resourceVersion: "2"
+spec:
+  members: 1
+  arbiters: 1
+  type: ReplicaSet
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo
+  namespace: demo
+  uid: u-set-mongo
+  resourceVersion: "3"
+  ownerReferences:
+    - {apiVersion: mongodbcommunity.mongodb.com/v1, kind: MongoDBCommunity, name: mongo, uid: u-mongo, controller: true}
+spec:
+  replicas: 1
+  serviceName: mongo
+  selector: {matchLabels: {app: mongo}}
+  template:
+    metadata: {labels: {app: mongo}}
+    spec:
+      containers: [{name: database, image: example/database:1}]
+  volumeClaimTemplates:
+    - metadata: {name: data-volume}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+    - metadata: {name: logs-volume}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: mongo-arb
+  namespace: demo
+  uid: u-set-mongo-arb
+  resourceVersion: "3"
+  ownerReferences:
+    - {apiVersion: mongodbcommunity.mongodb.com/v1, kind: MongoDBCommunity, name: mongo, uid: u-mongo, controller: true}
+spec:
+  replicas: 1
+  serviceName: mongo-arb
+  selector: {matchLabels: {app: mongo-arb}}
+  template:
+    metadata: {labels: {app: mongo-arb}}
+    spec:
+      containers: [{name: database, image: example/database:1}]
+  volumeClaimTemplates:
+    - metadata: {name: data-volume}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+    - metadata: {name: logs-volume}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-volume-mongo-0, namespace: demo, resourceVersion: "4"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: logs-volume-mongo-0, namespace: demo, resourceVersion: "5"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-volume-mongo-arb-0, namespace: demo, resourceVersion: "6"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: logs-volume-mongo-arb-0, namespace: demo, resourceVersion: "7"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-volume-mongo-1, namespace: demo, resourceVersion: "8"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
