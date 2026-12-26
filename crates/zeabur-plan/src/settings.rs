@@ -1,4 +1,4 @@
-//! The planner for rollbacks, storage, probes, compute and YAML edits.
+//! The planner for rollbacks, storage, probes, start commands, compute and YAML edits.
 //!
 //! Every change here edits an object that exists (or creates a new PersistentVolumeClaim), so it
 //! is written as a JSON Patch guarded by `test` operations, like the environment edits (see the
@@ -19,6 +19,8 @@
 //!   `ReadWriteOnce` claim before the new one mounts its replacement [k8s-recreate]; a rolling
 //!   update could leave the new pod waiting for a node the old one holds.
 //! - **Probes** follow the container's declared ports [k8s-probes].
+//! - **A start command** is the container's `command` and `args` together ([`StartCommand`]); the
+//!   image's own command runs when neither is set [k8s-command].
 //! - **Scaling** sets `spec.replicas` of a Deployment or StatefulSet.
 //! - **A YAML edit** becomes the patch between the object as read and as edited ([`crate::edit`]);
 //!   a ConfigMap's or Secret's keys become key changes, so a Secret value shown masked is never
@@ -29,6 +31,7 @@
 //! [k8s-expand]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#expanding-persistent-volumes-claims
 //! [k8s-sts-limitations]: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#limitations
 //! [k8s-probes]: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+//! [k8s-command]: https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/#notes
 //! [k8s-secret-immutable]: https://kubernetes.io/docs/concepts/configuration/secret/#secret-immutable
 //! [k8s-recreate]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment
 
@@ -46,7 +49,7 @@ use zeabur_graph::{ObjectKey, OwnerGraph, Workload, workloads};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
 use zeabur_model::kernel::quantity;
-use zeabur_model::{Message, RelationKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{Message, RelationKind, StartCommand, WorkloadKind, WorkloadRef};
 
 use crate::change::{DataKind, ProbeKind, Target, Warning};
 use crate::checks::{
@@ -818,13 +821,36 @@ impl<'a> Planner<'a> {
             index,
             &slot,
             &target.name,
-            kind.field(),
-            probe.as_ref().map(value_of),
+            &[(kind.field(), probe.as_ref().map(value_of))],
         )
     }
 
-    /// Writes what `value` changes in `field` of the container at `slot`; without a value, removes
-    /// the field.
+    /// Sets what the container runs. Without `set`, or when it names nothing to run, that is its
+    /// image's own command.
+    pub(crate) fn start_command(
+        &mut self,
+        reference: &WorkloadRef,
+        container: Option<&str>,
+        set: Option<&StartCommand>,
+    ) -> Result<(), PlanError> {
+        let found = self.editable_workload(reference)?;
+        let target = Self::container(found, reference, container)?;
+        let (index, slot) = self.container_slot(found, &target)?;
+        let (command, args) = set
+            .filter(|command| !command.is_empty())
+            .map_or((None, None), StartCommand::fields);
+        self.set_in_container(
+            index,
+            &slot,
+            &target.name,
+            &[
+                ("command", command.map(|words| json!(words))),
+                ("args", args.map(|words| json!(words))),
+            ],
+        )
+    }
+
+    /// Writes what `fields` change in the container at `slot`; one without a value is removed.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
@@ -835,23 +861,24 @@ impl<'a> Planner<'a> {
         index: usize,
         slot: &str,
         name: &str,
-        field: &str,
-        value: Option<Value>,
+        fields: &[(&str, Option<Value>)],
     ) -> Result<(), PlanError> {
         let current = self.current(index);
         let mut edited = current.clone();
         if let Some(container) = edited.pointer_mut(slot).and_then(Value::as_object_mut) {
-            match value {
-                Some(value) => container.insert(field.to_owned(), value),
-                None => container.remove(field),
-            };
+            for (field, value) in fields {
+                match value {
+                    Some(value) => container.insert((*field).to_owned(), value.clone()),
+                    None => container.remove(*field),
+                };
+            }
         }
         let changes = edit_operations(current, &edited);
         if changes.is_empty() {
             return Err(error(
                 ErrorKind::BadRequest,
                 "no_changes",
-                format!("The {field} of container {name} already has these values."),
+                format!("Container {name} already has these values."),
             ));
         }
         let named = test(&format!("{slot}/name"), json!(name));
@@ -948,8 +975,7 @@ impl<'a> Planner<'a> {
             index,
             &slot,
             &target.name,
-            "resources",
-            any.then_some(desired),
+            &[("resources", any.then_some(desired))],
         )
     }
 

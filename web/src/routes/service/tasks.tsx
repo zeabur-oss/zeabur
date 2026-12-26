@@ -6,17 +6,26 @@ import { projectQuery } from "@/api/queries"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { FormField, TrimmedInput } from "@/components/form-field"
-import { useHold } from "@/components/plan/draft"
+import { saidEdit, useHold, type SaidEdit } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
+import { StartFields } from "@/components/start-fields"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { describeCron } from "@/lib/cron"
 import { serviceLink } from "@/lib/place"
 import { fits } from "@/model/rules"
 import type { Service } from "@/model/service"
+import {
+  sameStart,
+  startCommand,
+  startInvalid,
+  startText,
+  type StartText,
+} from "@/model/start-command"
 import { ContainerField } from "@/routes/service/container-field"
+import { startSaid, StartWords } from "@/routes/service/start-command"
 import { TaskWhen, zoned } from "@/routes/service/task-runs"
 import { CardRow } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -71,7 +80,7 @@ function taskProblems(
   t: Translate,
   form: {
     name: string
-    command: string
+    command?: StartText
     schedule: string
     keepSucceeded: string
     keepFailed: string
@@ -80,7 +89,10 @@ function taskProblems(
   const nameFits = fits(form.name, NAME)
   return {
     name: nameFits ? undefined : t("tasks.badName", NAME.maxLength),
-    command: form.command.trim() ? undefined : t("tasks.needCommand"),
+    command:
+      form.command && (startInvalid(form.command) || !startCommand(form.command))
+        ? t("tasks.needCommand")
+        : undefined,
     schedule: form.schedule.trim() ? undefined : t("tasks.needSchedule"),
     keepSucceeded: keepable(form.keepSucceeded) ? undefined : t("tasks.badKeep"),
     keepFailed: keepable(form.keepFailed) ? undefined : t("tasks.badKeep"),
@@ -101,7 +113,7 @@ function ScheduleTaskDrawer({
   const containers = service.containers.filter((c) => !c.init)
   const [container, setContainer] = useState(containers[0]?.name ?? "")
   const [name, setName] = useState(`${service.name}-task`.slice(0, NAME.maxLength))
-  const [command, setCommand] = useState("")
+  const [command, setCommand] = useState(() => startText(undefined))
   const [schedule, setSchedule] = useState("0 3 * * *")
   const [zone, setZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
   const [concurrency, setConcurrency] = useState<Concurrency>("forbid")
@@ -112,7 +124,8 @@ function ScheduleTaskDrawer({
   const problems = taskProblems(t, { name, command, schedule, keepSucceeded, keepFailed })
   const review = () => {
     setTried(true)
-    if (Object.values(problems).some(Boolean)) return
+    const starts = startCommand(command)
+    if (!starts || Object.values(problems).some(Boolean)) return
     step.plan({
       title: t("tasks.planTitle", name, service.name),
       changes: [
@@ -123,7 +136,7 @@ function ScheduleTaskDrawer({
           name,
           schedule: schedule.trim(),
           timeZone: zone.trim() || undefined,
-          command: command.trim(),
+          command: starts,
           concurrency,
           keepSucceeded: Number(keepSucceeded),
           keepFailed: Number(keepFailed),
@@ -141,20 +154,13 @@ function ScheduleTaskDrawer({
       footer={<ReviewFooter onCancel={onClose} onReview={review} />}
     >
       <ReviewForm onReview={review}>
-        <FormField
-          label={t("tasks.command")}
-          hint={t("tasks.commandHint")}
-          errors={shown(problems.command)}
-        >
-          <Input
-            size="sm"
-            mono
-            value={command}
-            placeholder="npm run cleanup"
-            autoComplete="off"
-            onChange={(event) => setCommand(event.target.value)}
-          />
-        </FormField>
+        <StartFields
+          value={command}
+          set={(patch) => setCommand((now) => ({ ...now, ...patch }))}
+          tried={tried}
+          missing={t("tasks.needCommand")}
+          example="npm run cleanup"
+        />
         <FormField
           label={t("tasks.schedule")}
           hint={words ?? t("tasks.scheduleHint")}
@@ -199,42 +205,54 @@ function ScheduleTaskDrawer({
 /** A CronJob's schedule and how it runs. */
 export function ScheduleRow({ service }: { service: Service }) {
   const current = service.schedule
-  return current ? <ScheduleSetting cronJob={service.name} current={current} /> : null
+  const containers = service.containers.filter((c) => !c.init)
+  return current ? (
+    <ScheduleSetting cronJob={service.name} current={current} runsOne={containers.length === 1} />
+  ) : null
 }
 
 interface ScheduleValues {
   schedule: string
   zone: string
-  command: string
+  /** Only for a task with one container. */
+  command?: StartText
   concurrency: Concurrency
   keepSucceeded: string
   keepFailed: string
 }
 
-const valuesOf = (current: Schemas.TaskSchedule): ScheduleValues => ({
+const valuesOf = (current: Schemas.TaskSchedule, runsOne: boolean): ScheduleValues => ({
   schedule: current.cron,
   zone: current.timeZone ?? "",
-  command: current.command ?? "",
+  command: runsOne ? startText(current.command) : undefined,
   concurrency: current.concurrency,
   keepSucceeded: String(current.keepSucceeded),
   keepFailed: String(current.keepFailed),
 })
+
+const sameCommand = (before: ScheduleValues, { command }: ScheduleValues) =>
+  !before.command || !command || sameStart(before.command, command)
+
+/** The changed command. One that names nothing to run is the image's own. */
+const commandEdit = (before: ScheduleValues, values: ScheduleValues) =>
+  sameCommand(before, values) || !values.command
+    ? {}
+    : { command: startCommand(values.command) ?? { type: "program" as const } }
 
 /** The fields the person changed, as one edit; `undefined` when none are. */
 function scheduleEdit(
   cronJob: string,
   before: ScheduleValues,
   values: ScheduleValues,
-  shell: boolean,
 ): Extract<Schemas.Change, { op: "editTask" }> | undefined {
-  const trimmed = (key: keyof ScheduleValues) => values[key].trim()
-  const changed = (key: keyof ScheduleValues) => trimmed(key) !== before[key]
+  const trimmed = (key: Exclude<keyof ScheduleValues, "command">) => values[key].trim()
+  const changed = (key: Exclude<keyof ScheduleValues, "command">) => trimmed(key) !== before[key]
   const edit = {
     op: "editTask" as const,
     cronJob,
     ...(changed("schedule") ? { schedule: trimmed("schedule") } : {}),
     ...(changed("zone") ? { timeZone: trimmed("zone") } : {}),
-    ...(shell && changed("command") ? { command: trimmed("command") } : {}),
+    ...commandEdit(before, values),
     ...(changed("concurrency") ? { concurrency: values.concurrency } : {}),
     ...(changed("keepSucceeded") ? { keepSucceeded: Number(values.keepSucceeded) } : {}),
     ...(changed("keepFailed") ? { keepFailed: Number(values.keepFailed) } : {}),
@@ -242,37 +260,34 @@ function scheduleEdit(
   return Object.keys(edit).length > 2 ? edit : undefined
 }
 
-function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schemas.TaskSchedule }) {
+function ScheduleSetting({
+  cronJob,
+  current,
+  runsOne,
+}: {
+  cronJob: string
+  current: Schemas.TaskSchedule
+  runsOne: boolean
+}) {
   const t = useT()
   const readOnly = useReadOnly()
-  const { before, value: values, set: setValues, applied } = useEdit(valuesOf(current))
+  const { before, value: values, set: setValues, applied } = useEdit(valuesOf(current, runsOne))
   const [open, setOpen] = useState(false)
-  const shell = current.command != null
-  const edit = readOnly ? undefined : scheduleEdit(cronJob, before, values, shell)
+  const edit = readOnly ? undefined : scheduleEdit(cronJob, before, values)
   useHold(
     "schedule",
     edit
       ? {
           changes: [edit],
-          said: [
-            t(
-              "draft.fromTo",
-              t("part.schedule"),
-              scheduleWords(t, before),
-              scheduleWords(t, values),
-            ),
-          ],
+          said: scheduleSaid(t, before, values),
           scope: { ops: ["editTask"], workload: { kind: "CronJob", name: cronJob } },
           applied,
         }
       : undefined,
   )
   const problemsOf = (typed: ScheduleValues) => ({
-    ...taskProblems(t, {
-      ...typed,
-      name: "task",
-      command: shell ? typed.command : "-",
-    }),
+    ...taskProblems(t, { ...typed, name: "task", command: undefined }),
+    command: typed.command && startInvalid(typed.command) ? t("start.unclosed") : undefined,
     name: undefined,
   })
   return (
@@ -282,8 +297,8 @@ function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schem
         <>
           {scheduleWords(t, values)}
           {values.command ? (
-            <span className="block type-mono wrap-anywhere" translate="no">
-              {values.command}
+            <span className="block">
+              <StartWords command={startCommand(values.command)} />
             </span>
           ) : null}
         </>
@@ -304,8 +319,8 @@ function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schem
           onSave={setValues}
           onClose={() => setOpen(false)}
         >
-          {(typed, set) => (
-            <ScheduleFields values={typed} shell={shell} problems={problemsOf(typed)} set={set} />
+          {(typed, set, tried) => (
+            <ScheduleFields values={typed} problems={problemsOf(typed)} set={set} tried={tried} />
           )}
         </SettingDrawer>
       ) : null}
@@ -313,23 +328,34 @@ function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schem
   )
 }
 
+/** The command's edit in words, and the schedule's; other edits read as the schedule's. */
+function scheduleSaid(t: Translate, before: ScheduleValues, values: ScheduleValues): SaidEdit[] {
+  const [was, now] = [scheduleWords(t, before), scheduleWords(t, values)]
+  const command =
+    before.command && values.command && !sameCommand(before, values)
+      ? saidEdit(t("tasks.command"), startSaid(t, before.command), startSaid(t, values.command))
+      : undefined
+  const schedule = command && was === now ? undefined : saidEdit(t("part.schedule"), was, now)
+  return [command, schedule].filter((words) => words !== undefined)
+}
+
 const scheduleWords = (t: Translate, { schedule, zone }: ScheduleValues) =>
   describeCron(t, zoned(schedule.trim(), zone.trim())) ?? [schedule, zone].filter(Boolean).join(" ")
 
 function ScheduleFields({
   values,
-  shell,
   problems,
   set,
+  tried,
 }: {
   values: ScheduleValues
-  /** Whether the task runs a command of its own, which can be changed. */
-  shell: boolean
-  problems: { schedule?: string; command?: string; keepSucceeded?: string; keepFailed?: string }
+  problems: { schedule?: string; keepSucceeded?: string; keepFailed?: string }
   set: (patch: Partial<ScheduleValues>) => void
+  tried: boolean
 }) {
   const t = useT()
   const shown = (message?: string) => (message ? [message] : [])
+  const { command } = values
   return (
     <>
       <FormField
@@ -358,20 +384,14 @@ function ScheduleFields({
           onChange={(event) => set({ zone: event.target.value })}
         />
       </FormField>
-      {shell ? (
-        <FormField
-          label={t("tasks.command")}
-          hint={t("tasks.commandHint")}
-          errors={shown(problems.command)}
-        >
-          <Input
-            size="sm"
-            mono
-            value={values.command}
-            autoComplete="off"
-            onChange={(event) => set({ command: event.target.value })}
-          />
-        </FormField>
+      {command ? (
+        <StartFields
+          value={command}
+          set={(patch) => set({ command: { ...command, ...patch } })}
+          tried={tried}
+          hint={t("start.optional")}
+          example="npm run cleanup"
+        />
       ) : null}
       <RunFields
         values={values}

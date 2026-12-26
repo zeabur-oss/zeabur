@@ -6,7 +6,7 @@ import { nodesQuery, recommendationsQuery, usageQuery } from "@/api/queries"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
-import { useHold } from "@/components/plan/draft"
+import { saidEdit, useHold, type SaidEdit } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { usePlanner } from "@/components/plan/planner"
 import { NameRow } from "@/components/rename"
@@ -178,7 +178,7 @@ function computeSaid(
   amount: (raw: string, dimension: Dimension) => string,
   before: ComputeValues,
   after: ComputeValues,
-): string[] {
+): SaidEdit[] {
   const several = after.containers.length > 1
   const amounts = after.containers.flatMap((c, i) =>
     amountKeys.flatMap((key) => {
@@ -188,12 +188,12 @@ function computeSaid(
       const none = t(key.endsWith("Limit") ? "form.unlimited" : "form.notSet")
       const word = (value: string) => (value ? amount(value, dimensionOf(key)) : none)
       const label = t(`form.${key}`)
-      return [t("draft.fromTo", several ? `${c.name} ${label}` : label, word(was), word(now))]
+      return [saidEdit(several ? `${c.name} ${label}` : label, word(was), word(now))]
     }),
   )
   return after.replicas === undefined || after.replicas === before.replicas
     ? amounts
-    : [t("draft.fromTo", t("form.replicas"), before.replicas ?? "", after.replicas), ...amounts]
+    : [saidEdit(t("form.replicas"), before.replicas ?? "", after.replicas), ...amounts]
 }
 
 function ContainerRows({
@@ -553,9 +553,7 @@ export function DisplayNameRow({ service }: { service: Service }) {
           changes: [
             { op: "setServiceDisplayName", workload, displayName: value.trim() || undefined },
           ],
-          said: [
-            t("draft.fromTo", t("part.display-name"), before || fallback, value.trim() || fallback),
-          ],
+          said: [saidEdit(t("part.display-name"), before || fallback, value.trim() || fallback)],
           scope: { ops: ["setServiceDisplayName"], workload },
           applied,
         }

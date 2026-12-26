@@ -20,3 +20,5 @@ spec:
             - name: app
               image: example/web:1.0
               command: ["bin/cleanup"]
+            - name: proxy
+              image: example/proxy:1.0

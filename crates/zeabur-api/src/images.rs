@@ -1,5 +1,8 @@
 //! What an image says about itself: `POST /projects/{p}/images/inspect` reads its configuration
-//! from the registry, so the form that deploys it can offer the port it listens on.
+//! from the registry.
+//!
+//! So the form that deploys it can offer the port it listens on, and a service's settings can name
+//! the image's own command.
 //!
 //! Only a person who may create Deployments in the project, as a `SelfSubjectAccessReview`
 //! answers, makes Zeabur read a registry. Public images are read anonymously. A private one is
@@ -301,6 +304,12 @@ pub struct ImageInspection {
     /// as root. Kubernetes' `runAsNonRoot` cannot check a name, only a number.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<String>,
+    /// `config.Entrypoint`, the image's own start program; empty when the image sets none or was
+    /// not read.
+    pub entrypoint: Vec<String>,
+    /// `config.Cmd`, the arguments of `entrypoint`, or the image's own command when it has no
+    /// `entrypoint`; empty when the image sets none or was not read.
+    pub cmd: Vec<String>,
     /// Why nothing was read; absent when it was.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<UnreadableReason>,
@@ -318,15 +327,17 @@ impl ImageInspection {
             digest: None,
             exposed_ports: Vec::new(),
             user: None,
+            entrypoint: Vec::new(),
+            cmd: Vec::new(),
             unreadable: Some(reason),
             detail,
         }
     }
 }
 
-/// Reads an image's configuration from its registry: the ports it declares and the user it runs
-/// as. Refused with `403` unless the person may create Deployments in the project. A registry
-/// that cannot be read answers `200` with `unreadable`.
+/// Reads an image's configuration from its registry: the ports it declares, the user it runs
+/// as and its own command. Refused with `403` unless the person may create Deployments in the
+/// project. A registry that cannot be read answers `200` with `unreadable`.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/images/inspect", tag = "projects",
     operation_id = "inspectImage",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -411,6 +422,8 @@ pub(crate) async fn inspect(
                 .map(|(port, protocol)| ExposedPort { port, protocol })
                 .collect(),
             user: Some(read.user),
+            entrypoint: read.entrypoint,
+            cmd: read.cmd,
             unreadable: None,
             detail: None,
         },

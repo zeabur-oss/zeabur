@@ -403,3 +403,22 @@ test("a new disk asks for a storage class when the cluster can't choose one", as
   await page.getByRole("option", { name: /local-path/ }).click()
   await expect(form).not.toContainText("the disk stays pending")
 })
+
+test("on a phone the bar has the names of the edits only", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const settings = await open(page)
+  await settings.getByRole("textbox", { name: "Replicas" }).fill("7")
+  await settings.getByRole("textbox", { name: "Maximum memory" }).fill("777Mi")
+  const bar = page.locator("[data-slot=draft-bar]")
+  await expect(bar.getByText("Maximum memory")).toBeVisible()
+  await expect(bar.getByText("→ 777 MiB")).toBeHidden()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(bar.getByText("→ 777 MiB")).toBeVisible()
+})
+
+test("a service whose volume does not exist has no empty Backups section", async ({ page }) => {
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings")
+  const title = page.locator("#storage-backups")
+  await expect(title).toBeAttached()
+  await expect(title).toBeHidden()
+})

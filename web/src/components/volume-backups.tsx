@@ -75,48 +75,56 @@ export function VolumeBackups({
   )
   const inProject = rows.some((r) => r.scheduledBy.some((s) => s.startsWith("velero:")))
   return (
-    <section aria-labelledby="storage-backups" className="flex flex-col gap-3">
+    // The service can mount a volume that does not exist: then nothing goes under the title.
+    <section
+      aria-labelledby="storage-backups"
+      className="flex flex-col gap-3 has-[>div:empty]:hidden"
+    >
       <h2 id="storage-backups" className="flex items-baseline gap-1.5 text-sm font-medium">
         {t("backups.title")}
       </h2>
-      {claims.map((c) => (
-        <VolumeRestores key={c} project={project} service={service} claim={c} />
-      ))}
-      <ul className="flex flex-col">
-        {rows.map((c) => (
-          <ClaimRow
-            key={c.target.name}
-            project={project}
-            service={service}
-            mount={mounts?.[c.target.name]}
-            data={data}
-            coverage={c}
-            installed={state === "installed"}
-          />
+      <div className="flex flex-col gap-3">
+        {claims.map((c) => (
+          <VolumeRestores key={c} project={project} service={service} claim={c} />
         ))}
-      </ul>
-      {inProject ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("backups.volume.inProject")}
-        </p>
-      ) : null}
-      {state === "not-installed" ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("backups.volume.notInstalled")}
-          {k8up ? (
-            <>
-              {t("common.gap")}
-              <OpenComponentButton id={k8up.id} className="text-foreground hover:underline">
-                {t("backups.volume.openK8up")}
-              </OpenComponentButton>
-            </>
-          ) : null}
-        </p>
-      ) : state === "refused" ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("backups.refused", "k8up")}
-        </p>
-      ) : null}
+        {rows.length > 0 ? (
+          <ul className="flex flex-col">
+            {rows.map((c) => (
+              <ClaimRow
+                key={c.target.name}
+                project={project}
+                service={service}
+                mount={mounts?.[c.target.name]}
+                data={data}
+                coverage={c}
+                installed={state === "installed"}
+              />
+            ))}
+          </ul>
+        ) : null}
+        {inProject ? (
+          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+            {t("backups.volume.inProject")}
+          </p>
+        ) : null}
+        {state === "not-installed" ? (
+          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+            {t("backups.volume.notInstalled")}
+            {k8up ? (
+              <>
+                {t("common.gap")}
+                <OpenComponentButton id={k8up.id} className="text-foreground hover:underline">
+                  {t("backups.volume.openK8up")}
+                </OpenComponentButton>
+              </>
+            ) : null}
+          </p>
+        ) : state === "refused" ? (
+          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+            {t("backups.refused", "k8up")}
+          </p>
+        ) : null}
+      </div>
     </section>
   )
 }

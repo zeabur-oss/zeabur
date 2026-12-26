@@ -11,6 +11,7 @@ import {
   type ImageService,
 } from "@/model/image-service"
 import type { Profile } from "@/model/pod-security"
+import { startField, startInvalid, startText } from "@/model/start-command"
 import { isNotInstalled } from "@/lib/status"
 
 type Change = Schemas.Change
@@ -27,7 +28,7 @@ export type Access = "public" | "deployKey" | "token" | "githubApp"
 
 export interface GitService extends Pick<
   ImageService,
-  "name" | "port" | "publicUrl" | "host" | "security"
+  "name" | "port" | "publicUrl" | "host" | "security" | "start"
 > {
   variables: Schemas.NameValue[]
   url: string
@@ -84,6 +85,7 @@ export const newGitService = (): GitService => ({
   host: "",
   variables: [],
   security: "restricted",
+  start: startText(undefined),
 })
 
 /** The profile a build's image suits: Railpack's images run as user 1000, and a Dockerfile's as
@@ -155,6 +157,7 @@ export function builtProblems(
     dockerfile: pathProblem(form.dockerfile),
     env: badEnv,
     buildEnv: badBuildEnv,
+    start: startInvalid(form.start),
   }
 }
 
@@ -181,6 +184,7 @@ export type BuiltService = Pick<
   | "host"
   | "variables"
   | "security"
+  | "start"
   | "method"
   | "buildVariables"
   | "directory"
@@ -263,6 +267,7 @@ export function builtServiceChange(
     ...(port && form.publicUrl ? { host: form.host.trim() } : {}),
     variables: form.variables,
     security: form.security,
+    ...startField(form.start),
     build: { ...build, buildVariables: form.buildVariables },
   }
 }

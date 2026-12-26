@@ -4,7 +4,7 @@ import { CopyButton } from "@/components/bits"
 import { useScrollOnce } from "@/lib/in-view"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { diffLines, hunks } from "@/lib/diff"
+import { diffLines, hunks, type DiffLine } from "@/lib/diff"
 
 const keyLine = /^(\s*(?:- )?)([^\s:#][^:#]*?)(:)(\s.*|$)/
 
@@ -78,15 +78,28 @@ export function YamlBlock({
 /** A unified diff of two YAML texts, changed lines with three lines of context. */
 export function YamlDiff({ before, after }: { before: string; after: string }) {
   const t = useT()
-  const shown = hunks(diffLines(before, after))
+  return <DiffBlock label={t("plan.diff")} lines={hunks(diffLines(before, after))} />
+}
+
+/** The lines of a diff; `null` marks a gap. Long lines scroll, or with `wrap` break. */
+export function DiffBlock({
+  label,
+  lines,
+  wrap,
+}: {
+  label: string
+  lines: readonly (DiffLine | null)[]
+  wrap?: boolean
+}) {
+  const t = useT()
   return (
     <pre
       className="overflow-x-auto rounded-lg border bg-muted/30 py-2 font-mono text-xs leading-5"
       translate="no"
-      aria-label={t("plan.diff")}
+      aria-label={label}
     >
-      <code className="flex w-max min-w-full flex-col">
-        {shown.map((line, index) =>
+      <code className={cn("flex min-w-full flex-col", !wrap && "w-max")}>
+        {lines.map((line, index) =>
           line === null ? (
             // oxlint-disable-next-line react/no-array-index-key -- lines are positional
             <span key={index} className="px-3 text-muted-foreground select-none">
@@ -97,7 +110,8 @@ export function YamlDiff({ before, after }: { before: string; after: string }) {
               // oxlint-disable-next-line react/no-array-index-key -- lines are positional
               key={index}
               className={cn(
-                "flex pr-4 whitespace-pre",
+                "flex pr-4",
+                wrap ? "wrap-anywhere whitespace-pre-wrap" : "whitespace-pre",
                 line.kind === "add" && "bg-ok-soft text-ok-strong",
                 line.kind === "remove" && "bg-fail-soft text-fail-strong",
               )}

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { buildsQuery, namespaceQuery } from "@/api/queries"
-import { useHold } from "@/components/plan/draft"
+import { saidEdit, useHold } from "@/components/plan/draft"
 import { bounded } from "@/components/plan/groups"
 import { useEdit } from "@/components/plan/use-edit"
 import { ProjectRestricted, useAbout } from "@/components/security-profile"
@@ -25,8 +25,7 @@ export function SecurityRow({ project, service }: { project: string; service: Se
       ? {
           changes: profileChanges(workload, profile),
           said: [
-            t(
-              "draft.fromTo",
+            saidEdit(
               t("security.label"),
               t(`security.profile.${before ?? "mixed"}`),
               t(`security.profile.${profile}`),

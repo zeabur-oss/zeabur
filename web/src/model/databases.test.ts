@@ -313,6 +313,8 @@ describe("connecting", () => {
     expect(commands("shop", { ...postgres, shell: quoted }).shell).toBe(
       `kubectl exec -it -n shop pg-1 -c postgres -- bash -c 'exec mongosh -p "$(cat '\\''a b'\\'')"'`,
     )
+    const substitution = { ...shell, command: ["psql", "$(id)"] }
+    expect(commands("shop", { ...postgres, shell: substitution }).shell).toEndWith("psql '$(id)'")
     expect(commands("shop", postgres).shell).toBeUndefined()
   })
 })

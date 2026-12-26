@@ -119,6 +119,12 @@ describe("the change", () => {
     expect(imageChange(form({ variables })).variables).toEqual(variables)
   })
 
+  test("a start command goes along when one is typed", () => {
+    expect(imageChange(form({}))).not.toHaveProperty("startCommand")
+    const start = { ...newImageService().start, line: 'echo "$(date)"\nexec npm start' }
+    expect(imageChange(form({ start })).startCommand).toEqual({ type: "shell", line: start.line })
+  })
+
   test("the form is one createImageService change", () => {
     expect(createImageService(form({ port: "80" }))).toEqual([
       { op: "createImageService", ...imageChange(form({ port: "80" })) },

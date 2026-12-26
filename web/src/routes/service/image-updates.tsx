@@ -4,7 +4,7 @@ import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
-import { useHold } from "@/components/plan/draft"
+import { saidEdit, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { KeelRow } from "@/routes/service/keel-row"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -90,7 +90,7 @@ function UpdatesForm({ service, updates }: { service: Service; updates: Schemas.
     edited && update
       ? {
           changes: [{ op: "autoUpdate", workload, update }],
-          said: [t("draft.fromTo", t("part.updates"), chosen(before), chosen(form))],
+          said: [saidEdit(t("part.updates"), chosen(before), chosen(form))],
           scope: { ops: ["autoUpdate"], workload },
           applied,
         }

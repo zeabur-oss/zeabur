@@ -147,7 +147,7 @@ function useScalingEdit(
       ? {
           changes,
           part: "compute",
-          said: [t("scaling.title")],
+          said: [{ name: t("scaling.title") }],
           notes: isScaled(value) ? [...words, t("scaling.atOtherTimes", value.otherwise)] : words,
           // The server knows the kind of object only once the component runs.
           blocked: missing ? t("scaling.waiting") : invalidWords(t, value),

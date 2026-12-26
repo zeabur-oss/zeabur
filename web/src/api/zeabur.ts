@@ -1301,6 +1301,29 @@ export type ProbeRequest = {
 }
 
 /**
+ * What a container runs in place of its image's own command.
+ */
+export type StartCommand =
+  | {
+      /** The line as the shell gets it. Kubernetes replaces nothing in it. */
+      line: string
+      type: "shell"
+    }
+  | {
+      /**
+       * The container's `args`, as Kubernetes holds them. Kubernetes replaces `$(NAME)` with
+       * the variable's value.
+       */
+      args?: string[]
+      /**
+       * The container's `command`, as Kubernetes holds it. Kubernetes replaces `$(NAME)` with
+       * the variable's value. Empty: the image's own start program.
+       */
+      command?: string[]
+      type: "program"
+    }
+
+/**
  * A [`Change::BuildOptions`]. A field left out stays as it is.
  */
 export type BuildOptionsChange = {
@@ -1715,6 +1738,7 @@ export type BuiltServiceChange = {
    */
   port?: number | null
   security?: PodSecurityLevel | null
+  startCommand?: StartCommand | null
   /** Variables of the app, kept in the Secret `<name>-env`. `PORT` is added from `port`. */
   variables?: NameValue[]
 }
@@ -1808,10 +1832,6 @@ export type WaitFor = {
  * A [`crate::Change::CreateImageService`].
  */
 export type ImageServiceChange = {
-  /** The container's arguments, when not the image's. */
-  args?: string[]
-  /** The container's command, when not the image's. */
-  command?: string[]
   /**
    * A public hostname for the port, with HTTPS where the cluster has an issuer.
    * @nullable
@@ -1858,6 +1878,7 @@ export type ImageServiceChange = {
   secretVariables: boolean
   /** `restricted`, or `baseline` for any other level. */
   security: PodSecurityLevel
+  startCommand?: StartCommand | null
   /** The app's variables. */
   variables?: ServiceVariable[]
   /**
@@ -2198,6 +2219,17 @@ export type Change =
        * @nullable
        */
       container?: string | null
+      op: "startCommand"
+      set?: StartCommand | null
+      /** The workload. */
+      workload: WorkloadRef
+    }
+  | {
+      /**
+       * The container; may be left out when the workload has only one.
+       * @nullable
+       */
+      container?: string | null
       /** The port it is set to listen on now. */
       from: number
       op: "port"
@@ -2483,8 +2515,8 @@ export type Change =
       skipped: boolean
     }
   | {
-      /** The command, run by `/bin/sh -c`. */
-      command: string
+      /** What each run starts. */
+      command: StartCommand
       /** What happens when a run is due while the last one still runs. */
       concurrency?: TaskConcurrency
       /**
@@ -2527,11 +2559,7 @@ export type Change =
       op: "runTask"
     }
   | {
-      /**
-       * The command, run by `/bin/sh -c`. Only for a task whose only container runs one.
-       * @nullable
-       */
-      command?: string | null
+      command?: StartCommand | null
       concurrency?: TaskConcurrency | null
       /** The CronJob. */
       cronJob: string
@@ -5685,6 +5713,17 @@ export type ContainerCapabilities = {
 }
 
 /**
+ * Why the old pods do not wait until the changed command works.
+ */
+export type CommandUnprovenReason =
+  (typeof CommandUnprovenReason)[keyof typeof CommandUnprovenReason]
+
+export const CommandUnprovenReason = {
+  stopsFirst: "stopsFirst",
+  noReadinessProbe: "noReadinessProbe",
+} as const
+
+/**
  * A database that goes with the project.
  */
 export type DatabaseDeletion = {
@@ -6043,6 +6082,13 @@ export type PlanWarning =
       /** The Ingress. */
       route: string
       type: "passwordOverHttp"
+    }
+  | {
+      /** Why the old pods do not wait. */
+      reason: CommandUnprovenReason
+      type: "commandUnproven"
+      /** The workload. */
+      workload: WorkloadRef
     }
   | {
       /** The service. */
@@ -7523,6 +7569,7 @@ export type Container = {
   ports?: ContainerPort[]
   probes?: Probes | null
   resources?: ContainerResources | null
+  startCommand?: StartCommand | null
 }
 
 /**
@@ -10258,6 +10305,11 @@ export const UnreadableReason = {
  */
 export type ImageInspection = {
   /**
+   * `config.Cmd`, the arguments of `entrypoint`, or the image's own command when it has no
+   * `entrypoint`; empty when the image sets none or was not read.
+   */
+  cmd: string[]
+  /**
    * The registry's or the network's own words for `unreadable`, or the platforms the image
    * has for `no-platform`.
    * @nullable
@@ -10268,6 +10320,11 @@ export type ImageInspection = {
    * @nullable
    */
   digest?: string | null
+  /**
+   * `config.Entrypoint`, the image's own start program; empty when the image sets none or was
+   * not read.
+   */
+  entrypoint: string[]
   /** `config.ExposedPorts`, sorted by port; empty when the image declares none or was not read. */
   exposedPorts: ExposedPort[]
   /** The image as asked. */
@@ -13303,11 +13360,7 @@ export type Replicas = {
  * [k8s-cronjob]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
  */
 export type TaskSchedule = {
-  /**
-   * The command, when the only container runs `/bin/sh -c <command>` as a task Zeabur made.
-   * @nullable
-   */
-  command?: string | null
+  command?: StartCommand | null
   /** What happens when a run is due while the last one still runs (`spec.concurrencyPolicy`). */
   concurrency: TaskConcurrency
   /** The cron expression (`spec.schedule`). */
@@ -19048,9 +19101,9 @@ export const getInspectImageUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary Reads an image's configuration from its registry: the ports it declares and the user it runs
-as. Refused with `403` unless the person may create Deployments in the project. A registry
-that cannot be read answers `200` with `unreadable`.
+ * @summary Reads an image's configuration from its registry: the ports it declares, the user it runs
+as and its own command. Refused with `403` unless the person may create Deployments in the
+project. A registry that cannot be read answers `200` with `unreadable`.
  */
 export const inspectImage = async (
   project: ProjectName,
