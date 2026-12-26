@@ -79,14 +79,19 @@ export const losesData = ({ preview }: Schemas.PlanResponse) =>
 export function DataLosses({
   preview,
   warnedClaims = [],
+  scratch = true,
 }: {
   preview?: Preview | null
   /** Deleted claims a plan warning already describes, with the volume's reclaim policy. */
   warnedClaims?: string[]
+  /** False where a row says which scratch space is emptied. */
+  scratch?: boolean
 }) {
   const t = useT()
   const losses = (preview?.dataLoss ?? []).filter(
-    (loss) => !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
+    (loss) =>
+      (scratch || loss.kind !== "emptyDir") &&
+      !(loss.kind === "claimDeleted" && loss.claim && warnedClaims.includes(loss.claim)),
   )
   if (losses.length === 0) return null
   const lines = new Set(losses.map((loss) => lossText(t, loss, preview?.rollouts ?? [])))

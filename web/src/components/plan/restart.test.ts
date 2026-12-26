@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 import { restartAll, uninterrupted } from "@/components/plan/restart"
+import { replaceEffects, scratchRows } from "@/model/replace-effects"
 import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
 import { service } from "@/test/fixtures"
@@ -65,4 +66,24 @@ test("only an uninterrupted single restart can go ahead", () => {
   ).toBe(false)
   const mixed = restartAll(t, [web, service({ kind: "CronJob" })], true)
   expect(uninterrupted(mixed, { risk, preview: preview(roll(web)) })).toBe(false)
+})
+
+test("services that stop for the same reason share a row, and scratch space has its own", () => {
+  const one = (name: string) => ({
+    ...roll({ kind: "Deployment", name }, true),
+    replicas: 1,
+  })
+  const loss = (name: string): Schemas.DataLoss => ({
+    kind: "emptyDir",
+    workload: { kind: "Deployment", name },
+    volume: "tmp",
+    mountPaths: ["/tmp"],
+  })
+  expect(replaceEffects(t, [one("a"), one("b"), roll(db, true, "Recreate")])).toMatchObject([
+    { title: "db may be down for a short time" },
+    { title: "a and b may be down for a short time" },
+  ])
+  expect(scratchRows(t, [loss("a"), loss("b")])).toEqual([
+    { title: "Temporary files of a and b are emptied", hint: "Files in /tmp aren’t kept." },
+  ])
 })

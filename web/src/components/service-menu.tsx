@@ -150,16 +150,13 @@ export function ServiceMenus({
         onClose={() => show(undefined)}
         focusAfter={() => opened?.focus ?? null}
       />
-      {moving && change ? (
+      {project && moving && change ? (
         <MoveServices
+          project={project}
           services={services}
           selected={moving.services.filter((s) => "pods" in s)}
           rename={moving.group}
           close={() => move(undefined)}
-          save={(ask) => {
-            move(undefined)
-            planner.plan(ask)
-          }}
         />
       ) : null}
       {planner.dialog}

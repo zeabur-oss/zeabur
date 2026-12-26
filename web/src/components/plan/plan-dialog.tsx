@@ -67,6 +67,7 @@ import { leftOf } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
 import { portName } from "@/model/public-ports"
 import { projectDeletionOf } from "@/model/project-deletion"
+import { scratchRows } from "@/model/replace-effects"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
 import { SummaryRows } from "@/components/plan/summary-rows"
@@ -148,9 +149,10 @@ const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
 
 /** The rows of the ask's own summary. */
 function AskedRows({ ask, plan }: { ask: PlanAsk; plan: Schemas.PlanResponse }) {
+  const t = useT()
   const asked = ask.summary?.rows ?? []
   const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
-  return <SummaryRows rows={rows} />
+  return <SummaryRows rows={[...rows, ...scratchRows(t, plan.preview?.dataLoss ?? [])]} />
 }
 
 function PlanSays({
@@ -180,13 +182,10 @@ function PlanSays({
         alerted={!grouped && !description.risk && plan.risk.level === "high"}
       />
     )
-  const losses = <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} />
-  const first = losesData(plan)
   return (
     <div className="flex flex-col gap-4 empty:hidden">
-      {first ? losses : null}
+      <DataLosses preview={plan.preview} warnedClaims={warnedClaims(plan)} scratch={false} />
       <AskedRows ask={ask} plan={plan} />
-      {first ? null : losses}
       <Warnings project={project} plan={plan} skipped={ask.skipped} />
     </div>
   )

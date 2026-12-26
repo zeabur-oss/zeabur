@@ -13,7 +13,7 @@ import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { applyPlan } from "@/model/apply"
 import type { Unfinished } from "@/model/effects"
-import { replaceEffects } from "@/model/replace-effects"
+import { replaceEffects, scratchRows } from "@/model/replace-effects"
 import { serviceId } from "@/model/service"
 import type { MenuService } from "@/model/service-actions"
 
@@ -85,6 +85,12 @@ function Review({ plans }: { plans: Plans }) {
       workload: { ...r.workload, name: project + "/" + r.workload.name },
     })),
   )
+  const losses = plans.flatMap(({ project, plan }) =>
+    plan.preview.dataLoss.map((loss) => ({
+      ...loss,
+      workload: loss.workload && { ...loss.workload, name: project + "/" + loss.workload.name },
+    })),
+  )
   const away = plans
     .flatMap((p) => p.targets)
     .filter((s) => "elsewhere" in s && s.elsewhere)
@@ -93,12 +99,12 @@ function Review({ plans }: { plans: Plans }) {
   return (
     <>
       {intro ? <p>{intro}</p> : null}
-      <SummaryRows rows={replaceEffects(t, rollouts)} />
+      <SummaryRows rows={[...replaceEffects(t, rollouts), ...scratchRows(t, losses)]} />
       {plans.map(({ project, plan }) =>
-        plan.preview.dataLoss.length ? (
+        losesData(plan) ? (
           <div key={project}>
             <p translate="no">{project}</p>
-            <DataLosses preview={plan.preview} />
+            <DataLosses preview={plan.preview} scratch={false} />
           </div>
         ) : null,
       )}

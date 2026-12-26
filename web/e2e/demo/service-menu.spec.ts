@@ -129,20 +129,20 @@ test("a new group can be renamed from the sidebar", async ({ page }) => {
   await check(page, "worker").click()
   await page.getByRole("button", { name: "Move to group" }).click()
   const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("radio", { name: /shop.*Current group/ })).toBeVisible()
   await dialog.getByRole("radio", { name: "New group" }).click()
-  const save = async (name: string) => {
+  const save = async (name: string, action: string) => {
     await dialog.getByRole("textbox").fill(name)
-    await dialog.getByRole("button", { name: "Review changes" }).click()
     const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
-    await dialog.getByRole("button", { name: "Save groups" }).click()
+    await dialog.getByRole("button", { name: action }).click()
     const body = (await (await applied).json()) as Schemas.ApplyResponse
     expect(body.applied.map((a) => a.target.name).sort()).toEqual(["web", "worker"])
   }
-  await save("front")
+  await save("front", "Move to group")
   const sidebar = page.getByRole("navigation", { name: "Project sections" })
   await sidebar.getByRole("button", { name: "More actions for front", exact: true }).click()
   await expect(item(page, "Restart")).toBeVisible()
   await item(page, "Rename group").click()
-  await save("storefront")
+  await save("storefront", "Rename group")
   await expect(sidebar.getByRole("button", { name: "More actions for storefront" })).toBeVisible()
 })
