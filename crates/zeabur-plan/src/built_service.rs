@@ -1203,13 +1203,13 @@ impl<'a> Planner<'a> {
             ));
         };
         self.delete_build(name)?;
-        let spec = found.pod_spec();
+        let spec = self.pod_spec(found)?;
         let latest = build
             .0
             .status
             .as_ref()
             .and_then(|s| s.latest_image.as_deref());
-        for container in spec.into_iter().flat_map(|s| &s.containers) {
+        for container in &spec.containers {
             let Some(image) = container.image.as_deref() else {
                 continue;
             };
@@ -1227,7 +1227,7 @@ impl<'a> Planner<'a> {
             .as_ref()
             .and_then(|a| a.get(KEEL_POLICY))
             .is_some_and(|p| p != KEEL_NEVER);
-        if keel && !others.iter().any(|(_, other)| other.feeds(spec)) {
+        if keel && !others.iter().any(|(_, other)| other.feeds(Some(&spec))) {
             self.auto_update(reference, &Update::Off)?;
         }
         Ok(())

@@ -95,7 +95,7 @@ impl<'a> Planner<'a> {
             ));
         }
         let container = self.container(found, task.from, task.container)?;
-        let spec = found.pod_spec().cloned().unwrap_or_default();
+        let spec = self.pod_spec(found)?;
         let pod = task_pod(&spec, &container.spec, task.command, &task.from.name)?;
         let mut labels = service_labels(task.name);
         labels.insert(LABEL_TASK_OF.to_owned(), task.from.name.clone());

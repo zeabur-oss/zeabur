@@ -39,8 +39,8 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use k8s_openapi::api::core::v1::{
-    Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, Probe, ResourceRequirements,
-    Volume, VolumeMount, VolumeResourceRequirements,
+    Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, PodSpec, Probe,
+    ResourceRequirements, Volume, VolumeMount, VolumeResourceRequirements,
 };
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -98,25 +98,26 @@ impl<'a> Planner<'a> {
         Ok(found)
     }
 
+    /// The workload's pod spec with the plan's changes so far.
+    pub(crate) fn pod_spec(&self, found: Workload<'_>) -> Result<PodSpec, PlanError> {
+        let target = workload_target(found);
+        let spec = match self.objects.iter().find(|w| w.target == target) {
+            Some(working) => read_at::<PodSpec>(
+                &working.current,
+                &format!("{}/spec", pointer(found.kind().pod_template_path())),
+            )?,
+            None => found.pod_spec().cloned(),
+        };
+        Ok(spec.unwrap_or_default())
+    }
+
     pub(crate) fn container(
         &self,
         found: Workload<'_>,
         reference: &WorkloadRef,
         container: Option<&str>,
     ) -> Result<Found, PlanError> {
-        let target = workload_target(found);
-        let containers = match self.objects.iter().find(|w| w.target == target) {
-            Some(working) => list_at::<Container>(
-                &working.current,
-                &format!(
-                    "{}/spec/containers",
-                    pointer(reference.kind.pod_template_path())
-                ),
-            )?,
-            None => found
-                .pod_spec()
-                .map_or_else(Vec::new, |s| s.containers.clone()),
-        };
+        let containers = self.pod_spec(found)?.containers;
         let position = match container {
             Some(name) => containers.iter().position(|c| c.name == name),
             None if containers.len() == 1 => Some(0),
