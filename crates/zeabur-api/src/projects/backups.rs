@@ -457,13 +457,12 @@ pub(crate) async fn read_with_velero(
         .unwrap_or_default();
     let names: Vec<String> = claims.iter().filter_map(|c| c.name.clone()).collect();
     let own;
-    let velero = match shared {
-        Some(lists) => lists,
-        None => {
-            let at = crate::cluster::backups::velero_namespace(cluster).await?;
-            own = read_velero(cluster, at, None).await.map_err(failed)?;
-            &own
-        }
+    let velero = if let Some(lists) = shared {
+        lists
+    } else {
+        let at = crate::cluster::backups::velero_namespace(cluster).await?;
+        own = read_velero(cluster, at, None).await.map_err(failed)?;
+        &own
     };
     let Gathered {
         findings,
