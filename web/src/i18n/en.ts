@@ -656,12 +656,14 @@ export const en = {
     "For a restart. The replicas stop while the server is off and start again with it.",
   "maint.keep.already": "The server is already in maintenance, and the replicas left on it stay.",
   "maint.move": "Move the replicas to other servers",
-  "maint.move.hint": "For a longer stop, or before you remove the server.",
+  "maint.move.hint":
+    "For a longer stop, or before you remove the server. A service with one replica stops for a short time.",
   "maint.move.noServer": "No other server takes new replicas now.",
   "maint.move.notRead": "Couldn't read the other servers, so the replicas can't move yet.",
   "maint.move.noTerminal":
     "The move runs in the kubectl terminal, which you cannot use in this cluster.",
   "maint.move.run": "Move replicas",
+  "maint.move.allowFirst": "Allow the deletions above first",
   "maint.move.first": "Move replicas first",
   "maint.start": "Start maintenance",
   "maint.end": "End maintenance",
@@ -681,23 +683,26 @@ export const en = {
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",
   "maint.fact.localDisks": (disks: string[], node: string) =>
-    `Its ${disks.length === 1 ? "disk" : "disks"} ${listEn(disks)} ${disks.length === 1 ? "is" : "are"} only on ${node}.`,
+    `Its ${disks.length === 1 ? "disk" : "disks"} ${listEn(disks)} ${disks.length === 1 ? "is" : "are"} only on ${node}. A replica that uses ${disks.length === 1 ? "it" : "them"} can't start on another server.`,
   "maint.fact.budgets": (budgets: string[]) =>
-    `Its disruption ${budgets.length === 1 ? "budget" : "budgets"} ${listEn(budgets)} ${budgets.length === 1 ? "allows" : "allow"} no replica to stop now.`,
-  "maint.fact.unmanaged":
-    "Nothing starts it again after the move. The command moves nothing until you allow the deletion in the options.",
+    `None of its replicas may stop now (${budgets.length === 1 ? "PodDisruptionBudget" : "PodDisruptionBudgets"} ${listEn(budgets)}). The move waits until one may.`,
   "maint.scratch": (n: number) =>
     n === 1 ? "1 service has scratch space here" : `${n} services have scratch space here`,
   "maint.scratch.why":
     "Files there are deleted when a replica moves. Until you allow it, the command moves nothing. Files on disks are kept.",
   "maint.scratch.delete": "Delete this scratch space",
+  "maint.unmanaged": (n: number) =>
+    n === 1 ? "1 service won't start again" : `${n} services won't start again`,
+  "maint.unmanaged.why": (n: number) =>
+    `Nothing creates ${n === 1 ? "its replica" : "their replicas"} again after the move. Until you allow the deletion, the command moves nothing.`,
+  "maint.unmanaged.delete": (n: number): string =>
+    n === 1 ? "Delete this replica" : "Delete these replicas",
   "maint.others": (n: number) => plural(n, "other service", "other services"),
   "maint.dryRun": "Do a dry run",
-  "maint.dryRun.hint":
-    "A dry run moves nothing. Kubernetes answers in the terminal which replicas it refuses to move, and why.",
-  "maint.here": (n: number) =>
-    n === 1 ? "1 service still has replicas here" : `${n} services still have replicas here`,
+  "maint.dryRun.hint": (maintained: boolean) =>
+    `A dry run moves nothing. The terminal shows which replicas Kubernetes refuses to move, but not whether the other servers have room. To continue, choose ${maintained ? "Move replicas in the server's menu" : "Maintain"} again. Your choices are kept.`,
   "maint.waiting": "A replica waits for a server. The scheduler's reason:",
+  "maint.waiting.view": "View service",
   "maint.waiting.partial":
     "Not every replica in the cluster was read, so more may wait for a server.",
   "maint.command": "Runs in the kubectl terminal",
@@ -705,8 +710,6 @@ export const en = {
   "maint.remove": "Remove server",
   "maint.title.remove": (node: string) => `Remove ${node}`,
   "maint.drain.ignoreDaemonsets": "Keep the services that run on every server",
-  "maint.drain.force":
-    "Also delete replicas that no controller manages; they are not created again",
   "maint.drain.timeout": "Stop waiting after (optional)",
   "maint.drain.open": "Fill in the command without running it",
   "maint.lead.remove": (node: string) =>

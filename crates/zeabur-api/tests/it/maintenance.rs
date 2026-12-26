@@ -340,6 +340,9 @@ mod tests {
         let cluster = cluster();
         cluster.update(|s| {
             with_local_data(s, true);
+            let db = s.objects.get_mut("shop").unwrap().pods.last_mut().unwrap();
+            db.metadata.deletion_timestamp =
+                Some(serde_json::from_value(json!("2026-10-26T09:00:00Z")).unwrap());
             let mut terminal = pod("zeabur-tools", None);
             let labels = terminal.metadata.labels.get_or_insert_default();
             labels.insert("zeabur.com/tools".to_owned(), "true".to_owned());

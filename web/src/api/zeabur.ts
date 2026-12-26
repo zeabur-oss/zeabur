@@ -9114,7 +9114,7 @@ export type DrainedService = {
   emptyDir: boolean
   /** Its claims bound to a PersistentVolume that only this node has. */
   localDisks: string[]
-  /** Its pods on the node. */
+  /** Its pods on the node, those being deleted included: `kubectl drain` waits for them. */
   pods: string[]
   /**
    * What the pods run for. A `Pod` has no controller, so nothing creates it again, and

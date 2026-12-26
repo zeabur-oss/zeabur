@@ -25,23 +25,35 @@ test.describe("with the kubectl terminal", () => {
     await expect(drawer.getByRole("button", { name: "Start maintenance" })).toBeEnabled()
 
     await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
-    await expect(drawer).toContainText("data-db-0 is only on vps-3.")
-    await expect(drawer).toContainText("allows no replica to stop now")
-    await expect(drawer).toContainText("other services")
-    await expect(drawer).not.toContainText(/DaemonSet|PodDisruptionBudget/)
+    await expect(drawer).toContainText(
+      "data-db-0 is only on vps-3. A replica that uses it can't start",
+    )
+    await expect(drawer).toContainText("None of its replicas may stop now (PodDisruptionBudget")
+    await expect(drawer).toContainText(/other services\s*Show names/)
+    await expect(drawer).not.toContainText(/DaemonSet/)
     const command = drawer.getByText("kubectl drain vps-3")
     await expect(command).not.toContainText(/--force|--delete-emptydir-data/)
+    const move = drawer.getByRole("button", { name: "Move replicas" })
+    await expect(move).toBeDisabled()
+    await expect(move).toHaveAccessibleDescription("Allow the deletions above first")
     await drawer.getByRole("checkbox", { name: "Delete this scratch space" }).click()
     await expect(command).toContainText("--delete-emptydir-data")
-    await drawer.getByRole("button", { name: "Change options" }).click()
-    await drawer.getByRole("checkbox", { name: /no controller manages/ }).click()
+    await expect(move).toBeDisabled()
+    await drawer.getByRole("checkbox", { name: "Delete this replica" }).click()
     await expect(command).toContainText("--force")
+    await expect(move).toBeEnabled()
 
     // The terminal of the dry run is behind the drawer, so it closes and keeps what was chosen.
     await drawer.getByRole("button", { name: "Do a dry run" }).click()
     await expect(drawer).toBeHidden()
     await page.getByRole("button", { name: "Maintain", exact: true }).click()
     await expect(command).toContainText("--delete-emptydir-data --force")
+
+    // Closed without a dry run, it forgets them.
+    await drawer.getByRole("button", { name: "Cancel" }).click()
+    await page.getByRole("button", { name: "Maintain", exact: true }).click()
+    await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
+    await expect(command).not.toContainText(/--force|--delete-emptydir-data/)
   })
 })
 
@@ -68,7 +80,7 @@ test("maintenance starts and ends on the server's page", async ({ page }) => {
   await expect(main.getByText("No new replicas are placed here")).toBeHidden()
 })
 
-test("a server in maintenance names what is left on it and what waits for a server", async ({
+test("a server in maintenance names what is leaving it and what waits for a server", async ({
   page,
 }) => {
   const workload = { namespace: "shop", kind: "StatefulSet", name: "db" }
@@ -77,7 +89,11 @@ test("a server in maintenance names what is left on it and what waits for a serv
     if (route.request().method() !== "GET") return route.fallback()
     const response = await route.fetch()
     const body = await response.json()
-    for (const node of body.items) if (node.name === "vps-3") node.cordoned = true
+    for (const node of body.items) {
+      if (node.name !== "vps-3") continue
+      const issues = [{ kind: "draining", health: "progress" }]
+      Object.assign(node, { cordoned: true, movablePods: 2, leavingPods: 1, issues })
+    }
     await route.fulfill({ response, json: body })
   })
   await page.route("**/api/v1/cluster/nodes/vps-3/drain", async (route) => {
@@ -89,9 +105,12 @@ test("a server in maintenance names what is left on it and what waits for a serv
   })
   await page.goto("/cluster/servers/vps-3")
   const main = page.getByRole("main")
-  await expect(main).toContainText("1 service still has replicas here")
+  await expect(main).toContainText("2 replicas are still leaving this server.")
+  await expect(main.getByText("shop/db", { exact: true })).toBeVisible()
   await expect(main).toContainText(message)
   await expect(main).toContainText("more may wait for a server")
+  await main.getByRole("link", { name: "View service" }).click()
+  await expect(page).toHaveURL(/\/projects\/shop\/services\/StatefulSet\/db/)
 })
 
 test("a removal that stops the cluster needs a second confirmation", async ({ page }) => {

@@ -1,6 +1,7 @@
-//! What is on a node before `kubectl drain`, and what waits for a node after it. Nothing is changed
-//! and nothing is predicted: `kubectl drain --dry-run=server` says what the eviction API refuses,
-//! and the scheduler says why a pod waits.
+//! What is on a node before `kubectl drain`, and what waits for a node after it.
+//!
+//! Nothing is changed and nothing is predicted: `kubectl drain --dry-run=server` says what the
+//! eviction API refuses, and the scheduler says why a pod waits.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -43,7 +44,7 @@ pub struct DrainedService {
     /// What the pods run for. A `Pod` has no controller, so nothing creates it again, and
     /// `kubectl drain` refuses it without `--force`.
     pub workload: NodeWorkload,
-    /// Its pods on the node.
+    /// Its pods on the node, those being deleted included: `kubectl drain` waits for them.
     pub pods: Vec<String>,
     /// Its claims bound to a PersistentVolume that only this node has.
     pub local_disks: Vec<String>,
@@ -160,7 +161,7 @@ fn services(
         let read = ClusterPod::of(pod)?;
         let labels = pod.metadata.labels.as_ref();
         let tools = labels.is_some_and(|l| l.contains_key(TOOLS_LABEL));
-        if movable(&read) && !read.terminating && !tools {
+        if movable(&read) && !tools {
             services
                 .entry(NodeWorkload::of(&read))
                 .or_default()

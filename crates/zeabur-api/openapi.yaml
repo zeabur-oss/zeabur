@@ -15310,7 +15310,7 @@ components:
           type: array
           items:
             type: string
-          description: Its pods on the node.
+          description: "Its pods on the node, those being deleted included: `kubectl drain` waits for them."
         workload:
           $ref: "#/components/schemas/NodeWorkload"
           description: |-
