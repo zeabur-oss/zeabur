@@ -264,6 +264,14 @@ mod tests {
             body["changes"],
             json!([delete("schedules"), delete("podconfigs")])
         );
+
+        // Nothing owns the Secret, so Kubernetes doesn't delete it with the Schedule.
+        let (status, made) = draft(&cluster(), &form(&json!({"type": "root"}))).await;
+        assert_eq!(status, StatusCode::OK, "{made}");
+        assert_eq!(
+            created(&made, "Secret").get("metadata"),
+            Some(&json!({"name": "data-backup"}))
+        );
     }
 
     #[tokio::test]

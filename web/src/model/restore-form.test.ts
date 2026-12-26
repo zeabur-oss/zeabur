@@ -25,11 +25,6 @@ describe("restoreChoice", () => {
     expect(choose({})?.into).toEqual({ type: "new", name: "copy" })
   })
 
-  test("a backup that is refused is not restored", () => {
-    const refused = [{ id: "b", at: "2026-10-26T02:00:00Z", refused: "It is elsewhere." }]
-    expect(restoreChoice(form, refused, undefined, undefined)).toBeUndefined()
-  })
-
   test("a time has to be inside the range", () => {
     const at = (time: string) => choose({ mode: "time", time: new Date(time) })
     expect(at("2026-10-26T08:55:00Z")?.at).toBe("2026-10-26T08:55:00.000Z")

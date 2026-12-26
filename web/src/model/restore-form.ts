@@ -5,8 +5,6 @@ export interface Moment {
   id: string
   /** When it was taken; absent when its operator does not say. */
   at?: string
-  /** Why it cannot be restored, when it cannot. */
-  refused?: string
 }
 
 /** The times between which any one can be restored. */
@@ -42,7 +40,7 @@ function chosenMoment(form: RestoreForm, moments: Moment[], range: TimeRange | u
   if (form.mode === "time")
     return form.time && insideRange(form.time, range) ? { at: form.time.toISOString() } : undefined
   const backup = moments.find((m) => m.id === form.backup)
-  return backup && !backup.refused ? { at: backup.at, backup } : undefined
+  return backup && { at: backup.at, backup }
 }
 
 /** What the form restores, once it says enough. Clearing the current files needs the tick. */

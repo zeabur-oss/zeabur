@@ -1,5 +1,5 @@
 // Restoring a volume from its backups: into a new volume the service can switch to, or over the
-// current one while the service is stopped, for a volume the server says can be restored over.
+// current one while the service is stopped.
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
@@ -27,7 +27,10 @@ import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
 type Service = Schemas.Service
 type Restore = Schemas.VolumeRestore
-type Restores = Schemas.VolumeRestores
+
+/** The backups to choose from: one in an earlier place cannot be restored. */
+const restorable = (read: Schemas.VolumeRestores | undefined) =>
+  read?.schedule ? read.snapshots.filter((s) => !s.elsewhere) : []
 
 const VOLUME_NAME = rules["VolumeRequest.name"]
 const SHOWN = 5
@@ -49,8 +52,8 @@ export function RestoreVolumeButton({
   const t = useT()
   const [open, setOpen] = useState(false)
   const gate = useGate(project, "restoreVolumes")
-  const data = useQuery(volumeRestoresQuery(project, claim)).data
-  if (!data || data.snapshots.length === 0) return null
+  const snapshots = restorable(useQuery(volumeRestoresQuery(project, claim)).data)
+  if (snapshots.length === 0) return null
   return (
     <>
       <GateTip gate={gate}>
@@ -64,7 +67,7 @@ export function RestoreVolumeButton({
           service={service}
           claim={claim}
           mount={mount}
-          stored={data}
+          snapshots={snapshots}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -80,8 +83,9 @@ export function RestoreVolumeDrawer({
 }: VolumeProps & { mount?: Schemas.Mount; onClose: () => void }) {
   const t = useT()
   const read = useQuery(volumeRestoresQuery(props.project, props.claim))
-  if (read.data && read.data.snapshots.length > 0)
-    return <VolumeRestore {...props} stored={read.data} onClose={onClose} />
+  const snapshots = restorable(read.data)
+  if (snapshots.length > 0)
+    return <VolumeRestore {...props} snapshots={snapshots} onClose={onClose} />
   if (read.isPending) return null
   const unread = unreadError(read.data)
   return (
@@ -102,6 +106,20 @@ export function RestoreVolumeDrawer({
   )
 }
 
+/** Which of the two places a kind of service can restore into. A StatefulSet's volumes come from its
+ * claim templates, so a new one cannot take their place; only a service with replicas can stop. */
+function placesOf(t: Translate, service: Service | undefined) {
+  if (!service) return { noCurrent: t("restore.volume.noService"), understood: "" }
+  return {
+    noNew: service.kind === "StatefulSet" ? t("restore.volume.fixed") : undefined,
+    noCurrent:
+      service.kind === "StatefulSet" || service.kind === "Deployment"
+        ? undefined
+        : t("restore.volume.cannotStop"),
+    understood: t("restore.understood", service.name),
+  }
+}
+
 function stepsOf(t: Translate, service: string | undefined) {
   return (when: string, into: Form["into"], name: string) => {
     if (!service) return [t("restore.volume.create", name, when), t("restore.volume.checkNew")]
@@ -119,46 +137,28 @@ function stepsOf(t: Translate, service: string | undefined) {
   }
 }
 
-/** Each stored backup, with why one in another place cannot be restored. */
-const momentsOf = (t: Translate, snapshots: Schemas.VolumeSnapshot[]) =>
-  snapshots.map(({ id, takenAt, repository, elsewhere }) => ({
-    id,
-    at: takenAt,
-    refused: elsewhere ? t("restore.volume.elsewhere", repository.replace(/^s3:/, "")) : undefined,
-  }))
-
-/** The name of the new volume, which is as large as the one it is restored from. */
-const newNameOf = (t: Translate, claim: string, mount: Schemas.Mount | undefined) => ({
-  label: t("volumeRestore.name"),
-  initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
-  hint:
-    mount?.size && mount.storageClass
-      ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
-      : undefined,
-  problem: (name: string) =>
-    fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
-})
-
 function VolumeRestore({
   project,
   service,
   claim,
   mount,
-  stored,
+  snapshots,
   onClose,
 }: VolumeProps & {
   mount?: Schemas.Mount
-  stored: Restores
+  snapshots: Schemas.VolumeSnapshot[]
   onClose: () => void
 }) {
   const t = useT()
-  const over = stored.overClaim ? service : undefined
-  const { held, dialog } = useDiskInUse(project, claim, over !== undefined)
+  const places = placesOf(t, service)
+  const { held, dialog } = useDiskInUse(project, claim, !places.noCurrent)
   // Stopping the service here must not lose how many replicas it had.
   const [replicas] = useState(service?.replicas?.desired)
   const plan = async ({ backup, into }: RestoreChoice) => {
     const target: Schemas.RestoreTarget =
-      into.type === "new" ? { type: "newClaim", name: into.name } : { type: "claim", replicas }
+      into.type === "new" || !service
+        ? { type: "newClaim", name: into.type === "new" ? into.name : claim }
+        : { type: "claim", replicas }
     const { changes } = await zeabur.planVolumeRestore(project, claim, {
       snapshot: backup?.id ?? "",
       into: target,
@@ -177,10 +177,18 @@ function VolumeRestore({
       <RestoreForm
         project={project}
         name={service?.name ?? claim}
-        moments={momentsOf(t, stored.snapshots)}
-        over={over && { understood: t("restore.understood", over.name), held }}
-        note={() => (over ? t("restore.volume.clearsNow") : undefined)}
-        newName={newNameOf(t, claim, mount)}
+        moments={snapshots.map((s) => ({ id: s.id, at: s.takenAt }))}
+        places={{ ...places, held }}
+        newName={{
+          label: t("volumeRestore.name"),
+          initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
+          hint:
+            mount?.size && mount.storageClass
+              ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
+              : undefined,
+          problem: (name) =>
+            fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
+        }}
         steps={stepsOf(t, service?.name)}
         missing={(into) => t(into === "current" ? "restore.volume.lost" : "restore.volume.missing")}
         plan={plan}
@@ -220,7 +228,6 @@ export function VolumeRestores({ project, service, claim }: VolumeProps) {
             service={service}
             claim={claim}
             restore={r}
-            overClaim={data.overClaim}
             takenAt={data.snapshots.find((s) => s.id === r.snapshot)?.takenAt}
             onHide={() => hide(r)}
           />
@@ -232,12 +239,7 @@ export function VolumeRestores({ project, service, claim }: VolumeProps) {
 
 const workloadOf = (service: Service) => ({ kind: service.kind, name: service.name })
 
-type RowProps = VolumeProps & {
-  restore: Restore
-  overClaim?: boolean
-  takenAt?: string
-  onHide: () => void
-}
+type RowProps = VolumeProps & { restore: Restore; takenAt?: string; onHide: () => void }
 
 function VolumeRow(props: RowProps) {
   const { restore, claim } = props
@@ -282,7 +284,7 @@ function FailedRow({ project, service, claim, restore, onHide }: RowProps) {
   )
 }
 
-function DoneNewRow({ project, service, claim, restore, overClaim, takenAt, onHide }: RowProps) {
+function DoneNewRow({ project, service, claim, restore, takenAt, onHide }: RowProps) {
   const t = useT()
   const into = restore.into ?? restore.name
   return (
@@ -296,8 +298,8 @@ function DoneNewRow({ project, service, claim, restore, overClaim, takenAt, onHi
       ]}
     >
       <HideButton onHide={onHide} />
-      {/* A service whose volume can be restored over can use no other. */}
-      {!service || overClaim ? null : (
+      {/* A StatefulSet always mounts the volumes its claim templates made. */}
+      {!service || service.kind === "StatefulSet" ? null : (
         <Swap
           project={project}
           service={service}

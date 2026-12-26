@@ -15471,6 +15471,19 @@ export type SignInSetting = {
 }
 
 /**
+ * The Secret that Zeabur makes for the backups of a claim. Stopping them leaves it.
+ */
+export type SnapshotKeys = {
+  /**
+   * It is there. Absent when that could not be read; `errors` says why.
+   * @nullable
+   */
+  exists?: boolean | null
+  /** Its name. */
+  secret: string
+}
+
+/**
  * What the folder of a repository says about building it.
  */
 export type SourceInspection = {
@@ -16197,7 +16210,10 @@ export type VolumeRestore = {
  * A snapshot of a claim.
  */
 export type VolumeSnapshot = {
-  /** `repository` is not where the claim's backups go now, so it cannot be restored yet. */
+  /**
+   * `repository` is not where the claim's backups go now or, without a schedule, where the
+   * newest one is. It cannot be restored yet.
+   */
   elsewhere?: boolean
   /** restic's ID. */
   id: string
@@ -16214,9 +16230,11 @@ export type VolumeRestores = {
   error?: Status | null
   /** What could not be read. A K8up object that does not read leaves out only itself. */
   errors: Status[]
+  keys?: SnapshotKeys | null
   /**
-   * The claim can be restored over, once nothing uses it: a StatefulSet's claim template made it,
-   * so its service cannot use a new one. Every other claim is restored into a new claim only.
+   * The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
+   * it, so its service cannot use a new one. Every claim can be restored into a new claim, and
+   * the others only so.
    */
   overClaim?: boolean
   /**

@@ -18,7 +18,7 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::{Controller, Stage, Workload};
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{
-    PersistentVolumeClaim, PersistentVolumeClaimSpec, VolumeResourceRequirements,
+    PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret, VolumeResourceRequirements,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -54,13 +54,17 @@ pub struct VolumeRestores {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
     /// The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
-    /// it, so its service cannot use a new one. Every other claim is restored into a new claim
-    /// only.
+    /// it, so its service cannot use a new one. Every claim can be restored into a new claim, and
+    /// the others only so.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub over_claim: bool,
     /// The snapshots of the claim, newest first. Only these times can be restored, except from a
     /// repository the claim's backups no longer go to.
     pub snapshots: Vec<SnapshotView>,
+    /// The Secret with the keys of `snapshots`, for a claim that has some and no schedule that
+    /// names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<SnapshotKeys>,
     /// The restores of the claim's backups, newest first.
     pub restores: Vec<RestoreView>,
     /// The claim this one was restored from, while that one is still there: a service that moved
@@ -69,6 +73,17 @@ pub struct VolumeRestores {
     pub restored_from: Option<String>,
     /// What could not be read. A K8up object that does not read leaves out only itself.
     pub errors: Vec<Status>,
+}
+
+/// The Secret that Zeabur makes for the backups of a claim. Stopping them leaves it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotKeys {
+    /// Its name.
+    pub secret: String,
+    /// It is there. Absent when that could not be read; `errors` says why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exists: Option<bool>,
 }
 
 #[expect(
@@ -128,6 +143,7 @@ pub(crate) async fn get(
         schedule: None,
         over_claim: false,
         snapshots: Vec::new(),
+        keys: None,
         restores: Vec::new(),
         restored_from: None,
         errors: unreadable,
@@ -150,6 +166,17 @@ pub(crate) async fn get(
             out.errors.extend(unread.iter().map(NotReadable::status));
         }
         Err(error) => out.error = Some(error),
+    }
+    if out.schedule.is_none() && !out.snapshots.is_empty() {
+        let secret = k8up::schedule_name(&claim);
+        let exists = match cluster.find::<Secret>(Some(&project), &secret).await {
+            Ok(found) => Some(found.is_some()),
+            Err(error) => {
+                out.errors.push(crate::views::status_of(error));
+                None
+            }
+        };
+        out.keys = Some(SnapshotKeys { secret, exists });
     }
     Ok(Json(out))
 }

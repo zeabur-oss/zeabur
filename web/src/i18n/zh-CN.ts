@@ -3289,6 +3289,7 @@ export const zhCN: Messages = {
   "dataBackups.askAdmin": "需要恢复时，请联系集群管理员。",
   "dataBackups.none.data": "这个项目没有数据库或磁盘",
   "dataBackups.none.why": "备份会保存数据库和磁盘里的数据。",
+  "restore.volume.noService": "无法确认要先停止哪个服务",
   "restore.volume.checkNew": "你检查新磁盘里的文件",
   "volumeRestore.noSnapshot": "找不到这个磁盘存下来的备份。",
   "backups.title": "备份",
@@ -4375,6 +4376,11 @@ export const zhCN: Messages = {
   "restore.outside": (from, to) =>
     `请选择${latinStart(from)}${from} 到${latinStart(to)}${to} 之间的时间`,
   "restore.thatTime": "那次备份",
+  "restore.where": "还原到哪里",
+  "restore.newDisk": "新的磁盘",
+  "restore.newDiskHint": "先检查文件，再决定要不要切换",
+  "restore.currentDisk": "目前的磁盘",
+  "restore.currentDiskHint": "会清空现在的文件，无法撤销",
   "restore.happens": "还原时会发生的事",
   "restore.understood": (name) =>
     `我了解${latinStart(name)}${name}${latinEnd(name)}目前的文件会清空`,
@@ -4403,9 +4409,8 @@ export const zhCN: Messages = {
   "restore.db.creating": (name) => `正在创建 ${name}`,
   "restore.db.failed": (name) => `${name} 还原失败`,
   "restore.db.done": (name) => `${name} 已还原完成，请检查数据`,
-  "restore.volume.elsewhere": (place) =>
-    `这个备份在 ${place}。这个磁盘现在的备份不存放在那里，所以还不能还原。`,
-  "restore.volume.clearsNow": "会清空磁盘现在的文件，无法恢复。",
+  "restore.volume.fixed": "这个服务固定使用自己的磁盘，无法切换到新的磁盘",
+  "restore.volume.cannotStop": "这种服务无法为了还原而停止",
   "restore.volume.stop": (service) => `${service} 会保持停止，直到你重新启动`,
   "restore.volume.checkingUse": "正在检查磁盘是否还在使用",
   "restore.volume.inUse": (name) => `${name} 正在使用这个磁盘，要先停止才能还原。`,

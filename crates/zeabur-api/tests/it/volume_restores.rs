@@ -10,7 +10,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
+    use zeabur_kube::{DynamicObject, NamespaceObjects, SecretSummary, ServedResource};
 
     use crate::common::{app, send};
 
@@ -185,6 +185,57 @@ mod tests {
         assert_eq!(body["restores"][0]["into"], "data-restored");
         assert_eq!(body["restores"][0]["outcome"], "failed");
         assert!(!body.to_string().contains(SECRET_KEY));
+    }
+
+    #[tokio::test]
+    async fn a_claim_without_a_schedule_names_where_its_backups_are_and_the_secret_of_their_keys() {
+        let repository = "s3:http://seaweedfs:8333/backups/shop/data";
+        let taken = "2026-10-24T03:00:00Z";
+        let earlier = "s3:http://old/backups";
+        let cluster = k8up(vec![
+            snapshot("aaaaaaaa1111", taken, repository, "/data/data"),
+            snapshot(
+                "bbbbbbbb2222",
+                "2026-10-01T03:00:00Z",
+                earlier,
+                "/data/data",
+            ),
+        ]);
+        let read = async |cluster: &MemoryCluster| {
+            let url = "/api/v1/projects/shop/volumes/data/restores";
+            let (status, body) = send(&app(cluster), "GET", url, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert!(!body.to_string().contains(SECRET_KEY));
+            body
+        };
+        let gone = read(&cluster).await;
+        assert_eq!(gone["snapshots"][0]["repository"], repository);
+        assert_eq!(gone["snapshots"][0].get("elsewhere"), None);
+        assert_eq!(gone["snapshots"][1]["repository"], earlier);
+        assert_eq!(gone["snapshots"][1]["elsewhere"], true);
+        assert_eq!(
+            gone["keys"],
+            json!({"secret": "data-backup", "exists": false})
+        );
+
+        cluster.update(|s| {
+            let secret = json!({"metadata": {"name": "data-backup", "namespace": "shop"}});
+            let secrets = &mut s.objects.get_mut("shop").unwrap().secrets;
+            secrets.push(SecretSummary {
+                secret: serde_json::from_value(secret).unwrap(),
+                key_count: 0,
+            });
+        });
+        assert_eq!(read(&cluster).await["keys"]["exists"], true);
+
+        cluster.update(|s| {
+            for refused in [&mut s.forbidden_resources, &mut s.forbidden_in_namespaces] {
+                refused.insert("secrets".to_owned());
+            }
+        });
+        let refused = read(&cluster).await;
+        assert_eq!(refused["keys"], json!({"secret": "data-backup"}));
+        assert_eq!(refused["errors"][0]["reason"], "Forbidden");
     }
 
     #[tokio::test]
@@ -493,6 +544,11 @@ mod tests {
         };
         let (said, status, plan) = over(OWN, stateful(0)).await;
         assert_eq!((said, status), (json!(true), StatusCode::OK), "{plan}");
+        let url = format!("/api/v1/projects/shop/volumes/{OWN}/restores/plan");
+        let form =
+            json!({"snapshot": "aaaaaaaa1111", "into": {"type": "newClaim", "name": "copy"}});
+        let (status, plan) = send(&app(&stateful(1)), "POST", &url, Some(&form)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
 
         // The Deployment that mounts the claim is stopped, so nothing uses it.
         let stopped = with_snapshot();

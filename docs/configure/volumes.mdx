@@ -136,11 +136,10 @@ Keep a separate copy of `RESTIC_PASSWORD` from the backup secret. This is the re
 
 ## Restore files from a backup
 
-In **Backups**, click **Restore** next to a disk with backups, then choose a backup under **Restore to when**. The files go to a new disk, and the original stays as it is. Check the files, then click **Switch** in the same place to move the service to the new disk. If something is wrong, click **Switch back to the original data**.
+In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**, then where the files go:
 
-A disk that a StatefulSet made for itself is restored over instead, because a StatefulSet can't switch to another disk. Stop the service first. The restore clears the files on the disk, then puts the backup in their place. The cleared files can't be recovered, so **Clear and restore** opens only after you tick the confirmation. Check the files, then start the service.
-
-After you change the storage location of a disk's backups, the earlier backups stay in the list with the place they are in. They can't be restored from Zeabur OSS yet.
+- **A new disk** restores the files to a new disk and leaves the original unchanged. Check the files, then click **Switch** in the same place to move the service to the new disk. If something is wrong, click **Switch back to the original data**. A StatefulSet always uses its own disks, so it can't choose this.
+- **The current disk** is only for a disk that a StatefulSet made for itself. It stops the service, clears the files there now, then puts the backup in their place. The cleared files can't be recovered, so **Clear and restore** opens only after you tick the confirmation. Check the files, then start the service.
 
 If you don't have permission to restore and need an administrator to do it, gather the following:
 

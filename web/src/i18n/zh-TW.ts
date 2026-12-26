@@ -3297,6 +3297,7 @@ export const zhTW: Messages = {
   "dataBackups.askAdmin": "需要還原時，請聯絡叢集管理員。",
   "dataBackups.none.data": "這個專案沒有資料庫或磁碟",
   "dataBackups.none.why": "備份會保存資料庫和磁碟裡的資料。",
+  "restore.volume.noService": "無法確認要先停止哪個服務",
   "restore.volume.checkNew": "你檢查新磁碟裡的檔案",
   "volumeRestore.noSnapshot": "找不到這個磁碟存下來的備份。",
   "backups.title": "備份",
@@ -4388,6 +4389,11 @@ export const zhTW: Messages = {
   "restore.outside": (from, to) =>
     `請選擇${latinStart(from)}${from} 到${latinStart(to)}${to} 之間的時間`,
   "restore.thatTime": "那次備份",
+  "restore.where": "還原到哪裡",
+  "restore.newDisk": "新的磁碟",
+  "restore.newDiskHint": "先檢查檔案，再決定要不要切換",
+  "restore.currentDisk": "目前的磁碟",
+  "restore.currentDiskHint": "會清空現在的檔案，無法復原",
   "restore.happens": "還原時會發生的事",
   "restore.understood": (name) =>
     `我了解${latinStart(name)}${name}${latinEnd(name)}目前的檔案會清空`,
@@ -4416,9 +4422,8 @@ export const zhTW: Messages = {
   "restore.db.creating": (name) => `正在建立 ${name}`,
   "restore.db.failed": (name) => `${name} 還原失敗`,
   "restore.db.done": (name) => `${name} 已還原完成，請檢查資料`,
-  "restore.volume.elsewhere": (place) =>
-    `這個備份在 ${place}。這個磁碟現在的備份不存放在那裡，所以還不能還原。`,
-  "restore.volume.clearsNow": "會清空磁碟現在的檔案，無法復原。",
+  "restore.volume.fixed": "這個服務固定使用自己的磁碟，無法切換到新的磁碟",
+  "restore.volume.cannotStop": "這種服務無法為了還原而停止",
   "restore.volume.stop": (service) => `${service} 會維持停止，直到你重新啟動`,
   "restore.volume.checkingUse": "正在檢查磁碟是否還在使用",
   "restore.volume.inUse": (name) => `${name} 正在使用這個磁碟，要先停止才能還原。`,

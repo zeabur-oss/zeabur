@@ -28529,6 +28529,22 @@ components:
         teams:
           $ref: "#/components/schemas/Teams"
           description: How many teams share the cluster.
+    SnapshotKeys:
+      type: object
+      description: >-
+        The Secret that Zeabur makes for the backups of a claim. Stopping them leaves
+        it.
+      required:
+      - secret
+      properties:
+        exists:
+          type:
+          - boolean
+          - "null"
+          description: It is there. Absent when that could not be read; `errors` says why.
+        secret:
+          type: string
+          description: Its name.
     SourceInspection:
       type: object
       description: What the folder of a repository says about building it.
@@ -31176,11 +31192,19 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: What could not be read. A K8up object that does not read leaves out only itself.
+        keys:
+          oneOf:
+          - $ref: "#/components/schemas/SnapshotKeys"
+            description: |-
+              The Secret with the keys of `snapshots`, for a claim that has some and no schedule that
+              names it.
+          - type: "null"
         overClaim:
           type: boolean
           description: |-
-            The claim can be restored over, once nothing uses it: a StatefulSet's claim template made it,
-            so its service cannot use a new one. Every other claim is restored into a new claim only.
+            The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
+            it, so its service cannot use a new one. Every claim can be restored into a new claim, and
+            the others only so.
         restoredFrom:
           type:
           - string
@@ -31215,7 +31239,9 @@ components:
       properties:
         elsewhere:
           type: boolean
-          description: "`repository` is not where the claim's backups go now, so it cannot be restored yet."
+          description: |-
+            `repository` is not where the claim's backups go now or, without a schedule, where the
+            newest one is. It cannot be restored yet.
         id:
           type: string
           description: restic's ID.

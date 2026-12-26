@@ -585,7 +585,8 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
 #[serde(rename_all = "camelCase")]
 #[schema(as = VolumeSnapshot)]
 pub struct SnapshotView {
-    /// `repository` is not where the claim's backups go now, so it cannot be restored yet.
+    /// `repository` is not where the claim's backups go now or, without a schedule, where the
+    /// newest one is. It cannot be restored yet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub elsewhere: bool,
     /// restic's ID.
@@ -724,7 +725,7 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
 }
 
 /// The snapshots of `claim` in every repository, newest first, each with whether it is in the one
-/// of `schedule`. A snapshot that does not read goes to `unread`.
+/// of `schedule` or, without one, of the newest. A snapshot that does not read goes to `unread`.
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
@@ -739,8 +740,14 @@ pub fn snapshots(
     claim: &str,
     unread: &mut Vec<NotReadable>,
 ) -> Vec<SnapshotView> {
-    let kept_at = schedule.and_then(destination);
     let read: Vec<Snapshot> = each(objects, unread);
+    let kept_at = schedule.map_or_else(
+        || {
+            let newest = taken_of(&read, claim).max_by_key(|o| o.spec.date.0);
+            newest.map(|o| o.spec.repository.clone())
+        },
+        destination,
+    );
     let mut out: Vec<SnapshotView> = taken_of(&read, claim)
         .map(|o| SnapshotView {
             elsewhere: kept_at.as_ref() != Some(&o.spec.repository),
