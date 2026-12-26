@@ -107,14 +107,6 @@ Only for a cluster that deploys private repositories with a GitHub App. Access t
 1. Update Zeabur Builder to 0.4.0. If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
 2. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**.
 
-#### Save the backup settings of each PostgreSQL database once
-
-Only for PostgreSQL databases whose backups you turned on in Zeabur OSS. A backup now records where it is stored, so you can still find it after you move the backups to another place. Schedules from v0.3 don't record this yet.
-
-In each database, open **Backups** and select **Backup settings** in the header of **Backup history**. Leave everything as it is, select **Change backups**, then check the changes and apply them.
-
-You can still restore a PostgreSQL backup from v0.3 in Zeabur OSS, unless the storage location or **Keep, in days** was changed after the backup was taken. Leave both as they are for as long as you need those backups.
-
 #### Limit connections to the log store again
 
 Only if you limited the connections to the log store in v0.3. The old rule also blocks **Request metrics**, so it records no requests. Check whether you have the rule:
@@ -178,6 +170,10 @@ Some objects from v0.3 stay in the cluster. Delete the ones you have:
 ### Moving replicas off a server
 
 Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
+
+### Restoring PostgreSQL backups from v0.3
+
+You can restore PostgreSQL backups from v0.3 in Zeabur OSS. If the backup settings were changed after a backup was taken, such as **Keep, in days**, that backup can be restored once the next one has finished, as long as the storage location is still the same. To restore it sooner, open the database's **Backups** and select **Back up now**.
 
 ## v0.3.0 → v0.3.2
 
