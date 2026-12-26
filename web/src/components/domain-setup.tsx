@@ -316,13 +316,15 @@ export function DnsHint({
   suffixes,
 }: {
   host: string
-  records: Schemas.DnsRecord[]
+  /** `undefined` until they are read. */
+  records: Schemas.DnsRecord[] | undefined
   suffixes?: readonly string[]
 }) {
   const t = useT()
   if (isSslip(host)) return <p className="type-meta text-secondary">{t("domain.noDns")}</p>
   const wildcard = wildcardFor(host, suffixes)
   if (wildcard) return <p className="type-meta text-secondary">{t("domain.wildcard", wildcard)}</p>
+  if (!given) return null
   const known = recordsFor(host, given).length > 0
   return (
     <p className="type-meta text-secondary">
