@@ -47,9 +47,7 @@ test("a service opens on its run settings", async ({ page }) => {
   await list.getByRole("link", { name: /shared-config/ }).click()
   await expect(editor(page, "ConfigMap/shared-config")).toContainText("APP_URL")
   await expect(page.locator("main")).toContainText("Also used by web")
-  await expect(page.locator("main")).toContainText(
-    "Run settings api is linked to this object through",
-  )
+  await expect(page.locator("main")).toContainText("Run settings api, linked through its")
 })
 
 test("the old map link opens the workload and keeps its service", async ({ page }) => {

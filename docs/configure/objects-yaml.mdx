@@ -145,7 +145,7 @@ A secret's YAML shows its values under `data` in base64, as Kubernetes stores th
 
 Open the object and type in the editor. It shows the current configuration in the cluster, and changes are written as entered. Point at a field's name to see what it's for. As you type, the editor suggests fields, values, and the names of objects in the project.
 
-The dot in the list shows the object's state in the cluster. If the YAML has a mistake, **Has errors** replaces the name. The line and the bar below the editor show the problem, such as a field that doesn't exist, a value of the wrong type, or a required field that's missing. If a similar field exists, select **Change to minReadySeconds** to correct it. A name that points to a ConfigMap, secret, or Service that isn't in the project is only a warning, and you can still apply the change.
+The dot in the list shows the object's state in the cluster. If an object's YAML has a mistake, the list shows **Has errors** instead of its name. The line and the bar below the editor show the problem, such as a field that doesn't exist, a value of the wrong type, or a required field that's missing. If a similar field exists, select **Change to minReadySeconds** to correct it. A name that points to a ConfigMap, secret, or Service that isn't in the project is only a warning, and you can still apply the change.
 
 ![The api Deployment with minReadySeconds missing its last letter: the line is red, and a button below corrects it](../images/shots/objects-edit.avif)
 

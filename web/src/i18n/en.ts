@@ -2511,9 +2511,8 @@ export const en = {
   "objects.unplaced.unread": (what: string) =>
     `${what} couldn't be read, so its service isn't known`,
   "objects.unplacedRow": (kind: string, why: string) => `${kind}, ${why}`,
-  "objects.pointsTo": (field: string, what: string) => `Linked to ${what} through ${field}`,
-  "objects.namedIn": (holder: string, field: string) =>
-    `${holder} is linked to this object through ${field}`,
+  "objects.pointsTo": (field: string, what: string) => `${what}, linked through ${field}`,
+  "objects.namedIn": (holder: string, field: string) => `${holder}, linked through its ${field}`,
   "objects.relations": (n: number) => (n === 1 ? `${n} relation` : `${n} relations`),
   "objects.shared": (names: string) => `Also used by ${names}. Changes here apply there too.`,
   "objects.generated.banner": (maker: string) =>
