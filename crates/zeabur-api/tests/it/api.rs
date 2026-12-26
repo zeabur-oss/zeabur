@@ -280,6 +280,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn member_project_titles_only_read_namespaces() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let shop = s
+                .namespaces
+                .iter_mut()
+                .find(|ns| ns.metadata.name.as_deref() == Some("shop"))
+                .unwrap();
+            shop.metadata
+                .annotations
+                .get_or_insert_default()
+                .insert("zeabur.com/display-name".to_owned(), "Store".to_owned());
+        });
+        let recorded = zeabur_kube::recording::Recording::new(cluster.clone());
+        let api = TestApi::new(&recorded).router();
+        let path = "/api/v1/project-names";
+        let (status, list) = crate::common::send(&api, "GET", path, None).await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(list["items"][0]["displayName"], "Store");
+        assert_eq!(recorded.tally().get("namespaces"), Some(&1));
+        assert!(
+            !recorded
+                .calls()
+                .iter()
+                .any(|call| call.starts_with("namespace_workloads ")
+                    || call.starts_with("namespace_objects "))
+        );
+        cluster.update(|s| s.granted_reads = Some(Default::default()));
+        assert_eq!(
+            crate::common::send(&api, "GET", path, None).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+
+    #[tokio::test]
     async fn projects_list_adopted_namespaces_first_with_their_health() {
         let list = get(&cluster(), "/api/v1/projects").await;
         let items = &list["items"];

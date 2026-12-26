@@ -28,11 +28,11 @@ use zeabur_modules::velero::cluster::BackupView;
 use zeabur_modules::velero::holds::Holds;
 
 use crate::cluster::backup_download;
-use crate::cluster::backups::{VeleroBackups, velero_backups};
+use crate::cluster::backups::{VeleroBackups, backup_history, velero_backups, velero_namespace};
 use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::backups::ProjectBackups;
+use crate::projects::backups::{ProjectBackups, read_velero, read_with_velero};
 
 /// How many projects are read at the same time.
 const CONCURRENCY: usize = 8;
@@ -48,6 +48,8 @@ const DOWNLOADS: usize = 3;
 pub struct ClusterBackupProjects {
     /// The projects, by name.
     pub items: Vec<BackupProject>,
+    /// A backup of one of the projects is running.
+    pub running: bool,
 }
 
 /// A time a project can be restored to.
@@ -232,25 +234,40 @@ pub(crate) async fn get(
 ) -> Result<Json<ClusterBackupProjects>, ApiError> {
     let components = crate::cluster::catalog::current(&state).await.components;
     let projects = live_projects(namespaces(cluster.as_ref()).await?);
-    let velero = velero_backups(cluster.as_ref()).await?;
+    let at = velero_namespace(cluster.as_ref()).await?;
+    let (velero, history) = backup_history(cluster.as_ref(), &at).await?;
+    let lists = read_velero(cluster.as_ref(), at, history)
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("Velero schedules")));
     let read: Vec<_> = futures_util::stream::iter(projects)
         .map(|(name, created)| {
             let cluster = Arc::clone(&cluster);
             let components = Arc::clone(&components);
+            let lists = &lists;
             async move {
-                let read =
-                    crate::projects::backups::read(cluster.as_ref(), &components, &name).await;
+                let read = match lists {
+                    Ok(lists) => {
+                        read_with_velero(cluster.as_ref(), &components, &name, Some(lists)).await
+                    }
+                    Err(error) => Err(error.clone()),
+                };
                 (name, created, read)
             }
         })
         .buffered(CONCURRENCY)
         .collect()
         .await;
+    let running = read
+        .iter()
+        .filter_map(|(_, _, r)| r.as_ref().ok())
+        .flat_map(|p| &p.coverage)
+        .flat_map(|c| &c.points)
+        .any(|r| r.outcome == Outcome::Running);
     let items = read
         .into_iter()
         .map(|(name, created, read)| row(name, created, read, &velero))
         .collect();
-    Ok(Json(ClusterBackupProjects { items }))
+    Ok(Json(ClusterBackupProjects { items, running }))
 }
 
 /// The projects only the backups still hold.

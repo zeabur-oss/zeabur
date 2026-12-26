@@ -35,6 +35,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/account/cluster-admin:
+    get:
+      tags:
+      - identity
+      summary: >-
+        Whether the person is a cluster administrator, without reading their project
+        roles.
+      operationId: getClusterAdmin
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessReview"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/client-address:
     get:
       tags:
@@ -2324,6 +2343,22 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/project-names:
+    get:
+      tags:
+      - projects
+      operationId: listProjectNames
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectNames"
+        "403":
           content:
             application/problem+json:
               schema:
@@ -6277,7 +6312,7 @@ paths:
           format: date-time
       - name: to
         in: query
-        description: Lines before this time.
+        description: Lines before this time, up to seven days after `from`.
         required: false
         schema:
           type: string
@@ -6352,7 +6387,7 @@ paths:
           format: date-time
       - name: to
         in: query
-        description: Requests that ended before this time.
+        description: Requests that ended before this time, up to seven days after `from`.
         required: false
         schema:
           type: string
@@ -7142,6 +7177,41 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectUsage"
         "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/volume-restores":
+    get:
+      tags:
+      - projects
+      summary: The restore options for the disks shown on the project's backups page.
+      operationId: listVolumeRestores
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: claims
+        in: query
+        description: Claim names separated by commas
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectVolumeRestores"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
           content:
             application/problem+json:
               schema:
@@ -11674,6 +11744,19 @@ components:
         url:
           type: string
           description: Where to read it.
+    ClaimRestores:
+      type: object
+      description: A claim and its restore options.
+      required:
+      - claim
+      - read
+      properties:
+        claim:
+          type: string
+          description: The claim's name.
+        read:
+          $ref: "#/components/schemas/VolumeRestores"
+          description: Its backups and restores.
     ClaimStorage:
       type: object
       description: Where one claim's data is.
@@ -11875,12 +11958,16 @@ components:
       description: Every project, as the cluster's backups hold it.
       required:
       - items
+      - running
       properties:
         items:
           type: array
           items:
             $ref: "#/components/schemas/BackupProject"
           description: The projects, by name.
+        running:
+          type: boolean
+          description: A backup of one of the projects is running.
     ClusterBackups:
       type: object
       description: The cluster's backups as Velero keeps them.
@@ -24511,6 +24598,19 @@ components:
       description: "A project's namespace: a DNS label."
       maxLength: 63
       pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+    ProjectNames:
+      type: object
+      description: >-
+        Names and details for the project picker, without reading workloads or checking
+        roles.
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProjectSummary"
+          description: Adopted projects first, then other namespaces.
     ProjectNamespace:
       allOf:
       - $ref: "#/components/schemas/ProjectDetails"
@@ -24953,6 +25053,17 @@ components:
           - string
           - "null"
           description: The window CPU is averaged over, as metrics-server writes it (`15s`).
+    ProjectVolumeRestores:
+      type: object
+      description: What each disk can be restored from.
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClaimRestores"
+          description: One answer per requested claim.
     ProjectWorkloads:
       type: object
       description: What a project in the list holds.
@@ -28452,6 +28563,11 @@ components:
       required:
       - signsIn
       properties:
+        ownTerminal:
+          oneOf:
+          - $ref: "#/components/schemas/OwnTerminalUse"
+            description: How terminals open on the person's computer, when Zeabur runs there.
+          - type: "null"
         signsIn:
           type: boolean
           description: |-

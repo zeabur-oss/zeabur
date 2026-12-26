@@ -272,6 +272,15 @@ function StoppedSource({ read }: { read: Schemas.VolumeRestores }) {
 /** The restores of a volume that have something left to do, and the way back after a switch. */
 export function VolumeRestores({ project, service, claim }: VolumeProps) {
   const data = useQuery(volumeRestoresQuery(project, claim)).data
+  return <VolumeRestoreRows project={project} service={service} claim={claim} data={data} />
+}
+
+export function VolumeRestoreRows({
+  project,
+  service,
+  claim,
+  data,
+}: VolumeProps & { data?: Schemas.VolumeRestores }) {
   const restores = (data?.restores ?? []).filter((r) => r.into).slice(0, SHOWN)
   const { shown, hide } = useShownRestores(restores, (r) => `${project}/${r.name}`)
   const original = data?.restoredFrom

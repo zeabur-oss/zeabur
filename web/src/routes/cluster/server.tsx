@@ -6,7 +6,7 @@ import type { ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import { isUnread, reading, type Schemas } from "@/api/client"
-import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { serverProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { LoadingRows } from "@/components/page"
 import { Fact, Facts, Sheet } from "@/components/section"
@@ -119,15 +119,20 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
   const write = useSentence()
   const here = (at: { name: string }) => at.name === node.name
-  const read = reading(useQuery(clusterProblemsQuery))
-  const listed = read.state === "known" ? read.data.items : []
-  const problems = listed.filter((problem) => problem.nodes?.some(here))
-  const unchecked =
-    read.state === "failed" || (read.state === "known" && read.data.errors.length > 0)
   const attention = data.attention.flatMap((group) => {
     const nodes = group.nodes.filter((at) => at.node === node.name)
     return nodes.length > 0 && !isMaintenance(group) ? [{ ...group, nodes }] : []
   })
+  const query = serverProblemsQuery(
+    node,
+    attention.some((group) => group.problem),
+  )
+  const read = reading(useQuery(query))
+  const listed = query.enabled && read.state === "known" ? read.data.items : []
+  const problems = listed.filter((problem) => problem.nodes?.some(here))
+  const unchecked =
+    query.enabled &&
+    (read.state === "failed" || (read.state === "known" && read.data.errors.length > 0))
   const items = nodeItems(t, write, { attention }, problems)
   const maintenance = node.issues.find(isMaintenance)
   if (problems.length + items.length === 0 && !maintenance && !unchecked) return null

@@ -5784,6 +5784,7 @@ export const en = {
     p.name
       ? `A policy in the cluster refused the change to ${p.name}.`
       : "A policy in the cluster refused this.",
+  "sentence.problem.why.log-range": () => "Choose a time range of seven days or less.",
   "sentence.problem.why.quota-exceeded": (p: P) =>
     p.resource
       ? `The project's limit ${p.quota} allows ${p.hard} of ${p.resource}, and ${p.used} is already used.`

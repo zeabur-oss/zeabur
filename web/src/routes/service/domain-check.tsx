@@ -22,6 +22,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 interface Props {
+  shown: boolean
   project: string
   host: string
   url: string
@@ -40,7 +41,7 @@ interface Read {
 export function DomainCheck(props: Props) {
   const { project, url } = props
   const t = useT()
-  const uptime = useQuery(uptimeQuery(project, [url]))
+  const uptime = useQuery(uptimeQuery(project, [url], props.shown))
   const domain = uptime.data?.domains[0]
   const read = uptime.data && domain ? { uptime: uptime.data, domain } : undefined
   return (
@@ -175,7 +176,7 @@ function Running(props: Props & Read) {
         <History {...props} />
       )}
       {others.length > 0 ? <Note>{t("uptime.others", t("common.list", others))}</Note> : null}
-      <Told project={props.project} />
+      {props.shown ? <Told project={props.project} /> : null}
     </>
   )
 }
@@ -205,9 +206,9 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
   ) : null
 }
 
-function History({ project, url, range, onRange }: Props) {
+function History({ project, url, range, onRange, shown }: Props) {
   const t = useT()
-  const history = useQuery(uptimeHistoryQuery(project, url, range))
+  const history = useQuery(uptimeHistoryQuery(project, url, range, shown))
   const error = unreadWhy(history) ?? history.data?.metricsError
   if (error)
     return (

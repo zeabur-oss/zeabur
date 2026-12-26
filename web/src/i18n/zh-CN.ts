@@ -5215,6 +5215,7 @@ export const zhCN: Messages = {
     p.name ? `修改 ${p.name} 会超过项目的用量上限。` : "这会超过项目的用量上限。",
   "sentence.problem.summary.policy-denied": (p) =>
     p.name ? `集群中的策略不允许修改 ${p.name}。` : "集群中的策略不允许这项变更。",
+  "sentence.problem.why.log-range": () => "请选择不超过七天的时间范围。",
   "sentence.problem.why.quota-exceeded": (p) =>
     p.resource
       ? `项目用量上限 ${p.quota} 允许 ${p.resource} 最多 ${p.hard}，目前已用 ${p.used}。`

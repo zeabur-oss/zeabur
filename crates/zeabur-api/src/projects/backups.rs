@@ -175,43 +175,90 @@ struct Gathered {
     unreadable: Vec<Status>,
 }
 
-/// Velero's schedules and backups of `project` where its servers work. A project's backups are
-/// those of every Velero server, wherever it works; the error is the last one that stopped a read.
-async fn read_velero(
+/// Velero works in its own namespaces. The same lists cover every project in this request.
+#[derive(Default)]
+#[expect(
+    clippy::disallowed_types,
+    reason = "Velero projects each list of module objects for a different namespace"
+)]
+pub(crate) struct VeleroLists {
+    servers: Vec<[Vec<DynamicObject>; 2]>,
+    error: Option<Status>,
+    unreadable: Vec<Status>,
+}
+
+pub(crate) async fn read_velero(
     cluster: &dyn Cluster,
-    project: &str,
-    names: &[String],
-    velero_at: Velero,
-    findings: &mut Vec<Findings>,
-    unreadable: &mut Vec<Status>,
-) -> Result<Option<Status>, ClusterError> {
+    at: Velero,
+    history: Option<Reading<Status>>,
+) -> Result<VeleroLists, ClusterError> {
     use zeabur_modules::velero;
-    let namespaces = match velero_at {
-        Velero::NotInstalled(absent) => return Ok(Some(absent)),
+    let mut lists = VeleroLists::default();
+    let namespaces = match at {
+        Velero::NotInstalled(absent) => {
+            lists.error = Some(absent);
+            return Ok(lists);
+        }
         Velero::Refused(refusal) => {
-            unreadable.push(refusal.clone());
-            return Ok(Some(refusal));
+            lists.unreadable.push(refusal.clone());
+            lists.error = Some(refusal);
+            return Ok(lists);
         }
         Velero::In(namespace) => vec![namespace],
         Velero::Several(namespaces) => namespaces,
     };
-    let mut error = None;
+    let mut history = history;
     for namespace in &namespaces {
-        match read_all(
+        let schedules = read_all(
             cluster,
-            [&velero::SCHEDULES, &velero::BACKUPS],
+            [&velero::SCHEDULES],
             Some(namespace),
-            unreadable,
+            &mut lists.unreadable,
         )
-        .await?
-        {
-            Ok([schedules, runs]) => {
-                findings.push(velero::findings(project, &schedules, &runs, names));
+        .await?;
+        let [schedules] = match schedules {
+            Ok(found) => found,
+            Err(error) => {
+                lists.error = Some(error);
+                continue;
             }
-            Err(stopped) => error = Some(stopped),
+        };
+        let runs = match history.take() {
+            Some(runs) => runs,
+            None => {
+                crate::cluster::modules::read_in(cluster, &velero::BACKUPS, Some(namespace)).await?
+            }
+        };
+        match runs {
+            Reading::Objects(runs) => lists.servers.push([schedules, runs]),
+            Reading::NotInstalled(error) => lists.error = Some(error),
+            Reading::Refused(error) => {
+                lists.unreadable.push(error.clone());
+                lists.error = Some(error);
+            }
         }
     }
-    Ok(error)
+    Ok(lists)
+}
+
+fn add_velero(
+    g: &mut Gathered,
+    catalogue: &[zeabur_catalog::Component],
+    project: &str,
+    names: &[String],
+    velero: &VeleroLists,
+) {
+    g.unreadable.extend_from_slice(&velero.unreadable);
+    for [schedules, runs] in &velero.servers {
+        g.findings.push(zeabur_modules::velero::findings(
+            project, schedules, runs, names,
+        ));
+    }
+    g.providers.push(provider(
+        catalogue,
+        &zeabur_modules::velero::MODULE,
+        velero.error.clone(),
+    ));
 }
 
 /// Reads every provider this build has, as the person.
@@ -221,7 +268,7 @@ async fn gather(
     project: &str,
     claims: &[ObjectMeta],
     names: &[String],
-    velero_at: Velero,
+    velero: &VeleroLists,
 ) -> Result<Gathered, ClusterError> {
     let mut g = Gathered::default();
     let unreadable = &mut g.unreadable;
@@ -257,17 +304,7 @@ async fn gather(
         };
         g.providers.push(provider(catalogue, &k8up::MODULE, state));
     }
-    let state = read_velero(
-        cluster,
-        project,
-        names,
-        velero_at,
-        &mut g.findings,
-        unreadable,
-    )
-    .await?;
-    g.providers
-        .push(provider(catalogue, &zeabur_modules::velero::MODULE, state));
+    add_velero(&mut g, catalogue, project, names, velero);
     {
         use zeabur_modules::cloudnative_pg;
         let state = match read_all(
@@ -278,7 +315,7 @@ async fn gather(
                 &cloudnative_pg::BACKUPS,
             ],
             Some(project),
-            unreadable,
+            &mut g.unreadable,
         )
         .await?
         {
@@ -393,6 +430,15 @@ pub(crate) async fn read(
     catalogue: &[zeabur_catalog::Component],
     project: &str,
 ) -> Result<ProjectBackups, ApiError> {
+    read_with_velero(cluster, catalogue, project, None).await
+}
+
+pub(crate) async fn read_with_velero(
+    cluster: &dyn Cluster,
+    catalogue: &[zeabur_catalog::Component],
+    project: &str,
+    shared: Option<&VeleroLists>,
+) -> Result<ProjectBackups, ApiError> {
     let project = project.to_owned();
     let failed = |e: ClusterError| ApiError::from(e.into_problem(&format!("backups of {project}")));
     let claims = cluster
@@ -410,13 +456,21 @@ pub(crate) async fn read(
         })?
         .unwrap_or_default();
     let names: Vec<String> = claims.iter().filter_map(|c| c.name.clone()).collect();
-    let velero_at = crate::cluster::backups::velero_namespace(cluster).await?;
+    let own;
+    let velero = match shared {
+        Some(lists) => lists,
+        None => {
+            let at = crate::cluster::backups::velero_namespace(cluster).await?;
+            own = read_velero(cluster, at, None).await.map_err(failed)?;
+            &own
+        }
+    };
     let Gathered {
         findings,
         providers,
         databases,
         mut unreadable,
-    } = gather(cluster, catalogue, &project, &claims, &names, velero_at)
+    } = gather(cluster, catalogue, &project, &claims, &names, velero)
         .await
         .map_err(failed)?;
     let volumes = volumes(cluster, &project, &claims, &mut unreadable)

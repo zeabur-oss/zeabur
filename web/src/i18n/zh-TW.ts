@@ -5230,6 +5230,7 @@ export const zhTW: Messages = {
     p.name ? `修改 ${p.name} 會超過專案的用量上限。` : "這會超過專案的用量上限。",
   "sentence.problem.summary.policy-denied": (p) =>
     p.name ? `叢集中的政策不允許修改 ${p.name}。` : "叢集中的政策不允許這項變更。",
+  "sentence.problem.why.log-range": () => "請選擇不超過七天的時間範圍。",
   "sentence.problem.why.quota-exceeded": (p) =>
     p.resource
       ? `專案用量上限 ${p.quota} 允許 ${p.resource} 最多 ${p.hard}，目前已用 ${p.used}。`

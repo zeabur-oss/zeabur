@@ -12,7 +12,7 @@ import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
-import { RestoreVolumeDrawer, VolumeRestores } from "@/components/volume-restore"
+import { RestoreVolumeDrawer, VolumeRestoreRows } from "@/components/volume-restore"
 import { ScheduleDrawer } from "@/components/volume-backups"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
@@ -62,7 +62,7 @@ export function Backups({
       {read.error ? <Problem error={read.error} /> : null}
       {read.complete ? null : <p className="type-body text-secondary">{t("dataBackups.unread")}</p>}
       <Causes project={project} outages={stopped} rows={rows} data={read.data} onOpen={open} />
-      <Restores project={project} rows={rows} />
+      <Restores project={project} rows={rows} restores={read.restores} />
       <section className="flex flex-col gap-3">
         <SectionHeader title={t("dataBackups.list")} />
         {rows.length >= FILTERED ? (
@@ -100,14 +100,23 @@ export function Backups({
 }
 
 /** What a restore started elsewhere or here left to do. */
-function Restores({ project, rows }: { project: string; rows: Row[] }) {
+function Restores({
+  project,
+  rows,
+  restores,
+}: {
+  project: string
+  rows: Row[]
+  restores?: Map<string, Schemas.VolumeRestores>
+}) {
   return (
     <div className="flex flex-col gap-3 empty:hidden">
       {rows.map((row) =>
         row.kind === "database" ? (
           <DatabaseRestores key={row.key} project={project} database={row.database} />
         ) : row.restorableTo || row.stored ? (
-          <VolumeRestores
+          <VolumeRestoreRows
+            data={restores?.get(row.claim)}
             key={row.key}
             project={project}
             claim={row.claim}

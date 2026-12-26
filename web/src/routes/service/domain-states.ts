@@ -46,13 +46,13 @@ function useUptime(project: string, entries: DomainEntry[], on: boolean) {
   )
   const parts = inParts(checked, URLS_PER_REQUEST)
   const answers = useQueries({
-    queries: parts.map((part) => ({
-      ...uptimeQuery(
+    queries: parts.map((part) =>
+      uptimeQuery(
         project,
         part.map(({ url }) => url),
+        on,
       ),
-      enabled: on,
-    })),
+    ),
   })
   const states = new Map(
     parts.flatMap((part, i) =>
@@ -104,6 +104,7 @@ export function useDomainStates(
         problem: route && ofDomains.get(route.address),
         unreached: route !== undefined && unreached.has(route.address),
         uptime: host === undefined ? undefined : uptimeOf(host),
+        ingressRecords: trace.data?.ingressRecords,
         loading: trace.isPending,
         checked: host !== undefined && checked === host,
         checking: host !== undefined && checking === host,

@@ -88,7 +88,7 @@ use futures_util::StreamExt as _;
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Snapshot;
-use zeabur_kube::k8s_openapi::api::core::v1::Node;
+use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -110,21 +110,33 @@ use crate::views::{
 /// whether the person may read them.
 const HEALTH_CONCURRENCY: usize = 8;
 
-/// The projects you may see, with the health of the adopted ones.
-#[utoipa::path(get, path = "/api/v1/projects", tag = "projects",
-    operation_id = "listProjects",
-    responses((status = 200, body = ProjectList), Problems<403>))]
-pub(crate) async fn list(
+/// Names and details for the project picker, without reading workloads or checking roles.
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+pub struct ProjectNames {
+    /// Adopted projects first, then other namespaces.
+    pub items: Vec<ProjectSummary>,
+}
+
+#[utoipa::path(get, path = "/api/v1/project-names", tag = "projects",
+    operation_id = "listProjectNames",
+    responses((status = 200, body = ProjectNames), Problems<403>))]
+pub(crate) async fn names(
     State(state): State<AppState>,
     Person(cluster): Person,
-) -> Result<Json<ProjectList>, ApiError> {
-    let now = (state.clock)();
-    let namespaces = cluster.namespaces().await.map_err(|e| {
+) -> Result<Json<ProjectNames>, ApiError> {
+    let namespaces = namespaces_of(cluster.as_ref()).await?;
+    Ok(Json(ProjectNames {
+        items: summaries(&state, namespaces),
+    }))
+}
+
+async fn namespaces_of(cluster: &dyn Cluster) -> Result<Vec<Namespace>, ApiError> {
+    cluster.namespaces().await.map_err(|e| {
         let mut problem = e.into_problem("the list of namespaces");
         if problem.kind == Kind::Forbidden {
             problem.deny(list_read("", "namespaces", None));
             // Many people may use some namespaces without listing all of them: say how to go on.
-            "You do not have permission to list the cluster's namespaces, so Zeabur cannot show your projects."
+            "You don't have permission to list the cluster's namespaces, so Zeabur can't show your projects."
                 .clone_into(&mut problem.detail);
             problem.fix_for_occasion(
                 "Ask a cluster administrator for `list` on `namespaces`, for example with a \
@@ -134,16 +146,10 @@ pub(crate) async fn list(
             );
         }
         ApiError::from(problem)
-    })?;
-    let mut created: BTreeMap<String, Timestamp> = namespaces
-        .iter()
-        .filter_map(|n| {
-            Some((
-                n.metadata.name.clone()?,
-                n.metadata.creation_timestamp.as_ref()?.0,
-            ))
-        })
-        .collect();
+    })
+}
+
+fn summaries(state: &AppState, namespaces: Vec<Namespace>) -> Vec<ProjectSummary> {
     let mut items: Vec<ProjectSummary> = namespaces
         .into_iter()
         .filter_map(|namespace| {
@@ -168,6 +174,29 @@ pub(crate) async fn list(
         })
         .collect();
     items.sort_by(|a, b| b.adopted.cmp(&a.adopted).then_with(|| a.name.cmp(&b.name)));
+    items
+}
+
+/// The projects you may see, with the health of the adopted ones.
+#[utoipa::path(get, path = "/api/v1/projects", tag = "projects",
+    operation_id = "listProjects",
+    responses((status = 200, body = ProjectList), Problems<403>))]
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+) -> Result<Json<ProjectList>, ApiError> {
+    let now = (state.clock)();
+    let namespaces = namespaces_of(cluster.as_ref()).await?;
+    let mut created: BTreeMap<String, Timestamp> = namespaces
+        .iter()
+        .filter_map(|n| {
+            Some((
+                n.metadata.name.clone()?,
+                n.metadata.creation_timestamp.as_ref()?.0,
+            ))
+        })
+        .collect();
+    let mut items = summaries(&state, namespaces);
     let adopted: Vec<(usize, String)> = items
         .iter()
         .enumerate()
