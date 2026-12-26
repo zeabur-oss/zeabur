@@ -10114,6 +10114,56 @@ components:
             type: string
             enum:
             - data
+      - type: object
+        description: Keep one file across restarts.
+        required:
+        - workload
+        - container
+        - path
+        - content
+        - secret
+        - op
+        properties:
+          container:
+            type: string
+            description: The container that reads it.
+          content:
+            $ref: "#/components/schemas/FileContent"
+            description: The file's bytes.
+          op:
+            type: string
+            enum:
+            - keepFile
+          path:
+            type: string
+            description: Its absolute path.
+          secret:
+            type: boolean
+            description: Keep it in a Secret.
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The service.
+      - type: object
+        description: Stop mounting a file kept through Files.
+        required:
+        - workload
+        - container
+        - path
+        - op
+        properties:
+          container:
+            type: string
+            description: The container that reads it.
+          op:
+            type: string
+            enum:
+            - stopKeepingFile
+          path:
+            type: string
+            description: Its absolute path.
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The service.
       - allOf:
         - $ref: "#/components/schemas/AddDomainChange"
           description: Route a new hostname to a workload.
@@ -16040,6 +16090,25 @@ components:
       enum:
       - zeabur
       - zeabur-catalog
+    FileContent:
+      oneOf:
+      - type: object
+        description: UTF-8 text.
+        required:
+        - text
+        properties:
+          text:
+            type: string
+            description: UTF-8 text.
+      - type: object
+        description: Binary content in standard base64.
+        required:
+        - base64
+        properties:
+          base64:
+            type: string
+            description: Binary content in standard base64.
+      description: Text or base64-encoded file contents.
     FileEntry:
       type: object
       description: One entry of a folder.
@@ -16369,6 +16438,20 @@ components:
             the pod's spec says.
     Fill:
       oneOf:
+      - type: object
+        description: The file contents from a secret keepFile change.
+        required:
+        - change
+        - type
+        properties:
+          change:
+            type: integer
+            description: Index in the request.
+            minimum: 0
+          type:
+            type: string
+            enum:
+            - keptFile
       - type: object
         description: The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
         required:
@@ -19858,6 +19941,11 @@ components:
           - string
           - "null"
           description: "The claim: the PVC's name, or for a StatefulSet's claim template the template's name."
+        keptOriginal:
+          type:
+          - boolean
+          - "null"
+          description: A file kept in Files. True when a replica had a file here before the mount.
         kind:
           type: string
           description: |-

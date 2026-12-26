@@ -175,7 +175,11 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
                 weight(RiskLevel::Low)
             }
         }
-        Change::AddVolume { workload, .. } if interrupted.contains(&workload) => {
+        Change::AddVolume { workload, .. }
+        | Change::KeepFile { workload, .. }
+        | Change::StopKeepingFile { workload, .. }
+            if interrupted.contains(&workload) =>
+        {
             high_for(RiskReason::Interrupts, workload)
         }
         Change::Scale {
@@ -214,6 +218,8 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::DeleteProject
         | Change::ForceDeleteProject => high(RiskReason::Deletes),
         Change::Env { .. }
+        | Change::KeepFile { .. }
+        | Change::StopKeepingFile { .. }
         | Change::Data { .. }
         | Change::AddDomain(_)
         | Change::RenameDomain { .. }

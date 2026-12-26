@@ -161,3 +161,86 @@ test("a distroless image's claim is read through a debug container", async ({ pa
   await expect(offer).toContainText("through debug container", { timeout: 60_000 })
   await expect(offer.getByRole("button", { name: "Choose files" })).toBeVisible()
 })
+
+// Read the replica itself. The editor reads the saved copy.
+async function replica(page: Page, name: string, previous?: string, crashing = false) {
+  let pod = ""
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(`/api/v1/projects/${namespace}`)
+        const document: ProjectDocument = await response.json()
+        const service = document.services.find((s) => s.name === name)
+        const found = service?.pods.find(
+          (p) =>
+            p.name !== previous &&
+            !p.terminating &&
+            (crashing ? !p.ready && p.restarts > 0 : p.ready),
+        )
+        pod = found?.name ?? ""
+        return pod
+      },
+      { timeout: 90000 },
+    )
+    .not.toBe("")
+  return pod
+}
+
+async function groupFile(page: Page, pod: string) {
+  const response = await page.request.get(
+    `/api/v1/projects/${namespace}/pods/${pod}/files/content?path=%2Fetc%2Fgroup`,
+  )
+  expect(response.ok()).toBe(true)
+  return await response.text()
+}
+
+async function applyFileChange(page: Page, title: string, button = title) {
+  const review = page.getByRole("dialog", { name: title })
+  await review.getByRole("button", { name: button, exact: true }).click()
+  await expect(review).toBeHidden()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible({ timeout: 15000 })
+}
+
+for (const name of ["image-file", "startup-writer"]) {
+  const writer = name === "startup-writer"
+  test(
+    writer
+      ? "a program that writes at startup recovers after restoring its file"
+      : "a kept image file survives a restart and can be restored",
+    async ({ page }) => {
+      test.setTimeout(300000)
+      const url = `${project}/services/Deployment/${name}?tab=files&path=/etc`
+      const first = await replica(page, name)
+      const original = await groupFile(page, first)
+      await page.goto(`${url}&file=group`)
+      const editor = panel(page).getByRole("textbox", { name: "Contents of group" })
+      const changed = original + "extra:x:2000:\n"
+      await editor.fill(changed)
+      await panel(page).getByRole("button", { name: "Save and keep" }).click()
+      await expect(page.getByRole("dialog", { name: "Keep /etc/group" })).toContainText(
+        "may fail to start",
+      )
+      await applyFileChange(page, "Keep /etc/group", "Save and keep")
+      let next = await replica(page, name, first, writer)
+      const restore = "Restore the original file"
+      await page.goto(url)
+      if (writer) {
+        await expect(panel(page).getByText(/^The replica isn't running/)).toBeVisible({
+          timeout: 30000,
+        })
+        await panel(page).getByRole("button", { name: restore }).click()
+      } else {
+        expect(await groupFile(page, next)).toBe(changed)
+        await page.locator("main header").first().getByRole("button", { name: "Restart" }).click()
+        await applyFileChange(page, `Restart ${name}`, "Restart")
+        next = await replica(page, name, next)
+        expect(await groupFile(page, next)).toBe(changed)
+        await page.goto(url)
+        await action(page, "group", restore)
+      }
+      await applyFileChange(page, restore)
+      const recovered = await replica(page, name, next)
+      expect(await groupFile(page, recovered)).toBe(original)
+    },
+  )
+}

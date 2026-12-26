@@ -206,6 +206,8 @@ mod tests {
         | Change::SetBuild(_)
         | Change::RemoveBuild { .. }
         // Creates, deletes, actions, and changes that replace what they name as a whole.
+        | Change::KeepFile { .. }
+        | Change::StopKeepingFile { .. }
         | Change::AddDomain(_)
         | Change::RemoveDomain { .. }
         | Change::PageServer(_)

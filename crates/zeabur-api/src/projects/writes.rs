@@ -30,6 +30,7 @@ pub(crate) mod certificates;
 mod creations;
 mod deletions;
 mod edits;
+mod files;
 mod made;
 mod namespace;
 mod pods;
@@ -325,6 +326,7 @@ async fn compute_changes(
             http_routes: &routes,
             now,
             reads: Reads {
+                file_modes: &files::modes(cluster, &snapshot, request).await?,
                 secret_values: &secret_values,
                 releases: &releases,
                 objects: &objects,
@@ -693,7 +695,7 @@ async fn apply_writes(
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
     check_takes(cluster.as_ref(), project, &mut writes).await?;
-    fill(cluster.as_ref(), project, &mut writes).await?;
+    fill(cluster.as_ref(), project, &changes, &mut writes).await?;
     let applied = write_plan(&cluster, project, &writes).await?;
     if class == PlanClass::DeleteProject {
         project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;
@@ -919,12 +921,20 @@ async fn check_takes(
 async fn fill(
     cluster: &dyn Cluster,
     project: &str,
+    changes: &PlanRequest,
     writes: &mut [ReviewedWrite],
 ) -> Result<(), ApiError> {
     for reviewed in writes {
         let mut values = Vec::new();
         for fill in &reviewed.fills {
             match fill {
+                Fill::KeptFile { change } => {
+                    files::fill(
+                        &reviewed.target,
+                        &mut reviewed.write,
+                        changes.changes.get(*change),
+                    )?;
+                }
                 Fill::DeployKey => values.push((
                     zeabur_plan::SSH_PRIVATE_KEY.to_owned(),
                     deploy_keys::private_key(project)?,

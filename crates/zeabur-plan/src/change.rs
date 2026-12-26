@@ -89,6 +89,28 @@ pub enum Change {
         /// The keys to set or remove.
         changes: Vec<DataEdit>,
     },
+    /// Keep one file across restarts.
+    KeepFile {
+        /// The service.
+        workload: WorkloadRef,
+        /// The container that reads it.
+        container: String,
+        /// Its absolute path.
+        path: String,
+        /// The file's bytes.
+        content: FileContent,
+        /// Keep it in a Secret.
+        secret: bool,
+    },
+    /// Stop mounting a file kept through Files.
+    StopKeepingFile {
+        /// The service.
+        workload: WorkloadRef,
+        /// The container that reads it.
+        container: String,
+        /// Its absolute path.
+        path: String,
+    },
     /// Route a new hostname to a workload.
     AddDomain(AddDomainChange),
     /// Replace a hostname of a route with another.
@@ -770,6 +792,8 @@ impl Change {
     /// The workload the change edits, when it names one.
     pub(crate) const fn workload(&self) -> Option<&WorkloadRef> {
         if let Self::Env { workload, .. }
+        | Self::KeepFile { workload, .. }
+        | Self::StopKeepingFile { workload, .. }
         | Self::Restart { workload }
         | Self::Rollback { workload, .. }
         | Self::AddVolume { workload, .. }
@@ -806,6 +830,8 @@ impl Change {
     pub const fn class(&self) -> PlanClass {
         match self {
             Self::Env { .. }
+            | Self::KeepFile { .. }
+            | Self::StopKeepingFile { .. }
             | Self::Data { .. }
             | Self::AddDomain(_)
             | Self::RenameDomain { .. }
@@ -889,7 +915,8 @@ impl Change {
                 gateways: true,
                 ..none
             },
-            Self::Data { .. } => ChangeReads {
+            Self::StopKeepingFile { .. } => none,
+            Self::KeepFile { .. } | Self::Data { .. } => ChangeReads {
                 config_reload: true,
                 ..none
             },
@@ -1424,6 +1451,23 @@ impl ProbeKind {
     }
 }
 
+/// Text or base64-encoded file contents.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum FileContent {
+    /// UTF-8 text.
+    Text(String),
+    /// Binary content in standard base64.
+    Base64(String),
+}
+
+impl std::fmt::Debug for FileContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<file contents>")
+    }
+}
+
 /// A ConfigMap or a Secret.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1921,6 +1965,11 @@ pub enum RandomEncoding {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Fill {
+    /// The file contents from a secret keepFile change.
+    KeptFile {
+        /// Index in the request.
+        change: usize,
+    },
     /// The private key of a new Ed25519 key pair, under [`crate::SSH_PRIVATE_KEY`].
     DeployKey,
     /// The keys of an S3 destination, under the names the change gives.

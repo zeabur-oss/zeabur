@@ -81,7 +81,7 @@ Imported services use **Compatible** security because most Compose images run as
 | `entrypoint`, `command` | Regular image-based services keep the container command and arguments. For operator-managed services, the operator controls startup. For example, Redis's `redis-server --appendonly yes` isn't carried over to Dragonfly. |
 | Data service `ports` | After replacement with an operator-managed service, connections use the new service's private network. MinIO's port `9000` and management interface port `9001` aren't carried over. Applications connect to the SeaweedFS S3 endpoint instead. |
 | Named volumes | Each mount in each service gets its own 1 GiB volume. Existing data isn't migrated. Services that shared a volume with the same name get separate volumes. Whether you can expand capacity later depends on the storage class. |
-| Host paths, Docker socket | Not mounted. Put config files or data that came from host directories into volumes or config files. |
+| Host paths, Docker socket | Skipped. After import, open [Files](../configure/logs-terminal.mdx#keep-a-file-after-a-restart) on the service and add each config file at its path inside the container. Move other data to a disk. |
 | `depends_on` | Before starting, waits for the dependent services' TCP ports to accept connections. Dependencies without a recognizable port aren't included in the wait. |
 | `healthcheck` | Skips the original check and uses a TCP connection to the first port as the traffic check. You can adjust it in **Settings** after import. |
 | UDP ports | Skipped. Kubernetes Services created by the import use TCP only. |
