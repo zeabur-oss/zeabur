@@ -2345,7 +2345,7 @@ fn scaling(state: &mut State) {
                     "name": name, "uid": format!("scaledobject-{name}"), "controller": true}]},
             "spec": {"maxReplicas": 8, "scaleTargetRef": {"apiVersion": "apps/v1",
                 "kind": "Deployment", "name": name}},
-            "status": {"desiredReplicas": 2, "currentMetrics": metrics,
+            "status": {"desiredReplicas": 2, "currentReplicas": 2, "currentMetrics": metrics,
                 "conditions": [{"type": "AbleToScale", "status": "True"},
                                {"type": "ScalingActive", "status": reads}]}
         }))

@@ -108,23 +108,25 @@ async fn count_waiting(cluster: &dyn Cluster, project: &str, rules: &mut [(Scale
         listed::<Deployment>(cluster, project, deployments),
         listed::<StatefulSet>(cluster, project, stateful_sets),
     );
-    let replicas: BTreeMap<WorkloadRef, i32> = deployments
+    // As the API server defaults it, when `spec` has none.
+    let wanted = |replicas: Option<i32>| replicas.unwrap_or(1);
+    let replicas: BTreeMap<WorkloadRef, (i32, i32)> = deployments
         .into_iter()
         .filter_map(|d| {
-            let replicas = d.status?.replicas.unwrap_or(0);
+            let replicas = (wanted(d.spec?.replicas), d.status?.replicas.unwrap_or(0));
             Some((WorkloadKind::Deployment, d.metadata.name?, replicas))
         })
         .chain(stateful_sets.into_iter().filter_map(|s| {
-            let replicas = s.status?.replicas;
+            let replicas = (wanted(s.spec?.replicas), s.status?.replicas);
             Some((WorkloadKind::StatefulSet, s.metadata.name?, replicas))
         }))
         .map(|(kind, name, replicas)| (WorkloadRef { kind, name }, replicas))
         .collect();
     for (object, rule) in rules.iter_mut().filter(|(_, rule)| rule.queue) {
         let autoscaler = autoscalers.iter().find(|a| is_controlled_by(a, object));
-        rule.waiting = autoscaler
-            .zip(replicas.get(&rule.workload))
-            .and_then(|(autoscaler, &replicas)| keda::waiting(object, autoscaler, replicas));
+        rule.waiting = autoscaler.zip(replicas.get(&rule.workload)).and_then(
+            |(autoscaler, &(wanted, running))| keda::waiting(object, autoscaler, wanted, running),
+        );
     }
 }
 

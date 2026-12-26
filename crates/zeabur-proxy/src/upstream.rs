@@ -59,13 +59,17 @@ pub(crate) async fn send(
     )
     .parse()
     .map_err(|_failed| Reject::Backend)?;
-    let request = Request::get(uri)
+    let request = Request::get(&uri)
         .body(Empty::new())
         .map_err(|_failed| Reject::Backend)?;
-    let response = tokio::time::timeout_at(deadline, client.request(request))
-        .await
-        .map_err(|_failed| Reject::Backend)?
-        .map_err(|_failed| Reject::Backend)?;
+    let response = tokio::time::timeout_at(deadline, async {
+        match client.request(request).await {
+            Err(error) if error.is_connect() && !resolves(&uri).await => Err(Reject::NoBackend),
+            answer => answer.map_err(|_failed| Reject::Backend),
+        }
+    })
+    .await
+    .map_err(|_late| Reject::Backend)??;
     let status = response.status();
     if status == StatusCode::OK {
         let content_type = response.headers().get(http::header::CONTENT_TYPE).cloned();
@@ -94,6 +98,14 @@ pub(crate) async fn send(
         ));
     }
     Err(Reject::Backend)
+}
+
+/// Whether the host of `uri` has an address.
+async fn resolves(uri: &Uri) -> bool {
+    let host = uri.host().unwrap_or_default();
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    let port = uri.port_u16().unwrap_or(80);
+    tokio::net::lookup_host((host, port)).await.is_ok()
 }
 
 /// The backend's answer on its way back: at most `max` bytes and until the exchange's deadline,

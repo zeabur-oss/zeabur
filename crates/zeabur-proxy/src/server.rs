@@ -875,6 +875,29 @@ mod tests {
         assert!(!body(response).await.unwrap().contains("boom"));
     }
 
+    /// A reader without a store has to look elsewhere, and not wait for this one.
+    #[tokio::test]
+    async fn a_backend_that_is_not_installed_is_told_from_one_that_is_down() {
+        // The first is kept from ever resolving (RFC 6761), and nothing listens on the others.
+        for (url, status, code) in [
+            (
+                "http://store.invalid:8428",
+                StatusCode::NOT_FOUND,
+                "no_backend",
+            ),
+            ("http://127.0.0.1:1", StatusCode::BAD_GATEWAY, "backend"),
+            ("http://[::1]:1", StatusCode::BAD_GATEWAY, "backend"),
+        ] {
+            let response = proxy(url.parse().unwrap(), allowing(&["a"]), 1 << 20)
+                .handle(get("/logs/select/logsql/query?namespace=a", Some("good")))
+                .await;
+            assert_eq!(response.status(), status, "{url}");
+            let problem: serde_json::Value =
+                serde_json::from_str(&body(response).await.unwrap()).unwrap();
+            assert_eq!(problem["code"], code, "{url}");
+        }
+    }
+
     #[test]
     fn only_one_well_formed_bearer_header_is_a_token() {
         let header = |values: &[&str]| {

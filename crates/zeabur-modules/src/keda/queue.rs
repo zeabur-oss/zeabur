@@ -91,13 +91,19 @@ pub(super) fn scales_on_queue(object: &ScaledObject) -> bool {
 }
 
 /// The work that waits in the queues of `object`, as `autoscaler` read it last; `None` when it is
-/// not known. `replicas` is `status.replicas` of the workload.
+/// not known. `wanted` and `running` are `spec.replicas` and `status.replicas` of the workload.
+///
+/// The autoscaler divided by the replicas that ran when it read the queue, up to 15 seconds ago. So
+/// an average is only used while the replicas do not change.
 #[must_use]
 pub fn waiting(
     object: &ScaledObject,
     autoscaler: &HorizontalPodAutoscaler,
-    replicas: i32,
+    wanted: i32,
+    running: i32,
 ) -> Option<u64> {
+    let divided_by = autoscaler.status.as_ref().and_then(|s| s.current_replicas);
+    let replicas = divided_by.filter(|&n| n == wanted && n == running);
     if !reads(autoscaler) || object.has_formula() || object.holds("Fallback") {
         return None;
     }
@@ -161,10 +167,10 @@ fn current(
 /// target's `status.replicas` and rounds it up to a thousandth [average].
 ///
 /// [average]: https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/controller/podautoscaler/replica_calculator.go
-fn whole(value: &MetricValueStatus, replicas: i32) -> Option<u64> {
+fn whole(value: &MetricValueStatus, replicas: Option<i32>) -> Option<u64> {
     let thousandths = match (&value.average_value, &value.value) {
         (Some(average), _) => {
-            let replicas = u64::try_from(replicas).ok().filter(|&n| n > 0)?;
+            let replicas = u64::try_from(replicas?).ok().filter(|&n| n > 0)?;
             below_limit(&average.0)?.checked_mul(replicas)?
         }
         (None, Some(total)) => below_limit(&total.0)?,
@@ -211,6 +217,19 @@ mod tests {
         metric(name, &json!({"averageValue": value}))
     }
 
+    /// The work that waits while the autoscaler saw as many `replicas` as there are.
+    fn waiting(
+        object: &ScaledObject,
+        autoscaler: &HorizontalPodAutoscaler,
+        replicas: i32,
+    ) -> Option<u64> {
+        let mut autoscaler = autoscaler.clone();
+        if let Some(status) = autoscaler.status.as_mut() {
+            status.current_replicas = Some(replicas);
+        }
+        super::waiting(object, &autoscaler, replicas, replicas)
+    }
+
     fn autoscaler(conditions: &[(&str, &str)], metrics: &[Value]) -> HorizontalPodAutoscaler {
         let conditions: Vec<Value> = conditions
             .iter()
@@ -237,6 +256,27 @@ mod tests {
         assert_eq!(of(json!({"averageValue": "2k"}), 4), Some(8000));
         assert_eq!(of(json!({"averageValue": "0"}), 1), Some(0));
         assert_eq!(of(json!({"value": "71"}), 2), Some(71));
+    }
+
+    #[test]
+    fn an_average_is_not_used_while_the_replicas_change() {
+        let of = |current: Value, (seen, wanted, running)| {
+            let mut read = autoscaler(&READS, &[metric("s0-rabbitmq-orders", &current)]);
+            read.status.as_mut().unwrap().current_replicas = seen;
+            super::waiting(&orders(), &read, wanted, running)
+        };
+        for (replicas, expected) in [
+            ((Some(4), 4, 4), Some(148)),
+            // It read the queue before the three new ones ran.
+            ((Some(1), 4, 4), None),
+            ((Some(4), 4, 5), None),
+            ((Some(4), 2, 4), None),
+            ((None, 1, 1), None),
+        ] {
+            let average = json!({"averageValue": "37"});
+            assert_eq!(of(average, replicas), expected, "{replicas:?}");
+            assert_eq!(of(json!({"value": "37"}), replicas), Some(37));
+        }
     }
 
     #[test]

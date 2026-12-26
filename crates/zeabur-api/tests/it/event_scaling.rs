@@ -125,6 +125,11 @@ mod tests {
 
     /// `StatefulSet` `worker` with `replicas`, which KEDA scales on a queue of 71 messages.
     fn on_a_queue(replicas: i32) -> MemoryCluster {
+        on_a_queue_read_at(replicas, replicas)
+    }
+
+    /// The same, when the autoscaler read the queue while `seen` replicas ran.
+    fn on_a_queue_read_at(seen: i32, replicas: i32) -> MemoryCluster {
         let mut object = scaled(
             "worker",
             &json!({"scaleTargetRef": {"kind": "StatefulSet", "name": "worker"},
@@ -139,7 +144,7 @@ mod tests {
                     {"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject", "name": "worker",
                      "uid": owner, "controller": true}]},
                 "spec": {"maxReplicas": 8, "scaleTargetRef": {"kind": "StatefulSet", "name": "worker"}},
-                "status": {"desiredReplicas": 1,
+                "status": {"desiredReplicas": 1, "currentReplicas": seen,
                     "conditions": [{"type": "AbleToScale", "status": "True"},
                                    {"type": "ScalingActive", "status": read}],
                     "currentMetrics": [{"type": "External", "external": {
@@ -162,7 +167,7 @@ mod tests {
             ));
             let worker = from(json!({
                 "metadata": {"name": "worker", "namespace": "shop"},
-                "spec": {"serviceName": "", "selector": {}, "template": {}},
+                "spec": {"serviceName": "", "selector": {}, "template": {}, "replicas": replicas},
                 "status": {"replicas": replicas}
             }));
             let shop = NamespaceObjects {
@@ -193,7 +198,7 @@ mod tests {
         });
         let unserved = on_a_queue(2);
         unserved.update(|s| s.served.retain(|r| r.group != "autoscaling"));
-        for cluster in [on_a_queue(0), refused, unserved] {
+        for cluster in [on_a_queue(0), on_a_queue_read_at(2, 6), refused, unserved] {
             let body = scaling(&cluster).await;
             let rule = body["items"][0].as_object().unwrap();
             assert_eq!(rule["queue"], true);
