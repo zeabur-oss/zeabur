@@ -270,17 +270,21 @@ mod tests {
                 let _closed = tokio::io::copy_bidirectional(&mut client, &mut site).await;
             }
         });
+        (Arc::new(behind(&proxy, address)), asked)
+    }
+
+    /// The server's client behind `proxy`, for a site whose name has `address`.
+    fn behind(proxy: &str, address: &'static str) -> zeabur_http::Sites {
         let ca = zeabur_test_support::tls::ca_a().as_bytes();
         let resolve: Resolver = Arc::new(move |_host, port| {
             Box::pin(async move { Ok(vec![SocketAddr::new(address.parse().unwrap(), port)]) })
         });
-        let sites = zeabur_http::Sites::resolving(
+        zeabur_http::Sites::resolving(
             Reach::Public,
             &zeabur_http::tls(Some(ca)).unwrap(),
-            Proxies::all(&proxy, ""),
+            Proxies::all(proxy, ""),
             resolve,
-        );
-        (Arc::new(sites), asked)
+        )
     }
 
     #[tokio::test]
@@ -335,6 +339,28 @@ mod tests {
                 assert_eq!(body, unmeasured(), "{status}");
                 assert_eq!(asked, Vec::<String>::new());
             }
+        }
+    }
+
+    /// The proxy is down, refuses the tunnel, or never answers.
+    #[tokio::test]
+    async fn a_proxy_that_fails_is_not_the_site_failing() {
+        let cluster = cluster(|o| o.ingresses = vec![from(on_registry_test())]);
+        let listen = || tokio::net::TcpListener::bind("127.0.0.1:0");
+        let url = |l: &tokio::net::TcpListener| format!("http://{}", l.local_addr().unwrap());
+        let down = url(&listen().await.unwrap());
+        let refusing = listen().await.unwrap();
+        let refuses = url(&refusing);
+        tokio::spawn(async move {
+            let (mut client, _) = refusing.accept().await.unwrap();
+            let _head = client.read(&mut [0; 1024]).await.unwrap();
+            client.write_all(b"HTTP/1.1 403 No\r\n\r\n").await.unwrap();
+        });
+        let silent = listen().await.unwrap();
+        for proxy in [down, refuses, url(&silent)] {
+            let sites = Arc::new(behind(&proxy, "203.0.113.7"));
+            let (status, body) = get(&cluster, sites).await;
+            assert_eq!((status, body), (StatusCode::OK, unmeasured()), "{proxy}");
         }
     }
 

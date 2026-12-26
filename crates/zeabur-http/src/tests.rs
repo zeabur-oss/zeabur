@@ -759,17 +759,45 @@ async fn a_site_that_does_not_answer_has_a_reason() {
     drop(closed);
     let url = format!("http://{address}/");
     assert_eq!(ask(&untrusting, &url, &[]).await, Err(Unanswered::Refused));
+}
 
-    // A proxy that is down says nothing about the site.
-    let proxied = Sites::resolving(
+fn site_behind(proxy: SocketAddr) -> Sites {
+    let address = resolving_to("203.0.113.7");
+    Sites::resolving(
         Reach::Public,
         &tls(None).unwrap(),
-        through(address, ""),
-        resolving_to("203.0.113.7"),
-    );
+        through(proxy, ""),
+        address,
+    )
+}
+
+#[tokio::test]
+async fn a_proxy_that_is_down_or_refuses_the_tunnel_is_not_the_site_failing() {
+    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let down = closed.local_addr().unwrap();
+    drop(closed);
+    let (refusing, _) = fake_proxy(502, None).await;
+    for proxy in [down, refusing] {
+        assert_eq!(
+            ask(&site_behind(proxy), "http://web.test/", &[]).await,
+            Err(Unanswered::Proxy)
+        );
+    }
+    // What comes through an open tunnel is of the site.
+    let (open, _) = fake_proxy(200, None).await;
     assert_eq!(
-        ask(&proxied, "http://web.test/", &[]).await,
+        ask(&site_behind(open), "http://web.test/", &[]).await,
         Err(Unanswered::Other)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_proxy_that_does_not_open_the_tunnel_in_time_is_not_the_site_timing_out() {
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy = silent.local_addr().unwrap();
+    assert_eq!(
+        ask(&site_behind(proxy), "http://web.test/", &[]).await,
+        Err(Unanswered::Proxy)
     );
 }
 
