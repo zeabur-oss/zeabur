@@ -34,7 +34,7 @@ mod tests {
         Cluster as _, ClusterError, ClusterExt as _, ExecRequest, ExitStatus, Identity,
         ObjectTarget, ResourceRef, TerminalSize, WriteBody, WriteRequest,
     };
-    use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
+    use zeabur_test_support::sandbox::{PERSON, Sandbox, create, quota_refuses};
     use zeabur_test_support::wait::until;
 
     use super::contract;
@@ -606,24 +606,9 @@ mod tests {
             )
             .await
             .expect("quota");
-        // Quota admission refuses everything until the quota controller has filled the status.
-        until(
-            "the quota to count kube-root-ca.crt",
-            Duration::from_secs(60),
-            async || {
-                let used = quotas
-                    .get("objects")
-                    .await
-                    .expect("read the quota")
-                    .status
-                    .and_then(|s| s.used)
-                    .unwrap_or_default();
-                if used.get("count/configmaps").is_some_and(|q| q.0 == "1") {
-                    Ok(())
-                } else {
-                    Err(format!("{used:?}"))
-                }
-            },
+        quota_refuses(
+            &sandbox.admin_api::<ConfigMap>(),
+            json!({"metadata": {"name": "extra"}}),
         )
         .await;
         let create = WriteRequest {

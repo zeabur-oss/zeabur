@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test"
+import { parse } from "yaml"
 
 import type { Schemas } from "../../src/api/client"
 import { change } from "../api"
@@ -7,6 +8,10 @@ import { comeBack, expect, test } from "../fixtures"
 async function open(page: Page, service = "web") {
   await page.goto(`/projects/shop/services/Deployment/${service}?tab=settings`)
   return page.getByRole("tabpanel", { name: "Settings" })
+}
+
+type PodTemplateSpec = {
+  template: { spec: { containers: { securityContext?: Record<string, unknown> }[] } }
 }
 
 const review = (page: Page) => page.getByRole("button", { name: "Review changes", exact: true })
@@ -204,6 +209,61 @@ test("a service that can access its server says so, and takes no other profile",
   const security = settings.getByRole("combobox", { name: "Permissions at run time" })
   await expect(security).toHaveText(/Set in YAML/)
   await expect(security).toBeDisabled()
+})
+
+/** Sets the first container's security context in the YAML of `web`. */
+async function setSecurityContext(page: Page, securityContext: Record<string, unknown>) {
+  const project = "/api/v1/projects/shop"
+  const read = await page.request.get(`${project}/objects/apps/v1/deployments/web`)
+  expect(read.ok()).toBe(true)
+  const { yaml } = (await read.json()) as Schemas.ObjectDocument
+  const { spec } = parse(yaml) as { spec: PodTemplateSpec }
+  const [first] = spec.template.spec.containers
+  if (first) first.securityContext = securityContext
+  const changes: Schemas.Change[] = [
+    {
+      op: "edit",
+      resource: { group: "apps", version: "v1", resource: "deployments" },
+      name: "web",
+      specOnly: true,
+      yaml: JSON.stringify({ spec }),
+    },
+  ]
+  const planned = await page.request.post(`${project}/plan`, { data: { changes } })
+  expect(planned.ok()).toBe(true)
+  const { objects } = (await planned.json()) as Schemas.PlanResponse
+  const writes = objects.map(({ target, write }) => ({ target, write }))
+  const applied = await page.request.post(`${project}/apply`, { data: { changes, writes } })
+  expect(applied.ok()).toBe(true)
+}
+
+test("Strict removes an added capability, and names a setting that it can't change", async ({
+  page,
+}) => {
+  const drop = { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"], add: ["CHOWN"] } }
+  await setSecurityContext(page, drop)
+  const settings = await open(page)
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  await expect(security).toHaveText(/Set in YAML/)
+  await expect(settings).toContainText(
+    "Its YAML has capabilities.add: CHOWN, which Strict doesn't allow.",
+  )
+  const makeStrict = async () => {
+    await security.click()
+    await page.getByRole("option", { name: /^Strict/ }).click()
+    await review(page).click()
+  }
+  await makeStrict()
+  await expect(page.getByRole("dialog")).toContainText(
+    "Strict removes added capabilities from web (CHOWN).",
+  )
+
+  await setSecurityContext(page, { ...drop, runAsUser: 0 })
+  await page.reload()
+  await makeStrict()
+  await expect(page.getByRole("dialog")).toContainText(
+    "web has runAsUser: 0 in its YAML, which Strict doesn't allow.",
+  )
 })
 
 test("the edit of a disk that is gone goes with it", async ({ page }) => {

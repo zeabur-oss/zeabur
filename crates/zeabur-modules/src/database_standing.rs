@@ -51,8 +51,8 @@ pub enum BackupState {
 pub struct Standing {
     /// Whether it is still being backed up.
     pub state: BackupState,
-    /// The newest time its data can be restored to; absent when it cannot be restored, or that is
-    /// not known.
+    /// The newest time its data can be restored to: the end of its log when any time can, else the
+    /// newest backup. Absent when it cannot be restored, or that is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restorable_to: Option<Timestamp>,
     /// Any time from this one to `restorable_to` can be restored; absent when only the times of
@@ -272,7 +272,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     };
     Standing {
         state,
-        restorable_to: window.map(|(_, to)| to).max(newest),
+        restorable_to: window.map(|(_, to)| to).or(newest),
         any_time_from: window.map(|(from, _)| from),
         archive_break: recovery_window
             .filter(|_| window.is_some())
@@ -439,6 +439,12 @@ mod tests {
         assert_eq!(failing.state, BackupState::Failing);
         assert_eq!(failing.restorable_to, Some(at("2026-10-26T01:53:00Z")));
         assert_eq!(failing.failing_since, Some(since));
+
+        // A later backup does not make the time between the log's end and it restorable.
+        db.backups
+            .runs
+            .insert(0, run("b", Outcome::Succeeded, "2026-10-26T03:00:00Z"));
+        assert_eq!(of(&db).restorable_to, Some(at("2026-10-26T01:53:00Z")));
     }
 
     #[test]

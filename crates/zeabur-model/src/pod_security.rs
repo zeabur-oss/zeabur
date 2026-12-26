@@ -73,6 +73,31 @@ impl PodSecurityLevel {
     }
 }
 
+/// A setting of a pod template that a level does not allow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PodSecuritySetting {
+    /// The container that has it; absent for a setting of the pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    /// Its field, as the YAML names it, without `securityContext` (`capabilities.add`).
+    pub field: String,
+    /// Its value, the volume's name for a volume; absent when the level requires the field and
+    /// it is not set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+impl std::fmt::Display for PodSecuritySetting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.field)?;
+        self.value
+            .iter()
+            .try_for_each(|value| write!(f, ": {value}"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::PodSecurityLevel;
