@@ -1,11 +1,17 @@
 import type { Page } from "@playwright/test"
+import { parse } from "yaml"
 
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
 import { comeBack, expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
   await page.goto(`/projects/shop/services/Deployment/${service}?tab=settings`)
   return page.getByRole("tabpanel", { name: "Settings" })
+}
+
+type PodTemplateSpec = {
+  template: { spec: { containers: { securityContext?: Record<string, unknown> }[] } }
 }
 
 const review = (page: Page) => page.getByRole("button", { name: "Review changes", exact: true })
@@ -85,10 +91,10 @@ test("a disk turns read-only or is unmounted, and Undo brings it back", async ({
 
 test("YAML opens from its row and comes back", async ({ page }) => {
   const settings = await open(page)
-  await settings.getByRole("button", { name: "Open YAML" }).click()
-  await expect(page).toHaveURL(/mode=yaml/)
-  await expect(page.getByRole("figure", { name: "YAML of web" })).toContainText("kind: Deployment")
-  await settings.getByRole("button", { name: "Back to settings" }).click()
+  await settings.getByRole("link", { name: "Open YAML" }).click()
+  await expect(page).toHaveURL(/of=apps(%2F|\/)Deployment(%2F|\/)web/)
+  await expect(page.getByRole("heading", { level: 1, name: "Kubernetes objects" })).toBeVisible()
+  await page.goBack()
   await expect(settings.getByRole("textbox", { name: "Replicas" })).toBeVisible()
 })
 
@@ -111,7 +117,7 @@ test("settings that Argo CD manages are text, and a card says where to change th
   await expect(settings.getByRole("textbox")).toHaveCount(0)
   await expect(settings.getByRole("switch")).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Delete service" })).toHaveCount(0)
-  await expect(settings.getByRole("button", { name: "Open YAML" })).toBeVisible()
+  await expect(settings.getByRole("link", { name: "Open YAML" })).toBeVisible()
 })
 
 test("a link to one setting opens the page there", async ({ page }) => {
@@ -205,6 +211,61 @@ test("a service that can access its server says so, and takes no other profile",
   await expect(security).toBeDisabled()
 })
 
+/** Sets the first container's security context in the YAML of `web`. */
+async function setSecurityContext(page: Page, securityContext: Record<string, unknown>) {
+  const project = "/api/v1/projects/shop"
+  const read = await page.request.get(`${project}/objects/apps/v1/deployments/web`)
+  expect(read.ok()).toBe(true)
+  const { yaml } = (await read.json()) as Schemas.ObjectDocument
+  const { spec } = parse(yaml) as { spec: PodTemplateSpec }
+  const [first] = spec.template.spec.containers
+  if (first) first.securityContext = securityContext
+  const changes: Schemas.Change[] = [
+    {
+      op: "edit",
+      resource: { group: "apps", version: "v1", resource: "deployments" },
+      name: "web",
+      specOnly: true,
+      yaml: JSON.stringify({ spec }),
+    },
+  ]
+  const planned = await page.request.post(`${project}/plan`, { data: { changes } })
+  expect(planned.ok()).toBe(true)
+  const { objects } = (await planned.json()) as Schemas.PlanResponse
+  const writes = objects.map(({ target, write }) => ({ target, write }))
+  const applied = await page.request.post(`${project}/apply`, { data: { changes, writes } })
+  expect(applied.ok()).toBe(true)
+}
+
+test("Strict removes an added capability, and names a setting that it can't change", async ({
+  page,
+}) => {
+  const drop = { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"], add: ["CHOWN"] } }
+  await setSecurityContext(page, drop)
+  const settings = await open(page)
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  await expect(security).toHaveText(/Set in YAML/)
+  await expect(settings).toContainText(
+    "Its YAML has capabilities.add: CHOWN, which Strict doesn't allow.",
+  )
+  const makeStrict = async () => {
+    await security.click()
+    await page.getByRole("option", { name: /^Strict/ }).click()
+    await review(page).click()
+  }
+  await makeStrict()
+  await expect(page.getByRole("dialog")).toContainText(
+    "Strict removes added capabilities from web (CHOWN).",
+  )
+
+  await setSecurityContext(page, { ...drop, runAsUser: 0 })
+  await page.reload()
+  await makeStrict()
+  await expect(page.getByRole("dialog")).toContainText(
+    "web has runAsUser: 0 in its YAML, which Strict doesn't allow.",
+  )
+})
+
 test("the edit of a disk that is gone goes with it", async ({ page }) => {
   let gone = false
   await changing(page, "lab", (s) =>
@@ -287,4 +348,58 @@ test("a disk of a StatefulSet is changed in place, never added or removed", asyn
   const drawer = page.getByRole("dialog")
   await expect(drawer.getByRole("textbox", { name: "Size" })).toBeVisible()
   await expect(drawer.getByRole("button", { name: /disk$/ })).toHaveCount(0)
+})
+
+test("a deletion lists what was made for the service, not that nothing else uses it", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    // The demo has no service that can be deleted: the plan of a restart stands in for it.
+    const restart = { op: "restart", workload: { kind: "Deployment", name: "web" } }
+    const response = await route.fetch({ postData: { changes: [restart] } })
+    const plan = (await response.json()) as Schemas.Plan
+    const target = { kind: "Deployment", name: "web" }
+    const warnings: Schemas.PlanWarning[] = [
+      { type: "deletesOwned", target, objects: [{ kind: "Secret", name: "web-tls" }] },
+      {
+        type: "deletesOwned",
+        target: { kind: "Cluster", name: "orders" },
+        objects: [{ kind: "Secret", name: "orders-app" }],
+      },
+    ]
+    await route.fulfill({ response, json: { ...plan, warnings } })
+  })
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings")
+  await page.getByRole("button", { name: "Delete service" }).click()
+  const review = page.getByRole("dialog")
+  await expect(review).toContainText("Also deletes what was made for orders: Secret orders-app.")
+  await expect(review).toContainText("Zeabur selected the objects it made.")
+  await expect(review).not.toContainText(/nothing else uses|Only this service uses/)
+})
+
+test("a new disk asks for a storage class when the cluster can't choose one", async ({ page }) => {
+  await change(page, "getProjectStorage", ["shop"], (storage) => ({
+    ...storage,
+    classes:
+      "items" in storage.classes
+        ? {
+            items: storage.classes.items.map((c) => ({
+              ...c,
+              default: false,
+              provisioner: "kubernetes.io/no-provisioner",
+            })),
+          }
+        : storage.classes,
+  }))
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
+  await page.locator("#storage").getByRole("button", { name: "Add disk" }).click()
+  const form = page.getByRole("dialog", { name: "Add disk" }).first()
+  await form.getByRole("textbox", { name: "Mount path" }).fill("/uploads")
+  await expect(form.getByRole("combobox", { name: "Storage class" })).toHaveCount(0)
+  await form.getByRole("button", { name: "Add disk" }).click()
+  await expect(form).toContainText("Choose one, or the disk stays pending.")
+  await expect(page.getByRole("dialog", { name: "Add disk" })).toHaveCount(1)
+  await form.getByRole("combobox", { name: "Storage class" }).click()
+  await page.getByRole("option", { name: /local-path/ }).click()
+  await expect(form).not.toContainText("the disk stays pending")
 })

@@ -59,12 +59,11 @@ pub trait Rule: Sync {
 ///
 /// Each is about something that a person loses or that does not work: a setting that is only
 /// missing is on the page of that setting. What the diagnosis of a service says is not said here.
-pub static BUILTIN: [&dyn Rule; 7] = [
+pub static BUILTIN: [&dyn Rule; 6] = [
     &crate::durability::EphemeralData,
     &DanglingRoute,
     &crate::operations::METRIC,
     &crate::operations::UNMATCHED,
-    &crate::operations::GOVERNING,
     &crate::operations::PAUSED,
     &crate::operations::LOST,
 ];
@@ -117,9 +116,9 @@ fn cite(title: &str, url: &str) -> Citation {
 ///   With no entry, or every entry refused, nothing serves the route; a missing or `Unknown`
 ///   `Accepted` is not a refusal, and a missing Gateway is the cause that is reported instead. Only
 ///   entries for a Gateway `spec.parentRefs` names now count
-///   ([`HttpRouteExt::gateway_parent_statuses`]). A condition whose `observedGeneration` is older
-///   than `metadata.generation` is "out of date with respect to the current state of the instance"
-///   [k8s-condition], and is read as it stands.
+///   ([`HttpRouteExt::gateway_parent_statuses`]). A condition whose `observedGeneration` is not
+///   `metadata.generation` is "out of date with respect to the current state of the instance"
+///   [k8s-condition], and is no refusal.
 /// - **No parent.** A route with no `parentRefs` attaches to nothing
 ///   (`gap.danglingRoute.noParent`).
 ///
@@ -388,7 +387,7 @@ impl DanglingRoute {
         };
         let refused: Vec<&str> = parents
             .iter()
-            .filter_map(|p| accepted(p).filter(|c| c.status == ConditionStatus::False))
+            .filter_map(|p| accepted(route, p).filter(|c| c.status == ConditionStatus::False))
             .map(|c| c.reason.as_deref().unwrap_or_default())
             .collect();
         if !parents.is_empty() && refused.len() < parents.len() {
@@ -500,15 +499,17 @@ fn project_policy_citations() -> Vec<Citation> {
     ]
 }
 
-/// A store from Zeabur Catalog that is installed and whose policy is not, so every pod can
-/// query it.
+/// A store from Zeabur Catalog that is installed without the policy Zeabur writes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenStore {
     /// The store and the policy that would fence it.
     pub fence: StoreFence,
+    /// Whether a policy of that name exists, with other content. Without one, every pod can query
+    /// the store.
+    pub other_policy: bool,
 }
 
-/// The guidance behind the rule `store-open`.
+/// The guidance behind the rules `store-open` and `store-policy`.
 fn store_citations() -> Vec<Citation> {
     vec![Citation {
         title: "Kubernetes: Network Policies".to_owned(),
@@ -531,6 +532,36 @@ pub fn policies_not_enforced(namespace: &str) -> Gap {
     }
 }
 
+fn store_gap(
+    OpenStore {
+        fence,
+        other_policy,
+    }: &OpenStore,
+) -> Gap {
+    let (rule, message, fix) = if *other_policy {
+        (GapRule::StorePolicy, "gap.storePolicy", Fix::Manual)
+    } else {
+        let store = fence.policy.to_owned();
+        (
+            GapRule::StoreOpen,
+            "gap.storeOpen",
+            Fix::FenceStore { store },
+        )
+    };
+    Gap {
+        rule,
+        severity: Severity::Warning,
+        subject: ObjectReference::complete("v1", "Service", Some(fence.namespace), fence.service),
+        service: None,
+        message: Message::new(message)
+            .with("namespace", fence.namespace)
+            .with("service", fence.service)
+            .with("policy", fence.policy),
+        fix,
+        citations: store_citations(),
+    }
+}
+
 /// What the cluster itself is missing, apart from any project:
 ///
 /// - An IngressClass served by a retired controller. Its fix is to install a maintained controller
@@ -540,7 +571,8 @@ pub fn policies_not_enforced(namespace: &str) -> Gap {
 ///   [`PLATFORM_LABEL`](zeabur_model::kernel::isolation::PLATFORM_LABEL). Without that label
 ///   nothing tells which namespaces the platform runs in, and the policy would lock them out, so no
 ///   gap is reported.
-/// - An [`OpenStore`]. Its fix plans the store's policy.
+/// - An [`OpenStore`]. Without a policy, its fix plans it. One with other content is the person's
+///   to keep or delete.
 #[must_use]
 pub fn cluster_gaps(
     classes: &[IngressClassFact],
@@ -591,26 +623,7 @@ pub fn cluster_gaps(
                 }),
         );
     }
-    gaps.extend(open_stores.iter().map(|OpenStore { fence }| {
-        Gap {
-            rule: GapRule::StoreOpen,
-            severity: Severity::Warning,
-            subject: ObjectReference::complete(
-                "v1",
-                "Service",
-                Some(fence.namespace),
-                fence.service,
-            ),
-            service: None,
-            message: Message::new("gap.storeOpen")
-                .with("namespace", fence.namespace)
-                .with("service", fence.service),
-            fix: Fix::FenceStore {
-                store: fence.policy.to_owned(),
-            },
-            citations: store_citations(),
-        }
-    }));
+    gaps.extend(open_stores.iter().map(store_gap));
     gaps.sort_by(|a, b| a.subject.cmp(&b.subject));
     gaps
 }

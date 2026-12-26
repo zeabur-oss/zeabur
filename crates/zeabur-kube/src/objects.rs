@@ -518,7 +518,14 @@ impl WireCell {
 
 /// The row of the object with `metadata`.
 pub(crate) fn table_row(metadata: ObjectMeta, cells: Vec<Option<String>>) -> TableRow {
+    let writes = metadata.managed_fields.iter().flatten();
+    let written_at = writes
+        .filter_map(|entry| entry.time.as_ref())
+        .chain(&metadata.creation_timestamp)
+        .map(|time| time.0)
+        .max();
     TableRow {
+        written_at,
         name: metadata.name.unwrap_or_default(),
         namespace: metadata.namespace,
         uid: metadata.uid.unwrap_or_default(),
@@ -918,6 +925,7 @@ mod tests {
                         kind: "StatefulSet".to_owned(),
                         name: "store".to_owned(),
                     }),
+                    written_at: None,
                     cells: ["db", "true", "3", "5m"]
                         .map(|c| Some(c.to_owned()))
                         .to_vec(),

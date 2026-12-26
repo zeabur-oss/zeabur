@@ -7,14 +7,13 @@
 //! node's `uid`, or a deletion with the `uid` as a precondition. Apply sends it back (a dry run
 //! first), so a node replaced since the plan is refused.
 //! On a K3s or RKE2 server, deleting the Node also removes its etcd member. The node list also
-//! counts each node's pods as `kubectl drain` sees them (`node_pods`), so a cordoned node says
-//! whether replicas are still leaving or stay because their volume is only on this node.
+//! counts each node's pods as `kubectl drain` sees them (`count_pods`), so a cordoned node says
+//! whether replicas are still on it.
 //!
 //! Everything is read and written as the person: RBAC decides whether they may patch the node
 //! (`patch nodes`).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::slice;
+use std::collections::BTreeMap;
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
@@ -26,7 +25,6 @@ use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObj
 use zeabur_model::node_match::HOSTNAME;
 use zeabur_plan::Write;
 
-use super::node_services::NodeWorkload;
 use crate::error::{ApiError, Problems, get_read, list_of, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -70,10 +68,11 @@ pub enum MaintenanceWarning {
         /// How many.
         pods: u64,
     },
-    /// Pods on it use a volume that only this node has: without the node they cannot start.
-    LocalVolumes {
-        /// What they run for.
-        workloads: Vec<NodeWorkload>,
+    /// Claims bound to a PersistentVolume that only this node has, whether a pod uses them now or
+    /// not.
+    LocalDisks {
+        /// The claims, as `namespace/name`.
+        disks: Vec<String>,
     },
     /// The cluster's nodes were not read, so it may be the only one or the last control-plane
     /// node.
@@ -289,14 +288,6 @@ fn is_ready(node: &Node) -> bool {
         .any(|c| c.type_ == "Ready" && c.status == "True")
 }
 
-/// What is on a node to be removed.
-#[derive(Default)]
-struct Left {
-    pods: NodePods,
-    /// The workloads of its pinned pods.
-    pinned: Vec<NodeWorkload>,
-}
-
 /// Why the cluster may miss the node called `name`, from the cluster's nodes.
 fn removal_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
     let others: Vec<&Node> = nodes
@@ -320,15 +311,6 @@ fn removal_warnings(name: &str, nodes: &[Node]) -> Vec<MaintenanceWarning> {
     warnings
 }
 
-/// Why removing a node may hurt what is `left` on it.
-fn left_warnings(Left { pods, pinned }: Left) -> Vec<MaintenanceWarning> {
-    let staying = pods.moving - pods.leaving;
-    let staying = (staying > 0).then_some(MaintenanceWarning::PodsLeft { pods: staying });
-    let pinned =
-        (!pinned.is_empty()).then_some(MaintenanceWarning::LocalVolumes { workloads: pinned });
-    staying.into_iter().chain(pinned).collect()
-}
-
 /// What `warnings` says of the cluster's nodes, or that they were not read.
 async fn read_nodes(
     cluster: &dyn Cluster,
@@ -344,57 +326,42 @@ async fn read_nodes(
     }
 }
 
-/// What removing `node`, called `name`, does to its pods and their data. Without the
-/// PersistentVolumes, every pod counts as one that moves.
+/// What is still on `node`, called `name`: the pods a drain would move and the data only it has.
 async fn read_left(
     cluster: &dyn Cluster,
     name: &str,
     node: &Node,
     errors: &mut Vec<Status>,
 ) -> Vec<MaintenanceWarning> {
-    let pods = cluster.node_pods(name).await.and_then(|pods| {
+    let (pods, volumes) = futures_util::join!(cluster.node_pods(name), bound_volumes(cluster));
+    let pods = pods.and_then(|pods| {
         pods.iter()
             .map(ClusterPod::of)
             .collect::<Result<Vec<_>, _>>()
     });
-    let pods = match pods {
-        Ok(pods) => pods,
-        Err(error) => {
-            errors.push(unread(list_of::<Pod>(None), error));
-            return vec![MaintenanceWarning::DataNotChecked];
+    let mut warnings = Vec::new();
+    let read_all = pods.is_ok() && volumes.is_ok();
+    match pods {
+        Ok(pods) => {
+            let pods = pods.iter().filter(|p| movable(p) && !p.terminating).count() as u64;
+            warnings.extend((pods > 0).then_some(MaintenanceWarning::PodsLeft { pods }));
         }
-    };
-    let (volumes, not_checked) = match claimed_volumes(cluster, &pods).await {
-        Ok(volumes) => (volumes, None),
-        Err(error) => {
-            errors.push(unread(list_of::<PersistentVolume>(None), error));
-            (BTreeMap::new(), Some(MaintenanceWarning::DataNotChecked))
-        }
-    };
-    let mut warnings = left_warnings(left_on(name, node, &pods, &volumes));
-    warnings.extend(not_checked);
-    warnings
-}
-
-fn left_on(
-    name: &str,
-    node: &Node,
-    pods: &[ClusterPod],
-    volumes: &BTreeMap<String, PersistentVolume>,
-) -> Left {
-    let host = hostname(node);
-    let pinned: BTreeSet<NodeWorkload> = pods
-        .iter()
-        .filter(|p| p.node_name.as_deref() == Some(name) && movable(p) && !p.terminating)
-        .filter(|p| pinned(p, &host, volumes))
-        .map(NodeWorkload::of)
-        .collect();
-    Left {
-        pods: count_pods(slice::from_ref(node), pods, volumes)
-            .remove(name)
-            .unwrap_or_default(),
-        pinned: pinned.into_iter().collect(),
+        Err(error) => errors.push(unread(list_of::<Pod>(None), error)),
     }
+    match volumes {
+        Ok(mut volumes) => {
+            let host = hostname(node);
+            volumes.retain(|_, volume| kept_on(volume, &host));
+            let disks: Vec<String> = volumes.into_keys().collect();
+            warnings
+                .extend((!disks.is_empty()).then_some(MaintenanceWarning::LocalDisks { disks }));
+        }
+        Err(error) => errors.push(unread(list_of::<PersistentVolume>(None), error)),
+    }
+    if !read_all {
+        warnings.push(MaintenanceWarning::DataNotChecked);
+    }
+    warnings
 }
 
 /// The node `name` as the cluster stores it.
@@ -570,58 +537,18 @@ pub(crate) struct NodePods {
     pub(crate) moving: u64,
     /// Being deleted.
     pub(crate) leaving: u64,
-    /// Kept by a volume only this node can use; maintenance leaves them unless asked.
-    pub(crate) pinned: u64,
 }
 
-/// Each node's pods as maintenance sees them, by node name. PersistentVolumes are listed once,
-/// and only when a pod has a claim; a refused list is an error, since without it no pod is
-/// known to be pinned.
-pub(crate) async fn node_pods(
-    cluster: &dyn Cluster,
-    nodes: &[Node],
-    pods: &[ClusterPod],
-) -> Result<BTreeMap<String, NodePods>, ClusterError> {
-    let volumes = claimed_volumes(cluster, pods).await?;
-    Ok(count_pods(nodes, pods, &volumes))
-}
-
-/// The volumes behind the claims of `pods`, listed only when there is a claim.
-async fn claimed_volumes(
-    cluster: &dyn Cluster,
-    pods: &[ClusterPod],
-) -> Result<BTreeMap<String, PersistentVolume>, ClusterError> {
-    if pods.iter().any(|p| !p.claims.is_empty()) {
-        bound_volumes(cluster).await
-    } else {
-        Ok(BTreeMap::new())
-    }
-}
-
-fn count_pods(
-    nodes: &[Node],
-    pods: &[ClusterPod],
-    volumes: &BTreeMap<String, PersistentVolume>,
-) -> BTreeMap<String, NodePods> {
-    let hosts: BTreeMap<&str, String> = nodes
-        .iter()
-        .filter_map(|n| Some((n.metadata.name.as_deref()?, hostname(n))))
-        .collect();
+/// Each node's pods as maintenance sees them, by node name.
+pub(crate) fn count_pods(pods: &[ClusterPod]) -> BTreeMap<String, NodePods> {
     let mut out: BTreeMap<String, NodePods> = BTreeMap::new();
     for pod in pods.iter().filter(|p| movable(p)) {
         let Some(node) = &pod.node_name else {
             continue;
         };
-        let host = hosts
-            .get(node.as_str())
-            .map_or(node.as_str(), String::as_str);
         let entry = out.entry(node.clone()).or_default();
-        if !pod.terminating && pinned(pod, host, volumes) {
-            entry.pinned += 1;
-        } else {
-            entry.moving += 1;
-            entry.leaving += u64::from(pod.terminating);
-        }
+        entry.moving += 1;
+        entry.leaving += u64::from(pod.terminating);
     }
     out
 }
@@ -635,7 +562,8 @@ pub(crate) fn movable(pod: &ClusterPod) -> bool {
 }
 
 /// The cluster's PersistentVolumes by the claim bound to them (`namespace/name`, from
-/// `spec.claimRef`), in one list.
+/// `spec.claimRef`), in one list. A volume keeps its `claimRef` after its claim is deleted; those
+/// are left out.
 async fn bound_volumes(
     cluster: &dyn Cluster,
 ) -> Result<BTreeMap<String, PersistentVolume>, ClusterError> {
@@ -643,22 +571,16 @@ async fn bound_volumes(
         .list::<PersistentVolume>(None)
         .await?
         .into_iter()
+        .filter(|volume| {
+            let phase = volume.status.as_ref().and_then(|s| s.phase.as_deref());
+            !matches!(phase, Some("Released" | "Failed"))
+        })
         .filter_map(|volume| {
             let claim = volume.spec.as_ref()?.claim_ref.as_ref()?;
             let key = format!("{}/{}", claim.namespace.as_ref()?, claim.name.as_ref()?);
             Some((key, volume))
         })
         .collect())
-}
-
-/// Whether a pod listed across the cluster has a claim bound to a volume only the node called
-/// `host` can use: maintenance leaves it there unless the person opts in.
-fn pinned(pod: &ClusterPod, host: &str, volumes: &BTreeMap<String, PersistentVolume>) -> bool {
-    pod.claims.iter().any(|claim| {
-        volumes
-            .get(&format!("{}/{claim}", pod.namespace))
-            .is_some_and(|volume| kept_on(volume, host))
-    })
 }
 
 #[cfg(test)]
@@ -834,41 +756,6 @@ mod tests {
             server("vps-4"),
         ];
         assert_eq!(removal_warnings("vps-4", &four), []);
-    }
-
-    #[test]
-    fn pods_still_on_the_node_and_on_its_own_volumes_warn() {
-        let db = NodeWorkload {
-            namespace: "shop".to_owned(),
-            kind: "StatefulSet".to_owned(),
-            name: "db".to_owned(),
-        };
-        let left = Left {
-            pods: NodePods {
-                moving: 5,
-                leaving: 2,
-                pinned: 1,
-            },
-            pinned: vec![db.clone()],
-        };
-        assert_eq!(
-            left_warnings(left),
-            [
-                MaintenanceWarning::PodsLeft { pods: 3 },
-                MaintenanceWarning::LocalVolumes {
-                    workloads: vec![db]
-                }
-            ]
-        );
-        let gone = Left {
-            pods: NodePods {
-                moving: 2,
-                leaving: 2,
-                pinned: 0,
-            },
-            pinned: Vec::new(),
-        };
-        assert_eq!(left_warnings(gone), []);
     }
 
     #[test]

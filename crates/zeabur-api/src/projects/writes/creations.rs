@@ -58,7 +58,7 @@ pub(super) async fn served_kinds(
     let middlewares = request
         .changes
         .iter()
-        .any(|c| zeabur_plan::access::middleware_read(c).is_some() || is_ingress_maintenance(c));
+        .any(|c| !zeabur_plan::access::middleware_reads(c).is_empty() || is_ingress_maintenance(c));
     if !creates(request) && !middlewares {
         return Ok(Vec::new());
     }

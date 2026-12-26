@@ -22,10 +22,10 @@ description: 删除项目的 Namespace 和里面的所有内容，先看清楚�
 检查页面会列出项目里的所有内容。打开页面之后才新增的，也会一起删除。
 
 - 服务的名称。
-- 磁盘，以及哪些磁盘的数据会留下。磁盘的 PersistentVolume 配置为 `Retain` 时，数据会留在那个 PersistentVolume；配置为 `Delete` 时，数据跟着删除。读不到 PersistentVolume 时，Zeabur 开源版会说无法确定。
+- 磁盘，以及哪些磁盘的数据会留下。磁盘的 PersistentVolume 配置为 `Retain` 时，数据会留在那个 PersistentVolume；配置为 `Delete` 时，数据跟着删除。读不到 PersistentVolume 时，界面会注明，数据可能会一起删除。
 - 域名、变量和机密变量。
 - 你在这个项目打开的 kubectl 终端。终端的 Pod 在 `zeabur-terminals` 里，Zeabur 开源版会在 Namespace 删除后一并清掉。
-- 可以用来恢复项目的集群备份（如果有）。
+- 项目最近一次集群备份的结束时间（如果有）。
 
 **最近一天没有备份**会列出这段时间没有成功备份的数据库和磁盘。点击旁边的**先备份一次**，会改为检查这次备份，应用后等备份完成，再回来删除项目。这个按钮用的是数据库页面和卷备份原有的**立即备份**，只有已经配置好备份的数据库和卷才会出现。
 

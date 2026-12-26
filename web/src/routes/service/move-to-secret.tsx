@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import { isUnread } from "@/api/client"
-import * as zeabur from "@/api/zeabur"
+import { secretKeysQuery } from "@/api/queries"
 import { useT, type Translate } from "@/i18n"
 import type { KeyRef } from "@/model/env-edit"
 import { moveTarget } from "@/model/env-sources"
@@ -143,20 +142,15 @@ function Field({
 /** The keys Secret `name` holds, read without showing their values, and what to say until then. */
 function useHeldKeys(project: string, name: string | undefined) {
   const query = useQuery({
-    queryKey: ["secret-keys", project, name],
-    queryFn: async () =>
-      Object.keys((await zeabur.revealSecret(project, name ?? "", { cache: "no-store" })).values),
+    ...secretKeysQuery(project),
     enabled: name !== undefined,
-    gcTime: 0,
-    staleTime: 0,
+    refetchOnMount: "always",
   })
-  const waiting = name !== undefined && query.data === undefined
-  const note = waiting
-    ? isUnread(query)
-      ? { failed: true, text: "vars.moveUnread" as const }
-      : { failed: false, text: "vars.moveReading" as const }
-    : undefined
-  return { keys: name === undefined ? undefined : query.data, note }
+  if (name === undefined) return {}
+  if (!query.isFetchedAfterMount)
+    return { note: { failed: false, text: "vars.moveReading" as const } }
+  const keys = query.isError ? undefined : query.data?.items.find((s) => s.name === name)?.keys
+  return keys ? { keys } : { note: { failed: true, text: "vars.moveUnread" as const } }
 }
 
 function HeldNote({ note }: { note: ReturnType<typeof useHeldKeys>["note"] }) {

@@ -16,6 +16,7 @@ describe("project deletion", () => {
   test("a volume's data follows its reclaim policy, and an unread policy is not guessed", () => {
     expect(dataFate({ claim: "data", reclaimPolicy: "Delete", volume: "pv-1" })).toBe("deleted")
     expect(dataFate({ claim: "data", reclaimPolicy: "Retain", volume: "pv-1" })).toBe("kept")
+    expect(dataFate({ claim: "data", reclaimPolicy: "Recycle", volume: "pv-1" })).toBe("deleted")
     expect(dataFate({ claim: "data", volume: "pv-1" })).toBe("unknown")
   })
 

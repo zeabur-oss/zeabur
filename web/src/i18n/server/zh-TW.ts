@@ -107,7 +107,7 @@ export const serverZhTw = {
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `路由以名稱 ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} 轉送流量，但只有同名的私有位址（Service）才能接收。` : `${p.from ?? ""} 以名稱 ${p.service ?? ""} 轉送流量，但只有同名的私有位址（Service）才能接收。`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
-    "私有位址會轉送到自己指定的連接埠。用名稱指定時，必須是容器宣告的連接埠。",
+    "私有位址會轉送到自己指定的連接埠。用名稱指定時，容器必須宣告同名、同協定的連接埠。",
   "sentence.diagnosis.routeNotAccepted.why": () =>
     "網域的流量入口必須接受這條路由，並找到路由指定的位址，請求才會通過。",
   "sentence.diagnosis.unreachable.fix.noService": () =>
@@ -274,8 +274,6 @@ export const serverZhTw = {
     `HPA ${p.name ?? ""} 無法取得擴縮指標（${p.reason ?? ""}）。請檢查指標來源和 HPA 事件。`,
   "sentence.gap.unmatched": (p: P) =>
     `Service ${p.name ?? ""} 選不到任何 Pod 或工作負載範本。請核對標籤是否符合 ${p.selector ?? ""}。`,
-  "sentence.gap.governing": (p: P) =>
-    `StatefulSet ${p.name ?? ""} 指定的 Service ${p.backend ?? ""} 不存在。請檢查 serviceName 和 Pod 的 DNS 記錄。`,
   "sentence.gap.paused": (p: P) =>
     `Deployment ${p.name ?? ""} 已暫停，更新的副本數尚未達到 ${p.desired ?? ""}。準備好後請恢復部署。`,
   "sentence.gap.lost": (p: P) =>
@@ -290,6 +288,8 @@ export const serverZhTw = {
     `專案 ${p.namespace ?? ""} 沒有 Pod Security 的 warn 標籤，Zeabur 無法指出哪些服務達不到「嚴格」。`,
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 裡的 ${p.service ?? ""} 存有每個專案的歷史資料，但沒有 NetworkPolicy 限制誰可以連線。`,
+  "sentence.gap.storePolicy": (p: P) =>
+    `${p.namespace ?? ""} 裡的 NetworkPolicy ${p.policy ?? ""} 和預設不同，請確認誰可以連線到 ${p.service ?? ""}。要改回預設，先刪除這個 NetworkPolicy，再從這份清單重新建立。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止維護。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
@@ -457,7 +457,7 @@ export const serverZhTw = {
   "sentence.trace.certificate.secretMissing": (p: P) =>
     `${p.route ?? ""} 從機密變數 ${p.secret ?? ""} 讀取 ${p.host ?? ""} 的憑證，但專案中沒有此機密變數。控制器可能改用預設憑證，Zeabur 無法確認使用的是哪一張。`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `尚未有任何元件寫入 ${p.route ?? ""} 的狀態，無法得知是否已生效。`,
+    `控制器還沒回報 ${p.route ?? ""} 最新版本的狀態，無法得知是否已生效。`,
   "sentence.trace.route.ok": (p: P) => `${p.route ?? ""} 已生效：控制器已在路由的狀態中寫入位址。`,
   "sentence.trace.route.accepted": (p: P) => `Gateway 已接受 ${p.route ?? ""}。`,
   "sentence.trace.route.notAccepted": (p: P) =>
@@ -468,6 +468,8 @@ export const serverZhTw = {
     `找不到名為 ${p.endpoint ?? ""} 的私有位址（Service）。`,
   "sentence.trace.service.portMissing": (p: P) =>
     `私有位址 ${p.endpoint ?? ""} 沒有連接埠 ${p.port ?? ""}。`,
+  "sentence.trace.service.selectsNone": (p: P) =>
+    `私有位址 ${p.endpoint ?? ""} 沒有把流量轉送到任何副本。`,
   "sentence.trace.service.selectsOther": (p: P) =>
     `私有位址 ${p.endpoint ?? ""} 把流量轉送到其他副本，而不是 ${p.service ?? ""} 的副本。`,
   "sentence.trace.service.ok": (p: P) =>
@@ -479,7 +481,7 @@ export const serverZhTw = {
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} 把流量轉送到連接埠 ${p.targetPort ?? ""}，但容器沒有宣告此連接埠${!p.ports || p.ports === "none" ? `` : `，宣告的是 ${p.ports ?? ""}`}。`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
-    `容器沒有宣告任何連接埠，無法得知容器是否在 ${p.endpoint ?? ""} 轉送到的連接埠上監聽。`,
+    `${p.endpoint ?? ""} 把流量轉送到連接埠 ${p.targetPort ?? ""}，但容器沒有宣告這個連接埠${!p.ports || p.ports === "none" ? `` : `，宣告的是 ${p.ports ?? ""}`}。程式仍可能監聽這個連接埠，因此無法得知是否連得上。`,
   "sentence.trace.targetPort.ok": (p: P) => `${p.endpoint ?? ""} 把流量轉送到容器宣告的連接埠。`,
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} 的副本數設為 0。`,
   "sentence.trace.ready.ok": (p: P) =>
@@ -510,6 +512,24 @@ export const serverZhTw = {
     "路由會以編號或名稱，把流量轉送到私有位址的某個連接埠。私有位址沒有的連接埠收不到任何流量。",
   "sentence.diagnosis.unreachable.fix.backendPortMissing": (p: P) =>
     `讓路由指向 ${p.endpoint ?? ""} 有的連接埠，或在 ${p.endpoint ?? ""} 加上連接埠 ${p.port ?? ""}。`,
+  "sentence.diagnosis.unreachable.cause.selectsNone": (p: P) =>
+    `沒有副本${items(p.selector).length === 1 ? `` : `同時`}帶有標籤 ${words(items(p.selector))}，所以私有位址 ${p.endpoint ?? ""} 沒有連到任何副本。`,
+  "sentence.diagnosis.unreachable.why.selectsNone": () =>
+    "私有位址只會把流量轉送到標籤符合 selector 的副本。",
+  "sentence.diagnosis.unreachable.fix.selectsNone": (p: P) =>
+    `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 副本的標籤。`,
+  "sentence.diagnosis.unreachable.cause.noGoverning": (p: P) =>
+    `私有位址 ${p.endpoint ?? ""} 不存在，所以 ${p.service ?? ""} 的副本無法用名稱找到彼此。`,
+  "sentence.diagnosis.unreachable.why.noGoverning": () =>
+    "StatefulSet 的每個副本都有自己的名稱，這個名稱來自 serviceName 指定的 Kubernetes Service。這個 Service 必須存在，selector 也必須符合副本的標籤。",
+  "sentence.diagnosis.unreachable.fix.noGoverning": (p: P) =>
+    `建立名為 ${p.endpoint ?? ""} 的 Kubernetes Service，把 clusterIP 設為 None，並讓 selector 符合 ${p.service ?? ""} 副本的標籤。`,
+  "sentence.diagnosis.unreachable.cause.governingSelectsOther": (p: P) =>
+    `私有位址 ${p.endpoint ?? ""} 不會把流量轉送到 ${p.service ?? ""} 的副本，所以這些副本無法用名稱找到彼此。`,
+  "sentence.diagnosis.unreachable.why.governingSelectsOther": () =>
+    "StatefulSet 的每個副本都有自己的名稱，這個名稱來自 serviceName 指定的 Kubernetes Service。這個 Service 必須存在，selector 也必須符合副本的標籤。",
+  "sentence.diagnosis.unreachable.fix.governingSelectsOther": (p: P) =>
+    `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 副本的標籤。`,
   "sentence.diagnosis.unreachable.cause.selectsOther": (p: P) =>
     `通往 ${p.service ?? ""} 的路由把流量轉送到 ${p.endpoint ?? ""}，但 ${p.endpoint ?? ""} 會轉送到其他副本，而不是 ${p.service ?? ""} 的副本。`,
   "sentence.diagnosis.unreachable.why.selectsOther": () =>

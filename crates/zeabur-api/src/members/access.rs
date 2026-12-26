@@ -238,6 +238,7 @@ pub(crate) mod tests {
             "backuppolicies.moco.cybozu.com",
             "mariadbs.k8s.mariadb.com",
             "backups.k8s.mariadb.com",
+            "sqljobs.k8s.mariadb.com",
             "dragonflies.dragonflydb.io",
             "seaweeds.seaweed.seaweedfs.com",
             "buckets.seaweed.seaweedfs.com",

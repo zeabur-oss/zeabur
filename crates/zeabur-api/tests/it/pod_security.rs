@@ -12,7 +12,8 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
 
-    use crate::common::{app, planned_and_applied, send};
+    use crate::common::{app, send};
+    use crate::support::planned_and_applied;
 
     const ENFORCE: &str = "pod-security.kubernetes.io/enforce";
 
@@ -84,6 +85,37 @@ mod tests {
         let body = json!({"changes": change});
         let (status, refused) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&body)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert_eq!(
+            refused["summary"]["key"], "problem.summary.podSecurity.reachesHost",
+            "{refused}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_service_with_an_added_capability_is_not_strict_and_says_why() {
+        let cluster = cluster("baseline");
+        let app = app(&cluster);
+        let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        let web = &project["services"][0];
+        assert_eq!(web["podSecurity"], "restricted", "{project}");
+        assert!(web.get("breaksRestricted").is_none(), "{project}");
+
+        cluster.update(|s| {
+            let web = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let spec = web.spec.as_mut().unwrap().template.spec.as_mut().unwrap();
+            let own = spec.containers[0].security_context.as_mut().unwrap();
+            own.capabilities.as_mut().unwrap().add = Some(vec!["CHOWN".to_owned()]);
+        });
+        let app = crate::common::app(&cluster);
+        let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
+        let web = &project["services"][0];
+        assert!(web.get("podSecurity").is_none(), "{project}");
+        assert!(web.get("reachesHost").is_none(), "{project}");
+        assert_eq!(
+            web["breaksRestricted"],
+            json!([{"container": "web", "field": "capabilities.add", "value": "CHOWN"}]),
+            "{project}"
+        );
     }
 
     #[tokio::test]

@@ -44,9 +44,22 @@ Linux 的 `<arch>` 是 `amd64` 或 `arm64`。沒有 Intel Mac 和 Arm 版 Window
 - **Fedora、RHEL 或 openSUSE**：`sudo dnf install ./zeabur-desktop-v<version>-linux-<arch>.rpm`，openSUSE 用 `zypper install`。
 - **AppImage**：用 `chmod +x` 讓檔案可以執行，再執行它。
 
+## 終端機
+
+在 Zeabur Desktop 開啟服務、資料庫或伺服器的終端機時，會用這台電腦上的終端機 App 開啟。裡面執行的是 `kubectl`，用的是這個視窗的 kubeconfig 和 context，所以要先[安裝 kubectl](https://kubernetes.io/docs/tasks/tools/)。要開啟伺服器的終端機，kubectl 需為 1.30 以上版本。
+
+預設用系統的終端機 App 開啟。在 macOS 和 Linux 想換成別的，按側邊欄下方的「設定」，在「終端機 App」選擇；在 macOS 也可以選「Zeabur > 設定…」。清單會列出 Zeabur Desktop 在這台電腦上找到的 App。如果你移除了選好的 App，終端機會改回用系統預設的開啟。
+
+- **Windows**：在 Windows 設定的**終端機**裡選擇，Zeabur Desktop 會用你選的那一個。
+- **macOS 的 Ghostty**：每次開啟終端機前，Ghostty 都會請你允許。
+
+如果映像檔裡沒有 shell，終端機會開在旁邊的[除錯容器](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container)裡。
+
+`zeaburctl ui` 的終端機仍然開在頁面裡。只有伺服器終端機會顯示指令，讓你複製到自己的終端機執行。
+
 ## 更新
 
-Zeabur Desktop 每次啟動都會檢查有沒有新版本。有的話，側邊欄會出現「更新到 0.3.1」這樣的按鈕。想自己檢查時，按語言選單旁的資訊按鈕，再選「檢查更新」；在 macOS 也可以選「Zeabur > 檢查更新…」。
+Zeabur Desktop 每次啟動都會檢查有沒有新版本。有的話，側邊欄會出現「更新到 0.3.1」這樣的按鈕。想自己檢查時，按「設定」旁的資訊按鈕，再選「檢查更新」；在 macOS 也可以選「Zeabur > 檢查更新…」。
 
 更新會附上更新內容的連結，你按下「更新並重新啟動」才會安裝。接著 Zeabur Desktop 會關閉視窗，以新版本重新啟動。正式版本只會收到較新的正式版本。預先發行版本（例如 `0.3.0-beta.1`）也會收到較新的預先發行版本，之後再收到對應的正式版本。
 

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-import { listSecretKeys } from "@/api/zeabur"
+import { secretKeysQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { useT } from "@/i18n"
 import { loginComplete, newLogin, registrySecrets, type PullLogin } from "@/model/image-settings"
@@ -14,12 +14,7 @@ const NEW = "\u0000new"
 /** The project's Secret names, and those that hold registry logins; empty without the right to
  * list them. */
 export function useRegistrySecrets(project: string) {
-  const items =
-    useQuery({
-      queryKey: ["project", project, "secret-keys"],
-      queryFn: ({ signal }) => listSecretKeys(project, { signal }),
-      retry: false,
-    }).data?.items ?? []
+  const items = useQuery({ ...secretKeysQuery(project), retry: false }).data?.items ?? []
   return { names: items.map((s) => s.name), saved: registrySecrets(items) }
 }
 

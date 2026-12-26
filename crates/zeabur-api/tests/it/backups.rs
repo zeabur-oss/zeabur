@@ -1357,7 +1357,13 @@ mod tests {
             .to_bytes();
         assert_eq!(&bytes[..], b"tarball");
 
-        // A second download in the same second makes its own request.
+        // A second download in the same second makes its own request. The person needs no right to
+        // the schedules.
+        cluster.update(|s| {
+            for refused in [&mut s.forbidden_resources, &mut s.forbidden_in_namespaces] {
+                refused.insert("schedules.velero.io".to_owned());
+            }
+        });
         let request = axum::http::Request::get("/api/v1/cluster/backups/zeabur-1/download")
             .body(axum::body::Body::empty())
             .unwrap();
@@ -1647,6 +1653,51 @@ mod tests {
             newer.iter().all(|name| name.starts_with("partly")),
             "{points:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_backup_of_some_objects_only_is_no_time_to_restore_a_project_to() {
+        let run = |name: &str, filters: Value, day: u8| {
+            let mut spec = filters;
+            spec["includedNamespaces"] = json!(["shop", "gone"]);
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": name, "namespace": "velero", "resourceVersion": "4"},
+                "spec": spec,
+                "status": {"phase": "Completed",
+                           "startTimestamp": format!("2026-12-{day:02}T03:00:00Z"),
+                           "completionTimestamp": format!("2026-12-{day:02}T03:05:00Z")}
+            }))
+        };
+        let cluster = velero(vec![
+            location(),
+            run("whole", json!({}), 3),
+            run("settings", json!({"includedResources": ["configmaps"]}), 4),
+            run(
+                "web",
+                json!({"labelSelector": {"matchLabels": {"app": "web"}}}),
+                5,
+            ),
+        ]);
+        cluster.update(|s| {
+            let project = namespace("shop", &json!({"zeabur.com/project": "true"}));
+            s.namespaces.push(project);
+        });
+        let app = app(&cluster);
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let points = found["items"][0]["points"].as_array().unwrap();
+        assert_eq!(points.len(), 1, "{points:?}");
+        assert_eq!(points[0]["backup"], "whole");
+
+        for (backup, unsure) in [("settings", false), ("web", true)] {
+            let uri = format!("/api/v1/cluster/backups/{backup}/projects");
+            let (status, held) = send(&app, "GET", &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{held}");
+            assert_eq!(held["live"], json!([]), "{held}");
+            assert_eq!(held["deleted"], json!([]), "{held}");
+            assert_eq!(held["errors"][0]["message"].is_string(), unsure, "{held}");
+        }
     }
 
     /// The first line's facts: since when backups fail, when the next one runs, and whether a

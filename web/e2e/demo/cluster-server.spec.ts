@@ -1,15 +1,5 @@
-import type { Page } from "@playwright/test"
-
+import type { NodeList, Reservation } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
-
-/** The demo server offers no kubectl terminal, which a move runs in. */
-async function withTerminal(page: Page) {
-  await page.route("**/api/v1/cluster/tools", async (route) => {
-    const response = await route.fetch()
-    const answer = await response.json()
-    await route.fulfill({ response, json: { ...answer, available: true } })
-  })
-}
 
 test("a server's page lists its services, and a service opens its own page", async ({ page }) => {
   await page.goto("/cluster/servers/vps-1")
@@ -22,24 +12,51 @@ test("a server's page lists its services, and a service opens its own page", asy
   await expect(page).toHaveURL(/\/projects\/analytics\/services\/StatefulSet\/clickhouse/)
 })
 
-test("a move names what it stops and what cannot move, and shows its command", async ({ page }) => {
-  await withTerminal(page)
-  await page.goto("/cluster/servers/vps-3")
-  await page.getByRole("button", { name: "Maintain", exact: true }).click()
-  const drawer = page.getByRole("dialog", { name: "Maintain vps-3" })
-  await expect(drawer.getByRole("radio", { name: /Keep the replicas/ })).toBeChecked()
-  await expect(drawer.getByRole("button", { name: "Start maintenance" })).toBeEnabled()
+test.describe("with the kubectl terminal", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_TOOLS: "1" } })
 
-  await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
-  await expect(drawer).toContainText("Its disk data-db-0 is only on vps-3.")
-  await expect(drawer).toContainText("cannot lose its only replica")
-  await expect(drawer).toContainText("analytics/collector")
-  await expect(drawer).not.toContainText(/DaemonSet|PodDisruptionBudget/)
-  const command = drawer.getByText("kubectl drain vps-3")
-  await expect(command).not.toContainText("--force")
-  await drawer.getByRole("button", { name: "Change options" }).click()
-  await drawer.getByRole("checkbox", { name: /no controller manages/ }).click()
-  await expect(command).toContainText("--force")
+  test("a move names what is only on the server, and deletes scratch space only when allowed", async ({
+    page,
+  }) => {
+    await page.goto("/cluster/servers/vps-3")
+    await page.getByRole("button", { name: "Maintain", exact: true }).click()
+    const drawer = page.getByRole("dialog", { name: "Maintain vps-3" })
+    await expect(drawer.getByRole("radio", { name: /Keep the replicas/ })).toBeChecked()
+    await expect(drawer.getByRole("button", { name: "Start maintenance" })).toBeEnabled()
+
+    await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
+    await expect(drawer).toContainText(
+      "data-db-0 is only on vps-3. A replica that uses it can't start",
+    )
+    await expect(drawer).toContainText("None of its replicas may stop now (PodDisruptionBudget")
+    await expect(drawer).toContainText(/other services\s*Show names/)
+    await expect(drawer).not.toContainText(/DaemonSet/)
+    const command = drawer.getByText("kubectl drain vps-3")
+    await expect(command).not.toContainText(/--force|--delete-emptydir-data/)
+    const move = drawer.getByRole("button", { name: "Move replicas" })
+    await expect(move).toBeDisabled()
+    await expect(move).toHaveAccessibleDescription("Allow the deletions above first")
+    await drawer.getByRole("checkbox", { name: "Delete this scratch space" }).click()
+    await expect(command).toContainText("--delete-emptydir-data")
+    await expect(move).toBeDisabled()
+    await drawer.getByRole("checkbox", { name: "Delete this replica" }).click()
+    await expect(command).toContainText("--force")
+    await expect(move).toBeEnabled()
+
+    // The terminal of the dry run is behind the drawer, so it closes and keeps what was chosen.
+    await drawer.getByRole("button", { name: "Do a dry run" }).click()
+    await expect(drawer).toBeHidden()
+    const terminal = page.getByRole("dialog", { name: "Open a kubectl terminal for the cluster" })
+    await terminal.getByRole("button", { name: "Cancel" }).click()
+    await page.getByRole("button", { name: "Maintain", exact: true }).click()
+    await expect(command).toContainText("--delete-emptydir-data --force")
+
+    // Closed without a dry run, it forgets them.
+    await drawer.getByRole("button", { name: "Cancel" }).click()
+    await page.getByRole("button", { name: "Maintain", exact: true }).click()
+    await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
+    await expect(command).not.toContainText(/--force|--delete-emptydir-data/)
+  })
 })
 
 test("without the kubectl terminal, only a restart can be prepared", async ({ page }) => {
@@ -65,33 +82,44 @@ test("maintenance starts and ends on the server's page", async ({ page }) => {
   await expect(main.getByText("No new replicas are placed here")).toBeHidden()
 })
 
-/** Shows vps-3 in maintenance, with `pinned` replicas whose data is only on it. */
-async function inMaintenance(page: Page, pinned: number) {
+test("a server in maintenance names what is leaving it and what waits for a server", async ({
+  page,
+}) => {
+  const workload = { namespace: "shop", kind: "StatefulSet", name: "db" }
+  const message = "0/3 nodes are available: 1 node(s) were unschedulable."
   await page.route("**/api/v1/cluster/nodes", async (route) => {
     if (route.request().method() !== "GET") return route.fallback()
     const response = await route.fetch()
     const body = await response.json()
-    for (const node of body.items)
-      if (node.name === "vps-3")
-        Object.assign(node, {
-          issues: [{ kind: "maintenance", health: "idle" }],
-          pinnedPods: pinned,
-        })
+    for (const node of body.items) {
+      if (node.name !== "vps-3") continue
+      const issues = [{ kind: "draining", health: "progress" }]
+      Object.assign(node, { cordoned: true, movablePods: 2, leavingPods: 1, issues })
+    }
     await route.fulfill({ response, json: body })
   })
-}
-
-test("a server in maintenance can be turned off when no replica stays", async ({ page }) => {
-  await inMaintenance(page, 0)
+  await page.route("**/api/v1/cluster/nodes/vps-3/drain", async (route) => {
+    const service = {
+      workload,
+      pods: ["db-0"],
+      localDisks: [],
+      emptyDir: false,
+      budgets: [],
+      conflictingBudgets: [],
+    }
+    const waiting = [{ workload, pod: "db-1", message }]
+    await route.fulfill({
+      json: { services: [service], waiting, waitingPartial: true, errors: [] },
+    })
+  })
   await page.goto("/cluster/servers/vps-3")
-  await expect(page.getByRole("main")).toContainText("You can turn the server off or remove it.")
-})
-
-test("a server in maintenance names the replicas that stop with it", async ({ page }) => {
-  await inMaintenance(page, 1)
-  await page.goto("/cluster/servers/vps-3")
-  await expect(page.getByRole("main")).toContainText("It stops while the server is off.")
-  await expect(page.getByRole("main")).not.toContainText("You can turn the server off")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("2 replicas are still leaving this server.")
+  await expect(main.getByText("shop/db", { exact: true })).toBeVisible()
+  await expect(main).toContainText(message)
+  await expect(main).toContainText("more may wait for a server")
+  await main.getByRole("link", { name: "View service" }).click()
+  await expect(page).toHaveURL(/\/projects\/shop\/services\/StatefulSet\/db/)
 })
 
 test("a removal that stops the cluster needs a second confirmation", async ({ page }) => {
@@ -106,31 +134,25 @@ test("a removal that stops the cluster needs a second confirmation", async ({ pa
   await expect(remove).toBeEnabled()
 })
 
-test("after a removal, the cluster page has the step left on the machine", async ({ page }) => {
-  // The demo server is shared with other tests, so the node stays.
-  await page.route("**/api/v1/cluster/nodes/vps-3/maintenance/apply", async (route) => {
-    await route.fulfill({ json: {} })
-  })
+test("a removed server leaves the cluster, whose page has the step left on the machine", async ({
+  page,
+}) => {
   await page.goto("/cluster/servers/vps-3")
   await page.getByRole("button", { name: "Actions for vps-3" }).click()
   await page.getByRole("menuitem", { name: "Remove server" }).click()
   const dialog = page.getByRole("dialog", { name: "Remove vps-3" })
-  await expect(dialog).toContainText("shop/db")
+  await expect(dialog).toContainText("shop/data-db-0")
   await dialog.getByRole("checkbox").click()
   await dialog.getByRole("button", { name: "Remove server" }).click()
   await expect(page).toHaveURL(/\/cluster$/)
   const step = page.getByRole("dialog", { name: "One step left" })
   await expect(step).toContainText("sudo zeatend uninstall")
   await expect(step).toContainText("k3s-agent-uninstall.sh")
+  const left = (await (await page.request.get("/api/v1/cluster/nodes")).json()) as NodeList
+  expect(left.items.map((node) => node.name)).toEqual(["vps-1", "vps-2"])
 })
 
-test("reserving a server says what stops, and sends the changes shown", async ({ page }) => {
-  // The demo server is shared with other tests, so nothing is written.
-  let sent: unknown
-  await page.route("**/api/v1/cluster/nodes/vps-3/reservation/apply", async (route) => {
-    sent = route.request().postDataJSON()
-    await route.fulfill({ status: 204 })
-  })
+test("reserving a server says what stops, and does what the review shows", async ({ page }) => {
   await page.goto("/cluster/servers/vps-3")
   const settings = page.getByRole("region", { name: "Settings" })
   await settings.getByRole("button", { name: "Edit: Who can use it" }).click()
@@ -163,9 +185,16 @@ test("reserving a server says what stops, and sends the changes shown", async ({
   await review.getByRole("button", { name: "Back" }).click()
   await expect(drawer.getByRole("checkbox", { name: /^alerts/ })).not.toBeChecked()
   await drawer.getByRole("button", { name: "Review changes" }).click()
+  const sent = page.waitForRequest("**/nodes/vps-3/reservation/apply")
   await review.getByRole("button", { name: "Apply" }).click()
   await expect(review).toBeHidden()
-  expect(sent).toEqual({ writes })
+  expect((await sent).postDataJSON()).toEqual({ writes })
+  const answer = await page.request.get("/api/v1/cluster/nodes/vps-3/reservation")
+  const { reserved, now, services } = (await answer.json()) as Reservation
+  expect({ reserved, now }).toEqual({ reserved: true, now: true })
+  const allowed = services.filter((s) => s.allowed).map((s) => s.workload.name)
+  expect(allowed).toContain("collector")
+  expect(allowed).not.toContain("alerts")
 })
 
 test("a service that starts nowhere else is named before the server is reserved", async ({

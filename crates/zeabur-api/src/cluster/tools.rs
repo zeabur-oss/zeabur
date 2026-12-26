@@ -8,7 +8,7 @@
 //! | `GET /api/v1/cluster/tools` | the person's cluster tools pods and how they are doing; deletes those that are done with |
 //! | `POST /api/v1/cluster/tools/plan` | what starting one writes (the pod); writes nothing |
 //! | `POST /api/v1/cluster/tools/apply` | starts it, or uses the one that still runs |
-//! | `GET /api/v1/cluster/tools/{name}/terminal` | a terminal in it, over a WebSocket |
+//! | `GET /api/v1/cluster/tools/{name}/terminal` | a terminal in it, over a WebSocket; with `node`, a root shell on that server (see `cluster/server_terminal.rs`) |
 //! | `DELETE /api/v1/cluster/tools/{name}` | deletes it |
 //!
 //! Every route is refused unless kube-apiserver says the person may do everything everywhere. The
@@ -16,16 +16,16 @@
 //! account creates it (see the `tools` module). `kubectl` starts in namespace `default`. Everything
 //! else (the credential, the pod's lifetime) is the project tools pod's.
 
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use axum::http::StatusCode;
-use axum::response::Response;
+use axum::response::{IntoResponse as _, Response};
 use serde::Serialize;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use zeabur_kube::Cluster;
 use zeabur_plan::terminal::ToolsScope;
 use zeabur_plan::{Plan, Warning, Write};
 
-use super::node_shells::require_admin;
+use super::require_admin;
 use crate::access::Handoff;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path, WebSocketUpgrade};
@@ -60,6 +60,15 @@ pub struct ClusterToolsApplied {
     pub pod: String,
     /// Its namespace.
     pub namespace: String,
+}
+
+/// What a cluster tools terminal opens.
+#[derive(IntoParams)]
+#[into_params(parameter_in = Query)]
+#[expect(dead_code, reason = "describes the query for the API's document")]
+pub(crate) struct TerminalQuery {
+    /// The server whose own shell opens, in place of the pod's.
+    node: Option<String>,
 }
 
 /// What a plan writes, worked out against the cluster as it is.
@@ -226,10 +235,11 @@ pub(crate) async fn delete(
 /// A terminal in a cluster tools pod of the person's, over a WebSocket: the project tools
 /// terminal's protocol and credential (see the `tools` module), with `kubectl` starting in
 /// namespace `default`. Failures arrive as an `error` frame, as there, and `403` for
-/// anyone who may not do everything everywhere.
+/// anyone who may not do everything everywhere. With `node`, it opens the server's own shell
+/// instead, made by `kubectl debug` in this pod.
 #[utoipa::path(get, path = "/api/v1/cluster/tools/{name}/terminal", tag = "cluster",
     operation_id = "openClusterToolsTerminal",
-    params(("name" = String, Path)),
+    params(("name" = String, Path), TerminalQuery),
     responses((status = 101, description = "Switched to the terminal's WebSocket"),
               Problems<401>,
               Problems<403>))]
@@ -237,7 +247,16 @@ pub(crate) async fn terminal(
     State(state): State<AppState>,
     terminal: Terminal,
     Path(name): Path<String>,
+    RawQuery(query): RawQuery,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    crate::tools::upgrade_in(state, terminal, Scope::Cluster, name, upgrade)
+    let node = form_urlencoded::parse(query.unwrap_or_default().as_bytes())
+        .find(|(key, _)| key == "node")
+        .map(|(_, node)| crate::own_terminal::named(&node))
+        .transpose();
+    let scope = match node {
+        Ok(node) => node.map_or(Scope::Cluster, Scope::Server),
+        Err(error) => return error.into_response(),
+    };
+    crate::tools::upgrade_in(state, terminal, scope, name, upgrade)
 }

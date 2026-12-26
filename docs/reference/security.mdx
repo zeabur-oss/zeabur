@@ -62,12 +62,16 @@ Sign-in requires two domains: the values of `access.zeabur` and `access.identity
 
 **Tailscale**
 
+The dashboard and the services on the server share TCP 443, so these steps also close the services' public domains to the internet.
+
 1. Install Tailscale on the server and join the team's tailnet.
 2. Point both domains to the server's Tailscale address, which starts with `100.`, or use split DNS to resolve them only within the tailnet.
 3. Block internet access to TCP 443 in the firewall. Allow connections only through the `tailscale0` interface.
 4. Install Tailscale on members' computers and join the same tailnet.
 
 **Cloudflare Zero Trust**
+
+TCP 443 stays open, so services' public domains keep working.
 
 1. Run `cloudflared` on the server, create a Tunnel, route both domains to `https://localhost:443`, and enable `noTLSVerify`.
 2. Set both domains' DNS records to the orange cloud setting, which proxies traffic through Cloudflare.
@@ -76,7 +80,6 @@ Sign-in requires two domains: the values of `access.zeabur` and `access.identity
 Some connections must stay open:
 
 - With `access.mode: domain`, Let's Encrypt uses HTTP-01 validation, so TCP 80 must be open to the internet. You can close it if you switch to DNS-01 for certificate issuance. See [Create an issuer for wildcard domains](../configure/domains.mdx#create-an-issuer-for-wildcard-domains).
-- Services' own public domains remain publicly accessible and aren't affected.
 - On RKE2, nodes join through TCP 9345. Like the Kubernetes API, it doesn't go through the dashboard, so open it only to nodes.
 
 ## Kubernetes API
@@ -115,6 +118,10 @@ Zeabur OSS writes multiple objects in sequence. If a later write fails, earlier 
 ## Service security
 
 New projects set Pod Security `enforce`, `audit`, and `warn` to `baseline`, so developers can deploy images that need root. A service set to **Strict** runs as non-root, can't escalate privileges, drops all capabilities, and uses the `RuntimeDefault` seccomp profile.
+
+Setting a service to **Strict** also removes every added capability except `NET_BIND_SERVICE`, from its init containers too. The review lists them, because a program that needs one of them can fail. Switching back to **Compatible** doesn't add them again.
+
+If the YAML has another setting that the chosen level doesn't allow, such as `runAsUser: 0` for **Strict** or `hostPort` for either level, Zeabur OSS refuses the change and names the setting. Change it in the YAML first. A service that is neither **Strict** nor **Compatible** shows **Set in YAML**.
 
 When you add a Docker image service, Zeabur OSS reads the image's `User`. It selects **Strict** for a numeric UID other than 0, such as `101` or `1000:1000`. It selects **Compatible** if no user is specified, or if the user is `root`, `0`, or a username such as `nginx`. The form explains the choice, and you can change it before creating the service. For Git deployments, Railpack images run as UID 1000 and default to **Strict**. Dockerfile deployments default to **Compatible**, which you can also change. Services imported from Compose use **Compatible**.
 
@@ -237,9 +244,9 @@ Tools replicas run for at most 30 minutes by default. When the last terminal clo
 
 ### Server terminal
 
-The **Server terminal** uses a privileged replica, the host's PID, network, and IPC namespaces, and `nsenter` to enter the host with full root access. Actions in this terminal bypass **Review changes**.
+The **Server terminal** uses a privileged replica with the host's PID, network, and IPC namespaces and its whole file system, so it has full root access to the host. Actions in this terminal bypass **Review changes**.
 
-Only cluster administrators can use the server terminal. Its replica runs in a dedicated privileged namespace. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. Zeabur OSS deletes the replica when the terminal closes.
+Only cluster administrators can use the server terminal. `kubectl debug` creates its replica in `kube-system` with their own permissions. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. The replica is deleted when the terminal closes, and stops after four hours at most. If you run a command copied from `zeaburctl ui` or Zeabur Desktop, delete the replica yourself. That command records no such Event.
 
 ## Metrics and historical logs
 

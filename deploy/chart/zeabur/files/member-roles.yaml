@@ -104,7 +104,7 @@ zeabur-project-viewer:
     resources: [mysqlclusters, backuppolicies]
     verbs: [get, list, watch]
   - apiGroups: [k8s.mariadb.com]
-    resources: [mariadbs, backups, restores]
+    resources: [mariadbs, backups, restores, sqljobs]
     verbs: [get, list, watch]
   - apiGroups: [dragonflydb.io]
     resources: [dragonflies]
@@ -215,6 +215,8 @@ zeabur-project-developer:
   # Zeabur restores a backup only into a new database. A Percona restore needs its own object,
   # so developers may create one; they may delete the database anyway. mariadb-operator restores
   # stay read only: `MariaDB.spec.bootstrapFrom` restores into a new server.
+  # A SqlJob loads the restored users. It needs a password from a Secret, which developers may
+  # read, and they may open a shell in the server anyway.
   - apiGroups: [postgresql.cnpg.io]
     resources: [clusters, backups, scheduledbackups]
     verbs: [get, list, watch, create, update, patch, delete]
@@ -232,7 +234,7 @@ zeabur-project-developer:
     resources: [mysqlclusters, backuppolicies]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [k8s.mariadb.com]
-    resources: [mariadbs, backups]
+    resources: [mariadbs, backups, sqljobs]
     verbs: [get, list, watch, create, update, patch, delete]
   - apiGroups: [k8s.mariadb.com]
     resources: [restores]

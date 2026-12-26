@@ -9,28 +9,38 @@
 //!   Ingress or `HTTPRoute` backend, or another workload's variable naming it as a host, as
 //!   [`zeabur_graph::connections`] reads one. The name is the workload's, since a chart names a
 //!   workload and its Service alike (`helm create`'s `<chart>.fullname`) [helm-create].
+//! - **Selects no pod.** The Service with the workload's name has a selector that matches no pod
+//!   and no pod template of the namespace, so it has nowhere to send. One that selects another
+//!   workload's pods sends to those, as in a blue-green release. Labels can be added to a running
+//!   pod, so it is said only when a pod of the workload is there to read.
+//! - **Replicas without names.** Each replica of a `StatefulSet` has a DNS name only through its
+//!   governing Service (`spec.serviceName`), which has to exist and select it [k8s-stable-id]. One
+//!   replica alone needs none, and a Service without a selector can have its endpoints from
+//!   elsewhere.
 //! - **`targetPort`.** A Service sends to its `targetPort` (its `port` when unset). A name must be
-//!   the name of a container port, or the Service has nowhere to send; a number reaches any port
-//!   the program listens on, declared or not, so a number is only named when the containers declare
-//!   ports and none of them is it [k8s-service-ports]. Restartable init containers can supply a
-//!   named port on the Service's protocol [k8s-find-port].
+//!   the name of a container port on the Service's protocol, or the Service has nowhere to send
+//!   [k8s-service-ports]. Restartable init containers can supply it [k8s-find-port]. A number
+//!   reaches any port the program listens on, declared or not [k8s-container-ports], so it is not
+//!   told.
 //!
 //! A Service with no ready pod is not told here: what keeps the pods from being ready is.
 //!
 //! - **Route not accepted.** A Gateway accepts an `HTTPRoute`, and resolves its backends, per
 //!   parent; `Accepted` or `ResolvedRefs` set to `False` means its requests do not reach the
-//!   Service [gateway-route-status].
+//!   Service [gateway-route-status]. A condition about an earlier generation of the route is not
+//!   read.
 //!
 //! [k8s-service]: https://kubernetes.io/docs/concepts/services-networking/service/
 //! [k8s-container-ports]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#ports
 //! [helm-create]: https://helm.sh/docs/helm/helm_create/
+//! [k8s-stable-id]: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#stable-network-id
 //! [k8s-service-ports]: https://kubernetes.io/docs/concepts/services-networking/service/#field-spec-ports
 //! [k8s-find-port]: https://github.com/kubernetes/kubernetes/blob/v1.36.0/staging/src/k8s.io/endpointslice/utils.go#L377-L409
 //! [gateway-route-status]: https://gateway-api.sigs.k8s.io/reference/spec/#routeconditiontype
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k8s_openapi::api::core::v1::{ContainerPort, ServicePort};
+use k8s_openapi::api::core::v1::{ContainerPort, Pod, Service as KubeService, ServicePort};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
 use zeabur_model::http_route::HttpRoute;
@@ -41,6 +51,9 @@ use zeabur_model::{
 
 use super::{Found, truncate};
 
+/// The labels a Service's selector is matched against, one set for each pod or pod template.
+type Labels = BTreeMap<String, String>;
+
 /// What sends to what in a namespace, read once for all its services: its Services, the Ingress and
 /// `HTTPRoute` backends, and the hosts the workloads' variables name.
 #[derive(Debug)]
@@ -48,7 +61,11 @@ pub(super) struct Traffic<'a> {
     /// The Services by name as endpoints, the first of each name. A service names its own
     /// ([`Service::endpoint_names`]); they are looked up here.
     /// The original Kubernetes ports are kept in declaration order.
-    endpoints: BTreeMap<&'a str, (Endpoint, &'a [ServicePort])>,
+    endpoints: BTreeMap<&'a str, (Endpoint, &'a KubeService)>,
+    /// The labels of every pod and pod template of the namespace.
+    labels: Vec<&'a Labels>,
+    /// Whether the workloads and pods could be listed; when not, `labels` can lack some.
+    workloads_readable: bool,
     /// Whether the Services could be listed
     /// ([`Namespace::services_readable`](super::Namespace::services_readable)); when not,
     /// `endpoints` is empty and none is known to be missing.
@@ -122,14 +139,19 @@ impl<'a> Traffic<'a> {
         let mut endpoints = BTreeMap::new();
         for object in &snapshot.services {
             if let Some(name) = object.metadata.name.as_deref() {
-                endpoints.entry(name).or_insert_with(|| {
-                    let ports = object.spec.as_ref().and_then(|s| s.ports.as_deref());
-                    (endpoint(object), ports.unwrap_or_default())
-                });
+                endpoints
+                    .entry(name)
+                    .or_insert_with(|| (endpoint(object), object));
             }
         }
         Self {
             endpoints,
+            labels: workloads
+                .iter()
+                .filter_map(|w| template_labels(*w))
+                .chain(snapshot.pods.iter().filter_map(pod_labels))
+                .collect(),
+            workloads_readable: true,
             services_readable: true,
             ingresses,
             routes: http_routes,
@@ -141,6 +163,24 @@ impl<'a> Traffic<'a> {
     /// Forgets the Services read: they could not be listed, so none is known to be missing.
     pub(super) const fn services_unreadable(&mut self) {
         self.services_readable = false;
+    }
+
+    /// Some workloads or pods could not be listed, so no Service is known to select none.
+    pub(super) const fn workloads_unreadable(&mut self) {
+        self.workloads_readable = false;
+    }
+
+    /// The selector of the Service with the name of `workload`, when it matches no pod and no pod
+    /// template of the namespace.
+    fn selects_none(&self, workload: Workload<'_>) -> Option<&Labels> {
+        let (_, object) = self.endpoints.get(workload.name())?;
+        let selector = selector_of(object)?;
+        // Its own template first: nearly every Service matches there.
+        let mut labels = template_labels(workload)
+            .into_iter()
+            .chain(self.labels.iter().copied());
+        let none = self.workloads_readable && !labels.any(|l| matches(selector, l));
+        none.then_some(selector)
     }
 
     /// What sends to `workload` by its name while no Service has that name: Ingress and
@@ -193,94 +233,184 @@ pub(crate) fn target_of(port: &zeabur_model::Port) -> String {
         .unwrap_or_else(|| port.port.to_string())
 }
 
-/// Whether `target` reaches one of the declared `ports`: a name must be one of theirs, a number
-/// may be any port when none is declared.
-pub(crate) fn target_matches(target: &str, ports: &[(String, Option<String>, i32)]) -> bool {
-    target.parse::<i32>().map_or_else(
-        |_| {
-            ports
-                .iter()
-                .any(|(_, port_name, _)| port_name.as_deref() == Some(target))
-        },
-        |number| ports.is_empty() || ports.iter().any(|(_, _, p)| *p == number),
-    )
+/// What a Service port's target is in the containers of a workload.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TargetPort<'a> {
+    /// A port that a container declares.
+    Declared(&'a ContainerPort),
+    /// A number that no container declares. A program can listen on it.
+    Undeclared,
+    /// A name that no container port of the Service's protocol has. The Service sends nowhere.
+    Missing,
 }
 
-/// The declared `ports`, as a reader names them: `http (8080), 9090`.
-pub(crate) fn describe(ports: &[(String, Option<String>, i32)]) -> String {
+/// Looks up the target of `port` as Kubernetes does: in the containers, then in the restartable
+/// init containers, by name and protocol [k8s-find-port].
+///
+/// [k8s-find-port]: https://github.com/kubernetes/kubernetes/blob/v1.36.0/staging/src/k8s.io/endpointslice/utils.go#L377-L409
+#[must_use]
+pub fn target_port<'a>(workload: Workload<'a>, port: &ServicePort) -> TargetPort<'a> {
+    let sidecars = workload
+        .pod_spec()
+        .into_iter()
+        .flat_map(|spec| spec.init_containers.iter().flatten())
+        .filter(|c| c.restart_policy.as_deref() == Some("Always"))
+        .flat_map(|c| c.ports.iter().flatten());
+    let target = port.target_port.as_ref();
+    let found = declared(workload).into_iter().chain(sidecars).find(|p| {
+        same_protocol(p, port)
+            && match target {
+                Some(IntOrString::String(name)) => p.name.as_ref() == Some(name),
+                Some(IntOrString::Int(number)) => p.container_port == *number,
+                None => p.container_port == port.port,
+            }
+    });
+    match (found, target) {
+        (Some(declared), _) => TargetPort::Declared(declared),
+        (None, Some(IntOrString::String(_))) => TargetPort::Missing,
+        (None, Some(IntOrString::Int(_)) | None) => TargetPort::Undeclared,
+    }
+}
+
+/// Whether a container port and a Service port have the same protocol; absent is TCP.
+#[must_use]
+pub fn same_protocol(container: &ContainerPort, service: &ServicePort) -> bool {
+    container.protocol.as_deref().unwrap_or("TCP") == service.protocol.as_deref().unwrap_or("TCP")
+}
+
+/// The declared `ports`, as a reader names them: `http (8080), 9090, dns (53/UDP)`.
+pub(crate) fn describe(ports: &[&ContainerPort]) -> String {
     ports
         .iter()
-        .map(|(_, port_name, number)| {
-            port_name
+        .map(|port| {
+            let number = match port.protocol.as_deref() {
+                None | Some("TCP") => port.container_port.to_string(),
+                Some(protocol) => format!("{}/{protocol}", port.container_port),
+            };
+            port.name
                 .as_ref()
-                .map_or_else(|| number.to_string(), |n| format!("{n} ({number})"))
+                .map_or_else(|| number.clone(), |name| format!("{name} ({number})"))
         })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-/// The ports a workload's containers declare: name and number, with the container.
-pub(crate) fn declared(workload: Workload<'_>) -> Vec<(String, Option<String>, i32)> {
+/// The ports that a workload's containers declare.
+pub(crate) fn declared(workload: Workload<'_>) -> Vec<&ContainerPort> {
     workload
         .pod_spec()
         .into_iter()
         .flat_map(|spec| &spec.containers)
-        .flat_map(|container| {
-            container.ports.iter().flatten().map(|port| {
-                (
-                    container.name.clone(),
-                    port.name.clone(),
-                    port.container_port,
-                )
-            })
-        })
+        .flat_map(|container| container.ports.iter().flatten())
         .collect()
 }
 
-/// The native sidecar port selected by name and protocol, if no app port matches both.
-pub(crate) fn sidecar_port(
-    workload: Workload<'_>,
-    service: &ServicePort,
-) -> Option<(String, Option<String>, i32)> {
-    let IntOrString::String(name) = service.target_port.as_ref()? else {
-        return None;
-    };
-    let spec = workload.pod_spec()?;
-    let sidecars = spec.init_containers.as_ref()?;
-    let matches = |p: &ContainerPort| {
-        p.name.as_ref() == Some(name)
-            && p.protocol.as_deref().unwrap_or("TCP")
-                == service.protocol.as_deref().unwrap_or("TCP")
-    };
-    if spec
-        .containers
-        .iter()
-        .flat_map(|c| c.ports.iter().flatten())
-        .any(matches)
-    {
-        return None;
-    }
-    sidecars
-        .iter()
-        .filter(|c| c.restart_policy.as_deref() == Some("Always"))
-        .find_map(|c| {
-            let p = c.ports.as_ref()?.iter().find(|p| matches(p))?;
-            Some((c.name.clone(), p.name.clone(), p.container_port))
-        })
+fn template_labels(workload: Workload<'_>) -> Option<&Labels> {
+    workload.pod_template()?.metadata.as_ref()?.labels.as_ref()
 }
 
+const fn pod_labels(pod: &Pod) -> Option<&Labels> {
+    pod.metadata.labels.as_ref()
+}
+
+/// The selector of `object`. None without one, whose endpoints something else can write, and for
+/// an `ExternalName`, which ignores it.
+pub(crate) fn selector_of(object: &KubeService) -> Option<&Labels> {
+    let spec = object.spec.as_ref()?;
+    let selector = spec.selector.as_ref().filter(|s| !s.is_empty())?;
+    (spec.type_.as_deref() != Some("ExternalName")).then_some(selector)
+}
+
+/// Whether a pod with `labels` has every label of `selector`.
+pub(crate) fn matches(selector: &Labels, labels: &Labels) -> bool {
+    selector.iter().all(|(k, v)| labels.get(k) == Some(v))
+}
+
+/// `selector` as a reader writes it: `app=api, tier=web`.
+pub(crate) fn written(selector: &Labels) -> String {
+    pairs(selector).join(", ")
+}
+
+fn pairs(selector: &Labels) -> Vec<String> {
+    selector.iter().map(|(k, v)| format!("{k}={v}")).collect()
+}
+
+/// The Service that gives the replicas of `workload` their DNS names, when more than one replica
+/// is wanted.
+pub(crate) fn governing(workload: Workload<'_>) -> Option<&str> {
+    let Workload::StatefulSet(set) = workload else {
+        return None;
+    };
+    let spec = set.spec.as_ref()?;
+    let name = spec.service_name.as_deref().filter(|n| !n.is_empty())?;
+    (spec.replicas.unwrap_or(1) > 1).then_some(name)
+}
+
+/// The replicas of `workload` have no DNS names: its governing Service is missing, or selects none
+/// of `pods`, its own.
+pub(super) fn nameless(
+    found: &mut Found,
+    traffic: &Traffic<'_>,
+    workload: Workload<'_>,
+    pods: &[&Pod],
+) {
+    let Some(governing) = governing(workload).filter(|_| traffic.services_readable) else {
+        return;
+    };
+    let (cause, evidence) = match traffic.endpoints.get(governing) {
+        None => {
+            let field = "spec.serviceName".to_owned();
+            let origin = ObjectReference::field("StatefulSet", workload.name(), field);
+            ("noGoverning", origin.with_value(governing))
+        }
+        Some((_, object)) => {
+            let Some(selector) = selector_of(object) else {
+                return;
+            };
+            let labels = pods.iter().filter_map(|pod| pod_labels(pod));
+            if pods.is_empty()
+                || labels
+                    .chain(template_labels(workload))
+                    .any(|l| matches(selector, l))
+            {
+                return;
+            }
+            let origin = ObjectReference::field("Service", governing, "spec.selector".to_owned());
+            (
+                "governingSelectsOther",
+                origin.with_value(written(selector)),
+            )
+        }
+    };
+    let sentence = |part: &str| {
+        Message::new(&format!("diagnosis.unreachable.{part}.{cause}"))
+            .with("service", workload.name())
+            .with("endpoint", governing)
+    };
+    found.add(
+        DiagnosisKind::Unreachable,
+        "",
+        "",
+        (sentence("cause"), sentence("why"), sentence("fix")),
+        vec![evidence],
+        None,
+    );
+}
+
+/// What keeps traffic from `workload`, whose pods are `pods`. True when it tells that the Service
+/// with the workload's name is missing or selects no pod.
 pub(super) fn unreachable(
     found: &mut Found,
     service: &Service,
     traffic: &Traffic<'_>,
     workload: Workload<'_>,
-) {
+    pods: &[&Pod],
+) -> bool {
     let kind = workload.kind();
     if matches!(kind, WorkloadKind::Job | WorkloadKind::CronJob) {
-        return;
+        return false;
     }
     let name = workload.name();
-    let ports = declared(workload);
     let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<Evidence>| {
         let sentence = |part: &str| {
             params.iter().fold(
@@ -299,6 +429,21 @@ pub(super) fn unreachable(
         );
     };
 
+    let dead = traffic.selects_none(workload).filter(|_| !pods.is_empty());
+    if let Some(selector) = dead {
+        add(
+            "selectsNone",
+            &[
+                ("endpoint", name.to_owned()),
+                ("selector", pairs(selector).join(",")),
+            ],
+            vec![
+                ObjectReference::field("Service", name, "spec.selector".to_owned())
+                    .with_value(written(selector)),
+            ],
+        );
+    }
+
     let endpoints: Vec<_> = service
         .endpoint_names
         .iter()
@@ -315,20 +460,21 @@ pub(super) fn unreachable(
                     .map(|(_, origin)| origin.into())
                     .collect(),
             );
+            return true;
         }
-        return;
+        return dead.is_some();
     }
 
-    for (endpoint, service_ports) in &endpoints {
-        for (port, raw) in endpoint.ports.iter().zip(*service_ports) {
-            let target = target_of(port);
-            if !target_matches(&target, &ports) && sidecar_port(workload, raw).is_none() {
+    for (endpoint, object) in &endpoints {
+        let service_ports = object.spec.iter().flat_map(|s| s.ports.iter().flatten());
+        for (port, raw) in endpoint.ports.iter().zip(service_ports) {
+            if target_port(workload, raw) == TargetPort::Missing {
                 add(
                     "targetPort",
                     &[
                         ("endpoint", endpoint.name.clone()),
-                        ("targetPort", target),
-                        ("ports", describe(&ports)),
+                        ("targetPort", target_of(port)),
+                        ("ports", describe(&declared(workload))),
                     ],
                     vec![port.origin.clone().into()],
                 );
@@ -339,6 +485,7 @@ pub(super) fn unreachable(
     for route in traffic.routes_to(service.endpoint_names.iter().map(String::as_str)) {
         refused_route(found, name, route);
     }
+    dead.is_some()
 }
 
 /// An `HTTPRoute` to the service that no Gateway serves, because one refuses it or a backend.

@@ -110,7 +110,7 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `A route sends traffic to ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} by name, but only a private address (Service) with that name can receive it.` : `${p.from ?? ""} sends traffic to ${p.service ?? ""} by name, but only a private address (Service) with that name can receive it.`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
-    "A private address forwards to the port it names; a named port must be one the containers declare.",
+    "A private address forwards to the port it names; a named port must be one the containers declare for the same protocol.",
   "sentence.diagnosis.routeNotAccepted.why": () =>
     "A domain's entry point must accept the route and find the address it names before requests go through.",
   "sentence.diagnosis.unreachable.fix.noService": () =>
@@ -288,8 +288,6 @@ export const serverEn = {
     `HPA ${p.name ?? ""} cannot read a scaling metric (${p.reason ?? ""}). Check the metric provider and HPA events.`,
   "sentence.gap.unmatched": (p: P) =>
     `Service ${p.name ?? ""} matches no pod or workload template. Check the labels against ${p.selector ?? ""}.`,
-  "sentence.gap.governing": (p: P) =>
-    `StatefulSet ${p.name ?? ""} names a missing Service (${p.backend ?? ""}). Check serviceName and pod DNS records.`,
   "sentence.gap.paused": (p: P) =>
     `Deployment ${p.name ?? ""} is paused and fewer than ${p.desired ?? ""} replicas are updated. Resume when ready to continue.`,
   "sentence.gap.lost": (p: P) =>
@@ -304,6 +302,8 @@ export const serverEn = {
     `Project ${p.namespace ?? ""} has no Pod Security warn label, so Zeabur can't show which services fall short of Strict.`,
   "sentence.gap.storeOpen": (p: P) =>
     `No NetworkPolicy limits incoming connections to ${p.service ?? ""} in ${p.namespace ?? ""}, which holds every project's history.`,
+  "sentence.gap.storePolicy": (p: P) =>
+    `NetworkPolicy ${p.policy ?? ""} in ${p.namespace ?? ""} differs from the default. Check who can connect to ${p.service ?? ""}. To go back to the default, delete the policy, then create it again from this list.`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} is served by ${p.controller ?? ""}, which is no longer maintained.`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
@@ -487,7 +487,7 @@ export const serverEn = {
   "sentence.trace.certificate.secretMissing": (p: P) =>
     `${p.route ?? ""} reads the certificate for ${p.host ?? ""} from secret ${p.secret ?? ""}, which isn't in the project; the controller may serve a default certificate that Zeabur can't check.`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `Nothing has written ${p.route ?? ""}'s status yet, so Zeabur can't tell whether it's in effect.`,
+    `The controller hasn't reported on the latest version of ${p.route ?? ""} yet, so Zeabur can't tell whether it's in effect.`,
   "sentence.trace.route.ok": (p: P) =>
     `${p.route ?? ""} is in effect: its controller wrote an address into its status.`,
   "sentence.trace.route.accepted": (p: P) => `A Gateway accepted ${p.route ?? ""}.`,
@@ -499,6 +499,8 @@ export const serverEn = {
     `No private address (Service) is named ${p.endpoint ?? ""}.`,
   "sentence.trace.service.portMissing": (p: P) =>
     `Private address ${p.endpoint ?? ""} has no port ${p.port ?? ""}.`,
+  "sentence.trace.service.selectsNone": (p: P) =>
+    `Private address ${p.endpoint ?? ""} sends to no replica.`,
   "sentence.trace.service.selectsOther": (p: P) =>
     `Private address ${p.endpoint ?? ""} sends to other replicas, not ${p.service ?? ""}'s.`,
   "sentence.trace.service.ok": (p: P) =>
@@ -510,7 +512,7 @@ export const serverEn = {
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}.`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
-    `The containers declare no ports, so whether they listen where ${p.endpoint ?? ""} sends is unknown.`,
+    `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}. A program can still listen there, so Zeabur can't tell whether connections get through.`,
   "sentence.trace.targetPort.ok": (p: P) =>
     `${p.endpoint ?? ""} sends to a port the containers declare.`,
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} is scaled to 0 replicas.`,
@@ -543,6 +545,24 @@ export const serverEn = {
     "A route sends to one port of a private address, by number or name; a port the address doesn't have receives nothing.",
   "sentence.diagnosis.unreachable.fix.backendPortMissing": (p: P) =>
     `Point the route at a port ${p.endpoint ?? ""} has, or add port ${p.port ?? ""} to ${p.endpoint ?? ""}.`,
+  "sentence.diagnosis.unreachable.cause.selectsNone": (p: P) =>
+    `The private address ${p.endpoint ?? ""} leads nowhere, because no replica has the ${items(p.selector).length === 1 ? `label` : `labels`} ${words(items(p.selector))}.`,
+  "sentence.diagnosis.unreachable.why.selectsNone": () =>
+    "A private address sends to the replicas whose labels match its selector.",
+  "sentence.diagnosis.unreachable.fix.selectsNone": (p: P) =>
+    `Make ${p.endpoint ?? ""}'s selector match the labels of ${p.service ?? ""}'s replicas.`,
+  "sentence.diagnosis.unreachable.cause.noGoverning": (p: P) =>
+    `The replicas of ${p.service ?? ""} can't find each other by name, because the private address ${p.endpoint ?? ""} doesn't exist.`,
+  "sentence.diagnosis.unreachable.why.noGoverning": () =>
+    "Each replica of a StatefulSet gets its own name from the Kubernetes Service in its serviceName. The Service has to exist, and its selector has to match the replicas.",
+  "sentence.diagnosis.unreachable.fix.noGoverning": (p: P) =>
+    `Create a Kubernetes Service named ${p.endpoint ?? ""} with clusterIP: None, and make its selector match the labels of ${p.service ?? ""}'s replicas.`,
+  "sentence.diagnosis.unreachable.cause.governingSelectsOther": (p: P) =>
+    `The replicas of ${p.service ?? ""} can't find each other by name, because the private address ${p.endpoint ?? ""} doesn't send to them.`,
+  "sentence.diagnosis.unreachable.why.governingSelectsOther": () =>
+    "Each replica of a StatefulSet gets its own name from the Kubernetes Service in its serviceName. The Service has to exist, and its selector has to match the replicas.",
+  "sentence.diagnosis.unreachable.fix.governingSelectsOther": (p: P) =>
+    `Make ${p.endpoint ?? ""}'s selector match the labels of ${p.service ?? ""}'s replicas.`,
   "sentence.diagnosis.unreachable.cause.selectsOther": (p: P) =>
     `A route to ${p.service ?? ""} sends to ${p.endpoint ?? ""}, which sends to other replicas, not ${p.service ?? ""}'s.`,
   "sentence.diagnosis.unreachable.why.selectsOther": () =>

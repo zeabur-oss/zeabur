@@ -65,6 +65,16 @@ export const AccountRole = {
 } as const
 
 /**
+ * How terminals open where Zeabur runs on the person's computer.
+ */
+export type OwnTerminalUse = (typeof OwnTerminalUse)[keyof typeof OwnTerminalUse]
+
+export const OwnTerminalUse = {
+  app: "app",
+  command: "command",
+} as const
+
+/**
  * Your role in one adopted project.
  */
 export type ProjectAccess = {
@@ -93,6 +103,7 @@ export type AccountView = {
    * @nullable
    */
   manageSignInUrl?: string | null
+  ownTerminal?: OwnTerminalUse | null
   /**
    * Your role in each adopted project, by name; absent when the projects could not be listed.
    * @nullable
@@ -391,6 +402,121 @@ export type AgentBuilder = {
   provider?: string | null
   /** Its kstatus readiness. */
   readiness: ObjectReadiness
+}
+
+/**
+ * Falco's priority as falcosidekick maps it to a report severity.
+ */
+export type FalcoSeverity = (typeof FalcoSeverity)[keyof typeof FalcoSeverity]
+
+export const FalcoSeverity = {
+  info: "info",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  critical: "critical",
+} as const
+
+/**
+ * How many different alerts, and how serious the worst is.
+ */
+export type AlertCount = {
+  /**
+   * How many; one that repeats counts once.
+   * @minimum 0
+   */
+  count: number
+  /** Whether one is of the last 7 days. */
+  recent: boolean
+  /** The most serious one's: of the last 7 days when there are such. */
+  severity: FalcoSeverity
+}
+
+/**
+ * The request kube-apiserver refused with `403`, as Zeabur made it.
+ *
+ * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
+ * the object (`details.kind`, `details.group`, `details.name`) but not the verb [api-conventions],
+ * and its message is not an interface, so these come from the request, not from the answer.
+ *
+ * [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
+ * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
+ */
+export type Denied = {
+  /** The API group; empty for the core group. */
+  group: string
+  /**
+   * The object's name.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * The object's namespace.
+   * @nullable
+   */
+  namespace?: string | null
+  /** The resource (plural, `deployments`). */
+  resource: string
+  /** The request verb (`create`, `patch`, …). */
+  verb: string
+}
+
+/**
+ * One field that failed: a `meta/v1` `StatusCause`.
+ */
+export type StatusCause = {
+  /** The field's path (`spec.replicas`, `spec.template.spec.containers[0].image`). */
+  field?: string
+  /** What is wrong with the field. */
+  message?: string
+  /** The cause (`FieldValueInvalid`, `FieldValueRequired`, …). */
+  reason?: string
+}
+
+/**
+ * What a [`Status`] names: the object, the fields, and how long to wait.
+ */
+export type StatusDetails = {
+  /** The fields that failed. */
+  causes?: StatusCause[]
+  /** The API group. */
+  group?: string
+  /** The kind, or, on a refusal or an absent API, the resource (`deployments`). */
+  kind?: string
+  /** The object's name. */
+  name?: string
+  /**
+   * How long to wait before trying again.
+   * @minimum 0
+   * @nullable
+   */
+  retryAfterSeconds?: number | null
+}
+
+/**
+ * A `meta/v1` `Status`: why a request or a read failed.
+ */
+export type Status = {
+  /**
+   * HTTP status code.
+   * @minimum 0
+   */
+  code: number
+  denied?: Denied | null
+  details?: StatusDetails | null
+  /** What happened, as kube-apiserver wrote it. */
+  message: string
+  /** Machine-readable reason (`Forbidden`, `NotFound`, `Invalid`, …). */
+  reason: string
+}
+
+/**
+ * How far the alerts could be read.
+ */
+export type AlertReports = {
+  error?: Status | null
+  /** What could not be read, so its alerts, or the services they are of, are not known. */
+  errors: Status[]
 }
 
 /**
@@ -1868,8 +1994,8 @@ export const GapRule = {
   "project-without-network-policy": "project-without-network-policy",
   "retired-ingress-controller": "retired-ingress-controller",
   "service-selector": "service-selector",
-  "stateful-service": "stateful-service",
   "store-open": "store-open",
+  "store-policy": "store-policy",
   "volume-without-backup": "volume-without-backup",
 } as const
 
@@ -2199,6 +2325,13 @@ export type Change =
       workload: WorkloadRef
     }
   | {
+      /**
+       * The object as it was read when the edit began. What changed since stays, and the plan
+       * is refused (`changed_since`) where that is a field the edit changes too. Without it,
+       * the copy replaces the object as it is now.
+       * @nullable
+       */
+      base?: string | null
       /** Its name. */
       name: string
       op: "edit"
@@ -2272,10 +2405,16 @@ export type Change =
        */
       resourceVersion?: string | null
       /**
+       * The `metadata.uid` of the object the person saw, so that one that has its name by now
+       * is not deleted in its place; when left out, whichever object the plan reads.
+       * @nullable
+       */
+      uid?: string | null
+      /**
        * With `owned`, for a workload: the objects to delete with it, from those the plan
        * offers. When left out, the offered objects Zeabur made for the service, but a
        * PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-       * plan names it. For a MongoDB or an object store: the claims to delete with it, from
+       * plan names it. For a database or an object store: the claims to delete with it, from
        * those that only have the name of one of its data claims.
        * @nullable
        */
@@ -2604,7 +2743,8 @@ export type PlannedWrite =
  */
 export type ReviewedWrite = {
   /**
-   * For an object a `create` makes, the index of that change in the request.
+   * For an object a `create` makes or an `edit` writes, the index of that change in the
+   * request.
    * @minimum 0
    * @nullable
    */
@@ -2695,84 +2835,6 @@ export type Awaited = {
    * @nullable
    */
   reason?: string | null
-}
-
-/**
- * The request kube-apiserver refused with `403`, as Zeabur made it.
- *
- * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
- * the object (`details.kind`, `details.group`, `details.name`) but not the verb [api-conventions],
- * and its message is not an interface, so these come from the request, not from the answer.
- *
- * [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
- * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
- */
-export type Denied = {
-  /** The API group; empty for the core group. */
-  group: string
-  /**
-   * The object's name.
-   * @nullable
-   */
-  name?: string | null
-  /**
-   * The object's namespace.
-   * @nullable
-   */
-  namespace?: string | null
-  /** The resource (plural, `deployments`). */
-  resource: string
-  /** The request verb (`create`, `patch`, …). */
-  verb: string
-}
-
-/**
- * One field that failed: a `meta/v1` `StatusCause`.
- */
-export type StatusCause = {
-  /** The field's path (`spec.replicas`, `spec.template.spec.containers[0].image`). */
-  field?: string
-  /** What is wrong with the field. */
-  message?: string
-  /** The cause (`FieldValueInvalid`, `FieldValueRequired`, …). */
-  reason?: string
-}
-
-/**
- * What a [`Status`] names: the object, the fields, and how long to wait.
- */
-export type StatusDetails = {
-  /** The fields that failed. */
-  causes?: StatusCause[]
-  /** The API group. */
-  group?: string
-  /** The kind, or, on a refusal or an absent API, the resource (`deployments`). */
-  kind?: string
-  /** The object's name. */
-  name?: string
-  /**
-   * How long to wait before trying again.
-   * @minimum 0
-   * @nullable
-   */
-  retryAfterSeconds?: number | null
-}
-
-/**
- * A `meta/v1` `Status`: why a request or a read failed.
- */
-export type Status = {
-  /**
-   * HTTP status code.
-   * @minimum 0
-   */
-  code: number
-  denied?: Denied | null
-  details?: StatusDetails | null
-  /** What happened, as kube-apiserver wrote it. */
-  message: string
-  /** Machine-readable reason (`Forbidden`, `NotFound`, `Invalid`, …). */
-  reason: string
 }
 
 /**
@@ -2950,8 +3012,8 @@ export type BackupCoverage = {
   /** A finished backup of it exists, by any provider, also one older than `points`. */
   backedUp: boolean
   /**
-   * Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
-   * unreadable object may be a schedule or a later run of it.
+   * Why the schedules and runs that name it could not be read, or do not say whether they hold
+   * it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
    */
   errors: Status[]
   /**
@@ -5475,6 +5537,87 @@ export type ClusterRoleRequest = {
 }
 
 /**
+ * How many findings of each severity, compared by the most serious one first.
+ */
+export type TrivyCounts = {
+  /**
+   * Critical.
+   * @minimum 0
+   */
+  critical: number
+  /**
+   * High.
+   * @minimum 0
+   */
+  high: number
+  /**
+   * Low.
+   * @minimum 0
+   */
+  low: number
+  /**
+   * Medium.
+   * @minimum 0
+   */
+  medium: number
+  /**
+   * Without a severity.
+   * @minimum 0
+   */
+  unknown: number
+}
+
+/**
+ * What was found in one service.
+ */
+export type ServiceFindings = {
+  alerts?: AlertCount | null
+  /** Its project. */
+  namespace: string
+  /**
+   * The pod, when it is of no service.
+   * @nullable
+   */
+  pod?: string | null
+  /** Exposed secrets. */
+  secrets: TrivyCounts
+  /** Known vulnerabilities. */
+  vulnerabilities: TrivyCounts
+  workload?: WorkloadRef | null
+}
+
+/**
+ * How far the scans of the images could be read.
+ */
+export type ImageScans = {
+  error?: Status | null
+  /** What could not be read, so its findings are not known. */
+  errors: Status[]
+  /**
+   * When the newest report was written; absent before the first.
+   * @nullable
+   */
+  scannedAt?: string | null
+  /**
+   * The services whose images were scanned.
+   * @minimum 0
+   */
+  services: number
+}
+
+/**
+ * The services with a finding, and how far each source could be read.
+ */
+export type ClusterSecurity = {
+  /** The alerts of what runs. */
+  alerts: AlertReports
+  /** The most serious first. */
+  items: ServiceFindings[]
+  /** The scans of the images. */
+  scans: ImageScans
+}
+
+/**
  * What an apply did.
  */
 export type ClusterToolsApplied = {
@@ -5529,6 +5672,16 @@ export type ConnectionRef = {
   from: WorkloadRef
   /** The callee. */
   to: WorkloadRef
+}
+
+/**
+ * Capabilities of one container.
+ */
+export type ContainerCapabilities = {
+  /** The capabilities, as the YAML names them (`CHOWN`). */
+  capabilities: string[]
+  /** The container. */
+  container: string
 }
 
 /**
@@ -5855,6 +6008,13 @@ export type PlanWarning =
       type: "permanentRedirect"
     }
   | {
+      /** Its containers that lose a capability. */
+      containers: ContainerCapabilities[]
+      type: "removesCapabilities"
+      /** The workload. */
+      workload: WorkloadRef
+    }
+  | {
       dataStore?: DataStore | null
       /** `fail` for a data store, `warn` for any other service. */
       health: Health
@@ -6035,62 +6195,6 @@ export type ClusterUsage = {
    * @nullable
    */
   window?: string | null
-}
-
-/**
- * How many findings of each severity, compared by the most serious one first.
- */
-export type TrivyCounts = {
-  /**
-   * Critical.
-   * @minimum 0
-   */
-  critical: number
-  /**
-   * High.
-   * @minimum 0
-   */
-  high: number
-  /**
-   * Low.
-   * @minimum 0
-   */
-  low: number
-  /**
-   * Medium.
-   * @minimum 0
-   */
-  medium: number
-  /**
-   * Without a severity.
-   * @minimum 0
-   */
-  unknown: number
-}
-
-/**
- * What the images of one workload hold.
- */
-export type TrivyWorkload = {
-  /** Its project. */
-  namespace: string
-  /** Exposed secrets. */
-  secrets: TrivyCounts
-  /** Known vulnerabilities. */
-  vulnerabilities: TrivyCounts
-  /** The workload. */
-  workload: WorkloadRef
-}
-
-/**
- * The services whose images have a finding.
- */
-export type ClusterVulnerabilities = {
-  error?: Status | null
-  /** What could not be read, so its findings are not known. */
-  errors: Status[]
-  /** The most serious first. */
-  items: TrivyWorkload[]
 }
 
 /**
@@ -7747,6 +7851,35 @@ export type DatabaseArchiveFailure = {
 }
 
 /**
+ * What can leave a gap in a database's log archive.
+ */
+export type DatabaseArchiveBreakReason =
+  (typeof DatabaseArchiveBreakReason)[keyof typeof DatabaseArchiveBreakReason]
+
+export const DatabaseArchiveBreakReason = {
+  primaryChanged: "primaryChanged",
+  scheduleChanged: "scheduleChanged",
+} as const
+
+/**
+ * The last event that can leave a gap in a database's log archive. The provider does not say
+ * whether there is one. With a gap, a restore to a time behind it fails, and the backups still
+ * restore.
+ */
+export type DatabaseArchiveBreak = {
+  /** When. */
+  at: string
+  /**
+   * When the first backup after it finished. The log has no gap from here on. Absent until
+   * there is one.
+   * @nullable
+   */
+  completeFrom?: string | null
+  /** What happened. */
+  reason: DatabaseArchiveBreakReason
+}
+
+/**
  * Whether a database is still being backed up.
  */
 export type DatabaseBackupState = (typeof DatabaseBackupState)[keyof typeof DatabaseBackupState]
@@ -7777,6 +7910,7 @@ export type DatabaseBackupStanding = {
    * the database still keeps its backups there.
    */
   anyTimeLocationUnknown?: boolean
+  archiveBreak?: DatabaseArchiveBreak | null
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]
   /**
@@ -7795,8 +7929,8 @@ export type DatabaseBackupStanding = {
    */
   nextAt?: string | null
   /**
-   * The newest time its data can be restored to; absent when it cannot be restored, or that is
-   * not known.
+   * The newest time its data can be restored to: the end of its log when any time can, else the
+   * newest backup. Absent when it cannot be restored, or that is not known.
    * @nullable
    */
   restorableTo?: string | null
@@ -8031,6 +8165,19 @@ export type DatabaseRestored = {
 }
 
 /**
+ * A terminal in a database: the engine's own shell, signed in where the container holds a
+ * password.
+ */
+export type DatabaseShell = {
+  /** The command, one argument each. */
+  command: string[]
+  /** The server's container. */
+  container: string
+  /** The member that takes writes when it is known, else the first. */
+  pod: string
+}
+
+/**
  * What a service is doing, in one word for a person. An open set: clients must show an unknown
  * value by its [`Health`].
  */
@@ -8180,6 +8327,7 @@ export type Database = {
    */
   resources?: DatabaseResources
   restored?: DatabaseRestored | null
+  shell?: DatabaseShell | null
   /** How it is, for its status dot and word. */
   status: ServiceStatus
   /**
@@ -9076,42 +9224,6 @@ export type Draft = {
 }
 
 /**
- * What a drain does to a service. An open set.
- */
-export type DrainEffect =
-  | {
-      /** The PersistentVolumeClaim. */
-      claim: string
-      type: "localVolume"
-      /** The PersistentVolume. */
-      volume: string
-    }
-  | {
-      type: "noOtherNode"
-    }
-  | {
-      type: "notChecked"
-    }
-  | {
-      type: "unmanaged"
-    }
-  | {
-      type: "interrupted"
-    }
-  | {
-      /** The `PodDisruptionBudget`. */
-      budget: string
-      /** The budget's `status.disruptionsAllowed`; zero when no pod may stop now. */
-      disruptionsAllowed: number
-      /**
-       * No replica on another node is ready. With no disruption allowed either, the drain does
-       * not go on until the service has another replica.
-       */
-      onlyHere: boolean
-      type: "held"
-    }
-
-/**
  * The drain flag that leaves Zeabur's terminal pods out.
  */
 export type DrainPodSelector = string
@@ -9132,29 +9244,27 @@ export type NodeWorkload = {
  * A service with pods that a drain evicts.
  */
 export type DrainedService = {
-  /** What happens to it, worst first. Empty when its replicas on other nodes keep running. */
-  effects: DrainEffect[]
-  /** Its pods on the node. */
-  pods: string[]
-  /** Those of `pods` with an `emptyDir` on disk, whose files the drain deletes. */
-  scratchPods: string[]
-  /** What the pods run for. */
-  workload: NodeWorkload
-}
-
-/**
- * What draining a node would do to the services on it now.
- */
-export type DrainPreview = {
-  /** Reads the person was refused; what they would show is left out. */
-  errors: Status[]
+  /** The `PodDisruptionBudget`s that select its pods and allow no disruption now. */
+  budgets: string[]
   /**
-   * How much of the pods on the other nodes were read. Unless `complete`, no service has the
-   * `interrupted` effect, and whether it stops is not known.
+   * The `PodDisruptionBudget`s of a pod that more than one selects. The eviction API answers
+   * `500` for it whatever they allow, so the drain does not finish until only one is left.
    */
-  podScan: PodScan
-  /** Each service a drain would move, the ones it hurts first. */
-  services: DrainedService[]
+  conflictingBudgets: string[]
+  /**
+   * A pod has an `emptyDir`, whose files go with the pod. `kubectl drain` refuses it without
+   * `--delete-emptydir-data`.
+   */
+  emptyDir: boolean
+  /** Its claims bound to a PersistentVolume that only this node has. */
+  localDisks: string[]
+  /** Its pods on the node, those being deleted included: `kubectl drain` waits for them. */
+  pods: string[]
+  /**
+   * What the pods run for. A `Pod` has no controller, so nothing creates it again, and
+   * `kubectl drain` refuses it without `--force`.
+   */
+  workload: NodeWorkload
 }
 
 /**
@@ -9332,19 +9442,6 @@ export type ExposedPort = {
 }
 
 /**
- * Falco's priority as falcosidekick maps it to a report severity.
- */
-export type FalcoSeverity = (typeof FalcoSeverity)[keyof typeof FalcoSeverity]
-
-export const FalcoSeverity = {
-  info: "info",
-  low: "low",
-  medium: "medium",
-  high: "high",
-  critical: "critical",
-} as const
-
-/**
  * One alert.
  */
 export type FalcoAlert = {
@@ -9359,11 +9456,16 @@ export type FalcoAlert = {
    */
   container?: string | null
   /**
-   * When it happened.
+   * How many times the report has it: the same rule, container and command.
+   * @minimum 0
+   */
+  count: number
+  /**
+   * When it happened, the last time.
    * @nullable
    */
   happenedAt?: string | null
-  /** The report result it was read from. */
+  /** The report result it was read from, the newest one. */
   origin: ObjectReference
   /** Falco's own sentence, with every field it names. */
   output: string
@@ -9372,6 +9474,8 @@ export type FalcoAlert = {
    * @nullable
    */
   pod?: string | null
+  /** Whether it happened in the last 7 days, or at a time that is not known. */
+  recent: boolean
   /** The rule that fired (`Terminal shell in container`). */
   rule: string
   /** How serious Falco's rule says it is. */
@@ -9383,6 +9487,7 @@ export type FalcoAlert = {
    * @nullable
    */
   user?: string | null
+  workload?: WorkloadRef | null
 }
 
 /**
@@ -9842,6 +9947,21 @@ export type GatewayView = {
 }
 
 /**
+ * How many objects of one kind a controller generates.
+ */
+export type GeneratedObjects = {
+  /**
+   * How many there are.
+   * @minimum 0
+   */
+  count: number
+  /** Their API group, empty for the core group. */
+  group: string
+  /** Their kind. */
+  kind: string
+}
+
+/**
  * The App, without its keys.
  */
 export type GitHubAppView = {
@@ -10193,6 +10313,17 @@ export type ImageUpdates = {
 }
 
 /**
+ * The address to read.
+ */
+export type InspectRepositoryRequest = {
+  /**
+   * `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
+   * `ssh://git@host/owner/repo.git`.
+   */
+  url: string
+}
+
+/**
  * The image to read.
  */
 export type InspectRequest = {
@@ -10338,6 +10469,22 @@ export type KindColumns = {
   /** The kind. */
   kind: string
 }
+
+/**
+ * A kind and its API group.
+ */
+export type KindRef = {
+  /** The API group, empty for the core group. */
+  group: string
+  /** The kind. */
+  kind: string
+}
+
+/**
+ * The JSON Schema of a kind: its `type`, `properties`, `required` and the other keywords at the
+ * top, and the schemas it refers to (`#/$defs/<name>`) in `$defs`.
+ */
+export type KindSchemaDocument = { [key: string]: unknown }
 
 /**
  * What set a machine up. An open set.
@@ -11305,9 +11452,9 @@ export type MaintenanceWarning =
       type: "podsLeft"
     }
   | {
-      type: "localVolumes"
-      /** What they run for. */
-      workloads: NodeWorkload[]
+      /** The claims, as `namespace/name`. */
+      disks: string[]
+      type: "localDisks"
     }
   | {
       type: "serversNotChecked"
@@ -11742,6 +11889,35 @@ export type NewBucketForm = {
 }
 
 /**
+ * A pod the scheduler finds no node for.
+ */
+export type WaitingPod = {
+  /** The message of its `PodScheduled` condition, as the scheduler wrote it. */
+  message: string
+  /** Its name. */
+  pod: string
+  /** What it runs for. */
+  workload: NodeWorkload
+}
+
+/**
+ * What is on a node, and what waits for one.
+ */
+export type NodeDrain = {
+  /** Reads the person was refused; what they would show is left out. */
+  errors: Status[]
+  /** Each service with a pod that a drain evicts, by namespace and name. */
+  services: DrainedService[]
+  /**
+   * While the node is cordoned, the pods of the whole cluster that the scheduler finds no node
+   * for. Empty for a node that takes new pods.
+   */
+  waiting: WaitingPod[]
+  /** Not every pod of the cluster was read, so more may wait than `waiting` has. */
+  waitingPartial: boolean
+}
+
+/**
  * What is wrong with a node, in the order it hurts.
  */
 export type NodeIssueKind = (typeof NodeIssueKind)[keyof typeof NodeIssueKind]
@@ -11903,9 +12079,9 @@ export type NodeView = {
   limits?: ResourceList | null
   memory?: MemorySplit | null
   /**
-   * The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
-   * mirrors, finished pods and those in `pinnedPods`); absent when pods, or the
-   * PersistentVolumes their claims use, cannot be listed.
+   * The pods placed here that `kubectl drain` moves (all but a DaemonSet's, static pods'
+   * mirrors and finished pods); absent when the pods cannot be listed, or not all of them were
+   * read.
    * @minimum 0
    * @nullable
    */
@@ -11916,13 +12092,6 @@ export type NodeView = {
   origin: ObjectReference
   /** The operating system image. */
   osImage: string
-  /**
-   * Pods maintenance leaves here because a volume they use is only on this node, not counted
-   * in `movablePods`; absent when `movablePods` is.
-   * @minimum 0
-   * @nullable
-   */
-  pinnedPods?: number | null
   /** Its kstatus readiness. */
   readiness: ObjectReadiness
   requests?: ResourceList | null
@@ -12061,134 +12230,6 @@ export type NodeServices = {
    */
   podScan: PodScan
   usageError?: Status | null
-}
-
-/**
- * What an apply did.
- */
-export type NodeShellApplied = {
-  /** Its namespace. */
-  namespace: string
-  /** Its node. */
-  node: string
-  /** The pod. */
-  pod: string
-}
-
-/**
- * The writes of a plan to apply.
- */
-export type NodeShellApply = {
-  /** The writes `plan` returned. */
-  writes: ClusterWrite[]
-}
-
-/**
- * A plan that opens a shell on a node or removes a shell pod.
- */
-export type NodeShellPlan = {
-  /** How long it runs at most, in seconds. */
-  deadlineSeconds: number
-  /**
-   * How long it waits for its first session, in seconds.
-   * @minimum 0
-   */
-  firstSessionSeconds: number
-  /** The image it runs. */
-  image: string
-  /** Its namespace. */
-  namespace: string
-  /** The node. */
-  node: string
-  /** `open` or `remove`. */
-  op: string
-  /**
-   * Who opens it (opened it, for a removal).
-   * @nullable
-   */
-  person?: string | null
-  /** The pod. */
-  pod: string
-  /** The writes, in order; `apply` takes them back unchanged. */
-  writes: ClusterWrite[]
-}
-
-/**
- * What to plan.
- */
-export type NodeShellPlanRequest =
-  | {
-      /** The node. */
-      node: string
-      op: "open"
-    }
-  | {
-      op: "remove"
-      /** The pod. */
-      pod: string
-    }
-
-/**
- * How a node shell pod is doing.
- */
-export type ShellPhase = (typeof ShellPhase)[keyof typeof ShellPhase]
-
-export const ShellPhase = {
-  starting: "starting",
-  running: "running",
-  ended: "ended",
-} as const
-
-/**
- * A node shell pod.
- */
-export type NodeShellView = {
-  /**
-   * When it was created.
-   * @nullable
-   */
-  createdAt?: string | null
-  /**
-   * The kubelet's message while starting.
-   * @nullable
-   */
-  message?: string | null
-  /** Whether the person asking opened it, so may enter it. */
-  mine: boolean
-  /** The pod. */
-  name: string
-  /** The node it runs on. */
-  node: string
-  /**
-   * Who opened it.
-   * @nullable
-   */
-  person?: string | null
-  /** How it is doing. */
-  phase: ShellPhase
-  /**
-   * The kubelet's reason: `ErrImagePull` while starting, `DeadlineExceeded` or `Completed`
-   * when ended.
-   * @nullable
-   */
-  reason?: string | null
-  /**
-   * When its deadline stops it.
-   * @nullable
-   */
-  stopsAt?: string | null
-}
-
-/**
- * The node shell pods.
- */
-export type NodeShells = {
-  /** How long a shell runs at most, in seconds. */
-  deadlineSeconds: number
-  /** The namespace the shells run in, never a project's. */
-  namespace: string
-  /** Oldest first. */
-  shells: NodeShellView[]
 }
 
 /**
@@ -12435,6 +12476,98 @@ export type ObjectList = {
 }
 
 /**
+ * How a workload uses a resource.
+ */
+export type RelationKind = (typeof RelationKind)[keyof typeof RelationKind]
+
+export const RelationKind = {
+  envReference: "envReference",
+  envImport: "envImport",
+  volume: "volume",
+  claimTemplate: "claimTemplate",
+  imagePullSecret: "imagePullSecret",
+  selector: "selector",
+  route: "route",
+  scaleTarget: "scaleTarget",
+  owner: "owner",
+  throughOwner: "throughOwner",
+  declared: "declared",
+} as const
+
+/**
+ * Whether the object a relation names exists.
+ */
+export type RelationTarget = (typeof RelationTarget)[keyof typeof RelationTarget]
+
+export const RelationTarget = {
+  found: "found",
+  missing: "missing",
+  unknown: "unknown",
+} as const
+
+/**
+ * A relation between two objects of a project, read from fields of `from`.
+ */
+export type ObjectRelation = {
+  /**
+   * The fields of `from`, or of [`ObjectRelation::held_by`]. Empty when `from`'s kind selects
+   * without a field.
+   */
+  fieldPaths: string[]
+  /** The object that holds the fields. */
+  from: LocalObjectRef
+  heldBy?: LocalObjectRef | null
+  /** How `from` relates to `to`. */
+  kind: RelationKind
+  /** Whether `to` exists. */
+  target: RelationTarget
+  /** The object they name or select. */
+  to: LocalObjectRef
+}
+
+/**
+ * The terminal to open.
+ */
+export type OpenTerminal =
+  | {
+      /**
+       * The container; the pod's default one when absent.
+       * @nullable
+       */
+      container?: string | null
+      /**
+       * The folder it starts in, an absolute path. Not for a debug container, which has files
+       * of its own.
+       * @nullable
+       */
+      folder?: string | null
+      op: "container"
+      /** The pod. */
+      pod: string
+      /** The project's namespace. */
+      project: string
+    }
+  | {
+      /** The database. */
+      name: string
+      op: "database"
+      /**
+       * The member; the one that takes writes when absent.
+       * @nullable
+       */
+      pod?: string | null
+      /** The project's namespace. */
+      project: string
+      /** The provider, as the list of databases has it. */
+      provider: string
+    }
+  | {
+      /** The node. */
+      node: string
+      op: "server"
+    }
+
+/**
  * An object that belongs to no service, database or volume.
  */
 export type OtherResource = {
@@ -12526,7 +12659,129 @@ export type PageServer = {
 }
 
 /**
- * The Other resources of a project.
+ * What a project's objects belong to.
+ */
+export type PlacementRootKind = (typeof PlacementRootKind)[keyof typeof PlacementRootKind]
+
+export const PlacementRootKind = {
+  service: "service",
+  database: "database",
+  objectStore: "objectStore",
+  volume: "volume",
+  owner: "owner",
+} as const
+
+/**
+ * One thing an object belongs to, and the relation that puts it there.
+ */
+export type PlacementRoot = {
+  /** What it is. */
+  kind: PlacementRootKind
+  /** Its object. */
+  object: LocalObjectRef
+  rule?: RelationKind | null
+  through?: LocalObjectRef | null
+}
+
+/**
+ * Why an object belongs to nothing.
+ */
+export type UnplacedReason =
+  | {
+      type: "notReferenced"
+    }
+  | {
+      type: "namesNothing"
+    }
+  | {
+      /**
+       * The selector's field path; absent when its kind selects without one.
+       * @nullable
+       */
+      fieldPath?: string | null
+      type: "selectsNothing"
+    }
+  | {
+      /** The field that names it. */
+      fieldPath: string
+      /** The object it names. */
+      object: LocalObjectRef
+      type: "missing"
+    }
+  | {
+      /** That object. */
+      object: LocalObjectRef
+      type: "onlyTiedTo"
+    }
+  | {
+      /** The field that names it. */
+      fieldPath: string
+      /** The object it names. */
+      object: LocalObjectRef
+      type: "unreadParent"
+    }
+  | {
+      /** The kinds. */
+      kinds: KindRef[]
+      type: "unreadKinds"
+    }
+
+/**
+ * A relation that would tie an object to another.
+ */
+export type PlacementTie = {
+  /**
+   * The object's own field that makes it; absent when the field is in the other object.
+   * @nullable
+   */
+  fieldPath?: string | null
+  /** The relation. */
+  kind: RelationKind
+}
+
+/**
+ * Why an object has no place, and what would give it one.
+ */
+export type Unplaced = {
+  /** Why. */
+  reason: UnplacedReason
+  /** The relations that would give it a place. */
+  tiedBy: PlacementTie[]
+}
+
+/**
+ * An object of a project and what it belongs to.
+ */
+export type PlacedObject = {
+  /** Its `apiVersion`. */
+  apiVersion: string
+  /**
+   * `metadata.creationTimestamp`; absent for an object that was not read.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** The objects its controller generates, by kind. */
+  generated?: GeneratedObjects[]
+  madeBy?: LocalObjectRef | null
+  /** The object. */
+  object: LocalObjectRef
+  /**
+   * Its plural resource name (`deployments`); absent when the cluster does not serve its kind.
+   * @nullable
+   */
+  resource?: string | null
+  /** What it belongs to: several for a shared object, itself for a root such as a service. */
+  roots: PlacementRoot[]
+  unplaced?: Unplaced | null
+  /**
+   * Another object names it as its owner, but it could not be read: it is gone, or the person
+   * may not read it.
+   */
+  unread?: boolean
+}
+
+/**
+ * The objects of a project: what each belongs to, how they relate, and which belong to nothing.
  */
 export type ProjectPlacement = {
   /**
@@ -12534,12 +12789,22 @@ export type ProjectPlacement = {
    * was not read as a Table has none.
    */
   columns: KindColumns[]
+  /**
+   * Every object of the project, in object order. Generated objects are left out and counted
+   * in [`PlacedObject::generated`] of the object that makes them.
+   */
+  objects: PlacedObject[]
   /** The objects that belong to no root, in object order. */
   other: OtherResource[]
+  /**
+   * The relations between the objects, each once, in the order of the object that holds the
+   * field.
+   */
+  relations: ObjectRelation[]
 }
 
 /**
- * A project's Other resources.
+ * A project's objects, their relations, and its Other resources.
  */
 export type PlacementDocument = ProjectPlacement & {
   /** The kinds the person could not read; their objects are missing. */
@@ -12587,7 +12852,8 @@ export type PlannedObject = {
    */
   beforeYaml?: string | null
   /**
-   * For an object a `create` makes, the index of that change in the request.
+   * For an object a `create` makes or an `edit` writes, the index of that change in the
+   * request.
    * @minimum 0
    * @nullable
    */
@@ -12789,6 +13055,25 @@ export type PlanResponse = Plan & {
   preview: Preview
   /** How much the asked changes can hurt, which decides how they are confirmed. */
   risk: Risk
+}
+
+/**
+ * A setting of a pod template that a level does not allow.
+ */
+export type PodSecuritySetting = {
+  /**
+   * The container that has it; absent for a setting of the pod.
+   * @nullable
+   */
+  container?: string | null
+  /** Its field, as the YAML names it, without `securityContext` (`capabilities.add`). */
+  field: string
+  /**
+   * Its value, the volume's name for a volume; absent when the level requires the field and
+   * it is not set.
+   * @nullable
+   */
+  value?: string | null
 }
 
 export type PodTemplatesItem = {
@@ -13141,6 +13426,8 @@ export type Service = WorkloadSummary & {
    * @nullable
    */
   appName?: string | null
+  /** The settings that break the `restricted` level, when it has no `podSecurity`. */
+  breaksRestricted?: PodSecuritySetting[]
   configReload?: ConfigReload | null
   /** Its regular containers, then its init containers. */
   containers: Container[]
@@ -14695,9 +14982,11 @@ export type RuntimeAlerts = {
    * alerts are not known.
    */
   errors: Status[]
+  /** The report holds as many alerts as it keeps, so older ones can be gone. */
+  full: boolean
   /**
-   * Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
-   * Falco), so older ones may be gone.
+   * Newest first, each once. A report keeps its newest alerts only (100 when Zeabur Catalog
+   * installs Falco), so older ones may be gone.
    */
   items: FalcoAlert[]
 }
@@ -15461,6 +15750,51 @@ export type TerminalAccessRequest = {
 }
 
 /**
+ * Why the person gets a command.
+ */
+export type WhyCommand = (typeof WhyCommand)[keyof typeof WhyCommand]
+
+export const WhyCommand = {
+  browser: "browser",
+  noKubectl: "noKubectl",
+  noTerminal: "noTerminal",
+  notStarted: "notStarted",
+} as const
+
+/**
+ * What became of it.
+ */
+export type TerminalOpened =
+  | {
+      /** The image has no shell, so it is in a debug container. */
+      debug: boolean
+      /**
+       * The hours it lasts at most, for a server's.
+       * @minimum 0
+       * @nullable
+       */
+      limitHours?: number | null
+      /**
+       * The app the person chose is not installed any more. Another one opened.
+       * @nullable
+       */
+      missingApp?: string | null
+      type: "opened"
+    }
+  | {
+      /** The command, for a shell. */
+      command: string
+      /**
+       * What the computer said, for `notStarted`.
+       * @nullable
+       */
+      said?: string | null
+      type: "command"
+      /** Why it was not opened. */
+      why: WhyCommand
+    }
+
+/**
  * One thing that happened.
  */
 export type TimelineEntry = {
@@ -15680,7 +16014,8 @@ export type Upgrades = {
    */
   minor?: string | null
   /**
-   * The next minor's build a Plan resolved (upgrade one minor at a time); absent otherwise.
+   * The next minor's build a Plan resolved, or the next minor alone (`v1.35`) when the Plan is
+   * further ahead (upgrade one minor at a time); absent otherwise.
    * @nullable
    */
   nextMinor?: string | null
@@ -16090,12 +16425,9 @@ export type GetTemplateReadmeParams = {
   language?: ReadmeLanguage
 }
 
-export type InspectGitRepositoryParams = {
-  /**
-   * `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
-   * `ssh://git@host/owner/repo.git`.
-   */
-  url: string
+export type OpenClusterToolsTerminalParams = {
+  /** The server whose own shell opens, in place of the pod's. */
+  node?: string
 }
 
 export type UploadBuildSourceParams = {
@@ -16105,8 +16437,8 @@ export type UploadBuildSourceParams = {
 
 export type ListProjectEventsParams = {
   /**
-   * Only events about this object, as `<kind>/<name>` (`pod/web-1`, `Deployment/web`; the
-   * kind in any case).
+   * Only events about these objects, each as `<kind>/<name>`, separated by commas
+   * (`Deployment/web,pod/web-1`; the kind in any case).
    */
   regarding?: string
   /**
@@ -16966,7 +17298,7 @@ export const getListClusterGapsUrl = () => {
 /**
  * @summary What the cluster itself is missing, apart from any project: an IngressClass served by a
 retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
-Catalog that every pod can query.
+Catalog that every pod can query or whose NetworkPolicy is not the one Zeabur writes.
  */
 export const listClusterGaps = async (
   options?: Parameters<typeof zeaburFetch>[1],
@@ -17083,7 +17415,8 @@ export const getStartGitHubAppManifestUrl = () => {
 /**
  * @summary Starts GitHub's manifest flow: a `state` sealed for the person, valid for an hour, and the
 page that sends the manifest to GitHub. Writes nothing. A person who may not write Builder's
-Secret is refused here, before GitHub makes an App that Zeabur could not store.
+Secret, and a cluster without Zeabur Builder, are refused here, before GitHub makes an App
+that Zeabur could not store.
  */
 export const startGitHubAppManifest = async (
   gitHubManifestRequest: GitHubManifestRequest,
@@ -17147,80 +17480,6 @@ export const getClusterIssuers = async (
   })
 }
 
-export const getGetNodeShellsUrl = () => {
-  return `/api/v1/cluster/node-shells`
-}
-
-/**
- * @summary The node shell pods, oldest first; cluster administrators only.
- */
-export const getNodeShells = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<NodeShells> => {
-  return zeaburFetch<NodeShells>(getGetNodeShellsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getApplyNodeShellUrl = () => {
-  return `/api/v1/cluster/node-shells/apply`
-}
-
-/**
- * @summary Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
-makes, then sends them.
- */
-export const applyNodeShell = async (
-  nodeShellApply: NodeShellApply,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<NodeShellApplied> => {
-  return zeaburFetch<NodeShellApplied>(getApplyNodeShellUrl(), {
-    ...options,
-    ...jsonRequestOptions("POST", nodeShellApply, options?.headers),
-  })
-}
-
-export const getPlanNodeShellUrl = () => {
-  return `/api/v1/cluster/node-shells/plan`
-}
-
-/**
- * @summary Works out what opening a shell on a node, or removing a shell pod, writes; writes nothing.
-Refused (`403`, `denied` naming `*` on `*`) unless the person may do everything everywhere.
- */
-export const planNodeShell = async (
-  nodeShellPlanRequest: NodeShellPlanRequest,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<NodeShellPlan> => {
-  return zeaburFetch<NodeShellPlan>(getPlanNodeShellUrl(), {
-    ...options,
-    ...jsonRequestOptions("POST", nodeShellPlanRequest, options?.headers),
-  })
-}
-
-export const getOpenNodeShellTerminalUrl = (pod: string) => {
-  return `/api/v1/cluster/node-shells/${encodeURIComponent(String(pod))}/terminal`
-}
-
-/**
- * The same protocol as `…/pods/{pod}/exec` (`ClientFrame`, `ServerFrame`, close code `4001`);
- * `ready` names the container `shell`. Failures arrive as an `error` frame: someone who may not do
- * everything everywhere, or may not `create` `pods/exec` in the namespace (`403`), a pod that is
- * not a node shell the person opened (`404`), one not running or already open in another terminal
- * (`409`): one terminal per shell. When the terminal closes, Zeabur deletes the pod at once.
- * @summary The shell in a node shell pod the person opened, over a WebSocket.
- */
-export const openNodeShellTerminal = async (
-  pod: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<unknown> => {
-  return zeaburFetch<unknown>(getOpenNodeShellTerminalUrl(pod), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getListNodesUrl = () => {
   return `/api/v1/cluster/nodes`
 }
@@ -17261,19 +17520,19 @@ export const checkClusterNodes = async (
   })
 }
 
-export const getPreviewNodeDrainUrl = (node: string) => {
+export const getGetNodeDrainUrl = (node: string) => {
   return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/drain`
 }
 
 /**
- * @summary What draining the node would do to each service on it: which one stops, waits or cannot start
-elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
+ * @summary The services a drain of the node would move, with what is only on this node, and the pods that
+wait for a node while it is cordoned. Reads only; refused reads are in `errors`.
  */
-export const previewNodeDrain = async (
+export const getNodeDrain = async (
   node: string,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<DrainPreview> => {
-  return zeaburFetch<DrainPreview>(getPreviewNodeDrainUrl(node), {
+): Promise<NodeDrain> => {
+  return zeaburFetch<NodeDrain>(getGetNodeDrainUrl(node), {
     ...options,
     method: "GET",
   })
@@ -17636,6 +17895,23 @@ export const planS3Destinations = async (
   })
 }
 
+export const getGetClusterSecurityUrl = () => {
+  return `/api/v1/cluster/security`
+}
+
+/**
+ * @summary The services of the cluster with a finding in their images or in what they did, the most serious
+first, read as the person.
+ */
+export const getClusterSecurity = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ClusterSecurity> => {
+  return zeaburFetch<ClusterSecurity>(getGetClusterSecurityUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getApplyStoreFenceUrl = (name: string) => {
   return `/api/v1/cluster/store-fences/${encodeURIComponent(String(name))}/apply`
 }
@@ -17809,21 +18085,38 @@ export const deleteClusterTools = async (
   })
 }
 
-export const getOpenClusterToolsTerminalUrl = (name: string) => {
-  return `/api/v1/cluster/tools/${encodeURIComponent(String(name))}/terminal`
+export const getOpenClusterToolsTerminalUrl = (
+  name: string,
+  params?: OpenClusterToolsTerminalParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/cluster/tools/${encodeURIComponent(String(name))}/terminal?${stringifiedParams}`
+    : `/api/v1/cluster/tools/${encodeURIComponent(String(name))}/terminal`
 }
 
 /**
  * @summary A terminal in a cluster tools pod of the person's, over a WebSocket: the project tools
 terminal's protocol and credential (see the `tools` module), with `kubectl` starting in
 namespace `default`. Failures arrive as an `error` frame, as there, and `403` for
-anyone who may not do everything everywhere.
+anyone who may not do everything everywhere. With `node`, it opens the server's own shell
+instead, made by `kubectl debug` in this pod.
  */
 export const openClusterToolsTerminal = async (
   name: string,
+  params?: OpenClusterToolsTerminalParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
-  return zeaburFetch<unknown>(getOpenClusterToolsTerminalUrl(name), {
+  return zeaburFetch<unknown>(getOpenClusterToolsTerminalUrl(name, params), {
     ...options,
     method: "GET",
   })
@@ -17871,22 +18164,6 @@ export const getClusterUsage = async (
   })
 }
 
-export const getGetClusterVulnerabilitiesUrl = () => {
-  return `/api/v1/cluster/vulnerabilities`
-}
-
-/**
- * @summary How many findings each service's images have, the most serious first, read as the person.
- */
-export const getClusterVulnerabilities = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ClusterVulnerabilities> => {
-  return zeaburFetch<ClusterVulnerabilities>(getGetClusterVulnerabilitiesUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetZeaburUrl = () => {
   return `/api/v1/cluster/zeabur`
 }
@@ -17922,20 +18199,8 @@ export const getZeaburUpgrade = async (
   })
 }
 
-export const getInspectGitRepositoryUrl = (params: InspectGitRepositoryParams) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/git/repository?${stringifiedParams}`
-    : `/api/v1/git/repository`
+export const getInspectGitRepositoryUrl = () => {
+  return `/api/v1/git/repository`
 }
 
 /**
@@ -17944,12 +18209,12 @@ an access token for it needs. Nothing is fetched; `422` for an address Zeabur Bu
 take.
  */
 export const inspectGitRepository = async (
-  params: InspectGitRepositoryParams,
+  inspectRepositoryRequest: InspectRepositoryRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<GitRepository> => {
-  return zeaburFetch<GitRepository>(getInspectGitRepositoryUrl(params), {
+  return zeaburFetch<GitRepository>(getInspectGitRepositoryUrl(), {
     ...options,
-    method: "GET",
+    ...jsonRequestOptions("POST", inspectRepositoryRequest, options?.headers),
   })
 }
 
@@ -19460,7 +19725,8 @@ export const getGetProjectPlacementUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary The custom objects of a project that belong to no service, database or volume.
+ * @summary What each object of a project belongs to, the relations between the objects, and the custom
+objects that belong to nothing.
  */
 export const getProjectPlacement = async (
   project: ProjectName,
@@ -20878,6 +21144,25 @@ export const getVolumeUsers = async (
   })
 }
 
+export const getGetKindSchemaUrl = (group: string, version: string, kind: string) => {
+  return `/api/v1/schemas/${encodeURIComponent(String(group))}/${encodeURIComponent(String(version))}/${encodeURIComponent(String(kind))}`
+}
+
+/**
+ * @summary The JSON Schema of one kind, as the cluster describes it.
+ */
+export const getKindSchema = async (
+  group: string,
+  version: string,
+  kind: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<KindSchemaDocument> => {
+  return zeaburFetch<KindSchemaDocument>(getGetKindSchemaUrl(group, version, kind), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetSessionUrl = () => {
   return `/api/v1/session`
 }
@@ -21077,6 +21362,23 @@ export const setSignInSetting = async (
   return zeaburFetch<SignInSetting>(getSetSignInSettingUrl(), {
     ...options,
     ...jsonRequestOptions("PUT", signInChange, options?.headers),
+  })
+}
+
+export const getOpenTerminalUrl = () => {
+  return `/api/v1/terminals`
+}
+
+/**
+ * @summary Opens a terminal in the person's own terminal app, or answers the command to run.
+ */
+export const openTerminal = async (
+  openTerminalBody: OpenTerminal,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TerminalOpened> => {
+  return zeaburFetch<TerminalOpened>(getOpenTerminalUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", openTerminalBody, options?.headers),
   })
 }
 

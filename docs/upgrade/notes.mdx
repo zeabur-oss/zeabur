@@ -161,6 +161,8 @@ Some objects from v0.3 stay in the cluster. Delete the ones you have:
   kubectl -n <project> delete secret <secret>
   ```
 
+Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
+
 ## v0.3.0 → v0.3.2
 
 Only for a cluster with Zeabur Builder. Upgrade Zeabur Builder to 0.3.0 right after you upgrade Zeabur OSS. Until then, folder uploads fail with "Zeabur cannot reach the registry: invalid peer certificate: UnknownIssuer", and the image form cannot read built images. Deploys from Git keep working.

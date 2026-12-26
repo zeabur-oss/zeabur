@@ -159,8 +159,8 @@ impl DevCluster {
 
     /// Prints what a failed wait in `namespace` leaves no other trace of, since the cluster is
     /// deleted when a CI job ends: the pods, the events, the description and log tail of each
-    /// pod that is not Ready, and the node's k3s and containerd logs with the host's memory and
-    /// disk, for a pod sandbox that never starts.
+    /// pod that is not Ready, and the node's k3s and containerd logs with the host's processes,
+    /// memory and disk, for a pod sandbox that never starts.
     fn diagnose(&self, namespace: &str) {
         self.cmd("docker", QUICK)
             .args(["logs", "--tail=200", cluster::NODE])
@@ -168,6 +168,16 @@ impl DevCluster {
         self.cmd("docker", QUICK)
             .args(["exec", cluster::NODE, "tail", "-n", "200"])
             .arg("/var/lib/rancher/k3s/agent/containerd/containerd.log")
+            .report();
+        // Only root reads what another user's process waits for.
+        self.cmd("sudo", QUICK)
+            .args([
+                "-n",
+                "ps",
+                "-ww",
+                "-eo",
+                "pid,ppid,stat,etime,wchan:32,args",
+            ])
             .report();
         self.cmd("free", QUICK).arg("-m").report();
         self.cmd("df", QUICK).args(["-h", "/"]).report();
@@ -363,21 +373,23 @@ fn pull_chart(dev: &DevCluster, chart: &str, args: &[&str], dir: &Path) -> Resul
 }
 
 /// Deletes the cluster, its volume, the images it tagged and its state, but not the checkouts.
+/// It stops at the first deletion that fails and keeps the state, so that it can run again; each
+/// tool answers 0 for what is already gone.
 pub(crate) fn down() -> Result<(), String> {
     let dev = DevCluster::new();
     dev.cmd("k3d", INSTALL)
         .args(["cluster", "delete", cluster::NAME])
-        .attempt();
+        .quiet()?;
     dev.cmd("docker", INSTALL)
         .args(["volume", "rm", "-f", cluster::AUTHN_VOLUME])
-        .attempt();
+        .quiet()?;
     if let Ok(images) = fs::read_to_string(dev.state.join("images")) {
         let images: Vec<&str> = images.lines().filter(|line| !line.is_empty()).collect();
         if !images.is_empty() {
             dev.cmd("docker", INSTALL)
                 .args(["image", "rm", "-f"])
                 .args(images)
-                .attempt();
+                .quiet()?;
         }
     }
     for name in [

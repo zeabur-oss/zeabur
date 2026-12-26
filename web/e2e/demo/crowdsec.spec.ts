@@ -3,9 +3,8 @@ import type { Page } from "@playwright/test"
 import { expect, test } from "../fixtures"
 
 async function open(page: Page) {
-  await page.goto("/cluster/components")
-  await page.getByRole("button", { name: "CrowdSec", exact: true }).click()
-  return page.getByRole("dialog", { name: "CrowdSec" })
+  await page.goto("/cluster/security")
+  return page.getByRole("region", { name: "Block attacks" })
 }
 
 test("a blocked visitor is found with the reason and let through", async ({ page }) => {
@@ -14,16 +13,17 @@ test("a blocked visitor is found with the reason and let through", async ({ page
     asked.push(route.request().postDataJSON())
     return route.fulfill({ status: 204 })
   })
-  const drawer = await open(page)
-  await expect(drawer).toContainText("Attackers are blocked")
-  await drawer.getByRole("searchbox", { name: "Search addresses or reasons" }).fill("198.51.100.7")
-  await expect(drawer).toContainText("Tried many passwords (http-bf-wordpress_bf)")
-  await drawer.getByRole("button", { name: "Unblock 198.51.100.7" }).click()
+  const attacks = await open(page)
+  await attacks.getByRole("searchbox", { name: "Search addresses or reasons" }).fill("198.51.100.7")
+  await expect(attacks).toContainText("Tried many passwords (http-bf-wordpress_bf)")
+  await attacks.getByRole("button", { name: "Unblock 198.51.100.7" }).click()
   const question = page.getByRole("dialog", { name: "Unblock 198.51.100.7" })
   await question.getByRole("textbox", { name: "Note" }).fill("Our office")
   await question.getByRole("button", { name: "Unblock", exact: true }).click()
   await expect(question).toBeHidden()
-  await expect(drawer).toContainText("No blocked address matches.")
+  await expect(attacks).toContainText("No blocked addresses match")
+  await attacks.getByRole("button", { name: "Clear search" }).click()
+  await expect(attacks).toContainText("203.0.113.24")
   expect(asked).toEqual([{ address: "198.51.100.7", comment: "Our office" }])
 })
 
@@ -45,9 +45,29 @@ test("a person who may not run commands in CrowdSec sees that, not an empty list
       },
     }),
   )
-  const drawer = await open(page)
-  await expect(drawer.getByRole("region", { name: "Blocked now" })).toContainText(
-    "This needs more rights.",
+  const attacks = await open(page)
+  await expect(attacks).toContainText("This needs more rights.")
+  await expect(attacks).not.toContainText("No address is blocked right now.")
+})
+
+test("it says on how many servers CrowdSec did not answer", async ({ page }) => {
+  await page.route("**/api/v1/cluster/components/crowdsec/state", async (route) => {
+    const response = await route.fetch()
+    const reading = { state: "unknown", lines: 0, nodes: 13, answered: 12 }
+    await route.fulfill({ response, json: { ...(await response.json()), reading } })
+  })
+  await expect(await open(page)).toContainText("CrowdSec answered on only 12 of 13 servers.")
+})
+
+test("an address stays in the list when it could not be unblocked", async ({ page }) => {
+  await page.route("**/api/v1/cluster/components/crowdsec/allow", (route) =>
+    route.fulfill({ status: 503, body: "" }),
   )
-  await expect(drawer).not.toContainText("No address is blocked right now.")
+  const attacks = await open(page)
+  await attacks.getByRole("button", { name: "Unblock 203.0.113.24" }).click()
+  const question = page.getByRole("dialog", { name: "Unblock 203.0.113.24" })
+  await question.getByRole("button", { name: "Unblock", exact: true }).click()
+  await expect(question.getByRole("alert")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(attacks).toContainText("203.0.113.24")
 })

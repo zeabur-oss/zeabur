@@ -35,7 +35,7 @@ mod mac {
     use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu, SubmenuBuilder};
     use tauri::{AppHandle, Manager, WebviewWindow, Wry};
 
-    use crate::{chrome, output, update};
+    use crate::{chrome, output, terminal, update};
 
     /// Every word in the menu bar (`desktop.menu.*` in `web/src/i18n`).
     #[derive(Debug, Deserialize)]
@@ -43,6 +43,7 @@ mod mac {
     pub(crate) struct MenuLabels {
         about: String,
         check_updates: String,
+        settings: String,
         services: String,
         hide: String,
         hide_others: String,
@@ -94,6 +95,14 @@ mod mac {
                 &l.check_updates,
                 true,
                 None::<&str>,
+            )?)
+            .separator()
+            .item(&MenuItem::with_id(
+                app,
+                "settings",
+                &l.settings,
+                true,
+                Some("CmdOrCtrl+,"),
             )?)
             .separator()
             .item(&PredefinedMenuItem::services(app, Some(&l.services))?)
@@ -201,6 +210,7 @@ mod mac {
                 }
             }
             "check-updates" => update::check_from_menu(app),
+            "settings" => terminal::settings_from_menu(app),
             "docs" => {
                 let url = DOCS.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 if url.starts_with("https://oss.zeabur.com/")

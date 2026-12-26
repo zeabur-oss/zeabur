@@ -127,6 +127,147 @@ async fn services_reach_the_databases_an_operator_makes() {
     );
 }
 
+/// Given addresses with a database number or options, when an operator makes the databases, then
+/// the new addresses have them too.
+#[tokio::test]
+async fn an_address_keeps_its_database_number_and_its_options() {
+    let file = r#"
+services:
+  web:
+    image: ghcr.io/acme/web:1.4
+    environment:
+      QUEUE_URL: redis://cache:6379/1
+      CACHE_URL: redis://cache:6379/2?protocol=3&prefix=a$$b
+      DATABASE_URL: postgres://acme:s3cret@db/acme?schema=shop
+      MYSQL_URL: mysql://acme:s3cret@sql:3306/acme?charset=utf8mb4
+  db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: acme, POSTGRES_PASSWORD: s3cret}
+  sql: {image: "mariadb:11", environment: {MARIADB_USER: acme, MARIADB_PASSWORD: s3cret}}
+  cache: {image: "valkey/valkey:8"}
+"#;
+    let changes = opened(file, &["cache", "db", "sql"], &json!({}))
+        .await
+        .unwrap();
+    let web = image(&changes, "web");
+    let variables = web["variables"].as_array().unwrap();
+    let of = |name: &str| variables.iter().find(|v| v["name"] == name).unwrap();
+    assert_eq!(
+        of("QUEUE_URL")["value"],
+        "redis://:$(QUEUE_REDIS_PASSWORD)@cache.shop.svc:6379/1"
+    );
+    // Kubernetes reads `$$` as `$`.
+    assert_eq!(
+        of("CACHE_URL")["value"],
+        "redis://:$(CACHE_REDIS_PASSWORD)@cache.shop.svc:6379/2?protocol=3&prefix=a$$b"
+    );
+    assert_eq!(
+        *of("POSTGRES_URI"),
+        from_secret("POSTGRES_URI", "db-app", "uri")
+    );
+    assert_eq!(
+        *of("DATABASE_URL"),
+        json!({"name": "DATABASE_URL", "expands": true, "value": "$(POSTGRES_URI)?schema=shop"})
+    );
+    let mysql = of("MYSQL_URL")["value"].as_str().unwrap();
+    assert!(mysql.ends_with("?charset=utf8mb4"), "{mysql}");
+}
+
+/// Given variables of the service's own with the names that Zeabur would add, when an operator
+/// makes the databases, then those variables stay as written and the new addresses read others.
+#[tokio::test]
+async fn an_added_variable_never_takes_the_place_of_one_in_the_file() {
+    let file = r#"
+services:
+  web:
+    image: ghcr.io/acme/web:1.4
+    environment:
+      DATABASE_URL: postgres://acme:s3cret@db/acme?schema=shop
+      POSTGRES_URI: postgres://reports.example.org/reports
+      REDIS_URL: redis://cache:6379
+      REDIS_PASSWORD: of-another-server
+  db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: acme, POSTGRES_PASSWORD: s3cret}
+  cache: {image: "valkey/valkey:8"}
+"#;
+    let changes = opened(file, &["cache", "db"], &json!({})).await.unwrap();
+    let web = image(&changes, "web");
+    let variables = web["variables"].as_array().unwrap();
+    let of = |name: &str| variables.iter().find(|v| v["name"] == name).unwrap();
+    assert_eq!(
+        of("POSTGRES_URI")["value"],
+        "postgres://reports.example.org/reports"
+    );
+    assert_eq!(of("REDIS_PASSWORD")["value"], "of-another-server");
+    assert_eq!(
+        *of("POSTGRES_URI_2"),
+        from_secret("POSTGRES_URI_2", "db-app", "uri")
+    );
+    assert_eq!(of("DATABASE_URL")["value"], "$(POSTGRES_URI_2)?schema=shop");
+    assert_eq!(
+        of("REDIS_URL")["value"],
+        "redis://:$(REDIS_PASSWORD_2)@cache.shop.svc:6379"
+    );
+}
+
+/// Given two addresses whose names differ only in their end, when they lead to two databases, then
+/// each reads the Secret of its own.
+#[tokio::test]
+async fn two_databases_never_share_an_added_variable() {
+    let file = r"
+services:
+  web:
+    image: ghcr.io/acme/web:1.4
+    environment:
+      DB_URI: postgres://acme:s3cret@db/acme?schema=shop
+      DB_URL: postgres://acme:s3cret@reports/acme?schema=all
+  db:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: acme, POSTGRES_PASSWORD: s3cret}
+  reports:
+    image: postgres:16-alpine
+    environment: {POSTGRES_USER: acme, POSTGRES_PASSWORD: s3cret}
+";
+    let changes = opened(file, &["db", "reports"], &json!({})).await.unwrap();
+    assert_eq!(
+        image(&changes, "web")["variables"],
+        json!([
+            from_secret("DB_URI_POSTGRES_URI", "db-app", "uri"),
+            {"name": "DB_URI", "expands": true, "value": "$(DB_URI_POSTGRES_URI)?schema=shop"},
+            from_secret("DB_URL_POSTGRES_URI", "reports-app", "uri"),
+            {"name": "DB_URL", "expands": true, "value": "$(DB_URL_POSTGRES_URI)?schema=all"},
+        ])
+    );
+}
+
+/// Given an empty `REDIS_PASSWORD` in the file, when an operator makes the database with a
+/// password, then the service gets that password, before the address that reads it.
+#[tokio::test]
+async fn an_empty_password_gives_way_to_the_generated_one() {
+    let file = r#"
+services:
+  web:
+    image: ghcr.io/acme/web:1.4
+    environment:
+      - REDIS_PASSWORD=
+      - REDIS_URL=redis://cache:6379
+      - EMPTY=
+  cache: {image: "valkey/valkey:8"}
+"#;
+    let changes = opened(file, &["cache"], &json!({})).await.unwrap();
+    let web = image(&changes, "web");
+    assert_eq!(
+        web["variables"],
+        json!([
+            from_secret("REDIS_PASSWORD", "cache-auth", "password"),
+            {"name": "REDIS_URL", "expands": true,
+                "value": "redis://:$(REDIS_PASSWORD)@cache.shop.svc:6379"},
+            {"name": "EMPTY", "value": ""},
+        ])
+    );
+}
+
 #[tokio::test]
 async fn a_database_kept_as_its_image_has_its_usual_port_and_its_volume() {
     let changes = opened(SHOP, &[], &json!({})).await.unwrap();
@@ -241,6 +382,8 @@ fn the_form_reads_what_an_operator_would_make() {
     assert!(postgres.storage.ends_with("Gi"));
     assert_eq!(postgres.version, None);
     assert_eq!(of("postgres:16.4", 1).version, None);
+    assert_eq!(of("postgres:16-alpine", 1).version, None);
+    assert_eq!(of("postgres:16.4-bookworm", 1).version, None);
     assert!(of("postgres:9", 1).version.is_some());
     assert!(of("valkey/valkey:8", 1).version.is_some());
     // MOCO and MongoDB need a majority; the others have one member on any cluster.

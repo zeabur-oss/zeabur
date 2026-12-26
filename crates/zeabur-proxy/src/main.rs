@@ -58,8 +58,6 @@ struct Args {
 const REVIEW_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long an access review's answer is reused.
 const REVIEW_CACHE: Duration = Duration::from_secs(10);
-/// How long a backend may take to answer.
-const BACKEND_TIMEOUT: Duration = Duration::from_secs(30);
 /// The most bytes one answer may have.
 const MAX_BYTES: u64 = 16 << 20;
 
@@ -163,7 +161,7 @@ fn backend<L>(
             Ok(Some(BackendConfig {
                 url,
                 limits,
-                timeout: BACKEND_TIMEOUT,
+                timeout: server::EXCHANGE_TIME,
                 max_bytes: MAX_BYTES,
             }))
         }

@@ -11,7 +11,7 @@ use zeabur_model::Status;
 
 use crate::backups::{Outcome, Run};
 use crate::database_backups::Time;
-use crate::databases::{Database, Engine, RecoveryWindow};
+use crate::databases::{ArchiveBreak, Database, Engine, RecoveryWindow};
 
 /// A PostgreSQL backup still running after this long has stalled: CloudNativePG starts no other
 /// backup of the cluster until it ends.
@@ -51,14 +51,17 @@ pub enum BackupState {
 pub struct Standing {
     /// Whether it is still being backed up.
     pub state: BackupState,
-    /// The newest time its data can be restored to; absent when it cannot be restored, or that is
-    /// not known.
+    /// The newest time its data can be restored to: the end of its log when any time can, else the
+    /// newest backup. Absent when it cannot be restored, or that is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restorable_to: Option<Timestamp>,
     /// Any time from this one to `restorable_to` can be restored; absent when only the times of
     /// backups can.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub any_time_from: Option<Timestamp>,
+    /// Why a time may not be reachable, for the times before its `completeFrom`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_break: Option<ArchiveBreak>,
     /// Nothing records where the backups that these times need are. A restore finds them only when
     /// the database still keeps its backups there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -222,16 +225,10 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     let newest = read()
         .filter(|r| stored && r.outcome == Outcome::Succeeded && r.restore_from.is_some())
         .find_map(Run::time);
-    let window = backups
-        .recovery_window
-        .as_ref()
-        .filter(|_| stored)
-        .and_then(|w| any_time(w, now));
-    let any_time_location_unknown = window.is_some()
-        && backups
-            .recovery_window
-            .as_ref()
-            .is_some_and(|w| w.location_unknown);
+    let recovery_window = backups.recovery_window.as_ref().filter(|_| stored);
+    let window = recovery_window.and_then(|w| any_time(w, now));
+    let any_time_location_unknown =
+        window.is_some() && recovery_window.is_some_and(|w| w.location_unknown);
     let finished = read().find(|r| r.outcome != Outcome::Running);
     let stalled = stalled(database.engine, &backups.runs, now);
     let active: Vec<_> = backups
@@ -275,8 +272,11 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     };
     Standing {
         state,
-        restorable_to: window.map(|(_, to)| to).max(newest),
+        restorable_to: window.map(|(_, to)| to).or(newest),
         any_time_from: window.map(|(from, _)| from),
+        archive_break: recovery_window
+            .filter(|_| window.is_some())
+            .and_then(|w| w.archive_break),
         any_time_location_unknown,
         next_at: active
             .iter()
@@ -421,6 +421,7 @@ mod tests {
             earliest_at: at("2026-10-20T03:05:00Z"),
             lag_seconds: 300,
             stopped_at: None,
+            archive_break: None,
             location_unknown: false,
         });
         let working = of(&db);
@@ -438,6 +439,12 @@ mod tests {
         assert_eq!(failing.state, BackupState::Failing);
         assert_eq!(failing.restorable_to, Some(at("2026-10-26T01:53:00Z")));
         assert_eq!(failing.failing_since, Some(since));
+
+        // A later backup does not make the time between the log's end and it restorable.
+        db.backups
+            .runs
+            .insert(0, run("b", Outcome::Succeeded, "2026-10-26T03:00:00Z"));
+        assert_eq!(of(&db).restorable_to, Some(at("2026-10-26T01:53:00Z")));
     }
 
     #[test]

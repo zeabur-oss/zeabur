@@ -8,12 +8,14 @@
 //! - **Send.** [`send`] goes through `Client::send` and reads the `Warning` headers of the answer.
 //!
 //! kubeconfig, authentication, TLS, discovery, the exec WebSocket and kube-runtime stay on kube-rs,
-//! as do reads, which kube-client sends and answers in full.
+//! as do reads, which kube-client sends and answers in full. [`get`] reads what kube has no call
+//! for, up to a limit.
 //!
 //! [k8s-field-manager]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 //! [k8s-validation]: https://kubernetes.io/docs/reference/using-api/api-concepts/#field-validation
 //! [k8s-dry-run]: https://kubernetes.io/docs/reference/using-api/api-concepts/#dry-run
 
+use http_body_util::{BodyExt as _, Limited};
 use kube::api::{DeleteParams, PatchParams};
 use kube::core::Status;
 
@@ -112,6 +114,30 @@ pub(crate) async fn send(
         return Err(refusal(status, &body).into());
     }
     Ok((body, warnings))
+}
+
+/// The JSON body of a `GET` of `path`, a path of kube-apiserver with its query. Fails when the
+/// body is longer than `limit` bytes.
+pub(crate) async fn get(
+    client: &kube::Client,
+    path: &str,
+    limit: usize,
+) -> Result<Vec<u8>, ClusterError> {
+    let request = http::Request::get(path)
+        .header(http::header::ACCEPT, "application/json")
+        .body(kube::client::Body::empty())
+        .map_err(|e| ClusterError::Transport(e.to_string()))?;
+    let answer = client.send(request).await?;
+    let status = answer.status();
+    let body = Limited::new(answer.into_body(), limit)
+        .collect()
+        .await
+        .map_err(|e| ClusterError::Transport(e.to_string()))?
+        .to_bytes();
+    if status.is_client_error() || status.is_server_error() {
+        return Err(refusal(status, &body).into());
+    }
+    Ok(body.to_vec())
 }
 
 /// The error kube gives for an answer with an error `status`.

@@ -34,7 +34,7 @@ import {
 } from "@/model/databases"
 import { nameFromImage } from "@/model/image-service"
 import { databaseClass } from "@/model/disk"
-import { chosenClass } from "@/model/storage"
+import { chosenClass, lacksClass } from "@/model/storage"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 /** The engine that keeps its own copies, which only matters with more than one instance. */
@@ -93,7 +93,8 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const nameIssue = nameProblem(form.name, taken)
   const storageIssue = storageBad(form, templates)
-  const check = useCheck(!!(nameIssue || storageIssue || connections.problem))
+  const noClass = lacksClass(database.storage, form.storageClass)
+  const check = useCheck(!!(nameIssue || storageIssue || connections.problem) || noClass)
   const deployment = useDeploy(project, () => void navigate(databaseLink(project, form)))
   const ask = () => ({
     title: t("db.planCreate", form.name),
@@ -144,8 +145,12 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
         onName={(name) => set({ name })}
         connections={connections}
         check={check}
+        settingsRefused={noClass}
       >
-        <MoreFields {...database} />
+        <MoreFields
+          {...database}
+          classErrors={check.shown(noClass, () => t("storage.problem.noClass"))}
+        />
       </StoreFields>
     </CreateForm>
   )
@@ -195,7 +200,8 @@ function MoreFields({
   nodes,
   templates,
   storage,
-}: ReturnType<typeof useNewDatabase>) {
+  classErrors,
+}: ReturnType<typeof useNewDatabase> & { classErrors: string[] }) {
   const t = useT()
   return (
     <>
@@ -223,6 +229,7 @@ function MoreFields({
         value={form.storageClass}
         engine={replicatingEngine(form)}
         onChange={(name) => pickClass(chosenClass(storage, name))}
+        errors={classErrors}
       />
     </>
   )

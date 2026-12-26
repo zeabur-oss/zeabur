@@ -482,12 +482,13 @@ async fn blocking(cluster: &dyn Cluster, lapi: Option<&Place>) -> Result<Blockin
     Ok(Blocking { state, last_pull })
 }
 
+/// The local API; `None` while it does not run, also when only the agents have Pods.
 fn lapi(pods: &[Pod]) -> Result<Option<Place>, ApiError> {
-    let mut found = of_part(pods, "lapi").peekable();
-    if found.peek().is_none() {
+    let absent = |part| of_part(pods, part).next().is_none();
+    if absent("lapi") && absent("agent") {
         return Err(Problem::new(Kind::NotFound, "CrowdSec could not be found.").into());
     }
-    Ok(found.find_map(place))
+    Ok(of_part(pods, "lapi").find_map(place))
 }
 
 /// Whether CrowdSec works, whom it blocks and why, read as the person.
@@ -594,6 +595,17 @@ pub(crate) async fn allow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crowdsec_without_its_local_api_is_stopped_not_absent() {
+        let agent: Pod = serde_json::from_value(serde_json::json!({
+            "metadata": {"name": "crowdsec-agent-x2x4z",
+                         "labels": {"k8s-app": "crowdsec", "type": "agent"}},
+        }))
+        .unwrap();
+        assert!(matches!(lapi(&[agent]), Ok(None)));
+        assert!(lapi(&[]).is_err());
+    }
 
     #[test]
     fn only_an_address_or_a_range_is_let_through() {

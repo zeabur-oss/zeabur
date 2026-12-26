@@ -11,6 +11,7 @@ import { buildsQuery, refresh, projectChanged } from "@/api/queries"
 import { sendSource } from "@/api/source"
 import type { Translate } from "@/i18n"
 import { store } from "@/lib/stores"
+import { turns } from "@/lib/turns"
 import type { Build } from "@/model/builds"
 import type { Unfinished } from "@/model/effects"
 
@@ -28,6 +29,9 @@ interface Entry {
 }
 
 const uploads = store<Record<string, Entry>>({})
+
+/** The uploads started for each Build, by [`keyOf`]. */
+const started = new Map<string, ReturnType<typeof turns>>()
 
 const keyOf = (project: string, build: string) => `${project}/${build}`
 
@@ -82,19 +86,26 @@ export interface UploadStart {
   t: Translate
 }
 
-/** Uploads `blob` to `build`; the state is in [`uploads`]. */
+/** Uploads `blob` to `build`; the state is in [`uploads`]. A later upload to the same Build stops
+ * this one, which then names no digest and shows nothing more. */
 export async function startUpload({ project, build, blob, request: asked, t }: UploadStart) {
   const key = keyOf(project, build)
   const total = blob.size
   let stage: UploadStage = "token"
-  const running = (sent = 0) => change(key, { phase: "running", stage, sent, total }, blob)
+  const start = started.get(key) ?? turns()
+  started.set(key, start)
+  const current = start()
+  const show = (state: UploadState, kept?: Blob) => {
+    if (current()) change(key, state, kept)
+  }
+  const running = (sent = 0) => show({ phase: "running", stage, sent, total }, blob)
   const readAgain = () => {
     void refresh(buildsQuery(project))
     void projectChanged(project)
   }
   const failed = ({ end, problem }: Unfinished) => {
     const unknown = end === "unknown" || !!problem.unknown
-    change(key, { phase: "failed", stage, problem, unknown }, blob)
+    show({ phase: "failed", stage, problem, unknown }, blob)
     if (unknown) readAgain()
   }
   const request = asked ?? newRequest()
@@ -108,6 +119,7 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
       const found = await zeabur.getProjectBuilds(project)
       return found.builds.find((b) => b.name === build)
     }, request)
+    if (!current()) return
     if (!answered)
       throw new ApiError(
         503,
@@ -116,15 +128,17 @@ export async function startUpload({ project, build, blob, request: asked, t }: U
     stage = "sending"
     running()
     const { digest } = await sendSource(project, build, request, blob, (sent) => running(sent))
+    if (!current()) return
     stage = "naming"
     running(total)
     const ending = await planAndApply(project, [{ op: "archiveDigest", build, digest }])
     if (ending.end !== "done") return failed(ending)
-    change(key, { phase: "done" })
     readAgain()
+    if (!current()) return
+    show({ phase: "done" })
     toast.success(t("upload.sent", build))
   } catch (error) {
-    change(key, { phase: "failed", stage, problem: toProblem(error) }, blob)
+    show({ phase: "failed", stage, problem: toProblem(error) }, blob)
   }
 }
 

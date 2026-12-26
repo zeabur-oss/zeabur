@@ -31,7 +31,7 @@ use crate::plan::{ErrorKind, PlanError, Planner, Words, Working, error, to_json}
 use crate::rules::service_labels;
 
 /// A refusal a client words from `summary` and `fix`.
-fn refusal(
+pub(crate) fn refusal(
     kind: ErrorKind,
     code: &str,
     detail: String,

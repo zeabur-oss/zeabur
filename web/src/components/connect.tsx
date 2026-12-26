@@ -1,10 +1,13 @@
+import { reading, type Reading } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState } from "react"
 
 import { databasesQuery, projectQuery } from "@/api/queries"
 import { FormField, TrimmedInput } from "@/components/form-field"
+import { LoadingRows } from "@/components/page"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanAsk } from "@/components/plan/planner"
+import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import {
   candidates,
@@ -277,7 +280,16 @@ export function ConnectionVariables({
 }
 
 /** The services that will use a database or store the form creates, picked in a row. */
-export function UsedBy({ database, targets, choice, onChange }: ConnectionProps) {
+export function UsedBy({
+  database,
+  targets,
+  choice,
+  onChange,
+  unread,
+}: ConnectionProps & {
+  /** The services could not be read, so there may be some to pick. */
+  unread: boolean
+}) {
   const t = useT()
   const id = useId()
   const { fresh: picked, name } = namingOf(database, targets, choice)
@@ -313,12 +325,63 @@ export function UsedBy({ database, targets, choice, onChange }: ConnectionProps)
       ) : null}
       <p className="type-meta text-secondary">
         {targets.length === 0
-          ? t("connect.noTargets")
+          ? t(unread ? "clusterUsage.servicesUnreadable" : "connect.noTargets")
           : picked.length > 0
             ? t("connect.usedByPicked", names, name)
             : t("connect.usedByHint")}
       </p>
     </fieldset>
+  )
+}
+
+/** The databases a service can be connected to, and those without a user for it. */
+function useChoosable(project: string, enabled: boolean) {
+  const read = reading(useQuery({ ...databasesQuery(project), enabled }))
+  const all: Connectable[] = read.state === "known" ? read.data.items : []
+  return { read, usable: all.filter((d) => d.app), unusable: all.filter((d) => !d.app) }
+}
+
+/** The database to connect, or why there is none to choose. */
+function DatabaseField({
+  read,
+  usable,
+  unusable,
+  database,
+  onChoose,
+}: {
+  read: Reading<unknown>
+  usable: Connectable[]
+  unusable: Connectable[]
+  database?: Connectable
+  onChoose: (database: Connectable) => void
+}) {
+  const t = useT()
+  if (read.state === "loading") return <LoadingRows label={t("common.loading")} rows={2} />
+  if (read.state === "failed") return <Problem error={read.error} />
+  return (
+    <>
+      {usable.length === 0 ? (
+        <p className="type-meta text-muted-foreground">{t("connect.noDatabases")}</p>
+      ) : (
+        <FormField label={t("connect.database")}>
+          <Select
+            size="sm"
+            value={database?.name ?? ""}
+            translate="no"
+            onValueChange={(name) => {
+              const next = usable.find((d) => d.name === name)
+              if (next) onChoose(next)
+            }}
+            items={usable.map((d) => ({ value: d.name, label: storeTitle(d) }))}
+          />
+        </FormField>
+      )}
+      {unusable.map((d) => (
+        <p key={d.name} className="type-meta text-muted-foreground">
+          {t("connect.noApp", d.name)}
+        </p>
+      ))}
+    </>
   )
 }
 
@@ -335,11 +398,10 @@ export function ConnectDrawer({
   onClose: () => void
 }) {
   const t = useT()
-  const all = useQuery({ ...databasesQuery(project), enabled: !fixedDatabase }).data?.items ?? []
-  const usable: Connectable[] = fixedDatabase ? [fixedDatabase] : all.filter((d) => d.app)
-  const unusable = fixedDatabase ? [] : all.filter((d) => !d.app)
-  const [chosen, setChosen] = useState(fixedDatabase?.name)
-  const database = usable.find((d) => d.name === chosen) ?? usable[0]
+  const choosable = useChoosable(project, !fixedDatabase)
+  const [chosen, setChosen] = useState<string>()
+  const database =
+    fixedDatabase ?? choosable.usable.find((d) => d.name === chosen) ?? choosable.usable[0]
   const everyone = useTargets(project)
   const targets = service ? [service] : everyone
   const [choice, setChoice] = useState<Choice>(() => newChoice(service ? [keyOf(service)] : []))
@@ -377,28 +439,16 @@ export function ConnectDrawer({
           review()
         }}
       >
-        {fixedDatabase ? null : usable.length === 0 ? (
-          <p className="type-meta text-muted-foreground">{t("connect.noDatabases")}</p>
-        ) : (
-          <FormField label={t("connect.database")}>
-            <Select
-              size="sm"
-              value={database?.name ?? ""}
-              translate="no"
-              onValueChange={(name) => {
-                setChosen(name)
-                const next = usable.find((d) => d.name === name)
-                if (next) setChoice((c) => ({ ...c, name: undefined, extras: false }))
-              }}
-              items={usable.map((d) => ({ value: d.name, label: storeTitle(d) }))}
-            />
-          </FormField>
+        {fixedDatabase ? null : (
+          <DatabaseField
+            {...choosable}
+            database={database}
+            onChoose={(next) => {
+              setChosen(next.name)
+              setChoice((c) => ({ ...c, name: undefined, extras: false }))
+            }}
+          />
         )}
-        {unusable.map((d) => (
-          <p key={d.name} className="type-meta text-muted-foreground">
-            {t("connect.noApp", d.name)}
-          </p>
-        ))}
         {service && database && connected(service, database) ? (
           <p className="type-meta text-muted-foreground">{t("connect.readBy", database.name)}</p>
         ) : null}
@@ -421,10 +471,11 @@ export function ConnectDrawer({
 export function useNewConnections(project: string, pending: Connectable) {
   const t = useT()
   const targets = useTargets(project)
+  const unread = reading(useQuery(projectQuery(project))).state === "failed"
   const [choice, setChoice] = useState<Choice>(() => newChoice())
   const { fresh: picked, name, problem } = namingOf(pending, targets, choice)
   return {
-    fieldProps: { database: pending, targets, choice, onChange: setChoice },
+    fieldProps: { database: pending, targets, unread, choice, onChange: setChoice },
     problem: picked.length > 0 ? problem : undefined,
     any: picked.length > 0,
     changes: () =>

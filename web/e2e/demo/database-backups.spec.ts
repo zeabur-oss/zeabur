@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
+import { change } from "../api"
 
 const backups = (page: Page) => page.getByRole("region", { name: "Backups" })
 
@@ -129,6 +130,40 @@ test("each engine offers only what its operator can do", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Any time" })).toHaveCount(0)
 })
 
+test("a time that may not be reachable says so, and can still be tried", async ({ page }) => {
+  await page.route("**/api/v1/projects/lab/databases", async (route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as Schemas.ProjectDatabases
+    const standing: Partial<Schemas.DatabaseBackupStanding> = {
+      anyTimeFrom: "2026-10-20T03:00:00Z",
+      restorableTo: "2026-10-28T10:00:00Z",
+      archiveBreak: {
+        reason: "primaryChanged",
+        at: "2026-10-24T20:00:00Z",
+        completeFrom: "2026-10-25T10:00:00Z",
+      },
+    }
+    const items = list.items.map((db): Schemas.Database => {
+      const { backups } = db
+      return db.name === "pg"
+        ? { ...db, backups: { ...backups, standing: { ...backups.standing, ...standing } } }
+        : db
+    })
+    await route.fulfill({ response, json: { ...list, items } })
+  })
+  await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
+  await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Restore pg" })
+  const gap = form.getByText("may not be backed up")
+  const start = form.getByRole("button", { name: "Start restore" })
+  await form.getByRole("textbox", { name: "Restore to when" }).fill("2026-10-23T12:00:05")
+  await expect(gap).toBeVisible()
+  await expect(start).toBeEnabled()
+  await form.getByRole("textbox", { name: "Restore to when" }).fill("2026-10-27T12:00:05")
+  await expect(gap).toHaveCount(0)
+  await expect(start).toBeEnabled()
+})
+
 test("a restored database says who still reads the original only once that is known", async ({
   page,
 }) => {
@@ -145,11 +180,12 @@ test("a restored database says who still reads the original only once that is kn
   await expect(read).toContainText("Reading mysql: importer")
 
   const none = await open({ json: { items: [], errors: [] } })
-  await expect(none).toContainText("No service reads mysql")
+  await expect(none.getByRole("button", { name: "Point services here" })).toBeVisible()
+  await expect(none).not.toContainText("No service that uses")
 
   const refused = await open({ status: 403, json: { title: "Forbidden", status: 403 } })
   await expect(refused).toContainText("Can't tell which services use mysql")
-  await expect(refused).not.toContainText("No service reads")
+  await expect(refused).not.toContainText("No service that uses")
 
   const partly = await open({
     json: {
@@ -158,4 +194,10 @@ test("a restored database says who still reads the original only once that is kn
     },
   })
   await expect(partly).toContainText("Can't tell which services use mysql")
+
+  await change(page, "getProject", ["lab"], (project) => ({ ...project, services: [] }))
+  const alone = await open({ json: { items: [], errors: [] } })
+  await expect(alone).toContainText(
+    "No service that uses mysql was found. If you have one, change its connection to mysql-restored-1022.",
+  )
 })

@@ -242,6 +242,37 @@ export const eventsQuery = (project: string) =>
     refetchInterval: (query) => soon(query),
   })
 
+/** Encoded length of the objects in one request, so its address stays below the 8 KiB many proxies accept. */
+const OBJECTS_LENGTH = 6000
+
+/** `objects` as comma-separated lists that each fit in one request. */
+function objectLists(objects: readonly string[]): string[] {
+  const lists: string[] = []
+  for (const object of objects) {
+    const longer = [...lists.slice(-1), object].join(",")
+    if (encodeURIComponent(longer).length > OBJECTS_LENGTH) lists.push(object)
+    else lists.splice(-1, 1, longer)
+  }
+  return lists
+}
+
+/** The newest events about `objects` (`Deployment/web`, `Pod/web-1`), the main one first. The server
+ * picks them before it cuts the list, so the project's other events take no place. While a replica
+ * comes or goes, the events of the same main object stay. */
+export const eventsAboutQuery = (project: string, objects: readonly string[]) =>
+  queryOptions({
+    queryKey: ["project", project, "events", objects],
+    queryFn: async ({ signal }) => {
+      const reads = objectLists(objects).map((regarding) =>
+        zeabur.listProjectEvents(project, { regarding }, { signal }),
+      )
+      return (await Promise.all(reads)).flatMap((read) => read.items)
+    },
+    placeholderData: (shown, before) => (before?.queryKey[3][0] === objects[0] ? shown : undefined),
+    refetchInterval: (query) => soon(query),
+    refetchIntervalInBackground: false,
+  })
+
 /** The templates deployed in a project, with what each install was given. */
 export const deployedTemplatesQuery = (project: string) =>
   queryOptions({
@@ -461,6 +492,13 @@ export const componentUsersQuery = (id: string) =>
   })
 
 /** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
+/** The project's Secrets by name and the names of their keys. */
+export const secretKeysQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "secret-keys"],
+    queryFn: async ({ signal }) => await zeabur.listSecretKeys(project, { signal }),
+  })
+
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({
     queryKey: ["git-repository", url],
@@ -630,13 +668,12 @@ export const nodeMaintenancePlanQuery = (node: string, action: Schemas.NodeActio
     ...reviewOnce,
   })
 
-/** What draining `node` would meet now: pods a PodDisruptionBudget refuses, pods no other node
- * can take. */
-export const nodeDrainPreviewQuery = (node: string) =>
+/** What is on `node`, and during its maintenance what waits for a server. */
+export const nodeDrainQuery = (node: string) =>
   queryOptions({
-    queryKey: ["node-drain-preview", node],
-    queryFn: async ({ signal }) => await zeabur.previewNodeDrain(node, { signal }),
-    ...reviewOnce,
+    queryKey: ["cluster", "node-drain", node],
+    queryFn: async ({ signal }) => await zeabur.getNodeDrain(node, { signal }),
+    refetchInterval: CLUSTER_POLL,
   })
 
 export async function applyNodeMaintenance(node: string, body: Schemas.MaintenanceApply) {
@@ -682,6 +719,18 @@ export const placementQuery = (project: string) =>
     staleTime: 45_000,
   })
 
+/** How the cluster describes a kind: it changes only when the cluster or the kind's operator is
+ * upgraded. */
+export const kindSchemaQuery = (apiVersion: string, kind: string) => {
+  const [version = "", group = "core"] = apiVersion.split("/").toReversed()
+  return queryOptions({
+    queryKey: ["kind-schema", apiVersion, kind],
+    queryFn: async ({ signal }) => await zeabur.getKindSchema(group, version, kind, { signal }),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  })
+}
+
 /** The kinds the person may create in the project, and the cluster-scoped ones Create refuses. */
 export const creatableQuery = (project: string) =>
   queryOptions({
@@ -721,9 +770,7 @@ export const objectQuery = (
 /** `kind` is the object's kind (`Deployment`), as events name what they are about. */
 export const objectEventsQuery = (project: string, kind: string, name: string) =>
   queryOptions({
-    queryKey: ["project", project, "events", kind, name],
-    queryFn: async ({ signal }) =>
-      await zeabur.listProjectEvents(project, { regarding: `${kind}/${name}` }, { signal }),
+    ...eventsAboutQuery(project, [`${kind}/${name}`]),
     refetchInterval: POLL,
   })
 
@@ -892,11 +939,11 @@ export const serviceVulnerabilitiesQuery = (project: string, kind: string, name:
     refetchInterval: SCAN_POLL_MS,
   })
 
-export const clusterVulnerabilitiesQuery = queryOptions({
-  queryKey: ["cluster", "vulnerabilities"],
-  queryFn: async ({ signal }) => await zeabur.getClusterVulnerabilities({ signal }),
+/** The scans and the alerts of every service. The page of one service polls its alerts sooner. */
+export const clusterSecurityQuery = queryOptions({
+  queryKey: ["cluster", "security"],
+  queryFn: async ({ signal }) => await zeabur.getClusterSecurity({ signal }),
   staleTime: 60_000,
-  refetchInterval: SCAN_POLL_MS,
 })
 
 export const projectAlertsQuery = (project: string) =>
@@ -1110,11 +1157,13 @@ export const metricsStoreQuery = queryOptions({
 
 /** What an image declares (its ports, its user), read from its registry; `unreadable` says why
  * not. A `POST`, since it may carry registry credentials. */
-export const imageInspectionQuery = (project: string, body: Schemas.InspectRequest) =>
+/** `turn` tells requests apart in the key, which the cache keeps, so the login stays out of it. */
+export const imageInspectionQuery = (project: string, body: Schemas.InspectRequest, turn: number) =>
   queryOptions({
-    queryKey: ["project", project, "image", body],
+    queryKey: ["project", project, "image", body.image, turn],
     queryFn: async ({ signal }) => await zeabur.inspectImage(project, body, { signal }),
     staleTime: 5 * 60_000,
+    gcTime: 0,
     retry: false,
   })
 

@@ -121,10 +121,8 @@ pub struct KeptSecret {
 pub struct Copy {
     /// The objects to create, in order.
     pub objects: Vec<Json>,
-    /// The Secret whose values the copy keeps.
-    pub kept: Option<KeptSecret>,
-    /// The name of a Secret to create with a new password under `password`.
-    pub password: Option<String>,
+    /// The Secrets whose values the copy keeps.
+    pub kept: Vec<KeptSecret>,
 }
 
 #[derive(Serialize)]
@@ -286,8 +284,7 @@ fn mongodb(
     objects.push(serde_json::to_value(restore)?);
     Ok(Copy {
         objects,
-        kept: Some(users),
-        password: None,
+        kept: vec![users],
     })
 }
 
@@ -319,8 +316,7 @@ fn mysql(
             serde_json::to_value(account(name, job, None))?,
             database(source, metadata, &spec)?,
         ],
-        kept: app,
-        password: None,
+        kept: app.into_iter().collect(),
     })
 }
 
@@ -335,19 +331,21 @@ fn mariadb(
     let own = own_account(&source.name, name, runner);
     let root = format!("{name}-root");
     let app = format!("{name}-app");
-    let kept = spec
-        .root_password_secret_key_ref
-        .as_ref()
-        .and_then(|password| password.name.clone())
-        .map(|from| KeptSecret {
-            from,
-            into: root.clone(),
-        });
-    let store = source.backups.store.as_ref();
+    let kept = [
+        (&spec.root_password_secret_key_ref, &root),
+        (&spec.password_secret_key_ref, &app),
+    ]
+    .into_iter()
+    .filter_map(|(password, into)| {
+        let from = password.as_ref()?.name.clone()?;
+        let into = into.clone();
+        Some(KeptSecret { from, into })
+    })
+    .collect();
     mariadb_operator::writes::restore(
         &mut spec,
-        (root, app.clone()),
-        store.map_or_default(|s| s.name.as_str()),
+        (root, app),
+        source.backups.mariadb_s3.clone(),
         taken,
     )?;
     let mut objects: Vec<Json> = own
@@ -356,9 +354,9 @@ fn mariadb(
         .into_iter()
         .collect();
     objects.push(database(source, metadata, &spec)?);
-    Ok(Copy {
-        objects,
-        kept,
-        password: spec.password_secret_key_ref.is_some().then_some(app),
-    })
+    if let Some(mut job) = mariadb_operator::writes::load_users(name, &source.object, &spec) {
+        job.metadata.labels = Some(made_for(name));
+        objects.push(serde_json::to_value(job)?);
+    }
+    Ok(Copy { objects, kept })
 }

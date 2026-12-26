@@ -5,6 +5,7 @@
 //!
 //! [k8s-table]: https://kubernetes.io/docs/reference/using-api/api-concepts/#receiving-resources-as-tables
 
+use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// A column of a Table, as `meta.k8s.io/v1` `TableColumnDefinition` names it.
@@ -52,6 +53,9 @@ pub struct TableRow {
     /// The object that controls it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub controller: Option<RowController>,
+    /// When the object was last written; never sent.
+    #[serde(skip)]
+    pub written_at: Option<Timestamp>,
     /// One cell per column, as `kubectl get` prints it; `None` for `<none>`.
     pub cells: Vec<Option<String>>,
 }

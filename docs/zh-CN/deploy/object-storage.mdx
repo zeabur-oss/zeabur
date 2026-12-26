@@ -138,7 +138,7 @@ CDN、备份工具或外部服务通常只需要一两个存储桶。为它另�
 
 Zeabur Catalog 有同一个主版本的 SeaweedFS 新版时，**设置**会出现**更新到**按钮，后面是版本号。更新会重启每个组成部分，期间应用无法访问文件。新版可能改变文件的存储方式，之后旧版不一定能读取，更新前先把需要的存储桶复制到别处。
 
-要修改其他 operator 配置，在**设置**的**高级**中点击**打开 YAML**，修改并检查变更后应用。
+要修改其他 operator 配置，在**设置**的**高级**中点击**打开 YAML**，打开**对象存储设置**修改，检查变更后应用。
 
 要将文件保留在其他位置，从能连接私有端点的应用或 S3 客户端，将存储桶内容复制到另一个 S3 服务，并确认复制的内容可以读取。文件的定时复制与还原由该工具管理，这个页面没有数据库那样的**备份**选项卡或还原按钮。
 
@@ -429,15 +429,26 @@ spec:
               value: uploads
 ```
 
-删除存储桶或整个对象存储，就是删除这些对象：
+### 删除一个存储桶
+
+回收策略是 `Delete` 时，存储桶中的文件会一起删除，请先复制要保留的内容：
 
 ```sh
 kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
-kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
-kubectl -n shop delete seaweed files
 ```
 
-先删除存储桶，再删除账号，最后删除 Seaweed，与界面的**删除对象存储**顺序相同。使用 `Delete` 回收策略的存储桶会连同文件一起删除。
+### 删除整个对象存储
+
+下面依次删除存储桶、账号和 Seaweed，与界面的**删除对象存储**顺序相同。回收策略是 `Delete` 的存储桶，其中的文件也会一起删除。还有其他存储桶时加到第一条命令，其他密钥的对象加到第二条命令：
+
+```sh
+(
+  set -euo pipefail
+  kubectl -n shop delete buckets.seaweed.seaweedfs.com files-uploads
+  kubectl -n shop delete s3policybinding/files-app s3policy/files-app s3credentials/files-app s3identity/files-app
+  kubectl -n shop delete seaweed files
+)
+```
 
 ## 无法连接或没有密钥时
 

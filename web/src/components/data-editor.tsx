@@ -172,6 +172,7 @@ function ValueInput({
       <Textarea
         size="sm"
         mono
+        className={cn(hidden && "text-covered")}
         rows={Math.min(6, Math.max(1, shown.split("\n").length))}
         value={shown}
         placeholder={hidden && !edit ? "••••••••" : undefined}

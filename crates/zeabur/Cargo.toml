@@ -22,6 +22,7 @@ zeabur-core.workspace = true
 zeabur-http.workspace = true
 zeabur-kube.workspace = true
 zeabur-plan.workspace = true
+zeabur-proxy.workspace = true
 zeabur-telemetry.workspace = true
 zeabur-ui = { workspace = true, optional = true }
 axum.workspace = true

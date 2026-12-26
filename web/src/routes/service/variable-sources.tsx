@@ -133,11 +133,12 @@ export function SecretToggle({
   )
 }
 
-/** Whether a Secret or ConfigMap of the project exists. */
+/** Whether a Secret or ConfigMap of the project exists. One that a variable reads is taken to exist
+ * while the ConfigMaps are not read, so an edit never makes it anew. */
 export const existsIn =
-  (secrets: ReadonlySet<string>, configMaps: ReadonlyMap<string, unknown>) =>
+  (secrets: ReadonlySet<string>, configMaps: ReadonlyMap<string, unknown> | undefined) =>
   (kind: KeyRef["kind"], name: string) =>
-    kind === "Secret" ? secrets.has(name) : configMaps.has(name)
+    kind === "Secret" ? secrets.has(name) : (configMaps?.has(name) ?? true)
 
 /** A key's value, when known: a Secret's once it is shown. */
 export const keyValueOf =

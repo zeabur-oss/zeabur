@@ -62,12 +62,16 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 
 **Tailscale**
 
+面板和伺服器上的服務共用 TCP 443，照下面的步驟設定後，服務的公開網域也不再對網際網路開放。
+
 1. 在伺服器安裝 Tailscale 並加入團隊的 tailnet。
 2. 把兩個網域指向伺服器的 Tailscale 位址（`100.` 開頭），或用 split DNS 只在 tailnet 內解析。
 3. 防火牆對網際網路關閉 TCP 443，只允許 `tailscale0` 介面進來。
 4. 成員的電腦也安裝 Tailscale，加入同一個 tailnet。
 
 **Cloudflare Zero Trust**
+
+TCP 443 維持開放，服務的公開網域照常使用。
 
 1. 在伺服器執行 `cloudflared`，建立 Tunnel，把兩個網域轉到 `https://localhost:443`，並開啟 `noTLSVerify`。
 2. 兩個網域的 DNS 紀錄用橘色雲朵（經過 Cloudflare）。
@@ -76,7 +80,6 @@ kubectl -n zeabur-identity wait certificate/zeabur-identity-internal-tls --for=c
 有幾個連線不能關：
 
 - `access.mode: domain` 時，Let's Encrypt 用 HTTP-01 驗證，TCP 80 要對網際網路開放。改用 DNS-01 簽發憑證就可以關掉，見[建立萬用字元網域的簽發者](../configure/domains.mdx#建立萬用字元網域的簽發者)。
-- 服務自己的公開網域照舊對外，不受影響。
 - RKE2 的節點加入用 TCP 9345，和 Kubernetes API 一樣不經過面板，只開給節點。
 
 ## Kubernetes API
@@ -115,6 +118,10 @@ K3s 的工作節點也是透過 6443 加入。對網際網路關閉 6443 時，�
 ## 服務的安全性
 
 新專案的 Pod Security `enforce`、`audit`、`warn` 都是 `baseline`，開發者可以直接部署需要 root 的映像檔。服務設為**嚴格**時，以非 root 執行、不能提升權限、移除所有 capabilities，並使用 `RuntimeDefault` seccomp profile。
+
+改為**嚴格**時，也會移除容器額外加上的 capabilities，只留下 `NET_BIND_SERVICE`，init container 也一樣。需要這些 capabilities 的程式可能會出錯，所以檢查變更時會逐一列出。改回**相容**不會把它們加回來。
+
+如果 YAML 裡還有你選的等級不允許的設定，例如**嚴格**不允許的 `runAsUser: 0`，或兩者都不允許的 `hostPort`，Zeabur 開源版會拒絕變更並指出是哪個設定，請先在 YAML 裡修改。既不是**嚴格**也不是**相容**的服務，會顯示**在 YAML 中設定**。
 
 新增 Docker 映像檔服務時，Zeabur 開源版會讀取映像檔的 `User`。數字 UID 不是 0（例如 `101`、`1000:1000`）時選**嚴格**；沒有指定使用者，或指定 `root`、`0`、`nginx` 這類使用者名稱時選**相容**。表單會說明選擇原因，建立前仍能切換。從 Git 部署時，Railpack 映像檔以 UID 1000 執行，預設選**嚴格**；Dockerfile 預設選**相容**，也能自行切換。Compose 匯入的服務使用**相容**。
 
@@ -237,9 +244,9 @@ tools 副本預設最多執行 30 分鐘。最後一個終端機關閉時，Zeab
 
 ### 伺服器終端機
 
-**伺服器終端機**用 privileged 副本、host PID／network／IPC 和 `nsenter` 進入主機，取得完整的 root 權限，在裡面做的事不會經過**檢查變更**。
+**伺服器終端機**用 privileged 副本，並使用 host PID／network／IPC 和主機的整個檔案系統，所以有主機完整的 root 權限，在裡面做的事不會經過**檢查變更**。
 
-伺服器終端機只給叢集管理員，終端機副本放在專用的 privileged Namespace。角色綁定允許在所有 Namespace 的副本裡執行指令的帳號（例如 CloudNativePG 的 operator）也進得去。Zeabur 開源版照樣開啟：這類帳號本來就能在叢集裡每個副本執行指令，擋下終端機也保護不了什麼。每次開啟都會在節點上記一筆 Event，`kubectl describe node` 看得到誰在什麼時候開過。終端機關閉時 Zeabur 開源版刪除終端機副本。
+伺服器終端機只給叢集管理員，`kubectl debug` 會用管理員自己的權限在 `kube-system` 建立終端機副本。角色綁定允許在所有 Namespace 的副本裡執行指令的帳號（例如 CloudNativePG 的 operator）也進得去。Zeabur 開源版照樣開啟：這類帳號本來就能在叢集裡每個副本執行指令，擋下終端機也保護不了什麼。每次開啟都會在節點上記一筆 Event，`kubectl describe node` 看得到誰在什麼時候開過。終端機關閉時會刪除副本，副本最多執行四小時。如果你執行的是從 `zeaburctl ui` 或 Zeabur Desktop 複製的指令，用完要自行刪除副本，節點上也不會有這筆 Event。
 
 ## 指標與歷史日誌
 

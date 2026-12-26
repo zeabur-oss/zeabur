@@ -377,14 +377,12 @@ pub fn rolled_out(workload: Workload<'_>) -> bool {
                 return readiness.is_current();
             }
             let wanted = desired_replicas(object.spec.as_ref().and_then(|spec| spec.replicas));
-            let status = object.status.as_ref();
-            let updated = status
+            let updated = object
+                .status
+                .as_ref()
                 .and_then(|status| status.updated_replicas)
                 .unwrap_or_default();
-            let ready = status
-                .and_then(|status| status.ready_replicas)
-                .unwrap_or_default();
-            updated >= wanted && ready >= wanted
+            updated >= wanted
         }
         Workload::Job(_) | Workload::CronJob(_) => true,
     }

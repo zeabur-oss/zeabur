@@ -138,8 +138,8 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 | --- | --- |
 | 浏览器打不开 Zeabur 开源版 | 先确认 `kubectl -n zeabur rollout status deployment/zeabur` 成功，再核对 DNS、Ingress class，以及 80 和 443 端口是否开放。 |
 | 浏览器提示证书有问题，几分钟后仍未消失 | 运行 `kubectl get certificate -A`。证书一直未就绪，通常是 Let's Encrypt 访问不到 80 端口，或 sslip.io 域名中的 IP 不是公网 IP。 |
-| `kubectl -n zeabur get job zeabur-components` 显示 `Failed` | Zeabur 开源版已经装好，但后续设置没有完成。`kubectl -n zeabur logs job/zeabur-components --all-containers` 会显示原因。日志提示 ClusterRoleBinding was not deleted 时，cert-manager 已经装好，运行 `kubectl delete clusterrolebinding zeabur-components` 就完成了。其他原因说明 cert-manager 没有装上，排除原因后运行 `helm uninstall zeabur -n zeabur`，再运行一次 `helm install` 命令。 |
-| `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也没有 `helm-install-cert-manager` | 集群没有运行 helm-controller。运行 `helm uninstall zeabur -n zeabur`，再加上 `--set helmController.enabled=true` 运行一次 `helm install` 命令。只升级不够，因为只有安装会运行 `zeabur-components`。 |
+| `kubectl -n zeabur get job zeabur-components` 显示 `Failed` | Zeabur 开源版已经装好，但后续设置没有完成。`kubectl -n zeabur logs job/zeabur-components --all-containers` 会显示原因。日志提示 ClusterRoleBinding was not deleted 时，cert-manager 已经装好，运行 `kubectl delete clusterrolebinding zeabur-components` 就完成了。其他原因说明 cert-manager 没有装上，排除原因后[重新运行 `zeabur-components`](#重新运行-zeabur-components)。 |
+| `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也没有 `helm-install-cert-manager` | 集群没有运行 helm-controller。运行 [`helm upgrade` 命令](#让新服务有公开网址)，把其中的 `--set` 那行换成 `--set helmController.enabled=true`。升级不会运行 `zeabur-components`，所以接着要[重新运行一次](#重新运行-zeabur-components)。 |
 | 在 KubeSolo 上，`kubectl -n kube-system get jobs` 中的 `helm-install-` Job 一直是 `Suspended` | KubeSolo 的 admission webhook 会改动每个新的 Job，helm-controller 就把它暂停。用 zeatend 配置的主机已经处理好。其他主机每次启动 KubeSolo 后，从 MutatingWebhookConfiguration `webhook.kubesolo.io` 的规则中去掉 `jobs`，再删除暂停的 Job。 |
 | 集群已经有 cert-manager | 安装不会改动它。确认集群有名为 `letsencrypt` 的 ClusterIssuer，或将 `ingress.clusterIssuer`、`identity.ingress.clusterIssuer` 和 `domains.clusterIssuer` 改为你的 ClusterIssuer。 |
 | 每个页面都提示你没有登录集群 | kube-apiserver 还不接受令牌。按[让集群信任登录](#让集群信任登录)的步骤检查。 |
@@ -151,6 +151,22 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 表格里的命令用到 `kubectl` 和 `zeaburctl`，新的 K3s 服务器上两个都没有。在服务器上，把表格里的 `kubectl` 写成 `k3s kubectl`。`zeaburctl` 见[发行文件与验证](../reference/releases.mdx)。
 
 Zeabur 开源版自己的 ServiceAccount 不会代替登录者读取集群，只用来管理 `zeabur-terminals` 中的 kubectl 终端副本，以及保存上次读到的 Zeabur Catalog 内容，见[安全性](../reference/security.mdx#登录与凭证)。
+
+### 重新运行 `zeabur-components`
+
+下面的命令只会重跑安装 cert-manager 的 Job，并沿用你安装时的设置值。Zeabur 开源版、账号和 API token 都不受影响。版本请填你安装的版本。
+
+```sh
+kubectl -n zeabur delete job zeabur-components --ignore-not-found
+helm get values zeabur --namespace zeabur -o yaml |
+  helm template zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+    --version <version> \
+    --namespace zeabur --values - \
+    --show-only templates/components.yaml |
+  kubectl apply -f -
+```
+
+Job 需要几分钟。`kubectl -n zeabur get job zeabur-components` 显示 `Complete` 时，cert-manager 就装好了。
 
 ## 信任私有 CA
 

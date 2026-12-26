@@ -46,6 +46,7 @@ pub mod files;
 pub mod forward;
 pub mod gateway_class;
 pub mod helm_controller;
+pub mod kind_schema;
 mod logs;
 #[cfg(feature = "memory")]
 pub mod memory;

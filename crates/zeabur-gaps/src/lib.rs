@@ -16,6 +16,7 @@ mod problem;
 mod rules;
 mod trace;
 
+pub use diagnose::traffic::{TargetPort, same_protocol, target_port};
 pub use diagnose::{
     Namespace, Owner, RECENT, diagnose, failed_job_owners, missing_claim, refused_port, shortage,
 };

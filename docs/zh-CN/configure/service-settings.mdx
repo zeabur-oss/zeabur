@@ -131,7 +131,7 @@ PostgreSQL、MySQL、MariaDB 和 Dragonfly 数据库的设置里也有这一行�
 
 ## 启动命令
 
-Zeabur 开源版没有启动命令字段。要修改容器启动时运行的命令，到服务**设置**，在**运行方式**下的 **YAML** 行点击**打开 YAML**，然后点击**编辑**，修改容器的 `command`（替换镜像的 `ENTRYPOINT`）和 `args`（替换 `CMD`），再检查并应用：
+Zeabur 开源版没有启动命令字段。要修改容器启动时运行的命令，到服务**设置**，在**运行方式**下的 **YAML** 行点击**打开 YAML**。打开**运行设置**，修改容器的 `command`（替换镜像的 `ENTRYPOINT`）和 `args`（替换 `CMD`），再检查并应用：
 
 ```yaml
 containers:

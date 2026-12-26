@@ -84,7 +84,6 @@ const sources: Snapshot["sources"] = [
 ]
 
 const contexts: Context[] = entries.map((entry) => ({
-  key: `${entry.file}#${entry.name}`,
   sourceId: entry.file === kube ? "default" : (entry.file.split("/").pop()?.split(".")[0] ?? ""),
   current: false,
   namespace: null,
@@ -116,6 +115,15 @@ export function install(scenario: Scenario) {
       switch (command) {
         case "snapshot":
           return snapshot
+        case "terminals":
+          return {
+            chosen: null,
+            apps: [
+              { id: "com.apple.Terminal", name: "Terminal", missing: false },
+              { id: "com.googlecode.iterm2", name: "iTerm2", missing: false },
+              { id: "com.mitchellh.ghostty", name: "Ghostty", missing: false },
+            ],
+          }
         case "start_cluster":
           return Promise.reject(scenario.failure ?? "")
         case "plugin:app|version":

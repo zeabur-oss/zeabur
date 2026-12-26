@@ -234,6 +234,7 @@ fn spec_edit(
         resource,
         name: name.to_owned(),
         yaml,
+        base: None,
         spec_only: true,
     }))
 }
@@ -652,7 +653,12 @@ pub(crate) async fn now(
         ),
         Engine::Mariadb => created(
             &labelled(
-                mariadb_operator::writes::backup(name, &database.object, store, &backup),
+                mariadb_operator::writes::backup(
+                    name,
+                    &database.object,
+                    database.backups.mariadb_s3.as_ref(),
+                    &backup,
+                ),
                 name,
             ),
             "Backup",
@@ -707,6 +713,7 @@ pub(crate) async fn remove(
         },
         name: backup,
         resource_version: None,
+        uid: None,
         owned: false,
         with: None,
     }])))

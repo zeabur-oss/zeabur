@@ -24,6 +24,7 @@
 // https://www.dragonflydb.io/docs/managing-dragonfly/backups
 import type { Schemas } from "@/api/client"
 import type { ObjectAddress } from "@/api/queries"
+import type { Ref } from "@/lib/objects"
 import { rules } from "@/api/rules"
 import { parseQuantity } from "@/lib/amount"
 import { getExportDatabaseUrl } from "@/api/zeabur"
@@ -33,7 +34,7 @@ import type { Translate } from "@/i18n"
 import { type BackupTime, newTime, timeWords } from "@/lib/backup-time"
 import { fits, textProblem } from "@/model/rules"
 import { AWS_KEYS, needsKeys, type S3Target } from "@/model/s3-destinations"
-import type { Event } from "@/model/service"
+import { asRegarding } from "@/model/service"
 import { joinWords } from "@/lib/shell-words"
 import { unreadAsWhole } from "@/lib/status"
 
@@ -679,6 +680,12 @@ export function databaseAddress(database: Database): ObjectAddress {
   }
 }
 
+export const databaseRef = ({ apiGroup, kind, name }: Database): Ref => ({
+  group: apiGroup,
+  kind,
+  name,
+})
+
 /** The tool an export runs in the primary; Dragonfly has none. */
 export const exportTool: Partial<Record<Engine, string>> = {
   postgresql: "pg_dump",
@@ -691,77 +698,12 @@ export const exportTool: Partial<Record<Engine, string>> = {
 export const exportUrl = (project: string, database: Pick<Database, "engine" | "name">) =>
   getExportDatabaseUrl(project, database.engine, database.name)
 
-/** The container the server runs in, in each member. */
-export const serverContainer: Record<Engine, string> = {
-  postgresql: "postgres",
-  mongodb: "mongod",
-  mysql: "mysqld",
-  mariadb: "mariadb",
-  dragonfly: "dragonfly",
-}
-
-/** The member a shell opens in: the primary when known, else the first member. */
-export function shellPod(database: Database): string {
-  switch (database.engine) {
-    case "postgresql":
-      return database.primary ?? `${database.name}-1`
-    case "mongodb":
-      return database.provider === MCK ? `${database.name}-0` : `${database.name}-rs0-0`
-    case "mysql":
-      return database.primary ?? `moco-${database.name}-0`
-    case "mariadb":
-    case "dragonfly":
-      return database.primary ?? `${database.name}-0`
-  }
-}
-
-// The operator mounts its users' Secret into each member at /etc/users-secret.
-const mongoLogin =
-  'mongosh -u "$(cat /etc/users-secret/MONGODB_DATABASE_ADMIN_USER)" -p "$(cat /etc/users-secret/MONGODB_DATABASE_ADMIN_PASSWORD)" --authenticationDatabase admin'
-
-/** `mongosh` in an MCK member. MCK mounts no user's password there, so it signs in with
- * `db.auth()`. With TLS, MCK mounts its CA as the only file in /var/lib/tls/ca/; the member's
- * certificate does not name localhost. */
-function mckShell(database: Database): string[] {
-  const port = String(database.connection.port)
-  const tls = new URLSearchParams(database.connection.options ?? "").get("tls") === "true"
-  return tls
-    ? [
-        "bash",
-        "-c",
-        `exec mongosh --port ${port} --tls --tlsCAFile /var/lib/tls/ca/*.pem --tlsAllowInvalidHostnames`,
-      ]
-    : ["mongosh", "--port", port]
-}
-
-/** What a terminal runs in the server's container: the engine's own shell, signed in where the
- * container holds a password. MOCO's does not, so `mysql` asks for `moco-writable`'s. */
-export function shellCommand(database: Database): string[] {
-  switch (database.engine) {
-    case "postgresql":
-      return ["psql", database.connection.database ?? "app"]
-    case "mongodb":
-      return database.provider === MCK ? mckShell(database) : ["bash", "-c", mongoLogin]
-    case "mysql":
-      return ["mysql", "-h", "127.0.0.1", "-u", "moco-writable", "-p"]
-    case "mariadb":
-      return ["bash", "-c", 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -u root']
-    case "dragonfly":
-      return ["sh", "-c", 'REDISCLI_AUTH="$DFLY_requirepass" exec redis-cli']
-  }
-}
-
-/** Events about the database's object, its members and their volumes. */
-export function eventsOf(events: Event[], database: Database): Event[] {
-  const pods = new Set(database.pods.map((p) => p.name))
-  const claims = new Set(database.claims)
-  return events.filter(({ regarding: r }) => {
-    if (!r?.name) return false
-    if (r.kind === database.kind) return r.name === database.name
-    if (r.kind === "Pod") return pods.has(r.name)
-    return r.kind === "PersistentVolumeClaim" && claims.has(r.name)
-  })
-}
+/** What the events of a database are about: its object, its members and their volumes. */
+export const databaseEventObjects = (database: Database): string[] => [
+  `${database.kind}/${database.name}`,
+  ...asRegarding("Pod", database.pods),
+  ...database.claims.map((claim) => `PersistentVolumeClaim/${claim}`),
+]
 
 /** kubectl commands for the tools terminal: the object, and a shell in the database. */
 export function commands(project: string, database: Database) {
@@ -769,10 +711,10 @@ export function commands(project: string, database: Database) {
   const name = joinWords([database.name])
   const resource = `${database.resource}.${databaseAddress(database).group}`
   const describe = `kubectl get ${resource} ${name} -n ${ns} -o wide`
-  const pod = joinWords([shellPod(database)])
-  const container = serverContainer[database.engine]
-  const command = joinWords(shellCommand(database))
-  return { describe, shell: `kubectl exec -it -n ${ns} ${pod} -c ${container} -- ${command}` }
+  if (!database.shell) return { describe }
+  const { pod, container, command } = database.shell
+  const target = `${joinWords([pod])} -c ${joinWords([container])}`
+  return { describe, shell: `kubectl exec -it -n ${ns} ${target} -- ${joinWords(command)}` }
 }
 
 export interface DatabaseShape {

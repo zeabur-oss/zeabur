@@ -10,7 +10,6 @@
 
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -222,8 +221,12 @@ impl Canary {
         let requests = [(A, &self.marker_a), (B, &self.marker_b)]
             .map(|(namespace, marker)| format!("echo {}", access_line(namespace, marker)));
         writer(TRAEFIK, TRAEFIK, &requests.join("; "))?;
-        let forged = format!("echo {}", forged_line(B, &self.spoof));
-        writer(A, "forger", &forged)?;
+        let forged = forged_line(B, &self.spoof);
+        writer(
+            A,
+            "forger",
+            &format!("echo {forged}; echo {}-forged", self.spoof),
+        )?;
         for namespace in [A, B] {
             kubectl()
                 .args(["-n", namespace, "create", "serviceaccount", "reader"])
@@ -558,7 +561,15 @@ impl Canary {
     /// The spoofer's lines stay in A. VictoriaLogs v1.53.0 stores a line under the namespace the
     /// line names, and the fix waits on VictoriaLogs, so a line in B is a skip, not a failure.
     fn spoofed_lines_stay(&mut self) -> Result<(), String> {
-        thread::sleep(Duration::from_secs(10));
+        // Each pod ends with a plain line, which stays in A. Once that is stored, so are the lines
+        // before it.
+        let (token_a, spoof) = (self.token_a.clone(), self.spoof.clone());
+        for last in ["forged", "5"] {
+            let last = format!("{spoof}-{last}");
+            holds(&last, Duration::from_secs(60), &last, || {
+                self.query(&token_a, A, &last, &[])
+            })?;
+        }
         let requests = format!(
             "/requests/list?namespace={B}&services=web&search={}",
             self.spoof

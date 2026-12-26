@@ -1,27 +1,23 @@
-// CrowdSec in its component's drawer: whether it protects, whom it blocks and why, and letting an
-// address through.
+// CrowdSec on the cluster's Security page: whether it protects, whom it blocks and why, and letting
+// an address through.
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 import { toast } from "sonner"
 
-import { isUnread, type Schemas } from "@/api/client"
+import { isStatus, isUnread, type Schemas } from "@/api/client"
 import { crowdSecQuery, queryClient } from "@/api/queries"
 import { allowAddress } from "@/api/zeabur"
+import { useOpenComponent } from "@/components/component-installs"
+import { EmptyLine, NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { Entry, FoldedRows, Sheet } from "@/components/section"
+import { Entry, FoldedRows, Section } from "@/components/section"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { reasonOf, type Standing, standingOf } from "@/model/crowdsec"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import {
   Dialog,
   DialogBody,
@@ -32,59 +28,116 @@ import {
   DialogTitle,
 } from "@zeabur-oss/design-system/components/dialog"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 
 const FEW = 5
 const TIMES = ["always", "1", "30"] as const
 
-const healthOf = { works: "ok", noVisits: "idle", notAsked: "idle", recording: "warn" } as const
-const hasHealth = (standing: Standing): standing is keyof typeof healthOf => standing in healthOf
+const healthOf = { noVisits: "idle", notAsked: "idle", unread: "idle", recording: "warn" } as const
+/** They pass without anyone doing something. */
+const waiting = ["noVisits", "notAsked"]
+const hasHealth = (standing: string): standing is keyof typeof healthOf => standing in healthOf
 
-export function CrowdSec() {
+/** `installed` is undefined for a person who may not see what is installed. */
+export function BlockAttacks({ installed }: { installed: boolean | undefined }) {
   const t = useT()
-  const read = useQuery(crowdSecQuery)
-  const { data } = read
-  if (isUnread(read))
-    return (
-      <section aria-labelledby="crowdsec-blocked" className="flex flex-col gap-2">
-        <BlockedTitle />
-        <Problem error={read.error} />
-      </section>
-    )
-  if (!data) return <LoadingRows label={t("common.loading")} rows={2} />
+  const read = useQuery({ ...crowdSecQuery, enabled: installed !== false })
+  if (installed === false || (read.error && isStatus(read.error, 404))) return null
+  return (
+    <Section id="crowdsec" title={t("crowdsec.title")}>
+      {isUnread(read) ? (
+        <div className="px-5 py-4">
+          <Problem error={read.error} />
+        </div>
+      ) : read.data ? (
+        <State state={read.data} />
+      ) : (
+        <div className="px-5 py-4">
+          <LoadingRows label={t("common.loading")} rows={2} />
+        </div>
+      )}
+    </Section>
+  )
+}
+
+function State({ state }: { state: Schemas.CrowdSec }) {
+  const { t, locale } = useI18n()
+  const standing = standingOf(state)
+  const { lines } = state.reading
   return (
     <>
-      <StandingRow state={data} />
-      {data.decisions ? (
-        <>
-          <Blocked {...data.decisions} />
-          <Attacks attacks={data.decisions.attacks} />
-        </>
+      {standing === "works" ? null : <StandingRow standing={standing} state={state} />}
+      {state.decisions ? <Decisions {...state.decisions} /> : null}
+      {lines > 0 ? (
+        <p className="px-5 py-3 type-meta text-secondary">
+          {t("crowdsec.visits", new Intl.NumberFormat(locale).format(lines))}
+        </p>
       ) : null}
     </>
   )
 }
 
-function StandingRow({ state }: { state: Schemas.CrowdSec }) {
+/** What keeps it from protecting, or that it has nothing to do yet. */
+function StandingRow({
+  standing,
+  state,
+}: {
+  standing: Exclude<Standing, "works">
+  state: Schemas.CrowdSec
+}) {
   const { t, locale } = useI18n()
-  const standing = standingOf(state)
+  const open = useOpenComponent()
   const pulled = state.blocking.lastPull
+  const health = hasHealth(standing) ? healthOf[standing] : "fail"
   const why =
-    standing === "works"
-      ? t("crowdsec.works.why", new Intl.NumberFormat(locale).format(state.reading.lines))
-      : standing === "notBlocking" && pulled
-        ? t("crowdsec.notBlocking.since", formatAgo(pulled, locale))
-        : standing === "unread"
-          ? t("crowdsec.unread.why", state.reading.answered, state.reading.nodes)
-          : t(`crowdsec.${standing}.why`)
+    standing === "notBlocking" && pulled
+      ? t("crowdsec.notBlocking.since", formatAgo(pulled, locale))
+      : standing === "unread"
+        ? t("crowdsec.unread.why", state.reading.answered, state.reading.nodes)
+        : t(`crowdsec.${standing}.why`)
   return (
-    <Sheet>
-      <Entry
-        health={hasHealth(standing) ? healthOf[standing] : "fail"}
-        title={t(`crowdsec.${standing}`)}
-      >
-        <p className="text-pretty text-secondary">{why}</p>
-      </Entry>
-    </Sheet>
+    <Entry
+      health={health}
+      title={t(`crowdsec.${standing}`)}
+      action={
+        waiting.includes(standing) ? null : (
+          <Button variant="outline" size="sm" onClick={() => open("crowdsec")}>
+            {t("crowdsec.open")}
+          </Button>
+        )
+      }
+    >
+      <p className="text-pretty text-secondary">{why}</p>
+    </Entry>
+  )
+}
+
+function Decisions({ blocked, attacks, more }: Schemas.Decisions) {
+  const t = useT()
+  const [q, setQ] = useState("")
+  const [latest, setLatest] = useState(false)
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+        <ToggleGroup
+          variant="segmented"
+          aria-label={t("crowdsec.title")}
+          value={[latest ? "latest" : "blocked"]}
+          onValueChange={([next]) => setLatest(next === "latest")}
+        >
+          <ToggleGroupItem value="blocked">{t("crowdsec.blocked", blocked.length)}</ToggleGroupItem>
+          <ToggleGroupItem value="latest">{t("crowdsec.attacks")}</ToggleGroupItem>
+        </ToggleGroup>
+        {!latest && (q || blocked.length > FEW) ? (
+          <FilterField value={q} onChange={setQ} label={t("crowdsec.search")} />
+        ) : null}
+      </div>
+      {latest ? (
+        <Attacks attacks={attacks} />
+      ) : (
+        <Blocked blocked={blocked} more={more} q={q} onSearch={setQ} />
+      )}
+    </>
   )
 }
 
@@ -98,67 +151,73 @@ function useReason() {
   }
 }
 
-function BlockedTitle() {
-  const t = useT()
-  return (
-    <h3 id="crowdsec-blocked" className="type-body font-medium text-main">
-      {t("crowdsec.blocked")}
-    </h3>
-  )
+function useCountry() {
+  const { locale } = useI18n()
+  const names = new Intl.DisplayNames([locale], { type: "region", fallback: "code" })
+  return (code: string) => names.of(code) ?? code
 }
 
-function Blocked({ blocked, more }: Schemas.Decisions) {
+function Blocked({
+  blocked,
+  more,
+  q,
+  onSearch,
+}: Omit<Schemas.Decisions, "attacks"> & { q: string; onSearch: (q: string) => void }) {
   const { t, locale } = useI18n()
   const reasonText = useReason()
-  const [q, setQ] = useState("")
+  const country = useCountry()
   const [allowing, setAllowing] = useState<string>()
   const needle = q.trim().toLowerCase()
   const shown = blocked.filter(({ address, scenarios }) =>
     [address, ...scenarios.map(reasonText)].join(" ").toLowerCase().includes(needle),
   )
   return (
-    <section aria-labelledby="crowdsec-blocked" className="flex flex-col gap-2">
-      <BlockedTitle />
-      {blocked.length > FEW ? (
-        <FilterField value={q} onChange={setQ} label={t("crowdsec.search")} wide />
-      ) : null}
-      {shown.length === 0 ? (
-        <p className="type-body text-secondary">
-          {t(blocked.length > 0 ? "crowdsec.noMatch" : "crowdsec.none")}
-        </p>
+    <>
+      {blocked.length === 0 ? (
+        <EmptyLine className="px-5">{t("crowdsec.none")}</EmptyLine>
+      ) : shown.length === 0 ? (
+        // As tall as its content: it would fill the sheet and push the last row out.
+        <div>
+          <NothingFound
+            framed
+            title={t("crowdsec.noMatch")}
+            query={q}
+            onClear={() => onSearch("")}
+          />
+        </div>
       ) : (
-        <Sheet>
-          <FoldedRows items={shown} limit={FEW} keyOf={({ address }) => address}>
-            {({ address, scenarios, until, country }) => (
-              <div className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <FoldedRows items={shown} limit={FEW} keyOf={({ address }) => address}>
+          {({ address, scenarios, until, country: code }) => (
+            <div className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex flex-wrap items-baseline gap-x-2">
                   <span className="type-mono break-all text-main" translate="no">
                     {address}
-                    {country ? ` (${country})` : null}
                   </span>
-                  <span className="type-meta break-words text-secondary">
-                    {t("common.list", scenarios.map(reasonText))}
-                  </span>
-                  <span className="type-meta text-secondary">
-                    {t("crowdsec.until", formatAgo(until, locale))}
-                  </span>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-label={t("crowdsec.allowTitle", address)}
-                  onClick={() => setAllowing(address)}
-                >
-                  {t("crowdsec.unblock")}
-                </Button>
+                  {code ? <span className="type-meta text-secondary">{country(code)}</span> : null}
+                </span>
+                <span className="type-meta break-words text-secondary">
+                  {t("common.list", scenarios.map(reasonText))}
+                </span>
+                <span className="type-meta text-secondary">
+                  {t("crowdsec.until", formatAgo(until, locale))}
+                </span>
               </div>
-            )}
-          </FoldedRows>
-        </Sheet>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={t("crowdsec.allowTitle", address)}
+                onClick={() => setAllowing(address)}
+              >
+                {t("crowdsec.unblock")}
+              </Button>
+            </div>
+          )}
+        </FoldedRows>
       )}
-      {more ? <p className="type-meta text-secondary">{t("crowdsec.more")}</p> : null}
+      {more ? <p className="px-5 py-3 type-meta text-secondary">{t("crowdsec.more")}</p> : null}
       {allowing ? <Allow address={allowing} onClose={() => setAllowing(undefined)} /> : null}
-    </section>
+    </>
   )
 }
 
@@ -235,34 +294,26 @@ function Allow({ address, onClose }: { address: string; onClose: () => void }) {
 function Attacks({ attacks }: { attacks: Schemas.SeenAttack[] }) {
   const { t, locale } = useI18n()
   const reasonText = useReason()
-  if (attacks.length === 0) return null
+  if (attacks.length === 0) return <EmptyLine className="px-5">{t("crowdsec.noAttacks")}</EmptyLine>
   return (
-    <Collapsible>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("crowdsec.attacks")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ul className="flex flex-col gap-3 pt-3 type-body">
-          {attacks.map(({ address, scenario, at }, index) => (
-            // CrowdSec reports the same address and scenario more than once.
-            // oxlint-disable-next-line react/no-array-index-key -- the list only changes whole
-            <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4">
-              <span className="type-mono break-all text-main" translate="no">
-                {address}
-              </span>
-              {at ? (
-                <time dateTime={at} className="type-meta text-secondary">
-                  {formatAgo(at, locale)}
-                </time>
-              ) : null}
-              <span className="w-full type-meta break-words text-secondary">
-                {reasonText(scenario)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </CollapsibleContent>
-    </Collapsible>
+    <ul className="divide-y divide-v2-border">
+      {attacks.map(({ address, scenario, at }, index) => (
+        // CrowdSec reports the same address and scenario more than once.
+        // oxlint-disable-next-line react/no-array-index-key -- the list only changes whole
+        <li key={index} className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="type-mono break-all text-main" translate="no">
+              {address}
+            </span>
+            <span className="type-meta break-words text-secondary">{reasonText(scenario)}</span>
+          </div>
+          {at ? (
+            <time dateTime={at} className="shrink-0 type-meta text-secondary">
+              {formatAgo(at, locale)}
+            </time>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   )
 }

@@ -179,6 +179,9 @@ pub struct ClusterStatus {
     /// The primary instance's name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_primary: Option<String>,
+    /// When that instance last became the primary, in RFC 3339.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_primary_timestamp: Option<String>,
     /// The read-write Service.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub write_service: Option<String>,

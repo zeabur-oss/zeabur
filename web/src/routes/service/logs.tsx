@@ -185,7 +185,7 @@ function useToolbar(
             onWrap={setWrap}
             hasLines={() => linesRef.current !== undefined}
             onDownload={() => save(`${file.join("-")}.log`, linesRef.current ?? [])}
-            onShell={shell && pod && (() => shell(pod.name))}
+            onShell={shell && pod && (() => shell(pod.name, container))}
           />
         </div>
       ),

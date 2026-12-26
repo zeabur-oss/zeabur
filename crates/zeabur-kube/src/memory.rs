@@ -17,6 +17,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::storage::v1::StorageClass;
+use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
     clippy::disallowed_types,
@@ -31,10 +32,12 @@ use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::{Table, TableColumnDefinition};
 
 mod files;
+mod kind_schemas;
 mod rbac;
 
 pub use files::{MemoryFiles, MemoryNode};
 
+use crate::kind_schema::{GroupVersionKind, KindSchema};
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
@@ -106,12 +109,14 @@ pub struct State {
     ///
     /// Edge: objects of any kind, as kube-apiserver stores them.
     pub dynamic: Vec<DynamicObject>,
+    /// The definitions of custom kinds, whose schemas [`Cluster::kind_schema`] answers.
+    pub definitions: Vec<CustomResourceDefinition>,
     /// The `additionalPrinterColumns` of a served custom resource's CRD, by resource key
     /// (`widgets.example.com`); a resource not here has none, and its Table shows `Age`.
     pub printer_columns: BTreeMap<String, Vec<PrinterColumn>>,
     /// Cluster-wide reads refused with `403 Forbidden`, by resource as [`ResourceRef::key`]
     /// names it: `nodes`, `pods`, `nodes.metrics.k8s.io`, `events.events.k8s.io`,
-    /// `plans.upgrade.cattle.io`.
+    /// `plans.upgrade.cattle.io`; or by path, `/openapi/v3`.
     pub forbidden_resources: BTreeSet<String>,
     /// Reads refused with `403 Forbidden` in every namespace, by resource as
     /// [`ResourceRef::key`] names it (`secrets`, `httproutes.gateway.networking.k8s.io`): a
@@ -185,6 +190,8 @@ pub struct State {
     pub streams: Vec<(String, Vec<String>)>,
     /// Every terminal size a [`Cluster::exec`] session was given, in order.
     pub terminal_sizes: Vec<TerminalSize>,
+    /// The command of every [`Cluster::exec`] session that started, in order.
+    pub execs: Vec<Vec<String>>,
     /// Every command [`Cluster::run`] ran, in order, with what it was given on standard input.
     pub runs: Vec<Run>,
     /// The `ephemeralcontainers` subresource is not served (`404`), as on a cluster that has
@@ -1046,7 +1053,13 @@ impl MemoryCluster {
 
 impl Cluster for MemoryCluster {
     fn whoami(&self) -> Answer<'_, Identity> {
-        Box::pin(async move { Ok(self.lock()?.identity.clone()) })
+        Box::pin(async move {
+            let state = self.lock()?;
+            if state.broken.contains("create selfsubjectreviews") {
+                return Err(ClusterError::Status(unavailable()));
+            }
+            Ok(state.identity.clone())
+        })
     }
 
     fn namespaces(&self) -> Answer<'_, Vec<Namespace>> {
@@ -1146,6 +1159,19 @@ impl Cluster for MemoryCluster {
         Box::pin(async move { Ok(self.lock()?.version.clone()) })
     }
 
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>> {
+        Box::pin(async move {
+            let state = self.allowed(None)?;
+            if state.forbidden_resources.contains("/openapi/v3") {
+                return Err(forbidden("/openapi/v3"));
+            }
+            let definitions = state.definitions.clone();
+            drop(state);
+            kind_schemas::kind_schema(&definitions, kind)
+                .map_err(|e| ClusterError::Decode(e.to_string()))
+        })
+    }
+
     fn readyz(&self) -> Answer<'_, String> {
         Box::pin(async move {
             let state = self.allowed(None)?;
@@ -1227,8 +1253,8 @@ impl Cluster for MemoryCluster {
     /// An echo shell: it echoes what is typed, as a TTY does, answers each line with the line
     /// (`ls` with a short listing), and exits on `exit [code]` or end of input. Any command but
     /// `/bin/sh` or `sh`, or any command in a container of a pod of [`State::without_shell`] that
-    /// is not an ephemeral container, is not found; `nsenter … sh …` is a root shell on the
-    /// pod's node, prompting `root@<node>:~# `.
+    /// is not an ephemeral container, is not found; `sh -c <script that enters /host> sh <node> …`
+    /// is a root shell on that node, prompting `root@<node>:~# `.
     fn exec<'a>(
         &'a self,
         namespace: &'a str,
@@ -1256,14 +1282,12 @@ impl Cluster for MemoryCluster {
                     .as_ref()
                     .and_then(|s| s.ephemeral_containers.as_ref())
                     .is_some_and(|list| list.iter().any(|c| c.name == request.container));
-                let host = found
-                    .spec
-                    .as_ref()
-                    .and_then(|s| s.node_name.clone())
-                    .filter(|_| {
-                        request.command.first().map(String::as_str) == Some("nsenter")
-                            && request.command.iter().any(|a| a == "sh")
-                    });
+                let host = request
+                    .command
+                    .iter()
+                    .any(|arg| arg.contains("chroot /host"))
+                    .then(|| request.command.get(4).cloned())
+                    .flatten();
                 let shell = (ephemeral || !state.without_shell.contains(&key))
                     && matches!(
                         request.command.first().map(String::as_str),
@@ -1275,6 +1299,7 @@ impl Cluster for MemoryCluster {
                     |node| Some(format!("root@{node}:~# ")),
                 )
             };
+            self.update(|state| state.execs.push(request.command.clone()));
             let (input, shell_input) = tokio::io::duplex(4096);
             let (mut shell_output, output) = tokio::io::duplex(4096);
             let (exited, exit) = tokio::sync::oneshot::channel();
@@ -1304,7 +1329,8 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    /// Records the run ([`State::runs`]); refused as `exec` is, and `sh` is the only command found.
+    /// Records the run ([`State::runs`]); refused as `exec` is, and `sh` is the only command found,
+    /// but not in a pod of [`State::without_shell`].
     fn run<'a>(
         &'a self,
         namespace: &'a str,
@@ -1328,6 +1354,7 @@ impl Cluster for MemoryCluster {
             if !exists {
                 return Err(not_found(&key));
             }
+            let has_shell = !state.without_shell.contains(&key);
             state.runs.push(Run {
                 pod: key,
                 container: container.to_owned(),
@@ -1336,7 +1363,9 @@ impl Cluster for MemoryCluster {
             });
             drop(state);
             Ok(
-                if matches!(command.first().map(String::as_str), Some("/bin/sh" | "sh")) {
+                if has_shell
+                    && matches!(command.first().map(String::as_str), Some("/bin/sh" | "sh"))
+                {
                     ExitStatus::Exited(0)
                 } else {
                     ExitStatus::CommandNotFound

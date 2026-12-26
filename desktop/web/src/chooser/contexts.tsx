@@ -102,7 +102,12 @@ function ContextList({ contexts, shell, actions }: ListProps) {
   return (
     <ul className="@container rounded-lg border border-v2-border bg-surface">
       {contexts.map((c) => (
-        <ContextRow key={c.key} context={c} shell={shell} actions={actions} />
+        <ContextRow
+          key={JSON.stringify([c.file, c.name])}
+          context={c}
+          shell={shell}
+          actions={actions}
+        />
       ))}
     </ul>
   )

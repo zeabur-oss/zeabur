@@ -188,6 +188,7 @@ async fn made_for<T: kube::Resource + DeserializeOwned>(
             resource: resource.clone(),
             name,
             resource_version: None,
+            uid: None,
             owned: false,
             with: None,
         })

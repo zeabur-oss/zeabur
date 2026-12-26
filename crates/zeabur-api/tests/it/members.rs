@@ -356,6 +356,27 @@ mod tests {
         assert_eq!(body["fixKey"]["key"], "members.resetSelf.fix");
     }
 
+    /// Given a cluster that will not say who the person is, when they reset an account or remove a
+    /// passkey, then nothing is written: it could be their own. The list still opens.
+    #[tokio::test]
+    async fn nothing_that_could_be_your_own_goes_while_the_cluster_will_not_say_who_you_are() {
+        let cluster = signed_in("zeabur:ada");
+        cluster.update(|s| {
+            s.broken.insert("create selfsubjectreviews".to_owned());
+        });
+        let reset = json!({"reset": true});
+        for (method, path, body) in [
+            ("POST", "/api/v1/members/ada/setup-links", Some(&reset)),
+            ("DELETE", "/api/v1/members/ada/credentials/ada-1", None),
+        ] {
+            let (status, answer) = call(&cluster, method, path, body).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{answer}");
+        }
+        assert_eq!(writes(&cluster).len(), 0);
+        let (status, answer) = call(&cluster, "GET", "/api/v1/members", None).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+
     /// The hours a new link for bob lasts.
     async fn hours_of_a_link(cluster: &MemoryCluster, reset: bool) -> i64 {
         let uri = "/api/v1/members/bob/setup-links";

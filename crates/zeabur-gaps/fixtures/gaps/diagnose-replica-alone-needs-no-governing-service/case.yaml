@@ -1,0 +1,5 @@
+description: StatefulSet queue has one replica, which needs no name for another, so its missing governing Service is not told.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: queue

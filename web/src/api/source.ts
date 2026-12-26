@@ -19,15 +19,16 @@ export function sendSource(
     for (const [name, value] of Object.entries(REQUEST_HEADERS)) http.setRequestHeader(name, value)
     http.upload.onprogress = (event) => onProgress(event.loaded)
     http.onload = () => {
-      if (http.status >= 200 && http.status < 300)
-        return resolve(JSON.parse(http.responseText) as Schemas.UploadedSource)
-      let problem: Problem
+      let answer: unknown
       try {
-        problem = JSON.parse(http.responseText) as Problem
+        answer = JSON.parse(http.responseText)
       } catch {
-        problem = localProblem(http.status, `The server answered ${http.status}.`)
+        // A proxy's own page, also with a 200.
+        const problem = localProblem(http.status, `The server answered ${http.status}.`)
+        return reject(new ApiError(http.status, problem))
       }
-      reject(new ApiError(http.status, problem))
+      if (http.status >= 200 && http.status < 300) return resolve(answer as Schemas.UploadedSource)
+      reject(new ApiError(http.status, answer as Problem))
     }
     http.onerror = () => reject(new ApiError(0, localProblem(0, "The upload was cut off.")))
     http.send(blob)

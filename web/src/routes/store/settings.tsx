@@ -1,15 +1,16 @@
-// What the settings of a database and of an object store share: the YAML view, the disk, the name
-// and deletion, and the bar that holds the edits.
+// What the settings of a database and of an object store share: the disk, the name and deletion,
+// and the bar that holds the edits.
 import { useQuery } from "@tanstack/react-query"
+import { useBlocker } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { useState } from "react"
-import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import { volumesQuery } from "@/api/queries"
 import { AmountInput } from "@/components/amount-input"
 import { placeWords, useRoom } from "@/components/disks/words"
 import { FormField } from "@/components/form-field"
 import { GateNote, type Gate } from "@/components/gate"
+import { LeaveDialog } from "@/components/leave-dialog"
 import { useEdit } from "@/components/plan/use-edit"
 import { ManagedNote, NameRow, type Renaming } from "@/components/rename"
 import {
@@ -42,38 +43,6 @@ export function useEdits<Values extends object>(now: Values) {
     else set(next)
   }
   return { before, value, change, reset }
-}
-
-/** The settings, or their YAML with a way back. The settings stay mounted, so edits do too. */
-export function SettingsOrYaml({
-  yaml,
-  onBack,
-  view,
-  children,
-}: {
-  yaml: boolean
-  onBack: () => void
-  /** The YAML view. */
-  view: () => ReactNode
-  children: ReactNode
-}) {
-  const t = useT()
-  return (
-    <>
-      {yaml ? (
-        <div className="flex flex-col gap-4">
-          <Button variant="ghost" size="sm" className="self-start" onClick={onBack}>
-            <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
-            {t("yaml.back")}
-          </Button>
-          {view()}
-        </div>
-      ) : null}
-      <div hidden={yaml} className="flex min-w-0 flex-col gap-8">
-        {children}
-      </div>
-    </>
-  )
 }
 
 /** Why the settings show as text: another tool manages them, or the person may not change them. */
@@ -261,7 +230,7 @@ export function NameAndDeletion({
   )
 }
 
-/** The edits that wait, in words, and their review. */
+/** The edits that wait, in words, and their review. Leaving the page asks first. */
 export function EditBar({
   said,
   effect,
@@ -278,6 +247,11 @@ export function EditBar({
   onReview: () => void
 }) {
   const t = useT()
+  const leaving = useBlocker({
+    shouldBlockFn: ({ current, next }) => said.length > 0 && current.pathname !== next.pathname,
+    enableBeforeUnload: () => said.length > 0,
+    withResolver: true,
+  })
   const [first] = said
   if (first === undefined) return null
   const alone = said.length === 1
@@ -303,6 +277,11 @@ export function EditBar({
           </>
         }
       />
+      {leaving.status === "blocked" ? (
+        <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
+          {t("draft.leaveBody", said.length)}
+        </LeaveDialog>
+      ) : null}
     </div>
   )
 }

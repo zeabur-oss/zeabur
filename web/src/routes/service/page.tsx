@@ -52,23 +52,23 @@ import { useT } from "@/i18n"
 import { diagnosisCopy } from "@/components/diagnoses"
 import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
+import { workloadRef } from "@/lib/objects"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import type { RequestSearch } from "@/model/request-log"
 import {
   serviceTitle,
-  eventsFor,
+  eventObjects,
   serviceId,
   statusOf,
   type Project,
   type Service,
 } from "@/model/service"
-import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
+import { inServiceTabs, refusedPlaces, useEventsAbout } from "@/routes/project/data"
 import {
   podSearch,
   serviceTabs,
   type DraftPart,
-  type ServiceMode,
   type ServicePlace,
   type ServiceTab as Page,
 } from "@/routes/search"
@@ -77,6 +77,7 @@ import { DeploymentsTab } from "@/routes/service/deployments"
 import { FilesTab, type FilePlace } from "@/routes/service/files"
 import { NetworkingTab } from "@/routes/service/networking"
 import { RelatedServices } from "@/routes/service/related"
+import { FindingsView } from "@/routes/service/findings"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
 import { ReplicasMenu } from "@/routes/service/replicas-menu"
@@ -84,7 +85,7 @@ import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { VariablesTab } from "@/routes/service/variables"
 import { Logs } from "@/routes/service/views"
-import { StoreShell, type ShellTab } from "@/routes/store/shell"
+import { StoreShell, YamlItem, type ShellTab } from "@/routes/store/shell"
 
 const tabIcons: Record<Page, Icon> = {
   overview: InfoIcon,
@@ -204,12 +205,11 @@ function ServiceView({
   const t = useT()
   const search = route.useSearch()
   const navigate = route.useNavigate()
-  const events = useProjectEvents(project)
   const edges = edgesOf(data)
-  const mine = eventsFor(events, service)
+  const about = eventObjects(service)
+  const events = useEventsAbout(project, about)
   const logs = useLogsReadable(project)
   const tab: Page = search.tab ?? "overview"
-  const mode = search.mode
   const fresh = useQuery(projectQuery(project))
   const go = (place: ServicePlace, pod?: string) =>
     void navigate(serviceLink(project, service, { tab: place, pod }))
@@ -225,11 +225,6 @@ function ServiceView({
         path: undefined,
         file: undefined,
       }),
-      hash: "",
-    })
-  const setMode = (next?: ServiceMode) =>
-    void navigate({
-      search: (previous) => ({ ...previous, mode: next }),
       hash: "",
     })
   const setPod = (pod?: string) =>
@@ -317,17 +312,20 @@ function ServiceView({
   }
 
   const panels: Record<Page, () => ReactNode> = {
-    overview: () => (
-      <OverviewTab
-        project={project}
-        service={service}
-        services={data.services}
-        network={data}
-        edges={edges}
-        events={mine}
-        onTab={go}
-      />
-    ),
+    overview: () =>
+      search.mode === "findings" ? (
+        <FindingsView project={project} service={service} onTab={go} />
+      ) : (
+        <OverviewTab
+          project={project}
+          service={service}
+          services={data.services}
+          network={data}
+          edges={edges}
+          events={events}
+          onTab={go}
+        />
+      ),
     logs: () => (
       <Logs
         project={project}
@@ -339,7 +337,7 @@ function ServiceView({
         onPreviousChange={setPrevious}
         search={search}
         onSearch={setRequests}
-        events={mine}
+        about={about}
         unreadable={unreadable}
       />
     ),
@@ -381,8 +379,6 @@ function ServiceView({
         service={service}
         network={data}
         unreadable={unreadable}
-        mode={mode}
-        onMode={setMode}
         onDelete={planDeletion}
       />
     ),
@@ -520,6 +516,7 @@ function ServiceActions({
             <CopyIcon aria-hidden="true" />
             {t("service.copyName")}
           </MenuItem>
+          <YamlItem project={project} root={workloadRef(service)} />
           {service.documentation ? (
             <MenuItem
               render={<a href={service.documentation} target="_blank" rel="noreferrer noopener" />}
