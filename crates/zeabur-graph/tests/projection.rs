@@ -111,7 +111,7 @@ mod tests {
         let mut without_server = project(&snapshot);
         with_http_routes(&mut without_server, &routes, &snapshot.services);
         let ordinary = without_server.route("down").unwrap();
-        assert!(ordinary.maintenance.is_empty());
+        assert_eq!(ordinary.maintenance, [] as [String; 0]);
         assert!(ordinary.backends.iter().any(|b| b == "error-pages"));
 
         snapshot.services.push(from_value(json!({
@@ -122,7 +122,7 @@ mod tests {
         let mut project = project(&snapshot);
         with_http_routes(&mut project, &routes, &snapshot.services);
         let pages = project.route("pages").unwrap();
-        assert!(pages.maintenance.is_empty());
+        assert_eq!(pages.maintenance, [] as [String; 0]);
         assert_eq!(pages.backends, ["error-pages"]);
         assert_eq!(project.services[0].route_names, ["down", "moved"]);
         let down = project.route("down").unwrap();
