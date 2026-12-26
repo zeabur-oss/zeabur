@@ -112,7 +112,7 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 **在哪裡執行。**
 
-- 叢集頁一律顯示 `Zeabur v<版本>`。不管多少人打開 Zeabur 開源版，Zeabur 開源版伺服器每小時最多問 GitHub 一次。頁面每次打開時讀伺服器的結果，一直開著時每小時再讀一次。伺服器會留著上次的結果。連不到 GitHub 時先沿用，一分鐘後再試。GitHub 拒絕時，等 GitHub 重新計算後再試。瀏覽器不會連到 GitHub。「設定」›「關於」也會顯示版本，按「升級方式」會依 Zeabur 開源版的安裝方式列出步驟，分為 Helm、Argo CD 和 Flux。請參閱[升級 Zeabur 開源版](../upgrade/steps.mdx)。用 `zeaburctl ui` 開啟時，頁面顯示的是 `zeaburctl` 本身的版本和更新方式。
+- 叢集頁一律顯示 `Zeabur 開源版 v<版本>`。不管多少人打開 Zeabur 開源版，Zeabur 開源版伺服器每小時最多問 GitHub 一次。頁面每次打開時讀伺服器的結果，一直開著時每小時再讀一次。伺服器會留著上次的結果。連不到 GitHub 時先沿用，一分鐘後再試。GitHub 拒絕時，等 GitHub 重新計算後再試。瀏覽器不會連到 GitHub。「設定」›「關於」也會顯示版本，按「升級方式」會依 Zeabur 開源版的安裝方式列出步驟，分為 Helm、Argo CD 和 Flux。請參閱[升級 Zeabur 開源版](../upgrade/steps.mdx)。用 `zeaburctl ui` 開啟時，頁面顯示的是 `zeaburctl` 本身的版本和更新方式。
 - `zeaburctl` 每次執行指令都會檢查。檢查和指令同時進行，指令結束後 `zeaburctl` 最多再等一秒。有新版時，會在 stderr 印出一行。`zeaburctl` 不在磁碟上存任何東西。stderr 不是終端機，或設定了 `CI` 時，不會檢查。
 - 沒有權杖時，GitHub 每小時只回應同一個 IP 位址 60 次，共用這個位址的人一起算。用完時，`zeaburctl` 會印出提示。把 GitHub 權杖設在 `GH_TOKEN` 或 `GITHUB_TOKEN`（和 `gh` 讀的變數相同），`zeaburctl` 就會帶上它，改用你自己的額度。不給任何權限的 fine-grained 權杖就夠了。
 

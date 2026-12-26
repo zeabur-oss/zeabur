@@ -7,7 +7,7 @@ Open **Cluster** → **Components** to see what each installed component does an
 
 ![The installed components and the ones that can be installed](../images/shots/cluster-components.avif)
 
-The memory figure is from Zeabur Catalog's measurement of its pods on a fresh cluster. For a component that does work, such as builds, the figure includes one unit of that work: Zeabur Builder's figure is for one build. Zeabur OSS doesn't check whether the cluster has that much free. Compare the figure with the free memory on **Cluster** → **Nodes**.
+The memory figure is from Zeabur Catalog's measurement of its pods on a fresh cluster. For a component that does work, such as builds, the figure includes one unit of that work: Zeabur Builder's figure is for one build. Zeabur OSS doesn't check whether the cluster has that much free. Compare the figure with the free memory on **Cluster** → **Servers**.
 
 ## Before you begin
 
@@ -26,7 +26,7 @@ To detect installed components, the components page needs permission to read CRD
 | **Running** | Its pods are ready. | None |
 | **Installed** | It's installed, but Zeabur OSS doesn't know whether its pods are ready. | None |
 
-Click a row for the version, installation source (K3s, HelmChart, or Helm), license and how the component was detected. An update to a new major version is marked **Major version**, and a version newer than Zeabur Catalog's is marked **Newer than tested**.
+Click a row for the version, installation source (K3s, HelmChart, or Helm), license and how the component was detected. An update to a new major version is marked **Major version update**, and a version newer than Zeabur Catalog's is marked **Newer than tested**.
 
 **Can be installed** lists the other components by name. Use the search field to find a component by its name or by what it's for.
 
@@ -75,7 +75,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller merges `spec.values` over the `HelmChart`'s values. Zeabur OSS keeps the `HelmChartConfig`: a value set there stays when Zeabur OSS installs or upgrades the component, and the form shows it.
 
-Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the panel lists each field with the tool that set it, its value now and the value after the change. Move a change you want to keep into the `HelmChartConfig` first. Then click **Use Zeabur's settings**. If Flux or Argo CD set the field, it writes the field back when it syncs, so change it in the repository it syncs from instead.
+Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the panel lists each field with the tool that set it, its value now and the value after the change. Move a change you want to keep into the `HelmChartConfig` first. Then click **Use Zeabur OSS settings**. If Flux or Argo CD set the field, it writes the field back when it syncs, so change it in the repository it syncs from instead.
 
 ## Install with zeaburctl
 
@@ -103,6 +103,10 @@ zeaburctl components export velero --format argocd
 To install several at once, list all their IDs, for example `zeaburctl components export zeabur-builder keel`. The output puts them one after another.
 
 By default, the command prints a K3s/RKE2 `HelmChart`, which the cluster's built-in helm-controller installs. For other clusters, use `--format` to choose `helm`, `flux`, or `argocd`. Required component values appear as `<name>` placeholders. Replace them with actual values, then apply the manifest with `kubectl apply --server-side --field-manager zeabur -f` or commit it to a GitOps repository. For command details, see [zeaburctl](../reference/zeaburctl.mdx#components-export).
+
+If a component needs passwords or keys, the file starts with the `kubectl create secret` commands that make them. Run those once, before you apply the file the first time. The file itself holds no such Secret, so applying it again keeps the keys you have.
+
+To update a component, export it again with the new `zeaburctl` and apply the new file, or commit it in place of the old one. Skip the commands at the top: `kubectl create` refuses a Secret that already exists. If Argo CD prunes and an older export with a Secret is in your repository, keep that Secret there with its real values, because Argo CD deletes what disappears from the repository.
 
 Keep the export's Namespace objects, and don't create a component's namespace yourself. Their `zeabur.com/platform: "true"` label lets the projects' network policies allow the component in, and their `pod-security.kubernetes.io/*` labels give it its Pod Security level. If the namespace exists, applying the export adds the labels.
 

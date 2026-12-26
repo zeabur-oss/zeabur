@@ -1302,8 +1302,8 @@ paths:
       tags:
       - cluster
       summary: |-
-        Works out the writes that reserve the node for the chosen services or open it to all, and what
-        they do to the services; writes nothing.
+        Works out the writes that reserve the node for the chosen services or open it to all, and which
+        services they restart; writes nothing.
       operationId: planNodeReservation
       parameters:
       - name: node
@@ -6120,7 +6120,9 @@ paths:
     get:
       tags:
       - projects
-      summary: The nodes a service may use, with the free memory of each and where its data is.
+      summary: >-
+        The nodes a service may use, with the free CPU and memory of each and where its
+        data is.
       operationId: getServiceServers
       parameters:
       - name: project
@@ -20559,6 +20561,7 @@ components:
       - taints
       - labels
       - restricted
+      - reserved
       - kubeletVersion
       - osImage
       - kernelVersion
@@ -20679,6 +20682,9 @@ components:
               What the pods placed here request, with their count; absent when pods cannot be
               listed.
           - type: "null"
+        reserved:
+          type: boolean
+          description: Zeabur keeps it for chosen services, with its own taint.
         restricted:
           type: boolean
           description: |-
@@ -25623,6 +25629,19 @@ components:
         target:
           $ref: "#/components/schemas/ObjectName"
           description: The object.
+    ReplacedService:
+      type: object
+      description: A service whose replicas are replaced, because its settings change.
+      required:
+      - workload
+      - stops
+      properties:
+        stops:
+          type: boolean
+          description: It stops for a short time.
+        workload:
+          $ref: "#/components/schemas/NodeWorkload"
+          description: The service.
     Replicas:
       type: object
       description: Ready and desired replicas (per node for a DaemonSet, completions for a Job).
@@ -25753,8 +25772,6 @@ components:
       description: Who can use a node.
       required:
       - id
-      - reserved
-      - now
       - others
       - limited
       - services
@@ -25765,17 +25782,11 @@ components:
         limited:
           type: boolean
           description: One of `others` keeps off the services that do not tolerate it, reserved or not.
-        now:
-          type: boolean
-          description: The reservation also evicts running pods of the other services.
         others:
           type: array
           items:
             $ref: "#/components/schemas/Taint"
           description: The taints someone else set. A plan keeps them.
-        reserved:
-          type: boolean
-          description: Only the services that are `allowed` may use the node.
         services:
           type: array
           items:
@@ -25792,19 +25803,6 @@ components:
           items:
             $ref: "#/components/schemas/ClusterWrite"
           description: The writes the plan returned.
-    ReservationEffect:
-      type: object
-      description: What happens to a service.
-      required:
-      - workload
-      - stops
-      properties:
-        stops:
-          type: boolean
-          description: It stops for a short time.
-        workload:
-          $ref: "#/components/schemas/NodeWorkload"
-          description: The service.
     ReservationFixed:
       oneOf:
       - type: object
@@ -25853,37 +25851,14 @@ components:
       required:
       - writes
       - replaced
-      - leaving
-      - lost
       - stillAllowed
-      - staying
-      - stuck
       - system
-      - zeabur
       properties:
-        leaving:
-          type: array
-          items:
-            $ref: "#/components/schemas/ReservationEffect"
-          description: The services whose replicas on the node leave at once.
-        lost:
-          type: array
-          items:
-            $ref: "#/components/schemas/NodeWorkload"
-          description: The pods on the node that go at once and that nothing starts again.
         replaced:
           type: array
           items:
-            $ref: "#/components/schemas/ReservationEffect"
+            $ref: "#/components/schemas/ReplacedService"
           description: The services whose replicas are replaced.
-        staying:
-          type: array
-          items:
-            $ref: "#/components/schemas/NodeWorkload"
-          description: |-
-            The services that lose the node but whose running pods stay on it until they end, such as
-            those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
-            template replaces none.
         stillAllowed:
           type: array
           items:
@@ -25891,29 +25866,28 @@ components:
           description: >-
             The services not chosen that may still use the node, because of their own
             tolerations.
-        stuck:
-          type: array
+        stranded:
+          type:
+          - array
+          - "null"
           items:
             $ref: "#/components/schemas/NodeWorkload"
           description: |-
-            The services that lose the node while a replica on it cannot start on another one: its
-            volume is only here, or no other node takes it now. The write can end that replica, and a
-            service without a replica on another node stops with it. In none of the lists above.
+            The services that lose the node with this change and have a volume only there. One in
+            `replaced` can't start again now, another after its next restart. `null` when the
+            PersistentVolumes were not read.
         system:
           type: array
           items:
             $ref: "#/components/schemas/NodeWorkload"
           description: |-
-            What runs on the node outside the projects and does not tolerate the taint: it leaves at
-            once with `now`, else it does not start here again.
+            What runs on the node outside the projects and does not tolerate the taint. It keeps
+            running, but does not start here again. Empty when the node was reserved already.
         writes:
           type: array
           items:
             $ref: "#/components/schemas/ClusterWrite"
           description: The writes, in order; empty when the node already is as asked.
-        zeabur:
-          type: boolean
-          description: Zeabur is one of `system`.
     ReservationRequest:
       oneOf:
       - type: object
@@ -25931,11 +25905,6 @@ components:
         - services
         - type
         properties:
-          now:
-            type: boolean
-            description: >-
-              The replicas of the others leave at once; else they stay until they are
-              replaced.
           services:
             type: array
             items:
@@ -28100,12 +28069,19 @@ components:
         cordoned:
           type: boolean
           description: It takes no new pods (`spec.unschedulable`).
+        freeCpu:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: The CPU that no pod reserves, in millicores; absent when pods cannot be listed.
+          minimum: 0
         freeMemory:
           type:
           - integer
           - "null"
           format: int64
-          description: The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+          description: The memory that no pod reserves, in bytes; absent when `freeCpu` is.
           minimum: 0
         here:
           type: boolean
@@ -28126,13 +28102,6 @@ components:
         reserved:
           type: boolean
           description: It takes only services that tolerate a taint someone set.
-        room:
-          type:
-          - boolean
-          - "null"
-          description: |-
-            Whether another replica fits in what no pod reserves; never when that is nothing. Absent
-            when `freeMemory` is.
     ServiceServers:
       type: object
       description: The nodes a service may use.

@@ -10,25 +10,34 @@ const runTail = (p: P) =>
 
 export const serverEn = {
   "sentence.diagnosis.crashLoop.why.backOff": (p: P) =>
-    `It has restarted ${p.restarts ?? ""} times; the cluster starts it again each time, waiting longer between tries, up to 5 minutes by default.`,
+    `The container has restarted ${p.restarts ?? ""} ${p.restarts === "1" ? "time" : "times"}. The cluster restarts it each time and waits longer between attempts, up to 5 minutes by default.`,
   "sentence.diagnosis.crashLoop.why.exitsZero": (p: P) =>
-    `A service is meant to keep running, so the cluster starts it again whenever its program ends, even cleanly (${p.restarts ?? ""} times so far).`,
+    `A service is meant to keep running. The cluster restarts it whenever its program exits, even if it exits normally. It has restarted ${p.restarts ?? ""} ${p.restarts === "1" ? "time" : "times"} so far.`,
   "sentence.diagnosis.runFailed.why.exitCode": (p: P) =>
     `A run counts as failed when its program ends with an exit code other than 0; this one ended with ${p.exitCode ?? ""}.${runTail(p)}`,
   "sentence.diagnosis.runFailed.why.gaveUp": (p: P) =>
-    `${!p.backoffLimit || p.backoffLimit === "none" ? `The task gave up after its retries; the last run ended with exit code ${p.exitCode ?? ""}.` : `${p.backoffLimit === "0" ? `The task doesn't retry a failed run; this one ended with exit code ${p.exitCode ?? ""}.` : `The task gave up: it retries a failed run ${p.backoffLimit ?? ""} times, and the last one ended with exit code ${p.exitCode ?? ""} too.`}`}${runTail(p)}`,
+    `${!p.backoffLimit || p.backoffLimit === "none" ? `The task stopped retrying. The last run ended with exit code ${p.exitCode ?? ""}.` : p.backoffLimit === "0" ? `The task doesn't retry a failed run. This run ended with exit code ${p.exitCode ?? ""}.` : `The task reached its retry limit of ${p.backoffLimit ?? ""}. The last run also ended with exit code ${p.exitCode ?? ""}.`}${runTail(p)}`,
   "sentence.diagnosis.outOfMemory.why.limit": (p: P) =>
     `Each replica may use at most ${p.limit ?? ""} of memory; at that point the system stops it at once, and the program can't catch it.`,
   "sentence.diagnosis.outOfMemory.why.noLimit": () =>
-    "With no memory maximum, it can use the machine's memory until the machine runs short; then the system stops what uses the most.",
+    "With no memory maximum, the program can keep using the server's memory until the server runs short. The system then stops the program using the most memory.",
   "sentence.diagnosis.imagePull.why": () =>
     "The cluster downloads the image before it starts the container, and keeps retrying, waiting longer each time, until the download works.",
   "sentence.diagnosis.probeFailure.why.liveness": (p: P) =>
-    `${!p.period || p.period === "none" ? `When the restart check fails several times in a row, the cluster restarts the container.` : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `By default, the cluster checks every ${duration(p.period)} and restarts the container after ${p.threshold ?? ""} failures in a row (about ${duration(p.total)}).` : `The cluster checks every ${duration(p.period)} and restarts the container after ${p.threshold ?? ""} failures in a row (about ${duration(p.total)}). Every ${duration(p.period)} is the default.`}` : `The cluster checks every ${duration(p.period)} and restarts the container after ${p.threshold ?? ""} failures in a row (about ${duration(p.total)}).${p.thresholdDefault === "true" ? ` ${p.threshold ?? ""} failures is the default.` : ``}`}`}`,
+    `${!p.period || p.period === "none" ? "When the restart check fails several times in a row, the cluster restarts the container." : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `By default, the cluster checks every ${duration(p.period)} and restarts the container after ${p.threshold ?? ""} consecutive ${p.threshold === "1" ? "failure" : "failures"} (about ${duration(p.total)}).` : `The cluster checks every ${duration(p.period)} and restarts the container after ${p.threshold ?? ""} consecutive ${p.threshold === "1" ? "failure" : "failures"} (about ${duration(p.total)}). The default interval is ${duration(p.period)}.`}` : `The cluster checks every ${duration(p.period)} and restarts the container after ${p.threshold ?? ""} consecutive ${p.threshold === "1" ? "failure" : "failures"} (about ${duration(p.total)}).${p.thresholdDefault === "true" ? ` The default threshold is ${p.threshold ?? ""}.` : ""}`}`}`,
   "sentence.diagnosis.probeFailure.why.readiness": (p: P) =>
-    `${!p.period || p.period === "none" ? `While the traffic check fails, the container gets no traffic from its private addresses.` : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `By default, the cluster checks every ${duration(p.period)}; after ${p.threshold ?? ""} failures in a row (about ${duration(p.total)}) the container gets no traffic from its private addresses until it passes again.` : `The cluster checks every ${duration(p.period)}; after ${p.threshold ?? ""} failures in a row (about ${duration(p.total)}) the container gets no traffic from its private addresses until it passes again. Every ${duration(p.period)} is the default.`}` : `The cluster checks every ${duration(p.period)}; after ${p.threshold ?? ""} failures in a row (about ${duration(p.total)}) the container gets no traffic from its private addresses until it passes again.${p.thresholdDefault === "true" ? ` ${p.threshold ?? ""} failures is the default.` : ``}`}`}`,
-  "sentence.diagnosis.probeFailure.why.startup": (p: P) =>
-    `${!p.period || p.period === "none" ? `The other checks wait for the startup check; if it doesn't pass in time, the cluster restarts the container.` : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `By default, the container has ${p.threshold ?? ""} × ${duration(p.period)} (${duration(p.total)}) to pass the startup check; then the cluster restarts it.` : `The container has ${p.threshold ?? ""} × ${duration(p.period)} (${duration(p.total)}) to pass the startup check; then the cluster restarts it. Every ${duration(p.period)} is the default.`}` : `The container has ${p.threshold ?? ""} × ${duration(p.period)} (${duration(p.total)}) to pass the startup check; then the cluster restarts it.${p.thresholdDefault === "true" ? ` ${p.threshold ?? ""} failures is the default.` : ``}`}`}`,
+    `${!p.period || p.period === "none" ? "While the traffic check fails, the container gets no traffic from its private addresses." : `${p.periodDefault === "true" ? `${p.thresholdDefault === "true" ? `By default, the cluster checks every ${duration(p.period)}. After ${p.threshold ?? ""} consecutive ${p.threshold === "1" ? "failure" : "failures"} (about ${duration(p.total)}), the container gets no traffic from its private addresses until the check passes again.` : `The cluster checks every ${duration(p.period)}. After ${p.threshold ?? ""} consecutive ${p.threshold === "1" ? "failure" : "failures"} (about ${duration(p.total)}), the container gets no traffic from its private addresses until the check passes again. The default interval is ${duration(p.period)}.`}` : `The cluster checks every ${duration(p.period)}. After ${p.threshold ?? ""} consecutive ${p.threshold === "1" ? "failure" : "failures"} (about ${duration(p.total)}), the container gets no traffic from its private addresses until the check passes again.${p.thresholdDefault === "true" ? ` The default threshold is ${p.threshold ?? ""}.` : ""}`}`}`,
+  "sentence.diagnosis.probeFailure.why.startup": (p: P) => {
+    if (!p.period || p.period === "none")
+      return "The other checks wait for the startup check. If it doesn't pass in time, the cluster restarts the container."
+    const time = `${p.threshold ?? ""} \xD7 ${duration(p.period)} (${duration(p.total)})`,
+      last = " If it doesn't pass by then, the cluster restarts it."
+    if (p.periodDefault === "true" && p.thresholdDefault === "true")
+      return `By default, the container has ${time} to pass the startup check.${last}`
+    if (p.periodDefault === "true")
+      return `The container has ${time} to pass the startup check.${last} A check every ${duration(p.period)} is the default.`
+    return `The container has ${time} to pass the startup check.${last}${p.thresholdDefault === "true" ? ` ${p.threshold ?? ""} tries is the default.` : ""}`
+  },
   "sentence.diagnosis.configMissing.cause.object": (p: P) =>
     `${p.container ?? ""} can't start: ${p.object === "Secret" ? `secret ${p.name ?? ""}` : `config file ${p.name ?? ""}`} doesn't exist.`,
   "sentence.diagnosis.configMissing.cause.key": (p: P) =>
@@ -36,11 +45,11 @@ export const serverEn = {
   "sentence.diagnosis.configMissing.cause.unknown": (p: P) =>
     `${p.container ?? ""} can't start: a secret or config it reads is missing.`,
   "sentence.diagnosis.configMissing.cause.volume": (p: P) =>
-    `${!p.container || p.container === "none" ? `Replica ${p.pod ?? ""}` : `${p.container ?? ""}`} can't start: volume ${p.volume ?? ""} comes from ${p.object === "Secret" ? `secret ${p.name ?? ""}` : `config file ${p.name ?? ""}`}, which doesn't exist.`,
+    `${!p.container || p.container === "none" ? `Replica ${p.pod ?? ""}` : `${p.container ?? ""}`} can't start: mount ${p.volume ?? ""} comes from ${p.object === "Secret" ? `secret ${p.name ?? ""}` : `config file ${p.name ?? ""}`}, which doesn't exist.`,
   "sentence.diagnosis.configMissing.why": () =>
     "The cluster starts a container only once every secret and config it reads, and every key it names, exists.",
   "sentence.diagnosis.configMissing.why.volume": () =>
-    "The cluster mounts every volume before it starts a replica's containers; a volume from a secret or config that doesn't exist can't be mounted, so they keep waiting.",
+    "The cluster mounts everything before it starts a replica's containers. A secret or config file that doesn't exist can't be mounted, so the containers keep waiting.",
   "sentence.diagnosis.configMissing.fix.object": (p: P) =>
     `Add ${p.object === "Secret" ? `secret ${p.name ?? ""}` : `config file ${p.name ?? ""}`} to the project, or stop reading it.`,
   "sentence.diagnosis.configMissing.fix.key": (p: P) =>
@@ -48,31 +57,31 @@ export const serverEn = {
   "sentence.diagnosis.configMissing.fix.unknown": () =>
     "The replica's events name what is missing; add it, or stop reading it.",
   "sentence.diagnosis.configMissing.fix.volume": (p: P) =>
-    `Add ${p.object === "Secret" ? `secret ${p.name ?? ""}` : `config file ${p.name ?? ""}`} to the project, or remove volume ${p.volume ?? ""}.`,
+    `Add ${p.object === "Secret" ? `secret ${p.name ?? ""}` : `config file ${p.name ?? ""}`} to the project, or remove mount ${p.volume ?? ""}.`,
   "sentence.diagnosis.unschedulable.cause.cpu": (p: P) =>
-    `${p.service ?? ""} is waiting for room: no machine has enough CPU free.`,
+    `${p.service ?? ""} is waiting for room: no server has enough CPU free.`,
   "sentence.diagnosis.unschedulable.cause.memory": (p: P) =>
-    `${p.service ?? ""} is waiting for room: no machine has enough memory free.`,
+    `${p.service ?? ""} is waiting for room: no server has enough memory free.`,
   "sentence.diagnosis.unschedulable.cause.placement": (p: P) =>
-    `${p.service ?? ""} is waiting for a machine it is allowed to run on.`,
+    `${p.service ?? ""} is waiting for a server it's allowed to run on.`,
   "sentence.diagnosis.unschedulable.cause.other": (p: P) =>
-    `${p.service ?? ""} is waiting for a machine to run on.`,
+    `${p.service ?? ""} is waiting for a server to run on.`,
   "sentence.diagnosis.unschedulable.why": (p: P) =>
-    `Each replica goes on a machine with room for what it reserves; the cluster says: ${p.message ?? ""}`,
+    `Each replica runs on a server with enough capacity for the resources it reserves. The cluster reports: ${p.message ?? ""}`,
   "sentence.diagnosis.unschedulable.cause.claimMissing": (p: P) =>
-    `${p.service ?? ""} can't start: the volume ${p.claim ?? ""} it mounts doesn't exist.`,
+    `${p.service ?? ""} can't start because the disk it mounts, ${p.claim ?? ""}, doesn't exist.`,
   "sentence.diagnosis.unschedulable.cause.claimUnbound": (p: P) =>
-    `${p.service ?? ""} can't start: its volume isn't ready yet.`,
+    `${p.service ?? ""} can't start because its disk isn't ready yet.`,
   "sentence.diagnosis.unschedulable.whyClaim": (p: P) =>
-    `A replica starts only once its volumes are ready; the cluster says: ${p.message ?? ""}`,
+    `A replica starts only once its disks are ready. The cluster reports: ${p.message ?? ""}`,
   "sentence.diagnosis.unschedulable.fix.claimMissing": (p: P) =>
-    `Create a volume named ${p.claim ?? ""}, or change the service to use one that exists.`,
+    `Create a disk named ${p.claim ?? ""}, or change the service to use one that exists.`,
   "sentence.diagnosis.unschedulable.fix.claimUnbound": () =>
-    "The volume's events say why it has no storage yet; often the cluster has no default storage class.",
+    "The disk's events explain why it hasn't received storage yet. A common cause is that the cluster has no default storage class.",
   "sentence.diagnosis.unschedulable.fix.cpu": () =>
-    "Reserve less CPU, run fewer replicas, or add a machine.",
+    "Reserve less CPU, run fewer replicas, or add a server.",
   "sentence.diagnosis.unschedulable.fix.memory": () =>
-    "Reserve less memory, run fewer replicas, or add a machine.",
+    "Reserve less memory, run fewer replicas, or add a server.",
   "sentence.diagnosis.unschedulable.fix.placement": () =>
     "Check where it is allowed to run (node selector, affinity, tolerations).",
   "sentence.diagnosis.unschedulable.fix.other": () =>
@@ -82,11 +91,11 @@ export const serverEn = {
   "sentence.diagnosis.quotaBlocked.why": (p: P) =>
     `The project limit ${p.quota ?? ""} caps what all its services may reserve together; the cluster refuses new replicas over it.`,
   "sentence.diagnosis.quotaBlocked.fix": () =>
-    "Run fewer replicas, reserve less per replica, or ask an admin to raise the limit.",
+    "Run fewer replicas, reserve less per replica, or ask a cluster administrator to raise the limit.",
   "sentence.diagnosis.podSecurity.cause.runsAsRoot": (p: P) =>
     `${p.container ?? ""} can't start: its image runs as root, and the service's security is Strict.`,
   "sentence.diagnosis.podSecurity.cause.nonNumericUser": (p: P) =>
-    `${p.container ?? ""} can't start: the service's security is Strict, and its image names its user by name, so the cluster can't tell it isn't root.`,
+    `${p.container ?? ""} can't start. The service uses Strict security, and the image specifies the user by name, so the cluster can't confirm that the user isn't root.`,
   "sentence.diagnosis.podSecurity.cause.refused": (p: P) =>
     `${p.service ?? ""} can't start replicas: the project's Pod Security level ${p.level ?? ""} refuses them.`,
   "sentence.diagnosis.podSecurity.why.runAsNonRoot": () =>
@@ -96,13 +105,13 @@ export const serverEn = {
   "sentence.diagnosis.podSecurity.fix.compatible": () =>
     "Choose Compatible security in the service's settings. To keep Strict, use an image that runs without root, such as nginxinc/nginx-unprivileged instead of nginx, or put a numeric user such as USER 1000 in your Dockerfile.",
   "sentence.diagnosis.podSecurity.fix.numericUser": () =>
-    "Give the image a numeric user (USER 101, not USER nginx), or choose Compatible security in the service's settings.",
+    "Set a numeric user ID in the image, for example by replacing USER nginx with USER 101. Or select Compatible security in the service's settings.",
   "sentence.diagnosis.podSecurity.fix.strict": () =>
-    "The project allows only Strict services. Make the service Strict in its settings, or ask an admin to set the project's Pod Security level to baseline.",
+    "The project allows only Strict services. Set security to Strict in the service's settings, or ask a cluster administrator to set the project's Pod Security level to baseline.",
   "sentence.diagnosis.podSecurity.fix.privileged": (p: P) =>
-    `The project's level ${p.level ?? ""} doesn't allow what the service asks for; remove that setting, or ask an admin to allow it.`,
+    `The project's ${p.level ?? ""} level doesn't allow some service settings. Remove those settings or ask a cluster administrator to allow them.`,
   "sentence.diagnosis.unreachable.cause.noService": (p: P) =>
-    `Nothing in the cluster can reach ${p.service ?? ""} yet: it has no private address (Service).`,
+    `Other services in the cluster can't reach ${p.service ?? ""} through a private address. It has no private address (Service) yet.`,
   "sentence.diagnosis.unreachable.cause.targetPort": (p: P) =>
     `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which ${p.service ?? ""}'s containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}.`,
   "sentence.diagnosis.routeNotAccepted.cause": (p: P) =>
@@ -138,21 +147,21 @@ export const serverEn = {
   "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
     `The task failed: ${p.reason ?? ""}${p.message ? `, “${p.message}”` : ""}.${p.ownerMessage ? ` The ${p.ownerKind ?? "controller"} that runs it says: “${p.ownerMessage}”.` : ""}${p.event ? ` The newest event about it: ${p.event}, “${p.note ?? ""}”.` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
-    `Check which pod and node still hold the volume for ${p.service ?? ""}. Wait for a safe detach before retrying.`,
+    `Check which replica and server are still using the disk for ${p.service ?? ""}. Wait until the disk is safely detached before trying again.`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
-    "Raise the memory maximum. Usage shows how close it gets. A maximum reserves nothing, so the node needs that much memory free.",
+    "Raise the memory maximum. Usage shows how close the program is to the maximum. The maximum doesn't reserve memory, so the server needs that much memory available.",
   "sentence.diagnosis.unexplained.fix.evictedDisk": () =>
-    "The node ran short of disk and stopped this replica. A new one starts on its own, without what the old one wrote outside a volume. Keep data on a volume and logs small, or ask a cluster administrator to free disk on that node.",
+    "The server ran out of disk space and stopped this replica. A new replica starts automatically. Data the old replica wrote outside its disks won't carry over. Keep data on a disk and logs small, or ask a cluster administrator to free up disk space on the server.",
   "sentence.diagnosis.unexplained.fix.evictedMemory": () =>
-    "The node ran short of memory and stopped this replica first. Reserve memory close to what it uses so it is stopped last. The reservation is held for it even when idle.",
+    "The server ran short of memory and stopped this replica first. Reserve close to the amount of memory it uses so it stops last. The memory stays reserved for the replica even when it's idle.",
   "sentence.diagnosis.unexplained.fix.evicted": () =>
-    "The node ran short of resources and stopped this replica. A new one starts on its own. Its events say which resource ran short.",
+    "The server ran short of resources and stopped this replica. A new replica starts automatically. The stopped replica's events show which resource ran short.",
   "sentence.diagnosis.unexplained.fix.waiting": (p: P) =>
-    `Open ${p.pod ?? ""}'s events: the kubelet says there what it waits for.`,
+    `View the events for replica ${p.pod ?? ""} to see what the server is waiting for.`,
   "sentence.diagnosis.unexplained.fix.terminated": (p: P) =>
     `Read ${p.pod ?? ""}'s logs and events for why it stopped.`,
   "sentence.diagnosis.unexplained.fix.pending": (p: P) =>
-    `Open ${p.pod ?? ""}'s events: the scheduler and the kubelet say there why it hasn't started.`,
+    `View the events for replica ${p.pod ?? ""} to see why it hasn't been scheduled or started.`,
   "sentence.diagnosis.unexplained.fix.notReady": (p: P) =>
     `Make sure the app answers where its traffic check looks, and read ${p.pod ?? ""}'s logs.`,
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `Open ${p.pod ?? ""}'s events and logs.`,
@@ -168,11 +177,11 @@ export const serverEn = {
   "sentence.diagnosis.wrongPort.cause": (p: P) =>
     `${p.container ?? ""} isn't listening on port ${p.port ?? ""}.`,
   "sentence.diagnosis.wrongPort.why": (p: P) =>
-    `Zeabur sets PORT to ${p.port ?? ""} and checks that port. Connections to it have been refused for over a minute.`,
+    `Zeabur OSS sets PORT to ${p.port ?? ""} and checks that port. The port has been refusing connections for over a minute.`,
   "sentence.diagnosis.wrongPort.fix.none": () =>
-    "Have the app read PORT, or use the port it listens on; its logs usually say which. If it listens on 127.0.0.1 only, make it listen on 0.0.0.0.",
+    "Have the app read PORT, or use the port it listens on. The app's logs usually show which port it uses. If the app listens only on 127.0.0.1, make it listen on 0.0.0.0.",
   "sentence.diagnosis.wrongPort.fix.declared": (p: P) =>
-    `The image declares port ${p.to ?? ""}; use it, or have the app read PORT. If the app listens on 127.0.0.1 only, make it listen on 0.0.0.0.`,
+    `The image declares port ${p.to ?? ""}. Use that port or have the app read PORT. If the app listens only on 127.0.0.1, make it listen on 0.0.0.0.`,
   "sentence.diagnosis.buildFailed.cause": (p: P) =>
     p.serving === "true"
       ? `The newest build of ${p.service ?? ""} failed. The version before it still runs.`
@@ -202,7 +211,7 @@ export const serverEn = {
   "sentence.diagnosis.domain.fix.missing": (p: P) =>
     p.records
       ? `Add this record at your DNS provider: ${p.records}`
-      : "Ask an administrator for the cluster's address, then add a record for it at your DNS provider.",
+      : "Ask a cluster administrator for the cluster's address, then add a record for it at your DNS provider.",
   "sentence.diagnosis.domain.fix.elsewhere": (p: P) =>
     p.records
       ? `Without a CDN or proxy, change the record to: ${p.records}`
@@ -222,7 +231,7 @@ export const serverEn = {
   "sentence.diagnosis.crashLoop.cause.terminated": (p: P) =>
     `${p.container ?? ""} keeps being stopped, and restarting.`,
   "sentence.diagnosis.crashLoop.fix.exitsZero": () =>
-    "A service must keep running; run one-off work as a task (Job).",
+    "A service must keep running. Run one-off work as a task (Job).",
   "sentence.diagnosis.crashLoop.fix.command": () =>
     "Check the image's entrypoint, command, and args.",
   "sentence.diagnosis.crashLoop.fix.killed": () =>
@@ -247,9 +256,9 @@ export const serverEn = {
   "sentence.diagnosis.outOfMemory.cause.limit": (p: P) =>
     `${p.container ?? ""} ran out of memory and was stopped.`,
   "sentence.diagnosis.outOfMemory.cause.noLimit": (p: P) =>
-    `${p.container ?? ""} was stopped because the machine ran short of memory.`,
+    `The system stopped ${p.container ?? ""} because the server ran short of memory.`,
   "sentence.diagnosis.outOfMemory.fix.limit": (p: P) =>
-    `Raise the memory maximum${p.limit ? ` above ${p.limit}` : ""}. Usage shows how close it gets. A maximum reserves nothing, so the node needs that much memory free.`,
+    `Raise the memory maximum${p.limit ? ` above ${p.limit}` : ""}. Usage shows how close the program is to the maximum. The maximum doesn't reserve memory, so the server needs that much memory available.`,
   "sentence.diagnosis.outOfMemory.fix.noLimit": () =>
     "Set how much memory it reserves, and its maximum, to fit what it uses.",
   "sentence.diagnosis.imagePull.cause.notFound": (p: P) =>
@@ -257,7 +266,7 @@ export const serverEn = {
   "sentence.diagnosis.imagePull.cause.unauthorized": (p: P) =>
     `${p.container ?? ""} can't download its image: the registry refused the login.`,
   "sentence.diagnosis.imagePull.cause.rateLimited": (p: P) =>
-    `${p.container ?? ""} can't download its image: the registry's rate limit has been reached.`,
+    `${p.container ?? ""} can't download its image because the image registry is limiting requests.`,
   "sentence.diagnosis.imagePull.cause.unreachable": (p: P) =>
     `${p.container ?? ""} can't download its image: the registry can't be reached.`,
   "sentence.diagnosis.imagePull.cause.invalidName": (p: P) =>
@@ -266,16 +275,16 @@ export const serverEn = {
     `${p.container ?? ""} can't download its image ${p.image ?? ""}.`,
   "sentence.diagnosis.imagePull.fix.notFound": () => "Check the image's name and version tag.",
   "sentence.diagnosis.imagePull.fix.unauthorized": () =>
-    "Give the project a login for the registry (an imagePullSecret), or fix the one it has.",
+    "Add or correct the login for the image registry in the service's image settings.",
   "sentence.diagnosis.imagePull.fix.rateLimited": () => "Sign in to the registry, or use a mirror.",
-  "sentence.diagnosis.imagePull.fix.unreachable": () => "Check the machine's network and DNS.",
+  "sentence.diagnosis.imagePull.fix.unreachable": () => "Check the server's network and DNS.",
   "sentence.diagnosis.imagePull.fix.invalidName": () => "Fix the image name.",
   "sentence.diagnosis.imagePull.fix.unknown": () =>
     "The replica's events have the registry's answer.",
   "sentence.diagnosis.probeFailure.cause.liveness": (p: P) =>
-    `${p.container ?? ""}'s restart check failed ${p.count ?? ""} times${!p.output || p.output === "none" ? `.` : `: ${p.output ?? ""}`}`,
+    `${p.container ?? ""}'s restart check failed ${p.count ?? ""} ${p.count === "1" ? "time" : "times"}${!p.output || p.output === "none" ? "." : `: ${p.output ?? ""}`}`,
   "sentence.diagnosis.probeFailure.cause.readiness": (p: P) =>
-    `${p.container ?? ""}'s traffic check failed ${p.count ?? ""} times${!p.output || p.output === "none" ? `.` : `: ${p.output ?? ""}`}`,
+    `${p.container ?? ""}'s traffic check failed ${p.count ?? ""} ${p.count === "1" ? "time" : "times"}${!p.output || p.output === "none" ? "." : `: ${p.output ?? ""}`}`,
   "sentence.diagnosis.probeFailure.cause.startup": (p: P) =>
     `${p.container ?? ""} didn't finish starting in time.`,
   "sentence.diagnosis.probeFailure.fix.liveness": () =>
@@ -285,21 +294,21 @@ export const serverEn = {
   "sentence.diagnosis.probeFailure.fix.startup": () =>
     "If it only starts slowly, allow more time in Health checks; if it should be up by now, its logs say why.",
   "sentence.gap.metric": (p: P) =>
-    `HPA ${p.name ?? ""} cannot read a scaling metric (${p.reason ?? ""}). Check the metric provider and HPA events.`,
+    `HPA ${p.name ?? ""} couldn't read a scaling metric (${p.reason ?? ""}). Check the metric provider and HPA events.`,
   "sentence.gap.unmatched": (p: P) =>
     `Service ${p.name ?? ""} matches no pod or workload template. Check the labels against ${p.selector ?? ""}.`,
   "sentence.gap.paused": (p: P) =>
     `Deployment ${p.name ?? ""} is paused and fewer than ${p.desired ?? ""} replicas are updated. Resume when ready to continue.`,
   "sentence.gap.lost": (p: P) =>
-    `Claim ${p.name ?? ""} has lost its volume. Check the volume and backups before replacing the claim.`,
+    `Disk claim (PVC) ${p.name ?? ""} no longer has its original disk. Check the disk and backups before replacing the claim.`,
   "sentence.gap.dnsEgress": (p: P) =>
-    `Egress policy blocks the standard cluster DNS path for ${p.name ?? ""}. Check the actual resolver and its UDP and TCP ports.`,
+    `The outbound network policy blocks ${p.name ?? ""} from reaching the standard cluster DNS server. Check which DNS server it uses and that server's UDP and TCP ports.`,
   "sentence.gap.networkPolicyNotEnforced": (p: P) =>
-    `The cluster does not enforce NetworkPolicy, so the project policy cannot isolate ${p.namespace ?? ""}. Ask the cluster administrator to enable enforcement.`,
+    `The cluster doesn't enforce connection rules (NetworkPolicy), so project ${p.namespace ?? ""} isn't isolated. Ask a cluster administrator to turn on enforcement.`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
     `Project ${p.namespace ?? ""} has no NetworkPolicy ${p.policy ?? ""}.`,
   "sentence.gap.podSecurityWarn": (p: P) =>
-    `Project ${p.namespace ?? ""} has no Pod Security warn label, so Zeabur can't show which services fall short of Strict.`,
+    `Project ${p.namespace ?? ""} has no Pod Security warn label, so services that fall short of Strict can't be shown.`,
   "sentence.gap.storeOpen": (p: P) =>
     `No NetworkPolicy limits incoming connections to ${p.service ?? ""} in ${p.namespace ?? ""}, which holds every project's history.`,
   "sentence.gap.storePolicy": (p: P) =>
@@ -307,11 +316,11 @@ export const serverEn = {
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} is served by ${p.controller ?? ""}, which is no longer maintained.`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
-    `${p.kind ?? ""} ${p.route ?? ""} sends traffic to ${items(p.services).length === 1 ? `Service` : `Services`} ${words(items(p.services))}, which ${items(p.services).length === 1 ? `doesn't` : `don't`} exist in this project.`,
+    `${p.kind ?? ""} ${p.route ?? ""} references ${items(p.services).length === 1 ? "Service" : "Services"} ${words(items(p.services))}, which ${items(p.services).length === 1 ? "doesn't" : "don't"} exist in this project.`,
   "sentence.gap.danglingRoute.noPort": (p: P) =>
     `Ingress ${p.route ?? ""} sends traffic to port ${p.port ?? ""} of Service ${p.service ?? ""}, which has no such port. Check the name or number of the port.`,
   "sentence.gap.danglingRoute.noGateway": (p: P) =>
-    `HTTPRoute ${p.route ?? ""} attaches to ${items(p.gateways).length === 1 ? `Gateway` : `Gateways`} ${words(items(p.gateways))}, which ${items(p.gateways).length === 1 ? `doesn't` : `don't`} exist.`,
+    `HTTPRoute ${p.route ?? ""} references ${items(p.gateways).length === 1 ? "Gateway" : "Gateways"} ${words(items(p.gateways))}, which ${items(p.gateways).length === 1 ? "doesn't" : "don't"} exist.`,
   "sentence.gap.danglingRoute.noParent": (p: P) =>
     `HTTPRoute ${p.route ?? ""} names no Gateway, so it receives no traffic.`,
   "sentence.gap.danglingRoute.notAccepted": (p: P) =>
@@ -320,11 +329,11 @@ export const serverEn = {
     `${p.at === "egress" ? `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but ${p.from ?? ""}'s own NetworkPolicy blocks the outgoing connection.` : p.at === "both" ? `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but NetworkPolicy blocks the connection at both ends.` : `${p.from ?? ""}'s variables point to ${p.to ?? ""}, but ${p.to ?? ""}'s NetworkPolicy doesn't let ${p.from ?? ""} in.`}`,
   "sentence.gap.noNetworkPolicy": (p: P) =>
     `No NetworkPolicy limits incoming connections to ${words(items(p.services), true)}.`,
-  "sentence.gap.volumeWithoutBackup": (p: P) => `Volume ${p.claim ?? ""} has no backup schedule.`,
+  "sentence.gap.volumeWithoutBackup": (p: P) => `Disk ${p.claim ?? ""} has no backup schedule.`,
   "sentence.gap.degradedVolume.degraded": (p: P) =>
-    `The volume (${p.claim ?? ""}) keeps only ${p.ready ?? ""} of its ${p.replicas ?? ""} copies of data.`,
+    `Disk ${p.claim ?? ""} has ${p.ready ?? ""} of its ${p.replicas ?? ""} configured data copies available.`,
   "sentence.gap.degradedVolume.faulted": (p: P) =>
-    `The volume (${p.claim ?? ""}) has no usable copy of its data, so no service can mount it.`,
+    `Disk ${p.claim ?? ""} has no usable copy of its data, so no service can mount it.`,
   "sentence.gap.databaseWithoutBackup": (p: P) =>
     `Database ${p.database ?? ""} has no backup schedule.`,
   "sentence.diagnosis.componentDown.cause.ingressController": (p: P) =>
@@ -338,7 +347,7 @@ export const serverEn = {
   "sentence.diagnosis.componentDown.why.ingressController": (p: P) =>
     `The ingress controller brings requests for public domains to the services they route to; while it is down, ${Number(p.domains) === 1 ? `${p.domains ?? ""} domain` : `${p.domains ?? ""} domains`} and ${Number(p.services) === 1 ? `${p.services ?? ""} service` : `${p.services ?? ""} services`} get no requests from outside the cluster.`,
   "sentence.diagnosis.componentDown.why.certManager": (p: P) =>
-    `cert-manager issues and renews the certificates domains ask it for; while it is down, the certificates of ${Number(p.domains) === 1 ? `${p.domains ?? ""} domain` : `${p.domains ?? ""} domains`} are neither issued nor renewed, and browsers refuse a certificate once it expires.`,
+    `cert-manager issues and renews certificates for domains. While it's down, it can't issue or renew certificates for ${Number(p.domains) === 1 ? `${p.domains ?? ""} domain` : `${p.domains ?? ""} domains`}. Browsers reject expired certificates.`,
   "sentence.diagnosis.componentDown.why.clusterDns": (p: P) =>
     `Services find each other by name through cluster DNS; while it is down, ${Number(p.services) === 1 ? `${p.services ?? ""} service that calls` : `${p.services ?? ""} services that call`} another by name can't reach it.`,
   "sentence.diagnosis.componentDown.why.metricsServer": () =>
@@ -359,18 +368,16 @@ export const serverEn = {
     "A server that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
   "sentence.diagnosis.nodeSilent.fix": (p: P) =>
     Number(p.nodes) > 1
-      ? `Check the machines behind them: whether they are on, their network, and their kubelet. Drain and replace one that won't come back.`
-      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its kubelet. If it won't come back, drain it and replace it.`,
+      ? "Check whether these servers are on and whether their network and kubelet are working. Drain and replace any server that won't recover."
+      : `Check whether server ${p.node ?? ""} is on and whether its network and kubelet are working. If it won't recover, drain and replace it.`,
   "sentence.diagnosis.nodeNotReady.cause": (p: P) =>
-    Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} servers are not ready.`
-      : `${p.node ?? ""} is not ready.`,
+    Number(p.nodes) > 1 ? `${p.nodes ?? ""} servers aren't ready.` : `${p.node ?? ""} isn't ready.`,
   "sentence.diagnosis.nodeNotReady.why": () =>
     "A server that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
   "sentence.diagnosis.nodeNotReady.fix": (p: P) =>
     Number(p.nodes) > 1
-      ? `Check the machines behind them: whether they are on, their network, and their kubelet. Drain and replace one that won't come back.`
-      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its kubelet. If it won't come back, drain it and replace it.`,
+      ? "Check whether these servers are on and whether their network and kubelet are working. Drain and replace any server that won't recover."
+      : `Check whether server ${p.node ?? ""} is on and whether its network and kubelet are working. If it won't recover, drain and replace it.`,
   "sentence.diagnosis.nodeMemoryPressure.cause": (p: P) =>
     Number(p.nodes) > 1
       ? `${p.nodes ?? ""} servers are out of memory.`
@@ -384,22 +391,22 @@ export const serverEn = {
       ? `${p.nodes ?? ""} servers are almost out of disk space.`
       : `${p.node ?? ""} is almost out of disk space.`,
   "sentence.diagnosis.nodeDiskPressure.why": () =>
-    "The kubelet is removing unused images and stopping replicas to free space; new replicas cannot start.",
+    "The kubelet is removing unused images and stopping replicas to free space. New replicas can't start.",
   "sentence.diagnosis.nodeDiskPressure.fix": () =>
-    "Free space: delete old logs or volumes you no longer need, or grow the disk.",
+    "To free up space, delete old logs or service disks you no longer need, or expand the server's disk.",
   "sentence.diagnosis.nodePidPressure.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} servers are running out of processes.`
-      : `${p.node ?? ""} is running out of processes.`,
+      ? `${p.nodes ?? ""} servers are close to their process limits.`
+      : `${p.node ?? ""} is close to its process limit.`,
   "sentence.diagnosis.nodePidPressure.why": () => "New processes and replicas may fail to start.",
   "sentence.diagnosis.nodePidPressure.fix": () =>
     "Find the service that starts too many processes, and restart or limit it.",
   "sentence.diagnosis.nodeNetworkUnavailable.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} servers have no replica network.`
-      : `${p.node ?? ""} has no replica network.`,
+      ? `Replica networking is unavailable on ${p.nodes ?? ""} servers.`
+      : `Replica networking is unavailable on ${p.node ?? ""}.`,
   "sentence.diagnosis.nodeNetworkUnavailable.why": () =>
-    "Replicas there cannot reach other replicas or services.",
+    "Replicas there can't reach other replicas or services.",
   "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "Check the network plugin on the server.",
   "sentence.diagnosis.nodeMemoryFull.cause": (p: P) =>
     Number(p.nodes) > 1
@@ -410,7 +417,7 @@ export const serverEn = {
       ? "Services may be stopped for lack of memory at any moment."
       : "When it fills up, services are stopped to free memory.",
   "sentence.diagnosis.nodeMemoryFull.fix": () =>
-    "Set memory limits on the services that use the most, stop one you do not need, or add memory.",
+    "Set memory limits on the services that use the most, stop one you don't need, or add memory.",
   "sentence.diagnosis.nodeDiskFull.cause": (p: P) =>
     Number(p.nodes) > 1
       ? `${p.nodes ?? ""} servers have disks nearly full (up to ${p.percent ?? ""}%).`
@@ -420,9 +427,9 @@ export const serverEn = {
       ? "The cluster is about to stop replicas to free space."
       : "From 90% the cluster stops replicas to free space.",
   "sentence.diagnosis.nodeDiskFull.fix": () =>
-    "Delete old logs or volumes you no longer need, or grow the disk.",
+    "Delete old logs or service disks you no longer need, or expand the server's disk.",
   "sentence.nodeIssue.notReady": () => "not ready",
-  "sentence.nodeIssue.memoryPressure": () => "memory has run out",
+  "sentence.nodeIssue.memoryPressure": () => "memory is running low",
   "sentence.nodeIssue.diskPressure": () => "disk space has almost run out",
   "sentence.nodeIssue.networkUnavailable": () => "replicas have no network",
   "sentence.nodeIssue.memoryFull": (p: P) =>
@@ -433,7 +440,7 @@ export const serverEn = {
     Number(p.nodes) > 1
       ? `up to ${p.percent ?? ""}% of the disk is used`
       : `${p.percent ?? ""}% of the disk is used`,
-  "sentence.nodeIssue.pidPressure": () => "processes have almost run out",
+  "sentence.nodeIssue.pidPressure": () => "the server is close to its process limit",
   "sentence.nodeIssue.cordoned": () => "taking no new replicas",
   "sentence.nodeIssue.draining": () => "replicas are moving off",
   "sentence.nodeIssue.maintenance": () => "in maintenance",
@@ -447,7 +454,7 @@ export const serverEn = {
       : `${p.percent ?? ""}% of CPU is reserved`,
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} resolves.`,
   "sentence.trace.dns.notFound": (p: P) =>
-    `${p.host ?? ""} doesn't resolve from inside the cluster; DNS elsewhere may still answer, so Zeabur can't tell.`,
+    `${p.host ?? ""} doesn't resolve from inside the cluster. DNS outside the cluster may still answer, so resolution there is unknown.`,
   "sentence.trace.dns.unknown": (p: P) =>
     `${p.host ?? ""} wasn't looked up, or the lookup didn't answer in time.`,
   "sentence.trace.address.noStatus": (p: P) =>
@@ -457,21 +464,21 @@ export const serverEn = {
   "sentence.trace.address.ok": (p: P) =>
     `The domain points to the address ${p.route ?? ""} is served on.`,
   "sentence.trace.address.elsewhere": (p: P) =>
-    `The domain points to another address than ${p.route ?? ""}'s; a CDN or proxy in front of the cluster answers with its own.`,
+    `The domain resolves to a different address from ${p.route ?? ""}. If there's a CDN or proxy in front of the cluster, it returns its own address.`,
   "sentence.trace.controller.classesUnreadable": (p: P) =>
-    `Zeabur can't read the cluster's IngressClasses, so it can't tell which controller serves ${p.route ?? ""}.`,
+    `Couldn't read the cluster's IngressClasses, so it's unclear which controller serves ${p.route ?? ""}.`,
   "sentence.trace.controller.classMissing": (p: P) =>
     `${p.route ?? ""} asks for IngressClass ${p.class ?? ""}, which the cluster doesn't have.`,
   "sentence.trace.controller.unreadable": (p: P) =>
-    `Zeabur can't read the cluster's components, so it can't tell whether the ingress controller of ${p.route ?? ""} runs.`,
+    `Couldn't read the cluster's components, so it's unclear whether the Ingress controller for ${p.route ?? ""} is running.`,
   "sentence.trace.controller.notRecognised": (p: P) =>
-    `Zeabur doesn't recognize the ingress controller${!p.controller || p.controller === "none" ? `` : ` ${p.controller ?? ""}`} that serves ${p.route ?? ""}, so it can't tell whether it runs.`,
+    `Couldn't identify the Ingress controller${!p.controller || p.controller === "none" ? "" : ` ${p.controller ?? ""}`} for ${p.route ?? ""}, so it's unclear whether it's running.`,
   "sentence.trace.controller.ok": (p: P) =>
     `The ingress controller ${p.workload ?? ""} has a ready replica.`,
   "sentence.trace.controller.down": (p: P) =>
     `The ingress controller ${p.workload ?? ""} has no ready replica, so nothing serves ${p.route ?? ""}.`,
   "sentence.trace.certificate.defaultCertificate": (p: P) =>
-    `${p.route ?? ""} lists ${p.host ?? ""} for HTTPS without a secret, so the controller serves its default certificate.`,
+    `${p.route ?? ""} turns on HTTPS for ${p.host ?? ""} without naming a secret, so the controller may serve its default certificate.`,
   "sentence.trace.certificate.ok": (p: P) =>
     `The certificate for ${p.host ?? ""} is issued${!p.until || p.until === "none" ? `` : `, valid until ${p.until ?? ""}`}.`,
   "sentence.trace.certificate.notReady": (p: P) =>
@@ -481,20 +488,19 @@ export const serverEn = {
   "sentence.trace.certificate.pending": (p: P) =>
     `Certificate ${p.certificate ?? ""} for ${p.host ?? ""} has no result yet.`,
   "sentence.trace.certificate.unreadable": (p: P) =>
-    `Zeabur can't read the project's secrets, so it can't check the certificate for ${p.host ?? ""} in secret ${p.secret ?? ""}.`,
+    `Couldn't read the project's secrets, so the certificate for ${p.host ?? ""} in secret ${p.secret ?? ""} can't be checked.`,
   "sentence.trace.certificate.notChecked": (p: P) =>
-    `Secret ${p.secret ?? ""} holds the certificate for ${p.host ?? ""}; Zeabur doesn't check it further.`,
+    `Secret ${p.secret ?? ""} exists. Whether it holds a valid certificate for ${p.host ?? ""} wasn't checked.`,
   "sentence.trace.certificate.secretMissing": (p: P) =>
-    `${p.route ?? ""} reads the certificate for ${p.host ?? ""} from secret ${p.secret ?? ""}, which isn't in the project; the controller may serve a default certificate that Zeabur can't check.`,
+    `${p.route ?? ""} reads the certificate for ${p.host ?? ""} from secret ${p.secret ?? ""}, which isn't in the project. The controller may serve a default certificate, which can't be checked.`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `The controller hasn't reported on the latest version of ${p.route ?? ""} yet, so Zeabur can't tell whether it's in effect.`,
-  "sentence.trace.route.ok": (p: P) =>
-    `${p.route ?? ""} is in effect: its controller wrote an address into its status.`,
+    `The controller hasn't reported on the latest version of ${p.route ?? ""} yet, so it's unknown whether it's in effect.`,
+  "sentence.trace.route.ok": (p: P) => `The controller reported an address for ${p.route ?? ""}.`,
   "sentence.trace.route.accepted": (p: P) => `A Gateway accepted ${p.route ?? ""}.`,
   "sentence.trace.route.notAccepted": (p: P) =>
     `${p.route ?? ""}'s entry point reports ${p.condition ?? ""} ${p.reason ?? ""}; requests don't go through.`,
   "sentence.trace.service.unreadable": (p: P) =>
-    `Zeabur can't read the project's private addresses (Services), so it can't check ${p.endpoint ?? ""}.`,
+    `Couldn't read the project's private addresses (Services). Can't check ${p.endpoint ?? ""}.`,
   "sentence.trace.service.missing": (p: P) =>
     `No private address (Service) is named ${p.endpoint ?? ""}.`,
   "sentence.trace.service.portMissing": (p: P) =>
@@ -506,18 +512,18 @@ export const serverEn = {
   "sentence.trace.service.ok": (p: P) =>
     `Private address ${p.endpoint ?? ""} sends to ${p.service ?? ""}.`,
   "sentence.trace.targetPort.unknown": (p: P) =>
-    `Zeabur couldn't read the containers, so the port ${p.endpoint ?? ""} sends to isn't checked.`,
+    `Couldn't read the containers, so the port ${p.endpoint ?? ""} sends to wasn't checked.`,
   "sentence.trace.targetPort.notReached": (p: P) =>
     `Not checked: traffic stops before it reaches a port of ${p.endpoint ?? ""}.`,
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}.`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
-    `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}. A program can still listen there, so Zeabur can't tell whether connections get through.`,
+    `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}. A program can still listen there, so it's unknown whether connections get through.`,
   "sentence.trace.targetPort.ok": (p: P) =>
     `${p.endpoint ?? ""} sends to a port the containers declare.`,
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} is scaled to 0 replicas.`,
   "sentence.trace.ready.ok": (p: P) =>
-    `${p.service ?? ""} has ${p.ready ?? ""}/${p.pods ?? ""} replicas ready.`,
+    `Ready replicas of ${p.service ?? ""}: ${p.ready ?? ""} of ${p.pods ?? ""}.`,
   "sentence.trace.ready.starting": (p: P) =>
     `${p.service ?? ""} is starting; no replica is ready yet.`,
   "sentence.trace.ready.noneReady": (p: P) => `No replica of ${p.service ?? ""} is ready.`,
@@ -538,7 +544,7 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.why.certificateNotReady": (p: P) =>
     `cert-manager writes the certificate into secret ${p.secret ?? ""} once it is issued; until then the controller serves its default certificate, which browsers refuse.`,
   "sentence.diagnosis.unreachable.fix.certificateNotReady": (p: P) =>
-    `Certificate ${p.certificate ?? ""}'s status and events say why it isn't issued.`,
+    `Check the status and events for certificate ${p.certificate ?? ""} to see why it hasn't been issued.`,
   "sentence.diagnosis.unreachable.cause.backendPortMissing": (p: P) =>
     `A route to ${p.service ?? ""} names port ${p.port ?? ""}, which its private address ${p.endpoint ?? ""} doesn't have.`,
   "sentence.diagnosis.unreachable.why.backendPortMissing": () =>
@@ -570,9 +576,9 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `Make ${p.endpoint ?? ""}'s selector match ${p.service ?? ""}'s labels, or point the route at ${p.service ?? ""}'s own private address.`,
   "sentence.gap.ephemeralData.none": (p: P) =>
-    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which is on no disk. The data is lost when the replica is replaced, and adding a disk replaces it too. Export the data first, add a disk at ${p.path ?? ""}, then import it.`,
+    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which isn't on a disk. The data is lost when the replica is replaced, and adding a disk replaces it too. Export the data first, add a disk at ${p.path ?? ""}, then import it.`,
   "sentence.gap.ephemeralData.statefulSet": (p: P) =>
-    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which no lasting disk holds; it's lost whenever the replica is replaced. This service can't get a disk after it's created: export the data, delete the service, then create it again with a disk at ${p.path ?? ""}.`,
+    `${p.container ?? ""} stores ${p.software ?? ""} data at ${p.path ?? ""} without a disk that keeps it, so the data is lost every time the replica is replaced. This service can't get a disk after it's created. Export the data, delete the service, then create it again with a disk at ${p.path ?? ""}.`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
     `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, on a disk that lasts only as long as the replica. The data is lost when the replica is replaced, and adding a disk replaces it too. Export the data first, put a disk at ${p.path ?? ""}, then import it.`,
 }

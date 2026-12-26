@@ -9,13 +9,13 @@ description: 用一個公開的 Nginx 映像檔，從建立專案走到在瀏覽
 
 ## 建立專案
 
-打開**專案**，按**新增專案**，**名稱**填 `hello`。這也是專案在 Kubernetes 中的 Namespace 名稱，建立後不能修改。
+打開**專案**，按**建立專案**，**名稱**填 `hello`。這也是專案在 Kubernetes 中的 Namespace 名稱，建立後不能修改。
 
 ![新增專案視窗，名稱填了 hello](../images/shots/project-new.avif)
 
 按**建立專案**。Zeabur 開源版會建立 `hello` Namespace，加上專案標籤，並套用 Pod Security `baseline`，允許容器以 root 執行，但禁止存取主機。接著會進入建立服務的頁面。
 
-如果找不到**新增專案**，表示你的角色不能建立 Namespace。請管理員先建立專案並把你加進去，再從下一步開始。
+如果找不到**建立專案**，表示你的角色不能建立 Namespace。請管理員先建立專案並把你加進去，再從下一步開始。
 
 ## 部署 Nginx
 
@@ -84,7 +84,7 @@ Namespace 帶 `zeabur.com/project=true`，Deployment 的 `READY` 是 `1/1`，Ing
 
 在 `web` 服務右上角的**更多**選**刪除服務**。刪除也會先列出要刪的物件，這次是 Deployment、Service 和 Ingress，確認後套用。
 
-要連專案一起清掉，到專案**設定**最下面的**刪除專案**按**刪除**，檢查要刪的東西後輸入 `hello` 確認，見[刪除專案](../configure/delete-project.mdx)。同一處的**從 Zeabur 移除**只會拿掉專案標籤，Namespace 和裡面的東西都會留著。
+要連專案一起清掉，到專案**設定**最下面的**刪除專案**按**刪除**，檢查要刪的東西後輸入 `hello` 確認，見[刪除專案](../configure/delete-project.mdx)。同一處的**從 Zeabur 開源版移除**只會拿掉專案標籤，Namespace 和裡面的東西都會留著。
 
 ## 接下來
 

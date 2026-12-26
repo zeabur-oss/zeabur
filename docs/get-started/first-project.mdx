@@ -9,13 +9,13 @@ Before you start, you need a Zeabur OSS installation you can sign in to and a do
 
 ## Create a project
 
-Open **Projects**, click **New project**, and enter `hello` in **Name**. It is also the name of the project's Kubernetes Namespace, which can't be changed after creation.
+Open **Projects**, click **Create project**, and enter `hello` in **Name**. It is also the name of the project's Kubernetes Namespace, which can't be changed after creation.
 
 ![New project dialog with hello entered as the name](../images/shots/project-new.avif)
 
 Click **Create project**. Zeabur OSS creates the `hello` Namespace with the project label and Pod Security `baseline`, which lets containers run as root but blocks access to the host. The page to create a service opens.
 
-If you don't see **New project**, your role doesn't have permission to create namespaces. Ask an administrator to create a project and add you to it, then continue with the next step.
+If you don't see **Create project**, your role doesn't have permission to create namespaces. Ask an administrator to create a project and add you to it, then continue with the next step.
 
 ## Deploy Nginx
 
@@ -84,7 +84,7 @@ These are standard Kubernetes objects. You can create the same service with `kub
 
 In the upper-right corner of the `web` service, open **More** and select **Delete service**. Zeabur OSS lists the objects to delete first: the Deployment, Service, and Ingress. Review the list, then apply.
 
-To delete the project too, open the project's **Settings** and click **Delete** in the **Delete project** row at the bottom. Review what will be deleted, then enter `hello` to confirm. See [Delete a project](../configure/delete-project.mdx). **Remove from Zeabur** in the same section only removes the project label. The Namespace and everything in it remain.
+To delete the project too, open the project's **Settings** and click **Delete** in the **Delete project** row at the bottom. Review what will be deleted, then enter `hello` to confirm. See [Delete a project](../configure/delete-project.mdx). **Remove from Zeabur OSS** in the same section only removes the project label. The Namespace and everything in it remain.
 
 ## Next steps
 

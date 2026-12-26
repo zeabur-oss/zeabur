@@ -90,7 +90,7 @@ mod tests {
             ),
         ] {
             let said = sentence(&route.clone().with("services", services));
-            assert_eq!(said, format!("Ingress web sends traffic to {end}"));
+            assert_eq!(said, format!("Ingress web references {end}"));
         }
         let open = Message::new("gap.noNetworkPolicy").with("services", "api,db,web");
         assert_eq!(

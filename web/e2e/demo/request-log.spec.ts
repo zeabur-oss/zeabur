@@ -28,18 +28,18 @@ async function answer(page: Page, change: Pick<Schemas.ServiceRequestLog, "reque
 
 test("failed requests lead to the logs written during one, and back", async ({ page }) => {
   await page.goto(`${web}?tab=usage`)
-  await page.getByRole("link", { name: "answered with 5xx" }).click()
+  await page.getByRole("link", { name: "5xx responses" }).click()
   await expect(failed(page)).toHaveAttribute("aria-pressed", "true")
   await expect(rows(page).first()).toContainText("504")
   await expect(rows(page).filter({ hasText: "200" })).toHaveCount(0)
 
   await rows(page).first().getByRole("button").click()
   await expect(rows(page).first()).toContainText("504 Gateway Timeout")
-  await rows(page).first().getByRole("link", { name: "See the logs from then" }).click()
+  await rows(page).first().getByRole("link", { name: "View logs from that time" }).click()
 
   const lines = page.getByRole("log", { name: "Log lines" })
   await expect(lines).toContainText("checkout started")
-  await expect(frame(page)).toContainText("Lines written in that time are highlighted")
+  await expect(frame(page)).toContainText("Log lines from that time are highlighted")
   await page.reload()
   await expect(lines).toContainText("payments did not answer")
 
@@ -57,7 +57,7 @@ test("the logs around a request stay when no replica is left", async ({ page }) 
   })
   await page.goto(`${web}?tab=logs&source=requests&status=5xx`)
   await rows(page).first().getByRole("button").click()
-  await rows(page).first().getByRole("link", { name: "See the logs from then" }).click()
+  await rows(page).first().getByRole("link", { name: "View logs from that time" }).click()
   await expect(page.getByRole("log", { name: "Log lines" })).toContainText("checkout started")
 })
 
@@ -66,7 +66,7 @@ test("a point of a chart opens the requests of its minute", async ({ page }) => 
   await drawn(page)
   const chart = page.getByRole("region", { name: "Requests", exact: true })
   await chart.getByLabel("Requests, last hour").hover()
-  await expect(chart).toContainText("Select to see these requests")
+  await expect(chart).toContainText("View these requests")
   await chart.getByLabel("Requests, last hour").click()
   await expect(page.getByRole("combobox", { name: "Time", exact: true })).toHaveText(
     /\d\d:\d\d to .*\d\d:\d\d$/,
@@ -125,16 +125,16 @@ test("what keeps the list empty is said, with what to do", async ({ page }) => {
 
   await error(403, "Forbidden", "you may not read this project's logs")
   await page.reload()
-  await expect(frame(page)).toContainText("Reading this project's requests needs more rights.")
+  await expect(frame(page)).toContainText("Reading this project's requests needs more permissions.")
 
   await error(502, "BadGateway", "connection refused")
   await page.reload()
-  await expect(frame(page)).toContainText("The log store did not respond")
+  await expect(frame(page)).toContainText("The log store didn't respond")
   await expect(frame(page)).toContainText("connection refused")
 
   await answer(page, { requests: { items: [] } })
   await page.reload()
-  await expect(frame(page)).toContainText("Requests are not recorded on this cluster")
+  await expect(frame(page)).toContainText("Requests aren't recorded on this cluster")
 })
 
 test("who may not see the components reads whom to ask for the log store", async ({ page }) => {

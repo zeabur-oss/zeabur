@@ -41,23 +41,15 @@ pub fn reserves(taint: &Taint, own: &Taint) -> bool {
     restricts(taint) && taint.key == own.key && taint.value == own.value
 }
 
-/// `taints` with the node reserved by `own` with `effect`, or not reserved without one.
+/// `taints` with the node reserved by `own`, or not.
 #[must_use]
-pub fn with_reservation(taints: &[Taint], own: &Taint, effect: Option<&str>) -> Vec<Taint> {
-    let mut out: Vec<Taint> = taints
-        .iter()
-        .filter(|t| !reserves(t, own) || effect == Some(t.effect.as_str()))
-        .cloned()
-        .collect();
-    if let Some(effect) = effect
-        && !out.iter().any(|t| reserves(t, own))
-    {
-        out.push(Taint {
-            effect: effect.to_owned(),
-            ..own.clone()
-        });
+pub fn with_reservation(taints: &[Taint], own: &Taint, reserved: bool) -> Vec<Taint> {
+    let has = |t: &Taint| reserves(t, own);
+    if !reserved {
+        return taints.iter().filter(|t| !has(t)).cloned().collect();
     }
-    out
+    let missing = (!taints.iter().any(has)).then_some(own);
+    taints.iter().chain(missing).cloned().collect()
 }
 
 /// The patch that gives the node `node`, as read, the taints `taints`; `None` when it has them.
@@ -266,15 +258,15 @@ mod tests {
         let gpu = taint("nvidia.com/gpu", "present", "NoSchedule");
         let team = taint("dedicated", "team", "NoExecute");
         let others = [role, gpu.clone(), team];
-        assert_eq!(with_reservation(&others, &own, None), others);
+        assert_eq!(with_reservation(&others, &own, false), others);
 
         let before = [own.clone(), gpu.clone()];
         assert_eq!(
-            with_reservation(&before, &own, Some("NoSchedule")),
+            with_reservation(&before, &own, true),
             before,
             "a node already reserved so keeps the order of its taints"
         );
-        assert_eq!(with_reservation(&before, &own, None), [gpu]);
+        assert_eq!(with_reservation(&before, &own, false), [gpu]);
     }
 
     #[test]
@@ -284,28 +276,15 @@ mod tests {
         let node = json!({"metadata": {"uid": "u"}, "spec": {"podCIDR": "10.0.0.0/24",
                           "taints": [soft]}});
         let read = slice::from_ref(&soft);
-        let reserved = with_reservation(read, &own, Some("NoSchedule"));
+        let reserved = with_reservation(read, &own, true);
         let patched = apply_patch(&node, &taint_node(&node, &reserved).unwrap()).unwrap();
         assert_eq!(patched["spec"]["taints"], json!([soft, own]));
         assert_eq!(patched["spec"]["podCIDR"], "10.0.0.0/24");
 
-        let open = with_reservation(&reserved, &own, None);
+        let open = with_reservation(&reserved, &own, false);
         let back = apply_patch(&patched, &taint_node(&patched, &open).unwrap()).unwrap();
         assert_eq!(back, node);
         assert_eq!(taint_node(&node, read), None, "nothing to write");
-    }
-
-    #[test]
-    fn an_eviction_replaces_the_taint_that_only_kept_pods_off() {
-        let own = own_taint("vps-3", "u");
-        let now = Taint {
-            effect: "NoExecute".to_owned(),
-            ..own.clone()
-        };
-        assert_eq!(
-            with_reservation(slice::from_ref(&own), &own, Some("NoExecute")),
-            [now]
-        );
     }
 
     #[test]

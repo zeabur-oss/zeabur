@@ -15,7 +15,7 @@ test("the cluster's events start with warnings, and filters stay in the address"
 
   await page.getByRole("searchbox", search).fill("multi-attach")
   await expect(page).toHaveURL(/q=multi-attach/)
-  await expect(main).toContainText("cannot mount a volume")
+  await expect(main).toContainText("couldn't set up storage")
   await expect(main).not.toContainText("nightly-report")
 
   await page.reload()
@@ -27,7 +27,7 @@ test("a service that cannot pull its image has one row, which opens the service"
   page,
 }) => {
   await page.goto("/cluster/events?namespace=blog")
-  const row = page.getByRole("main").getByRole("link", { name: /web cannot pull its image/ })
+  const row = page.getByRole("main").getByRole("link", { name: /web can't pull its image/ })
   await expect(row).toHaveCount(1)
   await expect(row).toContainText("not found")
   await expect(row).toHaveAttribute("href", /\/projects\/blog\/services\/Deployment\/web/)

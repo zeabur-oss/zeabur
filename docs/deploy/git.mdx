@@ -123,7 +123,7 @@ Zeabur Builder checks the branch every minute. When it finds a new commit, it bu
 
 **Auto-deploy new builds** is on by default under **Source and version** in the service's **Settings**. It controls whether a build goes live as soon as it finishes.
 
-To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**, then review and apply. After the build succeeds, select **Deploy newest**, then review and apply the image change.
+To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**, then review and apply. After the build succeeds, select **Deploy latest image**, then review and apply the image change.
 
 To change the build folder, Dockerfile, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
 
@@ -288,7 +288,7 @@ Actions after a build also use standard kubectl commands:
 | **Build again** | `kubectl -n shop annotate build web --overwrite builder.zeabur.com/rebuild="$(date -u +%Y-%m-%dT%H:%M:%SZ)"` |
 | Turn off **Auto-deploy new builds** | `kubectl -n shop annotate deployment web keel.sh/policy-` |
 | Turn on **Auto-deploy new builds** | `kubectl -n shop annotate deployment web keel.sh/policy=force` |
-| **Deploy newest** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.latestImage}')"` |
+| **Deploy latest image** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.latestImage}')"` |
 
 Zeabur Builder and Keel keep building and deploying after you remove Zeabur OSS. They don't depend on Zeabur OSS.
 
@@ -299,7 +299,7 @@ Zeabur Builder and Keel keep building and deploying after you remove Zeabur OSS.
 | **Deploy from Git** says **Needs …, which isn't installed yet** | Click it and run the commands it lists to install everything at once. To use another registry, an administrator sets `builds.registry` in the Zeabur OSS chart and installs Zeabur Builder from its own Helm chart. See the [Zeabur Builder docs](https://oss.zeabur.com/docs/builder/). |
 | Repository access is denied | If you're using a deploy key, select **Show deploy key** in **Deployments** and check that you've added it to the correct repository. If you're using a token, check its read scope and expiration date. After fixing access, select **Build again**. |
 | Branch or builder not found | Use the reason shown on the build page to check the repository branch and the corresponding Railpack or Dockerfile builder in the cluster. |
-| The build succeeded, but the service still uses the old image | Check **Auto-deploy new builds** and Keel's status, or select **Deploy newest** to apply the image manually. |
+| The build succeeded, but the service still uses the old image | Check **Auto-deploy new builds** and Keel's status, or select **Deploy latest image** to apply the image manually. |
 | The container starts but doesn't respond | Check the service's **Logs** and confirm that the app listens on the port entered in the form. Then check the connection checks in **Networking**. |
 
 ## When the app listens on another port

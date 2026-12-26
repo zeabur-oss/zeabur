@@ -28,9 +28,10 @@ mod tests {
         })
     }
 
-    /// `web` asks for 600 MiB and runs on vps-1. vps-2 is full, vps-3 is reserved.
+    /// `web` and `other` ask for 500m and 600 MiB each. `web` runs on vps-1, `other` on vps-2;
+    /// vps-3 is reserved.
     fn cluster(pod_spec: &Value) -> MemoryCluster {
-        let asks = json!({"requests": {"memory": "600Mi"}});
+        let asks = json!({"requests": {"cpu": "500m", "memory": "600Mi"}});
         let pod = |name: &str, node: &str| {
             json!({
                 "metadata": {"name": format!("{name}-abc-1"), "namespace": "shop",
@@ -107,7 +108,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn each_node_says_what_keeps_a_replica_off() {
+    async fn each_node_says_what_no_pod_reserves() {
         let body = servers(&cluster(&json!({}))).await;
         assert_eq!(body["choice"], json!({"type": "all", "reserved": []}));
         assert_eq!(body.get("dataOn"), None);
@@ -115,16 +116,15 @@ mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|s| json!([s["name"], s["room"], s["here"]]))
+            .map(|s| json!([s["name"], s["freeCpu"], s["freeMemory"], s["here"]]))
             .collect();
         assert_eq!(
             said,
             [
-                json!(["vps-1", false, true]),
-                json!(["vps-2", false, false]),
-                json!(["vps-3", true, false]),
-            ],
-            "room is for one more replica"
+                json!(["vps-1", 1_500, 444_596_224, true]),
+                json!(["vps-2", 1_500, 444_596_224, false]),
+                json!(["vps-3", 2_000, 1_073_741_824, false]),
+            ]
         );
     }
 
