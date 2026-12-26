@@ -46,7 +46,7 @@ export function ProjectData({
   // A failed refresh keeps what was read; the header's freshness says it failed.
   if (!data || !folded)
     return (
-      <PageColumn className="my-6">
+      <PageColumn width="content" gap="lg" className="my-6 md:my-8">
         <Unread project={project} error={view.error} />
       </PageColumn>
     )

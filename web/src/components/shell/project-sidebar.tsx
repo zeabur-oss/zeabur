@@ -155,37 +155,39 @@ export function ProjectSidebar({ project }: { project: string }) {
         <AboutProject project={project} />
       </div>
       <SearchRow />
-      {!missing ? (
-        <SidebarContent>
-          <SidebarGroup>
-            {pages.filter(({ entry }) => isProject || entry !== "settings").map(pageRow)}
-          </SidebarGroup>
-          <SidebarSection
-            title={t("column.label")}
-            action={<ServicesActions project={project} data={data} />}
-          >
-            <CreateServiceRow project={project} />
-            <ServicesBody project={project} data={data} pending={view.isPending} />
-          </SidebarSection>
-          <SidebarSection
-            title={t("column.advanced")}
-            open={advancedOpen || advancedHolds}
-            // Held open by the page shown, a click is not a choice to remember.
-            onOpenChange={(open) => {
-              if (!advancedHolds) advancedSection.set(open)
-            }}
-          >
-            {pageRow({
-              entry: "objects",
-              to: "/projects/$project/objects",
-              icon: CubeIcon,
-            })}
-            {data && data.resources.length > 0 ? (
-              <OtherObjects project={project} data={data} />
-            ) : null}
-          </SidebarSection>
-        </SidebarContent>
-      ) : null}
+      <SidebarContent>
+        {!missing ? (
+          <>
+            <SidebarGroup>
+              {pages.filter(({ entry }) => isProject || entry !== "settings").map(pageRow)}
+            </SidebarGroup>
+            <SidebarSection
+              title={t("column.label")}
+              action={<ServicesActions project={project} data={data} />}
+            >
+              <CreateServiceRow project={project} />
+              <ServicesBody project={project} data={data} pending={view.isPending} />
+            </SidebarSection>
+            <SidebarSection
+              title={t("column.advanced")}
+              open={advancedOpen || advancedHolds}
+              // Held open by the page shown, a click is not a choice to remember.
+              onOpenChange={(open) => {
+                if (!advancedHolds) advancedSection.set(open)
+              }}
+            >
+              {pageRow({
+                entry: "objects",
+                to: "/projects/$project/objects",
+                icon: CubeIcon,
+              })}
+              {data && data.resources.length > 0 ? (
+                <OtherObjects project={project} data={data} />
+              ) : null}
+            </SidebarSection>
+          </>
+        ) : null}
+      </SidebarContent>
       <SidebarFooter>
         <DockToggle />
         <ContextMenu />
