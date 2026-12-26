@@ -411,6 +411,9 @@ pub struct HttpRouteCondition {
     /// `message`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// `observedGeneration`: the `metadata.generation` that the condition is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
     /// `lastTransitionTime`, as RFC 3339 text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_transition_time: Option<String>,
@@ -493,20 +496,39 @@ pub fn forwards(backend: &HttpRouteRulesBackendRefs) -> bool {
     backend.weight != Some(0)
 }
 
-/// The parent's `Accepted` condition, when its controller set one.
+/// The parent's conditions about the route as it is now.
+///
+/// A condition whose `observedGeneration` is not `metadata.generation` "is out of date with respect
+/// to the current state of the instance" [k8s-condition] and is left out. One without it is kept.
+///
+/// [k8s-condition]: https://github.com/kubernetes/apimachinery/blob/v0.34.0/pkg/apis/meta/v1/types.go
+fn current<'a>(
+    route: &HttpRoute,
+    status: &'a HttpRouteStatusParents,
+) -> impl Iterator<Item = &'a HttpRouteCondition> {
+    let generation = route.metadata.generation;
+    status.conditions.iter().flatten().filter(move |c| {
+        c.observed_generation.is_none()
+            || generation.is_none()
+            || c.observed_generation == generation
+    })
+}
+
+/// The parent's `Accepted` condition, when its controller set one for the route as it is now.
 #[must_use]
-pub fn accepted(status: &HttpRouteStatusParents) -> Option<&HttpRouteCondition> {
-    status
-        .conditions
-        .iter()
-        .flatten()
-        .find(|c| c.r#type == "Accepted")
+pub fn accepted<'a>(
+    route: &HttpRoute,
+    status: &'a HttpRouteStatusParents,
+) -> Option<&'a HttpRouteCondition> {
+    current(route, status).find(|c| c.r#type == "Accepted")
 }
 
 /// The condition with which the parent refuses the route or one of its backends.
-fn refused_by(status: &HttpRouteStatusParents) -> Option<&HttpRouteCondition> {
-    let mut conditions = status.conditions.iter().flatten();
-    conditions.find(|c| c.refuses(&["Accepted", "ResolvedRefs"]))
+fn refused_by<'a>(
+    route: &HttpRoute,
+    status: &'a HttpRouteStatusParents,
+) -> Option<&'a HttpRouteCondition> {
+    current(route, status).find(|c| c.refuses(&["Accepted", "ResolvedRefs"]))
 }
 
 /// What Zeabur asks of an `HTTPRoute`.
@@ -541,18 +563,12 @@ pub trait HttpRouteExt {
     /// (<https://gateway-api.sigs.k8s.io/reference/api-spec/1.4/spec/#routeparentstatus>).
     fn gateway_parent_statuses(&self) -> impl Iterator<Item = &HttpRouteStatusParents>;
 
-    /// Why no Gateway serves the route: the first condition that refuses it. `None` when one
-    /// Gateway accepts it with all its backends, whatever another says, or when none refuses it.
-    fn refusal(&self) -> Option<&HttpRouteCondition> {
-        let serves = |status: &HttpRouteStatusParents| {
-            accepted(status).is_some_and(|c| c.status == ConditionStatus::True)
-                && refused_by(status).is_none()
-        };
-        if self.gateway_parent_statuses().any(serves) {
-            return None;
-        }
-        self.gateway_parent_statuses().find_map(refused_by)
-    }
+    /// Whether a Gateway accepts the route as it is now, with all its backends.
+    fn is_served(&self) -> bool;
+
+    /// Why no Gateway serves the route: the first condition that refuses it. `None` when a Gateway
+    /// serves it or has not decided on the route as it is now.
+    fn refusal(&self) -> Option<&HttpRouteCondition>;
 
     /// Whether the route sends to a Service of its own namespace that `is_one` accepts by name.
     fn routes_to(&self, is_one: impl FnMut(&str) -> bool) -> bool {
@@ -614,6 +630,21 @@ impl HttpRouteExt for HttpRoute {
             .iter()
             .flatten()
             .filter(move |parent| ParentKey::from(*parent).gateway(namespace).is_some())
+    }
+
+    fn is_served(&self) -> bool {
+        self.gateway_parent_statuses().any(|status| {
+            accepted(self, status).is_some_and(|c| c.status == ConditionStatus::True)
+                && refused_by(self, status).is_none()
+        })
+    }
+
+    fn refusal(&self) -> Option<&HttpRouteCondition> {
+        let refusals: Option<Vec<_>> = self
+            .gateway_parent_statuses()
+            .map(|status| refused_by(self, status))
+            .collect();
+        refusals?.first().copied()
     }
 
     fn gateway_parent_statuses(&self) -> impl Iterator<Item = &HttpRouteStatusParents> {
@@ -698,7 +729,7 @@ mod tests {
             Some(FilterType::RequestRedirect)
         );
         let status = route.gateway_parent_statuses().next().expect("a status");
-        assert!(accepted(status).is_some_and(|c| c.is("Accepted", ConditionStatus::True)));
+        assert!(accepted(&route, status).is_some_and(|c| c.is("Accepted", ConditionStatus::True)));
         assert!(route.reads());
         assert_eq!(route.raw, object);
     }
@@ -938,6 +969,87 @@ mod tests {
                 .gateway("shop")
                 .is_some()
         );
+    }
+
+    #[test]
+    fn a_condition_about_an_earlier_generation_neither_serves_nor_refuses() {
+        let entry = |gateway: &str, accepted: (&str, Value), resolved: (&str, Value)| {
+            let condition = |kind: &str, (status, observed): (&str, Value)| json!({"type": kind, "status": status, "observedGeneration": observed});
+            json!({"parentRef": {"name": gateway}, "conditions": [
+                condition("Accepted", accepted), condition("ResolvedRefs", resolved)]})
+        };
+        let yes = |observed: Value| ("True", observed);
+        let no = |observed: Value| ("False", observed);
+        let (old, now) = (json!(1), json!(2));
+        for (case, parents, served, refused) in [
+            (
+                "accepted now",
+                vec![entry("a", yes(now.clone()), yes(now.clone()))],
+                true,
+                None,
+            ),
+            (
+                "accepted before",
+                vec![entry("a", yes(old.clone()), yes(old.clone()))],
+                false,
+                None,
+            ),
+            (
+                "refused now",
+                vec![entry("a", no(now.clone()), yes(now.clone()))],
+                false,
+                Some("Accepted"),
+            ),
+            (
+                "refused before",
+                vec![entry("a", no(old.clone()), no(old.clone()))],
+                false,
+                None,
+            ),
+            (
+                "no generation",
+                vec![entry("a", no(Value::Null), yes(Value::Null))],
+                false,
+                Some("Accepted"),
+            ),
+            (
+                "backend refused now",
+                vec![entry("a", yes(now.clone()), no(now.clone()))],
+                false,
+                Some("ResolvedRefs"),
+            ),
+            (
+                "one refuses, one has not decided",
+                vec![
+                    entry("a", no(now.clone()), yes(now.clone())),
+                    entry("b", yes(old.clone()), yes(old)),
+                ],
+                false,
+                None,
+            ),
+            (
+                "one refuses, one serves",
+                vec![
+                    entry("a", no(now.clone()), yes(now.clone())),
+                    entry("b", yes(now.clone()), yes(now)),
+                ],
+                true,
+                None,
+            ),
+        ] {
+            let route: HttpRoute = serde_json::from_value(json!({
+                "metadata": {"name": "web", "namespace": "shop", "generation": 2},
+                "spec": {"parentRefs": [{"name": "a"}, {"name": "b"}]},
+                "status": {"parents": parents},
+            }))
+            .expect("a route");
+            assert_eq!(route.is_served(), served, "{case}");
+            assert_eq!(
+                route.refusal().map(|c| c.r#type.as_str()),
+                refused,
+                "{case}"
+            );
+        }
     }
 
     #[test]

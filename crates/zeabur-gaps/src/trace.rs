@@ -17,8 +17,9 @@
 //!    unknown too: the controller then serves its default certificate, which may be a valid
 //!    wildcard Zeabur cannot read.
 //! 5. **Route.** An Ingress is taken up once its controller writes an address into its status; an
-//!    `HTTPRoute` once a Gateway sets `Accepted` (and `ResolvedRefs` is not `False`)
-//!    [gateway-route-status]. Ingress controllers that never write status leave this unknown.
+//!    `HTTPRoute` once a Gateway sets `Accepted` (and `ResolvedRefs` is not `False`) for its
+//!    present generation [gateway-route-status]. Ingress controllers that never write status leave
+//!    this unknown.
 //! 6. **Service.** The Service the route names exists, has the port it names, and selects this
 //!    service's pods [k8s-service].
 //! 7. **Target port.** The Service's `targetPort` is a port of the containers, as the diagnosis
@@ -45,7 +46,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::Deserialize;
 use zeabur_graph::Snapshot;
-use zeabur_model::http_route::{ConditionStatus, HttpRoute};
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{
     AddressKind, CertificateCheck, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord,
@@ -952,11 +953,7 @@ fn accepted(route: &HttpRoute) -> Hop {
             ))
             .evidence(evidence);
     }
-    if route
-        .gateway_parent_statuses()
-        .filter_map(zeabur_model::accepted)
-        .any(|c| c.status == ConditionStatus::True)
-    {
+    if route.is_served() {
         hop(HopStep::Route, HopStatus::Ok, "accepted").with("route", name)
     } else {
         hop(HopStep::Route, HopStatus::Unknown, "noStatus")

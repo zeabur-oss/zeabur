@@ -512,7 +512,7 @@ export const serverEn = {
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}.`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
-    `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}. A program can still listen there, so Zeabur can't tell whether it answers.`,
+    `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}. A program can still listen there, so Zeabur can't tell whether connections get through.`,
   "sentence.trace.targetPort.ok": (p: P) =>
     `${p.endpoint ?? ""} sends to a port the containers declare.`,
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} is scaled to 0 replicas.`,

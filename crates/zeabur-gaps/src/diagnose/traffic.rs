@@ -27,7 +27,8 @@
 //!
 //! - **Route not accepted.** A Gateway accepts an `HTTPRoute`, and resolves its backends, per
 //!   parent; `Accepted` or `ResolvedRefs` set to `False` means its requests do not reach the
-//!   Service [gateway-route-status].
+//!   Service [gateway-route-status]. A condition about an earlier generation of the route is not
+//!   read.
 //!
 //! [k8s-service]: https://kubernetes.io/docs/concepts/services-networking/service/
 //! [k8s-container-ports]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#ports
