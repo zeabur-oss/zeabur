@@ -51,8 +51,9 @@ Level 4: may depend on every layer below it.
 ## OpenAPI from the code
 
 The OpenAPI document is generated from the handlers and committed as `openapi.yaml`; a test
-regenerates it and fails on any difference, so the document cannot drift from the server
-(`cargo xtask openapi` rewrites it and the web interface's API client, which is generated from it).
+regenerates it and fails on any difference, so the document cannot drift from the server.
+Run `cargo xtask openapi` to update it. The web scripts run `bun run gen:api` to generate the
+API client and field rules from that document. Git ignores both TypeScript files.
 The API is internal, so the server neither builds nor serves the document.
 
 The generator is utoipa with utoipa-axum [utoipa]. Handlers stay plain axum handlers; a

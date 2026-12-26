@@ -8,3 +8,8 @@ playwright-report
 e2e/.auth
 test-results
 playwright-report
+
+/.gen-api-*/
+/src/api/zeabur.ts
+/src/api/rules.ts
+/src/api/.gen-api.hash
