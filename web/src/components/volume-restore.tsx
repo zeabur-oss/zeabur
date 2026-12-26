@@ -127,6 +127,18 @@ const momentsOf = (t: Translate, snapshots: Schemas.VolumeSnapshot[]) =>
     refused: elsewhere ? t("restore.volume.elsewhere", repository.replace(/^s3:/, "")) : undefined,
   }))
 
+/** The name of the new volume, which is as large as the one it is restored from. */
+const newNameOf = (t: Translate, claim: string, mount: Schemas.Mount | undefined) => ({
+  label: t("volumeRestore.name"),
+  initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
+  hint:
+    mount?.size && mount.storageClass
+      ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
+      : undefined,
+  problem: (name: string) =>
+    fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
+})
+
 function VolumeRestore({
   project,
   service,
@@ -168,16 +180,7 @@ function VolumeRestore({
         moments={momentsOf(t, stored.snapshots)}
         over={over && { understood: t("restore.understood", over.name), held }}
         note={() => (over ? t("restore.volume.clearsNow") : undefined)}
-        newName={{
-          label: t("volumeRestore.name"),
-          initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
-          hint:
-            mount?.size && mount.storageClass
-              ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
-              : undefined,
-          problem: (name) =>
-            fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
-        }}
+        newName={newNameOf(t, claim, mount)}
         steps={stepsOf(t, service?.name)}
         missing={(into) => t(into === "current" ? "restore.volume.lost" : "restore.volume.missing")}
         plan={plan}
