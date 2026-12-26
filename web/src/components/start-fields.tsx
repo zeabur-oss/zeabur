@@ -1,6 +1,6 @@
 import { FormField } from "@/components/form-field"
 import { useT } from "@/i18n"
-import { joinWords } from "@/lib/shell-words"
+import { joinContainerWords } from "@/lib/shell-words"
 import { startCommand, unclosed, type StartText } from "@/model/start-command"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
@@ -60,7 +60,7 @@ export function StartFields({
         <>
           <FormField
             label={t("start.program")}
-            hint={t("start.programHint", program?.length ? joinWords(program) : undefined)}
+            hint={t("start.programHint", program?.length ? joinContainerWords(program) : undefined)}
             errors={shown(quote("program") ?? absent)}
           >
             <CommandArea value={value.program} onChange={(program) => set({ program })} />

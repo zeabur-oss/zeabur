@@ -1,12 +1,16 @@
 // A command as a person types it, one line of words with shell quotes, and as Kubernetes holds it,
 // a list of arguments (https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_02).
 
-/** Words that need no quotes. `$(NAME)` stands for a variable's value in a container's lists. */
-const plain = /^(?:[\w./:=@-]|\$\([A-Za-z_]\w*\))+$/
+const join = (words: readonly string[], plain: RegExp) =>
+  words.map((word) => (plain.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`)).join(" ")
 
-const quoted = (word: string) => (plain.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`)
+/** One line that a shell runs as exactly these words. */
+export const joinWords = (words: readonly string[]) => join(words, /^[\w./:=@-]+$/)
 
-export const joinWords = (words: readonly string[]) => words.map(quoted).join(" ")
+/** One line to read and edit a container's `command` or `args`, where `$(NAME)` stands for a
+ * variable's value and has no quotes. Not for a shell, which would run NAME. */
+export const joinContainerWords = (words: readonly string[]) =>
+  join(words, /^(?:[\w./:=@-]|\$\([A-Za-z_]\w*\))+$/)
 
 // The next piece of a line: space, an escape, a quoted string, a quote left open or plain text.
 const piece = /(\s+)|\\([\s\S])|'([^']*)'|"((?:\\[\s\S]|[^\\"])*)"|(['"])|[^\s'"\\]+|\\/g

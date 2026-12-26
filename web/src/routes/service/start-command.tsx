@@ -9,7 +9,7 @@ import { StartFields } from "@/components/start-fields"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { addressOf } from "@/lib/objects"
-import { joinWords } from "@/lib/shell-words"
+import { joinContainerWords } from "@/lib/shell-words"
 import { cn } from "@/lib/utils"
 import { imageSettings } from "@/model/image-settings"
 import type { Service } from "@/model/service"
@@ -130,7 +130,7 @@ function useOwnCommand(
   return read && read.entrypoint.length + read.cmd.length > 0 ? read : undefined
 }
 
-const ownWords = (own: Own) => joinWords([...own.entrypoint, ...own.cmd])
+const ownWords = (own: Own) => joinContainerWords([...own.entrypoint, ...own.cmd])
 
 function CommandText({ children, whole }: { children: string; whole?: boolean }) {
   return (

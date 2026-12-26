@@ -3,7 +3,7 @@
 // words with shell quotes.
 import type { Schemas } from "@/api/client"
 import { diffLines, hunks, type DiffLine } from "@/lib/diff"
-import { joinWords, splitWords } from "@/lib/shell-words"
+import { joinContainerWords, splitWords } from "@/lib/shell-words"
 
 type StartCommand = Schemas.StartCommand
 
@@ -22,8 +22,8 @@ export function startText(command: StartCommand | null | undefined): StartText {
     return {
       ...noCommand,
       type: "program",
-      program: joinWords(command.command ?? []),
-      args: joinWords(command.args ?? []),
+      program: joinContainerWords(command.command ?? []),
+      args: joinContainerWords(command.args ?? []),
     }
   return { ...noCommand, type: "shell", line: command?.line ?? "" }
 }
@@ -58,7 +58,7 @@ export const sameStart = (a: StartText, b: StartText) =>
 export const startWords = (command: StartCommand) =>
   command.type === "shell"
     ? command.line
-    : joinWords([...(command.command ?? []), ...(command.args ?? [])])
+    : joinContainerWords([...(command.command ?? []), ...(command.args ?? [])])
 
 /** The command as part of a sentence: its first line, cut short. */
 export function briefStart(command: StartCommand, limit = 60): string {
@@ -85,8 +85,8 @@ export function startDiff(
   const text = (command?: StartCommand | null) => {
     if (command?.type !== "program") return command?.line ?? ""
     const lines = [
-      command.command?.length ? named("program", joinWords(command.command)) : "",
-      command.args?.length ? named("args", joinWords(command.args)) : "",
+      command.command?.length ? named("program", joinContainerWords(command.command)) : "",
+      command.args?.length ? named("args", joinContainerWords(command.args)) : "",
     ]
     return lines.filter(Boolean).join("\n")
   }
