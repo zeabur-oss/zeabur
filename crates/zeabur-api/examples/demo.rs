@@ -4214,7 +4214,7 @@ fn crowdsec(s: &mut State) {
         ),
         (
             agent.to_owned(),
-            json!({"acquisition": {"file:/var/log/containers/traefik.log": {"reads": 48_213}}}),
+            json!({"acquisition": {"file:/var/log/containers/traefik.log": {"reads": 48_213, "parsed": 48_213}}}),
         ),
     ];
     s.stream_output.extend(
@@ -4834,8 +4834,65 @@ fn finish_builds(s: &mut State, now: Timestamp) {
     }
 }
 
+fn mount_web_files(state: &mut State) {
+    let Some(shop) = state.objects.get_mut("shop") else {
+        return;
+    };
+    let Some(template) = shop
+        .deployments
+        .iter()
+        .find(|d| d.metadata.name.as_deref() == Some("web"))
+        .and_then(|d| d.spec.as_ref()?.template.spec.as_ref())
+    else {
+        return;
+    };
+    let Some(web) = template.containers.iter().find(|c| c.name == "web") else {
+        return;
+    };
+    for pod in &mut shop.pods {
+        let Some(name) = pod
+            .metadata
+            .name
+            .as_deref()
+            .filter(|name| name.starts_with("web-7c9d8-"))
+        else {
+            continue;
+        };
+        let Some(spec) = pod.spec.as_mut() else {
+            continue;
+        };
+        let Some(container) = spec.containers.iter_mut().find(|c| c.name == "web") else {
+            continue;
+        };
+        if container.volume_mounts == web.volume_mounts {
+            continue;
+        }
+        container.volume_mounts.clone_from(&web.volume_mounts);
+        spec.volumes.clone_from(&template.volumes);
+        let key = format!("shop/{name}");
+        let Some(mut files) = pod_files().remove(&key) else {
+            continue;
+        };
+        for mount in web
+            .volume_mounts
+            .iter()
+            .flatten()
+            .filter(|m| m.sub_path.as_deref() == Some("file"))
+        {
+            let text = shop
+                .config_maps
+                .iter()
+                .find(|c| c.metadata.name.as_ref() == Some(&mount.name))
+                .and_then(|c| c.data.as_ref()?.get("file"));
+            files.file(&mount.mount_path, text.map_or("hidden", String::as_str));
+        }
+        state.files.insert(key, files);
+    }
+}
+
 fn kubelet(cluster: MemoryCluster) {
     controller(cluster, 700, |s| {
+        mount_web_files(s);
         let now = clock().to_string();
         for objects in s.objects.values_mut() {
             for pod in &mut objects.pods {

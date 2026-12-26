@@ -3,7 +3,7 @@ title: Permissions
 description: Compare member roles, admin accounts, and Kubernetes RBAC to check which operations each account can access and how long sign-in lasts.
 ---
 
-If you can see a project but can't read its logs, check your role in that project: a **Viewer** can only view status and events. A **Developer** can also read logs, read secrets, and deploy. Zeabur OSS calls kube-apiserver with your identity. Kubernetes RBAC decides what you can do.
+If you can see a project but can't read its logs, check your role in that project: a **Viewer** can view status, events and settings, but no logs or secrets. A **Developer** can also read logs, read secrets, and deploy. Zeabur OSS calls kube-apiserver with your identity. Kubernetes RBAC decides what you can do.
 
 For steps to assign member roles, see [Members](../cluster/members.mdx). When you run [`zeaburctl ui`](./zeaburctl.mdx) locally, your permissions come from kubeconfig. The Helm chart provides the member roles below, and admins bind them when inviting members.
 
@@ -98,7 +98,7 @@ Images in the build registry aren't separated by project. A Developer in any pro
 
 A Developer who can reach the registry can also list the name of every image repository, `<project>/<service>`, through the registry's `/v2/_catalog`. The folders that `zeaburctl up` and the web interface upload, `<project>/<service>/source`, can't be read or listed. The registry has no setting that turns the list off on its own.
 
-Zeabur OSS creates the registry binding when an admin saves a member's or API token's access, and only when the registry runs in the cluster. If you install the registry later, save each Developer's access again. When a Developer's last Developer project is deleted, the binding stays until their access is next saved.
+Zeabur OSS creates the registry binding when an admin saves a member's or API token's access, and only when the registry runs in the cluster. If you install the registry later, the next access change creates the binding if the member or API token still has the Developer role in at least one project. When a Developer's last Developer project is deleted, the binding stays until their access is next saved.
 
 ## API tokens and RBAC
 
@@ -121,13 +121,13 @@ Zeabur Identity has two account types. Assigning someone the **Admin** role in *
 | | Regular account | Admin account |
 |---|---|---|
 | Sign-in methods | Every method enabled in Zeabur Identity: passkeys, plus GitHub and Google if configured | A passkey, a password with a code from an authenticator app, or a provider [marked as always asking for a second factor](https://oss.zeabur.com/docs/identity/users/upstream-sign-in#let-admins-sign-in-through-a-provider). [Sign-in settings](#sign-in-settings) can change this |
-| Permissions | Project roles assigned on the Members page, plus any additional RBAC bindings | Full access to the entire cluster: the token includes the `admins` group, which is bound to `cluster-admin` |
+| Permissions | Project roles assigned on the Members page, plus any additional RBAC bindings | Full access to the entire cluster: the token includes the `admins` group, which Kubernetes sees as `zeabur:admins` and which is bound to `cluster-admin` |
 
 Admin accounts can do anything as soon as they sign in, with no additional confirmation. Admins should keep a separate regular account for daily work and sign in with their admin account only to change the cluster or manage members. For stricter controls, enable [AAL3](#require-device-bound-passkeys-aal3) below.
 
 When a regular account lacks permissions, the interface says more permissions are needed and lists the missing rules. Send the list to an admin and ask them to adjust your role or perform the operation for you.
 
-After a member becomes an **Admin**, a password, GitHub, or Google alone no longer signs them in. Existing GitHub or Google sessions end the next time they refresh their tokens.
+By default, a password alone no longer signs in a member who became an **Admin**. GitHub or Google signs them in only if you marked it as always asking for a second factor. Existing GitHub or Google sessions end the next time they refresh their tokens.
 
 The first admin registers through a Zeabur Identity setup link. You can also invite admins or change an existing account's type from the command line:
 
@@ -180,12 +180,12 @@ Terminals stay open while in use and close after 15 minutes of inactivity.
 
 | Setting | Config file key and values | Default | Effect |
 |---|---|---|---|
-| Admin idle sign-out | `teams`: `single` (1 hour) or `multiple` (15 minutes) | `single`, 1 hour | With 15 minutes, admin sessions end after 15 minutes of inactivity. |
+| Sign out after this long without use | `teams`: `single` (1 hour) or `multiple` (15 minutes) | `single`, 1 hour | With 15 minutes, admin sessions end after 15 minutes of inactivity. |
 | Security keys only (AAL3) | `admin-sign-in`: `two-factor` (off) or `device-bound-passkey` (on) | `two-factor`, off | When on, admin accounts require device-bound passkeys, and sessions end after 15 minutes of inactivity. |
 
 Installation can't determine whether one team or multiple teams will use the cluster, so it always starts with 1 hour. In a single-team cluster, the admin is usually the only user, so the idle timeout matches regular accounts. If multiple teams share the cluster, change the setting to 15 minutes.
 
-Neither setting has a Helm value because Zeabur Identity isn't part of the Zeabur OSS chart. Change them under **Cluster** → **Settings** or use kubectl to edit the same config file:
+The Zeabur OSS chart installs Zeabur Identity by default. Change these settings under **Cluster** → **Settings** or use kubectl to edit the same config file:
 
 ```sh
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=teams=multiple

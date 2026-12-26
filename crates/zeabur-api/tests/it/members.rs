@@ -124,6 +124,7 @@ mod tests {
                     "Grant",
                     "grant-bob",
                     json!({"user": "bob", "client": "zeabur", "audience": "zeabur",
+                           "credential": "bob-1", "credentialVersion": "uid-bob-1/1",
                            "authTime": 1_790_000_000, "expiresAt": 4_000_000_000_i64,
                            "initialIdleExpiresAt": 1_791_000_000,
                            "initialHash": format!("sha256:{}", "0".repeat(64))}),

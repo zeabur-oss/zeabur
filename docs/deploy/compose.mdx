@@ -34,7 +34,7 @@ Missing interpolation values become empty strings, and variables from files you 
 
 ### Choose how to run each database
 
-When the cluster has the corresponding operator installed and you have permission to create the service, **Create operator-managed…** (followed by the engine name) is on by default for these services:
+When the cluster has the corresponding operator installed and you have permission to create the service, **Create `<engine>` run by its operator** is on by default for these services:
 
 | Compose image | Service created |
 | --- | --- |
@@ -49,7 +49,7 @@ When this option is on, the differences between the new service and the Compose 
 
 ![Service list after reading the files: db uses operator-managed PostgreSQL, with differences listed below; web waits until db is reachable before starting](../images/shots/compose-services.avif)
 
-To keep using the original image, turn this option off. When two or more services can be replaced, **Replace all N with operator-managed services** at the top turns the option on or off for all of them. If the operator is missing, its installation can't be verified, or you don't have enough permissions, the service runs the original image, and the interface explains why.
+To keep using the original image, turn this option off. When two or more services can be replaced, **Replace all N with operator-run services** at the top turns the option on or off for all of them. If the operator is missing, its installation can't be verified, or you don't have enough permissions, the service runs the original image, and the interface explains why.
 
 When you choose an operator-managed service, Zeabur OSS rewrites recognizable connection strings, hosts, usernames, passwords, and database names in other services to use the new service's connection settings. References that can't be rewritten keep their original values, with a prompt to check them after import.
 
@@ -81,7 +81,7 @@ Imported services use **Compatible** security because most Compose images run as
 | `entrypoint`, `command` | Regular image-based services keep the container command and arguments. For operator-managed services, the operator controls startup. For example, Redis's `redis-server --appendonly yes` isn't carried over to Dragonfly. |
 | Data service `ports` | After replacement with an operator-managed service, connections use the new service's private network. MinIO's port `9000` and management interface port `9001` aren't carried over. Applications connect to the SeaweedFS S3 endpoint instead. |
 | Named volumes | Each mount in each service gets its own 1 GiB volume. Existing data isn't migrated. Services that shared a volume with the same name get separate volumes. Whether you can expand capacity later depends on the storage class. |
-| Host paths, Docker socket | Not mounted. Put config files or data that came from host directories into volumes or config files. |
+| Host paths, Docker socket | Skipped. After import, open [Files](../configure/logs-terminal.mdx#keep-a-file-after-a-restart) on the service and add each config file at its path inside the container. Move other data to a disk. |
 | `depends_on` | Before starting, waits for the dependent services' TCP ports to accept connections. Dependencies without a recognizable port aren't included in the wait. |
 | `healthcheck` | Skips the original check and uses a TCP connection to the first port as the traffic check. You can adjust it in **Settings** after import. |
 | UDP ports | Skipped. Kubernetes Services created by the import use TCP only. |
