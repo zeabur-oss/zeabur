@@ -5422,7 +5422,7 @@ export const zhCN: Messages = {
   "start.programHint": (own) =>
     own ? `留空会使用镜像的启动程序 ${own}。` : "留空会使用镜像的启动程序。",
   "start.args": "参数",
-  "start.argsHint": "这里和程序栏里的 $(NAME) 会替换为环境变量 NAME 的值。",
+  "start.argsHint": "这里和“程序”中的 $(NAME) 会替换为环境变量 NAME 的值。",
   "start.unclosed": "少了一个引号。",
   "start.useOwn": "改用镜像自带的命令",
   "start.ownRuns": "会运行镜像自带的命令。",
