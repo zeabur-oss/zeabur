@@ -12078,6 +12078,8 @@ export type NodeView = {
   /** Its kstatus readiness. */
   readiness: ObjectReadiness
   requests?: ResourceList | null
+  /** Zeabur keeps it for chosen services, with its own taint. */
+  reserved: boolean
   /**
    * It takes only pods that tolerate a taint someone set (`NoSchedule` or `NoExecute`), not one
    * Kubernetes sets for a condition or a cordon.
@@ -14592,6 +14594,16 @@ export type ReleaseRef = {
 }
 
 /**
+ * A service whose replicas are replaced, because its settings change.
+ */
+export type ReplacedService = {
+  /** It stops for a short time. */
+  stops: boolean
+  /** The service. */
+  workload: NodeWorkload
+}
+
+/**
  * How many requests there were, by class of status code.
  */
 export type RequestCounts = {
@@ -14691,12 +14703,8 @@ export type Reservation = {
   id: string
   /** One of `others` keeps off the services that do not tolerate it, reserved or not. */
   limited: boolean
-  /** The reservation also evicts running pods of the other services. */
-  now: boolean
   /** The taints someone else set. A plan keeps them. */
   others: Taint[]
-  /** Only the services that are `allowed` may use the node. */
-  reserved: boolean
   /** The services of every project, those on the node first. */
   services: ReservationService[]
 }
@@ -14710,48 +14718,20 @@ export type ReservationApply = {
 }
 
 /**
- * What happens to a service.
- */
-export type ReservationEffect = {
-  /** It stops for a short time. */
-  stops: boolean
-  /** The service. */
-  workload: NodeWorkload
-}
-
-/**
  * What a plan writes, and what happens to the services.
  */
 export type ReservationPlan = {
-  /** The services whose replicas on the node leave at once. */
-  leaving: ReservationEffect[]
-  /** The pods on the node that go at once and that nothing starts again. */
-  lost: NodeWorkload[]
   /** The services whose replicas are replaced. */
-  replaced: ReservationEffect[]
-  /**
-   * The services that lose the node but whose running pods stay on it until they end, such as
-   * those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
-   * template replaces none.
-   */
-  staying: NodeWorkload[]
+  replaced: ReplacedService[]
   /** The services not chosen that may still use the node, because of their own tolerations. */
   stillAllowed: NodeWorkload[]
   /**
-   * The services that lose the node while a replica on it cannot start on another one: its
-   * volume is only here, or no other node takes it now. The write can end that replica, and a
-   * service without a replica on another node stops with it. In none of the lists above.
-   */
-  stuck: NodeWorkload[]
-  /**
-   * What runs on the node outside the projects and does not tolerate the taint: it leaves at
-   * once with `now`, else it does not start here again.
+   * What runs on the node outside the projects and does not tolerate the taint. It keeps
+   * running, but does not start here again.
    */
   system: NodeWorkload[]
   /** The writes, in order; empty when the node already is as asked. */
   writes: ClusterWrite[]
-  /** Zeabur is one of `system`. */
-  zeabur: boolean
 }
 
 /**
@@ -14762,8 +14742,6 @@ export type ReservationRequest =
       type: "all"
     }
   | {
-      /** The replicas of the others leave at once; else they stay until they are replaced. */
-      now?: boolean
       /** The services. */
       services: NodeWorkload[]
       type: "chosen"
@@ -15222,7 +15200,13 @@ export type ServiceServer = {
   /** It takes no new pods (`spec.unschedulable`). */
   cordoned: boolean
   /**
-   * The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+   * The CPU that no pod reserves, in millicores; absent when pods cannot be listed.
+   * @minimum 0
+   * @nullable
+   */
+  freeCpu?: number | null
+  /**
+   * The memory that no pod reserves, in bytes; absent when `freeCpu` is.
    * @minimum 0
    * @nullable
    */
@@ -15237,12 +15221,6 @@ export type ServiceServer = {
   ready: boolean
   /** It takes only services that tolerate a taint someone set. */
   reserved: boolean
-  /**
-   * Whether another replica fits in what no pod reserves; never when that is nothing. Absent
-   * when `freeMemory` is.
-   * @nullable
-   */
-  room?: boolean | null
 }
 
 /**
@@ -17633,8 +17611,8 @@ export const getPlanNodeReservationUrl = (node: string) => {
 }
 
 /**
- * @summary Works out the writes that reserve the node for the chosen services or open it to all, and what
-they do to the services; writes nothing.
+ * @summary Works out the writes that reserve the node for the chosen services or open it to all, and which
+services they restart; writes nothing.
  */
 export const planNodeReservation = async (
   node: string,
@@ -20320,7 +20298,7 @@ export const getGetServiceServersUrl = (project: ProjectName, resource: string, 
 }
 
 /**
- * @summary The nodes a service may use, with the free memory of each and where its data is.
+ * @summary The nodes a service may use, with the free CPU and memory of each and where its data is.
  */
 export const getServiceServers = async (
   project: ProjectName,

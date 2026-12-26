@@ -13,7 +13,7 @@ pub const HOSTNAME: &str = "kubernetes.io/hostname";
 
 /// Whether the node `name` with `labels` matches any one of the terms of `selector`.
 #[must_use]
-pub fn selector_matches(
+fn selector_matches(
     selector: &NodeSelector,
     labels: &BTreeMap<String, String>,
     name: &str,

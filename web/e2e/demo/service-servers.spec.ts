@@ -30,6 +30,7 @@ test("one tick keeps a service on a reserved server, and the draft says what fol
   await reserveOne(page)
   const drawer = await openDrawer(page, web)
   await expect(drawer.getByRole("checkbox", { name: "vps-3" })).not.toBeChecked()
+  await expect(drawer.getByText(/cores? and .* of memory free/).first()).toBeVisible()
   await drawer.getByRole("checkbox", { name: "All servers" }).click()
   await expect(drawer.getByText("Choose at least one server")).toBeVisible()
   await drawer.getByRole("checkbox", { name: "vps-3" }).click()

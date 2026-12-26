@@ -152,7 +152,7 @@ test("a removed server leaves the cluster, whose page has the step left on the m
   expect(left.items.map((node) => node.name)).toEqual(["vps-1", "vps-2"])
 })
 
-test("reserving a server says what stops, and does what the review shows", async ({ page }) => {
+test("reserving a server says what restarts, and does what the review shows", async ({ page }) => {
   await page.goto("/cluster/servers/vps-3")
   const settings = page.getByRole("region", { name: "Settings" })
   await settings.getByRole("button", { name: "Edit: Who can use it" }).click()
@@ -167,7 +167,7 @@ test("reserving a server says what stops, and does what the review shows", async
   await drawer.getByRole("button", { name: "Select all" }).click()
   await expect(alerts).toBeChecked()
   await alerts.click()
-  await drawer.getByRole("radio", { name: /Move out now/ }).click()
+  await expect(drawer).toContainText("Replicas already running here stay.")
 
   const planned = page.waitForResponse("**/nodes/vps-3/reservation/plan")
   await drawer.getByRole("button", { name: "Review changes" }).click()
@@ -178,8 +178,7 @@ test("reserving a server says what stops, and does what the review shows", async
     .getByRole("button", { name: /more$/ })
     .click()
   await expect(entry(/stop for a short time/)).toContainText("shop/db")
-  await expect(entry(/moves out now/)).toContainText("analytics/alerts")
-  await expect(entry(/removed for good/)).toContainText("lab/debug-toolbox")
+  await expect(review).not.toContainText("analytics/alerts")
   await expect(entry(/System parts/)).toContainText("kube-system/metrics-server")
   await expect(entry(/System parts/)).toContainText("Sites whose domain points to this server")
   await review.getByRole("button", { name: "Back" }).click()
@@ -190,48 +189,54 @@ test("reserving a server says what stops, and does what the review shows", async
   await expect(review).toBeHidden()
   expect((await sent).postDataJSON()).toEqual({ writes })
   const answer = await page.request.get("/api/v1/cluster/nodes/vps-3/reservation")
-  const { reserved, now, services } = (await answer.json()) as Reservation
-  expect({ reserved, now }).toEqual({ reserved: true, now: true })
+  const { services } = (await answer.json()) as Reservation
   const allowed = services.filter((s) => s.allowed).map((s) => s.workload.name)
   expect(allowed).toContain("collector")
   expect(allowed).not.toContain("alerts")
 })
 
-test("a service that starts nowhere else is named before the server is reserved", async ({
+test("a service left out of a reserved server is named, and the server opens again", async ({
   page,
 }) => {
-  await page.goto("/cluster/servers/vps-3")
-  const settings = page.getByRole("region", { name: "Settings" })
-  await settings.getByRole("button", { name: "Edit: Who can use it" }).click()
-  await page.getByRole("radio", { name: /Only chosen services/ }).click()
-  await page.getByRole("button", { name: "Clear all" }).click()
-  await page.getByRole("button", { name: "Review changes" }).click()
-  const review = page.getByRole("dialog", { name: "Changes to vps-3" })
-  const stuck = review.getByText(/can't move to other servers/).locator("..")
-  await expect(stuck).toContainText("shop/db")
-  const apply = review.getByRole("button", { name: "Apply" })
-  await expect(apply).toBeDisabled()
-  await review.getByRole("checkbox", { name: /may not start again/ }).click()
-  await expect(apply).toBeEnabled()
-})
-
-test("a server is reserved and opened to every service again", async ({ page }) => {
   await page.goto("/cluster/servers/vps-2")
   const settings = page.getByRole("region", { name: "Settings" })
   const edit = settings.getByRole("button", { name: "Edit: Who can use it" })
   const review = page.getByRole("dialog", { name: "Changes to vps-2" })
+  const chosen = page.getByRole("checkbox", { name: /^web/ }).first()
   await edit.click()
   await page.getByRole("radio", { name: /Only chosen services/ }).click()
+  await page.getByRole("combobox", { name: "Add a service" }).fill("web")
+  await page.getByRole("option", { name: /^web/ }).first().click()
+  await expect(chosen).toBeChecked()
   await page.getByRole("button", { name: "Review changes" }).click()
   await review.getByRole("button", { name: "Apply" }).click()
-  await expect(settings).toContainText("Reserved, with no service chosen yet")
+  await expect(settings).toContainText("Reserved for web")
 
+  await edit.click()
+  await chosen.click()
+  await page.getByRole("button", { name: "Review changes" }).click()
+  await expect(review).toContainText("1 service can no longer use it")
+  await review.getByRole("button", { name: "Back" }).click()
+  await page.getByRole("button", { name: "Cancel" }).click()
+
+  // Opening it needs no list of services.
+  await page.route("**/nodes/vps-2/reservation", (route) => route.abort())
+  await page.reload()
   await edit.click()
   await page.getByRole("radio", { name: /All services/ }).click()
   await page.getByRole("button", { name: "Review changes" }).click()
-  await expect(review).toContainText("Nothing restarts")
+  await expect(review).toContainText("nothing restarts")
   await review.getByRole("button", { name: "Apply" }).click()
   await expect(settings).toContainText("All services")
+})
+
+test("what runs on a server that is reserved moves with maintenance", async ({ page }) => {
+  await page.goto("/cluster/servers/vps-1")
+  await page.getByRole("button", { name: "Edit: Who can use it" }).click()
+  await page.getByRole("radio", { name: /Only chosen services/ }).click()
+  await page.getByRole("button", { name: "Move them with maintenance" }).click()
+  const maintain = page.getByRole("dialog", { name: "Maintain vps-1" })
+  await expect(maintain.getByRole("radio", { name: /Move the replicas/ })).toBeChecked()
 })
 
 test("a label of another server is added with one click, and removed", async ({ page }) => {
