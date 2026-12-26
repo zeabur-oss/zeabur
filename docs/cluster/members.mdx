@@ -123,13 +123,13 @@ This deletes their passkeys, linked accounts, password, sessions, setup links, a
 
 | What you see | What to do |
 | --- | --- |
-| **Zeabur Identity isn't installed** | Ask a cluster administrator to install Zeabur Identity, or start Zeabur OSS with the namespace where Zeabur Identity runs. |
+| **Zeabur Identity isn't installed** | Ask a cluster administrator to check that Zeabur Identity is installed in the `zeabur-identity` namespace. |
 | Zeabur OSS doesn't know the Zeabur Identity URL | Start Zeabur OSS with `--issuer-url`. |
 | Zeabur Identity isn't accepting setup links | Run Zeabur Identity with `--invitations`. |
-| **Zeabur OSS was installed without the member roles** | Upgrade the chart with `memberRoles.enabled=true`, or make the member an admin. [Permissions](../reference/permissions.mdx) has the full table. |
+| **Member roles weren't enabled at installation** | Upgrade the chart with `memberRoles.enabled=true`, or make the member an admin. [Permissions](../reference/permissions.mdx) has the full table. |
 | You can't change your own permissions, reset your account, or remove yourself | Ask another admin. You can add a backup passkey yourself from the account page. |
 | The changes have expired | Click **Review changes** again. |
-| The person signs in but sees no projects | On **Members**, check that their row lists projects and roles. If not, click the member and choose a role in the project. |
+| The person signs in but sees no projects | On **Members**, open the member and check their role in the project under **Access**. If there is none, choose one and save. |
 
 ## Do the same with kubectl
 

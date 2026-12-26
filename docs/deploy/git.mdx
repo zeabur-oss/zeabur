@@ -11,8 +11,8 @@ GitHub Actions can build the image for you, so you don't need a bigger server or
 
 ## Before you begin
 
-- You need a project and permission to create services, Kubernetes Services, and Builds in it. Private repositories and build variables also require permission to create secrets.
-- The cluster must have Zeabur Builder and Keel installed. Installing Zeabur Builder from the component catalog adds zot with it. If components are missing, the **Create service** page lists them under **Deploy from Git**, and clicking it opens the install dialog of the first one in **Cluster** → **Components**. See [Manage cluster components](../cluster/components.mdx).
+- You need a project and permission to create services, Kubernetes Services, and Builds in it. For a service with a port or variables, a deploy key or an access token, you also need permission to create secrets.
+- The cluster must have Zeabur Builder and Keel installed. Installing Zeabur Builder from the component catalog adds zot with it. If components are missing, the **Create service** page lists them under **Deploy from Git**. Click **Deploy from Git** to open the installation dialog for the first missing component. See [Manage cluster components](../cluster/components.mdx).
 - Built images are pushed to the registry set by `builds.registry` in the Zeabur OSS chart. The default is the Zot installed with Zeabur Builder (`zot.zot.svc:5000`). To use Harbor or an external registry, an administrator must set `builds.registry` in the chart and give the Builder and nodes access to it.
 - Free memory for builds. Zeabur Builder uses about 600 MiB of memory while it runs one build: the idle use of its pods, as Zeabur Catalog measures it, plus the memory the catalog gives for one build. The Zeabur Builder card in **Cluster** → **Components** shows the figure from the catalog that your version of Zeabur OSS carries, not rounded. A large build, such as a Next.js app, can use more, up to the default limit of 1 GiB for one build; see [Build nodes](https://oss.zeabur.com/docs/builder/builds/build-nodes/). In a test on a server with 2 GiB of memory, about 600 to 700 MiB stayed free with Zeabur OSS, Zeabur Builder and one small build running. On a server that small, deploy a [prebuilt image](./image.mdx) of an app with a large build. Build from Git on servers with at least 4 GiB of memory each; for frequent builds or CI/CD, 8 GiB leaves more room.
 - Zot installed with Zeabur Builder only accepts connections from the Builder, build replicas, and nodes. Other replicas in projects can't connect to Zot, so a compromised app can't pull images from other projects.
@@ -33,9 +33,9 @@ Open **Create service** → **Deploy from Git**. If your code is on GitHub, conn
   - If the App isn't installed on the account that owns the repository, select the account and repositories on GitHub to install it. The page updates automatically when you return to this tab.
   - If the App is installed but isn't available to this project yet, review the changes and select **Apply** to make the account available to the current project. If there's more than one account, choose one from the menu first.
 
-  After you apply the changes, the form switches to the GitHub repository list. These steps require permission to modify secrets and config files in `builder-system`, which is usually limited to cluster administrators. Other members see “Ask a cluster administrator to enable GitHub for this project.”
+  After you apply the changes, the form switches to the GitHub repository list. These steps require permission to modify secrets and config files in `builder-system`, which is usually limited to cluster administrators. Other members see “To pick GitHub repositories here, ask a cluster admin to connect GitHub to this project.”
 
-If you're not using GitHub, select **Git URL** as the source and enter an HTTPS or SSH URL in **Repository**, such as `https://gitlab.com/acme/web`. If you enter the URL of a GitHub repository already available to the project, Zeabur OSS still reads it through the GitHub App.
+If you're not using GitHub, select **Git URL** as the **Source**, if the form shows it, and enter an HTTPS or SSH URL in **Repository**, such as `https://gitlab.com/acme/web`. If you enter the URL of a GitHub repository already available to the project, Zeabur OSS still reads it through the GitHub App.
 
 ![Deploy from GitHub with GitHub selected as the source, a searchable repository picker, and access through the cluster's GitHub App](../images/shots/git-github.avif)
 
@@ -62,7 +62,7 @@ Check the **Name**. The port is usually filled in for you: `8080` with Railpack,
 
 Under **More settings**, configure these separately:
 
-- **Environment variables**: Read by the container at runtime. Enter one `KEY=value` per line.
+- **Variables**: Read by the container at runtime. Enter one `KEY=value` per line.
 - **Build variables**: Used only during the build, such as a token for downloading private packages. Values are passed as BuildKit secrets and aren't stored in the image. In a Dockerfile, read them with `RUN --mount=type=secret,id=KEY`.
 - **Security**: Railpack images run as UID 1000 and default to **Strict**. Dockerfile builds default to **Compatible**. Agent builds default to **Compatible**, because the repository may have its own Dockerfile, which the agent builds as it is. An uploaded folder or ZIP file with no Dockerfile defaults to **Strict**: Zeabur Builder refuses a Dockerfile the model writes if its image runs as root. You can change this before creating the service. When building with a Dockerfile and choosing Strict, specify a non-root user with a numeric UID, such as `USER 1000`.
 
@@ -71,14 +71,14 @@ Under **More settings**, configure these separately:
 
 ### Allow access to a private repository without GitHub
 
-If you chose a repository from the GitHub list, **Repository access** says “Access through the cluster's GitHub App. No additional setup needed.” Skip this step.
+If you chose a repository from the GitHub list, **Repository access** says “Read through the cluster's GitHub App. Nothing else to set up.” Skip this step.
 
 For a **Git URL**, choose how to read the repository under **Repository access**. It is in the form when Zeabur OSS can't read the repository by itself, otherwise under **More settings**:
 
 | Option | Action |
 | --- | --- |
 | **Public repository** | Don't add credentials. |
-| **Deploy key** | Zeabur OSS makes the key when you deploy. Then copy the **Public key** the form shows and use the link beside it to add the key to the repository's deploy keys. Keep read-only access. The service builds once the key is on the repository. |
+| **Deploy key** | Zeabur OSS makes the key when you deploy. Then copy the **Public key** the form shows and add it to the repository's deploy keys. Keep read-only access. For GitHub.com and GitLab.com, a link opens the right page. The service builds once the key is on the repository. |
 | **Access token** | Enter a **Username** and **Token** that can read the repository over HTTPS. Zeabur OSS prefills `x-access-token` for GitHub and `oauth2` for GitLab. |
 
 Deploy keys work with any Git host that supports SSH. Zeabur OSS includes host keys for GitHub and GitLab. For other hosts, paste in the host key first:
@@ -96,7 +96,7 @@ If you enter an HTTPS repository URL, Zeabur OSS connects using `git@host:path.g
 
 **Will be created** beside the form lists what you get. To read every object first, select **View YAML**. Then select **Deploy**. If something needs your decision first, such as a high risk or a warning from the cluster, Zeabur OSS shows the changes and waits for you to confirm them.
 
-The service's page opens. Go to the **Deployments** tab to check the build status, and select **Show details** for the steps of each build: how long each step took, which came from the cache, and which failed. Open a step to read its output; **Raw log** has the full record. Until the first build finishes, the service's image tag is `pending`, and there's no version to run. Ten minutes after a build ends, its build replica and logs are deleted; the step list stays, without the output.
+If you use a deploy key, add it to the repository, then select **Open service page**. Otherwise, the service page opens automatically. Go to the **Deployments** tab to check the build status, and select **Show details** for the steps of each build: how long each step took, which came from the cache, and which failed. Open a step to read its output; **Raw log** has the full record. Until the first build finishes, the service's image tag is `pending`, and there's no version to run. Ten minutes after a build ends, its build replica and logs are deleted; the step list stays, without the output.
 
 </Step>
 </Steps>
@@ -113,7 +113,7 @@ kubectl -n shop get buildruns
 kubectl -n shop get deployment web -o jsonpath='{.spec.template.spec.containers[0].image}'
 ```
 
-The Build's `READY` is `True`, `REVISION` is the commit used for the build, and the `IMAGE` column added by `-o wide` shows the latest image. Each build is a BuildRun. Its `PHASE` progresses through `Pending`, `Planning`, and `Building`, then ends at `Succeeded` or `Failed`. `REASON` shows why a build failed. When the Deployment's image changes from `:pending` to the tag pushed by the Build, Keel has deployed the new version.
+The Build's `READY` is `True`, `REVISION` is the commit used for the build, and the `IMAGE` column added by `-o wide` shows the latest image. Each build is a BuildRun. Its `PHASE` progresses through `Pending`, `Planning`, and `Building`, then ends at `Succeeded`, `Failed`, or `Cancelled`. `REASON` shows why a build failed. When the Deployment's image changes from `:pending` to the tag pushed by the Build, Keel has deployed the new version.
 
 ![The service's Deployments tab, showing what runs now, the source and earlier builds](../images/shots/git-builds.avif)
 
@@ -215,7 +215,7 @@ spec:
                 name: web-env
           resources:
             requests:
-              cpu: 100m
+              cpu: 20m
               memory: 128Mi
             limits:
               memory: 256Mi
@@ -302,7 +302,7 @@ Zeabur Builder and Keel keep building and deploying after you remove Zeabur OSS.
 
 | What you see | What to do next |
 | --- | --- |
-| **Deploy from Git** says **Needs …, which isn't installed yet** | Click it and run the commands it lists to install everything at once. To use another registry, an administrator sets `builds.registry` in the Zeabur OSS chart and installs Zeabur Builder from its own Helm chart. See the [Zeabur Builder docs](https://oss.zeabur.com/docs/builder/). |
+| **Deploy from Git** says **Needs …, which isn't installed yet** | Click it to install the first missing component, then repeat for the others. To use another registry, an administrator sets `builds.registry` in the Zeabur OSS chart and installs Zeabur Builder from its own Helm chart. See the [Zeabur Builder docs](https://oss.zeabur.com/docs/builder/). |
 | Repository access is denied | If you're using a deploy key, select **Show deploy key** in **Deployments** and check that you've added it to the correct repository. If you're using a token, check its read scope and expiration date. After fixing access, select **Build again**. |
 | Branch or builder not found | Use the reason shown on the build page to check the repository branch and the corresponding Railpack or Dockerfile builder in the cluster. |
 | The build succeeded, but the service still uses the old image | Check **Auto-deploy new builds** and Keel's status, or select **Deploy latest image** to apply the image manually. |

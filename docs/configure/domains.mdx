@@ -65,7 +65,7 @@ In the domain's row, **Set up DNS** shows the record to add. It opens by itself 
 
 If the domain is under the cluster's application domain, such as `shop.apps.example.com`, the screen instead asks an administrator to add the wildcard record `*.apps.example.com`. If that record already exists, no additional DNS setup is needed. Zeabur OSS doesn't update DNS for you.
 
-If the screen says **Zeabur OSS doesn't know the cluster's entry address. Ask an administrator which address to point to**, get the entry point's public address from a cluster administrator before configuring DNS.
+If the screen says **The cluster's entry address is unknown**, get the entry point's public address from a cluster administrator before configuring DNS.
 
 </Step>
 <Step>
@@ -74,15 +74,15 @@ If the screen says **Zeabur OSS doesn't know the cluster's entry address. Ask an
 
 Click **Check again** under the record. The result is one of these:
 
-- **No DNS record found**: The record isn't there yet. A new record can take a few minutes to appear.
-- **Points elsewhere**: The domain points to another address. The result shows that address, and the record shows the one to use. If a CDN or proxy is in front of the domain, this is normal.
+- **Checked just now, and there is still no record. A new record can take a few minutes to appear.**
+- **The record doesn't point to this cluster yet.** The record shows the current addresses and the ones to use. If a CDN or proxy is in front of the domain, this is normal.
 - **Record found**: The domain points here.
 
 If the lookup itself fails, the result says so and doesn't report the record as missing.
 
 The domain's row then shows the certificate status. If issuance fails, click the row to open the domain's page, and expand **cert-manager says** to see why. cert-manager also retries on its own.
 
-Once the status is **Valid configuration**, open the address in a browser. Confirm that it shows this service and that the browser has no certificate warnings. If the application generates absolute URLs, update settings such as `APP_URL` under [Environment variables](./variables.mdx).
+Once the status is **Reachable** or **Reachable from your browser**, open the address in a browser. Confirm that it shows this service and that the browser has no certificate warnings. If the application generates absolute URLs, update settings such as `APP_URL` under [Environment variables](./variables.mdx).
 
 </Step>
 </Steps>
@@ -97,7 +97,7 @@ Click a domain's row on the **Networking** tab to open the domain's page. Its se
 
 Each row shows the current value. **Edit** opens a side panel for that one setting, and the maintenance row has **Start maintenance** or **End maintenance** instead. Every panel ends with an **Add to changes** button. These changes go into the same draft as added and renamed domains. The setting's row shows **Changed**, with an **Undo** button beside it. Once you've finished editing, click **Review changes** at the bottom of the page, check the changes, and apply them together. For a single kind of change, the button names the action, such as **Add domain**. For multiple kinds, it says **Apply N changes**.
 
-If you change the same setting twice, the second change replaces the first. The draft keeps only the latest version.
+To change a setting that is already in the draft, click **Undo** on its row, then edit it again.
 
 If the project doesn't have a [page server](./maintenance.mdx#page-server) yet, changes to maintenance and error pages include an item to deploy the **Error pages** template. Review and apply it with the other changes.
 
@@ -109,7 +109,7 @@ On the domain's page, click **Edit** on the **HTTPS certificate** row.
 
 ### Use an issuer with automatic renewal
 
-Select **Get one automatically** and click **Add to changes**. If the cluster has several issuers, choose one under **Issuer**. Domains on the same route share an issuer, so the other domains listed in the panel also switch to this issuer.
+Select **Get one automatically**. If the cluster has several issuers, choose one under **Issuer**. Then click **Add to changes**. Domains on the same route share an issuer, so the other domains listed in the panel also switch to this issuer.
 
 If a wildcard domain says it needs DNS-01, ask a cluster administrator to create an issuer by following the [next section](#create-an-issuer-for-wildcard-domains), then return to the domain and select it.
 
@@ -168,7 +168,7 @@ Select **Use my own certificate**, then paste the following or click **Upload fi
 
 Click **Add to changes**, then review and apply from the bottom of the page. Zeabur OSS checks the certificate's validity dates, domain names, and matching key, then stores the certificate and key in the cluster. Zeabur OSS doesn't show the key again. Your own certificate doesn't renew automatically, so upload a new one before it expires.
 
-If other domains on the same route are still requesting certificates from cert-manager, this domain moves to its own route. The new route keeps the original rules, Ingress class, labels, annotations, and error pages. The change review lists this move. If the original route has a password, redirect, or maintenance mode configured, the domain can't move. The panel tells you which setting to turn off first.
+If other domains on the same route are still requesting certificates from cert-manager, this domain moves to its own route. The new route keeps the original rules, Ingress class, labels, annotations, and error pages. The change review lists this move. A domain can't move while its Ingress has password protection or allowed IP addresses, or while the domain has a redirect or maintenance mode. You're told which one to turn off first.
 
 If the domain is on a Gateway, the certificate is configured on the Gateway. The **HTTPS certificate** row says **This domain uses the certificate configured on the cluster's Gateway. Ask a cluster administrator to replace it there.** and has no **Edit** button.
 
@@ -212,7 +212,7 @@ The cluster opens the domain every minute and follows redirects. A 2xx response 
 - Each outage, with its start, how long it lasted, and the reason, such as **Responded with 502** or **Timed out**, as well as the times without checks.
 - The notification channels that get a message, with a **Set notifications** link to the project settings.
 
-The check has no password, so a domain that asks for one can't be checked. To stop checking, click **Stop checking**, then review and apply.
+The check has no password, so a domain that asks for one can't be checked. To stop checking, click **Stop checking**, then review and apply. The button isn't there when the check also covers other URLs.
 
 The check runs inside the cluster. It finds a stopped service, a broken route, or an expired certificate, but not a network problem between your visitors and the cluster. If the whole server is down, no check runs and no message is sent.
 
@@ -239,7 +239,7 @@ In the service's **Networking** tab, under **Domains**, each domain's row shows 
 | No **Add domain** button | Check for an address under **Private addresses**, then confirm that you have permission to change domains. |
 | **Points elsewhere** | Compare the DNS records with the destination shown on screen. A CDN or proxy in front of the cluster can also cause this status. In that case, confirm that the CDN's origin points to the cluster. |
 | DNS is correct, but the certificate stays pending or shows **Certificate issuance failed** | Expand **cert-manager says**. Check the issuer and the DNS records or entry point settings needed for validation. |
-| The **Redirect**, **Password**, or **Allowed IP addresses** row says **Only available for an Ingress served by Traefik** | A Gateway or an Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
+| The **Redirect**, **Password protection**, or **Allowed IP addresses** row says **Only available for an Ingress served by Traefik** | An Ingress controller other than Traefik, or a Gateway, serves the domain. A domain on a Gateway can have a redirect, but no password or allowed IP addresses. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
 | **Not confirmed** status, or the browser can't connect | Check DNS, the entry address, service readiness, and connection rules, in that order. Zeabur OSS checks from inside the cluster, so its results may differ from your browser's. |
 
 To temporarily block visitors while keeping the domain and service, use [maintenance mode](./maintenance.mdx).
@@ -303,7 +303,7 @@ spec:
 
 ### Use your own certificate
 
-Your own certificate is a `kubernetes.io/tls` secret referenced by the Ingress's `tls.secretName`. Zeabur OSS names this secret `<Ingress name>-cert`, with `ownerReferences` pointing to the Ingress. If the Ingress only has this domain, use kubectl to create the secret, update the Ingress to read it, and remove the cert-manager annotation:
+Your own certificate is a `kubernetes.io/tls` secret referenced by the Ingress's `tls.secretName`. Zeabur OSS names this secret `<Ingress name>-<domain-with-dashes>-cert`, or `<Ingress name>-cert` when the Ingress name already ends with `-<domain-with-dashes>`. Its `ownerReferences` point to the Ingress. If the Ingress only has this domain, use kubectl to create the secret, update the Ingress to read it, and remove the cert-manager annotation:
 
 ```sh
 kubectl -n demo create secret tls web-app-example-com-cert --cert=fullchain.pem --key=privkey.pem
@@ -320,7 +320,7 @@ On an HTTPRoute, a redirect is a rule at the start of the route that matches the
 
 On an Ingress, redirects and passwords use Traefik Middleware objects. Their `ownerReferences` point to the Ingress, so deleting the Ingress also deletes them. The Ingress annotation `traefik.ingress.kubernetes.io/router.middlewares` lists them in order as comma-separated entries in the format `<project>-<Middleware name>@kubernetescrd`. The redirect comes first, and the password check comes last.
 
-The redirect is named `<Ingress name>-redirect-<source-domain-with-dashes>`. It only matches the source domain and preserves the path. `permanent: true` means 301, and `false` means 302:
+Zeabur OSS names the redirect `<Ingress name>-redirect-<source-domain-with-dashes>-<8 hash characters>`. The kubectl example below uses a shorter name. The redirect matches only the source domain and preserves the path. `permanent: true` means 301, and `false` means 302:
 
 ```yaml
 apiVersion: traefik.io/v1alpha1
@@ -365,13 +365,13 @@ To turn off a redirect or password, remove its entry from the annotation first, 
 
 ### Remove a domain
 
-If this is the Ingress's last domain, delete the entire Ingress. Its owned Middleware objects, maintenance Ingress, and uploaded certificate secret are deleted with it:
+If this is the Ingress's last domain and it has no `spec.defaultBackend`, delete the entire Ingress. Its owned Middleware objects, maintenance Ingress, and uploaded certificate secret are deleted with it:
 
 ```sh
 kubectl -n demo delete ingress web-app-example-com
 ```
 
-If the Ingress has other domains, use `kubectl edit` to remove only this domain's entries from `rules` and `tls.hosts`.
+Otherwise, use `kubectl edit` to remove this domain's rules and its name from `tls.hosts`. If it's the only host in a TLS entry, remove that entire entry.
 
 ### Verify the settings
 

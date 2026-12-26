@@ -11,7 +11,7 @@ The language and theme under **Settings** in the sidebar are stored only in your
 
 ## Before you begin
 
-- Zeabur OSS must be installed in the cluster. When you run `zeaburctl ui` on your computer, Zeabur OSS doesn't save settings. It uses the cluster name from kubeconfig, and you must specify the usage history source with `--metrics-service`.
+- Zeabur OSS must be installed in the cluster. When you run `zeaburctl ui` on your computer, Zeabur OSS doesn't save settings. It uses the cluster name from kubeconfig, and it reads usage history from the default VictoriaMetrics service. Choose another with `--metrics-service`.
 - You need permission to update the `zeabur-settings` config file in the namespace where Zeabur OSS is installed (`zeabur` by default). You also need permission to create it when saving settings for the first time.
 
 ## Change the cluster name
@@ -37,7 +37,7 @@ Click **Use the default name** to restore the `clusterName` set during installat
 
 ## Choose a usage history source
 
-Service and node **Usage** charts and disk usage read data from a storage service that supports the Prometheus HTTP API. Zeabur OSS reads it through the Kubernetes API with each person's own permissions. When Zeabur Proxy is enabled, the Proxy reads service usage history from the default storage service, and project members can see only their project's metrics.
+The service **Usage** charts and disk usage read data from a storage service that supports the Prometheus HTTP API. Zeabur OSS checks each person's Kubernetes permissions before reading the metrics store. It reads a server's current CPU and memory usage from metrics-server through the Kubernetes API. When Zeabur Proxy is enabled, the Proxy reads service usage history from the default storage service, and project members can see only their project's metrics.
 
 The default is VictoriaMetrics, which Zeabur OSS recommends: `observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`. To use another storage service, go to **Cluster** → **Settings** → **Source of the usage history**, click **Edit**, choose **Your own Prometheus or VictoriaMetrics**, and enter its Kubernetes Service in **Service address**, in the format `namespace/name:port`. After you click **Save changes**, the row shows the address, or what is wrong:
 
@@ -106,7 +106,8 @@ metadata:
   namespace: zeabur
 data:
   cluster-name: tokyo-prod
-  metrics-store: observability/vmsingle-vm-victoria-metrics-k8s-stack:8428
+  # Leave metrics-store out to keep the store from the installation.
+  # metrics-store: monitoring/prometheus:9090
   domain-suffixes: |
     apps.example.com
     example.net
