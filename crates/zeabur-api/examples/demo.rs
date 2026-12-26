@@ -25,8 +25,8 @@
 //! `services/proxy` in `ZEABUR_DEMO_FORBID` refuses the sample metrics store, whose history and
 //! disk use are made up like the live usage. A system-upgrade-controller Plan resolves a newer
 //! patch, so the cluster page shows one; the demo makes no outbound request: domains resolve from a
-//! fixed table (`dns`), and every image is read from a made-up registry (`Registry`) that says it
-//! listens on 8080 as user 101.
+//! fixed table (`dns`), every image is read from a made-up registry (`Registry`) that says it
+//! listens on 8080 as user 101, and the services' sites answer from a table (`FakeSites`).
 //!
 //! Velero runs with a location on R2, a daily schedule and a week of backups, the newest failed:
 //! `ZEABUR_DEMO_VELERO=none` leaves it uninstalled, `location` keeps only the location. Each backup
@@ -118,13 +118,16 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use axum::http::Uri;
 use axum::http::request::Parts;
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::own_terminal::{App, Kubectl, Output, OwnTerminal};
+use zeabur_api::services::response::Sites;
 use zeabur_core::problem::{Problem, Status};
+use zeabur_http::{Answered, Unanswered};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
@@ -442,6 +445,38 @@ fn dns() -> zeabur_api::resolve::Fixed {
         ]
         .map(|(name, address)| (name.to_owned(), vec![address.to_owned()])),
     ))
+}
+
+/// What the services' sites answer, by host: shop is up, blog has nothing at `/`, stats is behind
+/// a server that is down, pay does not answer in time, and shop's API shows its maintenance page.
+struct FakeSites;
+
+impl Sites for FakeSites {
+    fn ask(
+        &self,
+        uri: Uri,
+        _served: Vec<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<Answered, Unanswered>> + Send + '_>> {
+        let (status, millis) = match uri.host() {
+            Some("shop.example.com") => (200, 182),
+            Some("billing.example.com") => (200, 96),
+            Some("blog.example.com") => (404, 74),
+            Some("stats.example.com") => (502, 41),
+            Some("api.shop.example.com") => (503, 38),
+            Some("pay.example.com") => {
+                return Box::pin(async {
+                    tokio::time::sleep(zeabur_http::DEADLINE).await;
+                    Err(Unanswered::Timeout)
+                });
+            }
+            _ => return Box::pin(std::future::ready(Err(Unanswered::Other))),
+        };
+        let after = std::time::Duration::from_millis(millis);
+        Box::pin(async move {
+            tokio::time::sleep(after).await;
+            Ok(Answered { status, after })
+        })
+    }
 }
 
 /// Blog's docs, deployed from Git: its first image is still being built
@@ -5297,6 +5332,7 @@ async fn main() -> std::io::Result<()> {
         clock,
         resolver: Arc::new(dns()),
         images: Some(Arc::new(images)),
+        sites: Some(Arc::new(FakeSites)),
         terminals,
         catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
         s3_endpoint: Some(fake_s3().await?),

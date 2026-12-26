@@ -15403,6 +15403,41 @@ export type SignInSetting = {
 }
 
 /**
+ * Why a site did not answer.
+ */
+export type SiteFailure = (typeof SiteFailure)[keyof typeof SiteFailure]
+
+export const SiteFailure = {
+  timeout: "timeout",
+  refused: "refused",
+  certificate: "certificate",
+  other: "other",
+} as const
+
+/**
+ * What a service's public address answered. Without `status` and `failed`, nothing was measured:
+ * Zeabur does not connect to its address, or does not know whether it is served over HTTPS.
+ */
+export type SiteResponse = {
+  failed?: SiteFailure | null
+  /** `projects/<project>/services/<kind>/<name>/response`. */
+  id: string
+  /**
+   * The seconds until the answer began, connection included. Present with `status`.
+   * @nullable
+   */
+  seconds?: number | null
+  /**
+   * The HTTP status. A redirect is not followed.
+   * @minimum 0
+   * @nullable
+   */
+  status?: number | null
+  /** The URL that was asked. */
+  url: string
+}
+
+/**
  * What the folder of a repository says about building it.
  */
 export type SourceInspection = {
@@ -20567,6 +20602,27 @@ export const getServiceRequests = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ServiceRequests> => {
   return zeaburFetch<ServiceRequests>(getGetServiceRequestsUrl(project, kind, name, params), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetServiceResponseUrl = (project: ProjectName, kind: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/response`
+}
+
+/**
+ * @summary Asks a service's public address once and gives its status and time. The address is the first
+host of the service's routes that is not a wildcard and not a redirect, at `/` when the service
+serves it, else at the first path that the service serves there. `404` when there is none.
+ */
+export const getServiceResponse = async (
+  project: ProjectName,
+  kind: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SiteResponse> => {
+  return zeaburFetch<SiteResponse>(getGetServiceResponseUrl(project, kind, name), {
     ...options,
     method: "GET",
   })

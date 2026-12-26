@@ -6,7 +6,8 @@
 //! In the cluster, Zeabur's pod reaches addresses a person may not, so the server's client
 //! ([`Reach::Public`]) refuses loopback, link-local (the cloud metadata service), unspecified,
 //! multicast and broadcast addresses, whether a name resolves to them or the URL names them.
-//! Addresses on private networks stay reachable, since registries and stores live there.
+//! Addresses on private networks stay reachable, since registries and stores live there; the
+//! client that asks a web site ([`Sites`]) reaches them only where the site is served.
 //!
 //! # Through a proxy
 //!
@@ -40,8 +41,10 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject as _;
 
 mod connect;
+mod site;
 
-pub use connect::{Connector, Proxies, connector, connector_with};
+pub use connect::{Connector, Proxies, Resolver, connector, connector_with};
+pub use site::{Answered, Sites, Unanswered};
 
 /// How long one exchange may take, connection included.
 pub const DEADLINE: Duration = Duration::from_secs(5);

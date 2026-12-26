@@ -60,6 +60,7 @@ mod releases;
 mod reloader;
 mod request_log;
 mod reservation;
+mod response;
 mod rollout;
 mod s3_destinations;
 mod scenes;
