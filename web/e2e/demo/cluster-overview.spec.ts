@@ -137,7 +137,7 @@ test.describe("with Longhorn", () => {
       await page.getByRole("dialog").waitFor({ state: "hidden" })
       await route.fulfill({ json: { plan: { ...plan, done: true }, writes: [] } })
     })
-    await page.getByRole("button", { name: "Continue" }).click()
+    await page.getByRole("dialog").getByRole("button", { name: "Continue" }).click()
     await expect(page.getByRole("dialog").getByRole("status")).toContainText("You can close this")
     await page.keyboard.press("Escape")
     await expect(page.getByRole("dialog")).toBeHidden()
