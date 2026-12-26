@@ -2224,6 +2224,9 @@ export const zhTW: Messages = {
   "projectSettings.pauseAllHint": "服務會停止，直到你恢復執行。",
   "projectSettings.pauseUnread": (what) => `無法讀取${latinStart(what)}${what}，目前無法暫停服務。`,
   "projectSettings.restartUnread": (what) => `無法讀取${latinStart(what)}${what}。`,
+  "projectSettings.unreadServices": "服務",
+  "projectSettings.unreadDatabases": "資料庫",
+  "projectSettings.unreadStores": "物件儲存",
   "projectSettings.nothingToPause": "目前沒有可以暫停的服務",
   "projectSettings.pause": "暫停",
   "project.menu": "專案的其他操作",
@@ -3934,7 +3937,7 @@ export const zhTW: Messages = {
   "add.recordRelease": "儲存部署紀錄",
   "add.recordNote": "保留每次部署的設定和 YAML 變更，之後可以回復到較早的版本。",
   "add.releaseDifference": (workload, recorded) =>
-    `工作負載版本為 v${workload}，部署紀錄為 v${recorded}。`,
+    `目前執行的是 v${workload}，部署紀錄則是 v${recorded}。`,
   "add.releaseVersion": (n) => `目前的部署版本為 v${n}`,
   "add.releaseAction": "部署動作",
   "add.replayNote": "更新時會保留你改過的 YAML。",

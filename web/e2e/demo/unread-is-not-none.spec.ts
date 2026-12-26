@@ -314,8 +314,9 @@ async function partialProject(page: Page, error: Schemas.Status) {
 test("unread schedules block Pause but leave Restart all available", async ({ page }) => {
   await partialProject(page, denied("cronjobs", "batch"))
   await page.goto("/projects/shop/services/Deployment/web?tab=settings")
-  await expect(page.getByRole("tabpanel", { name: "Settings" })).toContainText(
-    "Viewing CronJobs needs more permissions.",
+  const settings = page.getByRole("tabpanel", { name: "Settings" })
+  await expect(settings).toContainText(
+    /Scheduled tasks\s*Viewing CronJobs needs more permissions\./,
   )
   await page.goto("/projects/shop")
   await menu(page)

@@ -48,9 +48,13 @@ function usePause(project: string) {
   const databases = reading(useQuery(databasesQuery(project)))
   const objects = reading(useQuery(objectStorageQuery(project)))
   const missing = [
-    ...missingOf(workloads, t("project.services"), (d) => refusedAmong(d.errors, pauseKinds)),
-    ...missingOf(databases, t("db.title"), (d) => d.operators.map((o) => o.error)),
-    ...missingOf(objects, t("s3.title"), (d) => [d.error]),
+    ...missingOf(workloads, t("projectSettings.unreadServices"), (d) =>
+      refusedAmong(d.errors, pauseKinds),
+    ),
+    ...missingOf(databases, t("projectSettings.unreadDatabases"), (d) =>
+      d.operators.map((o) => o.error),
+    ),
+    ...missingOf(objects, t("projectSettings.unreadStores"), (d) => [d.error]),
   ]
   const stores =
     databases.state === "known" && objects.state === "known"

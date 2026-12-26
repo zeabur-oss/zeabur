@@ -45,7 +45,8 @@ export function TaskRows({ project, service }: { project: string; service: Servi
   const [adding, setAdding] = useState(false)
   const data = useQuery(projectQuery(project)).data
   const refused = refusedAmong(data?.errors ?? [], ["cronjobs.batch"])
-  if (refused.length) return <UnreadKinds errors={refused} />
+  if (refused.length)
+    return <SettingRow label={t("part.tasks")} hint={<UnreadKinds errors={refused} />} />
   const tasks = (data?.services ?? []).filter(
     (s) => s.kind === "CronJob" && s.schedule?.taskOf === service.name,
   )

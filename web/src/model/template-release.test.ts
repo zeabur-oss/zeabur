@@ -56,7 +56,7 @@ test("an upgrade shows both versions only while they differ", () => {
         onRestore: () => {},
       }),
     )
-  expect(settings(1)).toContain("Workload: v1. Recorded deployment: v2.")
+  expect(settings(1)).toContain("v1 is running, but the last recorded deployment is v2.")
   expect(settings(2)).toContain("Current deployment: v2")
-  expect(settings(2)).not.toContain("Recorded deployment")
+  expect(settings(2)).not.toContain("last recorded deployment")
 })

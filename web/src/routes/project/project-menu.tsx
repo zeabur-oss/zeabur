@@ -36,7 +36,7 @@ export function ProjectMenu({
   const view = reading(useQuery(projectQuery(project)))
   const services = view.state === "known" ? view.data.services.filter(restartable) : []
   const missing = refusedAmong(unreadable, restartKinds).map(resourceName)
-  if (view.state === "failed") missing.push(t("project.services"))
+  if (view.state === "failed") missing.push(t("projectSettings.unreadServices"))
   const planner = usePlanner(project)
   const gate = useGates(project)("changeServices")
   const parts: { part: Part; title: string; body: () => ReactNode }[] = [

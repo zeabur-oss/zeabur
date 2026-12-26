@@ -2443,6 +2443,9 @@ export const en = {
   "projectSettings.pauseUnread": (what: string) =>
     `Couldn't read ${what}, so the services can't be paused now.`,
   "projectSettings.restartUnread": (what: string) => `Couldn't read ${what}.`,
+  "projectSettings.unreadServices": "services",
+  "projectSettings.unreadDatabases": "databases",
+  "projectSettings.unreadStores": "object storage",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -4337,7 +4340,7 @@ export const en = {
   "add.recordNote":
     "Keep the settings and YAML edits of each deployment, so you can go back to an earlier one.",
   "add.releaseDifference": (workload: string, recorded: string) =>
-    `Workload: v${workload}. Recorded deployment: v${recorded}.`,
+    `v${workload} is running, but the last recorded deployment is v${recorded}.`,
   "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
   "add.releaseAction": "Deployment action",
   "add.replayNote": "An upgrade keeps the YAML edits you made.",
