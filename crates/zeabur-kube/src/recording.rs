@@ -39,6 +39,7 @@ pub struct Recording<C> {
     inner: C,
     calls: Arc<Mutex<Vec<String>>>,
     lost: Option<String>,
+    retry: Option<String>,
     held: Option<(String, Arc<Semaphore>)>,
 }
 
@@ -49,6 +50,7 @@ impl<C> Recording<C> {
             inner,
             calls: Arc::default(),
             lost: None,
+            retry: None,
             held: None,
         }
     }
@@ -59,6 +61,15 @@ impl<C> Recording<C> {
     pub fn losing_answers_to(self, name: &str) -> Self {
         Self {
             lost: Some(name.to_owned()),
+            ..self
+        }
+    }
+
+    /// Repeat a stored write and return the second answer.
+    #[must_use]
+    pub fn retrying_writes_of(self, name: &str) -> Self {
+        Self {
+            retry: Some(name.to_owned()),
             ..self
         }
     }
@@ -412,6 +423,9 @@ impl<C: Cluster> Cluster for Recording<C> {
                 permit.forget();
             }
             let answer = self.inner.write(request).await?;
+            if self.retry.as_deref() == Some(name) {
+                return self.inner.write(request).await;
+            }
             if !lost {
                 return Ok(answer);
             }

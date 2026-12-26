@@ -163,7 +163,7 @@ mod tests {
         cluster.update(|s| {
             s.refused_rights.insert("create clusterbuilders".into());
         });
-        assert_eq!(get(&api, PATH).await.pointer("/canChange").unwrap(), false);
+        assert_eq!(send(&api, "GET", PATH, None).await.0, StatusCode::FORBIDDEN);
         assert_eq!(
             get(&api, PROJECT).await.pointer("/canEnable").unwrap(),
             false
@@ -181,13 +181,13 @@ mod tests {
             get(&api, PROJECT).await.pointer("/canEnable").unwrap(),
             false
         );
-        let saved = save(&api, &setup()).await;
-        assert_eq!(saved.pointer("/projects/0/problem").unwrap(), "forbidden");
+        assert_eq!(plan(&api, &setup()).await.0, StatusCode::FORBIDDEN);
         assert_eq!(
             get(&api, PROJECT).await.pointer("/state").unwrap(),
             "notSetUp"
         );
         cluster.update(|s| {
+            s.refused_rights.clear();
             s.forbidden_resources
                 .insert("clusterbuilders.builder.zeabur.com".into());
         });
@@ -213,14 +213,6 @@ mod tests {
         cluster.update(|s| {
             s.forbidden_resources.insert("secrets".into());
             s.forbidden_in_namespaces.insert("secrets".into());
-            s.refused_rights.insert("list pods".into());
-        });
-        assert_eq!(
-            get(&api, PATH).await.pointer("/projects").unwrap(),
-            &json!([])
-        );
-        cluster.update(|s| {
-            s.refused_rights.clear();
         });
         assert_eq!(
             get(&api, PATH).await.pointer("/projects/0/state").unwrap(),
@@ -443,6 +435,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn retry_after_creation_or_rotation_keeps_the_new_key() {
+        let cluster = cluster();
+        let api = app(&Recording::new(cluster.clone()).retrying_writes_of("agent"));
+        for (request, value) in [(setup(), KEY), (rotation(), "new-key")] {
+            let saved = save(&api, &request).await;
+            assert_eq!(saved.get("builderProblem"), Some(&Value::Null));
+            let name = active(&api).await;
+            let keys = [(name.as_str(), value)];
+            check(&api, &cluster, Some(&name), &keys, &keys).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn another_builder_keeps_its_key() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        save(&api, &setup()).await;
+        let old = active(&api).await;
+        let (gate, pending) = hold_switch(Recording::new(cluster.clone()), rotation()).await;
+        cluster.update(|s| {
+            let mut other = s.dynamic.first().unwrap().clone();
+            other.metadata.name = Some("other".into());
+            s.dynamic.push(other);
+        });
+        gate.add_permits(1);
+        let result = pending.await.unwrap();
+        assert_eq!(
+            result.pointer("/projects/0/leftoverKeys"),
+            Some(&json!([old]))
+        );
+        save(&api, &json!({"op":"remove"})).await;
+        let keys = [(old.as_str(), KEY)];
+        check(&api, &cluster, None, &keys, &keys).await;
+    }
+
+    #[tokio::test]
+    async fn cleanup_ignores_foreign_secrets() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        save(&api, &setup()).await;
+        let old = active(&api).await;
+        let foreign = "zeabur-ai-builder-backup";
+        cluster.update(|s| {
+            let secrets = &mut s.objects.get_mut("blog").unwrap().secrets;
+            let mut backup = secrets.first().unwrap().clone();
+            backup.secret.metadata.name = Some(foreign.into());
+            secrets.push(backup);
+            secrets.first_mut().unwrap().secret.metadata.labels = None;
+        });
+        save(&api, &json!({"op":"remove"})).await;
+        cluster
+            .inspect(|s| {
+                let blog = s.objects.get("blog").unwrap();
+                assert!(
+                    blog.secrets
+                        .iter()
+                        .any(|k| k.secret.metadata.name.as_deref() == Some(foreign))
+                );
+            })
+            .unwrap();
+        assert_eq!(stored(&cluster, "blog", KEY), old);
+    }
+
+    #[tokio::test]
+    async fn a_terminating_secret_cannot_be_reused() {
+        let cluster = cluster();
+        let api = app(&cluster);
+        save(&api, &setup()).await;
+        cluster.update(|s| {
+            let secret = &mut s
+                .objects
+                .get_mut("blog")
+                .unwrap()
+                .secrets
+                .first_mut()
+                .unwrap()
+                .secret;
+            secret.metadata.deletion_timestamp =
+                Some(serde_json::from_value(json!("2026-12-10T00:00:00Z")).unwrap());
+        });
+        assert_eq!(get(&api, PROJECT).await.get("state"), Some(&json!("off")));
+        assert_eq!(
+            get(&api, PATH).await.pointer("/projects/0/state"),
+            Some(&json!("off"))
+        );
+        assert_eq!(
+            plan(&api, &keyless()).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[tokio::test]
     async fn only_the_key_changes() {
         let cluster = cluster();
         let api = app(&cluster);
@@ -540,26 +624,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_uncertain_switch_keeps_both_keys() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        save(&api, &setup()).await;
-        let old = active(&api).await;
-        let lossy = Recording::new(cluster.clone()).losing_answers_to("agent");
-        let (gate, pending) = hold_switch(lossy, rotation()).await;
-        cluster.update(|s| {
-            s.forbidden_resources
-                .insert("clusterbuilders.builder.zeabur.com".into());
-        });
-        gate.add_permits(1);
-        let saved = pending.await.unwrap();
-        assert_eq!(saved.get("builderProblem").unwrap(), "unknown");
-        assert_eq!(saved.pointer("/projects/0/state"), Some(&json!("unknown")));
-        assert_eq!(get(&api, PROJECT).await.get("state").unwrap(), "unknown");
-        cluster.update(|s| s.forbidden_resources.clear());
-        let next = stored(&cluster, "shop", "new-key");
-        let both = [(old.as_str(), KEY), (next.as_str(), "new-key")];
-        check(&api, &cluster, Some(&next), &both, &both).await;
+    async fn unreadable_builders_keep_both_keys() {
+        for lost in [true, false] {
+            let cluster = cluster();
+            let api = app(&cluster);
+            save(&api, &setup()).await;
+            let old = active(&api).await;
+            let mut recording = Recording::new(cluster.clone());
+            if lost {
+                recording = recording.losing_answers_to("agent");
+            }
+            let (gate, pending) = hold_switch(recording, rotation()).await;
+            cluster.update(|s| {
+                s.forbidden_resources
+                    .insert("clusterbuilders.builder.zeabur.com".into());
+            });
+            gate.add_permits(1);
+            let saved = pending.await.unwrap();
+            let problem = if lost { json!("unknown") } else { Value::Null };
+            assert_eq!(saved.get("builderProblem"), Some(&problem));
+            assert_eq!(saved.pointer("/projects/0/state"), Some(&json!("unknown")));
+            assert_eq!(get(&api, PROJECT).await.get("state").unwrap(), "unknown");
+            cluster.update(|s| s.forbidden_resources.clear());
+            let next = stored(&cluster, "shop", "new-key");
+            let leftover = if lost { json!([]) } else { json!([old]) };
+            assert_eq!(saved.pointer("/projects/1/leftoverKeys"), Some(&leftover));
+            let both = [(old.as_str(), KEY), (next.as_str(), "new-key")];
+            check(&api, &cluster, Some(&next), &both, &both).await;
+        }
     }
 
     #[tokio::test]
@@ -716,14 +808,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_access_error_keeps_the_project_visible() {
+    async fn project_access_can_be_unknown_or_denied() {
         let cluster = cluster();
         let api = app(&cluster);
         save(&api, &setup()).await;
-        cluster.update(|s| s.failed_reviews.extend([String::new(), "blog".into()]));
-        let read = get(&api, PATH).await;
-        assert_eq!(read.pointer("/projects/0/state").unwrap(), "unknown");
-        assert_eq!(read.pointer("/projects/1/state").unwrap(), "on");
+        cluster.update(|s| {
+            s.failed_reviews.insert("blog".into());
+        });
         assert_eq!(get(&api, PROJECT).await.get("state").unwrap(), "unknown");
         cluster.update(|s| {
             s.failed_reviews.remove("blog");
@@ -776,7 +867,12 @@ mod tests {
             "latestGenerationNotObserved"
         );
         assert_eq!(read.pointer("/agent/conditions").unwrap(), &json!([]));
-        let (status, reviewed) = plan(&api, &rotation()).await;
+        let mut request = rotation();
+        request
+            .as_object_mut()
+            .unwrap()
+            .insert("useApiKey".into(), json!(true));
+        let (status, reviewed) = plan(&api, &request).await;
         assert_eq!(status, StatusCode::OK);
         assert!(reviewed.to_string().contains("https://proxy.example/v1"));
     }
@@ -1054,34 +1150,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hidden_projects_keep_their_keys() {
-        let cluster = cluster();
-        let api = app(&cluster);
-        save(&api, &setup()).await;
-        let old = active(&api).await;
-        cluster.update(|s| {
-            s.refused_rights.insert("list pods".into());
-        });
-        let mut body = keyless();
-        *body.get_mut("projects").unwrap() = json!([]);
-        for request in [body, json!({"op":"remove"})] {
-            let (_, reviewed) = plan(&api, &request).await;
-            for answer in [&reviewed, &apply(&api, &request, &reviewed).await.1] {
-                assert!(!answer.to_string().contains("blog"));
-                assert!(!answer.to_string().contains("shop"));
-                assert_eq!(answer.get("skippedProjects"), Some(&json!(2)));
-            }
-            assert_eq!(stored(&cluster, "blog", KEY), old);
-        }
-    }
-
-    #[tokio::test]
     async fn federation_can_clean_up_a_failed_switch() {
         let cluster = with_auth(&federation());
         let api = app(&cluster);
         cluster.update(|s|{
             s.dynamic.push(serde_json::from_value(json!({"apiVersion":"v1","kind":"ServiceAccount","metadata":{"namespace":"blog","name":"bot"}})).unwrap());
-            s.refused_rights.insert("delete secrets".into());
             s.admission_refusals.insert("ClusterBuilder/agent".into(), Status::new(403,"Forbidden",KEY));
         });
         let keep = json!({"op":"set","provider":"anthropic","model":"a","projects":["blog"]});
@@ -1095,10 +1168,20 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY
         );
         let switch = json!({"op":"set","provider":"openai","model":"a","projects":["blog"],"useApiKey":true,"key":KEY});
-        let saved = save(&api, &switch).await;
-        assert_eq!(saved.pointer("/projects/0/unusedKey"), Some(&json!(true)));
+        let (gate, pending) = hold_switch(Recording::new(cluster.clone()), switch).await;
+        let name = stored(&cluster, "blog", KEY);
         cluster.update(|s| {
-            s.refused_rights.clear();
+            s.admission_refusals
+                .insert(format!("Secret/{name}"), Status::new(403, "Forbidden", KEY));
+        });
+        gate.add_permits(1);
+        let saved = pending.await.unwrap();
+        assert_eq!(saved.pointer("/projects/0/unusedKey"), Some(&json!(true)));
+        assert_eq!(
+            saved.pointer("/projects/0/leftoverKeys"),
+            Some(&json!([name]))
+        );
+        cluster.update(|s| {
             s.admission_refusals.clear();
         });
         save(&api, &keep).await;
@@ -1107,20 +1190,33 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_member_only_sees_their_projects_when_cluster_wide_lists_are_denied() {
+    async fn settings_need_access_to_every_project() {
         let cluster = cluster();
         let api = app(&cluster);
         save(&api, &setup()).await;
+        let old = active(&api).await;
+        let (_, reviewed) = plan(&api, &rotation()).await;
         cluster.update(|s| {
-            s.cluster_wide_denied = true;
-            s.forbidden_resources.insert("secrets".into());
-            s.forbidden_namespaces.insert("shop".into());
+            s.writes.clear();
+            s.refused_rights.insert("delete secrets".into());
         });
-        let read = get(&api, PATH).await;
-        assert_eq!(read.pointer("/canChange").unwrap(), false);
-        assert_eq!(read.pointer("/projects/0/project").unwrap(), "blog");
-        assert_eq!(read.pointer("/projects/0/state").unwrap(), "on");
-        assert!(!read.to_string().contains("shop"));
-        assert_eq!(plan(&api, &setup()).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(get(&api, PROJECT).await.get("state"), Some(&json!("on")));
+        let (status, problem) = send(&api, "GET", PATH, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            problem.get("denied"),
+            Some(&json!({"verb":"delete","group":"","resource":"secrets"}))
+        );
+        assert_eq!(plan(&api, &rotation()).await.0, StatusCode::FORBIDDEN);
+        assert_eq!(
+            apply(&api, &rotation(), &reviewed).await.0,
+            StatusCode::FORBIDDEN
+        );
+        cluster
+            .inspect(|s| assert_eq!(s.writes, Vec::<zeabur_kube::WriteRequest>::new()))
+            .unwrap();
+        cluster.update(|s| s.refused_rights.clear());
+        let keys = [(old.as_str(), KEY)];
+        check(&api, &cluster, Some(&old), &keys, &keys).await;
     }
 }

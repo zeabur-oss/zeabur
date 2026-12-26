@@ -437,6 +437,8 @@ export const AiState = {
  * What is known after the save.
  */
 export type AiProjectResult = {
+  /** Names of Secrets that could not be deleted. */
+  leftoverKeys: string[]
   problem?: AiIssue | null
   /** The project name. */
   project: string
@@ -453,11 +455,6 @@ export type AiBuilderApplied = {
   builderProblem?: AiIssue | null
   /** The projects in this request. */
   projects: AiProjectResult[]
-  /**
-   * Projects the caller cannot open.
-   * @minimum 0
-   */
-  skippedProjects: number
 }
 
 /**
@@ -845,11 +842,6 @@ export type AiBuilderPlan = {
   projects: AiProjectChange[]
   /** Services affected by removal, by project. */
   services: AiBuilderPlanServices
-  /**
-   * Projects the caller cannot open.
-   * @minimum 0
-   */
-  skippedProjects: number
   /** Projects whose affected services could not be checked. */
   unreadProjects: string[]
   /** Writes in order. */
@@ -997,7 +989,7 @@ export type ObjectReference = {
 }
 
 /**
- * One visible project.
+ * One project.
  */
 export type AiProject = {
   /** The project namespace. */

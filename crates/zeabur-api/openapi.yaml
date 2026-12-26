@@ -8265,7 +8265,6 @@ components:
       type: object
       description: The builder result and any project keys left to clean up.
       required:
-      - skippedProjects
       - projects
       properties:
         builderProblem:
@@ -8278,10 +8277,6 @@ components:
           items:
             $ref: "#/components/schemas/AiProjectResult"
           description: The projects in this request.
-        skippedProjects:
-          type: integer
-          description: Projects the caller cannot open.
-          minimum: 0
     AiBuilderApply:
       type: object
       description: The reviewed input and its plan ID.
@@ -8301,7 +8296,6 @@ components:
       description: The changes for review, without credentials.
       required:
       - id
-      - skippedProjects
       - writes
       - projects
       - services
@@ -8325,10 +8319,6 @@ components:
             uniqueItems: true
           propertyNames:
             type: string
-        skippedProjects:
-          type: integer
-          description: Projects the caller cannot open.
-          minimum: 0
         unreadProjects:
           type: array
           items:
@@ -8470,7 +8460,7 @@ components:
       - unknown
     AiProject:
       type: object
-      description: One visible project.
+      description: One project.
       required:
       - origin
       - project
@@ -8510,7 +8500,13 @@ components:
       - project
       - state
       - unusedKey
+      - leftoverKeys
       properties:
+        leftoverKeys:
+          type: array
+          items:
+            type: string
+          description: Names of Secrets that could not be deleted.
         problem:
           oneOf:
           - $ref: "#/components/schemas/AiIssue"

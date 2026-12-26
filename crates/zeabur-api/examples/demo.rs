@@ -851,7 +851,7 @@ fn outside_keys() -> Vec<DynamicObject> {
 
 use zeabur_api::cluster::ai_builder::LABEL as AI_LABEL;
 
-const AI_SECRET: &str = "zeabur-ai-builder-demo";
+const AI_SECRET: &str = "zeabur-ai-builder-0123456789abcdef0123456789abcdef";
 
 /// The AI builder, set up for blog.
 fn agent_builder() -> DynamicObject {

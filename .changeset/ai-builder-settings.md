@@ -4,4 +4,4 @@ default: minor
 
 # Choose which projects can build with AI
 
-With Zeabur Builder 0.4, choose the model that writes a Dockerfile for projects without one, and which projects can use it. `zeaburctl ai-builder` shows, saves and removes these settings. Give the API key in a file or through standard input. Each new key goes in a separate secret in each selected project. Projects you can't open are skipped. The new key is used only after every selected project has it. If a project still has an unused key, the result names it; save again without a key to delete it.
+With Zeabur Builder 0.4, choose the model that writes a Dockerfile for projects without one, and which projects can use it. `zeaburctl ai-builder` shows, saves and removes these settings. Give the API key in a file or through standard input. Zeabur OSS saves the key as a secret in each selected project. You need permission to change AI builder settings for every project. The new key is used only after every selected project has it. If a key can't be deleted, the command lists the project and key name and exits with code `2`.

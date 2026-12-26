@@ -46,7 +46,7 @@ enum Action {
         /// A project that can use the AI builder. Repeat for each project you want to turn on.
         #[arg(long, required_unless_present_any = ["file", "no_projects"])]
         project: Vec<String>,
-        /// Turn off the AI builder in every project you can open.
+        /// Turn off the AI builder in every project.
         #[arg(long, conflicts_with = "project")]
         no_projects: bool,
         /// Read a new API key from this file or from a pipe with -.
@@ -304,20 +304,6 @@ const fn state_text(state: AiState, lang: Lang) -> &'static str {
     }
 }
 
-fn skipped(lines: &mut Vec<String>, count: usize, lang: Lang) {
-    if count > 0 {
-        lines.push(format!(
-            "{}  {count}",
-            text(
-                lang,
-                "Projects you can't open are skipped.",
-                "會略過你無法開啟的專案。",
-                "会跳过你无法打开的项目。"
-            )
-        ));
-    }
-}
-
 fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
     let mut lines = vec![if apply {
         text(lang, "Changes to apply", "即將套用的變更", "即将应用的变更").to_owned()
@@ -330,7 +316,6 @@ fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
         )
         .to_owned()
     }];
-    skipped(&mut lines, plan.skipped_projects, lang);
     for w in &plan.writes {
         if w.target.namespace.is_empty() {
             lines.push(w.after_yaml.clone().unwrap_or_else(|| {
@@ -396,7 +381,7 @@ fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
     lines
 }
 
-fn results(done: &AiBuilderApplied, lang: Lang, request: &Request) -> (Vec<String>, ExitCode) {
+fn results(done: &AiBuilderApplied, lang: Lang, request: &Request) -> Result<Vec<String>, Failure> {
     let removing = matches!(request, Request::Remove);
     let incomplete = done.projects.iter().any(|row| {
         let wanted = match request {
@@ -406,10 +391,9 @@ fn results(done: &AiBuilderApplied, lang: Lang, request: &Request) -> (Vec<Strin
             }
             Request::Set { .. } => AiState::Off,
         };
-        row.state != wanted
+        row.state != wanted || row.problem.is_some() || !row.leftover_keys.is_empty()
     });
     let mut lines = Vec::new();
-    skipped(&mut lines, done.skipped_projects, lang);
     let headline = match done.builder_problem {
         Some(_) if removing => text(
             lang,
@@ -430,7 +414,7 @@ fn results(done: &AiBuilderApplied, lang: Lang, request: &Request) -> (Vec<Strin
             lang,
             "Couldn't confirm all the changes. Check the projects below.",
             "無法確認是否已套用所有變更，請檢查下列專案。",
-            "无法确认是否已应用所有更改，请检查以下项目。",
+            "无法确认是否已应用所有变更，请检查以下项目。",
         ),
         None if removing => text(
             lang,
@@ -470,7 +454,7 @@ fn results(done: &AiBuilderApplied, lang: Lang, request: &Request) -> (Vec<Strin
     }
     for row in &done.projects {
         let mut line = format!("{}  {}", row.project, state_text(row.state, lang));
-        if row.unused_key {
+        if row.unused_key && row.leftover_keys.is_empty() {
             line.push_str("  ");
             line.push_str(text(
                 lang,
@@ -479,18 +463,23 @@ fn results(done: &AiBuilderApplied, lang: Lang, request: &Request) -> (Vec<Strin
                 "还有不再使用的密钥",
             ));
         }
+        for name in &row.leftover_keys {
+            line = match lang {
+                Lang::En => format!("{line}  Couldn't delete {name}."),
+                Lang::ZhTw => format!("{line}  無法刪除 {name}。"),
+                Lang::ZhCn => format!("{line}  没能删除 {name}。"),
+            };
+        }
         if let Some(problem) = row.problem {
             line.push_str("  ");
             line.push_str(problem.message(lang));
         }
         lines.push(line);
     }
-    let code = if incomplete || done.builder_problem.is_some() {
-        ExitCode::from(2)
-    } else {
-        ExitCode::SUCCESS
-    };
-    (lines, code)
+    if incomplete || done.builder_problem.is_some() {
+        return Err(Failure::failed(lines.join("\n")));
+    }
+    Ok(lines)
 }
 
 pub(crate) async fn run(args: AiBuilderArgs, format: Format) -> Result<ExitCode, Failure> {
@@ -536,9 +525,14 @@ async fn execute(
         .post(&format!("{PATH}/apply"), &input)
         .await
         .map_err(|e| Failure::from_problem(&e))?;
-    let (lines, code) = results(&done, lang, &input.request);
-    report(&done, format, &lines)?;
-    Ok(code)
+    if format == Format::Json {
+        report(&done, format, &[])?;
+    }
+    let lines = results(&done, lang, &input.request)?;
+    if format == Format::Text {
+        report(&done, format, &lines)?;
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]
@@ -665,15 +659,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn only_unused_keys_can_wait() {
+    async fn failed_deletion_names_the_project_and_key() {
         let (cluster, api) = api();
         let save = |enabled| execute(&api, Some(change("a", enabled)), Format::Text, Lang::En);
         assert_eq!(save(true).await.unwrap(), ExitCode::SUCCESS);
+        let name = cluster
+            .inspect(|s| s.secret_values.keys().next().unwrap().clone())
+            .unwrap();
+        let key = name.strip_prefix("blog/").unwrap();
         cluster.update(|s| {
-            s.refused_rights.insert("delete secrets".into());
+            s.admission_refusals.insert(
+                format!("Secret/{key}"),
+                zeabur_core::problem::Status::new(403, "Forbidden", "denied"),
+            );
         });
-        assert_eq!(save(false).await.unwrap(), ExitCode::from(2));
-        assert_eq!(save(true).await.unwrap(), ExitCode::SUCCESS);
+        for enabled in [false, true] {
+            let failure = save(enabled).await.unwrap_err();
+            assert_eq!(failure.kind, crate::failure::Kind::Failed);
+            assert!(failure.detail.contains("blog"));
+            assert!(failure.detail.contains(key));
+            assert!(!failure.detail.contains("private-key"));
+        }
     }
 
     #[tokio::test]
