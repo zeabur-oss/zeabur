@@ -214,7 +214,7 @@ mod tests {
         };
         let mut shell = without(&["args"]);
         shell.pointer_mut(CONTAINER).unwrap()["command"] =
-            json!(["/bin/sh", "-c", "echo $$$$ $$(PORT) $(date +%F)"]);
+            json!(["/bin/sh", "-c", "echo $$$ $$(PORT) $$(date +%F)"]);
         assert_eq!(
             set(json!({"type": "shell", "line": "echo $$ $(PORT) $(date +%F)"})).unwrap(),
             shell

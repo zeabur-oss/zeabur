@@ -93,100 +93,77 @@ impl StartCommand {
     }
 }
 
-/// A part of a word, as the kubelet reads it.
-enum Part<'a> {
-    /// It stays.
-    Text(&'a str),
-    /// `$$`.
-    Dollar,
-    /// The name in `$(NAME)`, when a variable can have it.
-    Variable(&'a str),
-}
-
-/// The parts of `word`.
-///
-/// A name with other characters than letters, digits and `_`, as in `$(date +%F)`, is text: the
-/// kubelet leaves it when the container has no variable with that name.
-fn parts(word: &str) -> impl Iterator<Item = Part<'_>> {
-    let mut rest = word;
-    std::iter::from_fn(move || {
-        let (part, next) = part(rest)?;
-        rest = next;
-        Some(part)
-    })
-}
-
-/// The first part of `word` and what follows it.
-fn part(word: &str) -> Option<(Part<'_>, &str)> {
-    let start = word.find('$').unwrap_or(word.len());
-    if start > 0 {
-        let (text, rest) = word.split_at_checked(start)?;
-        return Some((Part::Text(text), rest));
-    }
-    let after = word.strip_prefix('$')?;
-    if let Some(rest) = after.strip_prefix('$') {
-        return Some((Part::Dollar, rest));
-    }
-    if let Some((name, rest)) = after.strip_prefix('(').and_then(|r| r.split_once(')'))
-        && plain_name(name)
-    {
-        return Some((Part::Variable(name), rest));
-    }
-    let closed = after.strip_prefix('(').and_then(|r| r.find(')'));
-    let end = closed.map_or_else(
-        || 1 + after.chars().next().map_or(0, char::len_utf8),
-        |close| "$(".len() + close + ")".len(),
-    );
-    let (text, rest) = word.split_at_checked(end)?;
-    Some((Part::Text(text), rest))
-}
-
-fn plain_name(name: &str) -> bool {
-    !name.starts_with(|c: char| c.is_ascii_digit())
-        && !name.is_empty()
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// `line` so that the kubelet's expansion gives `line` again.
+/// `line` so that the kubelet's expansion gives `line` again: a `$` before another `$` or a `(` is
+/// doubled, whatever the name in the parentheses.
 fn escaped(line: &str) -> String {
-    parts(line)
-        .map(|part| match part {
-            Part::Text(text) => text.to_owned(),
-            Part::Dollar => "$$$$".to_owned(),
-            Part::Variable(name) => format!("$$({name})"),
-        })
-        .collect()
+    let mut stored = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        stored.push(c);
+        if c == '$' && matches!(chars.peek(), Some('$' | '(')) {
+            stored.push('$');
+        }
+    }
+    stored
 }
 
 /// What the kubelet makes of `stored`; `None` when that depends on a variable that is not `unset`.
 fn unescaped(stored: &str, unset: impl Fn(&str) -> bool) -> Option<String> {
-    parts(stored)
-        .map(|part| match part {
-            Part::Text(text) => Some(text.to_owned()),
-            Part::Dollar => Some("$".to_owned()),
-            Part::Variable(name) => unset(name).then(|| format!("$({name})")),
-        })
-        .collect()
+    let mut line = String::with_capacity(stored.len());
+    let mut rest = stored;
+    while let Some((text, after)) = rest.split_once('$') {
+        line.push_str(text);
+        line.push('$');
+        rest = after;
+        if let Some(next) = after.strip_prefix('$') {
+            rest = next;
+        } else if let Some((name, next)) = after.strip_prefix('(').and_then(|r| r.split_once(')')) {
+            if !unset(name) {
+                return None;
+            }
+            line.extend(["(", name, ")"]);
+            rest = next;
+        }
+    }
+    line.push_str(rest);
+    Some(line)
 }
 
-/// Whether the container has no variable `name`, as `date` in `$(date)`.
+/// Whether the container has no variable `name`, as `date +%F` in `$(date +%F)`.
 ///
 /// The kubelet adds variables for the namespace's Services. It writes their names in upper case
-/// [k8s-envvars], so a name with a lower-case letter is none of them.
+/// [k8s-envvars], so a name with any other letter or sign is none of them. A key of a `ConfigMap`
+/// or a `Secret` has letters, digits, `-`, `_` and `.` only [k8s-keys].
 ///
 /// [k8s-envvars]: https://github.com/kubernetes/kubernetes/blob/v1.37.4/pkg/kubelet/envvars/envvars.go
+/// [k8s-keys]: https://github.com/kubernetes/kubernetes/blob/v1.37.4/staging/src/k8s.io/apimachinery/pkg/util/validation/validation.go
 fn unset(name: &str, env: &[EnvVar], env_from: &[EnvFromSource]) -> bool {
-    env_from.is_empty()
-        && name.contains(|c: char| c.is_ascii_lowercase())
+    let of_service = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    let from_key = |source: &EnvFromSource| {
+        name.strip_prefix(source.prefix.as_deref().unwrap_or_default())
+            .is_some_and(is_key)
+    };
+    !of_service
         && env.iter().all(|variable| variable.name != name)
+        && !env_from.iter().any(from_key)
+}
+
+fn is_key(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// `Expand` of Kubernetes v1.37.4 with the variables `PORT` and `HOME`, character by
-    /// character as it is written there.
+    /// `Expand` of Kubernetes v1.37.4 with a few variables, character by character as it is
+    /// written there.
     fn expand(input: &str) -> String {
         let chars: Vec<char> = input.chars().collect();
         let mut out = String::new();
@@ -208,6 +185,7 @@ mod tests {
                         match name.as_str() {
                             "PORT" => out.push_str("8080"),
                             "HOME" => out.push_str("/root"),
+                            "foo-bar" | "foo.bar" | "date +%F" => out.push_str("a value"),
                             _ => out.extend(["$(", &name, ")"]),
                         }
                         at += length + 3;
@@ -250,16 +228,11 @@ mod tests {
     const LINES: &[&str] = &[
         "npm run migrate && npm start",
         "echo $HOME",
-        "echo $(date +%F)",
-        "echo $(date +%F) $(hostname -s)",
         r#"echo "it's" '$PORT'"#,
         "set -e\n\nexec node server.js\n",
         "echo 'a  b' \\\n  c",
         "echo ${PORT:-80} $1 $",
-        "echo $(echo $(PORT))",
-        "echo $(echo $$)",
-        "echo $(PORT",
-        "echo $é $()",
+        "echo $é",
     ];
 
     #[test]
@@ -267,6 +240,12 @@ mod tests {
         let more = [
             "echo $(PORT)",
             "echo $(date)",
+            "echo $(foo-bar) $(foo.bar)",
+            "echo $(date +%F) $(hostname -s)",
+            "echo $(echo $(PORT))",
+            "echo $(echo $$)",
+            "echo $(PORT",
+            "echo $()",
             "kill $$",
             "echo $$$(PORT) $$$$",
         ];
@@ -327,6 +306,27 @@ mod tests {
         };
         for depends in [with(&[named], &[]), with(&[], &[EnvFromSource::default()])] {
             assert!(matches!(depends, StartCommand::Program { .. }));
+        }
+        let others = EnvFromSource {
+            prefix: Some("DB_".to_owned()),
+            ..EnvFromSource::default()
+        };
+        assert_eq!(with(&[], &[others]), shown);
+    }
+
+    #[test]
+    fn a_line_with_a_variable_of_any_name_is_not_shown_as_the_shells() {
+        let all_keys = [EnvFromSource::default()];
+        for (line, shell) in [
+            ("echo $(foo-bar)", false),
+            ("echo $(foo.bar)", false),
+            ("echo $(PORT)", false),
+            // No key of a ConfigMap or a Secret has a space.
+            ("echo $(date +%F)", true),
+        ] {
+            let [command, args] = lists(&["/bin/sh", "-c", line], &[]);
+            let shown = StartCommand::of(&command, &args, &[], &all_keys).unwrap();
+            assert_eq!(matches!(shown, StartCommand::Shell { .. }), shell, "{line}");
         }
     }
 
