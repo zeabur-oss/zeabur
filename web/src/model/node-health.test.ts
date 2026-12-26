@@ -1,13 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import {
-  diskShare,
-  fillHealth,
-  memoryPressure,
-  memoryUsed,
-  nodeFill,
-} from "@/model/node-health"
+import { diskShare, fillHealth, memoryPressure, memoryUsed, nodeFill } from "@/model/node-health"
 import { databaseFill, missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
