@@ -33,7 +33,7 @@ pub struct ProjectScaling {
     pub can_create: AccessReview,
     /// The rules, by workload.
     pub items: Vec<Rule>,
-    /// Workloads scaled by a HorizontalPodAutoscaler.
+    /// Workloads scaled by a `HorizontalPodAutoscaler`.
     pub horizontal: Vec<WorkloadRef>,
     /// The objects that do not read, so their rules are not known.
     pub errors: Vec<Status>,

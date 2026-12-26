@@ -14430,7 +14430,7 @@ export type ProjectScaling = {
   error?: Status | null
   /** The objects that do not read, so their rules are not known. */
   errors: Status[]
-  /** Workloads scaled by a HorizontalPodAutoscaler. */
+  /** Workloads scaled by a `HorizontalPodAutoscaler`. */
   horizontal: WorkloadRef[]
   /** `projects/{project}/scaling`. */
   id: string

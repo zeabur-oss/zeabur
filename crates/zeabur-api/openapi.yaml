@@ -24806,7 +24806,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WorkloadRef"
-          description: Workloads scaled by a HorizontalPodAutoscaler.
+          description: Workloads scaled by a `HorizontalPodAutoscaler`.
         id:
           type: string
           description: "`projects/{project}/scaling`."

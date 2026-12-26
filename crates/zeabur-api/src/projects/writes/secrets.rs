@@ -39,18 +39,21 @@ pub(super) async fn secret_values(
     }
     let mut secret_values = BTreeMap::new();
     for change in &request.changes {
-        let name = match change {
-            Change::Edit { resource, name, .. }
-                if resource.group.is_empty() && resource.resource == "secrets" =>
-            {
-                name
-            }
-            Change::Data {
-                kind: DataKind::Secret,
-                name,
-                changes,
-            } if changes.iter().any(|edit| edit.op == "add") => name,
-            _ => continue,
+        let name = if let Change::Edit { resource, name, .. } = change
+            && resource.group.is_empty()
+            && resource.resource == "secrets"
+        {
+            name
+        } else if let Change::Data {
+            kind: DataKind::Secret,
+            name,
+            changes,
+        } = change
+            && changes.iter().any(|edit| edit.op == "add")
+        {
+            name
+        } else {
+            continue;
         };
         if !secret_values.contains_key(name) {
             match cluster.reveal_secret(project, name).await {
