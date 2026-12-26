@@ -174,6 +174,21 @@ mod tests {
                 ],
                 "http://example.test/docs",
             ),
+            (
+                vec![
+                    (host, "/api", "Exact", "api"),
+                    (host, "/api", "Prefix", "web"),
+                    (host, "/docs/", "Prefix", "web"),
+                ],
+                "http://example.test/docs/",
+            ),
+            (
+                vec![
+                    (host, "/api", "Prefix", "api"),
+                    (host, "/api", "Exact", "web"),
+                ],
+                "http://example.test/api",
+            ),
         ] {
             let found = url(vec![ingress("web", &rules, &[])]).await;
             assert_eq!(found.as_deref(), Some(expected), "{rules:?}");
@@ -188,6 +203,13 @@ mod tests {
             url(vec![ours, theirs]).await.as_deref(),
             Some("http://example.test/shop")
         );
+    }
+
+    #[tokio::test]
+    async fn a_path_that_only_reaches_another_service_is_not_asked() {
+        let ours = ingress("web", &[("example.test", "/api", "Prefix", "web")], &[]);
+        let theirs = ingress("api", &[("example.test", "/api", "Exact", "api")], &[]);
+        assert_eq!(url(vec![ours, theirs]).await, None);
     }
 
     #[tokio::test]

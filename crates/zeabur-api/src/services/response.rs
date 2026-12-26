@@ -201,12 +201,14 @@ impl<'a> Address<'a> {
                     return None;
                 }
                 let address = |path| Self { route, host, path };
-                if serves_root(project, service, host) {
+                if serves(project, service, host, "/") {
                     return Some(address("/"));
                 }
-                let path = rule.path.as_deref().filter(|_| !is_root(rule))?;
-                let found = address(path);
-                (names_path(route, rule) && found.uri(true).is_ok()).then_some(found)
+                let found = address(path_of(rule));
+                (names_path(route, rule)
+                    && serves(project, service, host, found.path)
+                    && found.uri(true).is_ok())
+                .then_some(found)
             })
     }
 
@@ -229,27 +231,34 @@ fn redirects(route: &Route, host: &str) -> bool {
             .any(|r| r.host.as_deref() == Some(host))
 }
 
-/// Whether `/` on `host` reaches `service`. An `Exact` path takes precedence over a prefix.
-fn serves_root(project: &Project, service: &Service, host: &str) -> bool {
-    let root = || {
+/// Whether a request for `path`, the path of a rule, on `host` reaches `service`. An `Exact` path
+/// takes precedence over a prefix, and a prefix is the same with and without a `/` at its end.
+fn serves(project: &Project, service: &Service, host: &str, path: &str) -> bool {
+    let rules = || {
         project
             .routes
             .iter()
             .flat_map(|route| &route.rules)
             .filter(|rule| rule.host.as_deref() == Some(host))
-            .filter(|rule| is_root(rule))
     };
-    let exact = |rule: &&RouteRule| rule.path_type.as_deref() == Some("Exact");
+    let is_exact = |rule: &RouteRule| rule.path_type.as_deref() == Some("Exact");
+    let exact = |rule: &&RouteRule| is_exact(rule) && path_of(rule) == path;
+    let prefix = |rule: &&RouteRule| {
+        !is_exact(rule) && path_of(rule).trim_end_matches('/') == path.trim_end_matches('/')
+    };
     let is_one = |rule: &RouteRule| service.endpoint_names.contains(&rule.service);
-    if root().any(|rule| exact(&rule)) {
-        root().filter(exact).any(is_one)
+    if rules().any(|rule| exact(&rule)) {
+        rules().filter(exact).any(is_one)
     } else {
-        root().any(is_one)
+        rules().filter(prefix).any(is_one)
     }
 }
 
-fn is_root(rule: &RouteRule) -> bool {
-    matches!(rule.path.as_deref(), None | Some("" | "/"))
+fn path_of(rule: &RouteRule) -> &str {
+    rule.path
+        .as_deref()
+        .filter(|path| !path.is_empty())
+        .unwrap_or("/")
 }
 
 /// Whether the rule's path is one that a request can have. An `HTTPRoute`'s other types are
