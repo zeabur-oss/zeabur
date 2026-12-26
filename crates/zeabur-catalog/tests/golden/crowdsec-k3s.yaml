@@ -1,5 +1,13 @@
 # Apply with kubectl, or save in /var/lib/rancher/k3s/server/manifests/
 # (K3s) or /var/lib/rancher/rke2/server/manifests/ (RKE2).
+# Run these commands once, before you apply this file the first time. kubectl refuses to
+# create a Secret that exists, and its values stay.
+#   kubectl create namespace crowdsec
+# key: The Traefik bouncer uses this key to call the CrowdSec local API.
+#   kubectl -n crowdsec create secret generic crowdsec-bouncer-key --from-literal=key="$(openssl rand -hex 64)"
+# csLapiSecret: The local API (LAPI) signs agent sessions with this shared secret.
+# registrationToken: The chart's LAPI reads this token. Auto-registration is off, so nothing uses it.
+#   kubectl -n crowdsec create secret generic crowdsec-lapi --from-literal=csLapiSecret="$(openssl rand -hex 64)" --from-literal=registrationToken="$(openssl rand -hex 64)"
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -9,28 +17,6 @@ metadata:
     pod-security.kubernetes.io/warn: privileged
     zeabur.com/platform: "true"
   name: crowdsec
----
-# Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).
-# key: The Traefik bouncer uses this key to call the CrowdSec local API.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: crowdsec-bouncer-key
-  namespace: crowdsec
-stringData:
-  key: "<random: openssl rand -hex 64>"
----
-# Keep these values out of Git (SOPS, Sealed Secrets or a secret manager).
-# csLapiSecret: The local API (LAPI) signs agent sessions with this shared secret.
-# registrationToken: The chart's LAPI reads this token. Auto-registration is off, so nothing uses it.
-apiVersion: v1
-kind: Secret
-metadata:
-  name: crowdsec-lapi
-  namespace: crowdsec
-stringData:
-  csLapiSecret: "<random: openssl rand -hex 64>"
-  registrationToken: "<random: openssl rand -hex 64>"
 ---
 # ca (namespace crowdsec)
 apiVersion: cert-manager.io/v1
