@@ -7,7 +7,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 ![已安裝的元件，以及可以安裝的元件](../images/shots/cluster-components.avif)
 
-記憶體的數字來自 Zeabur Catalog 在新叢集上量到的 Pod 用量。會做工作的元件，例如建置，數字包含一次這種工作：Zeabur Builder 的數字是跑一次建置的用量。Zeabur 開源版不檢查叢集有沒有這麼多空閒記憶體，請和**叢集** → **節點**上的剩餘記憶體比較。
+記憶體的數字來自 Zeabur Catalog 在新叢集上量到的 Pod 用量。會做工作的元件，例如建置，數字包含一次這種工作：Zeabur Builder 的數字是跑一次建置的用量。Zeabur 開源版不檢查叢集有沒有這麼多空閒記憶體，請和**叢集** → **伺服器**上的剩餘記憶體比較。
 
 ## 開始之前
 
@@ -26,7 +26,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 | **運作中** | Pod 已就緒。 | 無 |
 | **已安裝** | 已經裝好，但 Zeabur 開源版無法得知 Pod 是否就緒。 | 無 |
 
-按一下元件，可以看版本、安裝來源（K3s、HelmChart 或 Helm）、授權和偵測依據。跨大版本的更新會標**大版本**，版本比 Zeabur Catalog 測過的還新時會標**比已測試版本新**。
+按一下元件，可以看版本、安裝來源（K3s、HelmChart 或 Helm）、授權和偵測依據。跨大版本的更新會標**主版本更新**，版本比 Zeabur Catalog 測過的還新時會標**比已測試版本新**。
 
 **可以安裝**依名稱列出其他元件。上方的搜尋欄可以用名稱或用途找元件。
 
@@ -75,7 +75,7 @@ kubectl edit helmchartconfig <chart> -n kube-system
 
 helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zeabur OSS 不會改掉這個 `HelmChartConfig`：在那裡設的值，Zeabur OSS 安裝或升級元件時會保留，表單也會顯示它。
 
-不要直接改元件的 `HelmChart`。下次安裝或升級時，Zeabur 開源版會用 Zeabur Catalog 的設定值重新寫入它。如果 kubectl 或其他工具改過 Zeabur 開源版要寫入的欄位，面板會列出每個欄位、設定它的工具、目前的值和變更後的值。想保留的修改，請先搬到 `HelmChartConfig`，再按**改用 Zeabur 的設定**。如果欄位是 Flux 或 Argo CD 設的，它同步時會再寫回去，請改它同步的儲存庫。
+不要直接改元件的 `HelmChart`。下次安裝或升級時，Zeabur 開源版會用 Zeabur Catalog 的設定值重新寫入它。如果 kubectl 或其他工具改過 Zeabur 開源版要寫入的欄位，面板會列出每個欄位、設定它的工具、目前的值和變更後的值。想保留的修改，請先搬到 `HelmChartConfig`，再按**改用 Zeabur 開源版的設定**。如果欄位是 Flux 或 Argo CD 設的，它同步時會再寫回去，請改它同步的儲存庫。
 
 ## 用 zeaburctl 安裝
 

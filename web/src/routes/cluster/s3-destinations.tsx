@@ -135,7 +135,7 @@ function DestinationRow({
         </span>
         <span className="type-meta wrap-anywhere text-secondary">
           {[
-            t("s3d.title"),
+            t("s3d.pick"),
             where,
             destination.endpoint,
             destination.region,

@@ -77,7 +77,7 @@ How far back you can roll back depends on the workload's `revisionHistoryLimit`,
 
 ## Auto-deploy new builds
 
-For services built from Git or an uploaded folder, turn on **Auto-deploy new builds** under **Settings** → **Source and version**, then select **Review changes** and apply. Subsequent builds go live as soon as they finish. When it's off, click **Deploy newest** in **Deployments** after a successful build to deploy it manually. This requires Keel in the cluster. For the steps and their kubectl equivalents, see [Build and deploy a service from Git](../deploy/git.mdx).
+For services built from Git or an uploaded folder, turn on **Auto-deploy new builds** under **Settings** → **Source and version**, then select **Review changes** and apply. Subsequent builds go live as soon as they finish. When it's off, click **Deploy latest image** in **Deployments** after a successful build to deploy it manually. This requires Keel in the cluster. For the steps and their kubectl equivalents, see [Build and deploy a service from Git](../deploy/git.mdx).
 
 ## Update images automatically
 

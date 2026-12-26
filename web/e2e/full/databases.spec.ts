@@ -281,7 +281,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         await form.getByRole("combobox", { name: "Version" }).click()
         await developer.getByRole("option", { name: `PostgreSQL ${pgVersion}` }).click()
       }
-      await form.getByRole("textbox", { name: "Storage" }).fill("1Gi")
+      await form.getByRole("textbox", { name: "Disk size" }).fill("1Gi")
       await expect(form.getByRole("region", { name: "Will be created" })).toContainText(
         "nothing takes over",
       )
@@ -402,7 +402,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       const copy = await drawer.getByRole("textbox", { name: "New database name" }).inputValue()
       restored.set(db, copy)
       await drawer.getByRole("button", { name: "Start restore" }).click()
-      await apply(developer, `Restore ${db.name} into ${copy}`)
+      await apply(developer, `Restore ${db.name} to a new database named ${copy}`)
       await developer.goto(databasePage(db.path, copy))
       await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
         timeout: 600_000,

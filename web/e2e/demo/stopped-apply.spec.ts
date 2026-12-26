@@ -76,8 +76,8 @@ const said = [
     done: "Created",
     uncertain: "May have been created",
     notSent: "Not started: Config file",
-    again: "Review what is left",
-    others: "Go on without it",
+    again: "Review what's left",
+    others: "Skip and continue",
     exists: "is in the cluster now",
   },
   {
@@ -89,7 +89,7 @@ const said = [
     uncertain: "不確定是否已建立",
     notSent: "還沒開始：設定檔",
     again: "檢查剩下的變更",
-    others: "略過它，繼續其他變更",
+    others: "略過並繼續其他變更",
     exists: "已經在叢集裡",
   },
   {
@@ -101,7 +101,7 @@ const said = [
     uncertain: "不确定是否已创建",
     notSent: "还没开始：配置文件",
     again: "检查剩下的变更",
-    others: "跳过它，继续其他变更",
+    others: "跳过并继续其他变更",
     exists: "已经在集群里",
   },
 ]
@@ -167,7 +167,7 @@ test("a creation refused part way offers to delete only what it created", async 
 })
 
 /** The title of the review counts what is left, once it is known. */
-const whatIsLeft = /^(Review what is left|1 change left to apply)$/
+const whatIsLeft = /^(Review what's left|1 change left to apply)$/
 
 async function saveVariable(page: Page, reached: boolean) {
   await page.route("**/api/v1/projects/shop/apply", async (route) => {
@@ -192,7 +192,7 @@ async function saveVariable(page: Page, reached: boolean) {
     .click()
   const stopped = page.getByRole("dialog", { name: "Not finished: Save changes to api" })
   await expect(stopped).toContainText("Deployment shop/apiMay have been changed")
-  return stopped.getByRole("button", { name: "Review what is left" })
+  return stopped.getByRole("button", { name: "Review what's left" })
 }
 
 test("a new plan says whether the change with the lost answer reached the cluster", async ({

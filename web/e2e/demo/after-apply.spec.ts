@@ -100,7 +100,7 @@ test("a change whose answer was lost is said to be unknown until a new plan tell
   await expect(lost).toContainText("may or may not be applied")
 
   // The new plan finds the change made, and the page learns that its edit is saved.
-  await lost.getByRole("button", { name: "Review what is left" }).click()
+  await lost.getByRole("button", { name: "Review what's left" }).click()
   const again = page.getByRole("dialog")
   await expect(again).toContainText("Nothing is left to change.")
   await again.getByRole("button", { name: "Done", exact: true }).click()

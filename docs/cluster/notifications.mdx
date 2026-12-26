@@ -3,7 +3,7 @@ title: Send cluster alerts to notification channels
 description: Add notification channels, choose events, and send a test so node and cluster alerts reach administrators.
 ---
 
-Open **Cluster** → **Settings**, find **Notify when the cluster has a problem**, click **Add channel**, and choose a destination and events. After adding it, click **Send test** and check Slack, email, or the other destination for the message.
+Open **Cluster** → **Settings**, find **Notify when the cluster has a problem**, click **Add channel**, and choose a destination and events. After adding it, click **Send test notification** and check Slack, email, or the other destination for the message.
 
 Cluster channels receive node alerts, Falco runtime security events, and alerts from system namespaces. For build, crash loop, or database events in a specific project, add a separate channel under **Notify when something goes wrong** in that project's **Settings**.
 
@@ -28,7 +28,7 @@ Choose a type under **Send to** and enter its settings:
 | --- | --- |
 | **Slack**, **Discord** | **Webhook URL**. |
 | **Telegram** | **Bot token** and a numeric **Chat ID**. |
-| **Email** | **To**, **From**, and an **SMTP server** with a port, such as `smtp.example.com:587`. The SMTP server must support TLS. **SMTP user** and **SMTP password** are optional. |
+| **Email** | **To**, **From**, and an **SMTP server** with a port, such as `smtp.example.com:587`. The SMTP server must support TLS. **SMTP username** and **SMTP password** are optional. |
 | **Webhook** | **URL**. **Bearer token** is optional. |
 | **ntfy** | **Topic**. Leave **Server** blank to use `ntfy.sh`. **Access token** is optional. |
 
@@ -37,7 +37,7 @@ Choose a type under **Send to** and enter its settings:
 
 ### Choose events and add the channel
 
-Under **When to notify**, select at least one event, such as **Node not ready** or **Runtime security (Falco)**.
+Under **When to notify**, select at least one event, such as **Server not ready** or **Runtime security (Falco)**.
 
 Click **Add channel**. Zeabur OSS stores the URL and token in a secret and doesn't show them again.
 
@@ -48,7 +48,7 @@ Click **Add channel**. Zeabur OSS stores the URL and token in a secret and doesn
 
 ### Send a test
 
-Wait until the channel no longer says **not active yet**. Then click **Send test** in its row.
+Wait until the channel no longer says **not active yet**. Then click **Send test notification** in its row.
 
 The test is a Job that runs for up to two minutes. When the alerting rules detect it, they send a test alert to this channel. After the page shows that the test was sent, the message reaches the destination within a minute or two.
 
@@ -59,7 +59,7 @@ The test is a Job that runs for up to two minutes. When the alerting rules detec
 
 ## Edit a channel
 
-Open the menu in the channel row and choose **Edit** to change its events and destination settings. Then click **Save changes**. A channel that can't send shows the reason and an **Enter again** button in its row.
+Open the menu in the channel row and choose **Edit** to change its events and destination settings. Then click **Save changes**. A channel that can't send shows the reason and an **Edit channel** button in its row.
 
 The form fills in settings that aren't secret. URL, token, and password fields stay blank and show **Unchanged**. Leave a field blank to keep its saved value, or enter a value to replace it. Zeabur OSS doesn't read stored secrets.
 
@@ -124,7 +124,7 @@ spec:
 
 Keep these details in the configuration:
 
-- The first matcher lists the events to receive. Add `test` at the end so **Send test** can deliver a message. Project channels support `build-failed`, `build-succeeded`, `crash-loop`, `out-of-memory`, `database-unhealthy`, `backup-failed`, `volume-almost-full`, `certificate`, and `domain-down`. Cluster channels support `node-not-ready`, `runtime-security`, `crash-loop`, `volume-almost-full`, `certificate`, and `backup-failed`.
+- The first matcher lists the events to receive. Add `test` at the end so **Send test notification** can deliver a message. Project channels support `build-failed`, `build-succeeded`, `crash-loop`, `out-of-memory`, `database-unhealthy`, `backup-failed`, `volume-almost-full`, `certificate`, and `domain-down`. Cluster channels support `node-not-ready`, `runtime-security`, `crash-loop`, `volume-almost-full`, `certificate`, and `backup-failed`.
 - The second matcher's `|ops` lets this channel receive regular alerts and tests addressed to `ops`.
 - The `events` and `states` receiver settings are identical except for `send_resolved`. State alerts send another notification when the condition resolves.
 

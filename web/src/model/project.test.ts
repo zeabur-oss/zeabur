@@ -115,7 +115,7 @@ describe("adopting and letting go, as a plan", () => {
       kind: "system-namespace",
       summary: { key: "problem.summary.system-namespace", params: { name: "kube-system" } },
     })
-    expect(f.title).toBe("kube-system is reserved for Kubernetes or Zeabur.")
+    expect(f.title).toBe("kube-system is reserved for Kubernetes or Zeabur OSS.")
     expect(f.review).toBe(false)
   })
 })
