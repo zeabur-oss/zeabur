@@ -13,7 +13,7 @@ Open a service to see these tabs at the top:
 
 | Tab | What it's for |
 | --- | --- |
-| **Overview** | The service's state, what is wrong with it, its domains, the last deployment, and its recent history. |
+| **Overview** | Whether the service is used and works, what it runs, and what happened to it lately. |
 | **Logs** | The service's log output. |
 | **Deployments** | A record of each change. Compare two versions or go back to an earlier one. |
 | **Usage** | CPU and memory usage, restarts, and how full the volumes are. |
@@ -22,6 +22,22 @@ Open a service to see these tabs at the top:
 | **Settings** | Replicas, resources, health checks, disks, and security, which this page covers. |
 
 For how to use the tabs, see [View logs, events, and usage, and open a terminal](./logs-terminal.mdx), [Restart, roll back, and pause services](./restart-rollback.mdx), [Add public domains and HTTPS](./domains.mdx), and [Configure environment variables](./variables.mdx).
+
+## Numbers on Overview
+
+**Overview** starts with the three numbers that say the most about this kind of service. Click one to see it over time:
+
+| Service | Numbers |
+| --- | --- |
+| With a public domain | Requests, error rate, and response time in the last 24 hours. While the service fails, in the last hour. |
+| Scaled by the length of a queue | Waiting work, ready replicas, and memory. |
+| Scheduled job | Last run, duration, and next run. |
+| Database, object storage, or a service with a disk | Storage, memory, and CPU. |
+| Any other | Restarts, memory, and CPU. |
+
+Request numbers come from the metrics store, as [usage history](./logs-terminal.mdx#view-usage) does. Without them, the response time comes from the domain's [regular check](./domains.mdx#check-that-a-domain-keeps-answering). If there is no check either, Zeabur OSS sends one request to the domain when you open the page. Some clusters can't reach their own public address, so **Ready replicas** shows instead.
+
+Below the numbers, **Service details** lists what the last deployment changed and what the service connects to, and **Recent history** lists the latest deployments and restarts.
 
 ## Before you start
 
