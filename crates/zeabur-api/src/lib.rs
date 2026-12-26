@@ -278,6 +278,7 @@ macro_rules! handlers {
             tools::terminal,
             services::releases::releases,
             services::trace::trace,
+            services::response::get,
             timeline::service,
             services::rollout::rollout,
             services::runs::runs,
@@ -350,6 +351,7 @@ macro_rules! handlers {
             projects::usage::volumes,
             projects::recommendations::get,
             projects::scaling::get,
+            projects::attacks::get,
             projects::servers::get,
             projects::uptime::get,
             projects::uptime::history::get,
@@ -417,7 +419,19 @@ where
         .map(PathItemExt::to_method_filter)
         .reduce(axum::routing::MethodFilter::or);
     match filter {
-        Some(filter) => router.route(&P::path(), axum::routing::on(filter, handler)),
+        Some(filter) => {
+            let path = P::path();
+            let mut method = axum::routing::on(filter, handler);
+            // A 1 MiB file can appear in both the change and the reviewed patch, with JSON
+            // escaping.
+            if matches!(
+                path.as_str(),
+                "/api/v1/projects/{project}/plan" | "/api/v1/projects/{project}/apply"
+            ) {
+                method = method.layer(axum::extract::DefaultBodyLimit::max(20 << 20));
+            }
+            router.route(&path, method)
+        }
         None => router,
     }
 }
@@ -517,6 +531,8 @@ pub struct Options {
     pub images: Option<Arc<images::Inspector>>,
     /// Which addresses registries, buckets and GitHub may be reached at.
     pub reach: zeabur_http::Reach,
+    /// Asks services' sites; `None` connects at `reach`, trusting `settings.trusted_ca`.
+    pub sites: Option<Arc<dyn services::response::Sites>>,
     /// Zeabur's own service account in the terminal namespace (see [`tools`]).
     pub terminals: Option<Arc<dyn zeabur_kube::Cluster>>,
     /// Receives each feature a successful write used, for the experience program; `None` when
@@ -550,6 +566,7 @@ impl Default for Options {
             store_http: None,
             images: None,
             reach: zeabur_http::Reach::Any,
+            sites: None,
             terminals: None,
             used: None,
             changes: None,
@@ -587,6 +604,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         store_http,
         images,
         reach,
+        sites,
         terminals,
         used,
         changes,
@@ -607,6 +625,10 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         .as_ref()
         .ok()
         .map(|tls| zeabur_http::Https::new(reach, tls));
+    let sites = sites.or_else(|| {
+        let tls = tls.as_ref().ok()?;
+        Some(Arc::new(zeabur_http::Sites::new(reach, tls)))
+    });
     let catalog = catalog.map_or_else(
         || {
             tls.as_ref()
@@ -651,6 +673,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         )),
         images,
         github,
+        sites,
         releases: Arc::new(cluster::upgrade::Releases::default()),
         terminals,
         used,

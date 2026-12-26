@@ -73,7 +73,12 @@ export function DocumentShell({
   tools: HTMLElement | null
   actions: ReactNode
   draft: Draft
-  save: { label: string; busy: boolean; run: (original: string, text: string) => void }
+  save: {
+    button?: ReactNode
+    label: string
+    busy: boolean
+    run: (original: string, text: string) => void
+  }
   /** Said above the text. */
   notice?: ReactNode
   children: ReactNode
@@ -95,9 +100,11 @@ export function DocumentShell({
                 <Button variant="ghost" size="sm" disabled={save.busy} onClick={draft.drop}>
                   {t("plan.cancel")}
                 </Button>
-                <Button size="sm" disabled={save.busy} onClick={() => save.run(original, text)}>
-                  {save.label}
-                </Button>
+                {save.button ?? (
+                  <Button size="sm" disabled={save.busy} onClick={() => save.run(original, text)}>
+                    {save.label}
+                  </Button>
+                )}
               </>
             ) : (
               actions
@@ -152,19 +159,11 @@ export function DocumentText({
   )
 }
 
-/** A file saved in place, unless it is no longer the one that was opened. */
-export function PlainDocument({ source, path, tools, onDelete }: DocumentProps) {
+function useDocumentSave(source: DocumentProps["source"], path: string, draft: Draft) {
   const t = useT()
   const name = nameOf(path)
-  const body = useQuery(source.read(path))
-  const draft = useDraft()
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<ProblemBody | "changed">()
-  const entry = { path, name, folder: false, opens: true }
-  const href = body.isError ? undefined : source.download(entry)
-  // A link may lead to a file of another mount.
-  const real = body.data?.path ?? path
-  const allows = source.allows({ path: real, folder: false })
   const run = async (original: string, text: string) => {
     setBusy(true)
     setProblem(undefined)
@@ -186,25 +185,55 @@ export function PlainDocument({ source, path, tools, onDelete }: DocumentProps) 
       setBusy(false)
     }
   }
+  const notice =
+    !problem || draft.text === undefined ? undefined : problem === "changed" ? (
+      <p role="alert" className="text-sm text-warn-strong">
+        {t("files.changedMeanwhile")}
+      </p>
+    ) : (
+      <Problem problem={problem} />
+    )
+  return { busy, run, notice }
+}
+
+/** A file saved in place, unless it is no longer the one that was opened. */
+export function PlainDocument({
+  source,
+  path,
+  tools,
+  onDelete,
+  saveButton,
+}: DocumentProps & { saveButton?: (draft: Draft, busy: boolean, run?: () => void) => ReactNode }) {
+  const t = useT()
+  const name = nameOf(path)
+  const body = useQuery(source.read(path))
+  const draft = useDraft()
+  const { busy, run, notice } = useDocumentSave(source, path, draft)
+  const entry = { path, name, folder: false, opens: true }
+  const href = body.isError ? undefined : source.download(entry)
+  // A link may lead to a file of another mount.
+  const real = body.data?.path ?? path
+  const { original, text } = draft
+  const allows = source.allows({ path: real, folder: false })
   return (
     <DocumentShell
       path={path}
       tools={tools}
       draft={draft}
       save={{
+        button:
+          original !== undefined && text !== undefined && path === real
+            ? saveButton?.(
+                draft,
+                busy,
+                allows.has("edit") ? () => void run(original, text) : undefined,
+              )
+            : undefined,
         label: t("files.save"),
         busy,
         run: (original, text) => void run(original, text),
       }}
-      notice={
-        !problem || draft.text === undefined ? undefined : problem === "changed" ? (
-          <p role="alert" className="text-sm text-warn-strong">
-            {t("files.changedMeanwhile")}
-          </p>
-        ) : (
-          <Problem problem={problem} />
-        )
-      }
+      notice={notice}
       actions={
         <>
           {href ? <DownloadTool href={href} name={name} /> : null}
@@ -231,7 +260,12 @@ export function PlainDocument({ source, path, tools, onDelete }: DocumentProps) 
         }
       >
         {(text) => (
-          <DocumentText path={path} text={text} readOnly={!allows.has("edit")} draft={draft} />
+          <DocumentText
+            path={path}
+            text={text}
+            readOnly={!allows.has("edit") && !(saveButton && path === real)}
+            draft={draft}
+          />
         )}
       </Contents>
     </DocumentShell>

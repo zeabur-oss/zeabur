@@ -201,10 +201,8 @@ fn pod_template_relations(
 /// The objects pod spec `spec` at field path `base` names, each with how and the field path: the
 /// `env` and `envFrom` of every container, volumes (also as projected volume sources) and
 /// `imagePullSecrets`.
-pub(crate) fn spec_references(
-    spec: &PodSpec,
-    base: &str,
-) -> Vec<(LocalObjectRef, RelationKind, String)> {
+#[must_use]
+pub fn spec_references(spec: &PodSpec, base: &str) -> Vec<(LocalObjectRef, RelationKind, String)> {
     let mut out = Vec::new();
     for container in containers(spec) {
         container_references(&container.path_in(base), container, &mut out);

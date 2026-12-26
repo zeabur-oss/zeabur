@@ -264,7 +264,7 @@ function hasReadinessCheck(service: Service): boolean {
 }
 
 export const isHealthy = (status: Status) => status.health === "ok" || status.health === "idle"
-export const needsAttention = (status: Status) =>
+export const needsAttention = (status: Pick<Status, "health">) =>
   status.health === "fail" || status.health === "warn"
 
 export const healthRank: Record<Health, number> = { fail: 0, warn: 1, progress: 2, ok: 3, idle: 4 }
@@ -323,6 +323,15 @@ export function domainsOf(network: Network, service: Service): Domain[] {
         service,
       })
   return [...seen.values()]
+}
+
+/** Its domains in the order to open them: a redirect shows another one, a wildcard opens nothing. */
+export function sitesOf(network: Network, service: Service): Domain[] {
+  const redirects = new Set(
+    routesOf(network, service).flatMap((route) => (route.redirects ?? []).map(({ host }) => host)),
+  )
+  const rank = ({ host }: Domain) => (host.includes("*") ? 2 : redirects.has(host) ? 1 : 0)
+  return domainsOf(network, service).toSorted((a, b) => rank(a) - rank(b))
 }
 
 export const hostUrl = (domain: Pick<Domain, "host" | "https">) =>

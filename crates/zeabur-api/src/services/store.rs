@@ -7,7 +7,7 @@ use futures_util::future::BoxFuture;
 use zeabur_core::problem::Status;
 use zeabur_kube::UserToken;
 
-use crate::services::proxy::{ZeaburProxy, detail};
+use crate::services::proxy::{ZeaburProxy, detail, has_no_store};
 use crate::settings::{StoreRead, store_text};
 
 /// What Zeabur Proxy serves of a store.
@@ -50,8 +50,9 @@ pub(crate) enum Source<'a> {
 pub(crate) enum Missed {
     /// Zeabur Proxy serves no such store: read the store directly.
     NoProxyBackend,
-    /// Zeabur Proxy could not reach the store, which may not be installed yet; its words.
-    ProxyBackendDown(String),
+    /// Zeabur Proxy could not reach the store: `404` when it is not installed, else that it did not
+    /// answer.
+    ProxyBackendDown(Status),
     /// Why: `404` when there is no store, a refusal with the right it needs, else that it did not
     /// answer.
     Failed(Status),
@@ -60,10 +61,8 @@ pub(crate) enum Missed {
 impl From<Missed> for Status {
     fn from(missed: Missed) -> Self {
         match missed {
-            Missed::Failed(status) => status,
-            Missed::NoProxyBackend | Missed::ProxyBackendDown(_) => {
-                Self::from_code(503, "Zeabur Proxy did not reach the store.")
-            }
+            Missed::Failed(status) | Missed::ProxyBackendDown(status) => status,
+            Missed::NoProxyBackend => Self::from_code(503, "Zeabur Proxy did not reach the store."),
         }
     }
 }
@@ -103,8 +102,14 @@ pub(crate) async fn fetch(source: Source<'_>, path: &str, encoded: &str) -> Resu
             match answer.status {
                 200 => String::from_utf8(answer.body)
                     .map_err(|error| Missed::Failed(Status::from_code(502, error.to_string()))),
+                404 if has_no_store(&answer.body) => Err(Missed::ProxyBackendDown(
+                    Status::from_code(404, detail(&answer.body)),
+                )),
                 404 => Err(Missed::NoProxyBackend),
-                502 => Err(Missed::ProxyBackendDown(detail(&answer.body))),
+                502 => Err(Missed::ProxyBackendDown(Status::from_code(
+                    503,
+                    detail(&answer.body),
+                ))),
                 403 => Err(Missed::Failed(proxy_refused(
                     backend,
                     project,
@@ -130,10 +135,8 @@ pub(crate) async fn read<'a, T>(
     };
     match read(source).await {
         Err(Missed::NoProxyBackend) => (read(direct).await, false),
-        Err(Missed::ProxyBackendDown(message)) => match read(direct).await {
-            Err(Missed::Failed(status)) if status.is_refusal() => {
-                (Err(Missed::Failed(Status::from_code(503, message))), true)
-            }
+        Err(Missed::ProxyBackendDown(down)) => match read(direct).await {
+            Err(Missed::Failed(status)) if status.is_refusal() => (Err(Missed::Failed(down)), true),
             other => (other, false),
         },
         other => (other, true),
