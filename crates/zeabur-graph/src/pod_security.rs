@@ -633,9 +633,10 @@ mod tests {
         let found = violations(&spec);
         let settings = found
             .iter()
-            .map(|v| match &v.setting.container {
-                Some(container) => format!("{container} {}", v.setting),
-                None => v.setting.to_string(),
+            .map(|v| {
+                let container = v.setting.container.iter().cloned();
+                let words: Vec<_> = container.chain([v.setting.to_string()]).collect();
+                words.join(" ")
             })
             .collect();
         (level(&found), settings)
