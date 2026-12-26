@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
+import { isUnread } from "@/api/client"
 import { clusterAlertsQuery, clusterGapsQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Unusable } from "@/components/refused"
@@ -66,9 +67,11 @@ const ATTENTION_SHOWN = 5
 
 /** The cluster's own problems, then its maintenance. */
 function useRows() {
-  const { problems, items, ...read } = useAttention()
+  const { problems, items, checked, ...read } = useAttention()
+  const gaps = useQuery(clusterGapsQuery)
   return {
     ...read,
+    checked: checked && !isUnread(gaps),
     rows: [
       ...problems.map((problem) => ({
         key: problem.id,
