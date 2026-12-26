@@ -356,18 +356,20 @@ function CopyDiagnosis({
 }
 
 /** The one step that removes `d`, as the page's main button: the change the server worked out, what
- * to hand to the person who must act, or the tab where it is done. Nothing when that tab is Logs,
- * which has a button of its own. */
+ * to hand to the person who must act, or the tab where it is done. */
 export function NextFix({
   d,
   project,
   service,
   route,
+  toLogs = null,
 }: {
   d: Diagnosis
   project: string
   service: Service
   route?: Schemas.RouteTraceView
+  /** The button that leads to the logs, for when they are where to go. */
+  toLogs?: ReactNode
 }) {
   const t = useT()
   const logs = useLogsReadable(project)
@@ -376,7 +378,7 @@ export function NextFix({
   if (fixLead(t, originOf(d).fixer))
     return <CopyDiagnosis d={d} service={service} project={project} primary size="default" />
   const action = diagnosisAction(d, logs)
-  if (action.tab === "logs") return null
+  if (action.tab === "logs") return toLogs
   return (
     <Link {...actionLink(project, service, action)} className={buttonVariants(nextStep)}>
       {t(action.label)}

@@ -4,6 +4,7 @@ import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
+import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, CopyButton, More } from "@/components/bits"
@@ -109,6 +110,7 @@ function Standing({
   troubled,
   project,
   database,
+  onTab,
 }: Shown & {
   /** The workload under the database with something wrong. */
   troubled?: Service
@@ -121,7 +123,15 @@ function Standing({
     <OverviewState
       since={cause ? <Why cause={cause} onMore={() => setOpened(cause)} /> : said}
       actions={
-        cause && troubled ? <NextFix d={cause} project={project} service={troubled} /> : undefined
+        cause && troubled ? (
+          <NextStep
+            project={project}
+            database={database}
+            cause={cause}
+            troubled={troubled}
+            onTab={onTab}
+          />
+        ) : undefined
       }
     >
       <Beside problems={beside} onOpen={setOpened} />
@@ -136,6 +146,21 @@ function Standing({
       ) : null}
     </OverviewState>
   )
+}
+
+/** The step that removes the cause; the logs, where that is where to look. */
+function NextStep({
+  project,
+  cause,
+  troubled,
+  onTab,
+}: Shown & { cause: Schemas.Diagnosis; troubled: Service }) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  const toLogs = logs ? (
+    <Button onClick={() => onTab("logs")}>{t("deployments.seeLogs")}</Button>
+  ) : null
+  return <NextFix d={cause} project={project} service={troubled} toLogs={toLogs} />
 }
 
 /** What explains a state that is not fine, and what is wrong beside it. */

@@ -292,10 +292,20 @@ function FixActions({
   const route = routeOf(cause, routes)
   const planned = hasPlannedFix(cause, route)
   const goBack = planned ? undefined : (undo ?? heldRollback(said, rollout))
-  // Where the cause is in the logs and there is nothing to change, they are the next step.
-  if (cause.remedy === "readLogs" && !planned && !goBack && !service.schedule)
-    return <LogsButton project={project} cause={cause} onTab={onTab} look={nextStep} />
-  if (!goBack) return <NextFix d={cause} project={project} service={service} route={route} />
+  if (!goBack)
+    return (
+      <NextFix
+        d={cause}
+        project={project}
+        service={service}
+        route={route}
+        toLogs={
+          service.schedule ? null : (
+            <LogsButton project={project} cause={cause} onTab={onTab} look={nextStep} />
+          )
+        }
+      />
+    )
   if (inBar) return null
   return <RollBack project={project} service={service} plan={goBack} look={nextStep} />
 }
