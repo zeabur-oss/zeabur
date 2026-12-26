@@ -11,7 +11,7 @@ Zeabur OSS v0.4.0 reads Zeabur Catalog v4. Three things need a step by hand, and
 | [SeaweedFS](#seaweedfs) with the setting **All projects** off and no project chosen | After you upgrade Zeabur OSS, before you update SeaweedFS |
 | [Your own copy of Zeabur Catalog](#your-own-catalog) | Together with the upgrade of Zeabur OSS |
 
-You need `kubectl` and `helm` with cluster administrator rights, in `bash` or `zsh`. To update Velero without the interface, you also need `zeaburctl` of the same version as Zeabur OSS.
+You need `kubectl` and `helm` with cluster administrator rights, in `bash` or `zsh`. To update Velero or SeaweedFS without the interface, you also need `zeaburctl` of the same version as Zeabur OSS.
 
 Run the commands of one section in order and in the same shell, because later ones use what earlier ones define. Go on only when the check of a step holds. No command prints a key.
 
@@ -143,7 +143,7 @@ recheck
 
 If it says `Unavailable`, the message names the cause:
 
-- **`AccessDenied` or `InvalidAccessKeyId`:** the keys are wrong. Create the Secret from a file, as in [Copy the keys](#copy-the-keys).
+- **`AccessDenied`, `InvalidAccessKeyId` or `SignatureDoesNotMatch`:** the keys are wrong. Create the Secret from a file, as in [Copy the keys](#copy-the-keys).
 - **`x509`:** the CA is wrong.
 - **`NoSuchBucket`:** compare the bucket with the one in `location-before.yaml`.
 
@@ -192,7 +192,7 @@ kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/compone
 `kubectl apply` prints one line, `helmchart.helm.cattle.io/velero serverside-applied`.
 
 <Callout type="warn">
-Keep `-l catalog.zeabur.com/component=velero`. The file also has a `velero-backup-key` with a placeholder in it. Without the label, the command replaces your key with the placeholder, and Velero can't read your backups any more.
+Keep `-l catalog.zeabur.com/component=velero`. It limits the command to the `HelmChart`, so it can't overwrite `velero-backup-key`. Without that key, Velero can't read your backups.
 </Callout>
 
 Then wait for the update:
@@ -202,10 +202,12 @@ for i in $(seq 60); do sleep 5; [ "$(helm get all velero -n velero --template '{
 helm status velero -n velero | grep '^STATUS'
 kubectl -n velero rollout status deployment/velero --timeout=180s
 recheck
+helm get all velero -n velero --template 'useSecret={{.Release.Config.credentials.useSecret}}{{"\n"}}'
 ```
 
-**Check:** the status is `deployed`, the rollout succeeds, and `recheck` says `Available` with a later time than before.
+**Check:** the status is `deployed`, the rollout succeeds, `recheck` says `Available` with a later time than before, and the last line is `useSecret=false`.
 
+- **The last line is `useSecret=true`:** the update didn't run. Make sure that `kubectl apply` printed its line.
 - **`kubectl apply` reports a conflict:** another tool set that field. Find out which one before you change anything.
 - **The status stays `failed`:** see why with `kubectl -n kube-system logs job/helm-install-velero --tail=30`.
 - **The key was replaced:** put it back with `kubectl replace --force -f backup-key.yaml`. Then check that its length is `44` again, as in [Save what is there](#save-what-is-there).
@@ -344,7 +346,31 @@ If the arguments haven't changed, see why with `kubectl -n kube-system logs job/
 
 ### Update SeaweedFS
 
-Open **Cluster** → **Components** and update SeaweedFS there. Your projects stay.
+Open **Cluster** → **Components** and update SeaweedFS there. Your projects stay. To do it without the interface, use `zeaburctl`:
+
+```sh
+was=$(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}}')
+zeaburctl components export seaweedfs-operator > seaweedfs.yaml
+kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml
+```
+
+`kubectl apply` prints one line, `helmchart.helm.cattle.io/seaweedfs-operator serverside-applied`. Then wait for the update:
+
+```sh
+want=$(kubectl create --dry-run=client -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml -o jsonpath='{.spec.version}')
+release() { helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}} {{.Release.Chart.Metadata.Version}} {{.Release.Info.Status}}'; }
+for i in $(seq 60); do sleep 5; case $(release) in "$was "*) ;; *" $want deployed") break ;; esac; done
+kubectl -n seaweedfs-operator rollout status deployment/seaweedfs-operator --timeout=180s
+echo "before: $was; wanted chart: $want; now: $(release)"
+kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}'
+kubectl get rolebindings -A | grep seaweedfs-operator
+```
+
+**Check:** `now` shows the wanted chart version and `deployed`, `--watch-namespaces` names your projects, and each project has a RoleBinding. If you chose all projects, there is no `--watch-namespaces`, and no RoleBinding in the projects.
+
+- **`now` starts with the same number as `before`:** nothing changed. If the chart version is already the wanted one, there was nothing to update. Otherwise, make sure that `kubectl apply` printed its line, and read `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30`.
+- **The status is `failed`:** read the same log. The operator from before the update keeps running.
+- **`kubectl apply` reports a conflict:** another tool set that field. Find out which one before you change anything.
 
 </Step>
 </Steps>

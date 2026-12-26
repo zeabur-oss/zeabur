@@ -11,11 +11,11 @@ Zeabur 开源版 v0.4.0 改用 Zeabur Catalog v4。有三种情况需要手动�
 | [SeaweedFS](#seaweedfs) 关闭了**所有项目**选项，又没有选择任何项目 | 升级 Zeabur 开源版之后、更新 SeaweedFS 之前 |
 | [自己托管 Zeabur Catalog](#自己托管的-catalog) | 和升级 Zeabur 开源版一起做 |
 
-你需要 `kubectl`、`helm` 和集群管理员权限，并在 `bash` 或 `zsh` 中运行。如果不想用界面更新 Velero，还需要和 Zeabur 开源版同一版本的 `zeaburctl`。
+你需要 `kubectl`、`helm` 和集群管理员权限，并在 `bash` 或 `zsh` 中运行。如果不想用界面更新 Velero 或 SeaweedFS，还需要和 Zeabur 开源版同一版本的 `zeaburctl`。
 
 同一节的命令请在同一个终端里依次运行，因为后面的命令会用到前面定义的内容。每一步的检查都符合，再继续下一步。这些命令都不会输出密钥。
 
-这些步骤适用于由 Zeabur 开源版安装的组件。如果组件是用 Flux、Argo CD 或你自己的 `helm install` 安装的，请在那里更改同样的值。
+这些步骤适用于由 Zeabur 开源版安装的组件。如果组件是用 Flux、Argo CD 或你自己的 `helm install` 安装的，请在那里修改同样的值。
 
 ## Velero
 
@@ -143,7 +143,7 @@ recheck
 
 如果显示 `Unavailable`，后面的信息会写出原因：
 
-- **`AccessDenied` 或 `InvalidAccessKeyId`**：密钥不对。请按[复制密钥](#复制密钥)中的方法，用文件重新创建 Secret。
+- **`AccessDenied`、`InvalidAccessKeyId` 或 `SignatureDoesNotMatch`**：密钥不对。请按[复制密钥](#复制密钥)中的方法，用文件重新创建 Secret。
 - **`x509`**：CA 不对。
 - **`NoSuchBucket`**：和 `location-before.yaml` 里的存储桶对比。
 
@@ -192,7 +192,7 @@ kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/compone
 `kubectl apply` 只会输出一行 `helmchart.helm.cattle.io/velero serverside-applied`。
 
 <Callout type="warn">
-请保留 `-l catalog.zeabur.com/component=velero`。文件里还有一个只填了占位文字的 `velero-backup-key`。少了这个标签，你的密钥会被占位文字替换，Velero 就无法读取你的备份。
+请保留 `-l catalog.zeabur.com/component=velero`。加上这个标签，命令就只会应用 `HelmChart`，不会覆盖 `velero-backup-key`。没有这个密钥，Velero 就无法读取你的备份。
 </Callout>
 
 接着等更新完成：
@@ -202,10 +202,12 @@ for i in $(seq 60); do sleep 5; [ "$(helm get all velero -n velero --template '{
 helm status velero -n velero | grep '^STATUS'
 kubectl -n velero rollout status deployment/velero --timeout=180s
 recheck
+helm get all velero -n velero --template 'useSecret={{.Release.Config.credentials.useSecret}}{{"\n"}}'
 ```
 
-**检查**：状态是 `deployed`，副本更新成功，`recheck` 也显示 `Available`，并且时间比之前晚。
+**检查**：状态是 `deployed`，副本更新成功，`recheck` 显示 `Available`，并且时间比之前晚，最后一行是 `useSecret=false`。
 
+- **最后一行是 `useSecret=true`**：更新没有运行。先确认 `kubectl apply` 输出了那一行。
 - **`kubectl apply` 报告冲突**：这个字段是其他工具设置的。先查清是哪个工具，再决定怎么改。
 - **状态一直是 `failed`**：用 `kubectl -n kube-system logs job/helm-install-velero --tail=30` 查看原因。
 - **密钥被替换了**：用 `kubectl replace --force -f backup-key.yaml` 放回去，再按[保存当前的内容](#保存当前的内容)确认长度是 `44`。
@@ -344,7 +346,31 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 
 ### 更新 SeaweedFS
 
-打开**集群** → **组件**更新 SeaweedFS，你选择的项目会保留下来。
+打开**集群** → **组件**更新 SeaweedFS，你选择的项目会保留下来。如果不想用界面，改用 `zeaburctl`：
+
+```sh
+was=$(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}}')
+zeaburctl components export seaweedfs-operator > seaweedfs.yaml
+kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml
+```
+
+`kubectl apply` 只会输出一行 `helmchart.helm.cattle.io/seaweedfs-operator serverside-applied`。接着等更新完成：
+
+```sh
+want=$(kubectl create --dry-run=client -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml -o jsonpath='{.spec.version}')
+release() { helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}} {{.Release.Chart.Metadata.Version}} {{.Release.Info.Status}}'; }
+for i in $(seq 60); do sleep 5; case $(release) in "$was "*) ;; *" $want deployed") break ;; esac; done
+kubectl -n seaweedfs-operator rollout status deployment/seaweedfs-operator --timeout=180s
+echo "before: $was; wanted chart: $want; now: $(release)"
+kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}'
+kubectl get rolebindings -A | grep seaweedfs-operator
+```
+
+**检查**：`now` 显示目标 chart 版本和 `deployed`，`--watch-namespaces` 列出你选择的项目，每个项目也都有一个 RoleBinding。如果选择的是所有项目，就不会有 `--watch-namespaces`，各项目里也不会有 RoleBinding。
+
+- **`now` 开头的数字和 `before` 一样**：什么都没有变。如果 chart 已经是目标版本，就不需要更新。如果不是，先确认 `kubectl apply` 输出了那一行，再用 `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30` 查看原因。
+- **状态是 `failed`**：用同一条命令查看原因。更新前的 SeaweedFS Operator 会继续运行。
+- **`kubectl apply` 报告冲突**：这个字段是其他工具设置的。先查清是哪个工具，再决定怎么改。
 
 </Step>
 </Steps>

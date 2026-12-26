@@ -11,11 +11,11 @@ Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。有三種情況要自己動�
 | [SeaweedFS](#seaweedfs) 關閉了**所有專案**選項，又沒有選任何專案 | 升級 Zeabur 開源版之後、更新 SeaweedFS 之前 |
 | [自己架設 Zeabur Catalog](#自己架設的-catalog) | 和升級 Zeabur 開源版一起做 |
 
-你需要 `kubectl`、`helm` 和叢集管理員的權限，並在 `bash` 或 `zsh` 裡執行。不想用介面更新 Velero 的話，還需要和 Zeabur 開源版同一版的 `zeaburctl`。
+你需要 `kubectl`、`helm` 和叢集管理員的權限，並在 `bash` 或 `zsh` 裡執行。不想用介面更新 Velero 或 SeaweedFS 的話，還需要和 Zeabur 開源版同一版的 `zeaburctl`。
 
 同一節的指令請在同一個終端機裡依序執行，因為後面的指令會用到前面定義的內容。每一步的檢查都符合，才繼續下一步。這些指令都不會印出金鑰。
 
-這些步驟適用於由 Zeabur 開源版安裝的元件。如果元件是用 Flux、Argo CD 或你自己的 `helm install` 安裝的，請在那裡更改同樣的值。
+這些步驟適用於由 Zeabur 開源版安裝的元件。如果元件是用 Flux、Argo CD 或你自己的 `helm install` 安裝的，請在那裡修改同樣的值。
 
 ## Velero
 
@@ -143,7 +143,7 @@ recheck
 
 如果顯示 `Unavailable`，後面的訊息會寫出原因：
 
-- **`AccessDenied` 或 `InvalidAccessKeyId`**：金鑰不對。請照[複製金鑰](#複製金鑰)的方法，用檔案重新建立 Secret。
+- **`AccessDenied`、`InvalidAccessKeyId` 或 `SignatureDoesNotMatch`**：金鑰不對。請照[複製金鑰](#複製金鑰)的方法，用檔案重新建立 Secret。
 - **`x509`**：CA 不對。
 - **`NoSuchBucket`**：和 `location-before.yaml` 裡的儲存貯體比對。
 
@@ -192,7 +192,7 @@ kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/compone
 `kubectl apply` 只會印出一行 `helmchart.helm.cattle.io/velero serverside-applied`。
 
 <Callout type="warn">
-請保留 `-l catalog.zeabur.com/component=velero`。檔案裡還有一個只填了佔位文字的 `velero-backup-key`。少了這個標籤，你的金鑰會被佔位文字取代，Velero 就讀不了你的備份。
+請保留 `-l catalog.zeabur.com/component=velero`。加上這個標籤，指令就只會套用 `HelmChart`，不會覆寫 `velero-backup-key`。少了這把金鑰，Velero 就無法讀取你的備份。
 </Callout>
 
 接著等更新完成：
@@ -202,10 +202,12 @@ for i in $(seq 60); do sleep 5; [ "$(helm get all velero -n velero --template '{
 helm status velero -n velero | grep '^STATUS'
 kubectl -n velero rollout status deployment/velero --timeout=180s
 recheck
+helm get all velero -n velero --template 'useSecret={{.Release.Config.credentials.useSecret}}{{"\n"}}'
 ```
 
-**檢查**：狀態是 `deployed`，副本更新成功，`recheck` 也顯示 `Available`，而且時間比之前晚。
+**檢查**：狀態是 `deployed`，副本更新成功，`recheck` 顯示 `Available`，而且時間比之前晚，最後一行是 `useSecret=false`。
 
+- **最後一行是 `useSecret=true`**：更新沒有執行。先確認 `kubectl apply` 有印出那一行。
 - **`kubectl apply` 回報衝突**：這個欄位是其他工具設定的。先查出是哪個工具，再決定怎麼改。
 - **狀態一直是 `failed`**：用 `kubectl -n kube-system logs job/helm-install-velero --tail=30` 看原因。
 - **金鑰被取代了**：用 `kubectl replace --force -f backup-key.yaml` 放回去，再照[保存目前的內容](#保存目前的內容)確認長度是 `44`。
@@ -249,7 +251,7 @@ kubectl -n velero get backups.velero.io/after-v4 restores.velero.io/check-v4 -o 
 kubectl -n velero logs deployment/velero --tail=50
 ```
 
-如果只有舊的備份讀不了，先把 `velero-backup-key` 和你保存的那一份比對，再做其他處理。
+如果只有舊的備份無法讀取，先把 `velero-backup-key` 和你保存的那一份比對，再做其他處理。
 
 要還原整個專案，見[從備份還原](../cluster/backups.mdx#從備份還原)。
 
@@ -344,7 +346,31 @@ kubectl get rolebindings -A | grep seaweedfs-operator
 
 ### 更新 SeaweedFS
 
-打開**叢集** → **元件**更新 SeaweedFS，你選的專案會保留下來。
+打開**叢集** → **元件**更新 SeaweedFS，你選的專案會保留下來。不想用介面的話，改用 `zeaburctl`：
+
+```sh
+was=$(helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}}')
+zeaburctl components export seaweedfs-operator > seaweedfs.yaml
+kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml
+```
+
+`kubectl apply` 只會印出一行 `helmchart.helm.cattle.io/seaweedfs-operator serverside-applied`。接著等更新完成：
+
+```sh
+want=$(kubectl create --dry-run=client -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml -o jsonpath='{.spec.version}')
+release() { helm get all seaweedfs-operator -n seaweedfs-operator --template '{{.Release.Version}} {{.Release.Chart.Metadata.Version}} {{.Release.Info.Status}}'; }
+for i in $(seq 60); do sleep 5; case $(release) in "$was "*) ;; *" $want deployed") break ;; esac; done
+kubectl -n seaweedfs-operator rollout status deployment/seaweedfs-operator --timeout=180s
+echo "before: $was; wanted chart: $want; now: $(release)"
+kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}'
+kubectl get rolebindings -A | grep seaweedfs-operator
+```
+
+**檢查**：`now` 顯示目標的 chart 版本和 `deployed`，`--watch-namespaces` 列出你選的專案，每個專案也都有一個 RoleBinding。如果選的是所有專案，就不會有 `--watch-namespaces`，各專案裡也不會有 RoleBinding。
+
+- **`now` 開頭的數字和 `before` 一樣**：什麼都沒有變。如果 chart 已經是目標版本，就不需要更新。不是的話，先確認 `kubectl apply` 有印出那一行，再用 `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30` 看原因。
+- **狀態是 `failed`**：用同一個指令看原因。更新前的 SeaweedFS Operator 會繼續執行。
+- **`kubectl apply` 回報衝突**：這個欄位是其他工具設定的。先查出是哪個工具，再決定怎麼改。
 
 </Step>
 </Steps>
