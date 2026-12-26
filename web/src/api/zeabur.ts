@@ -15401,7 +15401,7 @@ export type ServiceVulnerabilities = {
   scannedAt?: string | null
   /** The secrets in the images' files, the most serious first. */
   secrets: TrivySecret[]
-  /** The containers that no report covers, so their vulnerabilities are not known. */
+  /** The containers whose image has no report yet, so their vulnerabilities are not known. */
   unscanned: string[]
   /** The known vulnerabilities, the most serious first. */
   vulnerabilities: TrivyVulnerability[]

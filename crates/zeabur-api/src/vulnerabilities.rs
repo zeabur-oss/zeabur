@@ -6,28 +6,33 @@
 //! reports of the opened service are read whole.
 
 use std::cmp::Reverse;
+use std::collections::BTreeMap;
 
 use futures_util::{StreamExt, TryStreamExt};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
+use zeabur_kube::k8s_openapi::Metadata;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::api::batch::v1::{CronJob, Job};
 use zeabur_kube::k8s_openapi::api::core::v1::PodSpec;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_model::table::Table;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Read;
+use zeabur_modules::trivy_operator::crd::{ExposedSecretReport, VulnerabilityReport};
 use zeabur_modules::trivy_operator::{
-    self as trivy, CONTAINER, CurrentReplicaSets, EXPOSED_SECRET_REPORTS, REPLICA_SETS, Secret,
+    self as trivy, CONTAINER, Current, EXPOSED_SECRET_REPORTS, REPLICA_SETS, ScannedImage, Secret,
     VULNERABILITY_REPORTS, Vulnerability,
 };
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
+use crate::problems::allowed;
 use crate::projects::not_found;
 
 /// How many reports of a service are read at once.
@@ -46,7 +51,7 @@ pub struct ServiceVulnerabilities {
     /// When its images were last scanned; absent while the first scan has not finished.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scanned_at: Option<Timestamp>,
-    /// The containers that no report covers, so their vulnerabilities are not known.
+    /// The containers whose image has no report yet, so their vulnerabilities are not known.
     pub unscanned: Vec<String>,
     /// Every container has a report and all of them were read. Only then does an empty list mean
     /// that nothing was found.
@@ -59,11 +64,11 @@ pub struct ServiceVulnerabilities {
     pub errors: Vec<Status>,
 }
 
-/// The tables of both report kinds, and which `ReplicaSet` each Deployment uses.
+/// The tables of both report kinds, and what the workloads run now.
 pub(crate) struct Reports {
     pub(crate) vulnerabilities: Table,
     pub(crate) secrets: Table,
-    pub(crate) current: CurrentReplicaSets,
+    pub(crate) current: Current,
     pub(crate) errors: Vec<Status>,
 }
 
@@ -86,6 +91,9 @@ fn or_status<T>(
 impl Reports {
     /// Reads them in `namespace`, or in every one. The inner error is why the vulnerability reports
     /// were not read; without them there is nothing to say.
+    ///
+    /// The images are only read for every namespace: one service's are compared with its whole
+    /// reports.
     pub(crate) async fn read(
         cluster: &dyn Cluster,
         namespace: Option<&str>,
@@ -111,13 +119,89 @@ impl Reports {
         let replica_sets = or_status(&REPLICA_SETS, namespace, replica_sets)?
             .map_err(|status| errors.push(status))
             .unwrap_or_default();
+        let images = match namespace {
+            Some(_) => BTreeMap::new(),
+            None => images(cluster, &mut errors).await?,
+        };
         Ok(Ok(Self {
             vulnerabilities,
             secrets,
-            current: trivy::current_replica_sets(&replica_sets),
+            current: Current::new(&replica_sets, images),
             errors,
         }))
     }
+}
+
+/// The images of the workloads whose reports are overwritten after a new image, by namespace. A
+/// kind that may not be listed is added to `errors`.
+async fn images(
+    cluster: &dyn Cluster,
+    errors: &mut Vec<Status>,
+) -> Result<BTreeMap<(String, WorkloadRef), Vec<String>>, ApiError> {
+    let (stateful_sets, daemon_sets, cron_jobs) = tokio::join!(
+        cluster.list::<StatefulSet>(None),
+        cluster.list::<DaemonSet>(None),
+        cluster.list::<CronJob>(None),
+    );
+    let denied = |kind| resource_of(kind).listed_in(None);
+    let stateful_sets = allowed(stateful_sets, denied(WorkloadKind::StatefulSet), errors)?;
+    let daemon_sets = allowed(daemon_sets, denied(WorkloadKind::DaemonSet), errors)?;
+    let cron_jobs = allowed(cron_jobs, denied(WorkloadKind::CronJob), errors)?;
+
+    let mut images = BTreeMap::new();
+    images.extend(images_of(
+        WorkloadKind::StatefulSet,
+        stateful_sets,
+        pods_of_stateful_set,
+    ));
+    images.extend(images_of(
+        WorkloadKind::DaemonSet,
+        daemon_sets,
+        pods_of_daemon_set,
+    ));
+    images.extend(images_of(
+        WorkloadKind::CronJob,
+        cron_jobs,
+        pods_of_cron_job,
+    ));
+    Ok(images)
+}
+
+/// The images of each of these `workloads`.
+fn images_of<K: Metadata<Ty = ObjectMeta>>(
+    kind: WorkloadKind,
+    workloads: Vec<K>,
+    pods: fn(K) -> Option<PodSpec>,
+) -> impl Iterator<Item = ((String, WorkloadRef), Vec<String>)> {
+    workloads.into_iter().filter_map(move |workload| {
+        let ObjectMeta {
+            namespace, name, ..
+        } = workload.metadata().clone();
+        let images = containers_of(pods(workload)).into_iter();
+        let images = images.map(|(_, image)| image).collect();
+        Some(((namespace?, WorkloadRef { kind, name: name? }), images))
+    })
+}
+
+fn pods_of_stateful_set(w: StatefulSet) -> Option<PodSpec> {
+    w.spec?.template.spec
+}
+
+fn pods_of_daemon_set(w: DaemonSet) -> Option<PodSpec> {
+    w.spec?.template.spec
+}
+
+fn pods_of_cron_job(w: CronJob) -> Option<PodSpec> {
+    w.spec?.job_template.spec?.template.spec
+}
+
+/// The name and the image of each container, the init containers included.
+fn containers_of(pods: Option<PodSpec>) -> Vec<(String, String)> {
+    let pods = pods.unwrap_or_default();
+    let all = pods.init_containers.into_iter().flatten();
+    all.chain(pods.containers)
+        .map(|c| (c.name, c.image.unwrap_or_default()))
+        .collect()
 }
 
 fn resource_of(kind: WorkloadKind) -> ResourceRef {
@@ -130,36 +214,32 @@ fn resource_of(kind: WorkloadKind) -> ResourceRef {
     }
 }
 
-/// The containers of `workload`, its init containers included; `None` when it does not exist.
+/// The name and the image of each container of `workload`, its init containers included; `None`
+/// when it does not exist.
 async fn containers(
     cluster: &dyn Cluster,
     namespace: &str,
     WorkloadRef { kind, name }: &WorkloadRef,
-) -> Result<Option<Vec<String>>, ClusterError> {
-    fn named<K>(found: Option<K>, spec: impl Fn(K) -> Option<PodSpec>) -> Option<Vec<String>> {
-        let spec = spec(found?).unwrap_or_default();
-        let all = spec.init_containers.into_iter().flatten();
-        Some(all.chain(spec.containers).map(|c| c.name).collect())
+) -> Result<Option<Vec<(String, String)>>, ClusterError> {
+    fn named<K>(
+        found: Option<K>,
+        pods: impl Fn(K) -> Option<PodSpec>,
+    ) -> Option<Vec<(String, String)>> {
+        found.map(|workload| containers_of(pods(workload)))
     }
+    let namespace = Some(namespace);
     Ok(match kind {
-        WorkloadKind::Deployment => named(
-            cluster.find(Some(namespace), name).await?,
-            |w: Deployment| w.spec?.template.spec,
-        ),
-        WorkloadKind::StatefulSet => named(
-            cluster.find(Some(namespace), name).await?,
-            |w: StatefulSet| w.spec?.template.spec,
-        ),
-        WorkloadKind::DaemonSet => named(
-            cluster.find(Some(namespace), name).await?,
-            |w: DaemonSet| w.spec?.template.spec,
-        ),
-        WorkloadKind::Job => named(cluster.find(Some(namespace), name).await?, |w: Job| {
+        WorkloadKind::Deployment => named(cluster.find(namespace, name).await?, |w: Deployment| {
             w.spec?.template.spec
         }),
-        WorkloadKind::CronJob => named(cluster.find(Some(namespace), name).await?, |w: CronJob| {
-            w.spec?.job_template.spec?.template.spec
+        WorkloadKind::StatefulSet => {
+            named(cluster.find(namespace, name).await?, pods_of_stateful_set)
+        }
+        WorkloadKind::DaemonSet => named(cluster.find(namespace, name).await?, pods_of_daemon_set),
+        WorkloadKind::Job => named(cluster.find(namespace, name).await?, |w: Job| {
+            w.spec?.template.spec
         }),
+        WorkloadKind::CronJob => named(cluster.find(namespace, name).await?, pods_of_cron_job),
     })
 }
 
@@ -234,17 +314,28 @@ pub(crate) async fn service(
     };
     let workload = WorkloadRef { kind, name };
     answer.errors = reports.errors;
-    answer.unscanned = match containers(cluster, &project, &workload).await {
-        Ok(Some(names)) => names,
+    let containers = match containers(cluster, &project, &workload).await {
+        Ok(Some(containers)) => Some(containers),
         Ok(None) => return Err(not_found(&project, kind.as_str(), &workload.name)),
         Err(error) => {
             let refusal = error
                 .into_unreadable(resource_of(kind).listed_in(Some(&project)))
                 .map_err(|e| ApiError::from(e.into_problem("vulnerabilities")))?;
             answer.errors.push(refusal.into());
-            Vec::new()
+            None
         }
     };
+    // Without the containers every report counts, and `errors` says that they are not known.
+    let runs = |container: &str, scanned: ScannedImage<'_>| {
+        let Some(containers) = &containers else {
+            return true;
+        };
+        containers
+            .iter()
+            .any(|(name, image)| name == container && scanned.is(image))
+    };
+    let names = containers.iter().flatten().map(|(name, _)| name.clone());
+    answer.unscanned = names.collect();
     let names = trivy::reports_of(&reports.vulnerabilities, &workload, &reports.current);
     for (container, report) in whole(
         cluster,
@@ -255,6 +346,10 @@ pub(crate) async fn service(
     )
     .await?
     {
+        let VulnerabilityReport { report: data } = &report;
+        if !runs(&container, ScannedImage::of(&data.registry, &data.artifact)) {
+            continue;
+        }
         answer.unscanned.retain(|name| *name != container);
         let (scanned_at, found) = trivy::vulnerabilities(&container, report);
         answer.scanned_at = answer.scanned_at.max(Some(scanned_at));
@@ -270,6 +365,10 @@ pub(crate) async fn service(
     )
     .await?
     {
+        let ExposedSecretReport { report: data } = &report;
+        if !runs(&container, ScannedImage::of(&data.registry, &data.artifact)) {
+            continue;
+        }
         answer.secrets.extend(trivy::secrets(&container, report));
     }
     answer.complete = answer.unscanned.is_empty() && answer.errors.is_empty();
