@@ -22,6 +22,7 @@ import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
+import { kindKey, visibleKinds, objectRows, type ObjectRow as Row } from "@/model/object-kinds"
 import { Back } from "@/routes/objects/back"
 import { CreateObject } from "@/routes/objects/services"
 import { OtherResources } from "@/routes/objects/other-resources"
@@ -34,30 +35,10 @@ const route = getRouteApi("/projects/$project/objects")
 
 type Kind = Schemas.ObjectKind
 
-type Row =
-  | {
-      type: "kind"
-      kind: Kind
-      key: string
-      count?: number
-      loading: boolean
-      refused: boolean
-    }
-  | { type: "object"; kind: Kind; object: Schemas.ObjectSummary }
-  | { type: "refused"; kind: Kind; refused: Schemas.Status }
-
 const HEAD = 40
 const ITEM = 34
 /** Estimates: a refusal row grows when its details open, and the list measures it. */
 const sizes: Record<Row["type"], number> = { kind: HEAD, object: ITEM, refused: 46 }
-
-/** As `unreadable` names a kind. */
-const resourceKey = (kind: Pick<Kind, "group" | "resource">) =>
-  kind.group ? `${kind.resource}.${kind.group}` : kind.resource
-
-/** As the API names a kind. */
-const kindKey = (kind: Pick<Kind, "group" | "resource">) =>
-  `${kind.group || "core"}/${kind.resource}`
 
 /** Every kind the cluster serves with what it holds: the usual ones first, then the pinned ones
  * and the rest as their answers come. */
@@ -132,19 +113,23 @@ export function KindsPage() {
               unread={unread}
               loading={loading}
               pins={pins}
-              scanning={scanning}
-              updated={updated}
-              refreshing={base.isFetching}
-              query={query}
-              onQuery={(value) => {
-                setQuery(value)
-                set({ q: value || undefined })
+              refresh={{
+                scanning,
+                updated,
+                refreshing: base.isFetching,
+                onRefresh: () => void refreshObjects(project),
               }}
-              generated={search.generated ?? false}
-              onGenerated={(value) => set({ generated: value || undefined })}
-              empty={search.empty ?? false}
-              onEmpty={(value) => set({ empty: value || undefined })}
-              onRefresh={() => void refreshObjects(project)}
+              filters={{
+                query,
+                onQuery: (value) => {
+                  setQuery(value)
+                  set({ q: value || undefined })
+                },
+                generated: search.generated ?? false,
+                onGenerated: (value) => set({ generated: value || undefined }),
+                empty: search.empty ?? false,
+                onEmpty: (value) => set({ empty: value || undefined }),
+              }}
               onOpen={(key) => set({ object: key })}
             />
           </>
@@ -178,22 +163,30 @@ function NoRows({
   )
 }
 
+interface ObjectFilters {
+  query: string
+  onQuery: (value: string) => void
+  generated: boolean
+  onGenerated: (value: boolean) => void
+  empty: boolean
+  onEmpty: (value: boolean) => void
+}
+
+interface RefreshProps {
+  scanning: boolean
+  updated?: string
+  refreshing: boolean
+  onRefresh: () => void
+}
+
 function ObjectList({
   kinds,
   unreadable,
   unread,
   loading,
   pins,
-  scanning,
-  updated,
-  refreshing,
-  query,
-  onQuery,
-  generated,
-  onGenerated,
-  empty,
-  onEmpty,
-  onRefresh,
+  filters,
+  refresh,
   onOpen,
 }: {
   kinds: Kind[]
@@ -202,52 +195,18 @@ function ObjectList({
   unread: Error | null | undefined
   loading: Set<string>
   pins: string[]
-  scanning: boolean
-  updated?: string
-  refreshing: boolean
-  query: string
-  onQuery: (value: string) => void
-  generated: boolean
-  onGenerated: (value: boolean) => void
-  empty: boolean
-  onEmpty: (value: boolean) => void
-  onRefresh: () => void
+  filters: ObjectFilters
+  refresh: RefreshProps
   onOpen: (key: string) => void
 }) {
   const t = useT()
   const scroller = useRef<HTMLDivElement>(null)
+  const { query, onQuery } = filters
   const needle = query.trim().toLowerCase()
-  const folded = kinds.filter((k) => k.generated)
-  const emptyKinds = kinds.filter((k) => k.listed && k.items.length === 0)
   const refusedBy = new Map(unreadable.map((u) => [resourceOf(u), u]))
-  const isPinned = (k: Kind) => pins.includes(kindKey(k))
-  const order = (k: Kind) => (isPinned(k) ? 0 : k.listed || refusedBy.has(resourceKey(k)) ? 1 : 2)
-  const shown = kinds
-    .filter((k) => isPinned(k) || generated || !k.generated)
-    .filter((k) => isPinned(k) || empty || !(k.listed && k.items.length === 0))
-    .toSorted((a, b) => order(a) - order(b) || a.kind.localeCompare(b.kind))
-  const rows: Row[] = []
-  for (const kind of shown) {
-    const key = kindKey(kind)
-    const kindMatches =
-      !needle ||
-      `${kind.kind} ${kindName(t, kind.kind)} ${kind.group}`.toLowerCase().includes(needle)
-    const matching = kind.items.filter((o) => kindMatches || o.name.toLowerCase().includes(needle))
-    if (!kindMatches && matching.length === 0) continue
-    const refused = refusedBy.get(resourceKey(kind))
-    rows.push({
-      type: "kind",
-      kind,
-      key,
-      count: kind.listed ? matching.length : undefined,
-      loading: loading.has(key),
-      refused: refused !== undefined,
-    })
-    if (refused) rows.push({ type: "refused", kind, refused })
-    for (const object of matching) rows.push({ type: "object", kind, object })
-  }
+  const shown = visibleKinds(kinds, pins, refusedBy, filters)
+  const rows = objectRows(shown, needle, (name) => kindName(t, name), loading, refusedBy)
   const placed = new Set(rows.flatMap((r) => (r.type === "refused" ? [resourceOf(r.refused)] : [])))
-  const total = kinds.reduce((n, k) => n + k.items.length, 0)
 
   // oxlint-disable-next-line react/incompatible-library -- the virtualizer returns new functions each render
   const virtualizer = useVirtualizer({
@@ -259,47 +218,7 @@ function ObjectList({
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <FilterBox
-          value={query}
-          onChange={onQuery}
-          label={t("objects.filter")}
-          className="sm:w-64"
-        />
-        <Toggle pressed={generated} onChange={onGenerated} hidden={folded.length === 0}>
-          {t("objects.generated")}
-          <span className="text-muted-foreground tabular-nums">{folded.length}</span>
-        </Toggle>
-        <Toggle pressed={empty} onChange={onEmpty} hidden={emptyKinds.length === 0}>
-          {t("objects.empty")}
-          <span className="text-muted-foreground tabular-nums">{emptyKinds.length}</span>
-        </Toggle>
-        {scanning ? (
-          <span className="type-meta text-muted-foreground">{t("objects.scanning")}</span>
-        ) : null}
-        <span className="ml-auto flex items-center gap-2 type-meta text-muted-foreground tabular-nums">
-          {t("objects.count", total)}
-          {updated ? (
-            <span className="ml-1">
-              <UpdatedAt at={Date.parse(updated)} />
-            </span>
-          ) : null}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={onRefresh}
-            disabled={refreshing}
-            aria-busy={refreshing}
-            aria-label={t("objects.refresh")}
-            title={t("objects.refresh")}
-          >
-            <ArrowClockwiseIcon
-              aria-hidden="true"
-              className={cn(refreshing && "motion-safe:animate-spin motion-reduce:animate-pulse")}
-            />
-          </Button>
-        </span>
-      </div>
+      <ObjectToolbar kinds={kinds} filters={filters} refresh={refresh} />
       <UnreadScan error={unread} />
       <RefusedSome errors={unreadable.filter((u) => !placed.has(resourceOf(u)))} />
       {rows.length === 0 ? (
@@ -327,44 +246,7 @@ function ObjectList({
                   className="absolute inset-x-0 top-0 translate-y-(--y)"
                   style={{ "--y": `${item.start}px` }}
                 >
-                  {row.type === "kind" ? (
-                    <KindRow row={row} pinned={pins.includes(row.key)} />
-                  ) : row.type === "refused" ? (
-                    <div className="border-b px-4 py-2">
-                      <Refused
-                        refusal="unreadable"
-                        what={t("refused.listThese")}
-                        missing={[permission("list", row.kind.resource, row.kind.group)]}
-                        line
-                      >
-                        <p className="font-mono text-xs text-muted-foreground">
-                          {row.refused.message}
-                        </p>
-                      </Refused>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpen(row.object.id.replace(/^projects\/[^/]+\/objects\//, ""))
-                      }
-                      className="flex h-8.5 w-full items-center gap-2 px-4 text-left text-sm focus-inset hover:bg-hover"
-                    >
-                      <CaretRightIcon
-                        className="size-3 shrink-0 text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                      <span className="min-w-0 flex-1 truncate font-mono text-xs" translate="no">
-                        {row.object.name}
-                      </span>
-                      {row.object.ownerKind ? (
-                        <span className="hidden type-meta text-muted-foreground sm:inline">
-                          {t("objects.owner", kindName(t, row.object.ownerKind))}
-                        </span>
-                      ) : null}
-                      <Ago iso={row.object.createdAt} className="type-meta text-muted-foreground" />
-                    </button>
-                  )}
+                  <ObjectListRow row={row} pins={pins} onOpen={onOpen} />
                 </div>
               )
             })}
@@ -372,6 +254,105 @@ function ObjectList({
         </div>
       )}
     </>
+  )
+}
+
+function ObjectListRow({
+  row,
+  pins,
+  onOpen,
+}: {
+  row: Row
+  pins: string[]
+  onOpen: (key: string) => void
+}) {
+  const t = useT()
+  if (row.type === "kind") return <KindRow row={row} pinned={pins.includes(row.key)} />
+  if (row.type === "refused")
+    return (
+      <div className="border-b px-4 py-2">
+        <Refused
+          refusal="unreadable"
+          what={t("refused.listThese")}
+          missing={[permission("list", row.kind.resource, row.kind.group)]}
+          line
+        >
+          <p className="font-mono text-xs text-muted-foreground">{row.refused.message}</p>
+        </Refused>
+      </div>
+    )
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(row.object.id.replace(/^projects\/[^/]+\/objects\//, ""))}
+      className="flex h-8.5 w-full items-center gap-2 px-4 text-left text-sm focus-inset hover:bg-hover"
+    >
+      <CaretRightIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate font-mono text-xs" translate="no">
+        {row.object.name}
+      </span>
+      {row.object.ownerKind ? (
+        <span className="hidden type-meta text-muted-foreground sm:inline">
+          {t("objects.owner", kindName(t, row.object.ownerKind))}
+        </span>
+      ) : null}
+      <Ago iso={row.object.createdAt} className="type-meta text-muted-foreground" />
+    </button>
+  )
+}
+
+function ObjectToolbar({
+  kinds,
+  filters,
+  refresh,
+}: {
+  kinds: Kind[]
+  filters: ObjectFilters
+  refresh: RefreshProps
+}) {
+  const t = useT()
+  const { query, onQuery, generated, onGenerated, empty, onEmpty } = filters
+  const { scanning, updated, refreshing, onRefresh } = refresh
+  const total = kinds.reduce((n, k) => n + k.items.length, 0)
+  const folded = kinds.filter((k) => k.generated)
+  const emptyKinds = kinds.filter((k) => k.listed && k.items.length === 0)
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <FilterBox value={query} onChange={onQuery} label={t("objects.filter")} className="sm:w-64" />
+      <Toggle pressed={generated} onChange={onGenerated} hidden={folded.length === 0}>
+        {t("objects.generated")}
+        <span className="text-muted-foreground tabular-nums">{folded.length}</span>
+      </Toggle>
+      <Toggle pressed={empty} onChange={onEmpty} hidden={emptyKinds.length === 0}>
+        {t("objects.empty")}
+        <span className="text-muted-foreground tabular-nums">{emptyKinds.length}</span>
+      </Toggle>
+      {scanning ? (
+        <span className="type-meta text-muted-foreground">{t("objects.scanning")}</span>
+      ) : null}
+      <span className="ml-auto flex items-center gap-2 type-meta text-muted-foreground tabular-nums">
+        {t("objects.count", total)}
+        {updated ? (
+          <span className="ml-1">
+            <UpdatedAt at={Date.parse(updated)} />
+          </span>
+        ) : null}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onRefresh}
+          disabled={refreshing}
+          aria-busy={refreshing}
+          aria-label={t("objects.refresh")}
+          title={t("objects.refresh")}
+        >
+          <ArrowClockwiseIcon
+            aria-hidden="true"
+            className={cn(refreshing && "motion-safe:animate-spin motion-reduce:animate-pulse")}
+          />
+        </Button>
+      </span>
+    </div>
   )
 }
 
@@ -439,27 +420,33 @@ function KindRow({ row, pinned }: { row: Extract<Row, { type: "kind" }>; pinned:
             ? t("objects.denied")
             : row.loading
               ? t("common.loading")
-              : row.count !== undefined
-                ? row.count
-                : null}
+              : row.count}
       </span>
-      <button
-        type="button"
-        aria-pressed={pinned}
-        aria-label={pinned ? t("objects.unpin", plain) : t("objects.pin", plain)}
-        title={pinned ? t("objects.unpin", plain) : t("objects.pin", plain)}
-        onClick={() => togglePinnedKind(row.key)}
-        className={cn(
-          "-mr-1 rounded p-1 hover:bg-muted",
-          pinned ? "text-foreground" : "text-muted-foreground/60",
-        )}
-      >
-        {pinned ? (
-          <PushPinFillIcon className="size-3.5" aria-hidden="true" />
-        ) : (
-          <PushPinIcon className="size-3.5" aria-hidden="true" />
-        )}
-      </button>
+      <PinKind pinned={pinned} plain={plain} kindKey={row.key} />
     </div>
+  )
+}
+
+function PinKind({ pinned, plain, kindKey }: { pinned: boolean; plain: string; kindKey: string }) {
+  const t = useT()
+  const label = pinned ? t("objects.unpin", plain) : t("objects.pin", plain)
+  return (
+    <button
+      type="button"
+      aria-pressed={pinned}
+      aria-label={label}
+      title={label}
+      onClick={() => togglePinnedKind(kindKey)}
+      className={cn(
+        "-mr-1 rounded p-1 hover:bg-muted",
+        pinned ? "text-foreground" : "text-muted-foreground/60",
+      )}
+    >
+      {pinned ? (
+        <PushPinFillIcon className="size-3.5" aria-hidden="true" />
+      ) : (
+        <PushPinIcon className="size-3.5" aria-hidden="true" />
+      )}
+    </button>
   )
 }

@@ -122,23 +122,17 @@ export function CreatePage() {
         </PageColumn>
       </header>
       <PageColumn gap="sm" className="mb-20">
-        <div className="flex flex-wrap items-center gap-2">
-          <Templates
-            creatable={kinds}
-            onAdd={(kind) => {
-              const next = appended(text, templateOf(kind))
-              editor.current?.replace(next)
-              setText(next)
-              window.setTimeout(() => jump(next.split("\n").length - 1), 0)
-            }}
-          />
-          {isUnread(creatable) ? (
-            <span className="type-meta text-secondary">{t("create.examplesUnread")}</span>
-          ) : null}
-          <span className="ml-auto type-meta text-muted-foreground tabular-nums">
-            {t("create.documents", docs.length)}
-          </span>
-        </div>
+        <DocumentToolbar
+          kinds={kinds}
+          unread={isUnread(creatable)}
+          count={docs.length}
+          onAdd={(kind) => {
+            const next = appended(text, templateOf(kind))
+            editor.current?.replace(next)
+            setText(next)
+            window.setTimeout(() => jump(next.split("\n").length - 1), 0)
+          }}
+        />
         <div className="flex gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-3">
             <div className="flex min-h-96 flex-col">
@@ -305,5 +299,30 @@ function Order({
         })}
       </ol>
     </aside>
+  )
+}
+
+function DocumentToolbar({
+  kinds,
+  unread,
+  count,
+  onAdd,
+}: {
+  kinds: Schemas.CreatableList | undefined
+  unread: boolean
+  count: number
+  onAdd: (kind: Schemas.CreatableKind) => void
+}) {
+  const t = useT()
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Templates creatable={kinds} onAdd={onAdd} />
+      {unread ? (
+        <span className="type-meta text-secondary">{t("create.examplesUnread")}</span>
+      ) : null}
+      <span className="ml-auto type-meta text-muted-foreground tabular-nums">
+        {t("create.documents", count)}
+      </span>
+    </div>
   )
 }

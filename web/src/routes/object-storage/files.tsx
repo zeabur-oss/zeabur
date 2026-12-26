@@ -54,24 +54,7 @@ export function BucketFilesTab({
     )
   const bucket = named(store.buckets, asked, (b) => b.s3Name)?.s3Name
   if (bucket === undefined)
-    return (
-      <EmptyPage
-        icon={HardDrivesIcon}
-        title={unread ? t("s3.bucketsUnread") : t("bucketFiles.gone", asked ?? "")}
-        text={unread ? undefined : t("bucketFiles.goneText")}
-      >
-        <Select
-          size="sm"
-          aria-label={t("bucketFiles.choose")}
-          value=""
-          onValueChange={(next) => onOpen({ bucket: next })}
-          items={[
-            { value: "", label: t("bucketFiles.choose") },
-            ...store.buckets.map((b) => ({ value: b.s3Name, label: b.s3Name })),
-          ]}
-        />
-      </EmptyPage>
-    )
+    return <MissingBucket unread={unread} asked={asked} store={store} onOpen={onOpen} />
   const place: BucketPlace = { project, store: store.name, bucket }
   return (
     <FileManager
@@ -97,6 +80,38 @@ export function BucketFilesTab({
       }}
       onGo={(at) => onOpen({ bucket, prefix: prefixOf(at.folder) || undefined, file: at.file })}
     />
+  )
+}
+
+function MissingBucket({
+  unread,
+  asked,
+  store,
+  onOpen,
+}: {
+  unread?: boolean
+  asked?: string
+  store: ObjectStorage
+  onOpen: (at: BucketAt) => void
+}) {
+  const t = useT()
+  return (
+    <EmptyPage
+      icon={HardDrivesIcon}
+      title={unread ? t("s3.bucketsUnread") : t("bucketFiles.gone", asked ?? "")}
+      text={unread ? undefined : t("bucketFiles.goneText")}
+    >
+      <Select
+        size="sm"
+        aria-label={t("bucketFiles.choose")}
+        value=""
+        onValueChange={(next) => onOpen({ bucket: next })}
+        items={[
+          { value: "", label: t("bucketFiles.choose") },
+          ...store.buckets.map((b) => ({ value: b.s3Name, label: b.s3Name })),
+        ]}
+      />
+    </EmptyPage>
   )
 }
 

@@ -49,24 +49,7 @@ export function Forbidden({
       </div>
     )
   ) : (
-    <>
-      {warning ? (
-        <p className="flex items-start gap-1.5 type-meta font-medium text-warn-strong">
-          <WarningIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-          {warning}
-        </p>
-      ) : null}
-      <div>
-        <Button variant="outline" size="sm" onClick={() => void copy(data.yaml)}>
-          {copied ? (
-            <CheckIcon aria-hidden="true" data-icon="inline-start" />
-          ) : (
-            <CopyIcon aria-hidden="true" data-icon="inline-start" />
-          )}
-          {copied ? t("common.copied") : t("cluster.copyRole")}
-        </Button>
-      </div>
-    </>
+    <CopyRole warning={warning} copied={copied} onCopy={() => void copy(data.yaml)} />
   )
   return page ? (
     <RefusedPage refusal={refusal} what={what} missing={rules}>
@@ -76,6 +59,38 @@ export function Forbidden({
     <Refused refusal={refusal} what={t("refused.see", what)} missing={rules}>
       {copyRole}
     </Refused>
+  )
+}
+
+function CopyRole({
+  warning,
+  copied,
+  onCopy,
+}: {
+  warning?: string
+  copied: boolean
+  onCopy: () => void
+}) {
+  const t = useT()
+  return (
+    <>
+      {warning ? (
+        <p className="flex items-start gap-1.5 type-meta font-medium text-warn-strong">
+          <WarningIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+          {warning}
+        </p>
+      ) : null}
+      <div>
+        <Button variant="outline" size="sm" onClick={onCopy}>
+          {copied ? (
+            <CheckIcon aria-hidden="true" data-icon="inline-start" />
+          ) : (
+            <CopyIcon aria-hidden="true" data-icon="inline-start" />
+          )}
+          {copied ? t("common.copied") : t("cluster.copyRole")}
+        </Button>
+      </div>
+    </>
   )
 }
 

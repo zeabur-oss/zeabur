@@ -76,14 +76,7 @@ export function DomainPage(props: Props) {
         {t("tab.networking")}
       </Link>
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="type-title wrap-anywhere text-main" translate={host ? "no" : undefined}>
-            {host ?? t("net.anyHost")}
-          </h2>
-          <p className="flex flex-wrap gap-x-3 text-xs text-secondary empty:hidden">
-            <Targets entry={entry} endpoints={endpointsOf(network, service)} />
-          </p>
-        </div>
+        <DomainTitle entry={entry} network={network} service={service} />
         <div className="flex shrink-0 items-center gap-2">
           {url ? (
             <a
@@ -140,6 +133,21 @@ export function DomainPage(props: Props) {
         />
       ) : null}
       {planner.dialog}
+    </div>
+  )
+}
+
+function DomainTitle({ entry, network, service }: Pick<Props, "entry" | "network" | "service">) {
+  const t = useT()
+  const { host } = entry
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <h2 className="type-title wrap-anywhere text-main" translate={host ? "no" : undefined}>
+        {host ?? t("net.anyHost")}
+      </h2>
+      <p className="flex flex-wrap gap-x-3 text-xs text-secondary empty:hidden">
+        <Targets entry={entry} endpoints={endpointsOf(network, service)} />
+      </p>
     </div>
   )
 }

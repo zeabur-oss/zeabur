@@ -133,23 +133,7 @@ export function ProjectSidebar({ project }: { project: string }) {
       </SidebarItem>
       <div className="flex shrink-0 flex-col gap-1 px-2">
         <div className="flex min-w-0 items-center gap-2">
-          {summary?.icon ? <ProjectGlyph icon={summary.icon} className="size-5" /> : null}
-          {missing ? (
-            <span className="min-w-0 flex-1 truncate type-name" translate="no">
-              {project}
-            </span>
-          ) : (
-            <Link
-              to="/projects/$project"
-              params={{ project }}
-              activeOptions={{ exact: true, includeSearch: false }}
-              className="min-w-0 flex-1 truncate type-name outline-none"
-              translate="no"
-              title={summary?.displayName ? project : undefined}
-            >
-              {projectTitle(summary, project)}
-            </Link>
-          )}
+          <ProjectName project={project} summary={summary} missing={missing} />
           <ProjectSwitcher current={project} />
         </div>
         <AboutProject project={project} />
@@ -684,4 +668,36 @@ function OtherObjects({ project, data }: { project: string; data: Project }) {
 function objectKeyOf(kind: string, name: string): string | undefined {
   const address = addressOf(kind, name)
   return address ? objectKey(address) : undefined
+}
+
+function ProjectName({
+  project,
+  summary,
+  missing,
+}: {
+  project: string
+  summary: ReturnType<typeof useProjectSummary>
+  missing: boolean
+}) {
+  return (
+    <>
+      {summary?.icon ? <ProjectGlyph icon={summary.icon} className="size-5" /> : null}
+      {missing ? (
+        <span className="min-w-0 flex-1 truncate type-name" translate="no">
+          {project}
+        </span>
+      ) : (
+        <Link
+          to="/projects/$project"
+          params={{ project }}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className="min-w-0 flex-1 truncate type-name outline-none"
+          translate="no"
+          title={summary?.displayName ? project : undefined}
+        >
+          {projectTitle(summary, project)}
+        </Link>
+      )}
+    </>
+  )
 }

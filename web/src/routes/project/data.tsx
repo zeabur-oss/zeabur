@@ -83,9 +83,27 @@ function Unread({ project, error }: { project: string; error: unknown }) {
 const dataRoute = getRouteApi("/projects/$project/data")
 
 function UnreadData({ error }: { error: unknown }) {
-  const t = useT()
   const { tab = "disks" } = dataRoute.useSearch()
   const navigate = dataRoute.useNavigate()
+  return (
+    <DataTabs tab={tab} navigate={navigate}>
+      <TabsContent value={tab} className="mt-6">
+        <Problem error={error} />
+      </TabsContent>
+    </DataTabs>
+  )
+}
+
+export function DataTabs({
+  tab,
+  navigate,
+  children,
+}: {
+  tab: string
+  navigate: ReturnType<typeof dataRoute.useNavigate>
+  children: ReactNode
+}) {
+  const t = useT()
   return (
     <>
       <PageHeader title={t("project.entry.data")} />
@@ -100,9 +118,7 @@ function UnreadData({ error }: { error: unknown }) {
           <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
           <TabsTrigger value="backups">{t("backups.title")}</TabsTrigger>
         </TabsList>
-        <TabsContent value={tab} className="mt-6">
-          <Problem error={error} />
-        </TabsContent>
+        {children}
       </Tabs>
     </>
   )

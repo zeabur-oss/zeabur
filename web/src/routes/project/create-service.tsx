@@ -179,20 +179,36 @@ function Found({
         </Group>
       ) : null}
       <DataGroup project={project} entries={data} unread={unread} />
-      {templates.items.length > 0 || templates.error || (!query && !templates.waiting) ? (
-        <Group
-          id="create-apps"
-          title={t("createService.apps")}
-          count={templates.error ? undefined : templates.items.length}
-        >
-          {templates.error ? <Problem error={templates.error} /> : null}
-          <Apps project={project} items={templates.items} open={mayDeploy} />
-        </Group>
-      ) : null}
+      <TemplateGroup project={project} templates={templates} query={query} mayDeploy={mayDeploy} />
       <p role="status" className="type-body text-secondary empty:hidden">
         {nothing ? t("createService.nothing", query) : null}
       </p>
     </>
+  )
+}
+
+function TemplateGroup({
+  project,
+  templates,
+  query,
+  mayDeploy,
+}: {
+  project: string
+  templates: ReturnType<typeof useFoundTemplates>
+  query: string
+  mayDeploy: boolean
+}) {
+  const t = useT()
+  if (!templates.items.length && !templates.error && (query || templates.waiting)) return null
+  return (
+    <Group
+      id="create-apps"
+      title={t("createService.apps")}
+      count={templates.error ? undefined : templates.items.length}
+    >
+      {templates.error ? <Problem error={templates.error} /> : null}
+      <Apps project={project} items={templates.items} open={mayDeploy} />
+    </Group>
   )
 }
 

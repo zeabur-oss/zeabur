@@ -414,14 +414,28 @@ function Services({ project, resource }: { project: string; resource: Resource }
           </li>
         ))}
       </ul>
-      {rows.length > SERVICES_SHOWN ? (
-        <div>
-          <Button variant="ghost" size="sm" onClick={() => setAll(!all)} aria-expanded={all}>
-            <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
-            {all ? t("cluster.fewer") : t("cluster.more", rows.length - SERVICES_SHOWN)}
-          </Button>
-        </div>
-      ) : null}
+      <MoreServices count={rows.length} all={all} onToggle={() => setAll(!all)} />
+    </div>
+  )
+}
+
+function MoreServices({
+  count,
+  all,
+  onToggle,
+}: {
+  count: number
+  all: boolean
+  onToggle: () => void
+}) {
+  const t = useT()
+  if (count <= SERVICES_SHOWN) return null
+  return (
+    <div>
+      <Button variant="ghost" size="sm" onClick={onToggle} aria-expanded={all}>
+        <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
+        {all ? t("cluster.fewer") : t("cluster.more", count - SERVICES_SHOWN)}
+      </Button>
     </div>
   )
 }

@@ -17,7 +17,7 @@ import { useAddressState } from "@/components/route-trace"
 import { useI18n, useSentence, useT } from "@/i18n"
 import { formatDuration } from "@/lib/format"
 import { serviceLink } from "@/lib/place"
-import { needsDns } from "@/model/domains"
+import { domainCheckLabel, needsDns } from "@/model/domains"
 import type { Service } from "@/model/service"
 import { waitingWords } from "@/routes/service/addresses"
 import { answeredWords, millisecondsOf, reasonWords } from "@/routes/service/check-words"
@@ -71,15 +71,7 @@ export function DomainStatus(props: Props) {
     },
     address: {
       health,
-      word:
-        said?.text ??
-        t(
-          state.loading
-            ? "domain.checking"
-            : props.unread
-              ? "domain.checkUnread"
-              : "domain.unknown",
-        ),
+      word: said?.text ?? t(domainCheckLabel(state.loading, props.unread)),
       since: <Since {...props} health={health} setup={setup} />,
       actions: setup ? null : <Action {...props} health={health} />,
     },

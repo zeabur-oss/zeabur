@@ -89,23 +89,51 @@ export function S3DestinationRows() {
         <li className="px-4 py-2.5 type-body text-secondary">{reason}</li>
       ) : null}
       {gate.open ? (
-        <li id="s3-destinations" className="px-2 py-1.5">
-          <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>
-            <PlusIcon aria-hidden="true" data-icon="inline-start" />
-            {t("s3d.add")}
-          </Button>
-          {editing ? (
-            <DestinationEditor
-              editing={editing === "new" ? undefined : editing}
-              taken={items.map((d) => d.name)}
-              onCancel={() => setEditing(undefined)}
-              onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
-            />
-          ) : null}
-          {plan ? <DestinationsPlan planned={plan} onClose={() => setPlan(undefined)} /> : null}
-        </li>
+        <DestinationActions
+          editing={editing}
+          setEditing={setEditing}
+          items={items}
+          review={review}
+          plan={plan}
+          onClose={() => setPlan(undefined)}
+        />
       ) : null}
     </>
+  )
+}
+
+function DestinationActions({
+  editing,
+  setEditing,
+  items,
+  review,
+  plan,
+  onClose,
+}: {
+  editing?: Destination | "new"
+  setEditing: (value: Destination | "new" | undefined) => void
+  items: Destination[]
+  review: (planned: Planned) => void
+  plan?: Planned
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
+    <li id="s3-destinations" className="px-2 py-1.5">
+      <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>
+        <PlusIcon aria-hidden="true" data-icon="inline-start" />
+        {t("s3d.add")}
+      </Button>
+      {editing ? (
+        <DestinationEditor
+          editing={editing === "new" ? undefined : editing}
+          taken={items.map((d) => d.name)}
+          onCancel={() => setEditing(undefined)}
+          onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
+        />
+      ) : null}
+      {plan ? <DestinationsPlan planned={plan} onClose={onClose} /> : null}
+    </li>
   )
 }
 

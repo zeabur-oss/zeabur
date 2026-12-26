@@ -20,7 +20,13 @@ import {
 import { listItems, unreadError } from "@/lib/status"
 import type { TargetProblem } from "@/model/databases"
 import { dayName } from "@/model/image-updates"
-import { type Destination, fromDestination, manual, type S3Target } from "@/model/s3-destinations"
+import {
+  type Destination,
+  destinationNames,
+  fromDestination,
+  manual,
+  type S3Target,
+} from "@/model/s3-destinations"
 import {
   Collapsible,
   CollapsibleContent,
@@ -70,6 +76,8 @@ export function DestinationPicker({
     <>
       {notice}
       <DestinationSelect
+        usable={usable}
+        items={items}
         value={value}
         found={found}
         typed={typed}
@@ -84,19 +92,22 @@ export function DestinationPicker({
 
 /** The choice itself; a person who may not use the destinations' keys sees why it is closed. */
 function DestinationSelect({
+  usable,
+  items,
   value,
   found,
   typed,
   onValueChange,
 }: {
+  usable: boolean
+  items: Destination[]
   value?: string
   found: Schemas.S3Destinations | undefined
   typed?: string
   onValueChange: (name: string) => void
 }) {
   const t = useT()
-  const usable = found !== undefined && !found.canUseKeys.denied
-  const names = usable ? (listItems(found.destinations) ?? []).map((d) => d.name) : []
+  const names = destinationNames(usable ? items : [], value)
   const copied = value === undefined ? undefined : t("s3d.copied", value)
   return (
     <FormField
@@ -109,7 +120,6 @@ function DestinationSelect({
         value={value ?? MANUAL}
         onValueChange={onValueChange}
         items={[
-          ...(value && !names.includes(value) ? [{ value, label: value }] : []),
           ...names.map((name) => ({ value: name, label: name })),
           { value: MANUAL, label: typed ?? t("s3d.manual") },
         ]}
