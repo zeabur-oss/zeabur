@@ -1129,7 +1129,13 @@ function routeWarning(
   warning: Extract<
     Schemas.PlanWarning,
     {
-      type: "ownCertificate" | "issuerShared" | "routeDeleted" | "domainMoved"
+      type:
+        | "ownCertificate"
+        | "issuerShared"
+        | "routeDeleted"
+        | "domainMoved"
+        | "permanentRedirect"
+        | "passwordOverHttp"
     }
   >,
 ): string {
@@ -1150,6 +1156,10 @@ function routeWarning(
         `${kindName(t, warning.from.kind)} ${warning.from.name}`,
         `${kindName(t, warning.to.kind)} ${warning.to.name}`,
       )
+    case "permanentRedirect":
+      return t("warn.permanentRedirect", warning.hostname)
+    case "passwordOverHttp":
+      return t("warn.passwordOverHttp", t("common.list", warning.hostnames))
     case "routeDeleted":
       return t(
         "warn.routeDeleted",
@@ -1187,10 +1197,6 @@ function accessWarning(
       return t(`warn.commandUnproven.${warning.reason}`, warning.workload.name)
     case "taskImageCopied":
       return t("warn.taskImageCopied", warning.from.name, warning.image)
-    case "permanentRedirect":
-      return t("warn.permanentRedirect", warning.hostname)
-    case "passwordOverHttp":
-      return t("warn.passwordOverHttp", t("common.list", warning.hostnames))
     case "publicPort":
       return warning.dataStore
         ? t("warn.publicDatabase", warning.workload.name)
