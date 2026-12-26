@@ -260,5 +260,6 @@ test("database backup settings still accept a location if saved locations are un
   await page.getByRole("button", { name: "Backup settings", exact: true }).click()
   const form = page.getByRole("dialog")
   await expect(form).toContainText("Couldn't load saved storage locations.")
+  await form.getByRole("button", { name: "Location details" }).click()
   await expect(form.getByRole("textbox", { name: "Endpoint" })).toBeEditable()
 })

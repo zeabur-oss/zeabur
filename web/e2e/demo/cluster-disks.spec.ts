@@ -6,6 +6,7 @@ test("from a full server's warning, its disks are one click away", async ({ page
   await page.goto("/cluster")
   await page.getByRole("main").getByRole("link", { name: "View disks on vps-1" }).click()
   await expect(page).toHaveURL(/\/cluster\/disks\?server=vps-1$/)
+  await page.setViewportSize({ width: 1280, height: 960 })
   const table = page.getByRole("main").getByRole("table")
   await expect(table.getByRole("row", { name: /old-uploads/ })).toContainText("shop")
   await expect(table.getByRole("row", { name: /redis/ })).toHaveCount(0)

@@ -110,7 +110,7 @@ test("the project members page names API tokens and keeps the exact permission u
 }) => {
   await unread(page, "members", "apiTokens", "serviceaccounts")
   await page.goto("/projects/shop/settings/members")
-  const tokens = page.locator("#project-tokens")
+  const tokens = page.getByRole("region", { name: "API tokens that can use this project" })
   await expect(tokens).toContainText("Viewing API tokens needs more permissions.")
   await expect(tokens).not.toContainText("serviceaccounts")
   await tokens.getByRole("button", { name: "Details" }).click()

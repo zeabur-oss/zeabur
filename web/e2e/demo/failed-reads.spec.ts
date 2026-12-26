@@ -165,6 +165,8 @@ test("a disk whose backups may not be read does not say that it has none", async
   await page.goto("/projects/shop/data?tab=backups")
   await page.getByRole("button", { name: "Restore old-uploads" }).click()
   const drawer = page.getByRole("dialog")
+  await expect(drawer).toContainText("Viewing backups needs more permissions.")
+  await drawer.getByRole("button", { name: "Details" }).click()
   await expect(drawer).toContainText("snapshots.k8up.io")
   await expect(drawer).not.toContainText("No stored backup")
 })
@@ -325,7 +327,7 @@ for (const path of ["/cluster/backups", "/projects/lab/databases/postgresql/pg?t
     else await page.getByRole("button", { name: "Backup settings", exact: true }).click()
     const picker = page.getByRole("dialog").getByRole("combobox", { name: "Storage location" })
     await picker.click()
-    await page.getByRole("option", { name: "r2-backups" }).click()
+    await page.getByRole("option", { name: "r2-backups", exact: true }).click()
     release()
     await untilCounted(page, () =>
       expect(
