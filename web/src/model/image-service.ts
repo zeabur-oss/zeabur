@@ -1,6 +1,6 @@
 // A service from a container image: the "Docker image" form, sent as one `createImageService`
 // change. The server makes its objects.
-import { imageParts } from "@/model/builds"
+import { registryPath } from "@/model/builds"
 import { parseDotenv } from "@/model/env-edit"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
@@ -57,7 +57,7 @@ const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /** The repository's last path segment, without tag or digest. */
 function repository(image: string): string {
-  return imageParts(image).path.split("/").at(-1) ?? ""
+  return registryPath(image).path.split("/").at(-1) ?? ""
 }
 
 /** Whether the reference pins a tag or a digest; without one the registry serves `latest`. */
@@ -84,7 +84,7 @@ export function imageProblem(image: string): "empty" | "invalid" | undefined {
   const value = image.trim()
   if (value === "") return "empty"
   if (!IMAGE.test(value)) return "invalid"
-  return imageParts(value)
+  return registryPath(value)
     .path.split("/")
     .every((part) => COMPONENT.test(part))
     ? undefined

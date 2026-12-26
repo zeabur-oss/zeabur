@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use zeabur_local::telemetry::{Connection, Local};
-use zeabur_local::{Kubeconfig, Running, ServiceError, Settings};
+use zeabur_local::{ConnectError, Kubeconfig, Running, ServiceError, Settings};
 
 use crate::env::ChildEnv;
 use crate::output;
@@ -84,9 +84,12 @@ impl Clusters {
                 .as_ref()
                 .map_or_else(ServiceError::connection, |_| Connection::Connected),
         );
-        let running = started.map_err(|error| match error {
-            ServiceError::Kubeconfig(zeabur_local::ConnectError::Proxy) => "proxy-url".to_owned(),
-            other => other.to_string(),
+        let running = started.map_err(|error| {
+            if matches!(error, ServiceError::Kubeconfig(ConnectError::Proxy)) {
+                "proxy-url".to_owned()
+            } else {
+                error.to_string()
+            }
         })?;
         let url = running.url().to_owned();
         let targets = self.targets.lock().unwrap_or_else(PoisonError::into_inner);

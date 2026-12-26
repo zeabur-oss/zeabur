@@ -105,7 +105,7 @@ impl LogsLimits {
     }
 
     pub(crate) fn limit(&self, asked: Option<u32>) -> Result<u32, Reject> {
-        let limit = asked.unwrap_or(self.default_limit.min(self.max_limit));
+        let limit = asked.unwrap_or_else(|| self.default_limit.min(self.max_limit));
         if limit > self.max_limit {
             return Err(Reject::LimitExceeded(self.max_limit));
         }

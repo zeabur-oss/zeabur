@@ -9,7 +9,7 @@ export type BuildPhase = Schemas.BuildPhase
 export type PhaseState = Schemas.PhaseState
 
 /** The registry and repository, without the tag or digest. */
-export function imageParts(image: string) {
+export function registryPath(image: string) {
   let name = image.trim()
   const at = name.indexOf("@")
   if (at >= 0) name = name.slice(0, at)
@@ -26,7 +26,7 @@ export function imageParts(image: string) {
 
 /** A Build and its containers compare repositories with Docker Hub's defaults spelt out. */
 export function repositoryOf(image: string): string {
-  const { registry, path } = imageParts(image)
+  const { registry, path } = registryPath(image)
   const prefix = registry === "docker.io" && !path.includes("/") ? "library/" : ""
   return `${registry}/${prefix}${path.toLowerCase()}`
 }
