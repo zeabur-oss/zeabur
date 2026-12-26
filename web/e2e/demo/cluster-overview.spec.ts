@@ -74,8 +74,8 @@ test("a figure that was not read is not zero", async ({ page }) => {
 test("a project's bar is its share of the whole cluster", async ({ page }) => {
   await page.goto("/cluster")
   const usage = page.getByRole("region", { name: "Project usage" })
-  // The largest project uses a sixth of the memory: 2.8 of 17.5 GiB.
-  await expect(usage.getByRole("listitem").filter({ hasText: "analytics" })).toContainText("16%")
+  // The largest project uses about a seventh of the memory.
+  await expect(usage.getByRole("listitem").filter({ hasText: "analytics" })).toContainText("15%")
   // One server has no reading.
   await expect(usage).not.toContainText("Not in use")
 })

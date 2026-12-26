@@ -10,8 +10,8 @@ test("a server's page lists its services, and a service opens its own page", asy
     "href",
     "/cluster/components",
   )
-  await services.getByRole("link", { name: "clickhouse" }).click()
-  await expect(page).toHaveURL(/\/projects\/analytics\/services\/StatefulSet\/clickhouse/)
+  await services.getByRole("link", { name: "dashboard" }).click()
+  await expect(page).toHaveURL(/\/projects\/analytics\/services\/Deployment\/dashboard/)
 })
 
 test.describe("with the kubectl terminal", () => {
