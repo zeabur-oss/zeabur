@@ -71,9 +71,19 @@ kubectl -n kube-system get helmcharts.helm.cattle.io \
 
 ### 升級 Zeabur 開源版
 
-先照[升級 Zeabur 開源版](steps.mdx)完成升級，再做下面的步驟。
+如果你自己架設 Zeabur Catalog 鏡像，升級時要在同一個指令裡更改網址，請照[自己架設的 Catalog](catalog-v4.mdx#自己架設的-catalog)升級。其他叢集請照[升級 Zeabur 開源版](steps.mdx)升級。
+
+升級完成後，再做下面的步驟。
 
 ### 升級之後
+
+#### 更新 Velero 之前，先移走存放位置的設定
+
+只有 Velero 的存放位置寫在元件設定裡的叢集要做。新版 Velero 不再從那裡讀取 S3 金鑰，直接更新的話，備份會停止。檢查叢集和移走設定的方法，見 [Velero](catalog-v4.mdx#velero)。已有的備份會保留。
+
+#### 選擇哪些專案能用 SeaweedFS
+
+只有關閉了 SeaweedFS 的**所有專案**選項，又沒有選任何專案的叢集要做。更新之後，清單留空就代表所有專案。更新前要怎麼檢查叢集和選擇專案，見 [SeaweedFS](catalog-v4.mdx#seaweedfs)。
 
 #### 把使用者名稱和密碼移出儲存庫網址
 
@@ -85,6 +95,10 @@ kubectl get builds.builder.zeabur.com -A \
 ```
 
 如果有這樣的網址，把使用者名稱和密碼改放到 Secret，做法見[建置私有儲存庫](https://oss.zeabur.com/zh-TW/docs/builder/builds/private-repos#使用-credentialsref)。SSH 網址的使用者（例如 `git@`）可以保留。
+
+#### 保留 AI 建置器
+
+只有安裝 Zeabur Builder 時設定了 `agent.enabled: true` 的叢集要做。Zeabur Builder 0.4.0 的 Helm chart 不再建立 AI 建置器，而且這個值還在的話，`helm upgrade` 會停下來。要保留現有的 AI 建置器，請照[升級到 v0.4 時保留 AI 建置器](https://oss.zeabur.com/zh-TW/docs/builder/operations/upgrade-ai-builder)更新。
 
 #### 每個 GitHub 帳號的專案清單都要儲存一次
 
@@ -160,6 +174,8 @@ v0.3 建立的物件，有些會留在叢集裡。有下面這些物件的話，
   ```sh
   kubectl -n <專案> delete secret <Secret 名稱>
   ```
+
+### 移走伺服器上的副本
 
 移走伺服器上的副本前，Zeabur 開源版不再預測每個服務會受到什麼影響，改成列出這台伺服器上有什麼，並可以點**先試跑**讓 Kubernetes 檢查。除非你勾選，移走副本時也不再刪除暫存空間（`emptyDir`）。請看[要先移走副本再維護](../cluster/nodes.mdx#要先移走副本再維護)。
 

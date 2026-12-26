@@ -9,7 +9,7 @@
   pages: [agent, one-command, existing-cluster, desktop]
 - group: upgrade
   label: Upgrade
-  pages: [steps, notes]
+  pages: [steps, notes, catalog-v4]
 - group: deploy
   label: Deploy
   pages: [git, upload, image, compose, templates, databases, object-storage, cron-jobs, from-outside, kubectl]

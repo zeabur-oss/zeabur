@@ -71,9 +71,19 @@ Without this step, the next update of Velero can drop its storage location and s
 
 ### Upgrade Zeabur OSS
 
-Upgrade Zeabur OSS first, as [Upgrade Zeabur OSS](steps.mdx) shows. Then do the steps below.
+If you host your own copy of Zeabur Catalog, its address changes in the same command: follow [Your own Catalog](catalog-v4.mdx#your-own-catalog). Everyone else follows [Upgrade Zeabur OSS](steps.mdx).
+
+Then do the steps below.
 
 ### After you upgrade
+
+#### Move Velero's storage location before you update Velero
+
+Only for a cluster whose Velero has its storage location in the component's settings. The new Velero no longer reads the S3 keys there, so backups stop if you update it first. [Velero](catalog-v4.mdx#velero) shows how to check your cluster and move the location. The backups you have stay.
+
+#### Choose the projects that can use SeaweedFS
+
+Only if you turned off the setting **All projects** of SeaweedFS and chose no project. After the update, an empty list means all projects. [SeaweedFS](catalog-v4.mdx#seaweedfs) shows how to check your cluster and choose the projects before you update.
 
 #### Take user names and passwords out of repository addresses
 
@@ -85,6 +95,10 @@ kubectl get builds.builder.zeabur.com -A \
 ```
 
 If you find one, put the user name and password in a Secret, as [Build private repositories](https://oss.zeabur.com/docs/builder/builds/private-repos#use-credentialsref) shows. The user of an SSH address, such as `git@`, can stay.
+
+#### Keep the AI builder
+
+Only if you installed Zeabur Builder with `agent.enabled: true`. The Helm chart of Zeabur Builder 0.4.0 no longer creates the AI builder, and `helm upgrade` stops while the value is still there. To keep your AI builder, update as [Keep the AI builder when you upgrade to v0.4](https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder) shows.
 
 #### Save the projects of each GitHub account once
 
@@ -160,6 +174,8 @@ Some objects from v0.3 stay in the cluster. Delete the ones you have:
   ```sh
   kubectl -n <project> delete secret <secret>
   ```
+
+### Moving replicas off a server
 
 Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
 
