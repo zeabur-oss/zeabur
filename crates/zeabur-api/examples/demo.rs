@@ -5644,8 +5644,9 @@ mod tests {
 
     #[test]
     fn the_agent_builder_reads_as_its_definition() {
-        let agent =
-            zeabur_modules::zeabur_builder::read_agent(&agent_builder()).expect("the agent");
+        let builders =
+            zeabur_modules::try_parsed_all(&[agent_builder()]).expect("a ClusterBuilder");
+        let agent = zeabur_modules::zeabur_builder::agent_builder(&builders).expect("the agent");
         assert_eq!(agent.health, zeabur_model::Health::Ok);
     }
 

@@ -4,7 +4,7 @@
 #![allow(
     clippy::disallowed_types,
     clippy::disallowed_methods,
-    reason = "ClusterBuilder spans two CRD versions and the plan carries JSON patches"
+    reason = "the plan carries JSON patches"
 )]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,20 +13,21 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_SERVICE, never_a_project};
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, DynamicObject, ResourceRef};
+use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_model::adapters::images::repository;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::{ObjectReference, Tool};
 use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::{
-    self, AGENT, AgentBuilder, AgentCredential, BUILDS, CLUSTER_BUILDERS,
+    self, AGENT, AgentBuilder, AgentCredential, BUILDS, CLUSTER_BUILDERS, ClusterBuilder,
+    ModelAuth, ModelSpec, SecretKeyRef,
 };
 use zeabur_plan::{FILLED_AT_APPLY, Write};
 
@@ -109,7 +110,7 @@ pub struct ProjectAiBuilder {
 
 struct Current {
     settings: AiBuilderSettings,
-    builder: Option<DynamicObject>,
+    builder: Option<ClusterBuilder>,
 }
 
 impl AiBuilderSettings {
@@ -178,18 +179,17 @@ fn builder_right(verb: &str) -> Denied {
 }
 
 async fn read(cluster: &dyn Cluster) -> Result<Current, ApiError> {
-    let (installed, error, builder) = match modules::read_in(cluster, &CLUSTER_BUILDERS, None)
+    let unread = |e| read_problem(e, "AI builder", CLUSTER_BUILDERS.resource().listed_in(None));
+    let (installed, error, builders) = match modules::read_in(cluster, &CLUSTER_BUILDERS, None)
         .await
-        .map_err(|e| read_problem(e, "AI builder", CLUSTER_BUILDERS.resource().listed_in(None)))?
+        .map_err(unread)?
     {
         Reading::Objects(items) => (
             Some(true),
             None,
-            items
-                .into_iter()
-                .find(|o| o.metadata.name.as_deref() == Some(AGENT)),
+            zeabur_modules::try_parsed_all::<ClusterBuilder>(&items).map_err(unread)?,
         ),
-        Reading::NotInstalled(_) => (Some(false), None, None),
+        Reading::NotInstalled(_) => (Some(false), None, Vec::new()),
         Reading::Refused(status) => (
             cluster
                 .serves(&CLUSTER_BUILDERS.resource().api_version())
@@ -197,25 +197,17 @@ async fn read(cluster: &dyn Cluster) -> Result<Current, ApiError> {
                 .ok()
                 .flatten(),
             Some(status),
-            None,
+            Vec::new(),
         ),
     };
-    let managed_by = builder.as_ref().and_then(|o| detect_tool(&o.metadata));
-    let agent = builder
-        .as_ref()
-        .filter(|o| zeabur_builder::is_agent(o))
-        .map(zeabur_builder::read_agent)
-        .transpose()
-        .map_err(|e| read_problem(e, "AI builder", CLUSTER_BUILDERS.resource().listed_in(None)))?;
-    let model = builder
-        .as_ref()
-        .and_then(|o| o.data.pointer("/spec/agent/model"));
-    let base_url = model
-        .and_then(|m| m.get("baseUrl")?.as_str())
-        .map(str::to_owned);
-    let sign_in = model
-        .and_then(|m| m.pointer("/auth/type")?.as_str())
-        .map(str::to_owned);
+    let agent = zeabur_builder::agent_builder(&builders);
+    let builder = builders
+        .into_iter()
+        .find(|b| b.metadata.name.as_deref() == Some(AGENT));
+    let managed_by = builder.as_ref().and_then(|b| detect_tool(&b.metadata));
+    let model = builder.as_ref().and_then(zeabur_builder::agent_model);
+    let base_url = model.and_then(|m| m.base_url.clone());
+    let sign_in = model.and_then(|m| json!(m.auth).get("type")?.as_str().map(str::to_owned));
     let editable = installed == Some(true)
         && error.is_none()
         && managed_by.is_none()
@@ -653,16 +645,9 @@ fn builder_write(
             ],
         ));
     }
-    let before = existing.map(|o| {
-        let model = o.data.pointer("/spec/agent/model");
-        model
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default()
-    });
-    let text = |field: &str| before.as_ref()?.get(field)?.as_str();
+    let before = existing.and_then(zeabur_builder::agent_model);
     let changed =
-        before.is_some() && (text("provider") != Some(provider) || text("baseUrl") != address);
+        before.is_some_and(|m| m.provider != *provider || m.base_url.as_deref() != address);
     let external = current.settings.external().is_some();
     let keep = external && !use_api_key;
     let adding = projects.iter().any(|name| {
@@ -705,10 +690,9 @@ fn builder_write(
     // A failed rotation must never send a previous provider's key to the new address.
     let slot = if !changed
         && !external
-        && let Some(before) = &before
+        && let Some(ModelAuth::ApiKey { api_key }) = before.map(|m| &m.auth)
     {
-        let auth = before.get("auth").and_then(|a| a.pointer("/apiKey/key"));
-        auth.and_then(Value::as_str).unwrap_or_default().to_owned()
+        api_key.key.clone()
     } else {
         format!(
             "api-{}",
@@ -718,22 +702,27 @@ fn builder_write(
             )))
         )
     };
-    let mut desired = Map::from_iter([
-        ("provider".to_owned(), json!(provider)),
-        ("model".to_owned(), json!(model)),
-    ]);
-    if let Some(url) = address {
-        desired.insert("baseUrl".to_owned(), json!(url));
-    }
-    if !keep {
-        let auth = json!({"type":"apiKey","apiKey":{"name":SECRET,"key":slot}});
-        desired.insert("auth".to_owned(), auth);
-    }
-    let write = if let (Some(o), Some(mut shown)) = (existing, before) {
+    let auth = match before {
+        Some(before) if keep => before.auth.clone(),
+        _ => ModelAuth::ApiKey {
+            api_key: SecretKeyRef {
+                name: SECRET.to_owned(),
+                key: slot.clone(),
+            },
+        },
+    };
+    let desired = ModelSpec {
+        provider: provider.clone(),
+        model: model.clone(),
+        base_url: address.map(str::to_owned),
+        auth,
+    };
+    let write = if let (Some(builder), Some(before)) = (existing, before) {
+        let (old, new) = (json!(before), json!(desired));
         let mut ops = Vec::new();
         for field in ["provider", "model", "baseUrl", "auth"] {
-            let value = desired.get(field);
-            if field == "auth" && keep || shown.get(field) == value {
+            let value = new.get(field);
+            if old.get(field) == value {
                 continue;
             }
             let path = format!("/spec/agent/model/{field}");
@@ -742,21 +731,12 @@ fn builder_write(
                 |value| json!({"op":"add","path":path,"value":value}),
             ));
         }
-        shown.retain(|field, _| ["provider", "model", "baseUrl", "auth"].contains(&field.as_str()));
-        // Another way to sign in is shown by its type only.
-        if external && let Some(auth) = shown.get_mut("auth") {
-            *auth = json!({"type":auth.get("type")});
-        }
-        if keep && let Some(auth) = shown.get("auth") {
-            desired.insert("auth".to_owned(), auth.clone());
-        }
-        let (shown, desired) = (Value::Object(shown), Value::Object(desired));
         (!ops.is_empty()).then(|| {
             ClusterWrite::new(
                 target,
-                patch(&o.metadata, ops),
-                Some(&shown),
-                Some(&desired),
+                patch(&builder.metadata, ops),
+                Some(&shown(before)),
+                Some(&shown(&desired)),
             )
         })
     } else {
@@ -765,6 +745,16 @@ fn builder_write(
         Some(ClusterWrite::create(target, body.clone(), &body))
     };
     Ok((write, key.as_ref().map(|_| slot)))
+}
+
+/// The model as the review shows it: another way to sign in by its type only.
+fn shown(model: &ModelSpec) -> Value {
+    let mut value = json!(model);
+    let own = matches!(&model.auth, ModelAuth::ApiKey { api_key } if api_key.name == SECRET);
+    if !own && let Some(auth) = value.get_mut("auth") {
+        *auth = json!({"type":auth.get("type")});
+    }
+    value
 }
 
 fn secret_write(project: &str, existing: Option<&ObjectMeta>, slot: Option<&str>) -> ClusterWrite {

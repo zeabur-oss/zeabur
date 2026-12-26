@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_builder_api::build::{Build, ConditionReason, NotifyType, SourceKind};
 use zeabur_builder_api::build_run::{self, BuildRun};
-use zeabur_builder_api::cluster_builder::{ClusterBuilder, Credential, ModelSpec, Planner};
+pub use zeabur_builder_api::cluster_builder::{ClusterBuilder, ModelAuth, ModelSpec};
+use zeabur_builder_api::cluster_builder::{Credential, Planner};
+pub use zeabur_builder_api::common::SecretKeyRef;
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, annotations, labels};
 use zeabur_model::adapters::images::{repository, tag};
@@ -332,73 +334,23 @@ pub enum AgentCredential {
     },
 }
 
-/// The `agent` `ClusterBuilder` among `objects`; none when the chart did not install it, or when
-/// it does not plan with an agent.
+/// The model that plans for `builder`; none when no agent plans.
+#[must_use]
+pub const fn agent_model(builder: &ClusterBuilder) -> Option<&ModelSpec> {
+    match &builder.spec.planner {
+        Planner::Agent { agent } => Some(&agent.model),
+        Planner::Dockerfile | Planner::Railpack { .. } => None,
+    }
+}
+
+/// The `agent` `ClusterBuilder` among `objects`; none when nobody set it up, or when it does not
+/// plan with an agent.
 #[must_use]
 pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
     let builder = objects
         .iter()
         .find(|o| o.metadata.name.as_deref() == Some(AGENT))?;
-    let Planner::Agent { agent } = &builder.spec.planner else {
-        return None;
-    };
-    Some(describe_agent(
-        &builder.metadata,
-        &agent.model,
-        builder.status.as_ref().map_or(&[], |s| &s.conditions),
-    ))
-}
-
-/// Whether an AI agent does the builder's work.
-#[must_use]
-#[expect(
-    clippy::disallowed_types,
-    clippy::disallowed_methods,
-    reason = "the two ClusterBuilder versions share only part of the spec"
-)]
-pub fn is_agent(builder: &zeabur_kube::DynamicObject) -> bool {
-    builder
-        .data
-        .pointer("/spec/type")
-        .is_some_and(|kind| kind == "agent")
-}
-
-/// Read only the fields shared by Builder 0.3 and 0.4. The latter has no planner image.
-///
-/// # Errors
-/// The model or conditions do not match the Builder API.
-#[expect(
-    clippy::disallowed_types,
-    clippy::disallowed_methods,
-    reason = "the two ClusterBuilder versions share only part of the spec"
-)]
-pub fn read_agent(
-    builder: &zeabur_kube::DynamicObject,
-) -> Result<AgentBuilder, zeabur_kube::ClusterError> {
-    let invalid = || zeabur_kube::ClusterError::Decode("Invalid AI builder settings".to_owned());
-    let model = serde_json::from_value(
-        builder
-            .data
-            .pointer("/spec/agent/model")
-            .ok_or_else(invalid)?
-            .clone(),
-    )
-    .map_err(|_error| invalid())?;
-    let conditions: Vec<Condition> = builder
-        .data
-        .pointer("/status/conditions")
-        .map(|c| serde_json::from_value(c.clone()))
-        .transpose()
-        .map_err(|_error| invalid())?
-        .unwrap_or_default();
-    Ok(describe_agent(&builder.metadata, &model, &conditions))
-}
-
-fn describe_agent(
-    metadata: &ObjectMeta,
-    model: &ModelSpec,
-    conditions: &[Condition],
-) -> AgentBuilder {
+    let model = agent_model(builder)?;
     let credential = match model.auth.credential() {
         Credential::Secret(key) => AgentCredential::Secret {
             name: key.name.clone(),
@@ -408,15 +360,19 @@ fn describe_agent(
             name: name.to_owned(),
         },
     };
-    let (readiness, conditions) = kstatus(metadata, None, conditions);
-    AgentBuilder {
+    let (readiness, conditions) = kstatus(
+        &builder.metadata,
+        None,
+        builder.status.as_ref().map_or(&[][..], |s| &s.conditions),
+    );
+    Some(AgentBuilder {
         health: placement::health_once_ready(Some(readiness)),
         readiness,
         conditions,
         provider: filled(Some(&model.provider)),
         model: filled(Some(&model.model)),
         credential: Some(credential),
-    }
+    })
 }
 
 impl From<build_run::PlanReport> for PlanReport {
