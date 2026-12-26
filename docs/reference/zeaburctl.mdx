@@ -230,19 +230,22 @@ The command then waits up to 60 seconds for the BuildRun that builds this digest
 
 Choose the model that writes a Dockerfile for projects without one, and which projects can use it. This needs Zeabur Builder 0.4 or later.
 
-In the example, replace `MODEL` with the model's name and put the API key in the file `./key`. To pipe the key in instead, use `--key-file -`.
+In the example, replace `MODEL` with the model's name and put the API key in the file `~/ai-builder-key`. To pipe the key in instead, use `--key-file -`. Keep the key outside the application folder so `zeaburctl up` won't upload it.
 
 ```sh
 zeaburctl ai-builder get
-zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ./key
+zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ~/ai-builder-key
 zeaburctl ai-builder remove
 ```
 
-With `set`, list every project that can use the AI builder. When you save, Zeabur OSS turns off all others and deletes the keys it stored there. To turn off every project, use `--no-projects`. If the AI builder signs in another way, such as with a service account, change access there, or switch to an API key with `--use-api-key` and `--key-file`.
+With `set`, list every project that can use the AI builder. When you save, Zeabur OSS turns off the AI builder in every other project you can open and deletes the keys it stored there. To turn it off in every project you can open, use `--no-projects`. If the AI builder signs in another way, such as with a service account, change access there, or switch to an API key with `--use-api-key` and `--key-file`.
+
+`set` and `remove` skip projects you can't open and show only how many they skipped.
 
 `set` and `remove` only show the changes. To save them, run the same command with `--apply`. It checks the cluster again, prints the changes and applies them right away.
 
 - The AI builder uses the new key only after every listed project has it. If saving stops before that, the previous settings stay in use. Run `get`, fix the problem or leave that project out, then try again.
+- An AI build that starts while you replace the key may fail. Build again.
 - If the settings were saved but the result names a project with an unused key, or one that is still on, run `set --apply` again without `--key-file`. You need the key again when you add a project, change the provider or address, or a project has no key.
 - `remove` lists the services that can't build afterward and the projects it couldn't fully check. Zeabur OSS deletes the projects' keys only after the AI builder is gone. If keys remain, run `remove --apply` again.
 

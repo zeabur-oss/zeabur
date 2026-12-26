@@ -230,19 +230,22 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 
 选择由哪个模型为没有 Dockerfile 的项目编写 Dockerfile，以及哪些项目可以使用。需要 Zeabur Builder 0.4 或更高版本。
 
-请将示例中的 `MODEL` 换成模型名称，并把 API 密钥保存到 `./key` 文件。也可以用 `--key-file -` 通过管道传入密钥。
+请将示例中的 `MODEL` 换成模型名称，并把 API 密钥保存到 `~/ai-builder-key` 文件。也可以用 `--key-file -` 通过管道传入密钥。请把密钥放在应用文件夹外，以免运行 `zeaburctl up` 时一起上传。
 
 ```sh
 zeaburctl ai-builder get
-zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ./key
+zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ~/ai-builder-key
 zeaburctl ai-builder remove
 ```
 
-运行 `set` 时，请列出所有可以使用 AI 构建的项目。保存后，其他项目都会关闭，Zeabur 开源版存放在那里的密钥也会删除。要关闭所有项目，请用 `--no-projects`。如果 AI 构建用其他方式登录，例如服务账号，请在那里修改权限，或用 `--use-api-key` 和 `--key-file` 改用 API 密钥。
+运行 `set` 时，请列出所有可以使用 AI 构建的项目。保存后，Zeabur 开源版会在你能打开但未列出的项目中关闭 AI 构建，并删除存放在那里的密钥。要在你能打开的所有项目中关闭 AI 构建，请用 `--no-projects`。如果 AI 构建用其他方式登录，例如服务账号，请在那里修改权限，或用 `--use-api-key` 和 `--key-file` 改用 API 密钥。
+
+`set` 和 `remove` 会跳过你无法打开的项目，只显示跳过的数量，不列出项目名称。
 
 `set` 和 `remove` 只会列出变更。确认后，在同一个命令中加上 `--apply` 再运行一次，就会重新检查集群、列出变更并立即应用。
 
 - 列出的项目全都存入新密钥后，AI 构建才会改用新密钥。如果在那之前中断，会继续使用原来的设置。请运行 `get`，解决问题或不列出那个项目，再试一次。
+- 更换密钥时，刚开始的 AI 构建可能会失败。请重新构建。
 - 如果设置已保存，但结果指出某个项目还有不再使用的密钥，或仍然开启，请再运行一次 `set --apply`，不用加 `--key-file`。添加项目、更换提供商或地址，或项目里没有密钥时，才需要再次提供密钥。
 - `remove` 会列出移除后无法构建的服务，以及无法完整检查的项目。AI 构建移除后，Zeabur 开源版才会删除项目里的密钥。如果还有密钥留着，请再运行一次 `remove --apply`。
 

@@ -230,19 +230,22 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 選擇由哪個模型替沒有 Dockerfile 的專案撰寫 Dockerfile，以及哪些專案可以使用。需要 Zeabur Builder 0.4 以上版本。
 
-範例中的 `MODEL` 請換成模型名稱，並將 API 金鑰存到 `./key` 檔案。也可以用 `--key-file -` 從管線傳入金鑰。
+範例中的 `MODEL` 請換成模型名稱，並將 API 金鑰存到 `~/ai-builder-key` 檔案。也可以用 `--key-file -` 從管線傳入金鑰。請把金鑰放在應用程式資料夾外，以免執行 `zeaburctl up` 時一起上傳。
 
 ```sh
 zeaburctl ai-builder get
-zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ./key
+zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ~/ai-builder-key
 zeaburctl ai-builder remove
 ```
 
-執行 `set` 時，請列出所有可以使用 AI 建置的專案。儲存後，其他專案都會關閉，Zeabur 開源版存放在那裡的金鑰也會刪除。要關閉所有專案，請用 `--no-projects`。如果 AI 建置用其他方式登入，例如服務帳號，請到那裡修改權限，或用 `--use-api-key` 和 `--key-file` 改用 API 金鑰。
+執行 `set` 時，請列出所有可以使用 AI 建置的專案。儲存後，Zeabur 開源版會在你能開啟但未列出的專案中關閉 AI 建置，並刪除存放在那裡的金鑰。要在你能開啟的所有專案中關閉 AI 建置，請用 `--no-projects`。如果 AI 建置用其他方式登入，例如服務帳號，請到那裡修改權限，或用 `--use-api-key` 和 `--key-file` 改用 API 金鑰。
+
+`set` 和 `remove` 會略過你無法開啟的專案，只顯示略過的數量，不列出專案名稱。
 
 `set` 和 `remove` 只會列出變更。確認後，在同一個指令加上 `--apply` 再執行一次，就會重新檢查叢集、列出變更並立即套用。
 
 - 列出的專案全都存入新金鑰後，AI 建置才會改用新金鑰。如果在那之前中斷，會繼續使用原本的設定。請執行 `get`，排除問題或不列出那個專案，再試一次。
+- 更換金鑰時，剛開始的 AI 建置可能會失敗。請重新建置。
 - 如果設定已儲存，但結果指出某個專案還有不再使用的金鑰，或仍然開啟，請再執行一次 `set --apply`，不用加 `--key-file`。新增專案、更換供應商或網址，或專案裡沒有金鑰時，才需要再次提供金鑰。
 - `remove` 會列出移除後無法建置的服務，以及無法完整檢查的專案。AI 建置移除後，Zeabur 開源版才會刪除專案裡的金鑰。如果還有金鑰留著，請再執行一次 `remove --apply`。
 

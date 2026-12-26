@@ -410,42 +410,40 @@ export type AgentBuilder = {
 export type AiIssue = (typeof AiIssue)[keyof typeof AiIssue]
 
 export const AiIssue = {
-  foreignSecret: "foreignSecret",
   cantRead: "cantRead",
   forbidden: "forbidden",
   changed: "changed",
   invalidSettings: "invalidSettings",
   stagingFailed: "stagingFailed",
+  removing: "removing",
   removalPending: "removalPending",
   writeFailed: "writeFailed",
   unknown: "unknown",
 } as const
 
 /**
- * The outcome in one project.
+ * Availability before a build.
  */
-export type AiOutcome = (typeof AiOutcome)[keyof typeof AiOutcome]
+export type AiState = (typeof AiState)[keyof typeof AiState]
 
-export const AiOutcome = {
-  staged: "staged",
-  updated: "updated",
-  oldKey: "oldKey",
-  kept: "kept",
-  stillOff: "stillOff",
-  turnedOff: "turnedOff",
-  stillOn: "stillOn",
+export const AiState = {
+  on: "on",
+  off: "off",
   unknown: "unknown",
+  notSetUp: "notSetUp",
 } as const
 
 /**
  * What is known after the save.
  */
 export type AiProjectResult = {
-  /** What the write left behind. */
-  outcome: AiOutcome
   problem?: AiIssue | null
   /** The project name. */
   project: string
+  /** Availability after the writes. */
+  state: AiState
+  /** A key the builder does not use remains. */
+  unusedKey: boolean
 }
 
 /**
@@ -455,6 +453,11 @@ export type AiBuilderApplied = {
   builderProblem?: AiIssue | null
   /** The projects in this request. */
   projects: AiProjectResult[]
+  /**
+   * Projects the caller cannot open.
+   * @minimum 0
+   */
+  skippedProjects: number
 }
 
 /**
@@ -842,9 +845,14 @@ export type AiBuilderPlan = {
   projects: AiProjectChange[]
   /** Services affected by removal, by project. */
   services: AiBuilderPlanServices
+  /**
+   * Projects the caller cannot open.
+   * @minimum 0
+   */
+  skippedProjects: number
   /** Projects whose affected services could not be checked. */
   unreadProjects: string[]
-  /** Writes in order. Cleanup uses the version returned when saving the new key. */
+  /** Writes in order. */
   writes: ClusterWrite[]
 }
 
@@ -987,18 +995,6 @@ export type ObjectReference = {
    */
   uid?: string | null
 }
-
-/**
- * Availability before a build.
- */
-export type AiState = (typeof AiState)[keyof typeof AiState]
-
-export const AiState = {
-  on: "on",
-  off: "off",
-  unknown: "unknown",
-  notSetUp: "notSetUp",
-} as const
 
 /**
  * One visible project.

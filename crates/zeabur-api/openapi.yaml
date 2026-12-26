@@ -8265,6 +8265,7 @@ components:
       type: object
       description: The builder result and any project keys left to clean up.
       required:
+      - skippedProjects
       - projects
       properties:
         builderProblem:
@@ -8277,6 +8278,10 @@ components:
           items:
             $ref: "#/components/schemas/AiProjectResult"
           description: The projects in this request.
+        skippedProjects:
+          type: integer
+          description: Projects the caller cannot open.
+          minimum: 0
     AiBuilderApply:
       type: object
       description: The reviewed input and its plan ID.
@@ -8296,6 +8301,7 @@ components:
       description: The changes for review, without credentials.
       required:
       - id
+      - skippedProjects
       - writes
       - projects
       - services
@@ -8319,6 +8325,10 @@ components:
             uniqueItems: true
           propertyNames:
             type: string
+        skippedProjects:
+          type: integer
+          description: Projects the caller cannot open.
+          minimum: 0
         unreadProjects:
           type: array
           items:
@@ -8328,7 +8338,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ClusterWrite"
-          description: Writes in order. Cleanup uses the version returned when saving the new key.
+          description: Writes in order.
     AiBuilderRequest:
       oneOf:
       - type: object
@@ -8449,26 +8459,14 @@ components:
       type: string
       description: Why one change could not be confirmed.
       enum:
-      - foreignSecret
       - cantRead
       - forbidden
       - changed
       - invalidSettings
       - stagingFailed
+      - removing
       - removalPending
       - writeFailed
-      - unknown
-    AiOutcome:
-      type: string
-      description: The outcome in one project.
-      enum:
-      - staged
-      - updated
-      - oldKey
-      - kept
-      - stillOff
-      - turnedOff
-      - stillOn
       - unknown
     AiProject:
       type: object
@@ -8510,11 +8508,9 @@ components:
       description: What is known after the save.
       required:
       - project
-      - outcome
+      - state
+      - unusedKey
       properties:
-        outcome:
-          $ref: "#/components/schemas/AiOutcome"
-          description: What the write left behind.
         problem:
           oneOf:
           - $ref: "#/components/schemas/AiIssue"
@@ -8523,6 +8519,12 @@ components:
         project:
           type: string
           description: The project name.
+        state:
+          $ref: "#/components/schemas/AiState"
+          description: Availability after the writes.
+        unusedKey:
+          type: boolean
+          description: A key the builder does not use remains.
     AiState:
       type: string
       description: Availability before a build.

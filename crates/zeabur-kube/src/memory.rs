@@ -2073,6 +2073,13 @@ impl Cluster for MemoryCluster {
             release(&mut object, &taken);
             if target.kind == "Secret" {
                 object = folded(object)?;
+                if let Some(old) = &current
+                    && old.get("immutable").and_then(Value::as_bool) == Some(true)
+                    && (old.get("data") != object.get("data")
+                        || old.get("immutable") != object.get("immutable"))
+                {
+                    return Err(invalid("Secret is immutable"));
+                }
             }
             if let WriteBody::Apply(body) = &request.body {
                 own(&mut object, crate::port::FIELD_MANAGER, "Apply", body);

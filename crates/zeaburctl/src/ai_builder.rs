@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 use zeabur_api::cluster::ai_builder::{
-    AiBuilderApplied, AiBuilderPlan, AiBuilderSettings, AiChange, AiIssue, AiOutcome, AiState,
+    AiBuilderApplied, AiBuilderPlan, AiBuilderSettings, AiChange, AiIssue, AiState,
 };
 use zeabur_api::page::Lang;
 
@@ -43,11 +43,10 @@ enum Action {
         model: Option<String>,
         #[arg(long)]
         base_url: Option<String>,
-        /// A project that can use the AI builder. Repeat it for each one; all others are turned
-        /// off.
+        /// A project that can use the AI builder. Repeat for each project you want to turn on.
         #[arg(long, required_unless_present_any = ["file", "no_projects"])]
         project: Vec<String>,
-        /// Turn off every project.
+        /// Turn off the AI builder in every project you can open.
         #[arg(long, conflicts_with = "project")]
         no_projects: bool,
         /// Read a new API key from this file or from a pipe with -.
@@ -290,15 +289,33 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
         ));
     }
     for p in &read.projects {
-        let state = match p.state {
-            AiState::On => text(lang, "On", "已開啟", "已开启"),
-            AiState::Off => text(lang, "Off", "已關閉", "已关闭"),
-            AiState::NotSetUp => text(lang, "Not set up", "還沒設定", "还没设置"),
-            AiState::Unknown => text(lang, "Unknown", "無法確認", "无法确认"),
-        };
+        let state = state_text(p.state, lang);
         lines.push(format!("{}  {state}", p.project));
     }
     lines
+}
+
+const fn state_text(state: AiState, lang: Lang) -> &'static str {
+    match state {
+        AiState::On => text(lang, "On", "已開啟", "已开启"),
+        AiState::Off => text(lang, "Off", "已關閉", "已关闭"),
+        AiState::NotSetUp => text(lang, "Not set up", "還沒設定", "还没设置"),
+        AiState::Unknown => text(lang, "Unknown", "無法確認", "无法确认"),
+    }
+}
+
+fn skipped(lines: &mut Vec<String>, count: usize, lang: Lang) {
+    if count > 0 {
+        lines.push(format!(
+            "{}  {count}",
+            text(
+                lang,
+                "Projects you can't open are skipped.",
+                "會略過你無法開啟的專案。",
+                "会跳过你无法打开的项目。"
+            )
+        ));
+    }
 }
 
 fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
@@ -313,6 +330,7 @@ fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
         )
         .to_owned()
     }];
+    skipped(&mut lines, plan.skipped_projects, lang);
     for w in &plan.writes {
         if w.target.namespace.is_empty() {
             lines.push(w.after_yaml.clone().unwrap_or_else(|| {
@@ -378,108 +396,101 @@ fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
     lines
 }
 
-fn results(done: &AiBuilderApplied, lang: Lang, removing: bool) -> Vec<String> {
+fn results(done: &AiBuilderApplied, lang: Lang, request: &Request) -> (Vec<String>, ExitCode) {
+    let removing = matches!(request, Request::Remove);
+    let incomplete = done.projects.iter().any(|row| {
+        let wanted = match request {
+            Request::Remove => AiState::NotSetUp,
+            Request::Set { settings, .. } if settings.projects.contains(&row.project) => {
+                AiState::On
+            }
+            Request::Set { .. } => AiState::Off,
+        };
+        row.state != wanted
+    });
     let mut lines = Vec::new();
-    match done.builder_problem {
-        Some(issue) => {
-            if removing {
-                lines.push(
-                    text(
-                        lang,
-                        "Project keys were kept.",
-                        "已保留專案金鑰。",
-                        "项目密钥已保留。",
-                    )
-                    .to_owned(),
-                );
-            } else if !matches!(
-                issue,
-                AiIssue::Unknown | AiIssue::StagingFailed | AiIssue::Changed
-            ) {
-                lines.push(
-                    text(
-                        lang,
-                        "The AI builder hasn't changed.",
-                        "AI 建置設定沒有變更。",
-                        "AI 构建设置没有变更。",
-                    )
-                    .to_owned(),
-                );
-            }
-            lines.push(issue.message(lang).to_owned());
+    skipped(&mut lines, done.skipped_projects, lang);
+    let headline = match done.builder_problem {
+        Some(_) if removing => text(
+            lang,
+            "Project keys were kept.",
+            "已保留專案金鑰。",
+            "项目密钥已保留。",
+        ),
+        Some(AiIssue::Unknown | AiIssue::StagingFailed | AiIssue::Changed | AiIssue::Removing) => {
+            ""
         }
-        None => {
-            lines.push(
-                if removing {
-                    text(
-                        lang,
-                        "AI builder removed.",
-                        "已移除 AI 建置設定。",
-                        "已移除 AI 构建设置。",
-                    )
-                } else {
-                    text(
-                        lang,
-                        "AI builder settings saved.",
-                        "已儲存 AI 建置設定。",
-                        "已保存 AI 构建设置。",
-                    )
-                }
-                .to_owned(),
-            );
-            if done.projects.iter().any(|row| {
-                row.problem
-                    .is_some_and(|e| !matches!(e, AiIssue::ForeignSecret))
-            }) {
-                lines.push(
-                    if removing {
-                        text(
-                            lang,
-                            "Run remove again to finish deleting keys.",
-                            "請再執行一次 remove，刪除剩下的金鑰。",
-                            "请重新运行 remove 删除剩余密钥。",
-                        )
-                    } else {
-                        text(
-                            lang,
-                            "Run set again without --key-file to finish deleting unused keys.",
-                            "請再執行一次 set，不用加 --key-file，就會刪除不再使用的金鑰。",
-                            "请再运行一次 set，不用加 --key-file，就会删除不再使用的密钥。",
-                        )
-                    }
-                    .to_owned(),
-                );
-            }
-        }
+        Some(_) => text(
+            lang,
+            "The AI builder hasn't changed.",
+            "AI 建置設定沒有變更。",
+            "AI 构建设置没有变更。",
+        ),
+        None if incomplete => text(
+            lang,
+            "Couldn't confirm all the changes. Check the projects below.",
+            "無法確認是否已套用所有變更，請檢查下列專案。",
+            "无法确认是否已应用所有更改，请检查以下项目。",
+        ),
+        None if removing => text(
+            lang,
+            "AI builder removed.",
+            "已移除 AI 建置設定。",
+            "已移除 AI 构建设置。",
+        ),
+        None => text(
+            lang,
+            "AI builder settings saved.",
+            "已儲存 AI 建置設定。",
+            "已保存 AI 构建设置。",
+        ),
+    };
+    if !headline.is_empty() {
+        lines.push(headline.to_owned());
+    }
+    if let Some(issue) = done.builder_problem {
+        lines.push(issue.message(lang).to_owned());
+    } else if done.projects.iter().any(|row| row.unused_key) {
+        let retry = if removing {
+            text(
+                lang,
+                "Run remove again to finish deleting keys.",
+                "請再執行一次 remove，刪除剩下的金鑰。",
+                "请重新运行 remove 删除剩余密钥。",
+            )
+        } else {
+            text(
+                lang,
+                "Run set again without --key-file to finish deleting unused keys.",
+                "請再執行一次 set，不用加 --key-file，就會刪除不再使用的金鑰。",
+                "请再运行一次 set，不用加 --key-file，就会删除不再使用的密钥。",
+            )
+        };
+        lines.push(retry.to_owned());
     }
     for row in &done.projects {
-        let result = match row.outcome {
-            AiOutcome::Staged => text(
-                lang,
-                "New key stored, but it may not be in use yet. Run get before you try again.",
-                "已存入新金鑰，但可能還沒開始使用。重試前請先執行 get。",
-                "已存入新密钥，但可能还没开始使用。重试前请先运行 get。",
-            ),
-            AiOutcome::Kept => text(lang, "Key kept", "已保留金鑰", "已保留密钥"),
-            AiOutcome::Updated => text(lang, "Key updated", "已更新金鑰", "已更新密钥"),
-            AiOutcome::OldKey => text(
+        let mut line = format!("{}  {}", row.project, state_text(row.state, lang));
+        if row.unused_key {
+            line.push_str("  ");
+            line.push_str(text(
                 lang,
                 "Still has an unused key",
                 "還有不再使用的金鑰",
                 "还有不再使用的密钥",
-            ),
-            AiOutcome::StillOff => text(lang, "Still off", "仍未開啟", "仍未开启"),
-            AiOutcome::TurnedOff => text(lang, "Turned off", "已關閉", "已关闭"),
-            AiOutcome::StillOn => text(lang, "Still on", "仍然開啟", "仍然开启"),
-            AiOutcome::Unknown => text(lang, "Unknown", "無法確認", "无法确认"),
-        };
-        lines.push(format!(
-            "{}  {result}  {}",
-            row.project,
-            row.problem.map_or("", |e| e.message(lang))
-        ));
+            ));
+        }
+        if let Some(problem) = row.problem {
+            line.push_str("  ");
+            line.push_str(problem.message(lang));
+        }
+        lines.push(line);
     }
-    lines
+    let code = if incomplete || done.builder_problem.is_some() {
+        ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
+    };
+    (lines, code)
 }
 
 pub(crate) async fn run(args: AiBuilderArgs, format: Format) -> Result<ExitCode, Failure> {
@@ -517,7 +528,6 @@ async fn execute(
         return Ok(ExitCode::SUCCESS);
     }
     output::info(&lines.join("\n"));
-    let removing = matches!(request, Request::Remove);
     let input = Apply {
         request,
         plan_id: plan.id,
@@ -526,12 +536,9 @@ async fn execute(
         .post(&format!("{PATH}/apply"), &input)
         .await
         .map_err(|e| Failure::from_problem(&e))?;
-    report(&done, format, &results(&done, lang, removing))?;
-    Ok(if done.builder_problem.is_some() {
-        ExitCode::from(2)
-    } else {
-        ExitCode::SUCCESS
-    })
+    let (lines, code) = results(&done, lang, &input.request);
+    report(&done, format, &lines)?;
+    Ok(code)
 }
 
 #[cfg(test)]
@@ -617,25 +624,22 @@ mod tests {
         (cluster, api)
     }
 
+    fn change(model: &str, enabled: bool) -> (Request, bool) {
+        let settings = Settings {
+            provider: "openai".into(),
+            model: model.into(),
+            base_url: None,
+            projects: enabled.then(|| "blog".to_owned()).into_iter().collect(),
+            use_api_key: false,
+        };
+        let key = enabled.then(|| "private-key".to_owned());
+        (Request::Set { settings, key }, true)
+    }
+
     #[tokio::test]
     async fn only_the_saved_secret_gets_the_key() {
         let (cluster, api) = api();
-        let request = |model: &str| {
-            Some((
-                Request::Set {
-                    settings: Settings {
-                        provider: "openai".into(),
-                        model: model.into(),
-                        base_url: None,
-                        projects: ["blog".to_owned()].into(),
-                        use_api_key: false,
-                    },
-                    key: Some("private-key".into()),
-                },
-                true,
-            ))
-        };
-        let refused = execute(&api, request(""), Format::Json, Lang::En)
+        let refused = execute(&api, Some(change("", true)), Format::Json, Lang::En)
             .await
             .unwrap_err();
         assert!(
@@ -644,7 +648,7 @@ mod tests {
                 .contains("private-key")
         );
         assert_eq!(
-            execute(&api, request("example"), Format::Text, Lang::En)
+            execute(&api, Some(change("example", true)), Format::Text, Lang::En)
                 .await
                 .unwrap(),
             ExitCode::SUCCESS
@@ -658,6 +662,18 @@ mod tests {
                 );
             })
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_unused_keys_can_wait() {
+        let (cluster, api) = api();
+        let save = |enabled| execute(&api, Some(change("a", enabled)), Format::Text, Lang::En);
+        assert_eq!(save(true).await.unwrap(), ExitCode::SUCCESS);
+        cluster.update(|s| {
+            s.refused_rights.insert("delete secrets".into());
+        });
+        assert_eq!(save(false).await.unwrap(), ExitCode::from(2));
+        assert_eq!(save(true).await.unwrap(), ExitCode::SUCCESS);
     }
 
     #[tokio::test]
