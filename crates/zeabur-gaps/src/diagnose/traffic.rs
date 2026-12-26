@@ -18,10 +18,10 @@
 //!   replica alone needs none, and a Service without a selector can have its endpoints from
 //!   elsewhere.
 //! - **`targetPort`.** A Service sends to its `targetPort` (its `port` when unset). A name must be
-//!   the name of a container port, or the Service has nowhere to send; a number reaches any port
-//!   the program listens on, declared or not, so a number is only named when the containers declare
-//!   ports and none of them is it [k8s-service-ports]. Restartable init containers can supply a
-//!   named port on the Service's protocol [k8s-find-port].
+//!   the name of a container port on the Service's protocol, or the Service has nowhere to send
+//!   [k8s-service-ports]. Restartable init containers can supply it [k8s-find-port]. A number
+//!   reaches any port the program listens on, declared or not [k8s-container-ports], so it is not
+//!   told.
 //!
 //! A Service with no ready pod is not told here: what keeps the pods from being ready is.
 //!
@@ -232,80 +232,76 @@ pub(crate) fn target_of(port: &zeabur_model::Port) -> String {
         .unwrap_or_else(|| port.port.to_string())
 }
 
-/// Whether `target` reaches one of the declared `ports`: a name must be one of theirs, a number
-/// may be any port when none is declared.
-pub(crate) fn target_matches(target: &str, ports: &[(String, Option<String>, i32)]) -> bool {
-    target.parse::<i32>().map_or_else(
-        |_| {
-            ports
-                .iter()
-                .any(|(_, port_name, _)| port_name.as_deref() == Some(target))
-        },
-        |number| ports.is_empty() || ports.iter().any(|(_, _, p)| *p == number),
-    )
+/// What a Service port's target is in the containers of a workload.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TargetPort<'a> {
+    /// A port that a container declares.
+    Declared(&'a ContainerPort),
+    /// A number that no container declares. A program can listen on it.
+    Undeclared,
+    /// A name that no container port of the Service's protocol has. The Service sends nowhere.
+    Missing,
 }
 
-/// The declared `ports`, as a reader names them: `http (8080), 9090`.
-pub(crate) fn describe(ports: &[(String, Option<String>, i32)]) -> String {
+/// Looks up the target of `port` as Kubernetes does: in the containers, then in the restartable
+/// init containers, by name and protocol [k8s-find-port].
+///
+/// [k8s-find-port]: https://github.com/kubernetes/kubernetes/blob/v1.36.0/staging/src/k8s.io/endpointslice/utils.go#L377-L409
+#[must_use]
+pub fn target_port<'a>(workload: Workload<'a>, port: &ServicePort) -> TargetPort<'a> {
+    let sidecars = workload
+        .pod_spec()
+        .into_iter()
+        .flat_map(|spec| spec.init_containers.iter().flatten())
+        .filter(|c| c.restart_policy.as_deref() == Some("Always"))
+        .flat_map(|c| c.ports.iter().flatten());
+    let target = port.target_port.as_ref();
+    let found = declared(workload).into_iter().chain(sidecars).find(|p| {
+        same_protocol(p, port)
+            && match target {
+                Some(IntOrString::String(name)) => p.name.as_ref() == Some(name),
+                Some(IntOrString::Int(number)) => p.container_port == *number,
+                None => p.container_port == port.port,
+            }
+    });
+    match (found, target) {
+        (Some(declared), _) => TargetPort::Declared(declared),
+        (None, Some(IntOrString::String(_))) => TargetPort::Missing,
+        (None, Some(IntOrString::Int(_)) | None) => TargetPort::Undeclared,
+    }
+}
+
+/// Whether a container port and a Service port have the same protocol; absent is TCP.
+#[must_use]
+pub fn same_protocol(container: &ContainerPort, service: &ServicePort) -> bool {
+    container.protocol.as_deref().unwrap_or("TCP") == service.protocol.as_deref().unwrap_or("TCP")
+}
+
+/// The declared `ports`, as a reader names them: `http (8080), 9090, dns (53/UDP)`.
+pub(crate) fn describe(ports: &[&ContainerPort]) -> String {
     ports
         .iter()
-        .map(|(_, port_name, number)| {
-            port_name
+        .map(|port| {
+            let number = match port.protocol.as_deref() {
+                None | Some("TCP") => port.container_port.to_string(),
+                Some(protocol) => format!("{}/{protocol}", port.container_port),
+            };
+            port.name
                 .as_ref()
-                .map_or_else(|| number.to_string(), |n| format!("{n} ({number})"))
+                .map_or_else(|| number.clone(), |name| format!("{name} ({number})"))
         })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-/// The ports a workload's containers declare: name and number, with the container.
-pub(crate) fn declared(workload: Workload<'_>) -> Vec<(String, Option<String>, i32)> {
+/// The ports that a workload's containers declare.
+pub(crate) fn declared(workload: Workload<'_>) -> Vec<&ContainerPort> {
     workload
         .pod_spec()
         .into_iter()
         .flat_map(|spec| &spec.containers)
-        .flat_map(|container| {
-            container.ports.iter().flatten().map(|port| {
-                (
-                    container.name.clone(),
-                    port.name.clone(),
-                    port.container_port,
-                )
-            })
-        })
+        .flat_map(|container| container.ports.iter().flatten())
         .collect()
-}
-
-/// The native sidecar port selected by name and protocol, if no app port matches both.
-pub(crate) fn sidecar_port(
-    workload: Workload<'_>,
-    service: &ServicePort,
-) -> Option<(String, Option<String>, i32)> {
-    let IntOrString::String(name) = service.target_port.as_ref()? else {
-        return None;
-    };
-    let spec = workload.pod_spec()?;
-    let sidecars = spec.init_containers.as_ref()?;
-    let matches = |p: &ContainerPort| {
-        p.name.as_ref() == Some(name)
-            && p.protocol.as_deref().unwrap_or("TCP")
-                == service.protocol.as_deref().unwrap_or("TCP")
-    };
-    if spec
-        .containers
-        .iter()
-        .flat_map(|c| c.ports.iter().flatten())
-        .any(matches)
-    {
-        return None;
-    }
-    sidecars
-        .iter()
-        .filter(|c| c.restart_policy.as_deref() == Some("Always"))
-        .find_map(|c| {
-            let p = c.ports.as_ref()?.iter().find(|p| matches(p))?;
-            Some((c.name.clone(), p.name.clone(), p.container_port))
-        })
 }
 
 fn template_labels(workload: Workload<'_>) -> Option<&Labels> {
@@ -414,7 +410,6 @@ pub(super) fn unreachable(
         return false;
     }
     let name = workload.name();
-    let ports = declared(workload);
     let mut add = |cause: &str, params: &[(&str, String)], evidence: Vec<Evidence>| {
         let sentence = |part: &str| {
             params.iter().fold(
@@ -472,14 +467,13 @@ pub(super) fn unreachable(
     for (endpoint, object) in &endpoints {
         let service_ports = object.spec.iter().flat_map(|s| s.ports.iter().flatten());
         for (port, raw) in endpoint.ports.iter().zip(service_ports) {
-            let target = target_of(port);
-            if !target_matches(&target, &ports) && sidecar_port(workload, raw).is_none() {
+            if target_port(workload, raw) == TargetPort::Missing {
                 add(
                     "targetPort",
                     &[
                         ("endpoint", endpoint.name.clone()),
-                        ("targetPort", target),
-                        ("ports", describe(&ports)),
+                        ("targetPort", target_of(port)),
+                        ("ports", describe(&declared(workload))),
                     ],
                     vec![port.origin.clone().into()],
                 );
