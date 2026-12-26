@@ -18,7 +18,8 @@ use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 
-use crate::{DEADLINE, Reach, allowed};
+use crate::site::private;
+use crate::{DEADLINE, Reach, allowed, counted};
 
 /// How long an address has to connect before the next one is tried alongside it.
 const STAGGER: std::time::Duration = std::time::Duration::from_millis(250);
@@ -59,7 +60,7 @@ impl Proxies {
 }
 
 /// How a name is turned into addresses.
-pub(crate) type Resolver = Arc<
+pub type Resolver = Arc<
     dyn Fn(String, u16) -> Pin<Box<dyn Future<Output = io::Result<Vec<SocketAddr>>> + Send>>
         + Send
         + Sync,
@@ -79,6 +80,9 @@ pub struct Connector {
     tls: tokio_rustls::TlsConnector,
     proxies: Proxies,
     resolve: Resolver,
+    /// Where a site is served, by address or name. When given, `Reach::Public` allows a private
+    /// address only when it is one of these.
+    served: Option<Arc<[String]>>,
 }
 
 /// A connector that connects where `reach` allows, trusts what `tls` trusts, and uses the proxy
@@ -100,6 +104,7 @@ pub fn connector_with(
         tls: tokio_rustls::TlsConnector::from(Arc::clone(tls)),
         proxies,
         resolve: system_resolver(),
+        served: None,
     }
 }
 
@@ -112,9 +117,15 @@ impl std::fmt::Debug for Connector {
 }
 
 impl Connector {
-    #[cfg(test)]
     pub(crate) fn resolving(mut self, resolve: Resolver) -> Self {
         self.resolve = resolve;
+        self
+    }
+
+    /// Allows a private address only when `served` names it, by itself or by a name that resolves
+    /// to it now.
+    pub(crate) fn served_on(mut self, served: Vec<String>) -> Self {
+        self.served = Some(served.into());
         self
     }
 
@@ -127,25 +138,50 @@ impl Connector {
         self.proxies.0.intercept(uri)
     }
 
-    /// The addresses of `host` that `reach` allows, in the order the resolver gave them.
+    /// The addresses of `host` that may be connected to, in the order the resolver gave them.
     pub(crate) async fn targets(&self, host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         if let Ok(ip) = host.parse::<IpAddr>() {
-            if !allowed(self.reach, ip) {
+            let address = SocketAddr::new(ip, port);
+            if self.checked(vec![address]).await.is_empty() {
                 return Err(refused(format!("Zeabur does not connect to {ip}")));
             }
-            return Ok(vec![SocketAddr::new(ip, port)]);
+            return Ok(vec![address]);
         }
-        let addresses: Vec<SocketAddr> = (self.resolve)(host.to_owned(), port)
-            .await?
-            .into_iter()
-            .filter(|a| allowed(self.reach, a.ip()))
-            .collect();
+        let found = (self.resolve)(host.to_owned(), port).await?;
+        let addresses = self.checked(found).await;
         if addresses.is_empty() {
             return Err(refused(format!(
                 "Zeabur does not connect to the addresses of {host}"
             )));
         }
         Ok(addresses)
+    }
+
+    /// Those of `addresses` that `reach` allows, without the private ones where a site is not
+    /// served.
+    async fn checked(&self, mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
+        addresses.retain(|a| allowed(self.reach, a.ip()));
+        let Some(served) = self.served.as_deref() else {
+            return addresses;
+        };
+        if self.reach == Reach::Public && addresses.iter().any(|a| private(a.ip())) {
+            let served = self.addresses_of(served).await;
+            addresses.retain(|a| !private(a.ip()) || served.contains(&counted(a.ip())));
+        }
+        addresses
+    }
+
+    /// The addresses that `served` names. A name that does not resolve adds none.
+    async fn addresses_of(&self, served: &[String]) -> Vec<IpAddr> {
+        let mut found = Vec::new();
+        for name in served {
+            if let Ok(ip) = name.parse::<IpAddr>() {
+                found.push(counted(ip));
+            } else if let Ok(addresses) = (self.resolve)(name.clone(), 0).await {
+                found.extend(addresses.iter().map(|a| counted(a.ip())));
+            }
+        }
+        found
     }
 
     async fn connect(&self, uri: Uri) -> io::Result<Conn> {
@@ -233,7 +269,8 @@ async fn open_tunnel(
     hop: &[SocketAddr],
     authority: &str,
 ) -> io::Result<TcpStream> {
-    let mut stream = first(hop.to_vec()).await?;
+    // Its kind would say that the target refused the connection.
+    let mut stream = first(hop.to_vec()).await.map_err(io::Error::other)?;
     let mut head = format!("CONNECT {authority} HTTP/1.1\r\nHost: {authority}\r\n");
     if let Some(authorization) = proxy.basic_auth().and_then(|v| v.to_str().ok()) {
         head.push_str("Proxy-Authorization: ");
@@ -309,11 +346,7 @@ pub(crate) fn is_local(host: &str) -> bool {
     let Ok(ip) = host.parse::<IpAddr>() else {
         return false;
     };
-    let ip = match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
-        IpAddr::V4(_) => ip,
-    };
-    match ip {
+    match counted(ip) {
         IpAddr::V4(ip) => ip.is_loopback() || ip.is_unspecified() || ip.is_link_local(),
         IpAddr::V6(ip) => ip.is_loopback() || ip.is_unspecified() || ip.is_unicast_link_local(),
     }

@@ -25,8 +25,8 @@
 //! `services/proxy` in `ZEABUR_DEMO_FORBID` refuses the sample metrics store, whose history and
 //! disk use are made up like the live usage. A system-upgrade-controller Plan resolves a newer
 //! patch, so the cluster page shows one; the demo makes no outbound request: domains resolve from a
-//! fixed table (`dns`), and every image is read from a made-up registry (`Registry`) that says it
-//! listens on 8080 as user 101.
+//! fixed table (`dns`), every image is read from a made-up registry (`Registry`) that says it
+//! listens on 8080 as user 101, and the services' sites answer from a table (`FakeSites`).
 //!
 //! Velero runs with a location on R2, a daily schedule and a week of backups, the newest failed:
 //! `ZEABUR_DEMO_VELERO=none` leaves it uninstalled, `location` keeps only the location. Each backup
@@ -118,13 +118,16 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use axum::http::Uri;
 use axum::http::request::Parts;
 use secrecy::SecretString;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::own_terminal::{App, Kubectl, Output, OwnTerminal};
+use zeabur_api::services::response::Sites;
 use zeabur_core::problem::{Problem, Status};
+use zeabur_http::{Answered, Unanswered};
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
@@ -442,6 +445,38 @@ fn dns() -> zeabur_api::resolve::Fixed {
         ]
         .map(|(name, address)| (name.to_owned(), vec![address.to_owned()])),
     ))
+}
+
+/// What the services' sites answer, by host: shop is up, blog has nothing at `/`, stats is behind
+/// a server that is down, pay does not answer in time, and shop's API shows its maintenance page.
+struct FakeSites;
+
+impl Sites for FakeSites {
+    fn ask(
+        &self,
+        uri: Uri,
+        _served: Vec<String>,
+    ) -> Pin<Box<dyn Future<Output = Result<Answered, Unanswered>> + Send + '_>> {
+        let (status, millis) = match uri.host() {
+            Some("shop.example.com") => (200, 182),
+            Some("billing.example.com") => (200, 96),
+            Some("blog.example.com") => (404, 74),
+            Some("stats.example.com") => (502, 41),
+            Some("api.shop.example.com") => (503, 38),
+            Some("pay.example.com") => {
+                return Box::pin(async {
+                    tokio::time::sleep(zeabur_http::DEADLINE).await;
+                    Err(Unanswered::Timeout)
+                });
+            }
+            _ => return Box::pin(std::future::ready(Err(Unanswered::Other))),
+        };
+        let after = std::time::Duration::from_millis(millis);
+        Box::pin(async move {
+            tokio::time::sleep(after).await;
+            Ok(Answered { status, after })
+        })
+    }
 }
 
 /// Blog's docs, deployed from Git: its first image is still being built
@@ -1450,6 +1485,13 @@ fn state() -> State {
                 true,
             )
         }])
+        .chain([ServedResource::readable(
+            "autoscaling",
+            "v2",
+            "horizontalpodautoscalers",
+            "HorizontalPodAutoscaler",
+            true,
+        )])
         .chain([ServedResource {
             verbs: ["create", "get", "list", "patch"].map(str::to_owned).to_vec(),
             ..ServedResource::readable(
@@ -2250,13 +2292,14 @@ fn autoscalers(state: &mut State) {
     })));
 }
 
-/// KEDA has more webhooks on workdays and while a queue is long, and starts the daily rollup only
-/// at night.
+/// KEDA has more webhooks on workdays and while a queue is long, starts the daily rollup only at
+/// night, and starts the uploader when files wait. 71 deliveries wait now, and no file.
 fn scaling(state: &mut State) {
     let scaled = |namespace: &str, name: &str, spec: Value, active: &str| -> DynamicObject {
         from(json!({
             "apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject",
             "metadata": {"name": name, "namespace": namespace, "resourceVersion": "1",
+                "uid": format!("scaledobject-{name}"),
                 "labels": {"app.kubernetes.io/name": name, "zeabur.com/service": name}},
             "spec": spec,
             "status": {"conditions": [{"type": "Ready", "status": "True"},
@@ -2283,6 +2326,44 @@ fn scaling(state: &mut State) {
             "maxReplicaCount": 1, "triggers": [hours("0 2 * * *", "0 4 * * *", "1")]}),
         "False",
     ));
+    state.dynamic.push(scaled(
+        "analytics",
+        "uploader",
+        json!({"scaleTargetRef": {"name": "uploader"}, "minReplicaCount": 0,
+            "maxReplicaCount": 4, "triggers": [{"type": "redis", "metadata": {
+                "address": "query-cache:6379", "listName": "uploads", "listLength": "20"}}]}),
+        "False",
+    ));
+    let autoscaler = |namespace: &str, name: &str, reads: &str, metrics: Value| -> DynamicObject {
+        from(json!({
+            "apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+            "metadata": {"name": format!("keda-hpa-{name}"), "namespace": namespace,
+                "resourceVersion": "1",
+                "ownerReferences": [{"apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject",
+                    "name": name, "uid": format!("scaledobject-{name}"), "controller": true}]},
+            "spec": {"maxReplicas": 8, "scaleTargetRef": {"apiVersion": "apps/v1",
+                "kind": "Deployment", "name": name}},
+            "status": {"desiredReplicas": 2, "currentMetrics": metrics,
+                "conditions": [{"type": "AbleToScale", "status": "True"},
+                               {"type": "ScalingActive", "status": reads}]}
+        }))
+    };
+    let metric = |name: &str, average: &str| {
+        json!({"type": "External", "external": {"metric": {"name": name},
+            "current": {"averageValue": average}}})
+    };
+    state.dynamic.push(autoscaler(
+        "payments",
+        "webhooks",
+        "True",
+        json!([
+            metric("s0-cron-Asia-Taipei-09xx1-5-018xx1-5", "2"),
+            metric("s1-rabbitmq-deliveries", "35500m")
+        ]),
+    ));
+    state
+        .dynamic
+        .push(autoscaler("analytics", "uploader", "False", json!([])));
 }
 
 /// The shop's main domain is checked; the exporter runs where Zeabur Catalog installs it.
@@ -4060,7 +4141,8 @@ fn rke2(s: &mut State) {
     }
 }
 
-/// CrowdSec beside Traefik, with what its `cscli` answers: seven addresses blocked.
+/// CrowdSec beside Traefik, with what its `cscli` answers: seven addresses blocked, five of them
+/// after attacks on the shop and its API, and an attack on the shop that it only recorded.
 fn crowdsec(s: &mut State) {
     let namespace = "crowdsec";
     s.dynamic.push(component_workload(
@@ -4173,6 +4255,33 @@ fn crowdsec(s: &mut State) {
         })
     })
     .collect();
+    let on = |mut alert: Value, host: &str| {
+        let events = json!([{"meta": [{"key": "target_fqdn", "value": host}]}]);
+        if let Some(fields) = alert.as_object_mut() {
+            fields.insert("events".to_owned(), events);
+        }
+        alert
+    };
+    let targets = [
+        "shop.example.com",
+        "shop.example.com",
+        "api.shop.example.com",
+        "shop.example.com",
+        "api.shop.example.com",
+    ];
+    let mut attacks: Vec<Value> = alerts
+        .iter()
+        .zip(targets)
+        .map(|(alert, host)| on(alert.clone(), host))
+        .collect();
+    attacks.push(on(
+        json!({
+            "scenario": "crowdsecurity/http-crawl-non_statics",
+            "source": {"scope": "Ip", "value": "198.51.100.42", "cn": "JP"},
+            "created_at": (now - SignedDuration::from_hours(30)).to_string(), "decisions": null
+        }),
+        "shop.example.com",
+    ));
     let lapi = "crowdsec/crowdsec-lapi-0";
     let agent = "crowdsec/crowdsec-agent-0 cscli metrics show acquisition -o json";
     let answers = [
@@ -4184,6 +4293,10 @@ fn crowdsec(s: &mut State) {
         (
             format!("{lapi} cscli alerts list --limit 20 -o json"),
             json!(alerts),
+        ),
+        (
+            format!("{lapi} timeout -s KILL 20 cscli alerts list --since 7d --limit 100 -o json"),
+            json!(attacks),
         ),
         (
             format!("{lapi} cscli bouncers list -o json"),
@@ -5298,6 +5411,7 @@ async fn main() -> std::io::Result<()> {
         clock,
         resolver: Arc::new(dns()),
         images: Some(Arc::new(images)),
+        sites: Some(Arc::new(FakeSites)),
         terminals,
         catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
         s3_endpoint: Some(fake_s3().await?),
