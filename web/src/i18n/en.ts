@@ -3198,8 +3198,7 @@ export const en = {
   "form.memoryLimit": "Maximum memory",
   "form.suggestion": (cpu: string | undefined, memory: string | undefined) =>
     `Measured use suggests reserving ${[cpu, memory].filter(Boolean).join(" and ")}.`,
-  "form.memoryMaximum": (max: string) =>
-    `Can't set more than ${max} per container in this project.`,
+  "form.memoryMaximum": (max: string) => `Each container in this project can have at most ${max}.`,
   "form.useSuggestion": "Use suggestion",
   "form.measuring":
     "This service's usage is being measured. Suggested reserves appear here after the service runs for a while.",
