@@ -848,7 +848,7 @@ test("a readiness probe is set through a plan", async ({ page }) => {
 test("disks are added, changed and unmounted from their rows in Settings", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#storage`)
   const part = page.locator("#storage")
-  await expect(part).toContainText("No disk")
+  await expect(part).toContainText("This service has no disk")
   for (const path of ["/e2e-data", "/e2e-cache"]) {
     await part.getByRole("button", { name: "Add disk" }).click()
     const drawer = page.getByRole("dialog", { name: "Add disk" })
@@ -1076,7 +1076,7 @@ test("a port opened on another external port lists its Service with the load bal
   await expect(card).toContainText("Load balancer", { timeout: 15_000 })
   await expect(card).toContainText(/Opens \S+ to the internet/)
   // Without a load balancer controller, the port waits for an address.
-  await expect(card).toContainText(/:18045|Port 18045 waits/)
+  await expect(card).toContainText(/:18045|Port 18045 is waiting/)
   // The cluster gives the Service a node port, open on every node.
   await expect(card).toContainText("On the servers")
   await card.getByRole("button", { name: "Close port 18045" }).click()
