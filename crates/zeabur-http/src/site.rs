@@ -17,7 +17,7 @@ use http_body_util::Full;
 use tokio::time::Instant;
 
 use crate::connect::Resolver;
-use crate::{Connector, DEADLINE, IDLE, Proxies, Reach, connector_with, pooled};
+use crate::{Connector, DEADLINE, IDLE, Proxies, Reach, connector_with, counted, pooled};
 
 /// How a site answered. What it said is not here: the site writes that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,9 +132,9 @@ fn why_io(error: &io::Error) -> Unanswered {
 }
 
 /// Whether `ip` is on a private network: RFC 1918, shared address space (RFC 6598) or a unique
-/// local address (RFC 4193), also when IPv4-mapped.
+/// local address (RFC 4193).
 pub(crate) const fn private(ip: IpAddr) -> bool {
-    match ip.to_canonical() {
+    match counted(ip) {
         IpAddr::V4(v4) => {
             let [a, b, ..] = v4.octets();
             v4.is_private() || (a == 100 && b & 0b1100_0000 == 64)

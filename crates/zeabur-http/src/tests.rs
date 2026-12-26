@@ -33,6 +33,8 @@ fn the_server_never_reaches_its_own_host_or_the_metadata_service() {
         "::1",
         "fe80::1",
         "::ffff:127.0.0.1",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
         "224.0.0.1",
         "255.255.255.255",
     ] {
@@ -41,7 +43,17 @@ fn the_server_never_reaches_its_own_host_or_the_metadata_service() {
         assert!(allowed(Reach::Any, ip), "{refused}");
     }
     // Registries inside the cluster are on private addresses.
-    for kept in ["10.43.0.10", "192.168.1.5", "104.16.0.1", "2606:4700::1"] {
+    for kept in [
+        "10.43.0.10",
+        "192.168.1.5",
+        "104.16.0.1",
+        "2606:4700::1",
+        "64:ff9b::a00:5",
+        "64:ff9b::6810:1",
+        // Not in the prefix, which is 96 bits long.
+        "64:ff9b::1:a9fe:a9fe",
+        "64:ff9c::a9fe:a9fe",
+    ] {
         assert!(allowed(Reach::Public, kept.parse().unwrap()), "{kept}");
     }
 }
@@ -285,10 +297,16 @@ fn local_destinations_are_never_proxied() {
         "0.0.0.0",
         "169.254.1.1",
         "::ffff:127.0.0.1",
+        "64:ff9b::7f00:1",
     ] {
         assert!(connect::is_local(local), "{local}");
     }
-    for remote in ["registry.test", "10.43.0.10", "104.16.0.1"] {
+    for remote in [
+        "registry.test",
+        "10.43.0.10",
+        "104.16.0.1",
+        "64:ff9b::a00:5",
+    ] {
         assert!(!connect::is_local(remote), "{remote}");
     }
 }
@@ -331,6 +349,7 @@ async fn forbidden_literal_targets_are_refused_before_the_proxy_is_asked() {
         "https://169.254.169.254/latest/",
         "https://[::1]/",
         "https://[::ffff:169.254.169.254]/",
+        "https://[64:ff9b::a9fe:a9fe]/",
         "https://[fe80::1]/",
     ] {
         let error = get(&https, url).await.unwrap_err();
@@ -532,7 +551,7 @@ async fn site_targets(host: &str, resolve: Resolver, served: &[&str]) -> Vec<Str
 
 const NOWHERE: [String; 0] = [];
 
-const PRIVATE: [&str; 9] = [
+const PRIVATE: [&str; 11] = [
     "10.0.0.5",
     "172.16.0.5",
     "192.168.1.5",
@@ -542,6 +561,8 @@ const PRIVATE: [&str; 9] = [
     "fc00::5",
     "::ffff:10.0.0.5",
     "::ffff:100.64.0.1",
+    "64:ff9b::a00:5",
+    "64:ff9b::6440:1",
 ];
 
 #[tokio::test]
@@ -569,18 +590,19 @@ async fn a_site_on_a_private_address_is_reached_only_where_it_is_served() {
     }
 }
 
+/// With DNS64 the site's name has the NAT64 form, and the status has the IPv4 address.
 #[tokio::test]
-async fn an_ipv4_address_and_its_mapped_form_are_one_address() {
-    let mapped = resolving_to("::ffff:10.0.0.5");
-    assert_eq!(
-        site_targets("web.test", mapped, &["10.0.0.5"]).await,
-        ["::ffff:10.0.0.5"]
-    );
-    let plain = resolving_to("10.0.0.5");
-    assert_eq!(
-        site_targets("web.test", plain, &["::ffff:10.0.0.5"]).await,
-        ["10.0.0.5"]
-    );
+async fn the_forms_of_an_ipv4_address_are_one_address_and_the_connection_keeps_its_own() {
+    let forms = ["10.0.0.5", "::ffff:10.0.0.5", "64:ff9b::a00:5"];
+    for address in forms {
+        for served in forms {
+            assert_eq!(
+                site_targets("web.test", resolving_to(address), &[served]).await,
+                [address],
+                "{served}"
+            );
+        }
+    }
 }
 
 #[tokio::test]
@@ -591,6 +613,7 @@ async fn a_public_address_is_reached_wherever_the_site_is_served() {
         "100.128.0.1",
         "172.32.0.1",
         "2606:4700::1",
+        "64:ff9b::cb00:7107",
     ] {
         assert_eq!(
             site_targets("web.test", resolving_to(address), &[]).await,
@@ -641,6 +664,8 @@ async fn an_address_the_server_never_reaches_is_refused_although_a_status_names_
         "fe80::1",
         "::ffff:127.0.0.1",
         "::ffff:169.254.169.254",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
         "224.0.0.1",
         "255.255.255.255",
     ] {

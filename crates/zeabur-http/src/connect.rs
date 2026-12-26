@@ -19,7 +19,7 @@ use tokio::net::TcpStream;
 use tokio::task::JoinSet;
 
 use crate::site::private;
-use crate::{DEADLINE, Reach, allowed};
+use crate::{DEADLINE, Reach, allowed, counted};
 
 /// How long an address has to connect before the next one is tried alongside it.
 const STAGGER: std::time::Duration = std::time::Duration::from_millis(250);
@@ -166,7 +166,7 @@ impl Connector {
         };
         if self.reach == Reach::Public && addresses.iter().any(|a| private(a.ip())) {
             let served = self.addresses_of(served).await;
-            addresses.retain(|a| !private(a.ip()) || served.contains(&a.ip().to_canonical()));
+            addresses.retain(|a| !private(a.ip()) || served.contains(&counted(a.ip())));
         }
         addresses
     }
@@ -176,9 +176,9 @@ impl Connector {
         let mut found = Vec::new();
         for name in served {
             if let Ok(ip) = name.parse::<IpAddr>() {
-                found.push(ip.to_canonical());
+                found.push(counted(ip));
             } else if let Ok(addresses) = (self.resolve)(name.clone(), 0).await {
-                found.extend(addresses.iter().map(|a| a.ip().to_canonical()));
+                found.extend(addresses.iter().map(|a| counted(a.ip())));
             }
         }
         found
@@ -346,11 +346,7 @@ pub(crate) fn is_local(host: &str) -> bool {
     let Ok(ip) = host.parse::<IpAddr>() else {
         return false;
     };
-    let ip = match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
-        IpAddr::V4(_) => ip,
-    };
-    match ip {
+    match counted(ip) {
         IpAddr::V4(ip) => ip.is_loopback() || ip.is_unspecified() || ip.is_link_local(),
         IpAddr::V6(ip) => ip.is_loopback() || ip.is_unspecified() || ip.is_unicast_link_local(),
     }
