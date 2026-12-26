@@ -1,241 +1,73 @@
-import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-
 import type { Schemas } from "@/api/client"
-import { projectQuery, releasesQuery } from "@/api/queries"
-import { Ago, CopyButton } from "@/components/bits"
-import {
-  FactValue,
-  LineButton,
-  OverviewCard,
-  OverviewFact,
-  OverviewFacts,
-} from "@/components/overview-card"
-import { SignInFacts } from "@/components/sign-in"
-import { StatusDot } from "@/components/status"
-import { useT } from "@/i18n"
-import { kindName } from "@/i18n/kind-name"
-import { objectKey, parseObjectKey } from "@/lib/objects"
 import type { Edge } from "@/model/connections"
-import { wentBack } from "@/model/recent"
-import { hasUsage, templateAmounts } from "@/model/usage"
-import { ownerChain, ownerName, type Owner } from "@/model/owners"
-import {
-  imageParts,
-  isTask,
-  needsAttention,
-  routesOf,
-  statusOf,
-  type Event,
-  type Network,
-  type Service,
-} from "@/model/service"
+import { isTask, sitesOf, type Network, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
-import { Domains } from "@/routes/service/addresses"
-import { ScalingFact } from "@/routes/service/event-scaling"
-import { SecurityFact } from "@/routes/service/findings"
-import { LogTail } from "@/routes/service/log-tail"
-import { useRecentHistory } from "@/routes/service/recent-history"
-import { RelatedFacts } from "@/routes/service/related"
-import { useReleaseWords } from "@/routes/service/release-words"
-import { ServiceHistory, UsageFacts } from "@/routes/service/service-history"
+import { ScheduleActivity, ServiceActivity } from "@/routes/service/activity"
+import { ServiceDetails } from "@/routes/service/details"
+import { LogTail, useFailedRun } from "@/routes/service/log-tail"
+import { useNotices } from "@/routes/service/notices"
+import { ServiceSecurity } from "@/routes/service/overview-security"
+import { ServiceNumbers, useFacts } from "@/routes/service/service-numbers"
 import { useStanding } from "@/routes/service/standing"
-import { StatusCard } from "@/routes/service/status-card"
-import { RecentRuns, TaskFacts } from "@/routes/service/task-runs"
 
 type OnTab = (place: ServicePlace, pod?: string) => void
 
-/** How the service stands and is reached, what happened to it lately. */
+/** Whether the service is used and works, what it is, and what happened to it lately. */
 export function OverviewTab({
   project,
   service,
   services,
   network,
+  unreadable,
   edges,
-  events,
   onTab,
+  onDomain,
 }: {
   project: string
   service: Service
   services: Service[]
   network: Network
+  unreadable: Schemas.Status[]
   edges: Edge[]
-  events: Event[]
   onTab: OnTab
+  /** Opens a domain on Networking. */
+  onDomain: (address: string) => void
 }) {
-  const runsOn = hasUsage(service)
-  const { rollout, trace, said, problems, ofDomains } = useStanding(project, service, events)
-  const task = isTask(service.kind)
-  const recent = useRecentHistory(
-    project,
-    runsOn ? service : undefined,
-    needsAttention(statusOf(service)),
-  )
-  const drawn = ["installed", "empty", "loading"].includes(recent.state)
+  const facts = useFacts(project, service, network)
+  const standing = useStanding(project, service)
+  const visited = sitesOf(network, service).length > 0
+  const notices = useNotices({ project, service, standing, visited, onTab, onDomain })
+  const failed = useFailedRun(project, service)
+  const shown = { project, service, onTab }
+  const className = failed ? "@3xl:col-span-2" : undefined
   return (
-    <div className="@container flex flex-col gap-5">
-      <OverviewCard>
-        <StatusCard
-          project={project}
-          service={service}
-          said={said}
-          rollout={rollout}
-          routes={trace.data?.routes ?? []}
-          problems={problems}
-          onTab={onTab}
+    <div className="@container">
+      <div className="flex flex-col gap-4 @3xl:gap-5">
+        <ServiceNumbers project={project} service={service} facts={facts}>
+          {notices}
+        </ServiceNumbers>
+        <ServiceSecurity
+          {...shown}
+          network={network}
+          loaded={facts.slots !== undefined && !facts.slots.includes(undefined)}
         />
-        <OverviewFacts>
-          {task ? null : (
-            <Domains
-              trace={trace}
-              expected={routesOf(network, service).length > 0}
-              service={service.name}
-              waiting={said.waiting}
-              problems={ofDomains}
-              onTab={onTab}
-            />
+        <div className="grid gap-4 @3xl:grid-cols-2 @3xl:gap-5">
+          <ServiceDetails
+            {...shown}
+            services={services}
+            network={network}
+            unreadable={unreadable}
+            edges={edges}
+            facts={facts}
+          />
+          {failed ? <LogTail project={project} service={service} run={failed} /> : null}
+          {service.schedule ? (
+            <ScheduleActivity {...shown} className={className} />
+          ) : isTask(service.kind) ? null : (
+            <ServiceActivity {...shown} className={className} />
           )}
-          {service.schedule ? <TaskFacts project={project} service={service} /> : null}
-          <LastDeployment project={project} service={service} onTab={onTab} />
-          {runsOn && !drawn ? (
-            <UsageFacts
-              project={project}
-              pods={service.pods}
-              limits={templateAmounts(service).limits}
-              onOpen={() => onTab("usage")}
-            />
-          ) : null}
-          <ScalingFact project={project} service={service} />
-          <RelatedFacts project={project} service={service} services={services} edges={edges} />
-          <SignInFacts project={project} service={service} />
-          <SecurityFact project={project} service={service} onTab={onTab} />
-          <CreatedBy project={project} service={service} />
-        </OverviewFacts>
-      </OverviewCard>
-      <LogTail project={project} service={service} />
-      {runsOn ? (
-        <ServiceHistory project={project} service={service} recent={recent} onTab={onTab} />
-      ) : null}
-      {service.kind === "CronJob" ? (
-        <RecentRuns project={project} service={service} onAll={() => onTab("deployments")} />
-      ) : null}
+        </div>
+      </div>
     </div>
-  )
-}
-
-/** What the last deployment changed. A Job has none, and its image is nowhere else. */
-function LastDeployment({
-  project,
-  service,
-  onTab,
-}: {
-  project: string
-  service: Service
-  onTab: OnTab
-}) {
-  const t = useT()
-  const releases = useQuery({
-    ...releasesQuery(project, service.kind, service.name),
-    enabled: !isTask(service.kind),
-  })
-  if (service.kind === "Job") return <JobImage image={service.image} />
-  const items = releases.data?.items ?? []
-  const current = items.find((r) => r.current) ?? items[0]
-  if (!current && !releases.isError) return null
-  return (
-    <OverviewFact label={t("overview.lastDeployment")}>
-      <LineButton onClick={() => onTab("deployments")}>
-        {current ? (
-          <Deployed release={current} dated={wentBack(items) === undefined} />
-        ) : (
-          <>
-            <StatusDot health="warn" />
-            {t("recent.deploymentsFailed")}
-          </>
-        )}
-      </LineButton>
-    </OverviewFact>
-  )
-}
-
-function Deployed({
-  release,
-  dated,
-}: {
-  release: Schemas.WorkloadRelease
-  /** False after going back: the release is older than its last deployment. */
-  dated: boolean
-}) {
-  const t = useT()
-  const words = useReleaseWords()
-  return (
-    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-      <span className="min-w-0 wrap-anywhere">{words(release) ?? t("deployments.unknown")}</span>
-      {dated ? <Ago iso={release.createdAt} className="text-secondary" /> : null}
-    </span>
-  )
-}
-
-function JobImage({ image }: { image?: string | null }) {
-  const t = useT()
-  if (!image) return null
-  return (
-    <OverviewFact label={t("overview.image")}>
-      <FactValue>
-        <ImageRef image={image} />
-        <CopyButton value={image} of={t("overview.image")} />
-      </FactValue>
-    </OverviewFact>
-  )
-}
-
-/** The objects above it that made it, such as an operator's. */
-function CreatedBy({ project, service }: { project: string; service: Service }) {
-  const t = useT()
-  const owners = useQuery({ ...projectQuery(project), select: (d) => d.owners ?? [] }).data ?? []
-  const chain = ownerChain(service, owners)
-  if (chain.length === 0) return null
-  return (
-    <OverviewFact label={t("overview.createdBy")}>
-      <FactValue>
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-          {chain.map((owner, i) => (
-            <span key={owner.id} className="flex min-w-0 items-baseline gap-1.5">
-              {i > 0 ? <span aria-hidden="true">←</span> : null}
-              <OwnerLink project={project} owner={owner} />
-            </span>
-          ))}
-        </span>
-      </FactValue>
-    </OverviewFact>
-  )
-}
-
-/** Opens the owner on the objects page, where its description and YAML are. */
-function OwnerLink({ project, owner }: { project: string; owner: Owner }) {
-  const t = useT()
-  const address = parseObjectKey(owner.id)
-  return (
-    <Link
-      to="/projects/$project/objects"
-      params={{ project }}
-      search={{ object: address ? objectKey(address) : undefined }}
-      className="truncate hover:underline"
-      translate="no"
-    >
-      {kindName(t, owner.kind)} {ownerName(owner)}
-    </Link>
-  )
-}
-
-/** Repository and tag each truncate in proportion to their length, so both stay in view. */
-function ImageRef({ image }: { image: string }) {
-  const { repository, tag, digest } = imageParts(image)
-  const version = tag ? `:${tag}` : digest ? `@${digest.slice(0, 12)}` : ""
-  return (
-    <span className="flex min-w-0 type-mono" title={image} translate="no">
-      <span className="truncate">{repository}</span>
-      {version ? <span className="truncate">{version}</span> : null}
-    </span>
   )
 }

@@ -446,13 +446,19 @@ export function ScalingFact({ project, service }: { project: string; service: Se
   const t = useT()
   const { rule } = useScaling(project, service)
   if (!rule) return null
+  const range = t("scaling.range", String(lowest(rule)), String(rule.maximum))
+  const queue = rule.queue
+    ? rule.triggers.find(({ type }) => !["cron", "cpu", "memory"].includes(type))
+    : undefined
   const stopped = service.replicas?.desired === 0 && rule.state === "idle"
   return (
     <OverviewFact label={t("form.replicas")}>
       <FactValue>
         {stopped
           ? t("scaling.stopped")
-          : t("scaling.range", String(lowest(rule)), String(rule.maximum))}
+          : queue
+            ? t("scaling.byQueue", queue.type, String(lowest(rule)), String(rule.maximum))
+            : range}
       </FactValue>
     </OverviewFact>
   )

@@ -38,7 +38,7 @@ import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import type { RequestSearch } from "@/model/request-log"
 import { eventObjects, serviceId, statusOf, type Project, type Service } from "@/model/service"
-import { inServiceTabs, refusedPlaces, useEventsAbout } from "@/routes/project/data"
+import { inServiceTabs, refusedPlaces } from "@/routes/project/data"
 import {
   podSearch,
   serviceTabs,
@@ -160,6 +160,26 @@ const renamingOf = (service: Service): Renaming => ({
   }),
 })
 
+/** The search of another tab, without what only the last one used. */
+const tabSearch = (next: Page, pod?: string) => ({
+  tab: next === "overview" ? undefined : next,
+  mode: undefined,
+  pod: podTabs.includes(next) ? pod : undefined,
+  previous: undefined,
+  container: undefined,
+  path: undefined,
+  file: undefined,
+})
+
+function useTabLabel(project: string, service: Service) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  return (id: Page) => {
+    if (id === "deployments" && service.kind === "CronJob") return t("tasks.runs")
+    return t(id === "logs" && !logs ? "tab.events" : `tab.${id}`)
+  }
+}
+
 function ServiceView({
   project,
   service,
@@ -177,24 +197,16 @@ function ServiceView({
   const navigate = route.useNavigate()
   const edges = edgesOf(data)
   const about = eventObjects(service)
-  const events = useEventsAbout(project, about)
-  const logs = useLogsReadable(project)
+  const tabLabel = useTabLabel(project, service)
   const tab: Page = search.tab ?? "overview"
   const fresh = useQuery(projectQuery(project))
   const go = (place: ServicePlace, pod?: string) =>
     void navigate(serviceLink(project, service, { tab: place, pod }))
+  const openDomain = (domain: string) =>
+    void navigate({ search: { tab: "networking", domain }, hash: "" })
   const setTab = (next: Page) =>
     void navigate({
-      search: (previous) => ({
-        ...previous,
-        tab: next === "overview" ? undefined : next,
-        mode: undefined,
-        pod: podTabs.includes(next) ? previous.pod : undefined,
-        previous: undefined,
-        container: undefined,
-        path: undefined,
-        file: undefined,
-      }),
+      search: (previous) => ({ ...previous, ...tabSearch(next, previous.pod) }),
       hash: "",
     })
   const setPod = (pod?: string) =>
@@ -221,13 +233,6 @@ function ServiceView({
   const draft = useDraftState()
   const pending = usePresence<HTMLDivElement>(draft.count > 0 || draft.blocked !== undefined)
   const reviewer = usePlanner(project, draft.applied, true)
-  const unsaved = draft.count > 0
-  // Tabs change only the search; leaving the service is what loses the edits.
-  const leaving = useBlocker({
-    shouldBlockFn: ({ current, next }) => unsaved && current.pathname !== next.pathname,
-    enableBeforeUnload: () => unsaved,
-    withResolver: true,
-  })
   const deleter = usePlanner(
     project,
     () =>
@@ -263,13 +268,15 @@ function ServiceView({
         <FindingsView project={project} service={service} onTab={go} />
       ) : (
         <OverviewTab
+          key={serviceId(service)}
           project={project}
           service={service}
           services={data.services}
           network={data}
           edges={edges}
-          events={events}
+          unreadable={unreadable}
           onTab={go}
+          onDomain={openDomain}
         />
       ),
     logs: () => (
@@ -328,10 +335,6 @@ function ServiceView({
         onDelete={planDeletion}
       />
     ),
-  }
-  const tabLabel = (id: Page) => {
-    if (id === "deployments" && service.kind === "CronJob") return t("tasks.runs")
-    return t(id === "logs" && !logs ? "tab.events" : `tab.${id}`)
   }
   const tabs: ShellTab<Page>[] = tabsOf(service, tab).map((id) => ({
     id,
@@ -392,13 +395,26 @@ function ServiceView({
         ) : null}
         {deleter.dialog}
         {reviewer.dialog}
-        {leaving.status === "blocked" ? (
-          <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
-            {t("draft.leaveBody", draft.count)}
-          </LeaveDialog>
-        ) : null}
+        <Unsaved count={draft.count} />
       </StoreShell>
     </DraftProvider>
+  )
+}
+
+/** Asks before the edits are lost: tabs change only the search, leaving the service loses them. */
+function Unsaved({ count }: { count: number }) {
+  const t = useT()
+  const unsaved = count > 0
+  const leaving = useBlocker({
+    shouldBlockFn: ({ current, next }) => unsaved && current.pathname !== next.pathname,
+    enableBeforeUnload: () => unsaved,
+    withResolver: true,
+  })
+  if (leaving.status !== "blocked") return null
+  return (
+    <LeaveDialog onStay={leaving.reset} onLeave={leaving.proceed}>
+      {t("draft.leaveBody", count)}
+    </LeaveDialog>
   )
 }
 

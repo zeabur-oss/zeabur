@@ -1,15 +1,14 @@
-// A database's Overview: how it stands, how to reach it, its last backup, and its recent history.
+// A database's Overview: its numbers, how to reach it, its last backup, and what happened lately.
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
+import { Activity, useStops, type Happened } from "@/components/activity"
 import { Ago, CopyButton, More } from "@/components/bits"
-import { useRoom } from "@/components/disks/words"
-import { DiagnosisDrawer, DiagnosisLine, diagnosisKey, NextFix } from "@/components/diagnoses"
+import { DiagnosisDrawer, diagnosisKey } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
 import {
   FactValue,
@@ -17,7 +16,6 @@ import {
   OverviewCard,
   OverviewFact,
   OverviewFacts,
-  OverviewState,
 } from "@/components/overview-card"
 import { useDraftPlanner } from "@/components/plan/planner"
 import { ReplicaCount } from "@/components/pods"
@@ -27,10 +25,8 @@ import { StatusDot } from "@/components/status"
 import { Mono, RevealValue, useReveal } from "@/components/reveal"
 import { Warnings } from "@/components/store-detail"
 import { useStorage } from "@/components/storage-class"
-import { useDatabaseFill, VolumeFullNote, VolumeUseMissing } from "@/components/volume-use"
-import { useSentence, useT } from "@/i18n"
+import { useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
-import { useQuantityFormat } from "@/lib/quantity"
 import { isStalled } from "@/model/backup-standing"
 import { outcomeHealth } from "@/model/cluster-backups"
 import { workloadsOf } from "@/model/database-parts"
@@ -44,14 +40,13 @@ import {
   withoutPassword,
   type Database,
 } from "@/model/databases"
-import { statefulSetOf } from "@/model/recent"
 import type { Event, Service } from "@/model/service"
 import { canGrow } from "@/model/storage"
 import type { DatabaseTab } from "@/routes/search"
 import { Restored } from "@/routes/database/restore"
-import { RecentHistory, useRecentHistory, type Happened } from "@/routes/service/recent-history"
-import { UsageFacts, useStops } from "@/routes/service/service-history"
-import { useOwnedDisk } from "@/routes/store/settings"
+import { ProblemRow } from "@/routes/service/notices"
+import { NoticeRow } from "@/routes/service/numbers"
+import { DiskNotice, StoreNumbers } from "@/routes/store/numbers"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -76,37 +71,37 @@ export function DatabaseOverview({
   const troubled = whole
     ? workloadsOf(database, whole).find((s) => (s.diagnoses?.length ?? 0) > 0)
     : undefined
-  const recent = useRecentHistory(
-    project,
-    statefulSetOf(database.primary ?? database.pods[0]?.name),
-    database.status.health === "fail",
-  )
-  const drawn = ["installed", "empty", "loading"].includes(recent.state)
   return (
-    <div className="@container flex flex-col gap-5">
-      <Restored project={project} database={database} />
-      <OverviewCard>
-        <Standing {...shown} troubled={troubled} />
-        <OverviewFacts>
-          <Connection {...shown} />
-          <LastBackup {...shown} />
-          <Disk {...shown} />
-          <Replicas {...shown} onLogs={onLogs} />
-          {drawn ? null : (
-            <UsageFacts project={project} pods={database.pods} limits={limitsOf(database)} />
-          )}
-        </OverviewFacts>
-      </OverviewCard>
-      <Unusable errors={[...(database.errors ?? []), ...(database.backups.errors ?? [])]} />
-      <RseqNote project={project} database={database} />
-      <Backups {...shown} recent={recent} />
-      <Warnings events={events} onEvents={onEvents} />
+    <div className="@container">
+      <div className="flex flex-col gap-4 @3xl:gap-5">
+        <Restored project={project} database={database} />
+        <StoreNumbers
+          project={project}
+          store={database}
+          desired={database.members}
+          limits={limitsOf(database)}
+          leader={database.primary ?? database.pods[0]?.name}
+        >
+          <Notices {...shown} troubled={troubled} />
+        </StoreNumbers>
+        <OverviewCard>
+          <OverviewFacts>
+            <Connection {...shown} />
+            <LastBackup {...shown} />
+            <Replicas {...shown} onLogs={onLogs} />
+          </OverviewFacts>
+        </OverviewCard>
+        <Unusable errors={[...(database.errors ?? []), ...(database.backups.errors ?? [])]} />
+        <RseqNote project={project} database={database} />
+        <Recent {...shown} />
+        <Warnings events={events} onEvents={onEvents} />
+      </div>
     </div>
   )
 }
 
-/** Why it stands as the bar says, and the next step; nothing when neither has more to say. */
-function Standing({
+/** Why it stands as the bar says, and what else is wrong. */
+function Notices({
   troubled,
   project,
   database,
@@ -116,25 +111,25 @@ function Standing({
   troubled?: Service
 }) {
   const [opened, setOpened] = useState<Schemas.Diagnosis>()
+  const storage = useStorage(project)
   const { cause, beside } = problemsOf(database, troubled)
   const said = saidOf(database)
-  if (!cause && !said && beside.length === 0) return null
   return (
-    <OverviewState
-      since={cause ? <Why cause={cause} onMore={() => setOpened(cause)} /> : said}
-      actions={
-        cause && troubled ? (
-          <NextStep
-            project={project}
-            database={database}
-            cause={cause}
-            troubled={troubled}
-            onTab={onTab}
-          />
-        ) : undefined
-      }
-    >
-      <Beside problems={beside} onOpen={setOpened} />
+    <>
+      {cause ? (
+        <ProblemRow d={cause} onOpen={setOpened} />
+      ) : said ? (
+        <NoticeRow dot={<StatusDot health={database.status.health} />}>{said}</NoticeRow>
+      ) : null}
+      {beside.map((d) => (
+        <ProblemRow key={diagnosisKey(d)} d={d} onOpen={setOpened} />
+      ))}
+      <DiskNotice
+        project={project}
+        store={database}
+        grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass) !== false}
+        onOpen={() => onTab("settings")}
+      />
       {opened && troubled ? (
         <DiagnosisDrawer
           d={opened}
@@ -144,23 +139,8 @@ function Standing({
           onClose={() => setOpened(undefined)}
         />
       ) : null}
-    </OverviewState>
+    </>
   )
-}
-
-/** The step that removes the cause; the logs, where that is where to look. */
-function NextStep({
-  project,
-  cause,
-  troubled,
-  onTab,
-}: Shown & { cause: Schemas.Diagnosis; troubled: Service }) {
-  const t = useT()
-  const logs = useLogsReadable(project)
-  const toLogs = logs ? (
-    <Button onClick={() => onTab("logs")}>{t("deployments.seeLogs")}</Button>
-  ) : null
-  return <NextFix d={cause} project={project} service={troubled} toLogs={toLogs} />
 }
 
 /** What explains a state that is not fine, and what is wrong beside it. */
@@ -169,17 +149,6 @@ function problemsOf({ status }: Database, troubled?: Service) {
   return status.word === "ready"
     ? { cause: undefined, beside: problems }
     : { cause: problems[0], beside: problems.slice(1) }
-}
-
-function Why({ cause, onMore }: { cause: Schemas.Diagnosis; onMore: () => void }) {
-  const t = useT()
-  const write = useSentence()
-  return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-      <span className="min-w-0 break-words">{write(cause.cause)}</span>
-      <More onClick={onMore}>{t("overview.why")}</More>
-    </span>
-  )
 }
 
 /** What its operator says of a database that is not ready. */
@@ -195,24 +164,6 @@ function OperatorSays({ database }: { database: Database }) {
       {t("common.colon")}
       {said}
     </p>
-  )
-}
-
-/** What else is wrong with a database. */
-function Beside({
-  problems,
-  onOpen,
-}: {
-  problems: Schemas.Diagnosis[]
-  onOpen: (d: Schemas.Diagnosis) => void
-}) {
-  if (problems.length === 0) return null
-  return (
-    <div className="mt-3 first:mt-0 flex flex-col items-start gap-0.5">
-      {problems.map((d) => (
-        <DiagnosisLine key={diagnosisKey(d)} diagnosis={d} onOpen={onOpen} />
-      ))}
-    </div>
   )
 }
 
@@ -291,43 +242,6 @@ function LastBackup({ database, onTab }: Shown) {
   )
 }
 
-/** How full its disk is, since a full one stops the database; else its size, and why no more is
- * known. */
-function Disk({ project, database, onTab }: Shown) {
-  const t = useT()
-  const { amount } = useQuantityFormat()
-  const storage = useStorage(project)
-  const { fill, missing } = useDatabaseFill(project, database.claims)
-  const disk = useOwnedDisk(project, database)
-  const { room, detail, note } = useRoom()(disk)
-  if (!fill)
-    return database.storage ? (
-      <OverviewFact label={t("disk.fact.room")}>
-        <FactValue>{amount(database.storage, "bytes")}</FactValue>
-        <VolumeUseMissing reason={missing} />
-      </OverviewFact>
-    ) : null
-  const used = detail ?? room
-  return (
-    <OverviewFact label={t("disk.fact.room")}>
-      <LineButton onClick={() => onTab("settings")}>
-        <StatusDot health={fill.health} />
-        <span className="tabular-nums">
-          {fill.replicas > 1 ? t("volume.fullestOf", used, fill.replicas) : used}
-        </span>
-      </LineButton>
-      {disk.unlimited ? (
-        note && <p className="type-meta text-warn-strong">{note}</p>
-      ) : (
-        <VolumeFullNote
-          fill={fill}
-          grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass)}
-        />
-      )}
-    </OverviewFact>
-  )
-}
-
 /** How many replicas run, each of them, and what one alone means. */
 function Replicas({ project, database, onTab, onLogs }: Shown & { onLogs: (pod: string) => void }) {
   const t = useT()
@@ -360,37 +274,40 @@ function limitsOf(database: Database) {
   return { cpu: parseQuantity(cpuLimit, -3), memory: parseQuantity(memoryLimit) }
 }
 
-/** Its recent history, with the backups where a service has its deployments. */
-function Backups({
-  project,
-  database,
-  recent,
-  onTab,
-}: Shown & { recent: ReturnType<typeof useRecentHistory> }) {
+const activityOf = {
+  succeeded: "done",
+  partiallyFailed: "warn",
+  failed: "fail",
+  running: "done",
+  unknown: "warn",
+} as const
+
+/** Its backups and the restarts of its replicas. */
+function Recent({ project, database, onTab }: Shown) {
   const t = useT()
-  const backups = database.backups.runs.filter((run) => !run.error)
+  const stops = useStops(project, { kind: database.kind, name: database.name }, database.pods, {
+    failing: database.status.health === "fail",
+    linked: false,
+  })
+  const backups = database.backups.runs
+    // The one that runs now is the last backup above.
+    .filter((run) => !run.error && run.outcome !== "running")
+    .map((run): Happened => ({
+      id: run.name,
+      at: run.finishedAt ?? run.startedAt ?? undefined,
+      title: t(`db.backup.ended.${run.outcome}`),
+      kind: activityOf[run.outcome],
+    }))
   return (
-    <RecentHistory
-      recent={recent}
-      lane={{
-        label: t("db.tab.backups"),
-        items: backups.map((run): Happened => ({
-          id: run.name,
-          at: run.finishedAt ?? run.startedAt ?? undefined,
-          title: t(`backups.${run.outcome}`),
-          tone: outcomeHealth[run.outcome],
-          onOpen: () => onTab("backups"),
-        })),
-        empty: (range) => t("db.noBackupsIn", range),
-        none:
-          backups.length > 0
-            ? undefined
-            : t(backupsOn(database) ? "db.backup.noRun" : "db.backup.none"),
-        failed: backupsRead(database) ? undefined : t("db.backupsFailed"),
-      }}
-      stops={useStops(project, { kind: database.kind, name: database.name }, database.pods, false)}
-      limits={limitsOf(database)}
-      created={database.createdAt}
+    <Activity
+      items={[...stops, ...backups]}
+      failed={backupsRead(database) ? undefined : t("db.backupsFailed")}
+      empty={t("db.nothingYet")}
+      action={
+        backsUp(database.engine) ? (
+          <More onClick={() => onTab("backups")}>{t("db.seeBackups")}</More>
+        ) : undefined
+      }
     />
   )
 }

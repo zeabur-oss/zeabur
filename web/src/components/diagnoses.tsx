@@ -11,11 +11,9 @@ import { evidenceQuery, projectProblemsQuery, queryClient } from "@/api/queries"
 import { CopyText } from "@/components/copy-text"
 import { useOpenTerminal } from "@/components/open-terminal"
 import { fixLead, originSentence } from "@/components/origin"
-import { LineButton } from "@/components/overview-card"
 import { usePlanner } from "@/components/plan/planner"
 import { Layers, Raw, type RawRow } from "@/components/problem"
 import { RouteChecks } from "@/components/route-trace"
-import { StatusDot } from "@/components/status"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
@@ -326,7 +324,7 @@ function DiagnosisActions({
 }
 
 /** Whether the replicas' logs can say more; they know nothing of a build or of the way to them. */
-export const aboutReplicas = (d: Diagnosis) =>
+const aboutReplicas = (d: Diagnosis) =>
   d.kind !== "unreachable" && d.remedy !== "setNetworking" && d.remedy !== "readBuild"
 
 function CopyDiagnosis({
@@ -474,22 +472,5 @@ function LogsAndTerminal({
         </Button>
       ) : null}
     </>
-  )
-}
-
-/** One more thing that is wrong, below a card's main state; it opens what the server says. */
-export function DiagnosisLine({
-  diagnosis,
-  onOpen,
-}: {
-  diagnosis: Schemas.Diagnosis
-  onOpen: (d: Schemas.Diagnosis) => void
-}) {
-  const write = useSentence()
-  return (
-    <LineButton onClick={() => onOpen(diagnosis)}>
-      <StatusDot health={diagnosis.severity} />
-      <span className="min-w-0 font-medium break-words">{write(diagnosis.cause)}</span>
-    </LineButton>
   )
 }

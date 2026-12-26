@@ -42,17 +42,13 @@ export function useStatusWord() {
 function useStatusFacts() {
   const t = useT()
   const { locale } = useI18n()
+  const lastExit = (exit: PodFacts["lastExit"]) =>
+    exit && t("status.lastExit", exit.code, exit.finished ? formatAgo(exit.finished, locale) : "")
   return (reason: string | undefined, pod: PodFacts | undefined): string | undefined => {
     const parts = [
       pod?.running ? t("phase.Running") : reason,
       pod && pod.restarts > 0 ? t("pod.restarts", pod.restarts) : undefined,
-      pod?.running && pod.lastExit
-        ? t(
-            "status.lastExit",
-            pod.lastExit.code,
-            pod.lastExit.finished ? formatAgo(pod.lastExit.finished, locale) : "",
-          )
-        : undefined,
+      pod?.running ? lastExit(pod.lastExit) : undefined,
     ].filter((part): part is string => !!part)
     return parts.length > 0 ? parts.join(t("common.sep")) : undefined
   }

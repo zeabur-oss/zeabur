@@ -61,3 +61,12 @@ export function requestSeries(data: ServiceRequests) {
     average: points.length > 0 ? requests / (points.length * minutes) : 0,
   }
 }
+
+/** The requests of the last `minutes` that were counted, and those of them answered with a 5xx. */
+export function lastMinutes(data: ServiceRequests, minutes: number) {
+  const points = listItems(data.points) ?? []
+  const newest = points.reduce((last, { timestamp }) => Math.max(last, seconds(timestamp)), 0)
+  const recent = points.filter(({ timestamp }) => seconds(timestamp) > newest - minutes * 60)
+  const sum = (of: "requests" | "serverErrors") => recent.reduce((n, point) => n + point[of], 0)
+  return { requests: sum("requests"), serverErrors: sum("serverErrors") }
+}

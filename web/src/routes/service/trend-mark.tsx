@@ -21,6 +21,26 @@ export interface TrendMark {
   kind: "oom" | "restart"
 }
 
+/** Something that happened, such as a deployment: a line through the plot, with its words. */
+export interface TrendMoment {
+  id: string
+  at: number
+  text: string
+  /** The words where the plot is narrow. */
+  short: string
+}
+
+/** The share of the time axis that the words of a moment need. */
+const ROOM = 0.24
+
+/** The side of its line that has room for the words of a moment; undefined when neither has.
+ * `before` and `after` are where the moments next to it are, on an axis from 0 to 1. */
+export function sideOf(x: number, before?: number, after = 1): "left" | "right" | undefined {
+  if (after - x >= ROOM) return "right"
+  // The words of the one before are at its right.
+  return x - (before ?? -ROOM) >= ROOM * 2 ? "left" : undefined
+}
+
 /** A stretch of time behind the lines. */
 export interface TrendSpan {
   from: number
@@ -46,6 +66,11 @@ export interface TrendProps {
   /** The highest value there can be, such as 1 for a share. */
   most?: number
   label: string
+  /** `plain`: the area under one line, with the axis inside the plot and no legend. */
+  look?: "plain"
+  /** The words of the highest tick, which carries the unit; only in the `plain` look. */
+  topTick?: (value: number) => string
+  moments?: TrendMoment[]
   /** Opens what a point stands for; `hint` says what in the point's tooltip. */
   pick?: { hint: string; open: (seconds: number) => void }
 }

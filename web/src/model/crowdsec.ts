@@ -28,5 +28,5 @@ const REASONS = [
 export type Reason = (typeof REASONS)[number][1]
 
 /** Undefined for a scenario Zeabur has no words for, such as one of the person's own. */
-export const reasonOf = (scenario: string): Reason | undefined =>
+export const attackReason = (scenario: string): Reason | undefined =>
   REASONS.find(([pattern]) => pattern.test(scenario))?.[1]

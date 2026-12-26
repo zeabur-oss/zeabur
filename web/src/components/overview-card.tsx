@@ -20,6 +20,41 @@ export function OverviewCard({ children }: { children: ReactNode }) {
   )
 }
 
+/** One of the cards under the numbers: its name, what stands beside it, and its rows. */
+export function OverviewPart({
+  id,
+  title,
+  aside,
+  className,
+  children,
+}: {
+  id: string
+  title: string
+  /** When it was, or the link to the rest. */
+  aside?: ReactNode
+  className?: string
+  children: ReactNode
+}) {
+  return (
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className={cn(
+        "flex min-w-0 scroll-mt-4 flex-col overflow-hidden rounded-lg border border-main bg-card",
+        className,
+      )}
+    >
+      <header className="flex min-h-11 items-center justify-between gap-4 px-5 pt-2">
+        <h3 id={`${id}-title`} className="min-w-0 truncate text-sm font-medium text-main">
+          {title}
+        </h3>
+        {aside ? <div className="flex shrink-0 text-xs text-secondary">{aside}</div> : null}
+      </header>
+      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+    </section>
+  )
+}
+
 export function OverviewState({
   health,
   word,

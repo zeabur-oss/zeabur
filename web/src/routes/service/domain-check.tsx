@@ -15,7 +15,7 @@ import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { capitalized, formatDayTime, formatDuration } from "@/lib/format"
 import { checkEvents, uptimeState, type CheckEvent, type UptimeRange } from "@/model/uptime"
-import { millisecondsOf, reasonWords } from "@/routes/service/check-words"
+import { reasonWords, useCheckTrend } from "@/routes/service/check-words"
 import { Trend } from "@/routes/service/trend"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -237,34 +237,13 @@ function History({ project, url, range, onRange }: Props) {
   )
 }
 
-const secondsOf = (iso: string) => Date.parse(iso) / 1000
-
 function Responses({ history }: { history: Schemas.UptimeHistory }) {
   const t = useT()
-  const { locale } = useI18n()
-  const times = history.responses.map(({ timestamp }) => secondsOf(timestamp))
-  const values = history.responses.map(({ seconds }) => (seconds == null ? null : seconds * 1000))
-  const known = values.filter((value) => value !== null)
-  const [first = 0, last = first] = [times[0], times.at(-1)]
-  const words = (value: number) => millisecondsOf(value / 1000, locale)
-  if (known.length === 0) return <p className="type-body text-secondary">{t("check.noResponse")}</p>
-  return (
-    <Trend
-      times={times}
-      lines={[{ id: "response", name: t("uptime.duration"), values, colour: "var(--progress)" }]}
-      guides={[]}
-      marks={[]}
-      spans={checkEvents(history).map(({ kind, start, end }) => ({
-        kind,
-        from: Math.max(first, start ? secondsOf(start) : first),
-        to: end ? Math.min(last, secondsOf(end)) : last,
-      }))}
-      legend={false}
-      format={words}
-      tick={words}
-      unit={10}
-      label={t("check.chart", words(known.reduce((sum, value) => sum + value, 0) / known.length))}
-    />
+  const trend = useCheckTrend(history)
+  return trend ? (
+    <Trend {...trend} legend={false} />
+  ) : (
+    <p className="type-body text-secondary">{t("check.noResponse")}</p>
   )
 }
 

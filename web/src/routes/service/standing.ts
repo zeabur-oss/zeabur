@@ -6,14 +6,7 @@ import { rolloutQuery, traceQuery } from "@/api/queries"
 import { useBrowserChecks, useVerdicts } from "@/components/browser-check"
 import { problemsByDomain, unreachedHere } from "@/model/address-reach"
 import { overviewOf, rolloutShown, type Overview } from "@/model/overview"
-import {
-  isHealthy,
-  isTask,
-  needsAttention,
-  statusOf,
-  type Event,
-  type Service,
-} from "@/model/service"
+import { isHealthy, isTask, needsAttention, statusOf, type Service } from "@/model/service"
 import { useFailure } from "@/routes/service/failure"
 
 type Trace = Pick<UseQueryResult<Schemas.ServiceTrace>, "data" | "dataUpdatedAt">
@@ -41,11 +34,12 @@ export function useDomainProblems(
   }
 }
 
-export function useStanding(project: string, service: Service, events: Event[]) {
+export function useStanding(project: string, service: Service) {
   const task = isTask(service.kind)
   const rollout = useQuery({
     ...rolloutQuery(project, service.kind, service.name),
-    enabled: !task,
+    // A service that is fine has no release under way.
+    enabled: !task && !isHealthy(statusOf(service)),
   })
   const trace = useQuery(traceQuery(project, service.kind, service.name))
   const routes = trace.data?.routes ?? []
@@ -57,7 +51,6 @@ export function useStanding(project: string, service: Service, events: Event[]) 
     },
     task ? undefined : rollout.data,
     routes,
-    events,
   )
   const { ofDomains, others } = useDomainProblems(trace, said.waiting)
   return {

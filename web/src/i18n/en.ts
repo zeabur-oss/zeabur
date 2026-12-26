@@ -1246,12 +1246,17 @@ export const en = {
   "overview.restarted": (n: number) => (n === 1 ? "Restarted once." : `Restarted ${n} times.`),
   "overview.why": "Why and what to do",
   "overview.causeUnknown": "No cause found yet.",
+  "overview.visitorsSee": "Visitors see an error page.",
+  "overview.noneReady": "No replica is ready.",
+  "overview.domainSays": (address: string, state: string) => `${address}: ${state}`,
   "overview.seeDiagnosis": "See the diagnosis",
   "failure.title": "Diagnosis",
-  "failure.justBefore": (change: string, minutes: number) =>
-    minutes < 1
-      ? `${change} less than a minute before this started`
-      : `${change} ${plural(minutes, "minute", "minutes")} before this started`,
+  "failure.startedAfter": (change: string, minutes?: number) =>
+    minutes === undefined
+      ? `${change}, and errors began after that.`
+      : minutes < 1
+        ? `${change}, and errors began within a minute.`
+        : `${change}, and errors began ${plural(minutes, "minute", "minutes")} later.`,
   "failure.nothingBefore": "No change on record in the hour before this started.",
   "failure.changes": "Changes before this started",
   "failure.checks": "What was checked",
@@ -1263,7 +1268,6 @@ export const en = {
   "failure.historyOff": "Not kept: log history is not turned on.",
   "failure.fixNoLogs":
     "Have the app write its error to the log before it stops. If a change above could explain this, undo it.",
-  "overview.managed": (tool: string) => `Managed by ${tool}`,
   "overview.seeAll": "See all",
   "overview.updateImage": "Update image",
   "overview.updates": "Its state updates by itself",
@@ -1272,34 +1276,68 @@ export const en = {
     ready === desired
       ? plural(ready, "replica ready", "replicas ready")
       : `${ready} of ${desired} replicas ready`,
-  "overview.lastDeployment": "Last deployment",
   "overview.lastLines": "Latest logs",
   "overview.lastLinesFailed": "The logs could not be read.",
   "overview.lastLinesNone": "It wrote nothing.",
   "usage.see": "See usage",
   "recent.title": "Recent history",
-  "recent.deployments": "Deployments",
   "recent.deployed": "Deployed",
   "recent.deploymentsFailed": "The deployments could not be read.",
-  "recent.deploymentsSince": (date: string) =>
-    `The cluster keeps deployments only from ${date} on.`,
-  "recent.noDeployments": (range: string) => `No deployments in the last ${range}`,
-  "recent.noReleases": "The cluster has no record of this service's deployments",
   "recent.noSamples": (range: string) => `No measurements in the last ${range}`,
-  "recent.samplesSince": (time: string) => `Restarts, memory and CPU are recorded from ${time} on.`,
-  "recent.inAll": (n: number) => `${plural(n, "restart", "restarts")} in all`,
-  "recent.oomTimes": (n: number) => `${n} out of memory`,
-  "recent.latest": "Latest values",
   "recent.now": "Now",
-  "recent.laneLabel": (what: string, range: string, value: string) =>
-    `${what} over the last ${range}, now ${value}`,
-  "recent.storeFailed": "The history of restarts, memory and CPU could not be read.",
-  "recent.lastStopOnly": "Only the last restart of each container is known.",
   "recent.nothing": "No deployments or restarts yet",
   "recent.wentBack":
     "It went back to an earlier deployment. The cluster does not record when that happened.",
-  "recent.restarted": (pod: string) => `${pod} restarted`,
+  "recent.restarted": "A replica restarted",
+  "recent.keepsStopping": (n: number) =>
+    `Stops after it starts, restarted ${n === 1 ? "once" : `${n} times`}`,
+  "recent.recovered": "running again",
+  "recent.canGoBack": "The version before, which you can roll back to",
+  "recent.uploaded": "Folder uploaded",
+  "recent.commit": (sha?: string) => `Deployed ${sha ?? "a build"}`,
+  "recent.runsFailed": "Couldn't read the runs.",
   "recent.exitCode": (code: number) => `Exit code ${code}`,
+  "numbers.title": "Key numbers",
+  "numbers.site": "Site",
+  "numbers.waiting": "Waiting work",
+  "numbers.ready": "Ready replicas",
+  "numbers.duration": "Duration",
+  "numbers.diskSize": "Disk size",
+  "numbers.count": (n: string) => n,
+  "numbers.last": (range: string) => `Last ${range}`,
+  "numbers.minutes": (n: number) => `${n} minutes`,
+  "numbers.failed": (n: string) => `${n} failed`,
+  "numbers.perMinute": (n: string) => `${n}/min`,
+  "numbers.sinceStart": "Since this version started",
+  "numbers.perReplica": (n: string) => `About ${n} per replica`,
+  "numbers.upTo": (n: string) => `Up to ${n}`,
+  "numbers.of": (whole: string) => `of ${whole}`,
+  "numbers.ofServerDisk": (whole: string) => `of the server's ${whole}`,
+  "numbers.measured": (ago?: string) => `Measured ${ago ?? "just now"}`,
+  "numbers.answered": (status: number) => `answered ${status}`,
+  "numbers.homeAnswered": (status: number) => `the home page answered ${status}`,
+  "numbers.status": (status: number) => `HTTP ${status}`,
+  "numbers.errorPage": (ago?: string) =>
+    `Measured ${ago ?? "just now"}. Visitors see an error page.`,
+  "numbers.notReached": "Couldn't reach it from the cluster",
+  "numbers.fromCluster": (url: string) =>
+    `Couldn't reach ${url} from the cluster, so there is no response time. Some clusters can't reach their own public address.`,
+  "numbers.unread": "Couldn't read",
+  "numbers.storeFailed": "The metrics store didn't respond",
+  "numbers.usageFailed": "metrics-server didn't respond",
+  "numbers.notAtZero": "Not measured at 0 replicas",
+  "numbers.usually": (time: string) => `Usually about ${time}`,
+  "numbers.left": (time: string) => `In ${time}`,
+  "numbers.asOf": (time: string) => `As of ${time}`,
+  "details.title": "Service details",
+  "details.managedBy": "Managed by",
+  "details.deployed": (when: string) => `Deployed ${when}`,
+  "details.uploaded": "Folder uploaded from a computer",
+  "details.contentUpdated": "content updated",
+  "details.variablesChanged": "Changed variables",
+  "details.variablesAdded": "Added variables",
+  "details.variablesRemoved": "Removed variables",
+  "details.otherChanges": "Other changes",
   "overview.image": "Image",
   "explain.replicas":
     "How many copies of the program run at the same time. With two or more, the others keep serving when one fails.",
@@ -1312,7 +1350,6 @@ export const en = {
   "overview.replicaSettings": "Replica settings",
   "overview.someReady": (ready: number, desired: number) => `${ready} of ${desired} replicas ready`,
   "overview.warnings": "Warnings",
-  "overview.recentWarnings": (n: number) => plural(n, "recent warning", "recent warnings"),
   "uptime.missing": "Checking a domain needs one more component in the cluster.",
   "uptime.notRunning": "Prometheus Blackbox Exporter isn't running, so no domain is checked.",
   "uptime.refused": (why: string) => `VictoriaMetrics did not accept this check: ${why}`,
@@ -2103,6 +2140,12 @@ export const en = {
   "crowdsec.commentHint": "Optional. For example, whose address it is.",
   "crowdsec.allowed": (address: string) => `${address} gets through within a minute`,
   "crowdsec.attacks": "Latest attacks",
+  "crowdsec.hostBlocked": (n: number, host: string) =>
+    `Blocked ${plural(n, "address", "addresses")} that attacked ${host}`,
+  "crowdsec.hostRecorded": (n: number, host: string) =>
+    `${plural(n, "address", "addresses")} attacked ${host}, recorded but not blocked`,
+  "crowdsec.latestOf": (ago: string, why: string) => `Latest ${ago}: ${why}.`,
+  "crowdsec.countedSince": (time: string) => `Counted since ${time}.`,
   "crowdsec.reasonNamed": (words: string, name: string) => `${words} (${name})`,
   "crowdsec.reason.exploit": "Tried a known vulnerability",
   "crowdsec.reason.passwords": "Tried many passwords",
@@ -3526,6 +3569,11 @@ export const en = {
     plural(n, "low-severity vulnerability", "low-severity vulnerabilities"),
   "findings.vulnerabilities.unknown": (n: number) =>
     plural(n, "unrated vulnerability", "unrated vulnerabilities"),
+  "findings.happened": (ago: string, n: number) => `${ago}, ${n === 1 ? "once" : `${n} times`}.`,
+  "findings.others": (n: number) =>
+    `${plural(n, "other suspicious action", "other suspicious actions")}.`,
+  "findings.canFix": (list: string) => `${list} with a fix`,
+  "findings.notFixable": (n: number) => `${n} more ${n === 1 ? "has" : "have"} no fix yet.`,
   "findings.first.behavior": "Suspicious actions found",
   "findings.first.behavior.next": "Check whether you or a teammate did this.",
   "findings.first.secrets": "The image contains secrets",
@@ -4892,8 +4940,9 @@ export const en = {
   "db.backup.ended.failed": "Backup failed",
   "db.backup.ended.running": "Backup running",
   "db.backup.ended.unknown": "Backup not confirmed",
+  "db.seeBackups": "See backups",
+  "db.nothingYet": "No backups or restarts yet",
   "db.backupsFailed": "The backups could not be read.",
-  "db.noBackupsIn": (range: string) => `No backups in the last ${range}`,
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",
   "db.backup.getBucket": "No S3 bucket yet? Get one from Cloudflare R2 or Backblaze B2",
@@ -6062,6 +6111,8 @@ export const en = {
   "scaling.range": (least: string, most: string) =>
     least === most ? least : `Changes between ${least} and ${most}`,
   "scaling.removed": "The number above then holds at all times",
+  "scaling.byQueue": (source: string, least: string, most: string) =>
+    `By the queue length in ${source}, ${least} to ${most}`,
   "scaling.stopped": "0 for now. The service starts at its hours or when there is work.",
   "scaling.state.pending": "Not in effect yet",
   "scaling.state.active": "More replicas run now",
@@ -6115,6 +6166,9 @@ export const en = {
   "tasks.nextPaused": "None while it is paused",
   "tasks.nextUnknown": "Not known",
   "tasks.noneYet": "It has not run yet",
+  "tasks.lasted": (seconds: number) =>
+    seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
+  "tasks.see": "See runs",
   "tasks.took": (seconds: number) =>
     seconds < 60 ? `took ${seconds}s` : `took ${Math.floor(seconds / 60)}m ${seconds % 60}s`,
   "tasks.lastRuns": (n: number) => `Last ${n} runs`,

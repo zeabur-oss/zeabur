@@ -52,6 +52,14 @@ export const test = base.extend<{
   ],
 })
 
+/** Opens every project as one the person may only view. */
+export const readOnly = (page: Page) =>
+  page.route("**/api/v1/projects/*/namespace", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), readOnly: true } })
+  })
+
 /** The bar at the top of a service, a database or an object store. */
 export const pageBar = (page: Page) => page.locator("main header").first()
 

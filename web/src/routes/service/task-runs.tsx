@@ -1,24 +1,22 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
 
 import { taskRunsQuery } from "@/api/queries"
 import { reading, type Reading, isUnread, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import type { Act } from "@/components/act"
 import { EmptyLine } from "@/components/empty-page"
-import { Ago, DayTime, More } from "@/components/bits"
+import { Ago } from "@/components/bits"
 import { useGate } from "@/components/gate"
 import type { Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { FactValue, OverviewFact } from "@/components/overview-card"
 import { FoldedRows } from "@/components/section"
 import { Schedule } from "@/components/schedule"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
-import { capitalized, formatDay, formatDayTime, formatTime } from "@/lib/format"
+import { capitalized, formatDay, formatDayTime, formatDuration } from "@/lib/format"
 import { podLogsLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
@@ -66,49 +64,6 @@ export function useTaskActions(project: string, service: Service) {
 
 const runHealth = (run: Run) => (run.status === "succeeded" ? "ok" : run.health)
 
-/** When a CronJob ran last and runs next. */
-export function TaskFacts({ project, service }: { project: string; service: Service }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const words = useRunWords()
-  const runs = useQuery(taskRunsQuery(project, service.name))
-  if (!runs.data) return null
-  const { nextAt } = runs.data
-  const [last] = runs.data.runs
-  return (
-    <>
-      <OverviewFact label={t("tasks.last")}>
-        <FactValue>
-          {last ? (
-            <>
-              {last.status === "succeeded" ? null : <StatusDot health={runHealth(last)} />}
-              <Tooltip content={last.startedAt ? formatTime(last.startedAt, locale) : last.name}>
-                <span>
-                  {t("common.clauses", [
-                    ...(last.startedAt ? [capitalized(formatDayTime(last.startedAt, locale))] : []),
-                    words(last),
-                  ])}
-                </span>
-              </Tooltip>
-            </>
-          ) : (
-            t("tasks.noneYet")
-          )}
-        </FactValue>
-      </OverviewFact>
-      <OverviewFact label={t("tasks.next")}>
-        <FactValue>
-          {nextAt ? (
-            <DayTime iso={nextAt} />
-          ) : (
-            t(service.schedule?.suspended ? "tasks.nextPaused" : "tasks.nextUnknown")
-          )}
-        </FactValue>
-      </OverviewFact>
-    </>
-  )
-}
-
 const secondsOf = (run: Run) =>
   run.startedAt && run.finishedAt
     ? Math.max(0, Math.round((Date.parse(run.finishedAt) - Date.parse(run.startedAt)) / 1000))
@@ -126,115 +81,97 @@ function useRunWords() {
   }
 }
 
-/** The last runs side by side, oldest first, each as tall as it took long. The one pointed at, or
- * else the newest, is said above them. */
-export function RecentRuns({
+/** How long runs take. */
+export function useSeconds() {
+  const t = useT()
+  const { locale } = useI18n()
+  const words = (seconds: number) => t("tasks.lasted", seconds)
+  return {
+    of: secondsOf,
+    words,
+    about: (seconds: number) =>
+      seconds < 60 ? words(seconds) : formatDuration(seconds * 1000, locale, 1),
+  }
+}
+
+/** How long the runs before the newest that succeeded usually took: their median. */
+export function usualSeconds([, ...before]: Run[]): number | undefined {
+  const took = before
+    .filter((run) => run.status === "succeeded")
+    .flatMap((run) => secondsOf(run) ?? [])
+    .toSorted((a, b) => a - b)
+  return took[Math.floor(took.length / 2)]
+}
+
+/** The last of `runs` (newest first) side by side, oldest first, each as tall as it took long. */
+export function RunBars({
   project,
   service,
-  onAll,
+  runs: all,
 }: {
   project: string
   service: Service
-  onAll: () => void
+  runs: Run[]
 }) {
-  const t = useT()
-  const query = useQuery(taskRunsQuery(project, service.name))
-  const runs = query.data?.runs.slice(0, BARS).toReversed() ?? []
-  return (
-    <Group
-      id="runs"
-      title={runs.length > 1 ? t("tasks.lastRuns", runs.length) : t("tasks.runs")}
-      action={<More onClick={onAll}>{t("overview.seeAll")}</More>}
-    >
-      {query.isPending ? (
-        <div className="p-4">
-          <LoadingRows label={t("common.loading")} rows={2} />
-        </div>
-      ) : isUnread(query) ? (
-        <div className="p-4">
-          <Problem error={query.error} />
-        </div>
-      ) : runs.length === 0 ? (
-        <p className="p-4 text-sm text-secondary">{t("tasks.noRuns")}</p>
-      ) : (
-        <RunBars project={project} service={service} runs={runs} />
-      )}
-    </Group>
-  )
-}
-
-/** The runs, oldest first. */
-function RunBars({ project, service, runs }: { project: string; service: Service; runs: Run[] }) {
   const t = useT()
   const { locale } = useI18n()
   const words = useRunWords()
   const logs = useLogsReadable(project)
-  const [over, setOver] = useState<string>()
-  const shown = runs.find((run) => run.name === over) ?? runs.at(-1)
+  const runs = all.slice(0, BARS).toReversed()
   const longest = Math.max(...runs.map((run) => secondsOf(run) ?? 0), 1)
   const when = (run: Run) =>
     run.startedAt ? capitalized(formatDayTime(run.startedAt, locale)) : run.name
   const day = (run?: Run) => (run?.startedAt ? formatDay(run.startedAt, locale) : "")
   return (
-    <div className="p-4">
-      {shown ? (
-        <p className="flex flex-wrap items-center gap-x-2 text-sm text-main">
-          <StatusDot health={runHealth(shown)} />
-          <span className="font-medium">{when(shown)}</span>
-          <span className="text-secondary">{words(shown)}</span>
-        </p>
-      ) : null}
-      <ol className="mt-4 flex h-24 items-end gap-1.5" onPointerLeave={() => setOver(undefined)}>
+    <div className="flex h-45 flex-col">
+      <ol
+        className="flex min-h-0 flex-1 items-end gap-1 pt-2 @md:gap-1.5"
+        aria-label={t("tasks.runs")}
+      >
         {runs.map((run) => {
           const pod = run.pods.at(-1)
-          const point = {
-            onPointerEnter: () => setOver(run.name),
-            onFocus: () => setOver(run.name),
-          }
           const label = t("common.clauses", [when(run), words(run)])
           const bar = (
             <span
               className={cn(
                 "h-(--h) w-full rounded-sm",
-                barColour[run.status],
-                run === shown ? undefined : "opacity-25",
+                run.status === "failed"
+                  ? "bg-fail"
+                  : run === runs.at(-1)
+                    ? "bg-progress"
+                    : "bg-rail",
               )}
-              style={{ "--h": `${Math.max(12, ((secondsOf(run) ?? 0) / longest) * 100)}%` }}
+              style={{ "--h": `${Math.max(8, ((secondsOf(run) ?? 0) / longest) * 100)}%` }}
             />
           )
           return (
-            <li key={run.name} className="flex h-full min-w-0 flex-1">
-              {pod && logs ? (
-                <Link
-                  {...podLogsLink(project, service, pod)}
-                  aria-label={label}
-                  className="flex size-full items-end rounded-sm"
-                  {...point}
-                >
-                  {bar}
-                </Link>
-              ) : (
-                <span role="img" aria-label={label} className="flex size-full items-end" {...point}>
-                  {bar}
-                </span>
-              )}
+            <li key={run.name} className="flex h-full max-w-16 min-w-0 flex-1">
+              <Tooltip content={label}>
+                {pod && logs ? (
+                  <Link
+                    {...podLogsLink(project, service, pod)}
+                    aria-label={label}
+                    className="flex size-full items-end rounded-sm"
+                  >
+                    {bar}
+                  </Link>
+                ) : (
+                  <span role="img" aria-label={label} className="flex size-full items-end">
+                    {bar}
+                  </span>
+                )}
+              </Tooltip>
             </li>
           )
         })}
       </ol>
-      <p className="mt-2 flex justify-between text-xs text-tertiary tabular-nums">
+      <p className="flex h-6 items-end justify-between text-xs text-tertiary tabular-nums">
         <span>{day(runs[0])}</span>
         {runs.length > 1 ? <span>{day(runs.at(-1))}</span> : null}
       </p>
     </div>
   )
 }
-
-const barColour = {
-  succeeded: "bg-usage-normal",
-  failed: "bg-fail",
-  running: "bg-progress",
-} as const
 
 /** Every run the cluster keeps, with its logs. */
 export function TaskRuns({ project, service }: { project: string; service: Service }) {

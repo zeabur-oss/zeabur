@@ -16,7 +16,7 @@ import { Problem } from "@/components/problem"
 import { Entry, FoldedRows, Section } from "@/components/section"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
-import { reasonOf, type Standing, standingOf } from "@/model/crowdsec"
+import { attackReason, type Standing, standingOf } from "@/model/crowdsec"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Dialog,
@@ -145,7 +145,7 @@ function Decisions({ blocked, attacks, more }: Schemas.Decisions) {
 function useReason() {
   const t = useT()
   return (scenario: string) => {
-    const reason = reasonOf(scenario)
+    const reason = attackReason(scenario)
     const name = scenario.replace(/^crowdsecurity\//, "")
     return reason ? t("crowdsec.reasonNamed", t(`crowdsec.reason.${reason}`), name) : name
   }
