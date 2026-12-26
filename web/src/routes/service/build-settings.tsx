@@ -11,11 +11,12 @@ import { Problem } from "@/components/problem"
 import { ReadOnlySettings, SettingButton, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { sourceContainer, type Build } from "@/model/builds"
+import { buildChoices, sourceContainer, type Build } from "@/model/builds"
 import { buildOptionsOf, pathProblem, type BuildOptions } from "@/model/git-service"
 import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
+import { ChooseSource, SourceRow } from "@/routes/service/choose-source"
 import { BuildSwitches } from "@/routes/service/build-switches"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -40,32 +41,54 @@ export function BuildRows({
   // `setBuild` writes the Build named after the service; a service built by another Build, by
   // several, or only for its init containers keeps its sources.
   const own = builds.find((b) => b.name === service.name)
+  const choices = buildChoices(service)
+  const editable = builds.length === 1 && own ? sourceContainer(service, own) : undefined
+  const alternative = choices.find(
+    (c) => c.container === editable && c.build === own?.name && gate.open,
+  )
   const sourced =
-    builds.length === 0 ||
-    (builds.length === 1 && own && sourceContainer(service, own) !== undefined)
+    (!!editable && (choices.length === 0 || !!alternative)) ||
+    (builds.length === 0 && choices.length === 0)
   const name = (build: Build) => (builds.length > 1 ? build.name : undefined)
   return (
     // A Build is its own object: the person may change it when another tool manages the service.
-    <ReadOnlySettings value={!gate.open}>
-      {sourced ? (
-        <BuildSource project={project} service={service} build={own} secrets={secrets} />
-      ) : null}
-      {builds.map((build) => (
-        <Fragment key={build.name}>
-          <BuildOptionsRow project={project} build={build} name={name(build)} />
-          <BuildSwitches
+    <>
+      {choices
+        .filter((c) => c !== alternative)
+        .map((choice) => (
+          <SourceRow key={choice.container} project={project} service={service} choice={choice} />
+        ))}
+      <ReadOnlySettings value={!gate.open}>
+        {sourced ? (
+          <BuildSource
+            project={project}
             service={service}
-            build={build}
-            name={name(build)}
-            keelWebhook={keelWebhook}
-            managed={managed || !gate.open}
+            build={own}
+            secrets={secrets}
+            alternative={
+              alternative ? (
+                <ChooseSource project={project} service={service} choice={alternative} />
+              ) : null
+            }
           />
-          {build.name === service.name ? (
-            <StopBuilding project={project} service={service} />
-          ) : null}
-        </Fragment>
-      ))}
-    </ReadOnlySettings>
+        ) : null}
+        {builds.map((build) => (
+          <Fragment key={build.name}>
+            <BuildOptionsRow project={project} build={build} name={name(build)} />
+            <BuildSwitches
+              service={service}
+              build={build}
+              name={name(build)}
+              keelWebhook={keelWebhook}
+              managed={managed || !gate.open}
+            />
+            {build.name === service.name ? (
+              <StopBuilding project={project} service={service} />
+            ) : null}
+          </Fragment>
+        ))}
+      </ReadOnlySettings>
+    </>
   )
 }
 

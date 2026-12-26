@@ -58,7 +58,12 @@ const named = (rows: HistoryRow[]) =>
   )
 
 const history = (releases: Schemas.WorkloadRelease[], runs: Schemas.ProjectBuildRun[]) => {
-  const { now, earlier } = historyOf(releasesOf(releases), [build], runs)
+  const { now, earlier } = historyOf(
+    releasesOf(releases),
+    [build],
+    runs,
+    Object.fromEntries(releases.flatMap((r) => r.images.map((i) => [i, i.split(":main-")[0]]))),
+  )
   return { now: named(now), earlier: named(earlier) }
 }
 

@@ -21,7 +21,7 @@ import { useI18n, useT } from "@/i18n"
 import { formatDate } from "@/lib/format"
 import { workloadRef } from "@/lib/objects"
 import { cn } from "@/lib/utils"
-import { buildsOf } from "@/model/builds"
+import { buildChoices, buildsOf } from "@/model/builds"
 import { isTask, type Network, type Service } from "@/model/service"
 import { serviceSettingsSections } from "@/modules/service-settings"
 import { refusedPlaces } from "@/routes/project/data"
@@ -120,7 +120,7 @@ function Source({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const data = useQuery(buildsQuery(project)).data
   const builds = buildsOf(service, data?.builds)
-  const built = builds.length > 0
+  const built = builds.length > 0 || buildChoices(service).length > 0
   const job = service.kind === "Job"
   if (job && !built) return null
   const build = (

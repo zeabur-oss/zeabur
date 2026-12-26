@@ -64,7 +64,7 @@ export function SourceSection({
   service: Service
   built: Built
   runs: readonly BuildRun[]
-  /** The service runs images of more than one Build. */
+  /** The service has more than one container. */
   several: boolean
   onTab: (place: ServicePlace) => void
 }) {

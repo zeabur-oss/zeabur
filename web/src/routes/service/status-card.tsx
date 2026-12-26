@@ -26,6 +26,8 @@ import { sinceOf } from "@/model/recent"
 import { isHealthy, replicaCounts, restartsOf, statusOf, type Service } from "@/model/service"
 import { saidNothing } from "@/model/failure"
 import type { ServicePlace } from "@/routes/search"
+import { ChooseSource } from "@/routes/service/choose-source"
+import { buildChoices } from "@/model/builds"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
 import { FailureFacts, JustBefore, useFailure } from "@/routes/service/failure"
 import { TaskActions, TaskWhen } from "@/routes/service/task-runs"
@@ -359,15 +361,19 @@ export function NewVersion({
   const t = useT()
   const gate = useHereGate("build")
   const { plan, dialog } = usePlanner(project, undefined, true)
-  const [made] = useServiceBuilds(project, service).built
+  const first = service.containers.find((c) => service.buildSources?.[c.name])
+  const made = first && service.buildSources?.[first.name]?.build
   if (service.kind === "Job" || (service.provenance.tool && !made)) return null
+  const unresolved = buildChoices(service).find((c) => c.container === first?.name && !c.build)
+  if (unresolved)
+    return <ChooseSource project={project} service={service} choice={unresolved} rebuild />
   if (!made)
     return (
       <Button variant="secondary" onClick={() => onTab("images")}>
         {t("overview.updateImage")}
       </Button>
     )
-  const build = made.build.name
+  const build = made
   return (
     <>
       <GateTip gate={gate}>

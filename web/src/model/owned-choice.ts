@@ -9,6 +9,7 @@ type Warning = Schemas.PlanWarning
 export interface Offered {
   object: ObjectName
   selected: boolean
+  repositoryOnly?: boolean
 }
 
 const workloadResources = new Set([
@@ -64,6 +65,8 @@ export function offeredOf(
   const offered: Offered[] = plan.warnings.flatMap((w): Offered[] => {
     if (w.type === "deletesOwned" && w.target.name === deletion.name)
       return w.objects.filter(offers).map((object) => ({ object, selected: true }))
+    if (w.type === "stays" && w.reason === "repositoryOnly" && offers(w.object))
+      return [{ object: w.object, selected: false, repositoryOnly: true }]
     // A chosen certificate Secret stays while its Ingress does; it is still the person's choice.
     if (
       w.type === "stays" &&
@@ -85,9 +88,9 @@ export function asChosen(
   chosen: ObjectName[] | undefined,
 ): Offered[] | undefined {
   if (!offered || !chosen) return offered
-  return offered.map(({ object }) => ({
-    object,
-    selected: chosen.some((c) => c.kind === object.kind && c.name === object.name),
+  return offered.map((offer) => ({
+    ...offer,
+    selected: chosen.some((c) => c.kind === offer.object.kind && c.name === offer.object.name),
   }))
 }
 
@@ -110,7 +113,8 @@ export function withoutOffered(warnings: Warning[], offered: Offered[]): Warning
   const listed = (object: ObjectName) =>
     offered.some((o) => o.object.kind === object.kind && o.object.name === object.name)
   return warnings.flatMap((w): Warning[] => {
-    if (w.type === "stays" && w.reason === "notSelected") return listed(w.object) ? [] : [w]
+    if (w.type === "stays" && (w.reason === "notSelected" || w.reason === "repositoryOnly"))
+      return listed(w.object) ? [] : [w]
     if (w.type !== "deletesOwned") return [w]
     const objects = w.objects.filter((o) => !listed(o))
     return objects.length > 0 ? [{ ...w, objects }] : []

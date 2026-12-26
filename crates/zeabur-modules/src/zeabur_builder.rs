@@ -18,7 +18,7 @@ use zeabur_builder_api::build_run::{self, BuildRun};
 use zeabur_builder_api::cluster_builder::{ClusterBuilder, Credential, Planner};
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, annotations, labels};
-use zeabur_model::adapters::images::{repository, tag};
+use zeabur_model::adapters::images::tag;
 use zeabur_model::readiness::{self, Condition as SentCondition, GenericStatus, Readiness};
 use zeabur_model::{Health, placement};
 
@@ -506,7 +506,9 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
             .output
             .as_ref()
             .and_then(|o| filled(o.image.as_ref()))
-            .or_else(|| latest_image.as_deref().map(|i| repository(i).to_owned())),
+            .or_else(|| latest_image.clone())
+            .as_deref()
+            .map(zeabur_graph::builds::repository),
         git_url,
         git_ref: git.and_then(|g| filled(Some(&g.git_ref))),
         resolved_ref: filled(status.resolved_ref.as_ref()),
@@ -609,20 +611,6 @@ pub fn runs_latest(image: &str, build: &ZeaburBuilderBuild) -> bool {
     tag(image).is_some() && tag(image) == tag(latest)
 }
 
-/// The `Build` whose repository `image` is in.
-#[must_use]
-pub fn build_of<'a>(
-    image: &str,
-    builds: &'a [ZeaburBuilderBuild],
-) -> Option<&'a ZeaburBuilderBuild> {
-    builds.iter().find(|build| {
-        build
-            .repository
-            .as_deref()
-            .is_some_and(|wanted| repository(image).eq_ignore_ascii_case(wanted))
-    })
-}
-
 /// The reason a service shows when the build of its image failed.
 pub const BUILD_FAILED: &str = "BuildFailed";
 
@@ -642,16 +630,10 @@ pub fn built_image<'a>(
     builds: &'a [ZeaburBuilderBuild],
     runs: &[ZeaburBuilderRun],
 ) -> Option<&'a ZeaburBuilderBuild> {
-    let found = builds.iter().find(|build| {
-        build.repository.as_deref().is_some_and(|wanted| {
-            service.containers.iter().any(|c| {
-                c.image
-                    .as_deref()
-                    .is_some_and(|image| repository(image).eq_ignore_ascii_case(wanted))
-            })
-        })
-    });
-    let build = found?;
+    let build = service.containers.iter().find_map(|c| {
+        let name = service.build_sources.get(&c.name)?.build.as_deref()?;
+        builds.iter().find(|b| b.name == name)
+    })?;
     let newest = runs.iter().find(|run| run.build == build.name);
     let running = newest.is_some_and(|run| {
         !matches!(
@@ -705,6 +687,7 @@ pub fn built_image<'a>(
 #[cfg(test)]
 mod tests {
     use zeabur_kube::DynamicObject;
+    use zeabur_model::adapters::images::repository;
     use zeabur_model::readiness::Reason;
 
     use super::*;

@@ -297,7 +297,7 @@ pub(crate) struct BuildStatus {
 /// installation is normal, but a missing run API alongside served Builds is partial.
 pub(crate) async fn apply_build_status(
     cluster: &dyn Cluster,
-    project: &str,
+    snapshot: &zeabur_graph::Snapshot,
     services: &mut [zeabur_model::Service],
     now: Timestamp,
 ) -> BuildStatus {
@@ -305,12 +305,38 @@ pub(crate) async fn apply_build_status(
         moving: false,
         error,
     };
-    let (builds, runs) = match sources(cluster, project, now).await {
-        (Ok(builds), Ok(objects)) => (builds, zeabur_builder::runs(&objects)),
-        (Err(status), _) if status.is_not_found() => return failed(None),
-        (Err(status), _) | (_, Err(status)) => return failed(Some(status)),
+    let (builds, objects) = sources(cluster, &snapshot.namespace, now).await;
+    let builds = match builds {
+        Ok(builds) => builds,
+        Err(status) if status.is_not_found() => return failed(None),
+        Err(status) => return failed(Some(status)),
     };
+    let runs = zeabur_builder::runs(objects.as_deref().unwrap_or_default());
+    let sources = zeabur_graph::builds::Sources::new(
+        snapshot,
+        builds.iter().filter_map(|b| {
+            Some((
+                b.name.as_str(),
+                b.repository.as_deref()?,
+                b.latest_image.as_deref(),
+            ))
+        }),
+        runs.iter()
+            .filter_map(|r| Some((r.build.as_str(), r.digest.as_deref()?))),
+    );
+    let workloads: std::collections::BTreeMap<_, _> = zeabur_graph::workloads(snapshot)
+        .into_iter()
+        .map(|w| ((w.kind(), w.name()), w))
+        .collect();
     for service in services {
+        if let Some(workload) =
+            workloads.get(&(service.workload.kind, service.workload.name.as_str()))
+        {
+            service.build_sources = sources.resolve(*workload);
+        }
+        if objects.is_err() {
+            continue;
+        }
         let failed = zeabur_builder::built_image(service, &builds, &runs);
         problems::wrong_port(service, &builds, now);
         if let Some(build) = failed {
@@ -319,6 +345,9 @@ pub(crate) async fn apply_build_status(
             service.diagnoses.push(found);
         }
         service.diagnoses.sort_by_key(|d| d.severity);
+    }
+    if let Err(status) = objects {
+        return failed(Some(status));
     }
     let runs: Vec<_> = runs.iter().collect();
     BuildStatus {

@@ -829,6 +829,30 @@ fn agent_builder() -> DynamicObject {
     .expect("a ClusterBuilder")
 }
 
+/// Two directories of the same branch publish the same image.
+fn geoip_builds() -> impl Iterator<Item = DynamicObject> {
+    ["city","country"].into_iter().flat_map(|dir| {
+        let name = format!("geoip-{dir}");
+        let at = if dir == "city" { "2026-10-26T07:30:00Z" } else { "2026-10-26T08:34:00Z" };
+        [
+            from(json!({
+                "apiVersion":"builder.zeabur.com/v1alpha1","kind":"Build",
+                "metadata":{"name":name,"namespace":"analytics","resourceVersion":"3"},
+                "spec":{"builderRef":"dockerfile","source":{"type":"git","contextDir":format!("services/{dir}"),
+                    "git":{"url":"https://github.com/example/geoip.git","ref":"main"}},
+                    "output":{"image":"ghcr.io/example/analytics-geoip"}},
+                "status":{"latestImage": format!("ghcr.io/example/analytics-geoip:{dir}")}
+            })),
+            from(json!({
+                "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
+                "metadata":{"name":format!("{name}-1"),"namespace":"analytics","creationTimestamp":at},
+                "spec":{"buildRef":name,"revision":"1ce75d01b6978863647da42557a707a479da3a51"},
+                "status":{"phase":"Succeeded","completionTime":at}
+            }))
+        ]
+    })
+}
+
 /// Lab's storefront, built from its Dockerfile, whose image declares a port the service has no
 /// address for yet.
 fn storefront_build() -> DynamicObject {
@@ -1837,6 +1861,7 @@ fn state() -> State {
         .chain(demo_components())
         .chain(live)
         .chain(docs_build())
+        .chain(geoip_builds())
         .chain(cdn_key())
         .chain(outside_keys())
         .chain([storefront_build(), agent_builder()])

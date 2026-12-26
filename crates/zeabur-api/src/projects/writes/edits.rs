@@ -80,11 +80,22 @@ pub(super) async fn edited_objects(
     }
     if with_builds {
         // A service is deleted without its `Build` when the person may not list them.
-        let needed = request
-            .changes
-            .iter()
-            .any(|c| matches!(c, Change::SetBuild(_) | Change::RemoveBuild { .. }));
-        for build in project_builds(cluster, project, needed).await? {
+        let needed = request.changes.iter().any(|c| {
+            matches!(
+                c,
+                Change::ChooseBuild { .. } | Change::SetBuild(_) | Change::RemoveBuild { .. }
+            )
+        });
+        let builds = project_builds(cluster, project, "Build", needed).await?;
+        if !builds.is_empty()
+            && request
+                .changes
+                .iter()
+                .any(|c| matches!(c, Change::Delete { owned: true, .. }))
+        {
+            out.extend(project_builds(cluster, project, "BuildRun", false).await?);
+        }
+        for build in builds {
             if !out
                 .iter()
                 .any(|f| f.resource == build.resource && f.name == build.name)
@@ -133,15 +144,15 @@ fn edited<'a>(change: &'a Change, builds: &'a ResourceRef) -> Option<(&'a Resour
 async fn project_builds(
     cluster: &dyn Cluster,
     project: &str,
+    kind: &str,
     needed: bool,
 ) -> Result<Vec<Fetched>, ApiError> {
-    let resource = zeabur_plan::builds::builds();
-    let reference = zeabur_kube::ResourceRef::new(
-        &resource.group,
-        &resource.version,
-        &resource.resource,
-        "Build",
-    );
+    let mut resource = zeabur_plan::builds::builds();
+    if kind == "BuildRun" {
+        resource.resource = "buildruns".to_owned();
+    }
+    let reference =
+        zeabur_kube::ResourceRef::new(&resource.group, &resource.version, &resource.resource, kind);
     let listed = cluster
         .list_objects(&reference, Some(project))
         .await

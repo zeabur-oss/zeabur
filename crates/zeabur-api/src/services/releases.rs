@@ -22,6 +22,9 @@ use crate::projects::writes::releases::read_history;
 pub struct ReleaseList {
     /// Newest first. Jobs and CronJobs have none.
     pub items: Vec<Release>,
+    /// The registry and repository of each image in the history, keyed by its original reference.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub repositories: std::collections::BTreeMap<String, String>,
     /// The time from which every release is listed: Kubernetes removes old ones. Absent when none
     /// was removed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -60,6 +63,7 @@ pub(crate) async fn releases(
     if matches!(workload_kind, WorkloadKind::Job | WorkloadKind::CronJob) {
         return Ok(Json(ReleaseList {
             items: Vec::new(),
+            repositories: std::collections::BTreeMap::new(),
             known_since: None,
         }));
     }
@@ -67,6 +71,11 @@ pub(crate) async fn releases(
     let items = history.of(workload, &snapshot.pods)?;
     Ok(Json(ReleaseList {
         known_since: zeabur_plan::releases::known_since(&items),
+        repositories: items
+            .iter()
+            .flat_map(|r| &r.images)
+            .map(|i| (i.clone(), zeabur_graph::builds::repository(i)))
+            .collect(),
         items,
     }))
 }

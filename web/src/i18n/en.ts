@@ -1072,6 +1072,17 @@ export const en = {
   "builds.deploy": "Deploy latest image",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
+  "builds.choose": "Choose source",
+  "builds.changeChoice": "Choose another source",
+  "builds.chooseTitle": (name: string) => `Choose the source of ${name}`,
+  "builds.several": (n: number) => `${n} builds push to this image`,
+  "builds.chooseHint": (n: number) =>
+    `${n} builds push to the image of this service. Build again uses the one you choose.`,
+  "builds.useSource": "Use this source",
+  "builds.useRebuild": "Use and rebuild",
+  "builds.alsoPushes": "Also pushes to this image",
+  "confirm.chooseBuild": (container: string, build: string) =>
+    `Use ${build} to build ${container}.`,
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>

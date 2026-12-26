@@ -15,7 +15,8 @@ import { mergeErrors } from "@/lib/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
-import { buildsOf, runsOf, type BuildRun } from "@/model/builds"
+import { SourceRow } from "@/routes/service/choose-source"
+import { buildChoices, buildsOf, runsOf, type BuildRun } from "@/model/builds"
 import { releasesOf } from "@/model/changes"
 import { historyOf, type BuildOf, type HistoryRow } from "@/model/deployments"
 import { writerOf } from "@/routes/project/side"
@@ -57,6 +58,7 @@ export function DeploymentsTab({
     releasesOf(items, shownData(timeline)?.items),
     buildsOf(service, builds.data?.builds),
     runs,
+    shownData(releases)?.repositories ?? {},
   )
   const current = items.find((r) => r.current)
   const rollBack = ({ revision }: Release) =>
@@ -68,6 +70,11 @@ export function DeploymentsTab({
 
   return (
     <div className="flex flex-col gap-5">
+      {buildChoices(service)
+        .filter((c) => !c.build && runs.some((r) => c.candidates.includes(r.build)))
+        .map((choice) => (
+          <SourceRow key={choice.container} project={project} service={service} choice={choice} />
+        ))}
       {built.map((b) => (
         <SourceSection
           key={`${b.container}/${b.build.name}`}
@@ -75,7 +82,7 @@ export function DeploymentsTab({
           service={service}
           built={b}
           runs={runs}
-          several={built.length > 1}
+          several={service.containers.length > 1}
           onTab={onTab}
         />
       ))}

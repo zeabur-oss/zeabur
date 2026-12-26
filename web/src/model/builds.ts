@@ -8,24 +8,6 @@ export type BuildStep = Schemas.BuildStep
 export type BuildPhase = Schemas.BuildPhase
 export type PhaseState = Schemas.PhaseState
 
-/**
- * An image's repository as a registry names it: no tag or digest, Docker Hub's host and
- * `library/` spelt out, lower case.
- */
-export function repositoryOf(image: string): string {
-  let name = image.trim().toLowerCase()
-  const at = name.indexOf("@")
-  if (at >= 0) name = name.slice(0, at)
-  const slash = name.lastIndexOf("/")
-  const colon = name.lastIndexOf(":")
-  if (colon > slash) name = name.slice(0, colon)
-  const [first = "", ...rest] = name.split("/")
-  const host =
-    rest.length > 0 && (first.includes(".") || first.includes(":") || first === "localhost")
-  if (host) return first === "index.docker.io" ? `docker.io/${rest.join("/")}` : name
-  return rest.length === 0 ? `docker.io/library/${name}` : `docker.io/${name}`
-}
-
 export const digestOf = (image: string) => image.match(/@(sha256:[0-9a-f]{64})$/)?.[1]
 export const tagOf = (image: string) => {
   const name = image.split("@")[0] ?? image
@@ -41,17 +23,27 @@ export interface Built {
   build: Build
 }
 
-/** The service's containers that run a Build's image, by repository; init containers too. */
+/** The server resolves each container, including init containers. */
 export function builtContainers(service: Service, builds: readonly Build[]): Built[] {
   const out: Built[] = []
   for (const container of service.containers) {
     if (!container.image) continue
-    const repository = repositoryOf(container.image)
-    const build = builds.find((b) => b.repository && repositoryOf(b.repository) === repository)
+    const name = service.buildSources?.[container.name]?.build
+    const build = builds.find((b) => b.name === name)
     if (build) out.push({ container: container.name, image: container.image, build })
   }
   return out
 }
+
+/** Only the server decides which Builds can be chosen. */
+export function buildChoices(service: Service) {
+  return service.containers.flatMap(({ name }) => {
+    const source = service.buildSources?.[name]
+    return source && source.candidates.length > 1 ? [{ container: name, ...source }] : []
+  })
+}
+
+export type BuildChoice = ReturnType<typeof buildChoices>[number]
 
 /** The regular container a source change builds for: the one that runs the Build's image, or the
  * first when there is no Build yet. None when only init containers run the Build's image. */

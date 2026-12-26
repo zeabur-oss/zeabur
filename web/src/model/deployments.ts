@@ -1,13 +1,5 @@
 // A service's releases and the builds that made their images, as one history.
-import {
-  repositoryOf,
-  runFinished,
-  runsOf,
-  tagOf,
-  digestOf,
-  type Build,
-  type BuildRun,
-} from "@/model/builds"
+import { runFinished, runsOf, tagOf, digestOf, type Build, type BuildRun } from "@/model/builds"
 import type { ReleaseRow } from "@/model/changes"
 
 /** A run and the Build it is of. */
@@ -30,8 +22,8 @@ export interface History {
 const time = (at?: string | null) => (at ? Date.parse(at) : 0)
 
 /** Whether `run` pushed `image`: the same digest, or one of its tags when `image` has none. */
-function pushed({ build, run }: BuildOf, image: string): boolean {
-  if (!build.repository || repositoryOf(build.repository) !== repositoryOf(image)) return false
+function pushed({ build, run }: BuildOf, image: string, repository: string | undefined): boolean {
+  if (!build.repository || build.repository !== repository) return false
   const digest = digestOf(image)
   if (digest && run.digest) return digest === run.digest
   const tag = tagOf(image)
@@ -44,14 +36,16 @@ export function historyOf(
   releases: readonly ReleaseRow[],
   builds: readonly Build[],
   runs: readonly BuildRun[],
+  repositories: Record<string, string>,
 ): History {
   const all = builds.flatMap((build) => runsOf(runs, build).map((run) => ({ build, run })))
   const oldestFirst = releases.toSorted((a, b) => a.release.revision - b.release.revision)
   const releaseOf = new Map(
     all.map((made) => [
       made.run.name,
-      oldestFirst.find(({ release }) => release.images.some((image) => pushed(made, image)))
-        ?.release.name,
+      oldestFirst.find(({ release }) =>
+        release.images.some((image) => pushed(made, image, repositories[image])),
+      )?.release.name,
     ]),
   )
   const rows: HistoryRow[] = [

@@ -143,6 +143,34 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn creation_records_only_a_choice_between_builds() {
+        for shared in [false, true] {
+            let cluster = cluster();
+            if shared {
+                cluster.update(|s| {
+                    s.dynamic.push(
+                        serde_json::from_value(build_named("other", "dev", &json!({}))).unwrap(),
+                    )
+                });
+            }
+            let changes = json!([git_service("git@github.com:acme/site.git", None)]);
+            let (plan, _) = plan_and_apply(&git_app(&cluster), changes).await;
+            let deployment = plan["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["target"]["kind"] == "Deployment")
+                .unwrap();
+            let saved = &deployment["after"]["metadata"]["annotations"]["zeabur.com/builds"];
+            if shared {
+                assert_eq!(saved, &json!({"site":"site"}).to_string());
+            } else {
+                assert!(saved.is_null());
+            }
+        }
+    }
+
     /// The plan lists the Secret with its values hidden and makes no key; the apply makes the key
     /// and creates an `ssh-auth` Secret Zeabur Builder reads, with GitHub's host key; the person
     /// then reads its public half through the `Build`.
@@ -347,7 +375,7 @@ mod tests {
     /// made another tag, when `site` is deleted, then only its own Build goes, and it is kept when
     /// the person does not choose it.
     #[tokio::test]
-    async fn deleting_a_service_offers_its_own_build_only() {
+    async fn deleting_a_service_selects_only_its_own_build() {
         let image = "zot.zot.svc:5000/shop/site:pending";
         let builds = || {
             vec![
@@ -361,9 +389,25 @@ mod tests {
         assert_eq!(deleted, ["Deployment/site"]);
         assert_eq!(
             warnings,
-            json!([{"type": "stays", "object": {"kind": "Build", "name": "site"},
+            json!([{"type": "stays", "object": {"kind": "Build", "name": "nightly"},
+                "reason": "repositoryOnly"},
+                {"type": "stays", "object": {"kind": "Build", "name": "site"},
                 "reason": "notSelected"}])
         );
+    }
+
+    #[tokio::test]
+    async fn a_repository_match_goes_only_when_selected() {
+        let builds = vec![build_named("nightly", "nightly", &json!({}))];
+        let (warnings, deleted) = deletion_with(IMAGE, builds.clone(), Value::Null).await;
+        assert_eq!(deleted, ["Deployment/site"]);
+        assert_eq!(
+            warnings,
+            json!([{"type":"stays","object":{"kind":"Build","name":"nightly"},"reason":"repositoryOnly"}])
+        );
+        let (_, deleted) =
+            deletion_with(IMAGE, builds, json!([{"kind":"Build","name":"nightly"}])).await;
+        assert_eq!(deleted, ["Deployment/site", "Build/nightly"]);
     }
 
     /// Given a Build without Zeabur's label whose newest image `site` runs, when `site` is
@@ -371,7 +415,7 @@ mod tests {
     #[tokio::test]
     async fn a_build_someone_else_made_is_offered_and_not_chosen() {
         let builds = vec![build_named("web", "v2", &json!({}))];
-        let image = "zot.zot.svc:5000/shop/site:v2";
+        let image = "zot.zot.svc:5000/shop/site:v2@sha256:abc";
         let (warnings, deleted) = deletion_with(image, builds, Value::Null).await;
         assert_eq!(deleted, ["Deployment/site"]);
         assert_eq!(
@@ -847,6 +891,63 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_refused_choice_starts_no_build() {
+        let cluster = cluster();
+        waiting_service(&cluster, Some("Failed"));
+        cluster.update(|s| {
+            s.dynamic
+                .push(serde_json::from_value(build_named("nightly", "n1", &json!({}))).unwrap())
+        });
+        let before = site(&cluster).await;
+        assert_eq!(
+            before["buildSources"]["site"]["candidates"],
+            json!(["nightly", "site"])
+        );
+        assert_ne!(before["status"]["reason"], "BuildFailed");
+        let app = git_app(&cluster);
+        let changes = json!([
+            {"op":"chooseBuild","workload":{"kind":"Deployment","name":"site"},"container":"site","build":"nightly"},
+            {"op":"rebuild","build":"nightly"}
+        ]);
+        let (status, plan) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes":changes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let first = &plan["objects"][0];
+        assert_eq!(first["target"]["kind"], "Deployment");
+        assert_eq!(
+            first["before"]["spec"]["template"],
+            first["after"]["spec"]["template"]
+        );
+        assert_eq!(
+            first["after"]["metadata"]["annotations"]["zeabur.com/builds"],
+            json!({"site":"nightly"}).to_string()
+        );
+        cluster.update(|s| {
+            s.forbidden_writes.insert("Deployment/site".to_owned());
+        });
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&changes, &plan)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        cluster.update(|s| s.forbidden_writes.clear());
+        plan_and_apply(&app, changes).await;
+        assert_eq!(
+            site(&cluster).await["buildSources"]["site"]["build"],
+            "nightly"
+        );
+    }
+
     /// Stopping a service's build is one change: the plan reads the project's Builds, deletes the
     /// service's and turns Keel off, since no other Build makes its images.
     #[tokio::test]
@@ -854,6 +955,10 @@ mod tests {
         let cluster = cluster();
         waiting_service(&cluster, None);
         cluster.update(|s| {
+            let deployments = &mut s.objects.get_mut("shop").unwrap().deployments;
+            let mut other = deployments[0].clone();
+            other.metadata.name = Some("worker".into());
+            deployments.push(other);
             for object in &mut s.dynamic {
                 object.metadata.resource_version = Some("7".to_owned());
             }
@@ -869,6 +974,19 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{planned}");
+        assert!(
+            planned["impact"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"kind":"Deployment","name":"worker"}))
+        );
+        assert!(
+            !planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o["target"]["name"] == "worker")
+        );
         let writes: Vec<(&str, &str)> = planned["objects"]
             .as_array()
             .unwrap()

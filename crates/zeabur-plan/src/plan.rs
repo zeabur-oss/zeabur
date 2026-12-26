@@ -685,6 +685,11 @@ impl<'a> Planner<'a> {
             Change::CopyS3Keys(copy) => self.copy_s3_keys(copy, index),
             Change::CreateBuiltService(service) => self.create_built_service(service, index),
             Change::SetBuild(change) => self.set_build(change, index),
+            Change::ChooseBuild {
+                workload,
+                container,
+                build,
+            } => self.choose_build(workload, container, build),
             Change::RemoveBuild { workload } => self.remove_build(workload),
             Change::CreateImageService(service) => self.create_image_service(service, index),
             Change::Restart { workload } => self.restart_workload(workload),
