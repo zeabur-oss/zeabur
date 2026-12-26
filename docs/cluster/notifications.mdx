@@ -61,7 +61,7 @@ The test is a Job that runs for up to two minutes. When the alerting rules detec
 
 Open the menu in the channel row and choose **Edit** to change its events and destination settings. Then click **Save changes**. A channel that can't send shows the reason and an **Edit channel** button in its row.
 
-The form fills in settings that aren't secret. URL, token, and password fields stay blank and show **Unchanged**. Leave a field blank to keep its saved value, or enter a value to replace it. Zeabur OSS doesn't read stored secrets.
+The form fills in settings that aren't secret. URL, token, and password fields stay blank and show **Unchanged**. Leave a field blank to keep its saved value, or enter a value to replace it. For ntfy, enter the server and the topic together; with a topic alone, the server becomes `ntfy.sh`. Zeabur OSS doesn't read stored secrets.
 
 You can't change the channel type. To switch from Slack to email, for example, add another channel, send a test, and confirm that it arrives before removing the old channel.
 
@@ -184,17 +184,17 @@ kubectl -n shop delete vmalertmanagerconfig,secret zeabur-notify-ops
 
 ## Verify the result
 
-- The channel row no longer shows **Waiting** or **Rejected**.
+- The channel row no longer shows **not active yet** or **Can't send to…**.
 - `kubectl -n shop get vmalertmanagerconfig zeabur-notify-ops -o jsonpath='{.status.updateStatus}'` prints `operational`. If it prints `failed`, replace the path with `{.status.reason}` to see the reason.
 - A test message arrives at the destination within a minute or two of sending the test.
 
 ## Common failures
 
-- **Waiting**: Alertmanager hasn't loaded the channel yet. Check again later.
-- **Rejected**: The row shows the reason, such as an incomplete URL, a missing stored URL or token, or an SMTP server without a port. Click **Edit**, fix the settings, and save.
+- **not active yet**: Alertmanager hasn't loaded the channel yet. Check again later.
+- **Can't send to…**: The row shows the reason, such as an incomplete URL, a missing stored URL or token, or an SMTP server without a port. Click **Edit**, fix the settings, and save.
 - No test message arrives: Check the destination service's URL and token. If the page says Zeabur OSS's alerting rules aren't installed or are from another Zeabur OSS version, click **Install rules** or **Update rules**.
 - You can add a channel but can't test it: Sending a test requires permission to create Jobs. Ask an administrator to check this permission.
-- **Made outside Zeabur OSS. Change it where it was made.**: Make the change in the original Helm or GitOps configuration.
+- **Created outside Zeabur OSS. Change it where it was created.**: Make the change in the original Helm or GitOps configuration.
 
 ## Remove a channel
 

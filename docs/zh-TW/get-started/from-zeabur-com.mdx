@@ -178,9 +178,9 @@ sudo zeatend apply --plan plan.json
 | MariaDB | `mariadb-operator` |
 | MongoDB | `percona-mongodb` |
 | Redis | `dragonfly-operator`。先確認應用程式能搭配 Dragonfly 使用，不行的話改用映像檔執行 Redis |
-| 磁碟區或資料庫備份 | `velero`、`k8up` |
+| 備份 | 備份專案用 `velero`，備份磁碟裡的檔案用 `k8up`。資料庫由各自的 operator 備份 |
 
-使用者可以在 Zeabur 開源版的**叢集** → **元件**頁面安裝，畫面會列出要做的變更。由你安裝時，在自己的電腦用 [`zeaburctl components export`](../reference/zeaburctl.mdx#components-export) 產生清單，複製到伺服器。先給使用者看差異，同意後再套用：
+使用者可以在 Zeabur 開源版的**叢集** → **元件**頁面安裝，畫面會列出要做的變更。由你安裝時，在自己的電腦用 [`zeaburctl components export`](../reference/zeaburctl.mdx#components-export) 產生清單，複製到伺服器。先填好檔案裡留給你填的值：安裝 Zeabur Builder 時，Zot 的 `service.clusterIP` 填叢集 Service CIDR 裡還沒使用的 IP。再給使用者看差異，同意後套用：
 
 ```sh
 zeaburctl components export cloudnative-pg zeabur-builder keel > components.yaml
@@ -192,7 +192,7 @@ sudo k3s kubectl apply --server-side --field-manager zeabur -f components.yaml
 
 ### 6. 重新建立專案和服務
 
-每個 Zeabur 環境對應一個 Zeabur 開源版專案。正式環境沿用專案名稱，其他環境叫做 `<專案>-<環境>`。
+每個 Zeabur 環境對應一個 Zeabur 開源版專案。正式環境沿用專案名稱，其他環境叫做 `<專案>-<環境>`。名稱最多 63 個字元，在叢集裡不能重複。
 
 照下表把每個服務寫成 YAML。每種物件怎麼寫，見對應頁面的「用 kubectl 做同樣的事」：
 
@@ -247,7 +247,7 @@ sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
 交給使用者：
 
 - Zeabur 開源版的網址 `https://zeabur.<IP>.sslip.io`，以及每個服務的網址。
-- 怎麼部署新版本：[部署第一個服務](first-project.mdx)。
+- 怎麼部署新版本：到**設定** → **來源與版本**改**版本**；[從 Git 建置的服務](../deploy/git.mdx)就推送到設定的分支。
 - 怎麼設定備份。建議設好 S3 備份，並試著還原一次：[備份叢集並從備份還原](../cluster/backups.mdx)。
 - 怎麼邀請團隊成員：[邀請成員並分配專案權限](../cluster/members.mdx)。
 - 怎麼升級：[升級 Zeabur 開源版](../upgrade/steps.mdx)。

@@ -33,7 +33,7 @@ Do this before the first change, and again with each new kubeconfig.
 
    If `kubectl auth whoami` prints an address to open, kubelogin is signing in with a device code. An agent gives the person that address exactly as printed and waits until they approve; the command ends then. After `401 Unauthorized`, run `kubectl auth whoami` again to sign in again.
 
-3. If a right that the task needs is `no`, stop, and say which verb on which resource is missing. A **Viewer** only reads; changes need **Developer** in the project, which an admin gives with **Change access** on the [members page](../cluster/members.mdx). Don't look for another kubeconfig or credential with more rights.
+3. If a right that the task needs is `no`, stop, and say which verb on which resource is missing. A **Viewer** only reads; changes need **Developer** in the project, which an admin gives with **Edit** on the [members page](../cluster/members.mdx). Don't look for another kubeconfig or credential with more rights.
 
 zeaburctl must have the same version as Zeabur OSS on the cluster. Compare the two:
 
@@ -50,7 +50,7 @@ Every signed-in person can read `zeabur-info`. If it doesn't exist, the cluster 
 |---|---|
 | Project | A namespace with the label `zeabur.com/project=true` |
 | Service | A Deployment or StatefulSet, and every object made for it, with the label `zeabur.com/service=<service>` |
-| Domain | An `HTTPRoute` in the project, or an `Ingress` on a cluster without a Gateway |
+| Domain | An `Ingress` in the project, or an `HTTPRoute` when you choose a Gateway |
 | A service's build settings | A `Build` (`builds.builder.zeabur.com`) with the service's name |
 | One build | A `BuildRun` (`buildruns.builder.zeabur.com`). The `Build`'s `.status.lastBuildRunRef` names the newest |
 
@@ -64,7 +64,7 @@ kubectl get all --selector zeabur.com/service=site --namespace shop --context pr
 
 ## Wait for a build
 
-A `Build` that follows a Git branch checks it about once a minute. After a push, wait until it has a run for your commit (`git rev-parse HEAD`), then wait until that run ends:
+A `Build` that follows a Git branch checks it about once a minute, or every 10 minutes when a GitHub App tells it about new commits. After a push, wait until it has a run for your commit (`git rev-parse HEAD`), then wait until that run ends:
 
 ```sh
 kubectl wait build/site --for=jsonpath='{.status.lastRunRevision}'=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b --namespace shop --context prod --timeout=5m
@@ -73,7 +73,7 @@ kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --nam
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
 ```
 
-`zeaburctl up --output json` prints the `BuildRun` that builds the uploaded folder, so after an upload, start at the third command.
+`zeaburctl up --output json` prints the `BuildRun` that builds the uploaded folder, so after an upload, start at the third command. If `buildRun` is `null`, the build hasn't started yet: find it with the second command.
 
 `.status.phase` is `Succeeded`, `Failed` or `Cancelled`. For a failed run, read the step that failed, and the build pod's logs while the pod exists (about ten minutes):
 

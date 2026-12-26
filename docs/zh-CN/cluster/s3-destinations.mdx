@@ -42,7 +42,7 @@ description: 添加 S3 存储位置，供数据库、K8up 和 Velero 备份选�
 
 ### 填写位置和密钥
 
-在**集群** → **备份**的**设置**点击**添加存放位置**，填写：
+在**集群** → **备份**点击**添加存放位置**，填写：
 
 | 字段 | 填写方式 |
 | --- | --- |
@@ -90,7 +90,7 @@ description: 添加 S3 存储位置，供数据库、K8up 和 Velero 备份选�
 
 无法更新的复制密钥会继续使用旧密钥，页面也会列出原因：
 
-- 你无权修改这份复制的密钥。有权限的成员再次保存存放位置后，就会换成新密钥。
+- 你无权修改这份复制的密钥。有权限的成员编辑存放位置、重新填写新密钥并保存后，就会换成新密钥。
 - 复制的 Secret 没有标明密钥字段。
 - 你无权列出所有 Namespace 的 Secret，因此找不到其他位置复制的密钥。
 
@@ -147,11 +147,11 @@ stringData:
   ACCESS_SECRET_KEY: example-secret-key
 ```
 
-自行更换密钥时，先修改存放位置的 Secret，再找出每份复制的密钥，按照 annotation 中记录的键名逐一更新：
+自行更换密钥时，先修改存放位置的 Secret，再找出每份复制的密钥，按照 annotation 中记录的键名逐一更新。Velero 的那份把两个值写在 `cloud` 这个键的文件里，修改其中的 `aws_access_key_id` 和 `aws_secret_access_key`：
 
 ```sh
 kubectl get secret -A -l zeabur.com/s3-destination=r2-backups \
-  -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,KEYS:.metadata.annotations.zeabur\.com/s3-destination-keys
+  -o 'custom-columns=NS:.metadata.namespace,NAME:.metadata.name,KEYS:.metadata.annotations.zeabur\.com/s3-destination-keys'
 ```
 
 移除存放位置就是删除这两个对象。复制出去的密钥不受影响：
@@ -172,7 +172,7 @@ kubectl -n zeabur-s3-destinations delete configmap,secret r2-backups
 - 备份表单没有**存放位置**菜单：尚未添加任何存放位置。有权新增存放位置的用户会看到提示，链接到这个区域。
 - 端点字段不能留空：添加存放位置时必须填写完整的 S3 地址，AWS S3 也一样。
 - 存放位置已保存，备份却失败：打开使用该存放位置的备份页面，查看那次备份或存储位置的错误信息。
-- 更换存放位置的密钥后，备份仍在使用旧密钥：这份复制的密钥当时未能更新。请有权限的成员再次保存存放位置。
+- 更换存放位置的密钥后，备份仍在使用旧密钥：这份复制的密钥当时未能更新。请有权限的成员编辑存放位置，重新填写新密钥再保存。
 
 ## 移除存放位置
 

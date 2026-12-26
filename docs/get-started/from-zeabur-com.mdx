@@ -178,9 +178,9 @@ Choose the components from the inventory:
 | MariaDB | `mariadb-operator` |
 | MongoDB | `percona-mongodb` |
 | Redis | `dragonfly-operator`. Check that the app works with Dragonfly; if not, run Redis as an image service |
-| Backups of volumes or databases | `velero`, `k8up` |
+| Backups | `velero` for projects, `k8up` for the files on disks. Databases are backed up by their own operator |
 
-The user can install them on Zeabur OSS's **Cluster** → **Components** page, which lists the changes first. To install them yourself, print the manifests on your computer with [`zeaburctl components export`](../reference/zeaburctl.mdx#components-export) and copy the file to the server. Show the diff to the user, and apply it once the user agrees:
+The user can install them on Zeabur OSS's **Cluster** → **Components** page, which lists the changes first. To install them yourself, print the manifests on your computer with [`zeaburctl components export`](../reference/zeaburctl.mdx#components-export) and copy the file to the server. Fill in the placeholders first: for Zeabur Builder, `service.clusterIP` of Zot is an unused address of the cluster's Service CIDR. Show the diff to the user, and apply it once the user agrees:
 
 ```sh
 zeaburctl components export cloudnative-pg zeabur-builder keel > components.yaml
@@ -192,7 +192,7 @@ Wait until the components' pods are running before you go on.
 
 ### 6. Create the projects and services again
 
-Each Zeabur environment becomes one Zeabur OSS project. Production keeps the project's name; other environments are `<project>-<environment>`.
+Each Zeabur environment becomes one Zeabur OSS project. Production keeps the project's name; other environments are `<project>-<environment>`. A name can have at most 63 characters and must be unique in the cluster.
 
 Write each service as YAML, using the table below. The section "Do the same with kubectl" on each linked page shows how to write each object:
 
@@ -247,7 +247,7 @@ To switch back, the user points DNS at the old records again, and you restart th
 Give the user:
 
 - Zeabur OSS's address, `https://zeabur.<IP>.sslip.io`, and each service's address.
-- How to deploy a new version: [Deploy your first service](first-project.mdx).
+- How to deploy a new version: change **Version** under **Settings** → **Source and version**, or push to the branch for a [service built from Git](../deploy/git.mdx).
 - How to set up backups. Suggest S3 backups, with one test restore: [Back up a cluster and restore from a backup](../cluster/backups.mdx).
 - How to invite the team: [Invite members and assign project permissions](../cluster/members.mdx).
 - How to upgrade: [Upgrade Zeabur OSS](../upgrade/steps.mdx).

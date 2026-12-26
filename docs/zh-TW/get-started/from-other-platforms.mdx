@@ -80,7 +80,7 @@ Coding Agent 會照著下面的步驟做，你也可以自己照著做。自己�
 
   平台沒有辦法讀到檔案時，最後一次複製之前先告訴使用者，讓對方挑流量少的時間，或用應用程式自己的維護模式。
 - **SQLite**。不要複製應用程式正開著的 SQLite 檔案。用 `sqlite3 app.db .dump > app.sql` 做邏輯複製，再用 `sqlite3 new.db < app.sql` 還原。
-- **記憶體**。用映像檔建立的服務預設是 Small 大小，記憶體上限是 256 MiB。在原本平台用得比這多的服務，會被以 `OOMKilled` 停掉。依原本方案的記憶體留一些餘裕，寫進每個服務 YAML 的 `resources.limits.memory`。
+- **記憶體**。用映像檔建立的服務，記憶體上限預設是 256 MiB。在原本平台用得比這多的服務，會被以 `OOMKilled` 停掉。依原本方案的記憶體留一些餘裕，寫進每個服務 YAML 的 `resources.limits.memory`。
 
 ### 1. 盤點原本的平台
 
@@ -114,11 +114,11 @@ Coding Agent 會照著下面的步驟做，你也可以自己照著做。自己�
 | PostgreSQL | `cloudnative-pg` |
 | MySQL | `moco` |
 | Redis 或 Key Value | `dragonfly-operator`。先確認應用程式能搭配 Dragonfly 使用，不行的話改用映像檔執行 Redis |
-| 磁碟 | `velero`、`k8up` |
+| 磁碟備份 | `velero`、`k8up` |
 
 ### 3. 重新建立專案和服務
 
-專案的每個環境，或 Heroku 和 Fly.io 的每個應用程式，對應一個 Zeabur 開源版專案。正式環境沿用專案名稱，其他環境叫做 `<專案>-<環境>`。內部網址指向同一個專案裡的服務。照下表把每個服務寫成 YAML，每種物件怎麼寫，見對應頁面的「用 kubectl 做同樣的事」：
+專案的每個環境，或 Heroku 和 Fly.io 的每個應用程式，對應一個 Zeabur 開源版專案。正式環境沿用專案名稱，其他環境叫做 `<專案>-<環境>`。名稱最多 63 個字元，在叢集裡不能重複。內部網址指向同一個專案裡的服務。照下表把每個服務寫成 YAML，每種物件怎麼寫，見對應頁面的「用 kubectl 做同樣的事」：
 
 | 原本平台 | Zeabur 開源版 |
 | --- | --- |
@@ -163,7 +163,7 @@ sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
 tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data -- tar xzf - -C /data
 ```
 
-tar 只會新增和覆寫檔案，不會刪掉封存檔裡沒有的檔案。所以切換時最後一次複製，要下載到一個新的空資料夾，並在傳檔案之前先清空磁碟：
+tar 只會新增和覆寫檔案，不會刪掉封存檔裡沒有的檔案。所以切換時最後一次複製，要下載到一個新的空資料夾，重新啟動 `copy-data`，並在傳檔案之前先清空磁碟：
 
 ```sh
 sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
@@ -190,7 +190,7 @@ sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
    - Railway：在服務的設定移除 cron 排程。
    - Fly.io：停掉的機器到了排程時間還是會啟動，而 Fly.io 沒有提供暫停排程的方法。先用 `fly machine status <machine-id> --display-config -a <app> > <machine-id>.json` 存下每台排程機器的設定，使用者同意後再用 `fly machine destroy <machine-id> -a <app>` 刪掉。要切回去時，照存下的映像檔和設定，用 `fly machine run <image> --schedule <週期> -a <app>` 重新建立。
 
-3. 也停掉 Zeabur 開源版的服務和排程工作，再匯出一次資料、還原到 Zeabur 開源版（資料庫和磁碟都照第 4 步先取代或清空），然後重新啟動服務。
+3. 也停掉 Zeabur 開源版的服務和排程工作，再匯出一次資料、還原到 Zeabur 開源版（資料庫和磁碟都照第 4 步先取代或清空），然後重新啟動服務，暫停過的排程工作也要逐一按**恢復排程**。
 4. 在 Zeabur 開源版為服務加上自訂網域。
 5. 請使用者把網域的 DNS 紀錄指到新伺服器的 IP，並刪掉指向原本平台的紀錄。Render 要一併刪掉 AAAA 紀錄。
 6. 用 `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <專案> --timeout=10m` 等憑證就緒，再開啟網域確認。

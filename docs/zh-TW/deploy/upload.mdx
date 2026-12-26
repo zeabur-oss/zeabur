@@ -5,12 +5,12 @@ description: 把電腦上的資料夾或 .zip 檔交給 Zeabur Builder 建置。
 
 在專案選擇**建立服務** → **上傳資料夾**，把資料夾拖進虛線框，再按**部署**。資料夾馬上上傳，上傳完成就開始第一次建置。
 
-不需要 Git 儲存庫。資料夾由瀏覽器打包後直接送進叢集的 registry，Zeabur 開源版不保存資料夾，也不會放進設定檔、機密變數或磁碟區。
+不需要 Git 儲存庫。資料夾由瀏覽器打包，經過 Zeabur 開源版送進叢集的 registry。Zeabur 開源版不保存資料夾，也不會放進設定檔、機密變數或磁碟區。
 
 ## 開始前
 
 - 條件和[從 Git 部署](./git.mdx)相同：已安裝 Zeabur Builder 和 Keel，chart 已設定 `builds.registry`，你有在專案建立服務和 Build 的權限。缺少元件時，**上傳資料夾**下方會寫出缺哪些，點下去會在**叢集** → **元件**打開第一個元件的安裝對話框。
-- Zeabur Builder 要設定 `registry.tokenKey`，上傳才會拿到有時效的權杖。沒有設定時，上傳會停在 **Zeabur Builder 不允許上傳**。
+- Zeabur Builder 要設定 `registry.tokenKey`，上傳才會拿到有時效的權杖。沒有設定時，會看到**無法取得上傳許可**。
 - 你要能讀取專案裡的機密變數。上傳用的權杖由 Zeabur Builder 寫在 `<服務名稱>-upload` 機密變數裡，Zeabur 開源版用你的權限讀取，不用自己的權限。
 
 ## 建立服務
@@ -20,7 +20,7 @@ description: 把電腦上的資料夾或 .zip 檔交給 Zeabur Builder 建置。
 
 ### 選擇資料夾
 
-開啟**建立服務** → **上傳資料夾**，把資料夾拖進虛線框，或按**選擇資料夾**。已有 `.zip` 檔時，直接拖進去或按**選擇 .zip 檔**。GitHub 下載的 `.zip` 常多包一層資料夾，Zeabur 開源版會自動去掉。
+開啟**建立服務** → **上傳資料夾**，把資料夾拖進虛線框，或按**選擇資料夾**。如果已有 `.zip`、`.tar.gz` 或 `.tgz` 檔，可以直接拖進去，或按**選擇 .zip 或 .tar.gz**。GitHub 下載的 `.zip` 常多包一層資料夾，Zeabur 開源版會自動去掉。
 
 打包時：
 
@@ -59,7 +59,7 @@ description: 把電腦上的資料夾或 .zip 檔交給 Zeabur Builder 建置。
 
 ## 上傳新版本
 
-在服務的**部署紀錄**分頁按**上傳資料夾**，選擇新版的資料夾。Zeabur 開源版會沿用這個服務的建置方式與設定。
+在服務的**部署紀錄**分頁按**上傳資料夾**，選擇新版的資料夾，再按**上傳**。Zeabur 開源版會沿用這個服務的建置方式與設定。
 
 ## 用 zeaburctl 上傳
 
@@ -69,7 +69,7 @@ description: 把電腦上的資料夾或 .zip 檔交給 Zeabur Builder 建置。
 zeaburctl up ./site --project shop --service site
 ```
 
-服務不存在時，指令會替你建立。在腳本或 CI 裡一定要填 `--service`；kubeconfig context 沒有設定 Namespace 時，也要填 `--project`。專案必須已存在。要用 API 權杖從 GitHub Actions 上傳，見[從自己的電腦或 CI 連線](./from-outside.mdx#從-ci-連線)。
+服務不存在時，指令會先問要不要建立，加上 `--yes` 就不問。在腳本或 CI 裡要填 `--service`，建立新服務再加上 `--yes`；kubeconfig context 沒有設定 Namespace、又有多個專案時，也要填 `--project`。專案必須已存在。要用 API 權杖從 GitHub Actions 上傳，見[從自己的電腦或 CI 連線](./from-outside.mdx#從-ci-連線)。
 
 ## 確認結果
 
@@ -80,7 +80,7 @@ kubectl -n shop get build site
 kubectl -n shop get buildruns
 ```
 
-Build 的 `SOURCE` 是 `Archive`，`REVISION` 是上傳內容的 digest。BuildRun 的 `PHASE` 變成 `Succeeded` 後，Deployment 的映像檔會換成 `archive-<時間>-<digest 前七碼>` 這種 tag。
+Build 的 `SOURCE` 是 `Archive`，`REVISION` 是最近一次建置成功的內容的 digest。BuildRun 的 `PHASE` 變成 `Succeeded` 後，Deployment 的映像檔會換成 `archive-<時間>-<digest 前七碼>` 這種 tag。
 
 ## 用 kubectl 做同樣的事
 
@@ -113,7 +113,7 @@ annotation `builder.zeabur.com/upload-token-request` 的值可以自己取，每
 kubectl -n shop wait build/site --for=jsonpath='{.status.uploadToken.request}'=u1
 printf '{"auths":{"localhost:5000":{"registrytoken":"%s"}}}' \
   "$(kubectl -n shop get secret site-upload -o jsonpath='{.data.token}' | base64 -d)" > auth.json
-kubectl -n zot get secret zot-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
+kubectl -n builder-system get secret registry-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
 kubectl -n zot port-forward svc/zot 5000:5000 &
 tar -czf source.tar.gz -C ./site .
 oras push --registry-config auth.json --ca-file ca.crt --plain-http=false \
@@ -130,12 +130,12 @@ kubectl -n shop patch build site --type=merge \
 
 | 畫面上的情況 | 接著做 |
 | --- | --- |
-| **等待資料夾** | 上傳還沒開始，或中途關掉了頁面。在**部署紀錄**按**上傳資料夾**。 |
-| **Zeabur Builder 不允許上傳** | 確認 Zeabur Builder 設定了 `registry.tokenKey`，且你能讀取 `<服務名稱>-upload` 機密變數。 |
-| **資料夾上傳失敗** | 按**再試一次**。權杖 15 分鐘後失效，Zeabur 開源版會重新要一個。 |
-| **資料夾已上傳，但建置沒有開始** | 按**再試一次**。仍失敗時，到**部署紀錄**看 Build 的狀況。 |
+| **等待上傳** | 上傳還沒開始，或中途關掉了頁面。在**部署紀錄**按**上傳資料夾**。 |
+| **無法取得上傳許可。** | 確認 Zeabur Builder 設定了 `registry.tokenKey`，且你能讀取 `<服務名稱>-upload` 機密變數。 |
+| **無法上傳資料夾。** | 按**再試一次**。權杖 15 分鐘後失效，Zeabur 開源版會重新要一個。 |
+| **資料夾已上傳，但無法開始建置。** | 按**再試一次**。仍失敗時，到**部署紀錄**看 Build 的狀況。 |
 | 建置回報找不到來源 | registry 可能已經清掉上傳的內容。registry 預設只保留每個服務最近 20 次上傳，重新上傳即可。 |
 
 ## 刪除服務
 
-刪除服務時會一併刪除服務的 Build，Zeabur Builder 也會清掉 registry 裡這個服務的上傳內容。
+刪除服務時，由你決定要不要一起刪除 Build；其他服務也在用的 Build 會留著。Build 刪除後，Zeabur Builder 會清掉 registry 裡這個服務的上傳內容。
