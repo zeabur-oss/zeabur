@@ -446,7 +446,7 @@ export const zhTW: Messages = {
   "reserve.quiet": (node) => `不會影響運作中的服務，之後未勾選的服務無法在 ${node} 啟動。`,
   "reserve.lost": (n) => `${n} 個副本會永久移除`,
   "reserve.lost.why": "這些副本不屬於任何服務，移除後不會重新啟動。",
-  "reserve.stuck": (n) => `${n} 個服務的副本無法移到其他伺服器`,
+  "reserve.stuck": (n) => `${n} 個服務有副本無法移到其他伺服器`,
   "reserve.stuck.why": (node) =>
     `磁碟只在 ${node} 上，或目前沒有其他伺服器可以執行這些副本。套用後，這些副本可能會停止，停止後就無法重新啟動。沒有其他副本的服務會停止運作。`,
   "reserve.stuck.confirm": "我了解這些副本停止後可能無法恢復。",
@@ -626,7 +626,7 @@ export const zhTW: Messages = {
   "maint.move.notRead": "無法讀取其他伺服器，暫時無法移走副本。",
   "maint.move.noTerminal": "移走副本要用 kubectl 終端機，但你無法在這個叢集使用。",
   "maint.move.run": "移走副本",
-  "maint.move.allowFirst": "先勾選上面要刪除的項目",
+  "maint.move.allowFirst": "先勾選上面的項目，同意刪除",
   "maint.move.first": "先移走副本",
   "maint.start": "開始維護",
   "maint.end": "結束維護",
@@ -649,7 +649,7 @@ export const zhTW: Messages = {
   "maint.fact.budgets": (budgets) =>
     `目前不能停止任何副本（PodDisruptionBudget ${listZh("zh-TW", budgets)}），移走時會等到可以停止為止。`,
   "maint.fact.conflictingBudgets": (budgets) =>
-    `同時有多個 PodDisruptionBudget 選到這個服務（${listZh("zh-TW", budgets)}），所以無法移走。只保留一個，否則副本會一直移不走。`,
+    `同時有多個 PodDisruptionBudget 選到這個副本（${listZh("zh-TW", budgets)}），所以無法移走。只保留一個，否則副本會一直移不走。`,
   "maint.scratch": (n) => `${n} 個服務在這裡有暫存空間`,
   "maint.scratch.why":
     "移走副本時會刪除裡面的檔案。允許刪除前，指令不會移走任何副本。磁碟上的檔案會保留。",
@@ -2179,7 +2179,7 @@ export const zhTW: Messages = {
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "輸入大於 0 的數字。",
   "projectSettings.pauseAll": "暫停所有服務",
-  "projectSettings.pauseAllHint": "服務會停止，之後可以恢復執行",
+  "projectSettings.pauseAllHint": "服務會停止，直到你恢復執行",
   "projectSettings.pauseUnread": "無法讀取資料庫或物件儲存，目前不能暫停服務。",
   "projectSettings.nothingToPause": "目前沒有可以暫停的服務",
   "projectSettings.pause": "暫停",
@@ -2315,7 +2315,7 @@ export const zhTW: Messages = {
   "objects.shared": (names) => `${names} 也使用這個物件，修改後會一起生效`,
   "objects.generated.banner": (maker) => `由 ${maker} 產生，直接修改會被覆蓋`,
   "objects.goTo": (what) => `前往 ${what}`,
-  "objects.viewOnly": "只能檢視",
+  "objects.viewOnly": "唯讀",
   "objects.hasError": "有錯誤",
   "objects.edited": "已修改",
   "objects.unchecked": "無法讀取這種物件的欄位說明，輸入時不會標出打錯的字；套用前叢集仍會檢查",
@@ -2754,7 +2754,7 @@ export const zhTW: Messages = {
   "confirm.compose": (hosts) =>
     hosts.length > 0
       ? `建立 Compose 檔案裡的服務。網際網路上的任何人都能開啟 ${hosts.join("、")}。`
-      : "建立 Compose 檔案裡的服務，只有叢集內的服務能連線。",
+      : "建立 Compose 檔案裡的服務，只能從叢集內連線。",
   "confirm.createObjectStorage": (name, buckets) =>
     buckets.length > 0
       ? `建立物件儲存 ${name} 和儲存貯體 ${buckets.join("、")}。`
@@ -3106,7 +3106,7 @@ export const zhTW: Messages = {
   "gap.why.faulted-volume": "沒有一份資料可用，服務無法掛載",
   "gap.title.hpa-metric": (who) => `${who}${latinEnd(who)}停止自動擴縮`,
   "gap.why.hpa-metric": "無法讀取用來判斷的指標",
-  "gap.title.network-policy-not-enforced": () => "這個專案的連線限制沒有生效",
+  "gap.title.network-policy-not-enforced": () => "這個專案的連線規則沒有生效",
   "gap.why.network-policy-not-enforced": "叢集的網路元件不支援，請聯絡叢集管理員",
   "gap.title.no-network-policy": (who) => `${who}${latinEnd(who)}沒有規則限制誰可以連線`,
   "gap.title.paused-rollout": (who) => `${who}${latinEnd(who)}的更新已暫停`,
@@ -3253,7 +3253,7 @@ export const zhTW: Messages = {
   "alerts.did.remoteShell": "把程式的輸入和輸出接到網路上",
   "alerts.did.kernel": "嘗試載入核心模組",
   "alerts.did.escape": "嘗試逃出容器",
-  "alerts.did.attach": "連接到另一個執行中的程式",
+  "alerts.did.attach": "附加到另一個執行中的程式",
   "alerts.did.antiDebug": "嘗試避開檢查",
   "alerts.did.memory": "從記憶體執行了程式",
   "alerts.did.newProgram": "執行了映像檔裡沒有的程式",
@@ -3610,7 +3610,7 @@ export const zhTW: Messages = {
   "clusterBackups.done.cronBody": "避免兩個專案重複執行，檢查後再到新專案恢復。",
   "clusterBackups.done.domains": (source) => `網域留在 ${source}`,
   "clusterBackups.done.domainsBody": (into) =>
-    `${into} 的服務可能還在用它的位址。網域和位址都在各個服務的頁面修改`,
+    `${into} 的服務可能還在用原專案的位址。網域和位址都在各個服務的頁面修改`,
   "clusterBackups.done.domainsGone": "網域還沒接上",
   "clusterBackups.done.domainsGoneBody": "確認專案正常後再接回。",
   "clusterBackups.settings.allProjects": "包含所有專案",
@@ -4415,7 +4415,7 @@ export const zhTW: Messages = {
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
   "restore.db.primaryChanged": (at) =>
-    `不一定能還原到這個時間。資料庫在 ${at} 換過副本，那時的變更可能沒有完整備份。如果還原失敗，改選備份。`,
+    `不一定能還原到這個時間。資料庫在 ${at} 換過主要副本，那時的變更可能沒有完整備份。如果還原失敗，改選備份。`,
   "restore.db.scheduleChanged": (at) =>
     `不一定能還原到這個時間。備份設定在 ${at} 改過，那時的變更可能沒有完整備份。如果還原失敗，改選備份。`,
   "restore.db.placeUnknown":
@@ -4431,7 +4431,7 @@ export const zhTW: Messages = {
   "restore.volume.inUse": (name) => `${name} 正在使用這個磁碟，要先停止才能還原。`,
   "restore.volume.stopTitle": (name) => `停止 ${name}`,
   "restore.volume.stopping": (name) => `${name} 正在停止，停止後就能還原。`,
-  "restore.volume.inUseByOther": (name) => `${name} 正在使用這個磁碟，用完後就能還原。`,
+  "restore.volume.inUseByOther": (name) => `${name} 正在使用這個磁碟，等它不再使用後就能還原。`,
   "restore.volume.useUnread": "無法確認這個磁碟是否還在使用，所以現在不能還原到這裡。",
   "restore.volume.startAfter": (service) => `${service} 已停止，還原完成後再重新啟動`,
   "restore.db.unknown": (name) => `無法確認 ${name} 裡有還原的資料`,
@@ -5137,7 +5137,7 @@ export const zhTW: Messages = {
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已經有名為 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "重新整理頁面，連接埠可能已經開放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
-    `連接埠 ${p.port} 已經開放，而且用了這個連接埠需要的名稱。`,
+    `連接埠 ${p.port} 已經開放給另一種協定，而且用了這次需要的名稱。`,
   "sentence.problem.publicPort.fix.otherProtocolOpen": (p) =>
     `先關閉連接埠 ${p.port}，再重新開放兩者，名稱就會分開。`,
   "sentence.problem.summary.publicPort.nameTooLong": (p) =>
@@ -5172,7 +5172,7 @@ export const zhTW: Messages = {
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
-    `磁碟是 ${readableSize(p.size)}，儲存類別 ${p.storageClass} 無法擴充。維持這個大小。`,
+    `磁碟是 ${readableSize(p.size)}，儲存類別 ${p.storageClass} 無法擴充它。維持這個大小。`,
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 以上版本的 ${p.crd}，叢集裡的是別的工具裝的 ${p.found}。`,
   "sentence.problem.summary.storedVersionDropped": (p) =>
@@ -6091,7 +6091,7 @@ export const zhTW: Messages = {
   "preview.loss.emptyDir": (name, volume, paths) =>
     `${name} 把${latinStart(paths || volume)}${paths || volume}${latinEnd(paths || volume)}放在暫存空間，更換副本時會清空。`,
   "preview.loss.container": (name, paths) =>
-    `${name} 的 ${paths} 裡的資料，因為沒有存在磁碟上。請先匯出。`,
+    `${name} 的 ${paths} 裡的資料沒有存在磁碟上，請先匯出。`,
   "preview.loss.statefulSet": (name) => `${name} 的磁碟會刪除，裡面的資料也會遺失。`,
   "preview.loss.removedReplicas": (name) => `${name} 移除的副本，磁碟會刪除，裡面的資料也會遺失。`,
   "preview.removals": "會移除的設定",
@@ -6330,7 +6330,7 @@ export const zhTW: Messages = {
   "sentence.files.tooLong.fix": () => "容器會繼續處理，稍後重新整理資料夾就能檢視結果。",
   "sentence.files.stillWriting": (p) => `${p.path} 還沒取代完成。`,
   "sentence.files.stillWriting.fix": (p) =>
-    `容器還在寫入新的 ${p.left}。寫完後，刪除舊的項目，再把新的改成原本的名稱。`,
+    `容器還在把新的內容寫入 ${p.left}。寫完後，刪除舊的項目，再把新的改成原本的名稱。`,
   "sentence.files.left": (p) => `無法完整取代 ${p.path}。`,
   "sentence.files.left.fix": (p) => `部分檔案還在 ${p.left}。錯誤訊息：${p.message}`,
   "sentence.files.changed": (p) => `${p.path} 在移動時有變動。`,

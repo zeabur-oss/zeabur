@@ -45,8 +45,7 @@ export const zhTW: Messages = {
   "desktop.addSource": "新增來源",
   "desktop.addFiles": "選擇檔案",
   "desktop.firstTitle": "還沒有 kubeconfig",
-  "desktop.firstBody": (path: string) =>
-    `預設會讀取 ${path}。新增 kubeconfig 檔案即可開始使用。`,
+  "desktop.firstBody": (path: string) => `預設會讀取 ${path}。新增 kubeconfig 檔案即可開始使用。`,
   "desktop.colContext": "Context",
   "desktop.colServer": "伺服器",
   "desktop.colUser": "使用者",

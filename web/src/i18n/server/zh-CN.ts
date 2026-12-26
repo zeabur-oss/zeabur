@@ -310,7 +310,7 @@ export const serverZhCn = {
     `${p.at === "egress" ? `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但 ${p.from ?? ""} 的 NetworkPolicy 不允许连出。` : p.at === "both" ? `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但两端的 NetworkPolicy 都拦截了这条连接。` : `${p.from ?? ""} 的环境变量指向 ${p.to ?? ""}，但 ${p.to ?? ""} 的 NetworkPolicy 不允许 ${p.from ?? ""} 连入。`}`,
   "sentence.gap.noNetworkPolicy": (p: P) =>
     `没有 NetworkPolicy 限制连到 ${words(items(p.services))} 的连接。`,
-  "sentence.gap.volumeWithoutBackup": (p: P) => `磁盘 ${p.claim ?? ""} 没有备份计划。`,
+  "sentence.gap.volumeWithoutBackup": (p: P) => `磁盘 ${p.claim ?? ""} 没有设置定时备份。`,
   "sentence.gap.degradedVolume.degraded": (p: P) =>
     `磁盘 ${p.claim ?? ""} 应保留 ${p.replicas ?? ""} 份数据副本，目前有 ${p.ready ?? ""} 份可用。`,
   "sentence.gap.degradedVolume.faulted": (p: P) =>

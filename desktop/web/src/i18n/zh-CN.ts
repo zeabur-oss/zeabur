@@ -45,8 +45,7 @@ export const zhCN: Messages = {
   "desktop.addSource": "添加来源",
   "desktop.addFiles": "选择文件",
   "desktop.firstTitle": "还没有 kubeconfig",
-  "desktop.firstBody": (path: string) =>
-    `默认会读取 ${path}。添加 kubeconfig 文件即可开始使用。`,
+  "desktop.firstBody": (path: string) => `默认会读取 ${path}。添加 kubeconfig 文件即可开始使用。`,
   "desktop.colContext": "Context",
   "desktop.colServer": "服务器",
   "desktop.colUser": "用户",

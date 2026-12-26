@@ -445,7 +445,7 @@ export const zhCN: Messages = {
   "reserve.quiet": (node) => `不会影响运行中的服务，之后未勾选的服务无法在 ${node} 启动。`,
   "reserve.lost": (n) => `${n} 个副本会永久移除`,
   "reserve.lost.why": "这些副本不属于任何服务，移除后不会重新启动。",
-  "reserve.stuck": (n) => `${n} 个服务的副本无法移到其他服务器`,
+  "reserve.stuck": (n) => `${n} 个服务有副本无法移到其他服务器`,
   "reserve.stuck.why": (node) =>
     `磁盘只在 ${node} 上，或目前没有其他服务器可以运行这些副本。应用后，这些副本可能会停止，停止后就无法重新启动。没有其他副本的服务会停止运行。`,
   "reserve.stuck.confirm": "我了解这些副本停止后可能无法恢复。",
@@ -625,7 +625,7 @@ export const zhCN: Messages = {
   "maint.move.notRead": "无法读取其他服务器，暂时无法迁移副本。",
   "maint.move.noTerminal": "迁移副本需要使用 kubectl 终端，但你无法在这个集群使用。",
   "maint.move.run": "迁移副本",
-  "maint.move.allowFirst": "先勾选上面要删除的项目",
+  "maint.move.allowFirst": "先勾选上面的项目，同意删除",
   "maint.move.first": "先迁移副本",
   "maint.start": "开始维护",
   "maint.end": "结束维护",
@@ -648,7 +648,7 @@ export const zhCN: Messages = {
   "maint.fact.budgets": (budgets) =>
     `目前不能停止任何副本（PodDisruptionBudget ${listZh("zh-CN", budgets)}），迁移时会等到可以停止为止。`,
   "maint.fact.conflictingBudgets": (budgets) =>
-    `同时有多个 PodDisruptionBudget 选中这个服务（${listZh("zh-CN", budgets)}），所以无法迁移。只保留一个，否则迁移不会完成。`,
+    `同时有多个 PodDisruptionBudget 选中这个副本（${listZh("zh-CN", budgets)}），所以无法迁移。只保留一个，否则迁移不会完成。`,
   "maint.scratch": (n) => `${n} 个服务在这里有临时空间`,
   "maint.scratch.why":
     "迁移副本时会删除里面的文件。允许删除前，命令不会迁移任何副本。磁盘上的文件会保留。",
@@ -2023,7 +2023,7 @@ export const zhCN: Messages = {
     `这个容器最多运行 ${most} 分钟，最后一个终端关闭 ${after} 分钟后就会删除。`,
   "confirm.toolsReused": "你的 kubectl 终端已在运行，会直接再次打开。",
   "confirm.labelVolume": (claim) =>
-    `给 ${claim} 加上标签和注解，之后只按这个磁盘自己的计划备份，不会重启任何服务。`,
+    `给 ${claim} 加上标签和注解，之后只按这个磁盘自己的定时备份，不会重启任何服务。`,
   "confirm.details": "把名称、描述和图标保存到 Namespace 上。",
   "confirm.skipSuggestion": "项目的每位成员都会看到这项变更。跳过的建议可以在“建议”页恢复。",
   "confirm.warnRestricted": "之后检查变更时，会列出没有达到“严格”安全标准的服务。服务照常运行。",
@@ -2173,7 +2173,7 @@ export const zhCN: Messages = {
   "projectSettings.buildMost": (max) => `最多 ${max}`,
   "projectSettings.buildInvalid": "输入大于 0 的数字。",
   "projectSettings.pauseAll": "暂停所有服务",
-  "projectSettings.pauseAllHint": "服务会停止，之后可以恢复运行",
+  "projectSettings.pauseAllHint": "服务会停止，直到你恢复运行",
   "projectSettings.pauseUnread": "无法读取数据库或对象存储，目前不能暂停服务。",
   "projectSettings.nothingToPause": "目前没有可以暂停的服务",
   "projectSettings.pause": "暂停",
@@ -2201,8 +2201,8 @@ export const zhCN: Messages = {
   "pauseAll.stopsDomains": (n) => `${n} 个服务会停止，这些服务的域名也无法打开。`,
   "pauseAll.keeps": "数据和设置会保留",
   "pauseAll.keepsHint": "之后可以到各个服务恢复运行",
-  "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍会按计划运行`,
-  "pauseAll.scheduledHint": "要停止服务，在服务的“设置”中暂停计划。",
+  "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍会定时运行`,
+  "pauseAll.scheduledHint": "要停止服务，在服务的“设置”中暂停定时。",
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不会暂停`,
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暂停后会自动恢复`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}会继续运行`,
@@ -2288,7 +2288,7 @@ export const zhCN: Messages = {
   "objects.why.disk": "重新启动后仍保留的数据",
   "objects.is.backup": "备份",
   "objects.why.backup": "一次备份的记录",
-  "objects.is.backupSchedule": "备份计划",
+  "objects.is.backupSchedule": "备份定时",
   "objects.why.backupSchedule": "决定什么时候备份",
   "objects.is.restore": "还原",
   "objects.why.restore": "从备份还原的记录",
@@ -2309,7 +2309,7 @@ export const zhCN: Messages = {
   "objects.shared": (names) => `${names} 也使用这个对象，修改后会一起生效`,
   "objects.generated.banner": (maker) => `由 ${maker} 生成，直接修改会被覆盖`,
   "objects.goTo": (what) => `前往 ${what}`,
-  "objects.viewOnly": "只能查看",
+  "objects.viewOnly": "只读",
   "objects.hasError": "有错误",
   "objects.edited": "已修改",
   "objects.unchecked": "无法读取这种对象的字段说明，输入时不会标出打错的字；应用前集群仍会检查",
@@ -2746,7 +2746,7 @@ export const zhCN: Messages = {
   "confirm.compose": (hosts) =>
     hosts.length > 0
       ? `创建 Compose 文件里的服务。互联网上的任何人都能打开 ${hosts.join("、")}。`
-      : "创建 Compose 文件里的服务，只有集群内的服务能访问。",
+      : "创建 Compose 文件里的服务，只能从集群内访问。",
   "confirm.createObjectStorage": (name, buckets) =>
     buckets.length > 0
       ? `创建对象存储 ${name} 和存储桶 ${buckets.join("、")}。`
@@ -3098,7 +3098,7 @@ export const zhCN: Messages = {
   "gap.why.faulted-volume": "没有一份数据可用，服务无法挂载",
   "gap.title.hpa-metric": (who) => `${who}${latinEnd(who)}停止自动扩缩`,
   "gap.why.hpa-metric": "无法读取用来判断的指标",
-  "gap.title.network-policy-not-enforced": () => "这个项目的连接限制没有生效",
+  "gap.title.network-policy-not-enforced": () => "这个项目的连接规则没有生效",
   "gap.why.network-policy-not-enforced": "集群的网络组件不支持，请联系集群管理员",
   "gap.title.no-network-policy": (who) => `${who}${latinEnd(who)}没有规则限制谁可以连接`,
   "gap.title.paused-rollout": (who) => `${who}${latinEnd(who)}的更新已暂停`,
@@ -3245,7 +3245,7 @@ export const zhCN: Messages = {
   "alerts.did.remoteShell": "把程序的输入和输出接到网络上",
   "alerts.did.kernel": "尝试加载内核模块",
   "alerts.did.escape": "尝试逃出容器",
-  "alerts.did.attach": "连接到另一个运行中的程序",
+  "alerts.did.attach": "附加到另一个运行中的程序",
   "alerts.did.antiDebug": "尝试避开检查",
   "alerts.did.memory": "从内存运行了程序",
   "alerts.did.newProgram": "运行了镜像中没有的程序",
@@ -3369,7 +3369,7 @@ export const zhCN: Messages = {
   "clusterBackups.verdict.locationUnavailable": "Velero 无法连接备份位置，备份都会失败。",
   "clusterBackups.verdict.noSchedule": "备份位置已设置，但尚未设置定时备份。",
   "clusterBackups.verdict.paused": "备份已暂停。",
-  "clusterBackups.verdict.scheduleRefused": "备份计划的设置有误，备份不会执行。",
+  "clusterBackups.verdict.scheduleRefused": "备份的定时设置有误，备份不会执行。",
   "clusterBackups.verdict.missed": "定时备份停了。",
   "clusterBackups.verdict.waiting": "备份已设置，尚未执行过。",
   "clusterBackups.verdict.failed": "上一次备份没有完成。",
@@ -3536,8 +3536,8 @@ export const zhCN: Messages = {
   "clusterBackups.cause.noSchedule": "没有定时备份，不会自动备份",
   "clusterBackups.cause.failed": "上一次备份失败",
   "clusterBackups.cause.partial": "上一次备份缺少部分项目",
-  "clusterBackups.cause.paused": "计划已暂停",
-  "clusterBackups.cause.scheduleRefused": "计划的设置有误，备份不会执行",
+  "clusterBackups.cause.paused": "定时已暂停",
+  "clusterBackups.cause.scheduleRefused": "定时设置有误，备份不会执行",
   "clusterBackups.cause.missed": "定时备份停了",
   "clusterBackups.cause.timesUnknown": (schedule) => `无法确认 ${schedule} 是否准时备份`,
   "clusterBackups.cause.data": (n) => `${n} 个项目备份失败`,
@@ -3554,7 +3554,7 @@ export const zhCN: Messages = {
   "clusterBackups.step.updateKeys": "更新密钥",
   "clusterBackups.step.checkLocation": "检查存放位置",
   "clusterBackups.step.addLocation": "设置存放位置",
-  "clusterBackups.step.addSchedule": "设置计划",
+  "clusterBackups.step.addSchedule": "设置定时",
   "clusterBackups.step.resume": "继续备份",
   "clusterBackups.step.backupNow": "立即备份",
   "clusterBackups.step.openVelero": "打开 Velero",
@@ -3602,7 +3602,7 @@ export const zhCN: Messages = {
   "clusterBackups.done.cronBody": "避免两个项目重复运行，检查后再到新项目恢复。",
   "clusterBackups.done.domains": (source) => `域名留在 ${source}`,
   "clusterBackups.done.domainsBody": (into) =>
-    `${into} 的服务可能还在用它的地址。域名和地址都在各个服务的页面修改`,
+    `${into} 的服务可能还在用原项目的地址。域名和地址都在各个服务的页面修改`,
   "clusterBackups.done.domainsGone": "域名还没接上",
   "clusterBackups.done.domainsGoneBody": "确认项目正常后再接回。",
   "clusterBackups.settings.allProjects": "包含所有项目",
@@ -4354,7 +4354,7 @@ export const zhCN: Messages = {
   "dbBackups.keepsAll": "所有备份都会保留",
   "dbBackups.keepsDays": (days) => (typeof days === "number" ? `保留 ${days} 天` : `保留 ${days}`),
   "dbBackups.keepsCount": (count) => `保留最近 ${count} 份`,
-  "dbBackups.onlyScheduled": "这个数据库只会按计划备份，无法手动启动备份。",
+  "dbBackups.onlyScheduled": "这个数据库只会定时备份，无法手动启动备份。",
   "dbBackups.records": "备份记录",
   "dbBackups.showAll": (n) => `显示全部 ${n} 条`,
   "dbBackups.restoreFrom": (at) => `还原${latinStart(at)}${at} 的备份`,
@@ -4403,7 +4403,7 @@ export const zhCN: Messages = {
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
   "restore.db.primaryChanged": (at) =>
-    `不一定能还原到这个时间。数据库在 ${at} 换过副本，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
+    `不一定能还原到这个时间。数据库在 ${at} 换过主副本，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
   "restore.db.scheduleChanged": (at) =>
     `不一定能还原到这个时间。备份设置在 ${at} 改过，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
   "restore.db.placeUnknown":
@@ -4419,7 +4419,7 @@ export const zhCN: Messages = {
   "restore.volume.inUse": (name) => `${name} 正在使用这个磁盘，要先停止才能还原。`,
   "restore.volume.stopTitle": (name) => `停止 ${name}`,
   "restore.volume.stopping": (name) => `${name} 正在停止，停止后就能还原。`,
-  "restore.volume.inUseByOther": (name) => `${name} 正在使用这个磁盘，用完后就能还原。`,
+  "restore.volume.inUseByOther": (name) => `${name} 正在使用这个磁盘，等它不再使用后就能还原。`,
   "restore.volume.useUnread": "无法确认这个磁盘是否还在使用，所以现在不能还原到这里。",
   "restore.volume.startAfter": (service) => `${service} 已停止，还原完成后再重新启动`,
   "restore.db.unknown": (name) => `无法确认 ${name} 里有还原的数据`,
@@ -5122,7 +5122,7 @@ export const zhCN: Messages = {
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已经有名为 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "刷新页面，端口可能已经开放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
-    `端口 ${p.port} 已经开放，而且用了这个端口需要的名称。`,
+    `端口 ${p.port} 已经对另一种协议开放，而且用了这次需要的名称。`,
   "sentence.problem.publicPort.fix.otherProtocolOpen": (p) =>
     `先关闭端口 ${p.port}，再重新开放两者，名称就会分开。`,
   "sentence.problem.summary.publicPort.nameTooLong": (p) =>
@@ -5157,7 +5157,7 @@ export const zhCN: Messages = {
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁盘已经是 ${readableSize(p.size)}，不能缩小。填这个大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>
-    `磁盘是 ${readableSize(p.size)}，存储类 ${p.storageClass} 无法扩容。保持这个大小。`,
+    `磁盘是 ${readableSize(p.size)}，存储类 ${p.storageClass} 无法为它扩容。保持这个大小。`,
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 及以上版本的 ${p.crd}，集群里的是其他工具装的 ${p.found}。`,
   "sentence.problem.summary.storedVersionDropped": (p) =>
@@ -5557,7 +5557,7 @@ export const zhCN: Messages = {
   "tasks.ended.failed": "执行失败",
   "tasks.pause": "暂停定时",
   "tasks.resume": "恢复定时",
-  "tasks.nextPaused": "恢复计划后才会执行",
+  "tasks.nextPaused": "恢复定时后才会运行",
   "tasks.nextUnknown": "未知",
   "tasks.noneYet": "还没执行过",
   "tasks.took": (seconds) =>
@@ -6074,7 +6074,7 @@ export const zhCN: Messages = {
   "preview.loss.emptyDir": (name, volume, paths) =>
     `${name} 把${latinStart(paths || volume)}${paths || volume}${latinEnd(paths || volume)}放在临时空间，更换副本时会清空。`,
   "preview.loss.container": (name, paths) =>
-    `${name} 的 ${paths} 里的数据，因为没有存在磁盘上。请先导出。`,
+    `${name} 的 ${paths} 里的数据没有存在磁盘上，请先导出。`,
   "preview.loss.statefulSet": (name) => `${name} 的磁盘会删除，里面的数据也会丢失。`,
   "preview.loss.removedReplicas": (name) => `${name} 移除的副本，磁盘会删除，里面的数据也会丢失。`,
   "preview.removals": "会移除的设置",
@@ -6311,7 +6311,7 @@ export const zhCN: Messages = {
   "sentence.files.tooLong.fix": () => "容器会继续处理，稍后刷新文件夹就能查看结果。",
   "sentence.files.stillWriting": (p) => `${p.path} 还没有替换完成。`,
   "sentence.files.stillWriting.fix": (p) =>
-    `容器还在写入新的 ${p.left}。写完后，删除旧的项目，再把新的改成原来的名称。`,
+    `容器还在把新的内容写入 ${p.left}。写完后，删除旧的项目，再把新的改成原来的名称。`,
   "sentence.files.left": (p) => `无法完整替换 ${p.path}。`,
   "sentence.files.left.fix": (p) => `部分文件还在 ${p.left}。错误信息：${p.message}`,
   "sentence.files.changed": (p) => `${p.path} 在移动时有变动。`,

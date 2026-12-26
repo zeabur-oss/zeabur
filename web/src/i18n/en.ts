@@ -2338,7 +2338,7 @@ export const en = {
   "tokenRights.other": (where: string) =>
     `Has other permissions in ${where}, granted outside Zeabur OSS.`,
   "tokenRights.groups": (bindings: string) => `Through a group it is in: ${bindings}`,
-  "tokenRights.unread": "You need more rights to check what this token can really do.",
+  "tokenRights.unread": "You need more permissions to check what this token can really do.",
   "tokenRights.notChecked": (n: number) =>
     `${plural(n, "more project was", "more projects were")} not checked.`,
   "projectSettings.name": "Name",
@@ -3690,7 +3690,7 @@ export const en = {
   "backups.volume.stop": "Stop backups",
   "backups.volume.planStop": (claim: string) => `Stop backups of ${claim}`,
   "backups.volume.stopSaid": (claim: string) =>
-    `${claim} is no longer backed up. The backups taken stay in the bucket, and so does the secret with the password that restores them.`,
+    `${claim} is no longer backed up. The backups taken stay in the bucket, and the secret with the restore password is kept too.`,
   "backups.volume.long": "This disk can't be backed up: its name is longer than 63 characters.",
   "backups.volume.notInstalled":
     "This cluster can't back up disks yet. Ask a cluster administrator to install the required components.",
@@ -3985,7 +3985,7 @@ export const en = {
     "So the two projects don't run them both. Resume them in the new project when you're ready.",
   "clusterBackups.done.domains": (source: string) => `Domains stay on ${source}`,
   "clusterBackups.done.domainsBody": (into: string) =>
-    `Services in ${into} may still use its addresses. Change domains and addresses on each service's page.`,
+    `Services in ${into} may still use the original project's addresses. Change domains and addresses on each service's page.`,
   "clusterBackups.done.domainsGone": "Domains aren't connected yet",
   "clusterBackups.done.domainsGoneBody": "Bring them back once the project works.",
   "clusterBackups.settings.allProjects": "every project",
@@ -5321,7 +5321,7 @@ export const en = {
   "clusterSettings.admins.passkey": (idle: string) =>
     `Passkeys only, signed out after ${idle} without use`,
   "clusterSettings.admins.any": (idle: string) =>
-    `A password alone is enough, signed out after ${idle} without use`,
+    `Admins can sign in with only a password, and are signed out after ${idle} without use`,
   "clusterSettings.byHand.any": "Set by hand: a password alone is enough",
   "clusterSettings.byHand.passkey": "Set by hand: passkeys only",
   "clusterSettings.byHand.stays": "Stays like this unless you turn on security keys only",
@@ -5673,7 +5673,7 @@ export const en = {
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
     "Reload the page: this port may already be open.",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p: P) =>
-    `Port ${p.port} is open and has the name that this port needs.`,
+    `Port ${p.port} is already open for the other protocol, and has the name that this one needs.`,
   "sentence.problem.publicPort.fix.otherProtocolOpen": (p: P) =>
     `Close port ${p.port} first. Then open both: each gets a name of its own.`,
   "sentence.problem.summary.publicPort.nameTooLong": (p: P) =>
@@ -6734,7 +6734,7 @@ export const en = {
   "preview.loss.emptyDir": (name: string, volume: string, paths: string) =>
     `${name} keeps ${paths || volume} in scratch space, which is emptied when its replicas are replaced.`,
   "preview.loss.container": (name: string, paths: string) =>
-    `Data in ${paths} of ${name}, which is on no disk. Export it first.`,
+    `Data in ${paths} of ${name} isn't on a disk. Export it first.`,
   "preview.loss.statefulSet": (name: string) =>
     `The disks of ${name} are deleted with all their data.`,
   "preview.loss.removedReplicas": (name: string) =>

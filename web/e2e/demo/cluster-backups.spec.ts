@@ -119,7 +119,9 @@ test("a finished copy leaves the domains and addresses to the person", async ({ 
   await page.goto("/cluster/backups")
   const restored = page.getByRole("region", { name: "Restore", exact: true })
   await expect(restored).toContainText("Domains stay on blog")
-  await expect(restored).toContainText("Services in lab may still use its addresses")
+  await expect(restored).toContainText(
+    "Services in lab may still use the original project's addresses",
+  )
   await expect(restored.getByRole("button", { name: "Bring domains back" })).toHaveCount(0)
   await restored.getByRole("link", { name: "Open original project" }).click()
   await expect(page).toHaveURL(/\/projects\/blog$/)
