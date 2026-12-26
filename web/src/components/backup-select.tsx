@@ -1,21 +1,25 @@
-// The backups to choose from. When some are in an earlier place, each place has its heading.
-import { Select } from "@base-ui/react/select"
+// The backups to choose from. When some are in an earlier place, each place has its heading, which
+// the design system's Select doesn't have.
+import { useId } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CheckIcon from "~icons/ph/check"
 
-import { useI18n } from "@/i18n"
-import { cn } from "@/lib/utils"
+import { FormField } from "@/components/form-field"
+import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import type { Moment, MomentPlace } from "@/model/restore-form"
-import { selectTriggerVariants } from "@zeabur-oss/design-system/variants/select"
+import { Button } from "@zeabur-oss/design-system/components/button"
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuTrigger,
+} from "@zeabur-oss/design-system/components/menu"
+import { Select } from "@zeabur-oss/design-system/components/select"
 
-export function BackupSelect({
-  moments,
-  place,
-  earlier,
-  value,
-  onValue,
-}: {
+interface BackupSelectProps {
+  label: string
   moments: Moment[]
   /** Where `moments` are. */
   place?: string
@@ -23,79 +27,89 @@ export function BackupSelect({
   earlier: MomentPlace[]
   value: string
   onValue: (id: string) => void
-}) {
-  const { t, locale } = useI18n()
-  const wordsOf = (m: Moment) => (m.at ? formatDayTime(m.at, locale) : m.id)
-  const items = moments.map((m) => ({ value: m.id, label: wordsOf(m) }))
+}
+
+function useWords() {
+  const { locale } = useI18n()
+  return (m: Moment) => (m.at ? formatDayTime(m.at, locale) : m.id)
+}
+
+export function BackupSelect(props: BackupSelectProps) {
+  const { label, moments, earlier, value, onValue } = props
+  const wordsOf = useWords()
+  if (earlier.length > 0) return <PlacedBackups {...props} />
   return (
-    <Select.Root items={items} value={value} onValueChange={(id) => id && onValue(id)}>
-      <Select.Trigger className={cn(selectTriggerVariants({ size: "sm" }), "w-full")}>
-        <Select.Value className="min-w-0 truncate" />
-        <Select.Icon className="flex shrink-0 text-secondary">
-          <CaretDownIcon className="size-3.5" aria-hidden="true" />
-        </Select.Icon>
-      </Select.Trigger>
-      <Select.Portal>
-        <Select.Positioner
-          className="isolate z-popup outline-none"
-          sideOffset={6}
-          collisionPadding={8}
-          alignItemWithTrigger={false}
+    <FormField label={label}>
+      <Select
+        size="sm"
+        className="w-full"
+        value={value}
+        onValueChange={onValue}
+        items={moments.map((m) => ({ value: m.id, label: wordsOf(m) }))}
+      />
+    </FormField>
+  )
+}
+
+function PlacedBackups({ label, moments, place, earlier, value, onValue }: BackupSelectProps) {
+  const t = useT()
+  const id = useId()
+  const wordsOf = useWords()
+  const chosen = moments.find((m) => m.id === value)
+  return (
+    <div className="flex flex-col gap-2">
+      <span id={`${id}-label`} className="type-body font-medium text-main">
+        {label}
+      </span>
+      <Menu>
+        <MenuTrigger
+          id={id}
+          aria-labelledby={`${id}-label ${id}`}
+          render={<Button variant="secondary" size="sm" className="w-full justify-between" />}
         >
-          <Select.Popup className="max-h-(--available-height) w-(--anchor-width) overflow-y-auto rounded-lg border border-v2-border bg-popover p-1 text-sm text-popover-foreground shadow-md outline-none popup-motion">
-            <Select.List className="flex flex-col gap-1.5">
-              <Select.Group className="flex flex-col gap-0.5">
-                {place && earlier.length > 0 ? (
-                  <PlaceLabel label={t("restore.placeNow")} place={place} />
-                ) : null}
-                {moments.map((m) => (
-                  <Option key={m.id} id={m.id} words={wordsOf(m)} />
-                ))}
-              </Select.Group>
-              {earlier.map((group) => (
-                <Select.Group key={group.place} className="flex flex-col gap-0.5">
-                  <PlaceLabel
-                    label={t("restore.placeBefore")}
-                    place={group.place}
-                    note={t("restore.notYet")}
-                  />
-                  {group.moments.map((m) => (
-                    <Option key={m.id} id={m.id} words={wordsOf(m)} disabled />
-                  ))}
-                </Select.Group>
+          <span className="min-w-0 truncate">{chosen && wordsOf(chosen)}</span>
+          <CaretDownIcon className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
+        </MenuTrigger>
+        <MenuContent
+          align="start"
+          className="max-h-(--available-height) w-(--anchor-width) overflow-y-auto"
+        >
+          {place ? <PlaceLabel label={t("restore.placeNow")} place={place} /> : null}
+          {moments.map((m) => (
+            <MenuItem key={m.id} onClick={() => onValue(m.id)}>
+              <span className="min-w-0 flex-1 truncate text-main">{wordsOf(m)}</span>
+              {m.id === value ? <CheckIcon aria-hidden="true" /> : null}
+            </MenuItem>
+          ))}
+          {earlier.map((group) => (
+            <div key={group.place}>
+              <PlaceLabel
+                label={t("restore.placeBefore")}
+                place={group.place}
+                note={t("restore.notYet")}
+              />
+              {group.moments.map((m) => (
+                <MenuItem key={m.id} disabled>
+                  {wordsOf(m)}
+                </MenuItem>
               ))}
-            </Select.List>
-          </Select.Popup>
-        </Select.Positioner>
-      </Select.Portal>
-    </Select.Root>
+            </div>
+          ))}
+        </MenuContent>
+      </Menu>
+    </div>
   )
 }
 
 function PlaceLabel({ label, place, note }: { label: string; place: string; note?: string }) {
-  const { t } = useI18n()
+  const t = useT()
   return (
-    <Select.GroupLabel className="px-2 pt-1.5 pb-1 type-meta wrap-anywhere text-secondary">
+    <MenuLabel className="wrap-anywhere">
       {label}{" "}
       <span className="type-mono" translate="no">
         {place}
       </span>
       {note ? `${t("common.sep")}${note}` : null}
-    </Select.GroupLabel>
-  )
-}
-
-function Option({ id, words, disabled }: { id: string; words: string; disabled?: boolean }) {
-  return (
-    <Select.Item
-      value={id}
-      disabled={disabled}
-      className="flex cursor-pointer items-center gap-2.5 rounded px-2 py-1.5 outline-none select-none data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-glass-hover data-selected:bg-glass-selected"
-    >
-      <Select.ItemText className="min-w-0 flex-1 truncate">{words}</Select.ItemText>
-      <Select.ItemIndicator className="flex shrink-0 pl-3 text-main">
-        <CheckIcon className="size-4" aria-hidden="true" />
-      </Select.ItemIndicator>
-    </Select.Item>
+    </MenuLabel>
   )
 }

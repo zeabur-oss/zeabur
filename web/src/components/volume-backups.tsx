@@ -6,7 +6,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { namespaceQuery } from "@/api/queries"
+import { namespaceQuery, volumeRestoresQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { CoverageRow, ObjectName, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
@@ -17,7 +17,7 @@ import { type PlanAsk, usePlanner, usePlanStep } from "@/components/plan/planner
 import { Problem } from "@/components/problem"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
-import { RestoreVolumeButton, VolumeRestores } from "@/components/volume-restore"
+import { NotRestorable, RestoreVolumeButton, VolumeRestores } from "@/components/volume-restore"
 import { type Translate, useT } from "@/i18n"
 import {
   backupUser,
@@ -32,6 +32,7 @@ import {
   volumeTargetProblems,
   type VolumeTarget,
 } from "@/model/volume-backups"
+import { storedBackups } from "@/model/volume-restores"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -143,6 +144,7 @@ function ClaimRow({
   const claim = coverage.target.name
   const schedule = scheduleOf(data, claim)
   const from = data.keysFrom[`${claim}-backup`]
+  const read = useQuery(volumeRestoresQuery(project, claim)).data
   const planner = usePlanner(project)
   const [failure, setFailure] = useState<unknown>(undefined)
   const ask: Ask = (request, plan) => {
@@ -160,17 +162,26 @@ function ClaimRow({
         : ""}
     </>
   ) : undefined
+  const restore = (
+    <RestoreVolumeButton project={project} service={service} claim={claim} mount={mount} />
+  )
   const action = schedule ? (
     <ScheduleActions project={project} claim={claim} schedule={schedule} ask={ask}>
-      <RestoreVolumeButton project={project} service={service} claim={claim} mount={mount} />
+      {restore}
     </ScheduleActions>
   ) : installed ? (
-    <SetUpBackups project={project} claim={claim} user={backupUser(service)} />
+    <span className="flex flex-wrap items-center gap-1.5">
+      {restore}
+      <SetUpBackups project={project} claim={claim} user={backupUser(service)} />
+    </span>
   ) : null
   return (
     <>
       <CoverageRow coverage={coverage} detail={detail} action={action} />
       {failure ? <Problem error={failure} /> : null}
+      <div className="flex flex-col gap-1 pb-2 pl-3 empty:hidden">
+        <NotRestorable stored={read && storedBackups(read)} />
+      </div>
       <PointList points={coverage.points.slice(0, POINTS_SHOWN)} />
       {schedule ? <ScheduleSettings schedule={schedule} from={from} /> : null}
       {planner.dialog}

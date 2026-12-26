@@ -11,17 +11,19 @@ import { Problem } from "@/components/problem"
 import { Schedule } from "@/components/schedule"
 import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot } from "@/components/status"
+import { NotRestorable } from "@/components/volume-restore"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { engineName, ownBackups } from "@/model/databases"
-import type { BackupRow, DatabaseRow, DiskRow } from "@/model/project-backups"
+import type { DatabaseRow, DiskRow } from "@/model/project-backups"
 import { withoutPod } from "@/model/project-disks"
 import type { Health } from "@/model/service"
 import { useFirstTarget, useStartBackups } from "@/routes/database/backup-settings"
 import { BackUpNow } from "@/routes/database/backups"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
+import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import {
   Table,
   TableBody,
@@ -126,8 +128,10 @@ function Item(props: OneProps) {
   )
 }
 
-function healthOf({ standing, failing }: BackupRow): Health {
-  if (standing === "restorable") return failing ? "warn" : "ok"
+function healthOf(row: Row): Health {
+  const { standing, failing } = row
+  const stopped = row.kind === "disk" && row.stopped
+  if (standing === "restorable") return failing || stopped ? "warn" : "ok"
   if (standing === "waiting") return failing ? "warn" : "progress"
   return standing === "none" ? "warn" : "idle"
 }
@@ -177,8 +181,16 @@ function Kind({ row }: { row: Row }) {
 function At({ row }: { row: Row }) {
   const { t, locale } = useI18n()
   if (row.restorableTo) return <span>{formatDayTime(row.restorableTo, locale)}</span>
+  if (row.standing === "reading")
+    return <Skeleton aria-label={t("common.loading")} className="h-4 w-24" />
+  if (row.kind === "disk" && hasUnrestorable(row))
+    return <span>{t("dataBackups.noRestorable")}</span>
   return <span>{t(`dataBackups.${row.standing === "restorable" ? "unknown" : row.standing}`)}</span>
 }
+
+/** Backups are stored, and none can be restored now. */
+const hasUnrestorable = ({ stored, restorableTo }: DiskRow) =>
+  !restorableTo && !!stored && (stored.earlier.length > 0 || stored.keysGone !== undefined)
 
 function Note({ row, said }: OneProps) {
   const t = useT()
@@ -187,12 +199,18 @@ function Note({ row, said }: OneProps) {
     row.kind === "disk" && row.standing === "none" && row.projectCopy
       ? t("dataBackups.inProject")
       : undefined,
+    row.kind === "disk" && row.stopped ? t("dataBackups.stopped") : undefined,
   ].filter((note) => note !== undefined)
-  return notes.map((note) => (
-    <span key={note} className="type-meta text-secondary">
-      {note}
-    </span>
-  ))
+  return (
+    <>
+      {notes.map((note) => (
+        <span key={note} className="type-meta text-secondary">
+          {note}
+        </span>
+      ))}
+      {row.kind === "disk" && hasUnrestorable(row) ? <NotRestorable stored={row.stored} /> : null}
+    </>
+  )
 }
 
 function Schedules({ row }: { row: Row }) {
@@ -217,19 +235,26 @@ function Action(props: OneProps) {
 
 function DatabaseAction(props: OneProps & { row: DatabaseRow }) {
   const { row, project, onOpen } = props
-  if (row.offer === "restore")
+  const [offer] = row.offers
+  if (offer === "restore")
     return <Restore project={project} row={row} onOpen={onOpen} action="changeDatabases" />
-  if (row.offer === "setUp") return <StartDatabase {...props} />
-  return row.offer === "now" ? (
+  if (offer === "setUp") return <StartDatabase {...props} />
+  return offer === "now" ? (
     <BackUpNow project={project} database={row.database} size="sm" name={row.name} />
   ) : null
 }
 
 function DiskAction({ row, project, onOpen }: OneProps & { row: DiskRow }) {
-  if (row.offer === "restore")
-    return <Restore project={project} row={row} onOpen={onOpen} action="restoreVolumes" />
-  if (row.offer === "setUp") return <SetUpDisk project={project} row={row} onOpen={onOpen} />
-  return row.offer === "now" ? <DiskNow project={project} row={row} /> : null
+  const { offers } = row
+  return (
+    <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+      {offers.includes("restore") ? (
+        <Restore project={project} row={row} onOpen={onOpen} action="restoreVolumes" />
+      ) : null}
+      {offers.includes("setUp") ? <SetUpDisk project={project} row={row} onOpen={onOpen} /> : null}
+      {offers.includes("now") ? <DiskNow project={project} row={row} /> : null}
+    </span>
+  )
 }
 
 function Restore({

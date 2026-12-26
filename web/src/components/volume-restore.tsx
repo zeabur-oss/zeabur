@@ -23,7 +23,7 @@ import { restoredName } from "@/model/database-restore"
 import type { RestoreChoice, RestoreForm as Form } from "@/model/restore-form"
 import { fits } from "@/model/rules"
 import { swapToVolume } from "@/model/volume-backups"
-import { placeOf, storedBackups } from "@/model/volume-restores"
+import { placeOf, storedBackups, type StoredBackups } from "@/model/volume-restores"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
@@ -73,6 +73,21 @@ export function RestoreVolumeButton({
   )
 }
 
+/** Why some or all stored backups of a volume can't be restored now. */
+export function NotRestorable({ stored }: { stored: StoredBackups | undefined }) {
+  const t = useT()
+  if (!stored) return null
+  const reasons = [
+    ...stored.earlier.map((e) => t("restore.volume.earlier", e.snapshots.length, e.place)),
+    ...(stored.keysGone === undefined ? [] : [t("restore.volume.keysGone", stored.keysGone)]),
+  ]
+  return reasons.map((reason) => (
+    <span key={reason} className="type-meta wrap-anywhere text-secondary">
+      {reason}
+    </span>
+  ))
+}
+
 /** The restore form of a volume, once its stored backups are read; for a list, which does not
  * read them for each row. */
 export function RestoreVolumeDrawer({
@@ -97,7 +112,10 @@ export function RestoreVolumeDrawer({
       ) : unread ? (
         <UnreadList error={unread} />
       ) : (
-        <p className="type-body text-secondary">{t("volumeRestore.noSnapshot")}</p>
+        <div className="flex flex-col gap-2">
+          <p className="type-body text-secondary">{t("volumeRestore.noSnapshot")}</p>
+          <NotRestorable stored={read.data && storedBackups(read.data)} />
+        </div>
       )}
     </Drawer>
   )

@@ -238,15 +238,14 @@ function WhenField({
       {form.mode === "time" && range ? (
         <TimeField time={form.time} range={range} onTime={(time) => set({ time })} />
       ) : (
-        <FormField label={t("restore.when")}>
-          <BackupSelect
-            moments={moments}
-            place={place}
-            earlier={earlier}
-            value={form.backup}
-            onValue={(backup) => set({ backup })}
-          />
-        </FormField>
+        <BackupSelect
+          label={t("restore.when")}
+          moments={moments}
+          place={place}
+          earlier={earlier}
+          value={form.backup}
+          onValue={(backup) => set({ backup })}
+        />
       )}
     </div>
   )
