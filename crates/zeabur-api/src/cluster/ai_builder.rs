@@ -733,8 +733,8 @@ fn checked_model(
             lang,
             [
                 "Enter the provider and model names.",
-                "請填寫供應商和模型名稱。",
-                "请填写提供商和模型名称。",
+                "請填寫服務商和模型名稱。",
+                "请填写服务商和模型名称。",
             ],
         ));
     }

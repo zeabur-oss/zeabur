@@ -1,12 +1,16 @@
-import { AiOff, useProjectAi } from "@/components/ai-builder/project-ai"
+import { AiOff, useAiOff, useProjectAi } from "@/components/ai-builder/project-ai"
 import { FormField } from "@/components/form-field"
 import { useT } from "@/i18n"
 import { buildMethods, type BuildMethod } from "@/model/git-service"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 /** AI is chosen in a project that cannot use it: a build would only fail. */
-export const useAiMissing = (project: string, method: BuildMethod) =>
-  useProjectAi(project, method === "agent").on === false && method === "agent"
+export function useAiMissing(project: string, method: BuildMethod) {
+  const byAi = method === "agent"
+  const ai = useProjectAi(project, byAi)
+  const off = useAiOff(project, ai)
+  return { blocked: byAi && ai.on === false, reason: byAi ? off : undefined }
+}
 
 /** How the source is built. `auto` offers to choose by the files; `chosen` while it does. */
 export function MethodField({

@@ -38,7 +38,7 @@ test.describe("without settings", () => {
   }) => {
     await page.goto("/projects/blog/services/Deployment/docs?tab=deployments")
     const why = page.getByRole("tabpanel", { name: "Deployments" })
-    await expect(why).toContainText("AI can write a Dockerfile once blog can use it")
+    await expect(why).toContainText("Let blog use AI to write a Dockerfile")
     await why.getByRole("button", { name: "Set up AI" }).click()
     const form = page.getByRole("dialog", { name: "Set up AI" })
     await expect(form.getByRole("checkbox", { name: "blog" })).toBeChecked()
@@ -137,6 +137,7 @@ test.describe("with a refused key", () => {
     await page.goto("/projects/blog/services/Deployment/docs?tab=deployments")
     const panel = page.getByRole("tabpanel", { name: "Deployments" })
     await expect(panel).toContainText("Anthropic refused the key of blog")
+    await expect(panel).not.toContainText("Dockerfile and analysis")
     await panel.getByRole("button", { name: "Replace the key" }).click()
     const form = page.getByRole("dialog", { name: "Replace the key" })
     await form.getByLabel("API key").fill(KEY)
@@ -161,7 +162,26 @@ test.describe("a developer of blog", () => {
     await expect(main).toContainText("blog can't use AI yet. An administrator can turn it on.")
     await expect(main.getByRole("button", { name: "Set up AI" })).toHaveCount(0)
     await expect(main.getByRole("button", { name: "Deploy", exact: true })).toBeDisabled()
+    // Closed, the settings no longer say why.
+    await page.getByRole("button", { name: "More settings" }).click()
+    await expect(main.getByText("blog can't use AI yet.").filter({ visible: true })).toHaveCount(1)
   })
+})
+
+test("a sign-in from YAML says how to change the provider", async ({ page }) => {
+  await page.route("**/api/v1/cluster/ai-builder", async (route) => {
+    const response = await route.fetch()
+    const json = (await response.json()) as AiBuilderSettings
+    if (json.agent) json.agent.credential = { type: "serviceAccount", name: "builder" }
+    await route.fulfill({ response, json })
+  })
+  await page.goto("/cluster/settings")
+  await group(page).getByRole("button", { name: "Edit" }).click()
+  const form = page.getByRole("dialog", { name: "Edit AI settings" })
+  await expect(form.getByRole("combobox", { name: "Provider" })).toBeDisabled()
+  await expect(form).toContainText("Choose “Use an API key” to change it.")
+  await form.getByRole("button", { name: "Use an API key" }).click()
+  await expect(form.getByRole("combobox", { name: "Provider" })).toBeEnabled()
 })
 
 test("who can't read the settings is told whom to ask", async ({ page }) => {

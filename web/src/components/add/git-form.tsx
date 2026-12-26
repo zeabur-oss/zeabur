@@ -110,7 +110,7 @@ export function GitForm({ project, start }: { project: string; start: string }) 
       check={check}
       ask={ask}
       deployment={deployment}
-      blocked={built.aiMissing}
+      {...built.ai}
       read={{
         pending: git.problems.url === "pending" || reading,
         typed: [...fields.typed, ...github.typed],

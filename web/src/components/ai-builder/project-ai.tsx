@@ -73,17 +73,23 @@ export function SetUpAi({
   )
 }
 
+/** Why AI can't be used; nothing while that is not known. */
+export function useAiOff(project: string, ai: ProjectAi) {
+  const t = useT()
+  const title = useProjectTitle()(project)
+  if (ai.on !== false || ai.loading) return undefined
+  return t(ai.settings ? "aiBuilder.offHere" : "aiBuilder.offAsk", title)
+}
+
 /** Under the build method when AI is chosen and the project cannot use it. */
 export function AiOff({ project, ai }: { project: string; ai: ProjectAi }) {
   const t = useT()
-  const title = useProjectTitle()(project)
-  if (ai.on !== false || ai.loading) return null
+  const off = useAiOff(project, ai)
+  if (!off) return null
   return (
     <Card variant="list">
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 type-body">
-        <p className="min-w-0 text-secondary">
-          {t(ai.settings ? "aiBuilder.offHere" : "aiBuilder.offAsk", title)}
-        </p>
+        <p className="min-w-0 text-secondary">{off}</p>
         {ai.settings ? (
           <SetUpAi settings={ai.settings} project={project}>
             {t("aiBuilder.setUp")}

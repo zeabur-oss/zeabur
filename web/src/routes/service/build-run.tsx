@@ -83,7 +83,7 @@ export function RunRecord({
       ) : null}
       <RunPhases project={project} run={run} build={build} newest={newest}>
         <Said run={run} />
-        {run.plan ? <AgentPlan report={run.plan} /> : null}
+        {run.plan && !run.plan.keyRefused ? <AgentPlan report={run.plan} /> : null}
         {run.pod ? (
           <RawLog project={project} pod={run.pod} containers={run.containers} />
         ) : runFinished(run) ? (

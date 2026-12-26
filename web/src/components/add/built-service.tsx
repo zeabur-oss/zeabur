@@ -147,7 +147,7 @@ export function useBuiltFields<F extends BuiltForm>(project: string, initial: ()
     domains: cluster?.domains ?? {},
     options: imageOptions(rightsOf(useQuery(creatableQuery(project)).data)),
     taken: useTakenNames(project),
-    aiMissing: useAiMissing(project, choices.methoded ? form.method : "railpack"),
+    ai: useAiMissing(project, choices.methoded ? form.method : "railpack"),
     typeName: (name: string) => typed("named", { name } as Partial<F>),
     chooseMethod: (method: BuildMethod | "auto") =>
       method === "auto"

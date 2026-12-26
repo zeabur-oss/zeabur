@@ -65,7 +65,7 @@ export function UploadForm({ project }: { project: string }) {
       check={check}
       ask={ask}
       deployment={deployment}
-      blocked={built.aiMissing}
+      {...built.ai}
       action={t("action.deploy")}
       made={[
         { name, detail: t("deploy.fromUpload") },

@@ -196,7 +196,7 @@ function useKeyedStep(project: string, build: string, withKey: boolean, onClose:
 function useProblems(project: string, form: GitSource, git: GitSourceState) {
   return {
     ...git.problems,
-    method: useAiMissing(project, form.method),
+    method: useAiMissing(project, form.method).blocked,
     directory: pathProblem(form.directory),
     dockerfile: pathProblem(form.dockerfile),
   }
@@ -330,7 +330,7 @@ function UploadSource({
   const ready = folder.state.phase === "ready" ? folder.state : undefined
   const [chosen, setChosen] = useState<BuildMethod>()
   const method = chosen ?? folderMethod(build, (path) => ready?.dockerfiles?.has(path) ?? false)
-  const aiMissing = useAiMissing(project, method)
+  const aiMissing = useAiMissing(project, method).blocked
   const planner = usePlanStep(project, onClose, () => {
     if (ready)
       void startUpload({ project, build: service.name, blob: ready.packed.blob, request, t })

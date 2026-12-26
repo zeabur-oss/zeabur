@@ -234,7 +234,10 @@ function Sends({ form }: { form: AiForm }) {
 function ProviderField({ settings, form, set, fixed = false }: FieldsProps & { fixed?: boolean }) {
   const t = useT()
   return (
-    <FormField label={t("aiBuilder.provider")}>
+    <FormField
+      label={t("aiBuilder.provider")}
+      hint={fixed ? t("aiBuilder.providerFixed") : undefined}
+    >
       <Select
         className="w-full"
         disabled={fixed}

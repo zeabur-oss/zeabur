@@ -1089,12 +1089,12 @@ export const en = {
   "builds.notReady": "The build isn't ready",
   "builds.builtWith": (tool: string) => `built with ${tool}`,
   "builds.builtByAi": "Dockerfile written by AI",
-  "builds.agent.title": "Dockerfile by AI",
-  "builds.agent.from.agent": "The model wrote the Dockerfile in this build.",
+  "builds.agent.title": "Dockerfile and analysis",
+  "builds.agent.from.agent": "AI wrote the Dockerfile in this build.",
   "builds.agent.from.previous":
-    "This build reused the Dockerfile an earlier build saved. The model wasn't called.",
+    "This build reused the Dockerfile an earlier build saved, without using AI.",
   "builds.agent.from.repository":
-    "The source has its own Dockerfile, so this build used it. The model wasn't called.",
+    "The source has its own Dockerfile, so this build used it, without using AI.",
   "builds.agent.stopped": "Stopped without a Dockerfile",
   "builds.agent.language": "Language",
   "builds.agent.port": "Port",
@@ -1104,7 +1104,7 @@ export const en = {
   "builds.agent.tokenCount": (input: string, output: string) => `${input} in, ${output} out`,
   "builds.agent.fresh": "Plan again on every build",
   "builds.agent.freshHint":
-    "Each build asks the model for a new Dockerfile and uses tokens. When off, builds reuse the saved one.",
+    "Each build has AI write a new Dockerfile and uses tokens. When off, builds reuse the saved one.",
   "builds.deploy": "Deploy latest image",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
@@ -4534,7 +4534,7 @@ export const en = {
     "AI reads the repository's code and writes a Dockerfile. Later builds use the same one.",
   "add.dockerfilePortHint": "The port the app listens on. Leave empty for a background service.",
   "add.agentPortHint":
-    "The port the app listens on. The build page shows the port the model found. Leave empty for a background service.",
+    "The port the app listens on. The build page shows the port AI found. Leave empty for a background service.",
   "add.railpackPortHint":
     "Railpack apps listen on PORT, which is set to this port. Leave empty for a background service.",
   "add.access": "Repository access",
@@ -5519,6 +5519,7 @@ export const en = {
   "aiBuilder.addressHint": "Only for a connection through a proxy or gateway.",
   "aiBuilder.addressBad":
     "Enter an http:// or https:// address without a user name, password, ? or #.",
+  "aiBuilder.providerFixed": "Choose “Use an API key” to change it.",
   "aiBuilder.signIn": "Sign-in",
   "aiBuilder.identity": "Workload identity",
   "aiBuilder.secretKey": (secret: string) => `The key in the secret ${secret}`,
@@ -5568,9 +5569,9 @@ export const en = {
   "aiBuilder.offAsk": (project: string) =>
     `${project} can't use AI yet. An administrator can turn it on.`,
   "aiBuilder.planFailed.on":
-    "Railpack can't tell how to build this code. AI can write a Dockerfile, or add one yourself.",
+    "Railpack can't tell how to build this code. Let AI write a Dockerfile, or add one yourself.",
   "aiBuilder.planFailed.setUp": (project: string) =>
-    `Railpack can't tell how to build this code. AI can write a Dockerfile once ${project} can use it, or add one yourself.`,
+    `Railpack can't tell how to build this code. Let ${project} use AI to write a Dockerfile, or add one yourself.`,
   "aiBuilder.planFailed.ask": (project: string) =>
     `Railpack can't tell how to build this code. Add a Dockerfile yourself, or ask an administrator to let ${project} use AI.`,
   "aiBuilder.write.title": (service: string) => `Let AI write the Dockerfile for ${service}`,

@@ -1003,10 +1003,10 @@ export const zhTW: Messages = {
   "builds.notReady": "還不能建置",
   "builds.builtWith": (tool) => `用${latinStart(tool)}${tool}${latinEnd(tool)}建置`,
   "builds.builtByAi": "用 AI 寫的 Dockerfile 建置",
-  "builds.agent.title": "AI 寫的 Dockerfile",
-  "builds.agent.from.agent": "本次建置的 Dockerfile 由模型撰寫。",
-  "builds.agent.from.previous": "本次建置沿用先前儲存的 Dockerfile，未呼叫模型。",
-  "builds.agent.from.repository": "原始程式碼中已有 Dockerfile，本次建置直接使用，未呼叫模型。",
+  "builds.agent.title": "Dockerfile 與分析結果",
+  "builds.agent.from.agent": "這次建置的 Dockerfile 是 AI 寫的。",
+  "builds.agent.from.previous": "這次建置沿用之前儲存的 Dockerfile，沒有使用 AI。",
+  "builds.agent.from.repository": "程式碼裡已經有 Dockerfile，這次建置直接使用，沒有用到 AI。",
   "builds.agent.stopped": "已停止，未產生 Dockerfile",
   "builds.agent.language": "語言",
   "builds.agent.port": "連接埠",
@@ -1016,7 +1016,7 @@ export const zhTW: Messages = {
   "builds.agent.tokenCount": (input, output) => `輸入 ${input}，輸出 ${output}`,
   "builds.agent.fresh": "每次建置都重新規劃",
   "builds.agent.freshHint":
-    "每次建置都會請模型重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
+    "每次建置都會請 AI 重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
   "builds.deploy": "部署最新映像檔",
   "builds.incomplete": "建置紀錄不完整，服務狀態可能未反映最新的建置結果。",
   "builds.choose": "選擇來源",
@@ -4109,7 +4109,7 @@ export const zhTW: Messages = {
   "add.methodHint.agent": "AI 會讀取儲存庫的程式碼，寫出 Dockerfile，之後的建置沿用同一份。",
   "add.dockerfilePortHint": "應用程式監聽的連接埠。留空表示不接受連線，例如背景服務。",
   "add.agentPortHint":
-    "應用程式監聽的連接埠，建置頁會顯示模型找到的連接埠。留空表示不接受連線，例如背景服務。",
+    "應用程式監聽的連接埠，建置頁會顯示 AI 找到的連接埠。留空表示不接受連線，例如背景服務。",
   "add.railpackPortHint":
     "Railpack 建置的應用程式會監聽 PORT，PORT 會設成這個連接埠。留空表示不接受連線，例如背景服務。",
   "add.access": "儲存庫存取",
@@ -4975,10 +4975,10 @@ export const zhTW: Messages = {
   "aiBuilder.createKey": (provider) =>
     `在${latinStart(provider)}${provider}${latinEnd(provider)}建立金鑰`,
   "aiBuilder.pasteKey": "貼上金鑰",
-  "aiBuilder.keepKey": "留空就不變更",
+  "aiBuilder.keepKey": "留空就沿用目前的金鑰",
   "aiBuilder.keyLater": "第一次用 AI 建置時，才會知道金鑰能不能用。",
   "aiBuilder.keyForNew": (projects) =>
-    `金鑰只存在各個專案裡，加入${latinStart(projects)}${projects}${latinEnd(projects)}時需要再填一次，其他勾選的專案也會一起更新。`,
+    `金鑰只儲存在各個專案裡，加入${latinStart(projects)}${projects}${latinEnd(projects)}時需要再填一次，其他勾選的專案也會一起更新。`,
   "aiBuilder.keyForOther": "更換服務商或位址時，要填寫那裡的金鑰，所有勾選的專案會一起更新。",
   "aiBuilder.keyRefused": (provider, projects, ago) =>
     `${provider}${latinEnd(provider)}在${latinStart(ago)}${ago}拒絕了${latinStart(projects)}${projects}${latinEnd(projects)}專案的金鑰。新的金鑰會更新到所有勾選的專案。`,
@@ -4994,6 +4994,7 @@ export const zhTW: Messages = {
   "aiBuilder.address": "API 位址",
   "aiBuilder.addressHint": "透過代理伺服器或閘道連線時才需要填寫。",
   "aiBuilder.addressBad": "輸入 http:// 或 https:// 開頭的網址，不要包含帳號、密碼、? 或 #。",
+  "aiBuilder.providerFixed": "按「改用 API 金鑰」後可以更換",
   "aiBuilder.signIn": "登入方式",
   "aiBuilder.identity": "工作負載身分",
   "aiBuilder.secretKey": (secret) => `機密變數 ${secret} 裡的金鑰`,
@@ -5004,7 +5005,7 @@ export const zhTW: Messages = {
   "aiBuilder.plan.enable": (projects) => `${projects}${latinEnd(projects)}可以使用 AI。`,
   "aiBuilder.plan.replace": (projects) => `${projects}${latinEnd(projects)}會換成新的金鑰。`,
   "aiBuilder.plan.disable": (projects) =>
-    `${projects}${latinEnd(projects)}不能再使用 AI，並會刪除那裡的金鑰。已經寫好的 Dockerfile 繼續使用。`,
+    `${projects}${latinEnd(projects)}不能再使用 AI，那裡的金鑰也會刪除。已經寫好的 Dockerfile 會繼續使用。`,
   "aiBuilder.plan.cleanUp": (projects) =>
     `會刪除${latinStart(projects)}${projects}${latinEnd(projects)}裡不再使用的金鑰。`,
   "aiBuilder.staging": "有些勾選的專案無法儲存金鑰。",
@@ -5027,7 +5028,7 @@ export const zhTW: Messages = {
   "aiBuilder.issue.writeFailed": "無法儲存這項修改，再試一次。",
   "aiBuilder.issue.unknown": "無法確認修改是否已儲存，重新查看。",
   "aiBuilder.remove.services": (n) =>
-    `${n} 個用 AI 建置的服務將無法更新，直到改用其他建置方式或重新設定 AI。`,
+    `有 ${n} 個服務用 AI 建置，之後要改用其他建置方式或重新設定 AI，才能再更新。`,
   "aiBuilder.remove.noServices": "目前沒有用 AI 建置的服務。",
   "aiBuilder.remove.unread": (projects) =>
     `無法確認${latinStart(projects)}${projects}${latinEnd(projects)}裡的服務。`,
@@ -5047,10 +5048,10 @@ export const zhTW: Messages = {
   "aiBuilder.planFailed.on":
     "Railpack 無法判斷如何建置這份程式碼。可以讓 AI 寫一份 Dockerfile，或自行加入。",
   "aiBuilder.planFailed.setUp": (project) =>
-    `Railpack 無法判斷如何建置這份程式碼。讓${latinStart(project)}${project}${latinEnd(project)}專案使用 AI 後，AI 可以寫一份 Dockerfile，也可以自行加入。`,
+    `Railpack 無法判斷如何建置這份程式碼。可以讓${latinStart(project)}${project}${latinEnd(project)}專案使用 AI 來寫 Dockerfile，或自行加入。`,
   "aiBuilder.planFailed.ask": (project) =>
     `Railpack 無法判斷如何建置這份程式碼。請自行加入 Dockerfile，或請管理員讓${latinStart(project)}${project}${latinEnd(project)}專案使用 AI。`,
-  "aiBuilder.write.title": (service) => `讓 AI 寫 ${service} 的 Dockerfile`,
+  "aiBuilder.write.title": (service) => `讓 AI 為 ${service} 寫 Dockerfile`,
   "aiBuilder.write.reads": (provider, service) =>
     `${provider}${latinEnd(provider)}會讀取 ${service} 的程式碼，寫出 Dockerfile，接著開始建置。`,
   "aiBuilder.write.once": "成功後會沿用同一份 Dockerfile，之後推送程式碼不會再使用 AI。",
