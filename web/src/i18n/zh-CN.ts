@@ -4416,7 +4416,7 @@ export const zhCN: Messages = {
     `尝试了几次都没能还原。${name} 没有变化。请检查备份位置的访问密钥，再还原到新数据库。`,
   "restore.db.unknown": (name) => `无法确认 ${name} 里有还原的数据`,
   "restore.db.unknownHint":
-    "新数据库可能是空的。请打开新数据库，看看数据表和最近几条记录是否还在。确认前请保留原数据库。",
+    "新数据库可能是空的。请打开新数据库，确认数据表和最近几条记录都在。确认之前，请保留原来的数据库。",
   "restore.volume.clear": (when) =>
     `清空目前的磁盘，还原${latinStart(when)}${when}${latinEnd(when)}的文件。`,
   "restore.volume.create": (name, when) => `创建 ${name}，文件停在${latinStart(when)}${when}`,

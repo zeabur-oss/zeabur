@@ -4428,7 +4428,7 @@ export const zhTW: Messages = {
     `還原試了幾次都沒有成功。${name} 沒有變動。請檢查備份位置的存取金鑰，再還原到新的資料庫。`,
   "restore.db.unknown": (name) => `無法確認 ${name} 裡有還原的資料`,
   "restore.db.unknownHint":
-    "新資料庫可能是空的。請打開新資料庫，看看資料表和最近幾筆資料還在不在。確認前請保留原資料庫。",
+    "新資料庫可能是空的。請開啟新資料庫，確認資料表和最近幾筆資料都在。確認之前，請保留原本的資料庫。",
   "restore.volume.clear": (when) =>
     `清空目前的磁碟，還原${latinStart(when)}${when}${latinEnd(when)}的檔案。`,
   "restore.volume.create": (name, when) => `建立 ${name}，檔案停在${latinStart(when)}${when}`,

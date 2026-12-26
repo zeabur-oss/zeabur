@@ -4847,7 +4847,7 @@ export const en = {
   "restore.moved": (services: string, copy: string) => `Now using ${copy}: ${services}`,
   "restore.originalKept": (name: string) =>
     `${name} is kept with the original data. Delete it once you're sure`,
-  "restore.stillOriginal": (services: string) => `Still using the original data: ${services}`,
+  "restore.stillOriginal": (services: string) => `original data still used by ${services}`,
   "restore.db.create": (name: string, when: string) =>
     `${name} is created with the data as of ${when}`,
   "restore.db.earlierKeys": (name: string) =>
@@ -5081,7 +5081,7 @@ export const en = {
     `Replace the access keys in secret ${secret} with the keys of ${destination}.`,
   "db.backup.moved": (where: string) => `Earlier backups stay at ${where}.`,
   "db.backup.movedKeys":
-    "You can restore them there without switching back if the current keys can read them.",
+    "You can restore from them without switching back, as long as the current keys can read them.",
   "db.backup.movedCleanup": "MariaDB stops deleting old backups there until you switch back.",
   "db.backup.movedList":
     "Earlier backups leave the list within about half an hour. To restore from them, switch back to the old location and back up once, then choose a time.",

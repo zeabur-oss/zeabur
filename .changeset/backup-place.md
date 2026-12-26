@@ -4,7 +4,7 @@ default: patch
 
 # A database backup is restored from where it is stored
 
-After you move backups, earlier MySQL, MariaDB and MongoDB backups stay in the list. Zeabur OSS restores each one from where it was saved, using the current access keys. You don't have to switch back. MySQL also uses the current region.
+After you change where backups are stored, earlier MySQL, MariaDB and MongoDB backups stay in the list. Zeabur OSS restores each one from where it was saved, with the current access keys and, for MySQL, the current region. You don't have to switch back.
 
 Earlier PostgreSQL backups leave the list within about half an hour after you change the location. Their files stay in the old location. To restore from them, switch back, back up once, then choose a time.
 
