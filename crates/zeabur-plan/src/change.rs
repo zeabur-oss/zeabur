@@ -539,9 +539,8 @@ pub enum Change {
         uid: Option<String>,
         /// For a workload: also delete what only the service uses, its Kubernetes Services,
         /// routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-        /// For any other object, such as a database: also delete what Zeabur made for it and
-        /// nothing else names (see the `made` module). What stays is named in a warning with
-        /// the reason.
+        /// For a database or object store: also delete what Zeabur made for it and nothing
+        /// else names. The plan says what stays and why. Other kinds must leave `owned` off.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         owned: bool,
         /// With `owned`, for a workload: the objects to delete with it, from those the plan
@@ -2146,8 +2145,8 @@ pub struct ContainerCapabilities {
 #[serde(tag = "type", rename_all = "camelCase")]
 #[cfg_attr(feature = "openapi", schema(as = PlanWarning))]
 pub enum Warning {
-    /// These workloads read a changed ConfigMap or Secret into environment variables, which a
-    /// running container reads only when it starts: restart them for the change to take effect.
+    /// Restart these workloads to pick up a changed ConfigMap or Secret in environment
+    /// variables or mounts that use `subPath` or `subPathExpr`.
     #[serde(rename_all = "camelCase")]
     RestartNeeded {
         /// The workloads.
@@ -2578,7 +2577,7 @@ pub struct Plan {
 pub enum KeptReason {
     /// Other workloads, or pods of no workload, use it too.
     Shared,
-    /// It is a route that also leads to a Kubernetes Service that stays.
+    /// The route also sends traffic to a backend that stays.
     RoutesElsewhere,
     /// Another object owns it (`ownerReferences`), such as a database operator's resource its
     /// Secrets.

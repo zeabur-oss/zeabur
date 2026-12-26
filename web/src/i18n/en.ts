@@ -2923,7 +2923,8 @@ export const en = {
     `Also deletes what was made for ${owner}: ${names}.`,
   "warn.staysShared": (object: string, names: string) =>
     `${object} stays: it is also used by ${names}.`,
-  "warn.staysRoute": (object: string) => `${object} stays: it also leads to a Service that stays.`,
+  "warn.staysRoute": (object: string) =>
+    `${object} stays because it also sends traffic to another backend that stays.`,
   "warn.staysControlled": (object: string, owner: string) =>
     `${object} stays: it belongs to ${owner}.`,
   "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it.`,
@@ -5822,6 +5823,23 @@ export const en = {
     `${p.name} was deleted in the meantime, and a new one has its name.`,
   "sentence.problem.delete.fix.replaced": () =>
     "Close this and check the new one before you delete it.",
+  "sentence.problem.summary.basicAuth.nameTaken": (p: P) =>
+    `${p.kind} ${p.name} already exists and doesn't belong to this Ingress.`,
+  "sentence.problem.basicAuth.fix.nameTaken": () =>
+    "Use a different Ingress or free up that name first.",
+  "sentence.problem.summary.certificate.nameTaken": (p: P) =>
+    `Secret ${p.name} already serves another hostname.`,
+  "sentence.problem.certificate.fix.nameTaken": (p: P) =>
+    `Use a separate Ingress for ${p.hostname}.`,
+  "sentence.problem.summary.maintenance.backend": (p: P) =>
+    `Can't identify the maintenance Service and port for ${p.hostname}.`,
+  "sentence.problem.maintenance.fix.backend": () =>
+    "Deploy the Error pages template again, then turn maintenance off. You can also edit the HTTPRoute with kubectl.",
+  "sentence.problem.summary.publicPort.mismatch": (p: P) =>
+    `Service ${p.service} doesn't select any replicas of ${p.name}.`,
+  "sentence.problem.summary.servers.mismatch": () => "Can't apply this exact server choice.",
+  "sentence.problem.servers.fix.mismatch": () =>
+    "Choose servers by name and select “Wait for one”.",
   "sentence.problem.summary.publicPort.alreadyPublic": (p: P) =>
     `A Service named ${p.name} already exists.`,
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
@@ -5889,6 +5907,8 @@ export const en = {
     `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur OSS.`,
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "Only workloads, databases and object stores support “owned”. Leave it out to delete this object.",
   "sentence.problem.summary.refused": () => "This change wasn't sent to the cluster.",
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,

@@ -25,15 +25,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k8s_openapi::ByteString;
 use k8s_openapi::api::core::v1::Secret;
 use k8s_openapi::api::networking::v1::{Ingress, IngressRule, IngressSpec, IngressTLS};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
+use k8s_openapi::{ByteString, Resource as _};
 use serde_json::{Value, json};
 use zeabur_graph::Controller;
-use zeabur_model::LocalObjectRef;
 use zeabur_model::adapters::{label, traefik};
+use zeabur_model::{LocalObjectRef, Message};
 
 use crate::access::owner_of;
 use crate::change::{CertificateSource, KeptReason, ObjectName, RouteRef, Target, Warning};
@@ -532,6 +532,7 @@ impl Planner<'_> {
         }
         let tls = tls_of(current)?;
         let secret = own_secret_name(ingress, hostname);
+        self.check_certificate_name(&secret, hostname)?;
         let previous = listed(&tls, hostname).and_then(|t| t.secret_name.clone());
         let mut operations = Self::annotate(annotations.as_ref(), None);
         if previous.as_deref() != Some(secret.as_str()) {
@@ -550,6 +551,51 @@ impl Planner<'_> {
             hostname: hostname.to_owned(),
             not_after: checked.not_after,
         });
+        Ok(())
+    }
+
+    fn check_certificate_name(&self, name: &str, hostname: &str) -> Result<(), PlanError> {
+        let check = |entry: &IngressTLS| {
+            if entry.secret_name.as_deref() != Some(name)
+                || entry
+                    .hosts
+                    .as_deref()
+                    .is_some_and(|hosts| !hosts.is_empty() && hosts.iter().all(|h| h == hostname))
+            {
+                return Ok(());
+            }
+            Err(crate::plan::refusal(
+                ErrorKind::Conflict,
+                "certificate_name_taken",
+                format!(
+                    "Secret {name} already serves another hostname. Use a separate Ingress for {hostname}."
+                ),
+                Message::new("problem.summary.certificate.nameTaken").with("name", name),
+                Message::new("problem.certificate.fix.nameTaken").with("hostname", hostname),
+            ))
+        };
+        let mut edited = BTreeSet::new();
+        for w in &self.objects {
+            if w.target.kind == "Ingress" && w.target.api_version == Ingress::API_VERSION {
+                edited.insert(&w.target.name);
+                if !w.deleted {
+                    tls_of(&w.current)?.iter().try_for_each(check)?;
+                }
+            }
+        }
+        for ingress in &self.input.snapshot.ingresses {
+            if ingress
+                .metadata
+                .name
+                .as_ref()
+                .is_some_and(|n| edited.contains(n))
+            {
+                continue;
+            }
+            if let Some(spec) = &ingress.spec {
+                spec.tls.iter().flatten().try_for_each(check)?;
+            }
+        }
         Ok(())
     }
 

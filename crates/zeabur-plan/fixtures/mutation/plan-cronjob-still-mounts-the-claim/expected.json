@@ -1,0 +1,17 @@
+{
+  "impact": [{"kind": "CronJob", "name": "db"}],
+  "objects": [
+    {
+      "target": {"apiVersion": "batch/v1", "kind": "CronJob", "name": "db", "plural": "cronjobs"},
+      "write": {"type": "patch"}
+    },
+    {
+      "target": {"apiVersion": "v1", "kind": "PersistentVolumeClaim", "name": "data", "plural": "persistentvolumeclaims"},
+      "write": {"type": "delete", "uid": "c-data", "resourceVersion": "9"}
+    }
+  ],
+  "warnings": [
+    {"type": "claimDataMayBeLost", "claim": "data", "volume": "pv-data", "reclaimPolicy": "Delete"},
+    {"type": "stillUsed", "target": {"kind": "PersistentVolumeClaim", "name": "data"}, "workloads": [{"kind": "CronJob", "name": "db"}]}
+  ]
+}

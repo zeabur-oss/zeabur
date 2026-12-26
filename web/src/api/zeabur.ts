@@ -2467,9 +2467,8 @@ export type Change =
       /**
        * For a workload: also delete what only the service uses, its Kubernetes Services,
        * routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-       * For any other object, such as a database: also delete what Zeabur made for it and
-       * nothing else names (see the `made` module). What stays is named in a warning with
-       * the reason.
+       * For a database or object store: also delete what Zeabur made for it and nothing
+       * else names. The plan says what stays and why. Other kinds must leave `owned` off.
        */
       owned?: boolean
       /** The object's resource. */
@@ -6885,6 +6884,11 @@ export type ObjectWrite = {
   /** The write is forced, so Zeabur takes over the fields of `conflicts`. */
   takeOver?: boolean
   /**
+   * The `metadata.uid` of the object to delete.
+   * @nullable
+   */
+  uid?: string | null
+  /**
    * What kube-apiserver warned about when the plan dry-ran the write, as the text of its
    * `Warning` headers. The plan dry-runs the change of a Namespace that exists, so Pod
    * Security admission names the Pods in it that break the `enforce` level the component
@@ -7112,6 +7116,11 @@ export type ReviewedObject = {
   namespace?: string | null
   /** What the write does. */
   op: WriteOp
+  /**
+   * The `metadata.uid` of the object to delete, as the plan showed it.
+   * @nullable
+   */
+  uid?: string | null
 }
 
 /**

@@ -2665,7 +2665,7 @@ export const zhCN: Messages = {
   "warn.deletesOwned": (owner: string, names: string) =>
     `也会删除为 ${owner} 创建的对象：${names}。`,
   "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
-  "warn.staysRoute": (object: string) => `保留 ${object}：也指向一个会保留的 Service。`,
+  "warn.staysRoute": (object: string) => `保留 ${object}，因为它也会将流量发送到其他保留的后端。`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}。`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理。`,
   "warn.staysRouteUses": (object: string, route: string) =>
@@ -5258,6 +5258,19 @@ export const zhCN: Messages = {
   "sentence.problem.summary.delete.replaced": (p) =>
     `原来的 ${p.name} 已经删除，现在的是同名的新对象。`,
   "sentence.problem.delete.fix.replaced": () => "关闭这个窗口，先确认新的对象再决定要不要删除。",
+  "sentence.problem.summary.basicAuth.nameTaken": (p) =>
+    `${p.kind} ${p.name} 已存在，且不属于这个 Ingress。`,
+  "sentence.problem.basicAuth.fix.nameTaken": () => "请改用其他 Ingress，或先腾出这个名称。",
+  "sentence.problem.summary.certificate.nameTaken": (p) => `其他主机名已使用 Secret ${p.name}。`,
+  "sentence.problem.certificate.fix.nameTaken": (p) => `请为 ${p.hostname} 使用独立的 Ingress。`,
+  "sentence.problem.summary.maintenance.backend": (p) =>
+    `无法确认 ${p.hostname} 的维护页面使用哪个 Service 和端口。`,
+  "sentence.problem.maintenance.fix.backend": () =>
+    "请重新部署 Error pages 模板，再关闭维护模式。也可以用 kubectl 编辑 HTTPRoute。",
+  "sentence.problem.summary.publicPort.mismatch": (p) =>
+    `Service ${p.service} 没有选中 ${p.name} 的任何副本。`,
+  "sentence.problem.summary.servers.mismatch": () => "无法完全按照你的选择设置服务器。",
+  "sentence.problem.servers.fix.mismatch": () => "请逐台选择服务器，再选“等其中一台恢复”。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已经有名为 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "刷新页面，端口可能已经开放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
@@ -5320,6 +5333,8 @@ export const zhCN: Messages = {
       : "这是 Kubernetes 或 Zeabur 开源版保留的名称。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `集群拒绝了对 ${p.name} 的变更。` : "集群拒绝了这项变更。",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "只有工作负载、数据库和对象存储支持“owned”。请移除这个字段再删除对象。",
   "sentence.problem.summary.refused": () => "这项变更没有发送到集群。",
   "sentence.problem.summary.too-many-requests": () => "集群正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 没有正常响应：${p.detail}`,
