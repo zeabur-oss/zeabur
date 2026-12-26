@@ -33,12 +33,12 @@ test("components and the rest sort with services", () => {
   const rows = serverRows(t, data, node)
   expect(sortedRows(rows, "memory", true).map((r) => [r.name, r.memory])).toEqual([
     ["System", 50 * mib],
-    ["Zeabur components", 10 * mib],
+    ["Cluster components", 10 * mib],
     ["web", 10 * mib],
   ])
   expect(sortedRows(rows, "cpu", false).map((r) => [r.name, r.cpu])).toEqual([
     ["System", 50],
-    ["Zeabur components", 100],
+    ["Cluster components", 100],
     ["web", 200],
   ])
   expect(sortedRows(rows, "replicas", false)[0]?.name).toBe("web")
@@ -65,6 +65,6 @@ test("partial lists and partial measurements leave the rest unknown", () => {
 test("a service outside projects has a row of its own and isn't counted as System", () => {
   const outside = { ...service, project: false, workload: { ...service.workload, name: "agent" } }
   const rows = serverRows(t, { ...data, items: [service, outside, part] }, node)
-  expect(rows.map((r) => r.name)).toEqual(["web", "agent", "Zeabur components", "System"])
+  expect(rows.map((r) => r.name)).toEqual(["web", "agent", "Cluster components", "System"])
   expect(rows.at(-1)).toMatchObject({ memory: 45 * mib })
 })

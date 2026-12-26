@@ -13,11 +13,11 @@ The percentages are what the server uses now, measured by metrics-server. Withou
 
 Open a server and look under **Running services** to find what uses the most memory. Only services you can read are listed. In the replica column, `1 / 3` means one of three replicas runs here.
 
-1. The list starts with the highest memory use. Select **CPU**, **Replicas**, or the service heading to sort by that column. Select it again to reverse the order. **Close to the limit** means a replica here uses at least 90% of its memory limit.
+1. The list starts with the highest memory use. Select **CPU**, **Replicas**, or **Service** to sort by that column. Select it again to reverse the order. **Close to the limit** means a replica here uses at least 90% of its memory limit.
 2. Select **⋯**, right-click, or press and hold a service to view logs, check usage, or **Change resource limits**. With the keyboard, focus its name and press **Shift + F10**.
-3. To restart services across projects, check their boxes and select **Restart** at the bottom. Review which services may stop briefly. A restart includes replicas on other servers. If it stops partway through, check which services didn’t restart. If anything changed, review the remaining services again.
+3. To restart services across projects, check their boxes and select **Restart** at the bottom. Review which services may stop briefly. A restart includes replicas on other servers. If it stops partway through, check which services didn't restart. If anything changed, review the remaining services again.
 
-Select **Zeabur components** to open the cluster’s components. **System** is the server’s usage minus the services and components. A dash means a reading needed for that column is missing. Without metrics-server, you can still see the services.
+Select **Cluster components** to open the list of components. **System** is the server's usage minus the services and components. A dash means that a reading is missing. Without metrics-server, you can still see the services.
 
 **Reserved** is the CPU and memory that replicas on the server set aside; new replicas are placed only where enough is left to reserve. When the kubelet reports memory pressure, the server shows **Out of memory**, and the kubelet stops replicas to free memory.
 

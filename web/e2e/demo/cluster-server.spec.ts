@@ -6,7 +6,7 @@ test("a server's page lists its services, and a service opens its own page", asy
   const services = page.getByRole("region", { name: "Running services" })
   await expect(services.getByText("2 of 3 replicas on this server").first()).toBeAttached()
   await expect(services.getByText("coredns")).toBeHidden()
-  await expect(services.getByRole("link", { name: "Zeabur components" })).toHaveAttribute(
+  await expect(services.getByRole("link", { name: "Cluster components" })).toHaveAttribute(
     "href",
     "/cluster/components",
   )

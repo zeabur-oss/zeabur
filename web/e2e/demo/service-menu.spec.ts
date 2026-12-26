@@ -64,8 +64,8 @@ test("one restart skips the scheduled job and writes both other services", async
   const review = page.getByRole("dialog", { name: "Restart 2 services" })
   await expect(review).toContainText("redis may be down")
   await expect(review).toContainText("one at a time for web")
-  await expect(review).toContainText("Skipping nightly-report")
-  await expect(review).toContainText("Runs on schedule")
+  await expect(review).toContainText("nightly-report won't restart")
+  await expect(review).toContainText("It still runs on schedule")
   const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
   await review.getByRole("button", { name: "Restart" }).click()
   const body = (await (await applied).json()) as Schemas.ApplyResponse

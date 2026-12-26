@@ -98,7 +98,7 @@ Compose 的 `ports` 不會直接開放節點的主機連接埠。在需要對外
 
 ![shop 專案列出各服務的狀態和副本數](../images/shots/project-services.avif)
 
-在專案的**列表**按服務旁的 **⋯**，可以**檢視日誌**、**檢視用量**或**開啟終端機**。按住 ⌘ 或 Ctrl 點服務名稱，會在新分頁開啟服務。
+在專案的**列表**按服務旁的 **⋯**，可以**檢視日誌**、**檢視用量**或**開啟終端機**。按住 ⌘ 或 Ctrl 再按服務名稱，會在新分頁開啟服務。
 
 用 kubectl 確認時，一般服務的物件帶有 `app.kubernetes.io/name: <服務名稱>`，換成 operator 管理的資料庫，Zeabur 開源版寫的資料庫物件和機密變數帶有 `zeabur.com/database: <名稱>`。下面的 `db` 換成了 PostgreSQL：
 

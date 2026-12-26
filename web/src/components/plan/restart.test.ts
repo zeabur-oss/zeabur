@@ -48,9 +48,9 @@ test("the review names each outcome and leaves jobs and paused services out of t
     .join("\n")
   expect(ask.title).toBe("Restart 3 services")
   expect(text).toMatch(/^db may be down.*All replicas stop/)
-  expect(text).toContain("one at a time for web")
+  expect(text).toContain("web will replace replicas one at a time")
   expect(text).toMatch(/agent.*delet/i)
-  expect(text).toContain("daily Runs on schedule")
+  expect(text).toContain("daily It still runs on schedule")
   expect(text).toContain("once Runs once")
   expect(text).toContain("idle Paused")
 })
@@ -84,6 +84,6 @@ test("services that stop for the same reason share a row, and scratch space has 
     { title: "a and b may be down for a short time" },
   ])
   expect(scratchRows(t, [loss("a"), loss("b")])).toEqual([
-    { title: "Temporary files of a and b are emptied", hint: "Files in /tmp aren’t kept." },
+    { title: "Temporary files of a and b are emptied", hint: "Files in /tmp aren't kept." },
   ])
 })
