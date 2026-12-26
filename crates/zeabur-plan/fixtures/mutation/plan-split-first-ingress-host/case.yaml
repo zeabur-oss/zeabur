@@ -1,0 +1,10 @@
+description: "The first hostname of a shared Ingress gets a distinct Ingress for its uploaded certificate."
+operation: mutation.plan
+params:
+  certificates: {"shop.example.test": "2027-01-01T00:00:00Z"}
+  request:
+    changes:
+      - op: certificate
+        route: {kind: Ingress, name: web-shop-example-test}
+        hostname: shop.example.test
+        certificate: {type: own, certificate: "PEM", key: "PEM"}

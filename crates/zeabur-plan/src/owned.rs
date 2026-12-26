@@ -63,7 +63,7 @@ pub struct Owned {
     /// The offered objects Zeabur made, which are chosen by default.
     pub made: BTreeSet<ObjectName>,
     /// The local Services each offered route forwards to.
-    pub(crate) backends: BTreeSet<(ObjectName, String)>,
+    pub backends: BTreeSet<(ObjectName, String)>,
     /// The certificate Secret of each offered Ingress, as `(secret, ingress)`.
     pub certificates: BTreeSet<(String, String)>,
     /// A [`Warning::Stays`] for each object it uses that stays whatever the person chooses.

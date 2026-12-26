@@ -5153,6 +5153,19 @@ export const zhTW: Messages = {
   "sentence.problem.summary.delete.replaced": (p) =>
     `原本的 ${p.name} 已經刪除，現在的是同名的新物件。`,
   "sentence.problem.delete.fix.replaced": () => "關閉這個視窗，先確認新的物件再決定要不要刪除。",
+  "sentence.problem.summary.basicAuth.nameTaken": (p) =>
+    `${p.kind} ${p.name} 已存在，且不屬於這個 Ingress。`,
+  "sentence.problem.basicAuth.fix.nameTaken": () => "請改用其他 Ingress，或先騰出這個名稱。",
+  "sentence.problem.summary.certificate.nameTaken": (p) => `其他主機名稱已使用 Secret ${p.name}。`,
+  "sentence.problem.certificate.fix.nameTaken": (p) => `請為 ${p.hostname} 使用獨立的 Ingress。`,
+  "sentence.problem.summary.maintenance.backend": (p) =>
+    `無法確認 ${p.hostname} 的維護頁面使用哪個 Service 和連接埠。`,
+  "sentence.problem.maintenance.fix.backend": () =>
+    "請重新部署 Error pages 範本，再關閉維護模式。也可以用 kubectl 編輯 HTTPRoute。",
+  "sentence.problem.summary.publicPort.mismatch": (p) =>
+    `Service ${p.service} 沒有選取 ${p.name} 的任何副本。`,
+  "sentence.problem.summary.servers.mismatch": () => "無法完全按照你的選擇設定伺服器。",
+  "sentence.problem.servers.fix.mismatch": () => "請逐台選擇伺服器，再選「等其中一台恢復」。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已經有名為 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "重新整理頁面，連接埠可能已經開放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>

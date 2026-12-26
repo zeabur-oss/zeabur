@@ -16,33 +16,19 @@
 //! [k8s-lb]: https://kubernetes.io/docs/concepts/services-networking/service/#loadbalancer
 //! [k3s-servicelb]: https://docs.k3s.io/networking/networking-services#service-load-balancer
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::{Service as KubeService, ServicePort, ServiceSpec};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::kernel::dns::is_dns_label;
 pub use zeabur_model::kernel::names::public_service_name;
-use zeabur_model::{Health, Message, TransportProtocol};
+use zeabur_model::{Health, LocalObjectRef, Message, RelationKind, TransportProtocol, WorkloadRef};
 
 use crate::change::{PublicPortChange, Target, Warning};
 use crate::image_service::refused;
-use crate::plan::{ErrorKind, PlanError, Planner, Words, Working, error, to_json};
+use crate::plan::{ErrorKind, PlanError, Planner, Working, refusal, to_json};
 use crate::rules::service_labels;
-
-/// A refusal a client words from `summary` and `fix`.
-pub(crate) fn refusal(
-    kind: ErrorKind,
-    code: &str,
-    detail: String,
-    summary: Message,
-    fix: Message,
-) -> PlanError {
-    PlanError {
-        words: Some(Box::new(Words { summary, fix })),
-        ..error(kind, code, detail)
-    }
-}
 
 pub(crate) fn service_target(name: &str) -> Target {
     Target {
@@ -183,6 +169,7 @@ impl<'a> Planner<'a> {
         };
         let external = change.external.unwrap_or(change.port);
         let entry = port_entry(port, external);
+        self.public_port_impact(change, &change.service)?;
         self.refuse_taken(&entry)?;
         let body = public_service(
             &name,
@@ -198,24 +185,61 @@ impl<'a> Planner<'a> {
             operations: Vec::new(),
             deleted: false,
         });
-        self.impact.insert(reference.clone());
-        let data_store = self
-            .project
-            .services
-            .iter()
-            .find(|s| s.workload.kind == reference.kind && s.workload.name == reference.name)
-            .and_then(|s| s.data_store);
-        self.warnings.push(Warning::PublicPort {
-            workload: reference.clone(),
-            port: external,
-            protocol: change.protocol,
-            data_store,
-            health: if data_store.is_some() {
-                Health::Fail
-            } else {
-                Health::Warn
-            },
-        });
+        Ok(())
+    }
+
+    fn public_port_impact(
+        &mut self,
+        change: &PublicPortChange,
+        service: &str,
+    ) -> Result<(), PlanError> {
+        let object = LocalObjectRef::of::<KubeService>(service);
+        let selected: BTreeSet<_> = self
+            .evidence
+            .relations_to(&object)
+            .filter(|r| r.kind == RelationKind::Selector)
+            .map(|r| (r.workload.kind, r.workload.name.as_str()))
+            .collect();
+        if !selected.contains(&(change.workload.kind, change.workload.name.as_str())) {
+            return Err(refusal(
+                ErrorKind::Invalid,
+                "service_mismatch",
+                format!(
+                    "Service {service} doesn't select {}. Choose a port of that workload.",
+                    change.workload.name
+                ),
+                Message::new("problem.summary.publicPort.mismatch")
+                    .with("service", service)
+                    .with("name", change.workload.name.clone()),
+                Message::new("problem.publicPort.fix.noSelector"),
+            ));
+        }
+        for service in &self.project.services {
+            let workload = &service.workload;
+            if !selected.contains(&(workload.kind, workload.name.as_str())) {
+                continue;
+            }
+            let workload = WorkloadRef {
+                kind: workload.kind,
+                name: workload.name.clone(),
+            };
+            self.impact.insert(workload.clone());
+            if change.remove {
+                continue;
+            }
+            let data_store = service.data_store;
+            self.warnings.push(Warning::PublicPort {
+                workload,
+                port: change.external.unwrap_or(change.port),
+                protocol: change.protocol,
+                data_store,
+                health: if data_store.is_some() {
+                    Health::Fail
+                } else {
+                    Health::Warn
+                },
+            });
+        }
         Ok(())
     }
 
@@ -288,6 +312,7 @@ impl<'a> Planner<'a> {
             ));
         };
         let name = object.metadata.name.clone().unwrap_or_default();
+        self.public_port_impact(change, &name)?;
         let object = to_json(object)?;
         self.objects.push(Working {
             target: service_target(&name),

@@ -590,6 +590,21 @@ pub trait HttpRouteExt {
     }
 }
 
+/// Whether this backend sends requests to the project's maintenance port.
+#[must_use]
+pub fn maintenance_backend(
+    backend: &HttpRouteRulesBackendRefs,
+    namespace: Option<&str>,
+    server: Option<&crate::adapters::error_pages::PageServer>,
+) -> bool {
+    server.is_some_and(|s| {
+        local_service(backend, namespace)
+            && forwards(backend)
+            && backend.name.as_deref() == Some(s.name.as_str())
+            && backend.port == Some(s.maintenance)
+    })
+}
+
 fn local_service(backend: &HttpRouteRulesBackendRefs, namespace: Option<&str>) -> bool {
     backend.kind.as_deref().is_none_or(|kind| kind == "Service")
         && backend.group.as_deref().is_none_or(str::is_empty)

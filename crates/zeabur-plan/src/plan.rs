@@ -314,6 +314,20 @@ pub(crate) fn error(kind: ErrorKind, code: &str, detail: impl Into<String>) -> P
     }
 }
 
+/// A refusal a client words from `summary` and `fix`.
+pub(crate) fn refusal(
+    kind: ErrorKind,
+    code: &str,
+    detail: String,
+    summary: Message,
+    fix: Message,
+) -> PlanError {
+    PlanError {
+        words: Some(Box::new(Words { summary, fix })),
+        ..error(kind, code, detail)
+    }
+}
+
 impl From<zeabur_graph::fields::FieldsError> for PlanError {
     fn from(unread: zeabur_graph::fields::FieldsError) -> Self {
         error(ErrorKind::Invalid, "unreadable_object", unread.to_string())

@@ -470,7 +470,7 @@ pub(crate) async fn read(
     if projection.services.is_empty() {
         exists(cluster, project).await?;
     }
-    zeabur_graph::with_http_routes(&mut projection, &http_routes);
+    zeabur_graph::with_http_routes(&mut projection, &http_routes, &snapshot.services);
     for owner in &mut projection.owners {
         if zeabur_modules::backups::is_backup_kind(
             zeabur_model::adapters::api_group(&owner.api_version),

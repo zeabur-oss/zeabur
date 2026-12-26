@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeabur_model::node_match::HOSTNAME;
 use zeabur_model::tolerations::{self, restricts, tolerated, toleration_lists};
-use zeabur_model::{WorkloadKind, WorkloadRef};
+use zeabur_model::{Message, WorkloadKind, WorkloadRef};
 
 use crate::checks::ResourceRef;
 use crate::edit::edit_operations;
@@ -428,14 +428,15 @@ impl Planner<'_> {
         let current = self.current(index);
         Self::refuse_managed(&meta_of(current)?, &resource.resource, name)?;
         let kind: String = read_at(current, "/kind")?.unwrap_or_default();
-        if !places(&resource.api_version(), &kind) {
+        let version = resource.api_version();
+        if !places(&version, &kind) {
             return Err(error(
                 ErrorKind::Invalid,
                 "fixed_servers",
                 format!("The nodes of a {kind} cannot be chosen here."),
             ));
         }
-        if choice_of(current, &resource.api_version(), &kind, servers).is_none() {
+        if choice_of(current, &version, &kind, servers).is_none() {
             return Err(error(
                 ErrorKind::Invalid,
                 "custom_servers",
@@ -444,7 +445,16 @@ impl Planner<'_> {
                 ),
             ));
         }
-        let wanted = with_choice(current, &resource.api_version(), &kind, choice, servers)?;
+        let wanted = with_choice(current, &version, &kind, choice, servers)?;
+        if choice_of(&wanted, &version, &kind, servers).as_ref() != Some(choice) {
+            return Err(crate::plan::refusal(
+                ErrorKind::Invalid,
+                "servers_mismatch",
+                "Can't apply this exact server choice. Select servers by name and choose “Wait for one”.".to_owned(),
+                Message::new("problem.summary.servers.mismatch"),
+                Message::new("problem.servers.fix.mismatch"),
+            ));
+        }
         let operations = edit_operations(current, &wanted);
         if operations.is_empty() {
             return Err(error(
@@ -531,6 +541,58 @@ mod tests {
             };
             assert_eq!(placed(&object, &all), plain, "{choice:?}");
         }
+    }
+
+    #[test]
+    fn only_server_choices_that_read_back_as_chosen_are_planned() {
+        let mut nodes = servers();
+        for node in nodes.iter_mut().skip(1) {
+            node.taints = vec![own_taint("gpu", "u")];
+        }
+        let resource = ResourceRef {
+            group: "apps".to_owned(),
+            version: "v1".to_owned(),
+            resource: "deployments".to_owned(),
+        };
+        let objects = [crate::Fetched {
+            resource: resource.clone(),
+            name: "web".to_owned(),
+            object: json!({
+                "apiVersion": "apps/v1", "kind": "Deployment",
+                "metadata": {"name": "web", "namespace": "demo", "resourceVersion": "1"},
+                "spec": {"template": {"spec": {"containers": []}}}
+            }),
+        }];
+        let snapshot = zeabur_graph::Snapshot {
+            namespace: "demo".to_owned(),
+            ..zeabur_graph::Snapshot::default()
+        };
+        let planned = |choice| {
+            let mut input = crate::Input::new(&snapshot, "2026-10-15T00:00:00Z");
+            input.reads.objects = &objects;
+            input.cluster.servers = Some(&nodes);
+            crate::plan(
+                input,
+                &crate::PlanRequest {
+                    changes: vec![crate::Change::Servers(ServersChange {
+                        resource: resource.clone(),
+                        name: "web".to_owned(),
+                        choice,
+                    })],
+                },
+            )
+        };
+        let all = ServerChoice::All {
+            reserved: names(&["vps-2"]),
+        };
+        assert_eq!(planned(all).unwrap_err().code, "servers_mismatch");
+        assert!(planned(on(&["vps-2"], Otherwise::Wait)).is_ok());
+        assert!(
+            planned(ServerChoice::All {
+                reserved: names(&["vps-2", "vps-3"])
+            })
+            .is_ok()
+        );
     }
 
     #[test]

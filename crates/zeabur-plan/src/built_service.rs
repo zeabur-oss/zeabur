@@ -925,7 +925,6 @@ impl<'a> Planner<'a> {
         let read: BuildRead = serde_json::from_value(before.clone())
             .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))?;
         let reads = read.credentials() == Some(credentials_name(name).as_str());
-        let wrote_credentials = self.write_credentials(name, credentials, reads, index)?;
         let Some(pushes_to) = read.pushes_to().map(str::to_owned) else {
             return Err(error(
                 ErrorKind::Invalid,
@@ -979,6 +978,7 @@ impl<'a> Planner<'a> {
                 self.build_env(at, name, &edit)?;
             }
         }
+        let wrote_credentials = self.write_credentials(name, credentials, reads, index)?;
         let changed =
             wrote_credentials || !build.build_variables.is_empty() || *self.current(at) != before;
         Ok((pushes_to, changed))
@@ -1050,10 +1050,10 @@ impl<'a> Planner<'a> {
                 "build.source.access",
             )),
             (None, Some(_)) => {
-                let others = self.builds_read()?;
-                if others
+                if self
+                    .builds_read()?
                     .iter()
-                    .any(|(other, b)| other != name && b.credentials() == Some(&secret_name))
+                    .any(|(_, b)| b.reads(&secret_name))
                 {
                     return Ok(false);
                 }
@@ -1096,16 +1096,24 @@ impl<'a> Planner<'a> {
         self.create_object(&to_json(&object)?, index)
     }
 
-    /// The `Build`s the plan read, by name.
+    /// The `Build`s the plan read, with edits so far.
     fn builds_read(&self) -> Result<Vec<(String, BuildRead)>, PlanError> {
         let resource = builds();
+        let version = resource.api_version();
+        let edited: BTreeMap<_, _> = self
+            .objects
+            .iter()
+            .filter(|w| w.target.api_version == version && w.target.plural == resource.resource)
+            .map(|w| (&w.target.name, &w.current))
+            .collect();
         self.input
             .reads
             .objects
             .iter()
             .filter(|f| f.resource == resource)
             .map(|f| {
-                serde_json::from_value(f.object.clone())
+                let object = edited.get(&f.name).copied().unwrap_or(&f.object);
+                BuildRead::deserialize(object)
                     .map(|read| (f.name.clone(), read))
                     .map_err(|e| error(ErrorKind::Invalid, "unreadable_object", e.to_string()))
             })
