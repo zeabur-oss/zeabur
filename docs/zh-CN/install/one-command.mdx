@@ -102,7 +102,7 @@ zeabur-identityctl kube-config --issuer "https://identity.$DOMAIN" --distro k3s 
 
 ### 安装 Zeabur 开源版
 
-Helm 使用上一步设好的 K3s kubeconfig。开了新的 SSH 连接时，先运行 `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml`。按[用 Helm 安装](existing-cluster.mdx#用-helm-安装)运行 `helm install`，再按[创建管理员账号](existing-cluster.mdx#创建管理员账号)用通行密钥登录。上一步已经让集群信任登录，不用再做那里的“让集群信任登录”。
+Helm 使用上一步设好的 K3s kubeconfig。重新通过 SSH 登录后，先运行 `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml`，再将 `DOMAIN` 设为之前使用的域名。按[用 Helm 安装](existing-cluster.mdx#用-helm-安装)运行 `helm install`，再按[创建管理员账号](existing-cluster.mdx#创建管理员账号)用通行密钥登录。上一步已经让集群信任登录，不用再做那里的“让集群信任登录”。
 
 </Step>
 </Steps>

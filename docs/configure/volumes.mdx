@@ -53,7 +53,7 @@ Click **Add disk**. Zeabur OSS creates the disk, then mounts it at the path. If 
 
 Wait for the service's replicas to be ready. Upload a file through the application, then **Restart** the service and check that the file is still there.
 
-Each disk's row shows its path, its space, and the servers that have the data. Click **Edit** or **View** for its use, replicas, and latest backup. Usage appears if the cluster collects kubelet volume metrics. The storage class and access mode are under **Advanced**.
+Each disk's row shows its path, its space, and the servers that have the data. Click **Edit** or **View** for its use, replicas, and latest backup. Usage appears if the cluster collects kubelet volume metrics. The storage class is under **Advanced**.
 
 </Step>
 </Steps>
@@ -74,7 +74,7 @@ In the project's sidebar, click **Data**. **Disks** lists each disk with the ser
 
 - A disk that is full or almost full is named at the top. Click **Expand disk** to enter a larger size.
 - Click **Edit** or **View** on a row to open the same panel as in the service's **Settings**. A change there opens a review before anything is applied.
-- **No Pod using it** marks a disk that belongs to no service or database Zeabur knows, and that no Pod mounts now. A stopped service or a scheduled job has no Pod, but may still need the disk. Click **Delete** to remove it and its files.
+- **No Pod using it** marks a disk that belongs to no service or database Zeabur knows, and that no Pod mounts now. A stopped service or a scheduled job has no Pod, but may still need the disk. Click **Delete** to remove it. The confirmation says what happens to its files.
 - A database's disk can't be resized or deleted here.
 
 ## Set up disk backups
@@ -123,7 +123,7 @@ Review and apply the changes. If you select a registered storage location, its k
 
 Creating a schedule doesn't start a backup immediately. Click **Back up now** for the disk, then review and apply. K8up runs a backup immediately.
 
-In **Backups of these disks**, check the run's status, completion time, and failure message. Only **Succeeded** confirms that the files have been copied to S3.
+Under the disk in **Backups**, check the run's status, completion time, and failure message. Only **Succeeded** confirms that the files have been copied to S3.
 
 If an existing K8up schedule already backs up this disk along with other disks, **Back up now** uses that schedule's selection criteria. The other disks are backed up too.
 
@@ -160,11 +160,11 @@ kubectl -n shop get secret data-redis-0-backup -o yaml
 
 This secret contains the S3 keys and repository password. Store it in the team's password manager. Don't paste it into an issue or chat message.
 
-**K8up: Restore** in the backup section links to the [K8up restore documentation](https://docs.k8up.io/k8up/2.16/how-tos/restore.html). Restore to a separate new disk first and check the files. Then stop writes to the service and switch it to the new disk.
+To restore without Zeabur OSS, follow the [K8up restore documentation](https://docs.k8up.io/k8up/2.16/how-tos/restore.html). Restore to a separate new disk first and check the files. Then stop writes to the service and switch it to the new disk.
 
 ### Download files from a specific backup
 
-1. Follow the steps above to restore that point in time to a new disk. Don't click **Switch the service to the new disk**; that would make the running service use the older files.
+1. Follow the steps above to restore that point in time to a new disk. Don't click **Switch** and the service's name; that would make the running service use the older files.
 2. No service mounts the new disk. Mount it in a temporary replica. This example uses project `shop` and the new disk `data-restored-1025`:
 
    ```sh
@@ -213,7 +213,7 @@ This secret contains the S3 keys and repository password. Store it in the team's
    kubectl -n shop delete pvc data-restored-1025
    ```
 
-For databases, use **More** → **Export** to download a dump. See [Download a database dump](../deploy/databases.mdx#download-a-database-dump). For data from an earlier point in time, first **Restore** it into a new database, then export from the new database.
+For PostgreSQL, MySQL, MariaDB, and MongoDB, use **More** → **Export** to download a dump. See [Download a database dump](../deploy/databases.mdx#download-a-database-dump). For data from an earlier point in time, first **Restore** it into a new database, then export from the new database.
 
 K8up copies files directly from the disk while the application keeps running. If the disk holds a database that's being written to, the copied files may be inconsistent. Use the [database's own backups](../deploy/databases.mdx) instead. To back up objects across the entire cluster, see [Cluster backups](../cluster/backups.mdx).
 
@@ -353,7 +353,7 @@ kubectl -n demo delete schedule.k8up.io web-uploads-backup
 
 ## Verify the results
 
-In the service's **Settings** → **Disks and schedules**, the disk's row should show where the data is and no status such as **Waiting for storage**. Under **Backups**, **Backups of these disks** lists each run. Only **Succeeded** confirms that the files have been copied to S3.
+In the service's **Settings** → **Disks and schedules**, the disk's row should show where the data is and no status such as **Waiting for storage**. **Backups** lists up to five recent runs for each disk, newest first. Only **Succeeded** confirms that the files have been copied to S3.
 
 Check with kubectl:
 
@@ -383,7 +383,7 @@ To discard storage changes you haven't applied, click **Discard** at the bottom 
 
 To stop backups, click **Stop backups** next to the disk in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret and the PodConfig also remain, because restoring those backups needs them. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
 
-To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
+To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**, wait until a backup has succeeded, then open the dialog again. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
 
 <Callout type="warn">
 The dialog also says whether the data is deleted with the disk (reclaim policy `Delete`) or stays in the cluster (`Retain`). Data that stays must be handled by an administrator, through the remaining PersistentVolume.
