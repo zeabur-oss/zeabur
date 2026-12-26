@@ -47,7 +47,7 @@ use zeabur_kube::k8s_openapi::api::networking::v1::{IngressClass, NetworkPolicy}
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::node_match::selector_matches;
-use zeabur_model::tolerations::{restricts, tolerated};
+use zeabur_model::tolerations::tolerated;
 use zeabur_model::{Gap, GapGroup, GapRule, SkippedSuggestions};
 
 use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
@@ -529,7 +529,19 @@ async fn open_stores(
     open
 }
 
-fn eligible(node: &Node, pod: &PodSpec) -> bool {
+// The DaemonSet controller adds these tolerations to the pod.
+fn daemon_tolerates(key: &str, effect: &str, pod: &PodSpec) -> bool {
+    match key.strip_prefix("node.kubernetes.io/") {
+        Some("not-ready" | "unreachable") => effect == "NoExecute",
+        Some("disk-pressure" | "memory-pressure" | "pid-pressure" | "unschedulable") => {
+            effect == "NoSchedule"
+        }
+        Some("network-unavailable") => effect == "NoSchedule" && pod.host_network == Some(true),
+        _ => false,
+    }
+}
+
+fn eligible(node: &Node, pod: &PodSpec, daemon: bool) -> bool {
     let spec = node.spec.as_ref();
     if !crate::cluster::maintenance::is_ready(node)
         || node.metadata.deletion_timestamp.is_some()
@@ -559,7 +571,11 @@ fn eligible(node: &Node, pod: &PodSpec) -> bool {
             .and_then(|s| s.taints.as_ref())
             .into_iter()
             .flatten()
-            .all(|taint| !restricts(taint) || tolerated(tolerations, taint))
+            .all(|taint| {
+                taint.effect == "PreferNoSchedule"
+                    || tolerated(tolerations, taint)
+                    || (daemon && daemon_tolerates(&taint.key, &taint.effect, pod))
+            })
 }
 
 fn setting_read<T>(
@@ -582,52 +598,67 @@ fn setting_read<T>(
     }
 }
 
+fn unique<T>(mut matches: impl Iterator<Item = T>) -> Option<T> {
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
+}
+
 async fn workload(
     cluster: &dyn Cluster,
     file: &ComponentFile,
-    namespace: &str,
+    release: &HelmRelease,
     errors: &mut Vec<Status>,
-) -> Option<PodSpec> {
+) -> Option<(PodSpec, Option<i32>)> {
     let detectors = &file.declaration.detection.workloads;
     // Replica settings apply only to the Deployment when both modes are available.
     let detector = detectors
         .iter()
         .find(|d| d.kind == WorkloadKind::Deployment)
         .or_else(|| detectors.iter().find(|d| d.kind == WorkloadKind::DaemonSet))?;
+    let namespace = release.namespace.as_str();
+    let name = release.helm_name();
+    let instance = if detector.kind == WorkloadKind::Deployment {
+        format!("{name}-{namespace}")
+    } else {
+        name.to_owned()
+    };
     let matches = |meta: &ObjectMeta| {
         meta.deletion_timestamp.is_none()
             && meta.labels.as_ref().is_some_and(|labels| {
-                detector
-                    .labels
-                    .iter()
-                    .all(|(key, value)| labels.get(key) == Some(value))
+                labels.get("app.kubernetes.io/instance") == Some(&instance)
+                    && detector
+                        .labels
+                        .iter()
+                        .all(|(key, value)| labels.get(key) == Some(value))
             })
     };
     let ns = Some(namespace);
     match detector.kind {
         WorkloadKind::Deployment => {
-            setting_read(
-                cluster.list::<Deployment>(ns).await,
-                ResourceRef::of::<Deployment>().listed_in(ns),
-                errors,
+            let spec = unique(
+                setting_read(
+                    cluster.list::<Deployment>(ns).await,
+                    ResourceRef::of::<Deployment>().listed_in(ns),
+                    errors,
+                )?
+                .into_iter()
+                .filter(|d| matches(&d.metadata)),
             )?
-            .into_iter()
-            .find(|d| matches(&d.metadata))?
-            .spec?
-            .template
-            .spec
+            .spec?;
+            Some((spec.template.spec?, Some(spec.replicas.unwrap_or(1))))
         }
         WorkloadKind::DaemonSet => {
-            setting_read(
-                cluster.list::<DaemonSet>(ns).await,
-                ResourceRef::of::<DaemonSet>().listed_in(ns),
-                errors,
+            let spec = unique(
+                setting_read(
+                    cluster.list::<DaemonSet>(ns).await,
+                    ResourceRef::of::<DaemonSet>().listed_in(ns),
+                    errors,
+                )?
+                .into_iter()
+                .filter(|d| matches(&d.metadata)),
             )?
-            .into_iter()
-            .find(|d| matches(&d.metadata))?
-            .spec?
-            .template
-            .spec
+            .spec?;
+            Some((spec.template.spec?, None))
         }
         WorkloadKind::StatefulSet | WorkloadKind::Unknown => None,
     }
@@ -658,23 +689,34 @@ fn packaged_value(
     input: &ChartInput,
     errors: &mut Vec<Status>,
 ) -> Option<i64> {
-    if let Some(values) = &chart.spec.values
-        && let Some(value) = lookup(values.as_object()?, path)
-    {
-        return value.as_i64();
-    }
-    if let Some(yaml) = chart
+    let yaml = chart
         .spec
         .values_content
         .as_deref()
         .filter(|v| !v.is_empty())
-    {
-        let values = serde_saphyr::from_str::<Values>(yaml)
-            .inspect_err(|_error| errors.push(invalid_chart(name, "spec.valuesContent")))
-            .ok()?;
-        if let Some(value) = lookup(&values, path) {
-            return value.as_i64();
+        .map(serde_saphyr::from_str::<Values>)
+        .transpose()
+        .inspect_err(|_error| errors.push(invalid_chart(name, "spec.valuesContent")))
+        .ok()?;
+    let values = chart.spec.values.as_ref().and_then(|v| v.as_object());
+    let sources = [
+        ("spec.values", values),
+        ("spec.valuesContent", yaml.as_ref()),
+    ];
+    let setting = |key: &str| {
+        sources
+            .iter()
+            .find_map(|(field, source)| Some((*field, lookup((*source)?, key)?)))
+    };
+    if setting("deployment.kind").is_some_and(|(_, v)| v == "DaemonSet") {
+        return None;
+    }
+    if let Some((field, value)) = setting(path) {
+        let number = value.as_i64();
+        if number.is_none() {
+            errors.push(invalid_chart(name, &format!("{field}.{path}")));
         }
+        return number;
     }
     let InputValue::Scalar(Scalar::Integer(default)) = input.schema.default.as_ref()? else {
         return None;
@@ -751,10 +793,23 @@ async fn current_setting(
         {
             return None;
         }
-        if let Some(values) = config.spec.values
-            && lookup(values.as_object()?, &path).is_some()
-        {
-            return None;
+        if let Some(values) = config.spec.values {
+            let values = values.as_object()?;
+            if lookup(values, "deployment.kind").is_some_and(|v| v == "DaemonSet") {
+                return None;
+            }
+            if let Some(value) = lookup(values, &path) {
+                if value.as_i64().is_none() {
+                    errors.push(Status::invalid_field(
+                        "helm.cattle.io/v1",
+                        "HelmChartConfig",
+                        name,
+                        &format!("spec.values.{path}"),
+                        &"Couldn't read the settings.",
+                    ));
+                }
+                return None;
+            }
         }
     }
     Some(current)
@@ -812,11 +867,11 @@ async fn server_settings(
         let Some(current) = current_setting(cluster, rule, release, input, errors).await else {
             continue;
         };
-        candidates.push((rule, current, input, file, &release.namespace));
+        candidates.push((rule, current, input, file, release));
     }
     let mut pods = Vec::new();
-    for (rule, current, input, file, namespace) in candidates {
-        if let Some(pod) = workload(cluster, file, namespace, errors).await {
+    for (rule, current, input, file, release) in candidates {
+        if let Some(pod) = workload(cluster, file, release, errors).await {
             pods.push((rule, current, input, pod));
         }
     }
@@ -830,10 +885,14 @@ async fn server_settings(
     )
     .unwrap_or_default();
     pods.into_iter()
-        .filter_map(|(rule, current, input, pod)| {
-            let servers = nodes.iter().filter(|node| eligible(node, &pod)).count();
+        .filter_map(|(rule, current, input, (pod, replicas))| {
+            let servers = nodes
+                .iter()
+                .filter(|node| eligible(node, &pod, replicas.is_none()))
+                .count();
             let value = rule.target(current, servers)?;
-            accepts(input, value).then_some((rule, current, servers))
+            (replicas.is_none_or(|n| i64::from(n) < value) && accepts(input, value))
+                .then_some((rule, current, servers))
         })
         .collect()
 }
@@ -902,12 +961,19 @@ mod tests {
                 "status":{"conditions":[{"type":"Ready","status":ready}]}
             }))
             .unwrap();
-            eligible(&node, &pod)
+            eligible(&node, &pod, false)
         };
         assert!(accepts("data", "west", "disk", false, "True"));
         assert!(!accepts("data", "west", "disk", false, "False"));
         assert!(!accepts("data", "west", "disk", true, "True"));
         assert!(!accepts("data", "west", "other", false, "True"));
+        assert!(!accepts(
+            "data",
+            "west",
+            "node.kubernetes.io/disk-pressure",
+            false,
+            "True"
+        ));
         assert!(!accepts("data", "east", "disk", false, "True"));
         assert!(!accepts("web", "west", "disk", false, "True"));
     }

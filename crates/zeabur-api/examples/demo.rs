@@ -3878,7 +3878,7 @@ fn longhorn_install() -> Vec<DynamicObject> {
         from_typed(dynamic(&chart).expect("HelmChart")),
         from(json!({
             "apiVersion":"apps/v1","kind":"DaemonSet",
-            "metadata":{"namespace":release.namespace,"name":"longhorn-manager","labels":{"app":"longhorn-manager"}},
+            "metadata":{"namespace":release.namespace,"name":"longhorn-manager","labels":{"app":"longhorn-manager","app.kubernetes.io/instance":release.helm_name()}},
             "spec":{"selector":{"matchLabels":{"app":"longhorn-manager"}},"template":{"spec":{
                 "containers":[{"name":"longhorn-manager"}],"tolerations":[{"operator":"Exists"}]
             }}}

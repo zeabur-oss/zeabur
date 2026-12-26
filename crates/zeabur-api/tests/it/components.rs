@@ -417,12 +417,18 @@ mod tests {
     }
 
     fn proxy_deployment(cluster: &MemoryCluster) {
+        deployment(cluster, "traefik", "traefik-traefik", 1);
+    }
+
+    fn deployment(cluster: &MemoryCluster, name: &str, instance: &str, replicas: i32) {
         put(
             cluster,
             json!({
                 "apiVersion":"apps/v1","kind":"Deployment",
-                "metadata":{"namespace":"traefik","name":"traefik","labels":{"app.kubernetes.io/name":"traefik"}},
-                "spec":{"selector":{},"template":{"spec":{"containers":[]}}}
+                "metadata":{"namespace":"traefik","name":name,"labels":{
+                    "app.kubernetes.io/name":"traefik","app.kubernetes.io/instance":instance
+                }},
+                "spec":{"replicas":replicas,"selector":{},"template":{"spec":{"containers":[]}}}
             }),
         );
     }
@@ -495,6 +501,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cluster_gaps_need_one_matching_deployment_below_target() {
+        let cluster = proxy_cluster();
+        let router = TestApi::new(&cluster).signed_in(TOKEN).router();
+        deployment(&cluster, "canary", "canary-traefik", 1);
+        let (_, other) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(other.get("items"), Some(&json!([])));
+        deployment(&cluster, "traefik", "traefik-traefik", 2);
+        let (_, scaled) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(scaled.get("items"), Some(&json!([])));
+        proxy_deployment(&cluster);
+        let (_, matching) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(matching.pointer("/items/0/fix/value"), Some(&json!(2)));
+        deployment(&cluster, "second", "traefik-traefik", 1);
+        let (_, ambiguous) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(ambiguous.get("items"), Some(&json!([])));
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_report_an_invalid_replica_count() {
+        let cluster = proxy_cluster();
+        cluster.update(|state| {
+            let chart = state
+                .dynamic
+                .iter_mut()
+                .find(|o| {
+                    o.metadata.name.as_deref() == Some("traefik")
+                        && o.metadata.namespace.as_deref() == Some("kube-system")
+                })
+                .unwrap();
+            *chart.data.pointer_mut("/spec/valuesContent").unwrap() =
+                json!("deployment: {replicas: invalid-number}");
+        });
+        let router = TestApi::new(&cluster).signed_in(TOKEN).router();
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(
+            gaps.pointer("/errors/0/reason"),
+            Some(&json!("Invalid")),
+            "{gaps}"
+        );
+        assert!(!gaps.to_string().contains("invalid-number"));
+    }
+
+    #[tokio::test]
     async fn cluster_gaps_skip_a_traefik_daemon_set() {
         let cluster = proxy_cluster();
         put(
@@ -503,6 +552,15 @@ mod tests {
                 "apiVersion": "apps/v1", "kind": "DaemonSet",
                 "metadata": {"namespace":"traefik","name":"traefik","labels":{"app.kubernetes.io/name":"traefik"}},
                 "spec": {"selector":{},"template":{"spec":{"containers":[]}}}
+            }),
+        );
+        deployment(&cluster, "canary", "traefik-traefik", 1);
+        put(
+            &cluster,
+            json!({
+                "apiVersion":"helm.cattle.io/v1","kind":"HelmChartConfig",
+                "metadata":{"name":"traefik","namespace":"kube-system"},
+                "spec":{"values":{"deployment":{"kind":"DaemonSet"}}}
             }),
         );
         let recorded = Recording::new(cluster);

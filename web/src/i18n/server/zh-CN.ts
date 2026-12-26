@@ -291,9 +291,9 @@ export const serverZhCn = {
   "sentence.gap.podSecurityWarn": (p: P) =>
     `项目 ${p.namespace ?? ""} 没有 Pod Security 的 warn 标签，无法指出哪些服务达不到“严格”。`,
   "sentence.gap.longhorn-copies": (p: P) =>
-    `Longhorn 为每个卷保留 ${p.current ?? ""} 份副本。集群中有 ${p.servers ?? ""} 台服务器已就绪。`,
+    `Longhorn 默认给新卷保留 ${p.current ?? ""} 份副本。${p.servers ?? ""} 台服务器可以运行 Longhorn。`,
   "sentence.gap.traefik-replicas": (p: P) =>
-    `Traefik 正在运行 ${p.current ?? ""} 个副本。集群中有 ${p.servers ?? ""} 台服务器已就绪。`,
+    `Traefik 的副本数设为 ${p.current ?? ""}。${p.servers ?? ""} 台服务器可以运行 Traefik。`,
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 里的 ${p.service ?? ""} 存有每个项目的历史数据，但没有 NetworkPolicy 限制谁可以连接。`,
   "sentence.gap.storePolicy": (p: P) =>

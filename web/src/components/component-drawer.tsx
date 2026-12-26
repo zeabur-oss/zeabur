@@ -7,7 +7,7 @@ import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, type Schemas } from "@/api/client"
-import { componentPlanQuery } from "@/api/queries"
+import { clusterGapsQuery, componentPlanQuery } from "@/api/queries"
 import { planComponent } from "@/api/zeabur"
 import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { ComponentFacts, ManagedElsewhere } from "@/components/component-facts"
@@ -120,24 +120,39 @@ function useFirstPlan(id: string, installed: ComponentEntry["installed"], manage
   return { data, foreign, loading: isLoading, error: foreign || data ? null : error }
 }
 
-function useDraft(id: string, install: Install | undefined, plan: Plan | undefined) {
+function useDraft(
+  id: string,
+  focus: string | undefined,
+  install: Install | undefined,
+  plan: Plan | undefined,
+) {
   const [edited, setDraft] = useState<Values | undefined>(() => install?.values)
-  const search = useSearch({ from: "/cluster/components", shouldThrow: false })
-  const focus = search?.component === id ? search.input : undefined
-  const draft = edited ?? suggestedDraft(plan, id, focus, search?.value)
-  return { draft, setDraft, focus }
+  const gaps = useQuery({
+    ...clusterGapsQuery,
+    enabled: Boolean(focus) && edited === undefined,
+    staleTime: 0,
+  })
+  const match = gaps.data?.items.find(
+    ({ fix }) => fix.type === "reviewSetting" && fix.component === id && fix.input === focus,
+  )?.fix
+  const value =
+    gaps.isSuccess && gaps.isFetchedAfterMount && match?.type === "reviewSetting"
+      ? match.value
+      : undefined
+  const draft = edited ?? suggestedDraft(plan, id, focus, value)
+  return { draft, setDraft }
 }
 
 /** The plan to show, the values the person gives, and what applies them. The plan is the one this
  * tab last applied, else the last one checked, else the first one read. */
 function useInstall({ component, installed }: ComponentEntry, manageable: boolean) {
   const { id, displayName: name } = component
-  const { job, install } = useJob(id)
+  const { job, install, focus } = useJob(id)
   // The last plan checked, and what the person let Zeabur take over in it.
   const [checked, setChecked] = useState<{ plan: Plan; takeOver: Schemas.TakeOver[] }>()
   const first = useFirstPlan(id, installed, manageable)
   const plan = install?.plan ?? checked?.plan ?? first.data
-  const { draft, setDraft, focus } = useDraft(id, install, plan)
+  const { draft, setDraft } = useDraft(id, focus, install, plan)
   const check = useMutation({
     mutationFn: (request: Pick<Install, "values" | "takeOver">) =>
       planComponent(id, { action: "install", ...request }),
@@ -150,6 +165,7 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
   /** Plans with the values as they are, and starts when the plan asks for nothing new. */
   const submit = (seen: Plan) => {
     const taken = install?.takeOver ?? checked?.takeOver ?? []
+    setDraft(draft)
     setChecked({ plan: seen, takeOver: taken })
     dismissInstall(id)
     check.mutate({ values: draft, takeOver: [...taken, ...takeOverOf(conflictsOf(seen))] })
@@ -173,8 +189,13 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
 
 /** What this tab last installed or removed, and its install if that was the last. */
 function useJob(id: string) {
+  const search = useSearch({ from: "/cluster/components", shouldThrow: false })
+  const focus = search?.component === id ? search.input : undefined
   const job = installOf(installs.useValue(), id)
-  return { job, install: job?.action === "install" ? job : undefined }
+  const [finished] = useState(() =>
+    focus && job?.plan?.done && !job.running && !job.error ? job : undefined,
+  )
+  return { job, focus, install: job !== finished && job?.action === "install" ? job : undefined }
 }
 
 /** How the values compare with what the cluster holds, and how the last install went. */

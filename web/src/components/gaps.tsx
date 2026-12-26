@@ -18,6 +18,7 @@ import { useSentence, useT, type Translate } from "@/i18n"
 import { yamlLink } from "@/lib/place"
 import { useOutside } from "@/lib/project-name"
 import { connectionsForm, fixForm, type FixForm } from "@/model/fixes"
+import { useClusterAdmin } from "@/components/gate"
 import { rowsOf, skipChange, stepOf, warningsAbout, type SuggestionRow } from "@/model/suggestions"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
@@ -351,7 +352,8 @@ function ClusterGapRow({ row }: { row: SuggestionRow }) {
   const { title, why } = useRowText()(row)
   const [open, setOpen] = useState<string | true>()
   const close = () => setOpen(undefined)
-  const [{ fix }] = row.gaps as [Schemas.ListedGap]
+  const admin = useClusterAdmin()
+  const [{ fix, message }] = row.gaps as [Schemas.ListedGap]
   let button: ReactNode = (
     <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
       {t("gap.look")}
@@ -365,9 +367,15 @@ function ClusterGapRow({ row }: { row: SuggestionRow }) {
       </Button>
     )
   if (fix.type === "reviewSetting") {
-    const { component, input, value } = fix
+    const { component, input } = fix
+    if (!admin)
+      return (
+        <AttentionRow title={title} detail={`${why} ${t("refused.ask")}`}>
+          {message.params?.current} → {fix.value}
+        </AttentionRow>
+      )
     button = (
-      <Link className={outline} to="/cluster/components" search={{ component, input, value }}>
+      <Link className={outline} to="/cluster/components" search={{ component, input }}>
         {t("gap.reviewSetting")}
       </Link>
     )

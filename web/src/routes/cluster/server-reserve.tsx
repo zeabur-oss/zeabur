@@ -5,7 +5,7 @@ import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-quer
 import { useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { nodesQuery, refresh } from "@/api/queries"
+import { refreshNodes } from "@/api/queries"
 import { applyReservation, reservationPlanQuery, reservationQuery } from "@/api/reservation"
 import { PlanDiffs } from "@/components/cluster-plan"
 import { LoadingRows } from "@/components/page"
@@ -104,7 +104,7 @@ function Review({
   const apply = useMutation({
     mutationFn: (planned: Schemas.ReservationPlan) => applyReservation(node, planned),
     onSuccess: onClose,
-    onSettled: () => void refresh(nodesQuery),
+    onSettled: () => void refreshNodes(),
   })
   const ready = !plan.isFetching && plan.data !== undefined && plan.data.writes.length > 0
   return (

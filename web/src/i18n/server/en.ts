@@ -310,9 +310,9 @@ export const serverEn = {
   "sentence.gap.podSecurityWarn": (p: P) =>
     `Project ${p.namespace ?? ""} has no Pod Security warn label, so services that fall short of Strict can't be shown.`,
   "sentence.gap.longhorn-copies": (p: P) =>
-    `Longhorn keeps ${p.current ?? ""} ${p.current === "1" ? "copy" : "copies"} of each volume. The cluster has ${p.servers ?? ""} ready servers.`,
+    `Longhorn defaults to ${p.current ?? ""} ${p.current === "1" ? "copy" : "copies"} per new volume. ${p.servers ?? ""} servers can run it.`,
   "sentence.gap.traefik-replicas": (p: P) =>
-    `Traefik runs ${p.current ?? ""} replica. The cluster has ${p.servers ?? ""} ready servers.`,
+    `Traefik is set to ${p.current ?? ""} replica. ${p.servers ?? ""} servers can run it.`,
   "sentence.gap.storeOpen": (p: P) =>
     `No NetworkPolicy limits incoming connections to ${p.service ?? ""} in ${p.namespace ?? ""}, which holds every project's history.`,
   "sentence.gap.storePolicy": (p: P) =>

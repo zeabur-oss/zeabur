@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { applyNodeMaintenance, nodeMaintenancePlanQuery, nodesQuery, refresh } from "@/api/queries"
+import { applyNodeMaintenance, nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries"
 import { Command } from "@/components/bits"
 import { PlanFrame } from "@/components/cluster-plan"
 import { Consequence, Frame } from "@/components/members/frame"
@@ -75,7 +75,7 @@ export function RemoveDialog({
       onClose()
       void navigate({ to: "/cluster" })
     },
-    onSettled: () => void refresh(nodesQuery),
+    onSettled: () => void refreshNodes(),
   })
   const podsLeft = plan.data?.warnings.some(({ type }) => type === "podsLeft")
   return (

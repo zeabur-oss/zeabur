@@ -342,7 +342,6 @@ export const componentsSearch = z.object({
   q: text,
   component: text,
   input: text,
-  value: z.catch(z.optional(z.int().check(z.positive())), undefined),
 })
 
 const projectOrders = ["changed", "memory", "cpu", "name"] as const

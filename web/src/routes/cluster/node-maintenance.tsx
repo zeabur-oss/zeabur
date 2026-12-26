@@ -9,7 +9,7 @@ import TrashIcon from "~icons/ph/trash"
 import WrenchIcon from "~icons/ph/wrench"
 
 import type { Schemas } from "@/api/client"
-import { applyNodeMaintenance, nodeMaintenancePlanQuery, nodesQuery, refresh } from "@/api/queries"
+import { applyNodeMaintenance, nodeMaintenancePlanQuery, refreshNodes } from "@/api/queries"
 import { PlanFrame } from "@/components/cluster-plan"
 import { useClusterGate } from "@/components/gate"
 import { useT } from "@/i18n"
@@ -143,7 +143,7 @@ function EndDialog({ node, onClose }: { node: string; onClose: () => void }) {
     mutationFn: ({ writes }: Schemas.MaintenancePlan) =>
       applyNodeMaintenance(node, { request: { action: "uncordon" }, writes }),
     onSuccess: onClose,
-    onSettled: () => void refresh(nodesQuery),
+    onSettled: () => void refreshNodes(),
   })
   return (
     <PlanFrame
