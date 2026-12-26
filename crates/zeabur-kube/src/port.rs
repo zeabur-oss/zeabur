@@ -400,6 +400,9 @@ pub trait Cluster: Send + Sync {
         value: &'a str,
     ) -> Answer<'a, Vec<ObjectMeta>>;
 
+    /// Events in the namespace matching a server-side field selector.
+    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>>;
+
     /// One object of `resource`; `None` when its API is not installed, a `404` error when the
     /// object does not exist ([`ClusterExt::find_object`] makes that `None` too). A Secret's
     /// values are hidden ([`crate::objects`]). `resource.kind` may be empty.
@@ -817,6 +820,18 @@ impl<K> Default for Reduced<K> {
             truncated: false,
         }
     }
+}
+
+/// When an event last happened. Events written through the core/v1 API have no `series` or
+/// `eventTime`; their times are in the deprecated fields.
+#[must_use]
+pub fn last_seen(event: &Event) -> Option<k8s_openapi::jiff::Timestamp> {
+    event
+        .series
+        .as_ref()
+        .map(|s| s.last_observed_time.0)
+        .or_else(|| event.deprecated_last_timestamp.as_ref().map(|t| t.0))
+        .or_else(|| event.event_time.as_ref().map(|t| t.0))
 }
 
 /// Events of the whole cluster, as far as they were read.

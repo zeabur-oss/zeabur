@@ -1806,6 +1806,28 @@ impl Cluster for MemoryCluster {
         })
     }
 
+    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>> {
+        Box::pin(async move {
+            let mut events = crate::ClusterExt::list::<Event>(self, Some(namespace)).await?;
+            events.retain(|event| {
+                fields.split(',').all(|field| {
+                    let Some((key, value)) = field.split_once('=') else {
+                        return false;
+                    };
+                    (match key {
+                        "regarding.kind" => {
+                            event.regarding.as_ref().and_then(|r| r.kind.as_deref())
+                        }
+                        "reason" => event.reason.as_deref(),
+                        "type" => event.type_.as_deref(),
+                        _ => None,
+                    }) == Some(value)
+                })
+            });
+            Ok(events)
+        })
+    }
+
     /// Edge: any kind the cluster serves.
     #[expect(clippy::disallowed_types, reason = "any kind the cluster serves")]
     fn get_object<'a>(
