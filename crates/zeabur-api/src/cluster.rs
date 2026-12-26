@@ -106,6 +106,7 @@ use zeabur_kube::{ClusterError, ClusterExt as _, ClusterPod, DynamicObject, PodW
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{Health, ObjectReference, ResourceList};
 use zeabur_modules::Reading;
+use zeabur_plan::reservation::{own_taint, reserves};
 
 use crate::error::{ApiError, Problems, list_read, list_read_of_key};
 use crate::extract::Json;
@@ -392,6 +393,10 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
     let capacity_map = status.and_then(|s| s.capacity.as_ref());
     let allocatable_map = status.and_then(|s| s.allocatable.as_ref()).or(capacity_map);
     let spec = node.spec.as_ref();
+    let own = own_taint(&name, node.metadata.uid.as_deref().unwrap_or_default());
+    let reserved = spec
+        .and_then(|s| s.taints.as_ref())
+        .is_some_and(|taints| taints.iter().any(|t| reserves(t, &own)));
     NodeView {
         id: format!("cluster/nodes/{name}"),
         origin: ObjectReference::complete("v1", "Node", None, &name),
@@ -410,6 +415,7 @@ pub(crate) fn node_view(node: &Node) -> NodeView {
         restricted: spec
             .and_then(|s| s.taints.as_ref())
             .is_some_and(|taints| taints.iter().any(zeabur_model::tolerations::restricts)),
+        reserved,
         internal_ip: status
             .and_then(|s| s.addresses.as_ref())
             .and_then(|a| a.iter().find(|a| a.type_ == "InternalIP"))

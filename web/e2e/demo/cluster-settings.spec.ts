@@ -121,7 +121,7 @@ test("a setting that can't be read says so, and offers no form", async ({ page }
   }))
   await page.goto("/cluster/settings")
   const signIn = row(page, "Sign-in")
-  await expect(signIn).toContainText("You don't have permission to see this setting")
+  await expect(signIn).toContainText("You don't have permission to view this setting")
   await expect(signIn.getByRole("button")).toBeHidden()
 })
 

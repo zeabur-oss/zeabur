@@ -442,6 +442,7 @@ mod tests {
             taints: Vec::new(),
             labels: BTreeMap::new(),
             restricted: false,
+            reserved: false,
             internal_ip: None,
             kubelet_version: String::new(),
             os_image: String::new(),

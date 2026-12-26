@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume, Pod};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, DynamicObject, ResourceRef};
 use zeabur_model::node_match::HOSTNAME;
 use zeabur_plan::Write;
@@ -32,7 +33,6 @@ use crate::views::unread;
 use crate::writes::{self, ClusterWrite, WriteTarget};
 
 pub mod drain;
-pub(super) mod places;
 
 /// What a plan changes on a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -158,12 +158,11 @@ fn is_cordoned(node: &Node) -> bool {
 }
 
 /// The node's hostname, as volumes' node affinity names it.
-fn hostname(node: &Node) -> String {
-    node.metadata
-        .labels
+pub(super) fn hostname(node: &ObjectMeta) -> String {
+    node.labels
         .as_ref()
         .and_then(|l| l.get(HOSTNAME))
-        .or(node.metadata.name.as_ref())
+        .or(node.name.as_ref())
         .cloned()
         .unwrap_or_default()
 }
@@ -350,7 +349,7 @@ async fn read_left(
     }
     match volumes {
         Ok(mut volumes) => {
-            let host = hostname(node);
+            let host = hostname(&node.metadata);
             volumes.retain(|_, volume| kept_on(volume, &host));
             let disks: Vec<String> = volumes.into_keys().collect();
             warnings
@@ -400,7 +399,7 @@ async fn read_node(cluster: &dyn Cluster, name: &str) -> Result<Node, ApiError> 
     clippy::disallowed_types,
     reason = "the node as kube-apiserver answered it"
 )]
-pub(super) fn typed(node: DynamicObject) -> Result<Node, ApiError> {
+fn typed(node: DynamicObject) -> Result<Node, ApiError> {
     node.try_parse::<Node>()
         .map_err(|e| ApiError::from(ClusterError::Decode(e.to_string()).into_problem("a node")))
 }

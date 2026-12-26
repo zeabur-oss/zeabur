@@ -14,8 +14,7 @@ use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ClusterPod, ResourceRe
 use zeabur_model::adapters::selector;
 use zeabur_model::kernel::names::TOOLS_LABEL;
 
-use super::places::{claims, volumes_of};
-use super::{hostname, is_cordoned, kept_on, movable, read_node};
+use super::{bound_volumes, hostname, is_cordoned, kept_on, movable, read_node};
 use crate::cluster::node_services::NodeWorkload;
 use crate::cluster::{WIDE_LIMIT, optional};
 use crate::error::{ApiError, Problems, list_of};
@@ -109,7 +108,7 @@ pub(crate) async fn read(
         .map_err(failed("the cluster's pods"))?
         .unwrap_or_default();
     Ok(Json(NodeDrain {
-        services: services(&pods, &hostname(&node), &volumes, &budgets)
+        services: services(&pods, &hostname(&node.metadata), &volumes, &budgets)
             .map_err(failed("the node's pods"))?,
         waiting,
         waiting_partial,
@@ -171,18 +170,13 @@ fn services(
                 .push(pod);
         }
     }
-    let local = |namespace: &str, claim: &str| {
-        volumes
-            .get(&format!("{namespace}/{claim}"))
-            .is_some_and(|volume| kept_on(volume, host))
-    };
     Ok(services
         .into_iter()
         .map(|(workload, pods)| {
             let disks: BTreeSet<&str> = pods
                 .iter()
                 .flat_map(|pod| claims(pod))
-                .filter(|claim| local(&workload.namespace, claim))
+                .filter(|claim| is_local(volumes, host, &workload.namespace, claim))
                 .collect();
             let refusing = refusing(&pods, budgets);
             DrainedService {
@@ -252,4 +246,49 @@ fn selects(budget: &PodDisruptionBudget, pod: &Pod) -> bool {
     budget.metadata.namespace == pod.metadata.namespace
         && selector
             .is_some_and(|s| selector::matches(s, pod.metadata.labels.as_ref().unwrap_or(&none)))
+}
+
+/// Those of `pods` with a volume that only the node called `host` has.
+pub(in crate::cluster) async fn kept_by_volumes<'a>(
+    cluster: &dyn Cluster,
+    pods: Vec<&'a Pod>,
+    host: &str,
+) -> Result<Vec<&'a Pod>, ClusterError> {
+    let volumes = volumes_of(cluster, pods.iter().copied()).await?;
+    let kept = |pod: &&Pod| {
+        let namespace = pod.metadata.namespace.as_deref().unwrap_or_default();
+        claims(pod).any(|claim| is_local(&volumes, host, namespace, claim))
+    };
+    Ok(pods.into_iter().filter(kept).collect())
+}
+
+/// Whether the volume of the claim is one that only the node called `host` has.
+fn is_local(
+    volumes: &BTreeMap<String, PersistentVolume>,
+    host: &str,
+    namespace: &str,
+    claim: &str,
+) -> bool {
+    volumes
+        .get(&format!("{namespace}/{claim}"))
+        .is_some_and(|volume| kept_on(volume, host))
+}
+
+/// The volumes behind the claims of `pods`, listed only when there is a claim.
+async fn volumes_of(
+    cluster: &dyn Cluster,
+    pods: impl IntoIterator<Item = &Pod>,
+) -> Result<BTreeMap<String, PersistentVolume>, ClusterError> {
+    if pods.into_iter().any(|pod| claims(pod).next().is_some()) {
+        bound_volumes(cluster).await
+    } else {
+        Ok(BTreeMap::new())
+    }
+}
+
+fn claims(pod: &Pod) -> impl Iterator<Item = &str> {
+    pod.spec
+        .iter()
+        .flat_map(|s| s.volumes.iter().flatten())
+        .filter_map(|v| Some(v.persistent_volume_claim.as_ref()?.claim_name.as_str()))
 }

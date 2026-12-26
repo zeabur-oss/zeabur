@@ -9,7 +9,7 @@ In the service’s **Networking** tab, click the domain’s row, click **Start m
 
 - The service has a [public domain](./domains.mdx). Domains served by either Ingress or HTTPRoute support maintenance mode.
 - You have permission to modify routes. If the project doesn’t have a [page server](#page-server) yet, you also need permission to create a Deployment, Service, config file, and NetworkPolicy.
-- Custom error pages require an Ingress served by Traefik. Domains served by HTTPRoute or other Ingress controllers support maintenance mode, but their **Error page** row says **Can be set only on an Ingress that Traefik serves**.
+- Custom error pages require an Ingress served by Traefik. Domains served by HTTPRoute or other Ingress controllers support maintenance mode, but their **Error page** row says **Only available for an Ingress served by Traefik**.
 
 Maintenance mode changes the forwarding target for this domain only. The service keeps running. The service’s other domains, private addresses, and public ports can still reach the application, and scheduled jobs keep running.
 
@@ -39,7 +39,7 @@ Click **Start maintenance**. In the panel, **Show the maintenance page** is alre
 
 Each page must be smaller than 64 KiB. Every domain in the project uses the same set of pages. If you edit the maintenance page here, other domains in maintenance mode in the project also show the new content.
 
-If the project doesn’t have a page server yet, the panel says **Applying this also deploys a small nginx to the project to serve the page.** Continue as usual. When you review the changes, they’ll also include deploying the **Error pages** template from Zeabur Catalog to the project, with four default pages: maintenance, 502, 503, and 504. If you edit only the maintenance page, the other three keep their default content.
+If the project doesn’t have a page server yet, the panel says **Applying this also deploys a small nginx instance in the project to serve the page.** Continue as usual. When you review the changes, they’ll also include deploying the **Error pages** template from Zeabur Catalog to the project, with four default pages: maintenance, 502, 503, and 504. If you edit only the maintenance page, the other three keep their default content.
 
 </Step>
 <Step>
@@ -237,7 +237,7 @@ During maintenance, `kubectl get ingress` shows an additional Ingress ending in 
 | Review changes reports multiple page servers in the project | Keep the `zeabur.com/page-server` label on only one Service. Remove it from the others. |
 | The page still shows the old HTML | Wait for the mounted files to update, then refresh. |
 | Maintenance mode can’t be turned on for an HTTPRoute domain because the route splits traffic by weight | The route’s backend weights aren’t all 1. Use kubectl to send traffic to the page server, or first change the weights back to 1. |
-| The **Error page** row has no **Edit** button and says **Can be set only on an Ingress that Traefik serves** | Traefik doesn’t serve this domain. Use the Ingress controller’s own error page settings. |
+| The **Error page** row has no **Edit** button and says **Only available for an Ingress served by Traefik** | Traefik doesn’t serve this domain. Use the Ingress controller’s own error page settings. |
 
 ## Disable and remove the page server
 

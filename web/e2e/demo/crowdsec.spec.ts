@@ -46,7 +46,7 @@ test("a person who may not run commands in CrowdSec sees that, not an empty list
     }),
   )
   const attacks = await open(page)
-  await expect(attacks).toContainText("This needs more rights.")
+  await expect(attacks).toContainText("You don't have permission to do this.")
   await expect(attacks).not.toContainText("No address is blocked right now.")
 })
 

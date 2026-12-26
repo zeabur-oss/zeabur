@@ -57,7 +57,7 @@ test("a disk whose backups can't be restored is deleted with the offer to back u
   await expect(none).toContainText("This disk has no backup.")
   await expect(none.getByRole("button", { name: "Back up first" })).toBeVisible()
   await expect(await deletionOf({ state: "unknown", points: [] })).toContainText(
-    "can't tell whether this disk has a backup",
+    "Can't tell whether this disk has a backup",
   )
 })
 
@@ -79,7 +79,7 @@ test("claims that could not be read are not reported as no disks", async ({ page
     await route.fulfill({ response, json: { ...(await response.json()), services: [] } })
   })
   await page.goto("/projects/blog/data")
-  await expect(page.getByRole("main")).toContainText("Not every disk could be read")
+  await expect(page.getByRole("main")).toContainText("Couldn't read some disks")
   await expect(page.getByRole("main")).not.toContainText("This project has no disks")
 })
 

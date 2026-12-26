@@ -113,7 +113,7 @@ test("without Metrics Server, the reserved amounts stay and Install is offered",
   await stubHistory(page, history({ error: missing }))
   await page.goto(page_)
   const main = page.getByRole("main")
-  await expect(main).toContainText("Metrics Server is not installed")
+  await expect(main).toContainText("Metrics Server isn't installed")
   await main.getByRole("button", { name: "Install Metrics Server" }).click()
   await expect(page.getByRole("dialog", { name: "Kubernetes Metrics Server" })).toBeVisible()
   await page.keyboard.press("Escape")
@@ -125,7 +125,7 @@ test("a refused read of live usage is a quiet line with the missing right", asyn
   await stubHistory(page, history({ error: missing }))
   await page.goto(page_)
   const panel = page.getByRole("main")
-  await expect(panel).toContainText("Seeing usage needs more rights")
+  await expect(panel).toContainText("Viewing usage needs more permissions")
   await panel.getByRole("button", { name: "Details" }).click()
   await expect(panel).toContainText("list pods.metrics.k8s.io")
 })
@@ -151,7 +151,7 @@ test("history in each state: no store, not allowed, not answering, no samples", 
     }),
   )
   await page.reload()
-  await expect(panel).toContainText("Seeing usage history")
+  await expect(panel).toContainText("Viewing usage history")
   await panel.getByRole("button", { name: "Details" }).click()
   await expect(panel).toContainText("get services/proxy")
 
@@ -160,7 +160,7 @@ test("history in each state: no store, not allowed, not answering, no samples", 
     history({ error: { ...missing, code: 503, message: "no endpoints available" } }),
   )
   await page.reload()
-  await expect(panel).toContainText("The metrics store did not respond.")
+  await expect(panel).toContainText("The metrics store didn't respond.")
 
   await stubHistory(page, history({ items: [] }))
   await page.reload()

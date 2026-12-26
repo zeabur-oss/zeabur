@@ -2103,6 +2103,11 @@ fn scans(state: &mut State) {
         } else {
             "secrets"
         };
+        let tag = if container == "web" {
+            "1.4.2"
+        } else {
+            "2.11.0"
+        };
         from(
             json!({"apiVersion": format!("{group}/v1alpha1"), "kind": kind,
             "metadata": {"name": format!("replicaset-{of}-{container}"), "namespace": "shop",
@@ -2112,6 +2117,8 @@ fn scans(state: &mut State) {
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": of,
                     "uid": of, "controller": true}]},
             "report": {"updateTimestamp": "2026-10-26T03:12:00Z",
+                "registry": {"server": "ghcr.io"},
+                "artifact": {"repository": format!("example/shop-{container}"), "tag": tag},
                 "summary": {"criticalCount": critical, "highCount": high, "mediumCount": medium,
                     "lowCount": low, "unknownCount": unknown},
                 list: found}}),

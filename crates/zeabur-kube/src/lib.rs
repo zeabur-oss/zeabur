@@ -47,6 +47,7 @@ pub mod forward;
 pub mod gateway_class;
 pub mod helm_controller;
 pub mod kind_schema;
+mod listed;
 mod logs;
 #[cfg(feature = "memory")]
 pub mod memory;
@@ -72,6 +73,7 @@ pub use k8s_openapi;
     reason = "the generic read and write paths carry objects of any kind"
 )]
 pub use kube::api::DynamicObject;
+pub use listed::Listed;
 pub use logs::unavailable_log;
 pub use objects::{AccessRule, AccessRules, ResourceRef, ServedResource};
 pub use port::{

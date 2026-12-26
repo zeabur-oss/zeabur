@@ -174,10 +174,10 @@ test("a restored database says who still reads the original only once that is kn
   const read = await open({
     json: { items: [{ kind: "Deployment", name: "importer" }], errors: [] },
   })
-  await expect(read).toContainText("Reading mysql: importer")
+  await expect(read).toContainText("Services that can be switched from mysql: importer")
 
   const none = await open({ json: { items: [], errors: [] } })
-  await expect(none.getByRole("button", { name: "Point services here" })).toBeVisible()
+  await expect(none.getByRole("button", { name: "Switch services to this database" })).toBeVisible()
   await expect(none).not.toContainText("No service that uses")
 
   const refused = await open({ status: 403, json: { title: "Forbidden", status: 403 } })
