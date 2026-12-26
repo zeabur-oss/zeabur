@@ -494,7 +494,7 @@ fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
         .collect();
     let route_rules = http_route_rules(&name, &hostnames, rules, &|b| {
         page_refs.contains(&b)
-            || !zeabur_model::http_route::local_service(b, meta.namespace.as_deref())
+            || !zeabur_model::http_route::is_local_service(b, meta.namespace.as_deref())
     });
     let mut backends: Vec<String> = route_rules.iter().map(|r| r.service.clone()).collect();
     backends.sort();

@@ -31,6 +31,7 @@ const rule = (more: Partial<Schemas.ScalingRule> = {}): Schemas.ScalingRule => (
   minimum: 1,
   maximum: 8,
   triggers: [triggerOf(nine), queue],
+  queue: true,
   state: "active",
   ...more,
 })
