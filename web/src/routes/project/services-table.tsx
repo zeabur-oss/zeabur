@@ -1,17 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
-import CaretUpIcon from "~icons/ph/caret-up"
-import CaretUpDownIcon from "~icons/ph/caret-up-down"
 import DatabaseIcon from "~icons/ph/database"
 
 import { usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { DatabaseState } from "@/components/databases"
 import { NothingFound } from "@/components/empty-page"
-import DotsIcon from "~icons/ph/dots-three"
-import { ServiceMenus, useServiceMenu } from "@/components/service-menu"
+import { SortHeading } from "@/components/sort-heading"
+import { ServiceMenuButton, ServiceMenus, useServiceMenu } from "@/components/service-menu"
 import { useServiceSelection } from "@/components/service-selection"
 
 import { ServiceStatus, useStatusWord } from "@/components/status"
@@ -411,24 +408,14 @@ function SortHead({
   const active = sort === by
   // The order shown, which aria-sort states (https://www.w3.org/TR/wai-aria-1.2/#aria-sort).
   const descending = isNumberSort(sort) !== reversed
-  const SortIcon = active ? (descending ? CaretDownIcon : CaretUpIcon) : CaretUpDownIcon
   return (
-    <th
-      className={cn(
-        "px-3 py-2 text-left type-meta font-medium whitespace-nowrap text-muted-foreground shadow-rule",
-        className,
-      )}
-      aria-sort={active ? (descending ? "descending" : "ascending") : undefined}
-    >
-      <button
-        type="button"
-        onClick={() => set({ sort: by, desc: active && !reversed ? true : undefined })}
-        className="inline-flex items-center gap-1 rounded hover:text-foreground"
-      >
-        {label}
-        <SortIcon className={cn("size-3", !active && "opacity-40")} aria-hidden="true" />
-      </button>
-    </th>
+    <SortHeading
+      active={active}
+      descending={descending}
+      label={label}
+      className={className}
+      onSort={() => set({ sort: by, desc: active && !reversed ? true : undefined })}
+    />
   )
 }
 
@@ -544,7 +531,6 @@ function ServiceLine({
   selection: ReturnType<typeof useServiceSelection>
   children: ReactNode
 }) {
-  const t = useT()
   const row = selection.row(service)
   const menu = useServiceMenu(row.target)
   return (
@@ -571,16 +557,7 @@ function ServiceLine({
       {children}
       <DomainCell hosts={domainsOf(data, service).map((d) => d.host)} />
       <td className="pr-2">
-        <Button
-          className="relative"
-          variant="ghost"
-          size="icon-sm"
-          aria-haspopup="menu"
-          aria-label={t("notify.more", serviceTitle(service))}
-          onClick={menu.button}
-        >
-          <DotsIcon aria-hidden="true" />
-        </Button>
+        <ServiceMenuButton name={serviceTitle(service)} onClick={menu.button} />
       </td>
     </tr>
   )
@@ -626,7 +603,9 @@ function DatabaseLine({
         link={databaseLink(project, database)}
         title={database.name}
         icon={
-          <DatabaseIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+          <span className="grid size-5 shrink-0 place-items-center">
+            <DatabaseIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+          </span>
         }
       >
         {storeTitle(database)}

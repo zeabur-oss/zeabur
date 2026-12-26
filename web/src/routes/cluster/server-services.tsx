@@ -1,40 +1,36 @@
-// The services that run on one server, those of the projects first.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
-
+import CubeIcon from "~icons/ph/cube"
+import CpuIcon from "~icons/ph/cpu"
+import GearSixIcon from "~icons/ph/gear-six"
 import { isUnread, type Schemas } from "@/api/client"
 import { nodeServicesQuery } from "@/api/node-services"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
-import { useT } from "@/i18n"
-import type { Translate } from "@/i18n"
-import { memoryOf } from "@/lib/amount"
+import { SortHeading } from "@/components/sort-heading"
+import { ServiceMenus, ServiceMenuButton, useServiceMenu } from "@/components/service-menu"
+import { useServiceSelection } from "@/components/service-selection"
+import { useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
-import { unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
+import { serverRows, sortedRows, type ServerColumn, type ServerRow } from "@/model/node-services"
+import type { MenuService } from "@/model/service-actions"
 import { Section } from "@/routes/cluster/section"
 import { NotMeasured } from "@/routes/cluster/server-parts"
-
-type NodeService = Schemas.NodeService
-
-const ROWS_SHOWN = 12
-const COLUMNS = "@lg:grid-cols-server-services"
-
-const keyOf = ({ workload: w }: NodeService) => `${w.namespace}/${w.kind}/${w.name}`
+import { RestartProjects } from "@/routes/cluster/restart-projects"
 
 function scanNote(t: Translate, scan: Schemas.NodeServices["podScan"]) {
   if (scan === "unreadable") return t("server.services.ownProjects")
   if (scan === "partial") return t("server.services.partial")
 }
 
-export function RunningServices({ server }: { server: string }) {
+export function RunningServices({ node }: { node: Schemas.NodeView }) {
   const t = useT()
-  const read = useQuery(nodeServicesQuery(server))
+  const read = useQuery(nodeServicesQuery(node.name))
+  const [restart, setRestart] = useState<MenuService[]>()
   return (
     <Section
       id="server-services"
@@ -46,110 +42,198 @@ export function RunningServices({ server }: { server: string }) {
       ) : isUnread(read) ? (
         <Problem error={read.error} />
       ) : (
-        <Services data={read.data} />
+        <ServiceMenus restartProjects={setRestart}>
+          <Services rows={serverRows(t, read.data, node.usage)} />
+          <UnreadKinds errors={read.data.errors} />
+        </ServiceMenus>
       )}
+      {restart ? <RestartProjects services={restart} close={() => setRestart(undefined)} /> : null}
     </Section>
   )
 }
 
-function Services({ data }: { data: Schemas.NodeServices }) {
+function Services({ rows }: { rows: ServerRow[] }) {
   const t = useT()
-  const projects = data.items.filter((item) => item.project)
-  const others = data.items.filter((item) => !item.project)
+  const [{ column, descending }, sort] = useState<{ column: ServerColumn; descending: boolean }>({
+    column: "memory",
+    descending: true,
+  })
+  const list = sortedRows(rows, column, descending)
+  const services = list.flatMap((r) => r.item?.actions ?? [])
+  const selection = useServiceSelection(services, services)
+  const head = (by: ServerColumn, label: string, className: string) => (
+    <SortHeading
+      active={column === by}
+      descending={descending}
+      label={label}
+      className={className}
+      onSort={() => sort({ column: by, descending: column === by ? !descending : by !== "name" })}
+    />
+  )
   return (
-    <div className="@container flex flex-col gap-3">
-      <Sheet>
-        {projects.length > 0 ? (
-          <>
-            <ColumnNames className={cn("hidden @lg:grid", COLUMNS)}>
-              <span>{t("projectChanges.service")}</span>
-              <span>{t("projects.adopted")}</span>
-              <span>{t("cluster.pods")}</span>
-              <span className="text-right">{t("resources.memory")}</span>
-            </ColumnNames>
-            <FoldedRows items={projects} limit={ROWS_SHOWN} keyOf={keyOf}>
-              {(item) => <ServiceRow item={item} />}
-            </FoldedRows>
-          </>
-        ) : (
-          <p className="px-5 py-4 type-body text-secondary">
-            {t(unusable(data.errors).length > 0 ? "projects.partlyRead" : "server.services.none")}
-          </p>
-        )}
-        <OtherServices items={others} />
-      </Sheet>
-      <UnreadKinds errors={data.errors} />
+    <div className="flex flex-col gap-3" onKeyDown={selection.keys}>
+      <div className="max-h-frame overflow-auto rounded-xl border bg-card">
+        <table aria-label={t("server.services")} className="w-full table-fixed text-sm">
+          <thead className="sticky top-0 z-10 bg-card">
+            <tr>
+              {head("name", t("projectChanges.service"), "pl-3 sm:pl-5")}
+              <th className="w-1/5 px-3 text-left type-meta font-medium text-muted-foreground shadow-rule max-lg:hidden">
+                {t("projects.adopted")}
+              </th>
+              {head("replicas", t("cluster.pods"), "w-24 text-right max-sm:hidden")}
+              {head("cpu", t("resources.cpu"), "w-16 px-1 text-right sm:w-28 sm:px-3")}
+              {head("memory", t("resources.memory"), "w-24 px-1 text-right sm:w-32 sm:px-3")}
+              <th className="w-10 shadow-rule sm:w-12" aria-label={t("service.more")} />
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {list.map((row) => (
+              <Line key={row.key} row={row} selection={selection} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {selection.bar}
     </div>
   )
 }
 
-/** What the cluster itself needs, closed until someone asks. */
-function OtherServices({ items }: { items: NodeService[] }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  if (items.length === 0) return null
-  return (
-    <>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex h-11 w-full items-center gap-2 px-5 focus-inset type-body text-secondary hover:bg-v2-surface-hover hover:text-main"
-      >
-        <CaretDownIcon className={cn("size-3.5", open && "rotate-180")} aria-hidden="true" />
-        {t("server.services.others", items.length)}
-      </button>
-      {open ? (
-        <ul className="divide-y divide-v2-border">
-          {items.map((item) => (
-            <li key={keyOf(item)}>
-              <ServiceRow item={item} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </>
-  )
+function Line({
+  row,
+  selection,
+}: {
+  row: ServerRow
+  selection: ReturnType<typeof useServiceSelection>
+}) {
+  const { item, name } = row
+  const project = item?.workload.namespace
+  const service = item?.actions
+  if (!service)
+    return (
+      <tr>
+        <td className="py-3 pr-1 pl-3 sm:pl-5">
+          <div className="flex items-center gap-2 font-medium">
+            <OtherIcon row={row} />
+            {row.key === "components" ? (
+              <Link to="/cluster/components" className="hover:underline">
+                {name}
+              </Link>
+            ) : (
+              <div className="min-w-0" translate={item ? "no" : undefined}>
+                <span className="block truncate">{name}</span>
+                {project ? <ProjectBelow name={project} /> : null}
+              </div>
+            )}
+          </div>
+        </td>
+        <td className="px-3 text-secondary max-lg:hidden">{project ?? "—"}</td>
+        <Values row={row} />
+        <td />
+      </tr>
+    )
+  return <ServiceLine row={row} service={service} selected={selection.row(service)} />
 }
 
-function ServiceRow({ item }: { item: NodeService }) {
-  const t = useT()
-  const { memory } = useQuantityFormat()
-  const { workload, service, project, replicas, total } = item
-  const used = item.usage ? memoryOf(item.usage) : undefined
+function ServiceLine({
+  row,
+  service,
+  selected,
+}: {
+  row: ServerRow
+  service: Schemas.NodeServiceActions
+  selected: ReturnType<ReturnType<typeof useServiceSelection>["row"]>
+}) {
+  const menu = useServiceMenu(selected.target)
+  const { name, namespace: project } = service
   return (
-    <div
+    <tr
+      {...menu.handlers}
+      aria-selected={selected.checked}
       className={cn(
-        "relative grid grid-cols-server-services-narrow items-center gap-x-6 px-5 py-3 type-body transition-colors hover:bg-table-row-hover",
-        COLUMNS,
+        "group/row relative",
+        selected.checked ? "bg-(--brand-soft)" : "hover:bg-hover",
       )}
     >
-      {project && service ? (
-        <Link
-          {...serviceLink(workload.namespace, service)}
-          className="truncate font-medium text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
-          translate="no"
-        >
-          {workload.name}
-        </Link>
-      ) : (
-        <span className="truncate font-medium text-main" translate="no">
-          {workload.name}
-        </span>
-      )}
-      <span className="truncate text-secondary @max-lg:row-start-2" translate="no">
-        {workload.namespace}
-      </span>
-      <span className="text-main tabular-nums @max-lg:col-start-2 @max-lg:row-start-2 @max-lg:text-right @max-lg:text-secondary">
-        <span aria-hidden="true">
-          <span className="@lg:hidden">{t("cluster.pods")} </span>
-          {replicas === total ? replicas : t("server.replicasOf", replicas, total)}
-        </span>
-        <span className="sr-only">{t("server.replicasHere", replicas, total)}</span>
-      </span>
-      <span className="text-right text-main tabular-nums @max-lg:col-start-2 @max-lg:row-start-1">
-        {used === undefined ? <NotMeasured /> : memory(used)}
-      </span>
-    </div>
+      <td className="py-3 pr-1 pl-3 sm:pl-5">
+        <div className="flex items-center gap-2">
+          {selected.icon}
+          <div className="min-w-0 font-medium">
+            <Link
+              {...serviceLink(project, service)}
+              translate="no"
+              title={name}
+              onClick={selected.click}
+              className="block truncate after:absolute after:inset-0 hover:underline"
+            >
+              {name}
+            </Link>
+            <ProjectBelow name={project} />
+          </div>
+        </div>
+      </td>
+      <td className="truncate px-3 text-secondary max-lg:hidden" translate="no">
+        {project}
+      </td>
+      <Values row={row} />
+      <td className="pr-1 sm:pr-2">
+        <ServiceMenuButton name={name} onClick={menu.button} />
+      </td>
+    </tr>
+  )
+}
+
+function ProjectBelow({ name }: { name: string }) {
+  return (
+    <span translate="no" className="block truncate type-meta font-normal text-secondary lg:hidden">
+      {name}
+    </span>
+  )
+}
+
+function OtherIcon({ row }: { row: ServerRow }) {
+  const Icon = row.item ? GearSixIcon : row.key === "components" ? CubeIcon : CpuIcon
+  return (
+    <span className="grid size-5 shrink-0 place-items-center text-secondary">
+      <Icon aria-hidden="true" className="size-3.5" />
+    </span>
+  )
+}
+
+function Values({ row: { item, cpu, memory } }: { row: ServerRow }) {
+  const t = useT()
+  const format = useQuantityFormat()
+  return (
+    <>
+      <td className="px-3 text-right tabular-nums max-sm:hidden">
+        {item ? (
+          <>
+            <span aria-hidden="true">
+              {item.replicas === item.total
+                ? item.replicas
+                : t("server.replicasOf", item.replicas, item.total)}
+            </span>
+            <span className="sr-only">{t("server.replicasHere", item.replicas, item.total)}</span>
+          </>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td className="px-1 text-right tabular-nums sm:px-3">
+        {cpu === undefined ? (
+          <NotMeasured />
+        ) : (
+          <>
+            <span className="sm:hidden">{format.coresExact(cpu)}</span>
+            <span className="max-sm:hidden">{format.cpu(cpu)}</span>
+          </>
+        )}
+      </td>
+      <td className="px-1 text-right tabular-nums sm:px-3">
+        {memory === undefined ? <NotMeasured /> : format.memory(memory)}
+        {item?.nearLimit ? (
+          <span className="block type-meta text-warn-strong">{t("server.services.close")}</span>
+        ) : null}
+      </td>
+    </>
   )
 }

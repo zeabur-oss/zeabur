@@ -11,9 +11,15 @@ Go to **Cluster** → **Overview** → **Servers** to see how each server is and
 
 The percentages are what the server uses now, measured by metrics-server. Without it, CPU and memory show what replicas reserve instead, marked as reserved. Disk use comes from the metrics store. A dash means that the figure could not be read.
 
-Select a server to open its page. It starts with what is wrong with the server and how full it is. **Running services** lists the services with replicas there: `1 / 3` means that one of three replicas is on this server. What the cluster itself needs is under **services outside projects**. If your permissions don't cover the whole cluster, the page lists only the projects you can open.
+Open a server and look under **Running services** to find what uses the most memory. Only services you can read are listed. In the replica column, `1 / 3` means one of three replicas runs here.
 
-**Memory by part** splits the machine's memory into **System** (the operating system, the kubelet, and the container runtime), **Zeabur OSS components** (replicas outside projects), **Services** (replicas in projects), and **Not in use**. **Reserved** is the CPU and memory that replicas on the server set aside; new replicas are placed only where enough is left to reserve. When the kubelet reports memory pressure, the server shows **Out of memory**, and the kubelet stops replicas to free memory.
+1. The list starts with the highest memory use. Select **CPU**, **Replicas**, or the service heading to sort by that column. Select it again to reverse the order. **Close to the limit** means a replica here uses at least 90% of its memory limit.
+2. Select **⋯**, right-click, or press and hold a service to view logs, check usage, or **Change resource limits**. With the keyboard, focus its name and press **Shift + F10**.
+3. To restart services across projects, check their boxes and select **Restart** at the bottom. Review which services may stop briefly. A restart includes replicas on other servers. If it stops partway through, check which services didn’t restart. If anything changed, review the remaining services again.
+
+Select **Zeabur components** to open the cluster’s components. **System** is the server’s usage minus the services and components. A dash means a reading needed for that column is missing. Without metrics-server, you can still see the services.
+
+**Reserved** is the CPU and memory that replicas on the server set aside; new replicas are placed only where enough is left to reserve. When the kubelet reports memory pressure, the server shows **Out of memory**, and the kubelet stops replicas to free memory.
 
 ## Before you begin
 

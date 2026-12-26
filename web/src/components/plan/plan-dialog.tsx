@@ -31,7 +31,7 @@ import type { PlanAsk } from "@/components/plan/planner"
 import type { Open } from "@/components/plan/shell"
 import { DescribeYaml } from "@/components/describe-yaml"
 import { plannedObjects } from "@/components/plan/planned-objects"
-import { DataLosses, PlanPreview } from "@/components/plan/preview"
+import { DataLosses, losesData, PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { deletesService } from "@/model/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
@@ -39,7 +39,6 @@ import { changedSince, type Reviewed } from "@/components/plan/replan"
 import { RefusedAgain, UncertainNow } from "@/components/plan/stopped"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Card } from "@zeabur-oss/design-system/components/card"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
@@ -70,7 +69,7 @@ import { portName } from "@/model/public-ports"
 import { projectDeletionOf } from "@/model/project-deletion"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
-import { GroupRow } from "@/components/group"
+import { SummaryRows } from "@/components/plan/summary-rows"
 
 /** A sentence, and the full names behind its "and N more". */
 interface Said {
@@ -81,6 +80,7 @@ interface Said {
 }
 
 interface PlanProps {
+  pending?: ReactNode
   open: Open
   onClose: () => void
   /** After the apply starts; `onClose` when left out. */
@@ -94,15 +94,15 @@ interface PlanProps {
 function sayPlan(
   t: Translate,
   ask: PlanAsk,
-  plan: Schemas.Plan,
+  plan: Schemas.PlanResponse,
   { podsOf, mountsOf, startOf }: ReturnType<typeof useServicesNow>,
 ) {
   const description = describe(t, ask, plan, podsOf, mountsOf, startOf)
   const deletion = projectDeletionOf(plan.warnings)
   const intro = ask.summary?.rows
-    ? ask.summary.lines.join(t("common.gap"))
+    ? (ask.summary.intro?.(plan.preview) ?? ask.summary.lines.join(t("common.gap")))
     : deletion && t("deletion.intro")
-  if (!intro) return { description }
+  if (intro === undefined) return { description }
   const { action } = ask.summary ?? description
   const brief: Description = {
     lines: [],
@@ -150,14 +150,7 @@ const warnedClaims = ({ warnings }: Schemas.PlanResponse) =>
 function AskedRows({ ask, plan }: { ask: PlanAsk; plan: Schemas.PlanResponse }) {
   const asked = ask.summary?.rows ?? []
   const rows = typeof asked === "function" ? (plan.preview ? asked(plan.preview) : []) : asked
-  if (rows.length === 0) return null
-  return (
-    <Card variant="list">
-      {rows.map(({ title, hint }) => (
-        <GroupRow key={title} title={title} sub={hint} />
-      ))}
-    </Card>
-  )
+  return <SummaryRows rows={rows} />
 }
 
 function PlanSays({
@@ -320,7 +313,7 @@ function usePlan(props: PlanProps, bare = false) {
         cancel={cancel}
         light={light}
         description={description}
-        brief={!!intro}
+        brief={intro !== undefined}
       />
       <PlanOptions asked={asked} props={props} deletion={deletion} />
       {plan.data ? confirmation.field(plan.data) : null}
@@ -335,7 +328,17 @@ function usePlan(props: PlanProps, bare = false) {
       onClick={confirm}
     />
   )
-  return { immediate, compact: light || !!intro, title, intro, cancel, conclusion, content, action }
+  return {
+    immediate,
+    checking: !!props.pending && !plan.isError && !ready,
+    compact: light || intro !== undefined,
+    title,
+    intro,
+    cancel,
+    conclusion,
+    content,
+    action,
+  }
 }
 
 function PlanOptions({
@@ -428,10 +431,6 @@ function ReviewBody({
     />
   )
 }
-
-/** Whether the plan loses data that is more than scratch space. */
-const losesData = ({ preview }: Schemas.PlanResponse) =>
-  preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
 
 /** Whether it loses data and the ask, with a summary of its own, has no tick for it. */
 const losesUnsaid = (ask: PlanAsk, plan?: Schemas.PlanResponse) =>
@@ -560,8 +559,9 @@ function useImmediateRestart(
 
 export function PlanDialog(props: PlanProps) {
   const t = useT()
-  const { immediate, compact, title, intro, cancel, conclusion, content, action } = usePlan(props)
-  if (immediate) return null
+  const { immediate, checking, compact, title, intro, cancel, conclusion, content, action } =
+    usePlan(props)
+  if (checking || immediate) return props.pending ?? null
   const { first } = props.open.ask
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>

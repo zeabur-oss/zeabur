@@ -6,7 +6,12 @@ import { toast } from "sonner"
 import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useDraft } from "@/components/plan/draft"
 import { afterOf, fallback, next, type After, type Open } from "@/components/plan/shell"
-import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
+import {
+  RestartPending,
+  PlanDialogPending,
+  PlanStepPending,
+  usePreloadPlan,
+} from "@/components/plan/pending"
 import type { Summary } from "@/components/plan/describe"
 import type { Reviewed } from "@/components/plan/replan"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
@@ -38,6 +43,8 @@ export interface PlanAsk {
   quiet?: boolean
   /** A single restart requested from the service list. */
   restartIfUninterrupted?: boolean
+  point?: { x: number; y: number }
+  project?: string
   /** Where the toast's View goes, when the changes do not say. */
   view?: string
   /** What the person ticks to confirm, in place of typing a name; `kept` when the data of the disks it
@@ -73,12 +80,12 @@ function useOpenPlan(project: string, after: After) {
   }, [])
   const show = (ask: PlanAsk, reviewed?: Reviewed, follows = after) => {
     setRefusal(undefined)
-    setOpen(next(project, ask, reviewed, follows))
+    setOpen(next(ask.project ?? project, ask, reviewed, follows))
   }
   const again = (ask: PlanAsk, reviewed?: Reviewed) => {
     const follows = open ? afterOf(open) : after
     if (mounted.current) show(ask, reviewed, follows)
-    else fallback.open(project, ask, reviewed, follows)
+    else fallback.open(ask.project ?? project, ask, reviewed, follows)
   }
   return { open, setOpen, refusal, setRefusal, show, again }
 }
@@ -103,10 +110,18 @@ export function usePlanner(
     show(ask, undefined, follows)
     return false
   }
+  const pending = open?.ask.restartIfUninterrupted ? (
+    <RestartPending point={open.ask.point} />
+  ) : null
   const dialog = open ? (
-    <Suspense fallback={<PlanDialogPending title={open.ask.title} onClose={() => setOpen(null)} />}>
+    <Suspense
+      fallback={
+        pending ?? <PlanDialogPending title={open.ask.title} onClose={() => setOpen(null)} />
+      }
+    >
       <PlanDialog
         key={open.attempt}
+        pending={pending}
         open={open}
         onClose={() => setOpen(null)}
         reopen={again}

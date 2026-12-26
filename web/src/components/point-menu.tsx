@@ -27,7 +27,7 @@ export interface Item {
   destructive?: boolean
   /** It opens a field that takes the keyboard. */
   takesFocus?: boolean
-  run: () => void
+  run: (event: MouseEvent) => void
 }
 
 /** Groups of items with a line between them; an empty group is left out. */
@@ -43,9 +43,9 @@ export function Items({ groups, onChoose }: { groups: Item[][]; onChoose?: (item
             disabled={!!item.reason}
             aria-label={item.label}
             aria-description={item.reason}
-            onClick={() => {
+            onClick={(event) => {
               onChoose?.(item)
-              item.run()
+              item.run(event)
             }}
           >
             <item.icon

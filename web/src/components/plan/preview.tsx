@@ -71,6 +71,10 @@ function Line({ health, children }: { health: Health; children: ReactNode }) {
   )
 }
 
+/** Whether the plan loses data that is more than scratch space. */
+export const losesData = ({ preview }: Schemas.PlanResponse) =>
+  preview?.dataLoss.some((loss) => loss.kind !== "emptyDir") ?? false
+
 /** The data the plan loses. */
 export function DataLosses({
   preview,

@@ -120,11 +120,13 @@ export interface Description {
 }
 
 export interface SummaryRow {
+  warn?: boolean
   title: string
   hint?: string
 }
 
 export interface Summary {
+  intro?: (preview: Schemas.Preview) => string
   lines: string[]
   action: string
   /** What happens, in rows that take the place of the plan's own list. */

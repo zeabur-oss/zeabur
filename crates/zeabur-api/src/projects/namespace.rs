@@ -112,7 +112,7 @@ pub struct ProjectNamespace {
 }
 
 /// Whether the Namespace holds the cluster's own components and not a team's services.
-pub(super) fn holds_components(settings: &Settings, namespace: &ObjectMeta) -> bool {
+pub(crate) fn holds_components(settings: &Settings, namespace: &ObjectMeta) -> bool {
     let name = namespace.name.as_deref().unwrap_or_default();
     never_a_project(name)
         || settings.own_namespaces().iter().any(|own| own == name)

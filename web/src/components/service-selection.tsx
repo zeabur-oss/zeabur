@@ -6,16 +6,19 @@ import { editing, rangeOf, toggled } from "@/components/row-selection"
 import { useServiceMenus } from "@/components/service-menu"
 import { ServiceIcon } from "@/components/service-icon"
 import { useT } from "@/i18n"
-import { serviceTitle, type Service } from "@/model/service"
+import { type MenuService as Service, restartable } from "@/model/service-actions"
+import { serviceTitle } from "@/model/service"
 
 export function useServiceSelection(services: Service[], matching: Service[], shown = matching) {
   const { change } = useServiceMenus()
   const [{ ids, anchor }, set] = useState<{ ids: string[]; anchor?: string }>({ ids: [] })
-  const visible = shown.map((s) => s.id)
+  const allowed = (s: Service) => ("canChange" in s ? s.canChange && restartable(s) : change)
+  const visible = shown.filter(allowed).map((s) => s.id)
   const selected = new Set(ids)
-  const chosen = change ? services.filter((s) => selected.has(s.id)) : []
+  const chosen = services.filter((s) => allowed(s) && selected.has(s.id))
   const clear = () => set({ ids: [] })
-  const all = () => set({ ids: [...new Set([...ids, ...matching.map((s) => s.id)])] })
+  const all = () =>
+    set({ ids: [...new Set([...ids, ...matching.filter(allowed).map((s) => s.id)])] })
   const toggle = (id: string, shift = false) => {
     if (shift && anchor && visible.includes(anchor)) {
       set({ ids: [...new Set([...ids, ...rangeOf(visible, anchor, id)])], anchor })
@@ -38,6 +41,7 @@ export function useServiceSelection(services: Service[], matching: Service[], sh
     return () => window.removeEventListener("keydown", escape)
   }, [active])
   const row = (service: Service) => {
+    const change = allowed(service)
     const id = service.id
     const checked = change && selected.has(id)
     const select = change && !checked ? () => toggle(id) : undefined
@@ -65,7 +69,12 @@ export function useServiceSelection(services: Service[], matching: Service[], sh
   return {
     row,
     keys: (e: React.KeyboardEvent) => {
-      if (change && !editing(e.target) && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+      if (
+        visible.length &&
+        !editing(e.target) &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "a"
+      ) {
         e.preventDefault()
         all()
       }
@@ -95,7 +104,7 @@ function SelectionIcon({
   choose: (shift: boolean) => void
 }) {
   const icon = <ServiceIcon service={service} size="sm" />
-  if (!change) return icon
+  if (!change) return <span className="grid size-5 shrink-0 place-items-center">{icon}</span>
   return (
     <span className="relative z-1 grid size-5 shrink-0 place-items-center">
       <span
@@ -139,7 +148,7 @@ function SelectionBar({
     .filter((a) => a.id === "move" || a.id === "restart")
     .reverse()
   return (
-    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-v2-border bg-card p-2 shadow-sm">
+    <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2 shadow-sm">
       <span role="status" className="px-1 text-sm font-medium">
         {t("serviceMenu.selected", chosen.length)} {hidden ? t("serviceMenu.hidden", hidden) : null}
       </span>

@@ -1,29 +1,41 @@
+import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { isTask, podRuns, type Service } from "@/model/service"
 
-export const restartable = (s: Service) => !isTask(s.kind) && s.replicas?.desired !== 0
+export type MenuService = Service | Schemas.NodeServiceActions
+
+export const restartable = (s: MenuService) => !isTask(s.kind) && s.replicas?.desired !== 0
 
 interface Rights {
   logs: boolean
-  change?: string
-  terminal?: string
+  change: boolean
+  terminal: boolean
 }
 
 export function serviceActions(
   t: Translate,
-  services: Service[],
+  services: MenuService[],
   rights: Rights,
   table: boolean,
   group?: string,
 ) {
   const single = group === undefined && services.length === 1 ? services[0] : undefined
-  const writable = !rights.change
+  const server = services[0] && "canChange" in services[0]
   const actions: {
-    id: "logs" | "usage" | "terminal" | "restart" | "move" | "rename" | "yaml" | "tab" | "select"
+    id:
+      | "logs"
+      | "usage"
+      | "terminal"
+      | "restart"
+      | "limits"
+      | "move"
+      | "rename"
+      | "yaml"
+      | "tab"
+      | "select"
     section: "view" | "change" | "open"
     label: string
     fits: boolean
-    reason?: string
   }[] = [
     { id: "logs", section: "view", label: t("components.logs"), fits: !!single && rights.logs },
     { id: "usage", section: "view", label: t("serviceMenu.usage"), fits: !!single },
@@ -31,43 +43,49 @@ export function serviceActions(
       id: "terminal",
       section: "view",
       label: t("logs.openTerminal"),
-      fits: !!single && !isTask(single.kind) && single.pods.some(podRuns),
-      reason: rights.terminal,
+      fits:
+        rights.terminal &&
+        !!single &&
+        "pods" in single &&
+        !isTask(single.kind) &&
+        single.pods.some(podRuns),
     },
     {
       id: "restart",
       section: "change",
       label: t("ops.restart"),
-      fits: services.some(restartable),
-      reason: rights.change,
+      fits: rights.change && services.some(restartable),
+    },
+    {
+      id: "limits",
+      section: "change",
+      label: t("server.services.limits"),
+      fits: !!server && !!single && rights.change && single.kind !== "Job",
     },
     {
       id: "move",
       section: "change",
       label: t("serviceMenu.move"),
-      fits: group === undefined,
-      reason: rights.change,
+      fits: !server && rights.change && group === undefined,
     },
     {
       id: "rename",
       section: "change",
       label: t("serviceMenu.rename"),
-      fits: !!group,
-      reason: rights.change,
+      fits: rights.change && !!group,
     },
     {
       id: "yaml",
       section: "change",
       label: t("gap.editYaml"),
-      fits: !!single,
-      reason: rights.change,
+      fits: !server && rights.change && !!single,
     },
     { id: "tab", section: "open", label: t("serviceMenu.tab"), fits: !!single },
     {
       id: "select",
       section: "open",
       label: t("serviceMenu.select"),
-      fits: !!single && table && writable,
+      fits: !!single && table && rights.change,
     },
   ]
   return actions.filter((a) => a.fits)

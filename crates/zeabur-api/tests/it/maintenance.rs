@@ -447,6 +447,94 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_replica_at_its_limit_marks_the_service_even_when_the_other_is_idle() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces
+                .push(serde_json::from_value(json!({"metadata":{"name":"kube-system"}})).unwrap());
+            let mut dns = pod("dns", None);
+            dns.metadata.namespace = Some("kube-system".to_owned());
+            s.objects.insert(
+                "kube-system".to_owned(),
+                NamespaceObjects {
+                    namespace: "kube-system".to_owned(),
+                    pods: vec![dns],
+                    ..NamespaceObjects::default()
+                },
+            );
+            let shop = s.objects.get_mut("shop").unwrap();
+            shop.pods = ["web-1", "web-2"]
+                .map(|name| {
+                    let mut replica = pod(name, Some("ReplicaSet"));
+                    let container = replica
+                        .spec
+                        .as_mut()
+                        .unwrap()
+                        .containers
+                        .first_mut()
+                        .unwrap();
+                    container.resources =
+                        Some(serde_json::from_value(json!({"limits":{"memory":"100Mi"}})).unwrap());
+                    replica
+                })
+                .to_vec();
+            s.served.push(ServedResource::readable(
+                "metrics.k8s.io",
+                "v1beta1",
+                "pods",
+                "PodMetrics",
+                true,
+            ));
+            for (namespace, name, usage) in [
+                ("shop", "web-1", json!({"cpu":"20m","memory":"90Mi"})),
+                ("shop", "web-2", json!({"cpu":"5m","memory":"2Mi"})),
+                ("kube-system", "dns", json!({"memory":"4Mi"})),
+            ] {
+                s.dynamic.push(
+                    serde_json::from_value(json!({
+                        "apiVersion":"metrics.k8s.io/v1beta1","kind":"PodMetrics",
+                        "metadata":{"namespace":namespace,"name":name},
+                        "containers":[{"name":"main","usage":usage}]
+                    }))
+                    .unwrap(),
+                );
+            }
+        });
+        let body = services(&app(&cluster), "vps-3").await;
+        let rows = body.get("items").and_then(Value::as_array).unwrap();
+        let find = |namespace: &str| {
+            rows.iter()
+                .find(|row| {
+                    row.pointer("/workload/namespace").and_then(Value::as_str) == Some(namespace)
+                })
+                .unwrap()
+        };
+        let web = find("shop");
+        assert_eq!(web.get("nearLimit"), Some(&json!(true)));
+        assert_eq!(
+            web.get("usage"),
+            Some(&json!({"cpu":"25m","memory":"92Mi","pods":"2"}))
+        );
+        let dns = find("kube-system");
+        assert_eq!(dns.get("component"), Some(&json!(true)));
+        assert_eq!(dns.get("usage"), Some(&json!({"memory":"4Mi","pods":"1"})));
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|m| m.metadata.name.as_deref() != Some("web-1"));
+        });
+        let body = services(&app(&cluster), "vps-3").await;
+        let web = body
+            .get("items")
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .find(|row| row.pointer("/workload/namespace") == Some(&json!("shop")))
+            .unwrap();
+        assert!(web.get("usage").is_none());
+        assert_eq!(web.get("nearLimit"), Some(&json!(false)));
+    }
+
+    #[tokio::test]
     async fn a_nodes_services_count_their_replicas_here_and_everywhere() {
         let cluster = cluster();
         cluster.update(|s| {
@@ -509,8 +597,20 @@ mod tests {
         let items = body["items"].as_array().unwrap();
         assert!(!items.is_empty(), "{body}");
         assert!(
-            items.iter().all(|i| i["workload"]["namespace"] == "shop"),
+            items
+                .iter()
+                .all(|i| i.pointer("/workload/namespace") == Some(&json!("shop"))),
             "{body}"
+        );
+        cluster.update(|s| s.forbidden_resources.clear());
+        let body = services(&app(&cluster), "vps-3").await;
+        assert_eq!(body.get("podScan"), Some(&json!("unreadable")));
+        assert!(
+            body.get("items")
+                .and_then(Value::as_array)
+                .unwrap()
+                .iter()
+                .all(|i| i.pointer("/workload/namespace") == Some(&json!("shop")))
         );
     }
 

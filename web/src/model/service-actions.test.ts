@@ -7,7 +7,7 @@ import { service, pod } from "@/test/fixtures"
 const t = translator(en)
 const web = service({ pods: [pod()] })
 const task = service({ kind: "CronJob" })
-const rights = { logs: true }
+const rights = { logs: true, change: true, terminal: true }
 
 test("jobs can move but have no restart or terminal", () => {
   const ids = serviceActions(t, [task], rights, true).map((a) => a.id)
@@ -15,16 +15,14 @@ test("jobs can move but have no restart or terminal", () => {
   expect(ids).not.toContain("restart")
   expect(ids).not.toContain("terminal")
 })
-test("a viewer sees why changes are closed", () => {
-  const actions = serviceActions(
-    t,
-    [web],
-    { logs: false, change: "read only", terminal: "no shell" },
-    true,
-  )
+test("a viewer sees only available actions", () => {
+  const actions = serviceActions(t, [web], { logs: false, change: false, terminal: false }, true)
   const item = (id: string) => actions.find((a) => a.id === id)
-  expect(item("restart")?.reason).toBe("read only")
-  expect(item("terminal")?.reason).toBe("no shell")
+  expect(serviceActions(t, [web], { ...rights, change: false }, false, "shop")).toEqual([])
+  expect(item("restart")).toBeUndefined()
+  expect(item("terminal")).toBeUndefined()
+  expect(item("move")).toBeUndefined()
+  expect(item("yaml")).toBeUndefined()
   expect(item("usage")).toBeDefined()
   expect(item("logs")).toBeUndefined()
   expect(item("select")).toBeUndefined()

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 import type { Schemas } from "../../src/api/client"
-import { change } from "../api"
+import { change, hold } from "../api"
 import { expect, test } from "../fixtures"
 
 const shop = "/projects/shop?view=list"
@@ -15,7 +15,10 @@ test("right click and the keyboard open service actions", async ({ page }) => {
   await web.click({ button: "right" })
   await expect(item(page, "View usage")).toBeVisible()
   await page.keyboard.press("Escape")
+  await web.focus()
+  await page.setViewportSize({ width: 390, height: 844 })
   await web.press("Shift+F10")
+  await expect(page.getByRole("menu")).toBeInViewport({ ratio: 0.99 })
   await item(page, "Select").press("Enter")
   await expect(check(page, "web")).toBeChecked()
   await page.keyboard.press("Escape")
@@ -58,7 +61,7 @@ test("one restart skips the scheduled job and writes both other services", async
   await page.keyboard.press("Escape")
   await link(page, "web").click({ button: "right" })
   await item(page, "Restart").click()
-  const review = page.getByRole("dialog", { name: "Restart services" })
+  const review = page.getByRole("dialog", { name: "Restart 2 services" })
   await expect(review).toContainText("redis may be down")
   await expect(review).toContainText("one at a time for web")
   await expect(review).toContainText("Skipping nightly-report")
@@ -73,7 +76,9 @@ test("view only has no selection", async ({ page }) => {
   await change(page, "getProjectNamespace", ["shop"], (now) => ({ ...now, readOnly: true }))
   await page.goto(shop)
   await link(page, "web").click({ button: "right" })
-  await expect(item(page, "Restart")).toBeDisabled()
+  await expect(item(page, "View usage")).toBeVisible()
+  for (const name of ["Restart", "Move to group", "Edit YAML", "Open terminal"])
+    await expect(item(page, name)).toHaveCount(0)
   await expect(item(page, "Select")).toHaveCount(0)
   await expect(table(page).getByRole("checkbox")).toHaveCount(0)
 })
@@ -83,10 +88,34 @@ test("a rolling restart goes ahead and an interruption waits for confirmation", 
 }) => {
   await page.goto(shop)
   await link(page, "web").click({ button: "right" })
+  let release!: () => void
+  await hold(
+    page,
+    "planProject",
+    ["shop", { changes: [] }],
+    new Promise<void>((resolve) => {
+      release = resolve
+    }),
+  )
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[role="dialog"]')) document.body.dataset.dialog = "opened"
+    }).observe(document.body, { childList: true, subtree: true })
+  })
   const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
-  await item(page, "Restart").click()
+  const restart = item(page, "Restart")
+  await restart.click({ trial: true })
+  const before = await restart.boundingBox()
+  await restart.click()
+  const pending = page.getByRole("status").filter({ hasText: "Checking changes" })
+  await expect(pending).toBeVisible()
+  const after = await pending.boundingBox()
+  if (!before || !after) throw new Error("Missing feedback")
+  expect(Math.abs(before.y + before.height / 2 - after.y - after.height / 2)).toBeLessThan(3)
+  release()
   const body = (await (await applied).json()) as Schemas.ApplyResponse
   expect(body.applied.map((a) => a.target.name)).toEqual(["web"])
+  expect(await page.locator("body").getAttribute("data-dialog")).toBeNull()
   await link(page, "redis").click({ button: "right" })
   await item(page, "Restart").click()
   await expect(page.getByRole("dialog", { name: "Restart redis" })).toContainText(

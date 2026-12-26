@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { diskShare, memoryParts, memoryPressure, memoryUsed } from "@/model/node-health"
+import { diskShare, memoryPressure, memoryUsed } from "@/model/node-health"
 import { databaseFill, missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
@@ -96,22 +96,8 @@ describe("a volume's fill", () => {
   })
 })
 
-describe("memory split", () => {
-  const node = {
-    memory: {
-      systemBytes: GiB,
-      componentsBytes: 2 * GiB,
-      servicesBytes: 3 * GiB,
-      freeBytes: 2 * GiB,
-    },
-    conditions: [{ type: "MemoryPressure", status: "True" }],
-  } as Schemas.NodeView
-
-  test("is system, components, services and free, in that order", () => {
-    expect(memoryParts(node)).toEqual([GiB, 2 * GiB, 3 * GiB, 2 * GiB])
-    expect(memoryParts({ ...node, memory: undefined })).toBeUndefined()
-  })
-
+describe("memory pressure", () => {
+  const node = { conditions: [{ type: "MemoryPressure", status: "True" }] } as Schemas.NodeView
   test("pressure is the kubelet's condition when it is True", () => {
     expect(memoryPressure(node)).toBe(true)
     expect(

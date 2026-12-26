@@ -1546,7 +1546,6 @@ fn state() -> State {
             ),
             usage("vps-1", "1420m", "1730Mi"),
             usage("vps-2", "860m", "3900Mi"),
-            usage("vps-3", "1240m", "4600Mi"),
             from(json!({
                 "apiVersion": "apps/v1", "kind": "Deployment",
                 "metadata": {"name": "reloader", "namespace": "reloader",
@@ -3189,7 +3188,11 @@ fn pod_metrics(pods: &[DemoPod]) -> Vec<DynamicObject> {
             let (cpu_share, memory_share) = shares(pod);
             let mut noise = Noise::new(&format!("live:{}", pod.name));
             let cpu = cpu_request * cpu_share * noise.next().mul_add(0.6, 0.7);
-            let memory = memory_limit * memory_share * noise.next().mul_add(0.04, 0.95);
+            let memory = if pod.name == "api-5f6b7-q8r1s" {
+                240.0 * MIB
+            } else {
+                memory_limit * memory_share * noise.next().mul_add(0.04, 0.95)
+            };
             let mut containers = vec![json!({"name": pod.app, "usage": {
                 "cpu": format!("{:.0}n", cpu * 1e6),
                 "memory": format!("{:.0}Ki", memory / 1024.0)
@@ -3930,7 +3933,26 @@ fn place(pods: &mut [Pod]) {
         let Some(spec) = pod.spec.as_mut() else {
             continue;
         };
-        spec.node_name = Some(if i % 3 == 2 { "vps-3" } else { "vps-1" }.to_owned());
+        let on_second = matches!(
+            pod.metadata.name.as_deref(),
+            Some(
+                "web-7c9d8-fghij"
+                    | "api-5f6b7-q8r1s"
+                    | "redis-0"
+                    | "dashboard-7d4c9-000x"
+                    | "ingest-7d4c9-020x"
+                    | "collector-7d4c9-010x"
+                    | "enricher-7d4c9-030x"
+            )
+        );
+        let node = if on_second {
+            "vps-2"
+        } else if i % 3 == 2 {
+            "vps-3"
+        } else {
+            "vps-1"
+        };
+        spec.node_name = Some(node.to_owned());
         let app = pod
             .metadata
             .labels
@@ -3941,8 +3963,9 @@ fn place(pods: &mut [Pod]) {
         if let (Some((cpu, memory)), Some(container)) =
             (requests(&app), spec.containers.first_mut())
         {
+            let limit = if app == "api" { "256Mi" } else { "1Gi" };
             container.resources = Some(from(
-                json!({"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": "1Gi"}}),
+                json!({"requests": {"cpu": cpu, "memory": memory}, "limits": {"memory": limit}}),
             ));
         }
     }
@@ -4424,6 +4447,11 @@ fn maintenance(s: &mut State) {
                 "state": {"running": {}}}]}
         })));
     }
+    s.dynamic.push(from(json!({
+        "apiVersion":"metrics.k8s.io/v1beta1", "kind":"PodMetrics",
+        "metadata":{"namespace":"kube-system","name":"svclb-traefik-4e1f2a9c-m3q8d"},
+        "containers":[{"name":"lb-tcp-80","usage":{"cpu":"80m","memory":"170Mi"}}]
+    })));
     s.namespaces
         .push(from(json!({"metadata": {"name": "zeabur"}})));
     s.objects.insert(
