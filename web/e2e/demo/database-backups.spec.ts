@@ -108,7 +108,7 @@ test("a backup elsewhere or of an unknown place says so and is not offered", asy
     page.getByRole("main").getByRole("listitem").filter({ hasText: text })
   await expect(row("s3://old-bucket/pg")).toContainText("earlier storage location")
   await expect(row("s3://old-bucket/pg").getByRole("button")).toHaveCount(0)
-  await expect(row("Oct 24")).toContainText("Nothing records where this backup is stored")
+  await expect(row("Oct 24")).toContainText("The backup settings changed after this backup")
   await expect(row("Oct 24").getByRole("button")).toHaveCount(0)
 })
 
