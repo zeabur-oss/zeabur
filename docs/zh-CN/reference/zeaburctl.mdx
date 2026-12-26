@@ -230,7 +230,7 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 
 选择由哪个模型为没有 Dockerfile 的项目编写 Dockerfile，以及哪些项目可以使用。需要 Zeabur Builder 0.4 或更高版本。
 
-请将示例中的 `MODEL` 换成模型名称，并把 API 密钥保存到 `~/ai-builder-key` 文件。也可以用 `--key-file -` 通过管道传入密钥。请把密钥放在应用文件夹外，以免运行 `zeaburctl up` 时一起上传。
+请将示例中的 `MODEL` 换成模型名称，并把 API 密钥保存到 `~/ai-builder-key` 文件。也可以用 `--key-file -` 从标准输入读取密钥。请把密钥放在应用文件夹外，以免运行 `zeaburctl up` 时一起上传。
 
 ```sh
 zeaburctl ai-builder get
@@ -247,12 +247,12 @@ zeaburctl ai-builder remove
 - 列出的项目全都存入新密钥后，AI 构建才会改用新密钥。如果在那之前中断，会继续使用原来的设置。请运行 `get`，解决问题或不列出那个项目，再试一次。
 - 更换密钥期间开始的 AI 构建可能会失败，遇到时请重新构建。
 - 如果没能删除密钥，命令会列出项目名和密钥名，退出码为 `2`。
-- 如果设置已保存，但结果指出某个项目还有不再使用的密钥，或仍然开启，请再运行一次 `set --apply`，不用加 `--key-file`。添加项目、更换提供商或地址，或项目里没有密钥时，才需要再次提供密钥。
+- 如果设置已保存，但结果指出某个项目还有不再使用的密钥，或仍然开启，请再运行一次 `set --apply`，不用加 `--key-file`。添加项目、更换服务商或地址，或项目里没有密钥时，才需要再次提供密钥。
 - `remove` 会列出移除后无法构建的服务，以及无法完整检查的项目。AI 构建移除后，Zeabur 开源版才会删除项目里的密钥。如果还有密钥留着，请再运行一次 `remove --apply`。
 
 ### 接管 Helm 保留的设置
 
-升级到 Zeabur Builder 0.4 后，如果 `get` 仍显示由 Helm 管理，请将发行名称和命名空间填入 `helm get manifest RELEASE -n NAMESPACE` 并运行。确认清单中已经没有名为 `agent` 的 `ClusterBuilder`，也没有其他工具管理它，再移除 Helm 的注解和标签。
+升级到 Zeabur Builder 0.4 后，如果 `get` 仍显示由 Helm 管理，请将 release 名称和命名空间填入 `helm get manifest RELEASE -n NAMESPACE` 并运行。确认清单中已经没有名为 `agent` 的 `ClusterBuilder`，也没有其他工具管理它，再移除 Helm 的注解和标签。
 
 ```sh
 kubectl annotate clusterbuilder agent meta.helm.sh/release-name- meta.helm.sh/release-namespace- helm.sh/resource-policy-

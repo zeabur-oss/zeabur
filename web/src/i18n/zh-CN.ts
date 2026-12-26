@@ -5033,10 +5033,10 @@ export const zhCN: Messages = {
   "aiBuilder.planFailed.setUp": (project) =>
     `Railpack 无法判断如何构建这份代码。让${latinStart(project)}${project}${latinEnd(project)}项目使用 AI 后，AI 可以写一份 Dockerfile，也可以自行添加。`,
   "aiBuilder.planFailed.ask": (project) =>
-    `Railpack 无法判断如何构建这份代码。在里面添加 Dockerfile，或请管理员让${latinStart(project)}${project}${latinEnd(project)}项目使用 AI。`,
+    `Railpack 无法判断如何构建这份代码。请自行添加 Dockerfile，或请管理员让${latinStart(project)}${project}${latinEnd(project)}项目使用 AI。`,
   "aiBuilder.write.title": (service) => `让 AI 写 ${service} 的 Dockerfile`,
   "aiBuilder.write.reads": (provider, service) =>
-    `${provider}${latinEnd(provider)}会读取 ${service} 的代码，写出 Dockerfile 并尝试构建。`,
+    `${provider}${latinEnd(provider)}会读取 ${service} 的代码，写出 Dockerfile，然后开始构建。`,
   "aiBuilder.write.once": "成功后会沿用同一份 Dockerfile，之后推送代码不会再使用 AI。",
   "aiBuilder.write.action": "用 AI 构建",
   "aiBuilder.refused.why": (provider, project) =>

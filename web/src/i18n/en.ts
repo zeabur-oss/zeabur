@@ -5512,7 +5512,7 @@ export const en = {
   "aiBuilder.dropped": "The key is deleted. Dockerfiles already written stay in use.",
   "aiBuilder.projectsHint":
     "Developers in these projects use the key's quota and can read the key. Create a separate key with a spending limit, and replace it when somebody leaves.",
-  "aiBuilder.sends": (provider: string) => `The code goes to ${provider} when AI builds it.`,
+  "aiBuilder.sends": (provider: string) => `The code goes to ${provider} when you build with AI.`,
   "aiBuilder.address": "API address",
   "aiBuilder.addressHint": "Only for a connection through a proxy or gateway.",
   "aiBuilder.addressBad":
@@ -5570,10 +5570,10 @@ export const en = {
   "aiBuilder.planFailed.setUp": (project: string) =>
     `Railpack can't tell how to build this code. AI can write a Dockerfile once ${project} can use it, or add one yourself.`,
   "aiBuilder.planFailed.ask": (project: string) =>
-    `Railpack can't tell how to build this code. Add a Dockerfile to it, or ask an administrator to let ${project} use AI.`,
+    `Railpack can't tell how to build this code. Add a Dockerfile yourself, or ask an administrator to let ${project} use AI.`,
   "aiBuilder.write.title": (service: string) => `Let AI write the Dockerfile for ${service}`,
   "aiBuilder.write.reads": (provider: string, service: string) =>
-    `${provider} reads the code of ${service}, writes a Dockerfile and tries to build it.`,
+    `${provider} reads the code of ${service} and writes a Dockerfile, which is then built.`,
   "aiBuilder.write.once":
     "Once it works, later builds use the same Dockerfile, and pushing code doesn't use AI again.",
   "aiBuilder.write.action": "Build with AI",

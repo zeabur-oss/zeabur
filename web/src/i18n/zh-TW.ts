@@ -5048,10 +5048,10 @@ export const zhTW: Messages = {
   "aiBuilder.planFailed.setUp": (project) =>
     `Railpack 無法判斷如何建置這份程式碼。讓${latinStart(project)}${project}${latinEnd(project)}專案使用 AI 後，AI 可以寫一份 Dockerfile，也可以自行加入。`,
   "aiBuilder.planFailed.ask": (project) =>
-    `Railpack 無法判斷如何建置這份程式碼。在裡面加入 Dockerfile，或請管理員讓${latinStart(project)}${project}${latinEnd(project)}專案使用 AI。`,
+    `Railpack 無法判斷如何建置這份程式碼。請自行加入 Dockerfile，或請管理員讓${latinStart(project)}${project}${latinEnd(project)}專案使用 AI。`,
   "aiBuilder.write.title": (service) => `讓 AI 寫 ${service} 的 Dockerfile`,
   "aiBuilder.write.reads": (provider, service) =>
-    `${provider}${latinEnd(provider)}會讀取 ${service} 的程式碼，寫出 Dockerfile 並試著建置。`,
+    `${provider}${latinEnd(provider)}會讀取 ${service} 的程式碼，寫出 Dockerfile，接著開始建置。`,
   "aiBuilder.write.once": "成功後會沿用同一份 Dockerfile，之後推送程式碼不會再使用 AI。",
   "aiBuilder.write.action": "用 AI 建置",
   "aiBuilder.refused.why": (provider, project) =>
