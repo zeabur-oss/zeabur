@@ -363,6 +363,7 @@ test("a stale drawer shows both copy counts and keeps the typed one for review",
   expect(saved.ok()).toBe(true)
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
   await expect(drawer).toContainText("The settings changed while you were editing.")
+  await expect(drawer).toContainText("Nothing was saved. Your changes are still here.")
   await expect(copies).toHaveValue("2")
   // The default class changed too, but not in this drawer.
   await expect(drawer.getByRole("term").filter({ hasText: /^(Now|Your value)$/ })).toHaveText([

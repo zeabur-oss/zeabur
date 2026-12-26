@@ -1,10 +1,8 @@
 // What a person must know or decide about a component's plan before it goes on.
-import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
-import { reading, type Schemas } from "@/api/client"
-import { componentPlanQuery } from "@/api/queries"
+import type { Schemas } from "@/api/client"
 import { Problem } from "@/components/problem"
 import { DocsLink } from "@/components/docs-link"
 import { Entry, Sheet } from "@/components/section"
@@ -14,7 +12,8 @@ import { serviceLink } from "@/lib/place"
 import { differences, valueIn } from "@/model/component-settings"
 import { inputWords } from "@/model/inputs"
 import { failuresOf, givenLayer, mainRows, otherRows, type Values } from "@/model/component-plan"
-import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { cn } from "@/lib/utils"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 /** The logs of a component's workload, or of the Job that installs it. */
 export function LogsLink({ workload }: { workload: Schemas.ObjectReference }) {
@@ -101,44 +100,25 @@ function causeOf(t: Translate, { component, chart, message }: Schemas.ComponentS
     : { title: t("components.stepFailed", component), body: message }
 }
 
-/** Read without the draft so that the plan shows what the cluster holds. */
+/** The settings that somebody else changed meanwhile. */
 export function ChangedSettings({
-  id,
   base,
+  current: { data, error },
   draft,
-  review,
+  saved,
 }: {
-  id: string
   base: Schemas.ComponentPlan
+  /** The plan without the draft, so that it shows what the cluster holds. */
+  current: { data?: Schemas.ComponentPlan; error: Error | null }
   draft: Values
-  review: (plan: Schemas.ComponentPlan) => void
+  /** A step was written before the refusal. */
+  saved: boolean
 }) {
   const t = useT()
-  const query = useQuery({
-    ...componentPlanQuery(id, { action: "install" }),
-    staleTime: 0,
-    refetchOnWindowFocus: false,
-  })
-  const result = reading(query)
-  const error = result.state === "failed" ? result.error : null
-  const data = result.state === "known" ? result.data : undefined
   return (
     <Sheet>
-      <Entry
-        health="warn"
-        title={t("sentence.problem.summary.componentSettingsChanged")}
-        action={
-          error ? (
-            <Button size="sm" onClick={() => void query.refetch()}>
-              {t("common.retry")}
-            </Button>
-          ) : (
-            <Button size="sm" loading={!data} disabled={!data} onClick={() => data && review(data)}>
-              {t("components.keepChanges")}
-            </Button>
-          )
-        }
-      >
+      <Entry health="warn" title={t("sentence.problem.summary.componentSettingsChanged")}>
+        {saved ? null : <p className="text-pretty text-secondary">{t("components.notSaved")}</p>}
         {error ? <Problem error={error} /> : null}
       </Entry>
       {data?.releases.map((release) => {
@@ -184,15 +164,18 @@ function SettingValues({
       const fallback = release.inline ? row?.input.schema.default : valueIn(release.catalog, path)
       return set === undefined ? fallback : set
     }
+    const now = show(release.layer)
+    const own = show(draft)
+    const single = typeof now !== "object" && typeof own !== "object"
     const edited = differences(valueIn(before, path), valueIn(draft, path)).length > 0
     return (
       <div key={key} className="flex flex-col gap-2 px-5 py-4 type-body">
         <p className="break-words text-main">
           {multiple ? `${release.release}${t("common.sep")}${label}` : label}
         </p>
-        <dl className="grid gap-2 sm:grid-cols-2">
-          <SettingValue label={t("components.conflictNow")} value={show(release.layer)} />
-          {edited ? <SettingValue label={t("components.yourValue")} value={show(draft)} /> : null}
+        <dl className={cn("grid gap-2", single ? "grid-cols-2" : "sm:grid-cols-2")}>
+          <SettingValue label={t("components.conflictNow")} value={now} />
+          {edited ? <SettingValue label={t("components.yourValue")} value={own} /> : null}
         </dl>
       </div>
     )

@@ -20,6 +20,8 @@ export interface Install {
   /** The plan as last read. */
   plan?: Schemas.ComponentPlan
   running: boolean
+  /** A step of this run was written. */
+  wrote?: boolean
   error?: Error
 }
 
@@ -68,7 +70,7 @@ async function run({ id, action, values, takeOver }: Job, reviewed: Schemas.Comp
         ? (await applyComponent(id, { ...request, ...reviewedStep(reviewed, due) })).plan
         : await read()
       request.settingsVersions = settingsVersions(plan)
-      update(id, { plan, error: undefined })
+      update(id, { plan, error: undefined, ...(due && { wrote: true }) })
       if (stopped(plan)) break
       await sleep(POLL_MS)
     }

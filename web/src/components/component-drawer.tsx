@@ -222,7 +222,7 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
   return {
     job,
     plan,
-    changed: changedBase(base, error),
+    changed: useChanged(id, changedBase(base, error), job),
     review,
     next: plan && nextOf(plan, installed, attemptOf(plan, draft, install)),
     focus,
@@ -236,6 +236,17 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
     tried: Boolean(checked ?? installed?.installation),
     error,
   }
+}
+
+/** The settings the person edited, and what the cluster holds since somebody else changed them. */
+function useChanged(id: string, base: Plan | undefined, job: Install | undefined) {
+  const current = useQuery({
+    ...componentPlanQuery(id, { action: "install" }),
+    enabled: base !== undefined,
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  })
+  return base && { base, current, saved: Boolean(job?.wrote) }
 }
 
 /** What this tab last installed or removed, and its install if that was the last. */
@@ -402,21 +413,13 @@ function InPlace({
 
 /** What is wrong, under way or to decide; nothing for a component that is fine. */
 function Standing({
-  entry: { component, installed },
-  install: { job, plan, error, changed, draft, review },
+  entry: { installed },
+  install: { job, plan, error, changed, draft },
 }: {
   entry: ComponentEntry
   install: Installing
 }) {
-  if (changed)
-    return (
-      <ChangedSettings
-        id={component.id}
-        base={changed}
-        draft={draft}
-        review={(current) => review(current, keepEdits(changed, draft, current))}
-      />
-    )
+  if (changed) return <ChangedSettings {...changed} draft={draft} />
   return (
     <>
       {error ? <Problem error={error} /> : null}
@@ -599,13 +602,39 @@ type FooterProps = {
 
 function Footer(props: FooterProps) {
   const { job } = props.install
-  if (props.install.changed) return null
+  if (props.install.changed)
+    return <KeepChanges {...props.install} changed={props.install.changed} />
   if (job?.running) return <Running action={job.action} />
   return (
     <>
       <RemoveOrNote {...props} />
       <NextStep {...props} />
     </>
+  )
+}
+
+function KeepChanges({
+  changed: { base, current },
+  draft,
+  review,
+}: Pick<Installing, "draft" | "review"> & { changed: NonNullable<Installing["changed"]> }) {
+  const t = useT()
+  const { data, isFetching, isError, refetch } = current
+  if (isError)
+    return (
+      <Button size="sm" loading={isFetching} onClick={() => void refetch()}>
+        {t("common.retry")}
+      </Button>
+    )
+  return (
+    <Button
+      size="sm"
+      loading={isFetching}
+      disabled={isFetching || !data}
+      onClick={() => data && review(data, keepEdits(base, draft, data))}
+    >
+      {t("components.keepChanges")}
+    </Button>
   )
 }
 

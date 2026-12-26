@@ -2025,6 +2025,7 @@ export const en = {
   "components.conflictOptional":
     "Updating applies the Zeabur OSS settings. The component keeps working without the update.",
   "components.keepChanges": "Review with my changes",
+  "components.notSaved": "Nothing was saved. Your changes are still here.",
   "components.yourValue": "Your value",
   "components.conflictNow": "Now",
   "components.conflictZeabur": "After",
