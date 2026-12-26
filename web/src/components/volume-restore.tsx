@@ -119,6 +119,14 @@ function stepsOf(t: Translate, service: string | undefined) {
   }
 }
 
+/** Each stored backup, with why one in another place cannot be restored. */
+const momentsOf = (t: Translate, snapshots: Schemas.VolumeSnapshot[]) =>
+  snapshots.map(({ id, takenAt, repository, elsewhere }) => ({
+    id,
+    at: takenAt,
+    refused: elsewhere ? t("restore.volume.elsewhere", repository.replace(/^s3:/, "")) : undefined,
+  }))
+
 function VolumeRestore({
   project,
   service,
@@ -157,13 +165,7 @@ function VolumeRestore({
       <RestoreForm
         project={project}
         name={service?.name ?? claim}
-        moments={stored.snapshots.map((s) => ({
-          id: s.id,
-          at: s.takenAt,
-          refused: s.elsewhere
-            ? t("restore.volume.elsewhere", s.repository.replace(/^s3:/, ""))
-            : undefined,
-        }))}
+        moments={momentsOf(t, stored.snapshots)}
         over={over && { understood: t("restore.understood", over.name), held }}
         note={() => (over ? t("restore.volume.clearsNow") : undefined)}
         newName={{
