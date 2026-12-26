@@ -6,6 +6,7 @@ mod tests {
 
     use axum::http::StatusCode;
     use serde_json::{Value, json};
+    use zeabur_kube::k8s_openapi::api::core::v1::Pod;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, NamespaceObjects, ServedResource};
 
@@ -276,17 +277,23 @@ mod tests {
             let mut run = pod("shop", ("Job", "nightly-1"), "vps-3");
             run["spec"]["tolerations"] =
                 json!([{"operator": "Exists", "effect": "NoExecute", "tolerationSeconds": 30}]);
-            shop.pods.push(read(run));
+            shop.pods.push(on_local_disk(run));
         })
     }
 
     #[tokio::test]
     async fn a_running_job_stands_for_its_cron_job() {
-        let now = get(&app(&with_nightly())).await;
+        let cluster = with_nightly();
+        add_local_disk(&cluster);
+        let app = app(&cluster);
+        let now = get(&app).await;
         let services = now["services"].as_array().unwrap();
         let nightly = service("CronJob", "nightly");
         let listed = services.iter().find(|s| s["workload"] == nightly).unwrap();
         assert_eq!(listed["here"], true);
+
+        let left_out = plan(&app, json!({"type": "chosen", "services": []})).await;
+        assert_eq!(left_out["stranded"], json!([nightly]));
     }
 
     #[tokio::test]
@@ -338,12 +345,26 @@ mod tests {
     /// The same as [`cluster`], with a volume of the database orders that only vps-3 has.
     fn with_local_disk() -> MemoryCluster {
         let cluster = cluster_with(|shop| {
-            let mut orders = pod("shop", ("StatefulSet", "orders"), "vps-3");
-            orders["spec"]["volumes"] =
-                json!([{"name": "data", "persistentVolumeClaim": {"claimName": "data-orders-0"}}]);
             shop.pods.pop();
-            shop.pods.push(read(orders));
+            shop.pods.push(on_local_disk(pod(
+                "shop",
+                ("StatefulSet", "orders"),
+                "vps-3",
+            )));
         });
+        add_local_disk(&cluster);
+        cluster
+    }
+
+    /// `pod` with the disk of [`add_local_disk`].
+    fn on_local_disk(mut pod: Value) -> Pod {
+        pod["spec"]["volumes"] =
+            json!([{"name": "data", "persistentVolumeClaim": {"claimName": "data-orders-0"}}]);
+        read(pod)
+    }
+
+    /// A disk that only vps-3 has.
+    fn add_local_disk(cluster: &MemoryCluster) {
         cluster.update(|s| {
             s.served.push(ServedResource::readable(
                 "",
@@ -361,7 +382,6 @@ mod tests {
                 "status": {"phase": "Bound"}
             })));
         });
-        cluster
     }
 
     #[tokio::test]

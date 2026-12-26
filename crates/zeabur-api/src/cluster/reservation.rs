@@ -224,7 +224,8 @@ impl Tainted {
 /// What runs on the node, and the services of every project.
 struct Now {
     services: BTreeMap<NodeWorkload, Found>,
-    /// The database each workload of an operator belongs to.
+    /// The service of a workload that is not one itself: the database of an operator's workload,
+    /// the `CronJob` of a Job with a pod on the node.
     parents: BTreeMap<NodeWorkload, NodeWorkload>,
     projects: BTreeSet<String>,
     pods: Vec<Pod>,
@@ -250,34 +251,26 @@ impl Now {
             })
             .filter_map(|n| n.metadata.name)
             .collect();
-        let (services, parents) = sorted(workloads?, &projects);
+        let pods: Vec<Pod> = pods
+            .into_iter()
+            .filter(|p| runs(p) && !is_mirror(p))
+            .collect();
+        let (services, mut parents) = sorted(workloads?, &projects);
+        parents.extend(cron_jobs(cluster, &pods, &services).await?);
         Ok(Self {
             services,
             parents,
             projects,
-            pods: pods
-                .into_iter()
-                .filter(|p| runs(p) && !is_mirror(p))
-                .collect(),
+            pods,
         })
     }
 
     /// The services with a pod on the node.
-    async fn here(&self, cluster: &dyn Cluster) -> Result<BTreeSet<NodeWorkload>, ApiError> {
-        let cron_jobs: BTreeMap<_, _> = cron_jobs(cluster, &self.pods, &self.services)
-            .await?
-            .into_iter()
-            .collect();
-        self.pods
-            .iter()
-            .map(|pod| {
-                let service = self.service_of(pod)?;
-                Ok(cron_jobs.get(&service).cloned().unwrap_or(service))
-            })
-            .collect()
+    fn here(&self) -> Result<BTreeSet<NodeWorkload>, ApiError> {
+        self.pods.iter().map(|pod| self.service_of(pod)).collect()
     }
 
-    /// What `pod` runs for: the database, when an operator made its workload.
+    /// The service that `pod` runs for.
     fn service_of(&self, pod: &Pod) -> Result<NodeWorkload, ApiError> {
         let workload = workload_of(pod)?;
         Ok(self.parents.get(&workload).cloned().unwrap_or(workload))
@@ -489,7 +482,7 @@ pub(crate) async fn get(
     let cluster = cluster.as_ref();
     let Tainted { taints, own, .. } = Tainted::read(cluster, &name).await?;
     let now = Now::read(cluster, &name).await?;
-    let here = now.here(cluster).await?;
+    let here = now.here()?;
     let reserved = with_reservation(&taints, &own, true);
     let others: Vec<&NodeTaint> = taints
         .iter()

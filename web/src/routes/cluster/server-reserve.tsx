@@ -47,13 +47,7 @@ export function ReserveDrawer({
   }
   if (asked)
     return (
-      <Review
-        node={name}
-        reserved={reserved}
-        request={asked}
-        onBack={() => setAsked(undefined)}
-        onClose={onClose}
-      />
+      <Review node={name} request={asked} onBack={() => setAsked(undefined)} onClose={onClose} />
     )
   const request = next()
   const review = () => setAsked(request)
@@ -96,14 +90,11 @@ function Chosen({
 
 function Review({
   node,
-  reserved,
   request,
   onBack,
   onClose,
 }: {
   node: string
-  /** The server is reserved already. */
-  reserved: boolean
   request: Schemas.ReservationRequest
   onBack: () => void
   onClose: () => void
@@ -146,9 +137,7 @@ function Review({
         ) : (
           <PlanDiffs
             writes={plan.data.writes}
-            describe={
-              <Consequences node={node} reserved={reserved} request={request} plan={plan.data} />
-            }
+            describe={<Consequences node={node} request={request} plan={plan.data} />}
           />
         )}
         {apply.isError ? <Problem error={apply.error} /> : null}
@@ -160,12 +149,10 @@ function Review({
 /** What happens to the services, the worst first. One that can't start again has only that row. */
 function Consequences({
   node,
-  reserved,
   request,
   plan: { replaced, stranded, stillAllowed, system },
 }: {
   node: string
-  reserved: boolean
   request: Schemas.ReservationRequest
   plan: Schemas.ReservationPlan
 }) {
@@ -192,7 +179,7 @@ function Consequences({
         title={(n) => t("reserve.strandedLater", n)}
         why={t("reserve.strandedLater.why", node)}
       />
-      {stranded || reserved ? null : (
+      {stranded ? null : (
         <Entry health="warn" title={t("reserve.disksUnread")}>
           <p className="text-pretty text-secondary">{t("reserve.disksUnread.why", node)}</p>
         </Entry>
@@ -201,7 +188,7 @@ function Consequences({
         warn
         services={names(back.filter((service) => !chosen.has(workloadKey(service.workload))))}
         title={(n) => t("reserve.leftOut", n)}
-        why={t(stranded ? "reserve.leftOut.why" : "reserve.leftOut.disks", node)}
+        why={t("reserve.leftOut.why", node)}
       />
       <Effect
         warn
