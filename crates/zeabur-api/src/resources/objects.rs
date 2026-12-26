@@ -580,12 +580,15 @@ pub(crate) async fn get(
         readiness,
         failed_condition,
         secret_data,
-        origin: ObjectReference::complete(
-            &reference.api_version(),
-            &reference.kind,
-            Some(&project),
-            &name,
-        ),
+        origin: ObjectReference {
+            uid: object.metadata.uid.clone(),
+            ..ObjectReference::complete(
+                &reference.api_version(),
+                &reference.kind,
+                Some(&project),
+                &name,
+            )
+        },
         provenance,
         can_edit,
         can_delete,

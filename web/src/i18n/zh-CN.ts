@@ -5063,6 +5063,9 @@ export const zhCN: Messages = {
   "sentence.problem.summary.podSecurity.reachesHost": (p) =>
     `${p.name} 的 YAML 里有 ${p.settings}，可以访问所在的服务器，“${p.profile === "restricted" ? "严格" : "兼容"}”不允许这样。`,
   "sentence.problem.podSecurity.fix.editYaml": () => "先在 YAML 里修改，再试一次。",
+  "sentence.problem.summary.delete.replaced": (p) =>
+    `原来的 ${p.name} 已经删除，现在的是同名的新对象。`,
+  "sentence.problem.delete.fix.replaced": () => "关闭这个窗口，先确认新的对象再决定要不要删除。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已经有名为 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "请刷新页面，此端口可能已经开放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>

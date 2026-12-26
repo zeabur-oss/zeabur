@@ -708,6 +708,7 @@ pub(crate) async fn remove(
         },
         name: backup,
         resource_version: None,
+        uid: None,
         owned: false,
         with: None,
     }])))

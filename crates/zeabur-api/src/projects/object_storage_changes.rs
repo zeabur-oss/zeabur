@@ -133,6 +133,7 @@ pub(crate) async fn delete_bucket(
         resource: resource(seaweedfs::BUCKETS.resource),
         name: object.name,
         resource_version: None,
+        uid: None,
         owned: false,
         with: None,
     }])))

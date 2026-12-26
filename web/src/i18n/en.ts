@@ -5585,6 +5585,10 @@ export const en = {
   "sentence.problem.summary.podSecurity.reachesHost": (p: P) =>
     `The YAML of ${p.name} has ${p.settings}, so it can access the server it runs on. ${p.profile === "restricted" ? "Strict" : "Compatible"} doesn't allow that.`,
   "sentence.problem.podSecurity.fix.editYaml": () => "Change it in the YAML, then try again.",
+  "sentence.problem.summary.delete.replaced": (p: P) =>
+    `${p.name} was deleted in the meantime, and a new one has its name.`,
+  "sentence.problem.delete.fix.replaced": () =>
+    "Close this and check the new one before you delete it.",
   "sentence.problem.summary.publicPort.alreadyPublic": (p: P) =>
     `A Service named ${p.name} already exists.`,
   "sentence.problem.publicPort.fix.alreadyPublic": () =>

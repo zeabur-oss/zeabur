@@ -5081,6 +5081,9 @@ export const zhTW: Messages = {
   "sentence.problem.summary.podSecurity.reachesHost": (p) =>
     `${p.name} 的 YAML 裡有 ${p.settings}，可以存取所在的伺服器，「${p.profile === "restricted" ? "嚴格" : "相容"}」不允許這樣。`,
   "sentence.problem.podSecurity.fix.editYaml": () => "先在 YAML 裡修改，再試一次。",
+  "sentence.problem.summary.delete.replaced": (p) =>
+    `原本的 ${p.name} 已經刪除，現在的是同名的新物件。`,
+  "sentence.problem.delete.fix.replaced": () => "關閉這個視窗，先確認新的物件再決定要不要刪除。",
   "sentence.problem.summary.publicPort.alreadyPublic": (p) => `已經有名為 ${p.name} 的 Service。`,
   "sentence.problem.publicPort.fix.alreadyPublic": () => "請重新整理頁面，此連接埠可能已經開放。",
   "sentence.problem.summary.publicPort.otherProtocolOpen": (p) =>
