@@ -150,7 +150,7 @@ impl ProjectCredential {
         }
     }
 
-    fn state(&self, settings: &AiBuilderSettings) -> AiState {
+    const fn state(&self, settings: &AiBuilderSettings) -> AiState {
         if settings.error.is_some() {
             return AiState::Unknown;
         }
@@ -495,7 +495,7 @@ pub enum AiIssue {
 impl AiIssue {
     /// A safe explanation for the caller.
     #[must_use]
-    pub fn message(self, lang: Lang) -> &'static str {
+    pub const fn message(self, lang: Lang) -> &'static str {
         let texts = match self {
             Self::ForeignSecret => [
                 "Zeabur doesn't manage the secret with this name. It was left unchanged.",
@@ -768,19 +768,21 @@ fn secret_write(project: &str, existing: Option<&ObjectMeta>, slot: Option<&str>
     };
     let shown = json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":SECRET,"namespace":project,"labels":{LABEL:"true"}},
         "stringData":{slot:FILLED_AT_APPLY}});
-    let write = match existing {
-        None => Write::Create {
+    let write = existing.map_or_else(
+        || Write::Create {
             body: shown.clone(),
         },
-        Some(meta) => patch(
-            meta,
-            vec![
-                json!({"op":"test","path":zeabur_plan::json::pointer(&["metadata", "labels", LABEL]),"value":"true"}),
-                json!({"op":"add","path":"/data","value":{}}),
-                json!({"op":"add","path":"/stringData","value":{slot:FILLED_AT_APPLY}}),
-            ],
-        ),
-    };
+        |meta| {
+            patch(
+                meta,
+                vec![
+                    json!({"op":"test","path":zeabur_plan::json::pointer(&["metadata", "labels", LABEL]),"value":"true"}),
+                    json!({"op":"add","path":"/data","value":{}}),
+                    json!({"op":"add","path":"/stringData","value":{slot:FILLED_AT_APPLY}}),
+                ],
+            )
+        },
+    );
     ClusterWrite::new(target, write, None, Some(&shown))
 }
 
