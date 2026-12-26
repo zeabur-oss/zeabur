@@ -1885,7 +1885,7 @@ export const zhCN: Messages = {
     "有些运行 Traefik 的服务器没有运行 CrowdSec 的日志读取程序，因此 CrowdSec 无法检查发往这些服务器的请求。",
   "crowdsec.notUnderstood": "CrowdSec 无法解析 Traefik 的访问日志",
   "crowdsec.notUnderstood.why": (n) =>
-    `CrowdSec 读取了 ${n} 行，但都无法解析，因此不会发现新的攻击。将 Traefik 访问日志的格式改为 JSON。`,
+    `CrowdSec 读取了 ${n} 行，但都无法解析，因此会漏掉新的攻击。请把 Traefik 访问日志的格式改为 JSON。`,
   "crowdsec.notUnderstood.docs": "如何修改日志格式",
   "crowdsec.notUnderstood.docsAnchor": "让-crowdsec-能解析访问日志",
   "crowdsec.notBlocking": "新的封禁不会生效",
