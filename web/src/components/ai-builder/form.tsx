@@ -281,7 +281,7 @@ function SignIn({ name, onUseKey }: { name: string; onUseKey: () => void }) {
   return (
     <div role="group" aria-label={t("aiBuilder.signIn")} className="flex flex-col gap-1.5">
       <span className="type-body font-medium text-main">{t("aiBuilder.signIn")}</span>
-      <Card>
+      <Card variant="list">
         <CardRow label={name} description={t("aiBuilder.identityHint")}>
           <Button type="button" variant="outline" size="sm" onClick={onUseKey}>
             {t("aiBuilder.useKey")}
