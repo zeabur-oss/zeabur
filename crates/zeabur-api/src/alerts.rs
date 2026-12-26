@@ -7,9 +7,10 @@
 //! the catalogue lets a namespace's admins read its report (a ClusterRole aggregated to `admin`)
 //! and nobody else unless an admin binds that role; `list policyreports.wgpolicyk8s.io` in the
 //! namespace is the permission. The service of an alert's pod is told by the pod's controller, and
-//! by the pod's name once it is gone; the metadata for both is read only when there are alerts. A
-//! refusal is `state: refused` with the rule in `unreadable`, an API that is not served is `state:
-//! not-installed`; neither is an error.
+//! by the pod's name once it is gone, which starts with the name of its ReplicaSet, Job or other
+//! maker. The metadata is read only when there are alerts, and that of the ReplicaSets only when a
+//! pod is gone. A refusal is `state: refused` with the rule in `unreadable`, an API that is not
+//! served is `state: not-installed`; neither is an error.
 
 use std::collections::BTreeMap;
 
@@ -22,7 +23,8 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Reading;
-use zeabur_modules::falco::{self, Alert};
+use zeabur_modules::falco::{self, Alert, Maker, MakerKind};
+use zeabur_modules::trivy_operator::REPLICA_SETS;
 
 use crate::AppState;
 use crate::error::{ApiError, Problems};
@@ -87,34 +89,27 @@ pub(crate) async fn read(
     })
 }
 
-/// The services of a namespace, to tell whose a pod is.
+/// What makes pods in a namespace, to tell whose a pod is.
 #[derive(Default)]
 struct Services {
-    workloads: Vec<WorkloadRef>,
-    /// The `CronJob` of each Job it made.
-    runs: BTreeMap<WorkloadRef, WorkloadRef>,
+    makers: Vec<Maker>,
     /// The controller of each pod that is there; `None` for a pod without one.
     pods: BTreeMap<String, Option<WorkloadRef>>,
 }
 
 impl Services {
-    fn add(&mut self, kind: WorkloadKind, name: String, controller: Option<WorkloadRef>) {
-        let workload = WorkloadRef { kind, name };
-        if let Some(controller) = controller {
-            self.runs.insert(workload.clone(), controller);
-        }
-        self.workloads.push(workload);
-    }
-
     /// The service of `pod`: by its controller, or by its name when it is gone.
-    fn of(&self, pod: &str) -> Option<WorkloadRef> {
-        let made_by = match self.pods.get(pod) {
-            Some(controller) => controller
-                .as_ref()
-                .filter(|controller| self.workloads.contains(controller))?,
-            None => falco::workload_of(pod, &self.workloads)?,
+    fn of(&self, pod: &str) -> Option<&WorkloadRef> {
+        let Some(controller) = self.pods.get(pod) else {
+            return falco::service_of(pod, &self.makers);
         };
-        Some(self.runs.get(made_by).unwrap_or(made_by).clone())
+        let controller = controller.as_ref()?;
+        self.makers
+            .iter()
+            .find(|maker| {
+                maker.kind == MakerKind::Workload(controller.kind) && maker.name == controller.name
+            })
+            .map(|maker| &maker.service)
     }
 }
 
@@ -136,6 +131,35 @@ fn controller(meta: &ObjectMeta) -> Option<WorkloadRef> {
     })
 }
 
+/// The metadata of the objects of each of `resources`, in `namespace` or in every one. One that
+/// could not be read is added to `errors`.
+async fn listed<K>(
+    cluster: &dyn Cluster,
+    namespace: Option<&str>,
+    resources: impl IntoIterator<Item = (K, ResourceRef)>,
+    errors: &mut Vec<Status>,
+) -> Result<Vec<(K, Vec<ObjectMeta>)>, ApiError> {
+    let read = async |(key, resource): (K, ResourceRef)| {
+        let listed = cluster.list_metadata(&resource, namespace).await;
+        (key, resource, listed)
+    };
+    let mut out = Vec::new();
+    for (key, resource, listed) in
+        futures_util::future::join_all(resources.into_iter().map(read)).await
+    {
+        match listed {
+            Ok(found) => out.push((key, found.unwrap_or_default())),
+            Err(error) => {
+                let refused = error
+                    .into_unreadable(resource.listed_in(namespace))
+                    .map_err(|e| ApiError::from(e.into_problem("services")))?;
+                errors.push(refused.into());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Names the service of each alert's pod, in `namespace` or in every one. A kind that could not be
 /// read is added to `errors`.
 pub(crate) async fn name_services(
@@ -146,50 +170,69 @@ pub(crate) async fn name_services(
     if alerts.items.iter().all(|alert| alert.pod.is_none()) {
         return Ok(());
     }
-    let read = async |kind: Option<WorkloadKind>| {
-        let resource = kind.map_or_else(
-            || ResourceRef::new("", "v1", "pods", "Pod"),
-            |kind| {
-                let (group, version) = kind.api_version().split_once('/').unwrap_or_default();
-                let plural = format!("{}s", kind.segment());
-                ResourceRef::new(group, version, &plural, kind.as_str())
-            },
-        );
-        let listed = cluster.list_metadata(&resource, namespace).await;
-        (kind, resource, listed)
-    };
-    let kinds = std::iter::once(None).chain(WorkloadKind::ALL.map(Some));
+    let workloads = WorkloadKind::ALL.map(|kind| {
+        let (group, version) = kind.api_version().split_once('/').unwrap_or_default();
+        let plural = format!("{}s", kind.segment());
+        let resource = ResourceRef::new(group, version, &plural, kind.as_str());
+        (Some(kind), resource)
+    });
+    let pods = (None, ResourceRef::new("", "v1", "pods", "Pod"));
+    let kinds = std::iter::once(pods).chain(workloads);
     let mut services: BTreeMap<String, Services> = BTreeMap::new();
-    for (kind, resource, listed) in futures_util::future::join_all(kinds.map(read)).await {
-        let found = match listed {
-            Ok(found) => found.unwrap_or_default(),
-            Err(error) => {
-                let refused = error
-                    .into_unreadable(resource.listed_in(namespace))
-                    .map_err(|e| ApiError::from(e.into_problem("services")))?;
-                alerts.errors.push(refused.into());
-                continue;
-            }
-        };
+    for (kind, found) in listed(cluster, namespace, kinds, &mut alerts.errors).await? {
         for meta in found {
             let controller = controller(&meta);
-            if let (Some(namespace), Some(name)) = (meta.namespace, meta.name) {
-                let known = services.entry(namespace).or_default();
-                match kind {
-                    Some(kind) => known.add(kind, name, controller),
-                    None => {
-                        known.pods.insert(name, controller);
-                    }
-                }
+            let (Some(namespace), Some(name)) = (meta.namespace, meta.name) else {
+                continue;
+            };
+            let known = services.entry(namespace).or_default();
+            if let Some(kind) = kind {
+                known.makers.push(Maker {
+                    kind: MakerKind::Workload(kind),
+                    service: controller.unwrap_or_else(|| WorkloadRef {
+                        kind,
+                        name: name.clone(),
+                    }),
+                    name,
+                });
+            } else {
+                known.pods.insert(name, controller);
             }
         }
     }
+
+    // A pod that is gone has the name of its ReplicaSet, which is there for longer.
+    let gone = alerts.items.iter().any(|alert| {
+        let known = alert.origin.namespace.as_ref();
+        let known = known.and_then(|namespace| services.get(namespace));
+        alert
+            .pod
+            .as_ref()
+            .is_some_and(|pod| known.is_some_and(|known| !known.pods.contains_key(pod)))
+    });
+    let replica_sets = gone.then(|| ((), REPLICA_SETS.resource()));
+    for ((), found) in listed(cluster, namespace, replica_sets, &mut alerts.errors).await? {
+        for meta in found {
+            let service = controller(&meta);
+            if let (Some(namespace), Some(name), Some(service)) =
+                (meta.namespace, meta.name, service)
+            {
+                services.entry(namespace).or_default().makers.push(Maker {
+                    kind: MakerKind::ReplicaSet,
+                    name,
+                    service,
+                });
+            }
+        }
+    }
+
     for alert in &mut alerts.items {
         let known = alert.origin.namespace.as_ref();
         let known = known.and_then(|namespace| services.get(namespace));
         alert.workload = known
             .zip(alert.pod.as_deref())
-            .and_then(|(known, pod)| known.of(pod));
+            .and_then(|(known, pod)| known.of(pod))
+            .cloned();
     }
     Ok(())
 }
