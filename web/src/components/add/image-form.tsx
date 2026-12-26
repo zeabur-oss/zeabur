@@ -181,7 +181,7 @@ function problemsOf({ service, extras, login, volume, badEnv, taken }: ImageFiel
     image,
     name: serviceNameProblem(service.name, taken),
     host: service.publicUrl ? hostProblem(service.host) : undefined,
-    port: early ? undefined : servedPortProblem(service.port, service.publicUrl),
+    port: early ? undefined : servedPortProblem(service.port, service.publicUrl, service.variables),
     env: badEnv.length > 0,
     mountPath: volume && !MOUNT_PATH.test(extras.mountPath.trim()),
     volumeSize: volume && parseQuantity(extras.volumeSize) === undefined,

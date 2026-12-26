@@ -1636,7 +1636,7 @@ export const zhTW: Messages = {
   "storage.problem.badSize": "輸入容量，例如 1 GiB。",
   "storage.problem.shrinks": "只能擴充，不能縮小。",
   "storage.problem.badName": "只能用小寫字母、數字和 -。",
-  "storage.problem.nameTaken": "另一個新磁碟已使用這個名稱。",
+  "storage.problem.nameTaken": "這個名稱已經用過了，請換一個。",
   "storage.problem.badClaimName": "只能用小寫字母、數字、- 和 .，最多 253 個字元。",
   "storage.problem.noClass": "選擇一個，否則磁碟會一直等待建立。",
   "storage.class": "儲存類別",
@@ -2267,6 +2267,7 @@ export const zhTW: Messages = {
   "projectSettings.unreadServices": "服務",
   "projectSettings.unreadDatabases": "資料庫",
   "projectSettings.unreadStores": "物件儲存",
+  "projectSettings.unreadScaling": "自動擴縮規則",
   "projectSettings.nothingToPause": "目前沒有可以暫停的服務",
   "projectSettings.pause": "暫停",
   "project.menu": "專案的其他操作",
@@ -2296,6 +2297,8 @@ export const zhTW: Messages = {
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍會照排程執行`,
   "pauseAll.scheduledHint": "要停止服務，到服務的「設定」暫停排程。",
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不會暫停`,
+  "pauseAll.scaled": (names) =>
+    `${names}${latinEnd(names)}的副本數由自動擴縮規則決定，無法在這裡暫停。`,
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暫停後會自動恢復。`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}會繼續執行`,
   "pauseAll.othersHint": "這類服務無法從這裡暫停。",
@@ -2659,6 +2662,8 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取伺服器，所以沒有和最大的伺服器比對建置上限。",
+  "warn.gatewaysUnknown":
+    "無法讀取 Gateway，請確認這個網域使用的 Gateway 有接聽程式（listener）可以接收它的流量。",
   "warn.networkPolicyUnknown":
     "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3042,7 +3047,7 @@ export const zhTW: Messages = {
   "vars.moveToSecret": "移到機密變數",
   "vars.moveBack": "移回服務",
   "vars.moveLead":
-    "值會存進機密變數，服務再從那裡讀取，只有能讀取機密變數的人看得到。變數的位置不變，所以服務整份讀取的設定檔或機密變數裡有同名的鍵時，仍然以這個變數為準。",
+    "服務會改從機密變數讀取這個值。和匯入的變數同名時，仍以這個變數為準。服務的舊版本還留著原本的值，如果是密碼，移動後請換成新密碼。",
   "vars.moveSecret": "機密變數",
   "vars.moveNew": "新的機密變數",
   "vars.moveNewName": "新機密變數的名稱",
@@ -3143,6 +3148,7 @@ export const zhTW: Messages = {
   "net.routeKind": "路由",
   "net.viaIngress": "Ingress（預設）",
   "net.viaGateway": (gateway, listener) => `Gateway ${gateway}，接聽程式（listener）${listener}`,
+  "net.gatewayMismatch": "選取的 Gateway 不支援這個網域。請改選其他 Gateway 或 Ingress。",
   "net.gatewayHttps": "HTTPS 憑證由 Gateway 的 listener 提供。",
   "diagnosis.evidence": "依據",
   "diagnosis.replica": "副本",
@@ -3902,6 +3908,9 @@ export const zhTW: Messages = {
   "add.problem.name.long": "最多 40 個字元。",
   "add.problem.name.taken": "這個專案已有物件使用這個名稱。",
   "add.problem.port.missing": "填入程式監聽的連接埠，或關閉「公開到網際網路」。",
+  "add.problem.port.mismatch": "PORT 和服務的連接埠不同，請把兩邊設成相同的數字。",
+  "add.problem.zeroReplicas":
+    "無法匯入副本數為 0 的服務。請先從檔案移除這個服務，或把副本數改成 1，匯入後再暫停。",
   "add.problem.port.invalid": "1 到 65535 之間的連接埠。",
   "add.problem.host.empty": "填入網域。",
   "add.problem.host.invalid": "網域名稱，例如 web.example.com。",
@@ -4307,6 +4316,10 @@ export const zhTW: Messages = {
   "connect.note.url": (secret, url, password) =>
     `密碼留在機密變數 ${secret}。服務啟動時，${url} 會從 ${password} 帶入密碼。`,
   "connect.taken": (name, service) => `${service} 已經有 ${name}。`,
+  "connect.override": (service, name, kind, source) =>
+    `${kind} ${source} 已設定 ${name}。連結後，${service} 會改用新值。`,
+  "connect.unknown": (service, kind, source) =>
+    `無法確認 ${service} 從${kind} ${source} 匯入了哪些變數。`,
   "connect.disconnect": "取消連結",
   "connect.actionsFor": (name) => `${name} 的動作`,
   "connect.disconnectTitle": (service, database) => `取消 ${service} 和 ${database} 的連結`,
@@ -5657,6 +5670,7 @@ export const zhTW: Messages = {
     `${service}${latinEnd(service)}會優先在${latinStart(servers)}${servers}${latinEnd(servers)}執行。`,
   "confirm.servers.labels": (labels) =>
     `有${latinStart(labels)}${labels}${latinEnd(labels)}標籤的伺服器`,
+  "scaling.automatic": "副本數由自動擴縮規則控制，服務之後可能會再次啟動。",
   "scaling.unread": "無法讀取自動擴縮規則，目前不能修改副本數。",
   "scaling.title": "依時段調整",
   "scaling.none": "例如上班時間多開幾個副本",
@@ -6507,6 +6521,9 @@ export const zhTW: Messages = {
   "sentence.files.secretReadOnly.fix": () => "在機密變數的編輯器裡修改。",
   "sentence.crowdsec.failed": (p) => `無法執行 CrowdSec 的指令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "確認 crowdsec 專案裡的 Pod 都在執行，再試一次。",
+  "sentence.databases.restoreSourceUnknown": () => "無法確認這個資料庫是從哪一份備份還原的。",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "請到原本的資料庫選擇備份，再還原到新的資料庫。",
   "sentence.databases.exportFailed": (p) => `無法開始匯出資料庫：${p.detail}`,
   "sentence.databases.exportFailed.fix": () => "確認資料庫在運作，再試一次。",
   "sentence.files.readOnly": (p) => `${p.path} 以唯讀掛載。`,

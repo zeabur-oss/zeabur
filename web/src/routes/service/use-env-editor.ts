@@ -13,7 +13,6 @@ import {
   parseDotenv,
   pasteInto,
   problemsOf,
-  removedFromEnv,
   rowsAfter,
   rowState,
   toDotenv,
@@ -36,33 +35,44 @@ const takenNames = (service: Service, databases: Database[]) =>
   )
 
 /** Removing a database's variable disconnects it, with the variable that needs it. */
-const disconnectsOf = (service: Service, rows: readonly EnvRow[], databases: Database[]) =>
-  service.containers.flatMap((c) =>
-    removedFromEnv(rows, c.name).flatMap((name) => {
-      const found = disconnection(name, c.env, databases)
-      return found ? [{ container: c.name, ...found }] : []
-    }),
-  )
+const disconnectsOf = (
+  service: Service,
+  edits: ReturnType<typeof changesOf>,
+  databases: Database[],
+) =>
+  edits.flatMap(({ container, changes }) => {
+    const env = service.containers.find((c) => c.name === container)?.env ?? []
+    return changes.flatMap(({ op, name }) => {
+      if (op !== "remove") return []
+      const found = disconnection(name, env, databases, changes)
+      return found ? [{ container, ...found }] : []
+    })
+  })
+
+/** The rows as `text` says. While a line can't be read, they stay as they were. */
+function readText(rows: EnvRow[], container: string, text?: string) {
+  if (text === undefined) return { unread: [], readable: true, effective: rows }
+  const parsed = parseDotenv(text)
+  const read = fromDotenv(rows, container, parsed)
+  return { unread: parsed.unread, readable: read !== undefined, effective: read ?? rows }
+}
 
 type Disconnect = ReturnType<typeof disconnectsOf>[number]
 
 function envChanges(
   service: Service,
-  rows: readonly EnvRow[],
+  edits: ReturnType<typeof changesOf>,
   disconnects: Disconnect[],
 ): Schemas.Change[] {
   const workload = { kind: service.kind, name: service.name }
-  const edits = changesOf(rows)
-  return service.containers.flatMap(({ name: container }): Schemas.Change[] => {
-    const mine = edits.find((c) => c.container === container)?.changes ?? []
+  return edits.map(({ container, changes: mine }): Schemas.Change => {
     const going = new Set(
       disconnects.filter((d) => d.container === container).flatMap((d) => d.names),
     )
     const extra = [...going]
       .filter((name) => !mine.some((edit) => edit.name === name))
       .map((name): Schemas.EnvEdit => ({ op: "remove", name }))
-    const changes = [...extra, ...mine]
-    return changes.length > 0 ? [{ op: "env", workload, container, changes }] : []
+    return { op: "env", workload, container, changes: [...extra, ...mine] }
   })
 }
 
@@ -109,6 +119,8 @@ export function useEnvEditor({
   const t = useT()
   const draft = useDraft()
   const [editing, setEditing] = useState<{ rows: EnvRow[]; text?: string }>()
+  const textRef = useRef<HTMLTextAreaElement>(null)
+  const [asText, setAsText] = useState(false)
   const [openId, setOpenId] = useState<string>()
   const nextId = useRef(0)
   const newId = () => `new-${nextId.current++}`
@@ -127,13 +139,13 @@ export function useEnvEditor({
       workload,
       fallback,
     })
-  const parsed = editing?.text === undefined ? undefined : parseDotenv(editing.text)
-  const effective = parsed ? fromDotenv(rows, fallback, parsed.entries) : rows
+  const { unread, readable, effective } = readText(rows, fallback, editing?.text)
   const problems = problemsOf(effective, takenNames(service, databases))
-  const disconnects = editing ? disconnectsOf(service, effective, databases) : []
+  const edits = editing ? changesOf(effective) : []
+  const disconnects = disconnectsOf(service, edits, databases)
   const going = new Set(disconnects.flatMap((d) => d.names.map((n) => placeOf(d.container, n))))
 
-  const blocked = blockedBy(t, parsed?.unread ?? [], problems.size)
+  const blocked = blockedBy(t, unread, problems.size)
   const notes = [
     ...new Set([
       ...disconnects.map((d) => disconnectNote(d.database)),
@@ -141,7 +153,7 @@ export function useEnvEditor({
     ]),
   ]
   const changes = () => [
-    ...envChanges(service, effective, disconnects),
+    ...envChanges(service, edits, disconnects),
     ...keyChanges(keyEditsOf(effective), exists),
   ]
   const applied = () =>
@@ -159,11 +171,9 @@ export function useEnvEditor({
     setEditing(same ? undefined : { rows: [...next] })
   }
   const filled = () => effective.filter((row) => !isBlank(row))
-  const pair = (container: string, name: string) =>
-    disconnection(name, service.containers.find((c) => c.name === container)?.env ?? [], databases)
-      ?.names ?? [name]
   const setRemoved = (container: string, name: string, removed: boolean) => {
-    const names = pair(container, name)
+    const names = disconnects.find((d) => d.container === container && d.names.includes(name))
+      ?.names ?? [name]
     change(
       filled().map((row) =>
         row.container === container && row.was && names.includes(row.was.name)
@@ -175,6 +185,7 @@ export function useEnvEditor({
 
   return {
     rows: effective,
+    edits,
     openId,
     problems,
     blocked,
@@ -182,7 +193,19 @@ export function useEnvEditor({
     /** The keys a move must not write. */
     takenKeys: takenKeysOf({ rows: effective, draft }),
     isGoing: (container: string, name: string) => going.has(placeOf(container, name)),
-    add: () => {
+    asText,
+    textRef,
+    view: (next: "text" | "list" | "add") => {
+      if (!readable) {
+        textRef.current?.focus()
+        return
+      }
+      setAsText(next === "text")
+      if (next !== "add") {
+        change(filled())
+        setOpenId(undefined)
+        return
+      }
       const id = newId()
       change([{ id, container: fallback, name: "", value: "", removed: false }, ...filled()])
       setOpenId(id)
@@ -207,10 +230,6 @@ export function useEnvEditor({
         : change(filled().filter((r) => r.id !== row.id)),
     undo: (container: string, name: string) => setRemoved(container, name, false),
     write: (text: string) => (text === toDotenv(rows) ? change(rows) : setEditing({ rows, text })),
-    /** Leaves the text: the rows stand as it says. */
-    leaveText: () => {
-      if (parsed) change(effective)
-    },
   }
 }
 

@@ -89,7 +89,12 @@ pub(crate) struct UpArgs {
 }
 
 /// Asks the person a question and gives the answer; `None` where nobody can be asked.
-type Ask<'a> = Option<&'a mut (dyn FnMut(&str) -> Option<String> + Send)>;
+type Ask<'a> = Option<&'a mut Prompt<'a>>;
+type Prompt<'a> = dyn FnMut(&str) -> Option<String> + Send + 'a;
+
+fn answer(ask: &mut Prompt<'_>, question: &str) -> Result<String, Failure> {
+    ask(question).ok_or_else(|| Failure::failed("Cancelled."))
+}
 
 /// What the person chose with the options, for a service that may be new.
 #[derive(Debug, Clone)]
@@ -165,7 +170,7 @@ pub(crate) async fn run(args: &UpArgs, format: Format) -> Result<(), Failure> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let mut ask = |question: &str| output::ask(question);
+    let mut ask = output::ask;
     let ask: Ask<'_> = interactive.then_some(&mut ask);
     let started = deploy(
         &api,
@@ -372,8 +377,10 @@ async fn choose_project(
                 .map(|(i, n)| format!("  {}  {n}", i + 1))
                 .collect::<Vec<_>>()
                 .join("\n");
-            let answer =
-                ask(&format!("Projects:\n{menu}\nProject (number or name): ")).unwrap_or_default();
+            let answer = answer(
+                *ask,
+                &format!("Projects:\n{menu}\nProject (number or name): "),
+            )?;
             let answer = answer.trim();
             answer
                 .parse::<usize>()
@@ -394,7 +401,7 @@ fn choose_service(target: &Target, ask: &mut Ask<'_>) -> Result<String, Failure>
         return Err(missing_service());
     };
     let suggested = &target.folder_name;
-    let answer = ask(&format!("Service name [{suggested}]: ")).unwrap_or_default();
+    let answer = answer(*ask, &format!("Service name [{suggested}]: "))?;
     let answer = answer.trim();
     Ok(if answer.is_empty() {
         suggested.clone()
@@ -521,11 +528,11 @@ async fn deploy(
                         "{service} does not exist in {project}. To make it, add --yes."
                     )));
                 };
-                let answer = ask(&format!(
-                    "{service} does not exist in {project}. Make it? [Y/n] "
-                ))
-                .unwrap_or_default();
-                if answer.trim().to_lowercase().starts_with('n') {
+                let answer = answer(
+                    *ask,
+                    &format!("{service} does not exist in {project}. Make it? [Y/n] "),
+                )?;
+                if !matches!(answer.to_ascii_lowercase().as_str(), "" | "y" | "yes") {
                     return Err(Failure::failed(format!("{service} was not made.")));
                 }
             }
@@ -1145,6 +1152,29 @@ mod tests {
         assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
     }
 
+    #[tokio::test]
+    async fn end_of_input_cancels_at_each_question() {
+        let cluster = cluster(&registry().await);
+        let api = local(&cluster);
+        for answers in [vec![], vec!["2"], vec!["2", ""]] {
+            let mut lines = answers.into_iter();
+            let mut ask = |_: &str| lines.next().map(str::to_owned);
+            let error = deploy(
+                &api,
+                &target(None, None),
+                vec![7],
+                "up-end",
+                QUICK,
+                Some(&mut ask),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.kind.exit_code(), 2);
+            assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+            assert!(error.detail.contains("Cancelled"));
+        }
+    }
+
     /// In a terminal the project is picked from the list and the name defaults to the folder's;
     /// saying no to making the service writes nothing.
     #[tokio::test]
@@ -1152,31 +1182,33 @@ mod tests {
         let address = registry().await;
         let cluster = cluster(&address);
         let api = local(&cluster);
-        let mut questions = Vec::new();
-        let mut answers = vec!["n", "", "2"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        let mut ask = |question: &str| {
-            questions.push(question.to_owned());
-            answers.pop()
-        };
-        let error = deploy(
-            &api,
-            &target(None, None),
-            vec![7],
-            "up-4",
-            QUICK,
-            Some(&mut ask),
-        )
-        .await
-        .unwrap_err()
-        .detail;
-        assert!(error.contains("my-app was not made"), "{error}");
-        assert!(questions[0].contains("blog") && questions[0].contains("shop"));
-        assert!(questions[1].contains("[my-app]"));
-        assert!(questions[2].contains("my-app") && questions[2].contains("shop"));
-        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        for reply in ["n", "cancel", "q", "yesterday", " ", "yes "] {
+            let mut questions = Vec::new();
+            let mut answers = vec![reply, "", "2"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            let mut ask = |question: &str| {
+                questions.push(question.to_owned());
+                answers.pop()
+            };
+            let error = deploy(
+                &api,
+                &target(None, None),
+                vec![7],
+                "up-4",
+                QUICK,
+                Some(&mut ask),
+            )
+            .await
+            .unwrap_err()
+            .detail;
+            assert!(error.contains("my-app was not made"), "{error}");
+            assert!(questions[0].contains("blog") && questions[0].contains("shop"));
+            assert!(questions[1].contains("[my-app]"));
+            assert!(questions[2].contains("my-app") && questions[2].contains("shop"));
+            assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        }
     }
 
     #[test]

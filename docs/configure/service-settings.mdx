@@ -51,7 +51,7 @@ Below the numbers, **Service details** lists what the last deployment changed an
 
 ### Adjust the replica count
 
-Open the service's **Settings** → **Replicas and resources** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data.
+Open the service's **Settings** → **Replicas and resources** and change **Replicas** (0 to 1000). Setting the count to 0 stops the service without deleting any configuration or data. Scaling rules can start the service again. If a HorizontalPodAutoscaler controls the count directly, adjust it there. You can't change the count here while Zeabur OSS can't read the rules.
 
 To have more replicas only at some hours, use the **By time of day** row under it:
 

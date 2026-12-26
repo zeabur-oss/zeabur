@@ -111,3 +111,9 @@ describe("locale table", () => {
     ])
   })
 })
+
+test("moving a variable explains what earlier versions keep", () => {
+  expect(en["vars.moveLead"]).toMatch(/earlier versions.*new password/i)
+  expect(zhTW["vars.moveLead"]).toMatch(/舊版.*新密碼/)
+  expect(zhCN["vars.moveLead"]).toMatch(/旧版.*新密码/)
+})

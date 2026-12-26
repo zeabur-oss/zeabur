@@ -118,11 +118,13 @@ impl Planner<'_> {
                     format!("{:?} is not a valid key.", edit.key),
                 ));
             }
-            if !matches!(edit.op.as_str(), "set" | "remove") {
+            if !(matches!(edit.op.as_str(), "set" | "remove")
+                || kind == DataKind::Secret && edit.op == "add")
+            {
                 return Err(error(
                     ErrorKind::BadRequest,
                     "invalid_data_op",
-                    "A key change is set or remove.",
+                    "Use set or remove, or add for a new secret key.",
                 ));
             }
             if current
@@ -185,7 +187,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// A Secret's key changes, as [`KeyChanges`](super::KeyChanges): the plan reads none of its values.
+    /// A Secret's key changes. Only an addition needs the existing keys.
     fn secret_keys(
         &mut self,
         index: usize,
@@ -197,10 +199,29 @@ impl Planner<'_> {
         self.detach_s3_keys(index, keys.into_iter())?;
         let changes = self.keys.entry(index).or_default();
         for edit in edits {
-            if edit.op == "set" {
-                changes.set(&edit.key, edit.value.as_deref().unwrap_or_default());
-            } else {
+            if edit.op == "add" {
+                let keys = self.input.reads.secret_values.get(name).ok_or_else(|| {
+                    error(
+                        ErrorKind::BadRequest,
+                        "secret_not_read",
+                        format!("Couldn't check the keys in {name}."),
+                    )
+                })?;
+                if keys.contains_key(&edit.key) || changes.set.contains_key(&edit.key) {
+                    return Err(error(
+                        ErrorKind::Conflict,
+                        "key_exists",
+                        format!(
+                            "{name} already has a key named {}. Choose another name.",
+                            edit.key
+                        ),
+                    ));
+                }
+            }
+            if edit.op == "remove" {
                 changes.remove(&edit.key);
+            } else {
+                changes.set(&edit.key, edit.value.as_deref().unwrap_or_default());
             }
         }
         Ok(())

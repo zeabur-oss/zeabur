@@ -414,7 +414,9 @@ for (const failure of ["refused", "malformed"])
     const partial =
       failure === "refused" ? { error, errors: [] } : { errors: [{ ...error, code: 422 }] }
     await page.route("**/api/v1/projects/shop/scaling", (route) =>
-      route.fulfill({ json: { ...partial, items: [], canCreate: { allowed: true } } }),
+      route.fulfill({
+        json: { ...partial, items: [], horizontal: [], canCreate: { allowed: true } },
+      }),
     )
     await page.goto("/projects/shop/services/Deployment/web?tab=settings")
     await expect(page.getByText(/so the number of replicas can't be changed now/)).toBeVisible()

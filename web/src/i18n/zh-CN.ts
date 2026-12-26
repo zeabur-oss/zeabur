@@ -1634,7 +1634,7 @@ export const zhCN: Messages = {
   "storage.problem.badSize": "输入容量，例如 1 GiB。",
   "storage.problem.shrinks": "只能扩容，不能缩小。",
   "storage.problem.badName": "只能用小写字母、数字和 -。",
-  "storage.problem.nameTaken": "另一个新磁盘已使用这个名称。",
+  "storage.problem.nameTaken": "这个名称已被使用，请换一个。",
   "storage.problem.badClaimName": "只能用小写字母、数字、- 和 .，最多 253 个字符。",
   "storage.problem.noClass": "选择一个，否则磁盘会一直等待创建。",
   "storage.class": "存储类",
@@ -2261,6 +2261,7 @@ export const zhCN: Messages = {
   "projectSettings.unreadServices": "服务",
   "projectSettings.unreadDatabases": "数据库",
   "projectSettings.unreadStores": "对象存储",
+  "projectSettings.unreadScaling": "自动扩缩规则",
   "projectSettings.nothingToPause": "目前没有可以暂停的服务",
   "projectSettings.pause": "暂停",
   "project.menu": "项目的其他操作",
@@ -2290,6 +2291,8 @@ export const zhCN: Messages = {
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍会定时运行`,
   "pauseAll.scheduledHint": "要停止服务，在服务的“设置”中暂停定时。",
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不会暂停`,
+  "pauseAll.scaled": (names) =>
+    `${names}${latinEnd(names)}的副本数由自动扩缩规则控制，无法在这里暂停。`,
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暂停后会自动恢复。`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}会继续运行`,
   "pauseAll.othersHint": "这类服务无法从这里暂停。",
@@ -2651,6 +2654,8 @@ export const zhCN: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取服务器，所以没有和最大的服务器比对构建上限。",
+  "warn.gatewaysUnknown":
+    "无法读取 Gateway，请确认这个域名使用的 Gateway 有监听器（listener）可以接收它的流量。",
   "warn.networkPolicyUnknown":
     "无法读取 Namespace，所以这个项目不会有网络隔离，其他项目可以连接它的服务。",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3034,7 +3039,7 @@ export const zhCN: Messages = {
   "vars.moveToSecret": "移到机密变量",
   "vars.moveBack": "移回服务",
   "vars.moveLead":
-    "值会存入机密变量，服务再从那里读取，只有能读取机密变量的人看得到。变量的位置不变，所以服务整份读取的配置文件或机密变量里有同名的键时，仍然以这个变量为准。",
+    "服务会改从机密变量中读取这个值。与导入的变量同名时，仍以这个变量为准。服务的旧版本里还保留着原来的值，如果是密码，移动后请换成新密码。",
   "vars.moveSecret": "机密变量",
   "vars.moveNew": "新的机密变量",
   "vars.moveNewName": "新机密变量的名称",
@@ -3135,6 +3140,7 @@ export const zhCN: Messages = {
   "net.routeKind": "路由",
   "net.viaIngress": "Ingress（默认）",
   "net.viaGateway": (gateway, listener) => `Gateway ${gateway}，监听器（listener）${listener}`,
+  "net.gatewayMismatch": "这个域名无法通过所选的 Gateway 访问。请选择其他 Gateway 或改用 Ingress。",
   "net.gatewayHttps": "HTTPS 证书由 Gateway 的 listener 提供。",
   "diagnosis.evidence": "依据",
   "diagnosis.replica": "副本",
@@ -3894,6 +3900,9 @@ export const zhCN: Messages = {
   "add.problem.name.long": "最多 40 个字符。",
   "add.problem.name.taken": "这个项目中已有对象使用这个名称。",
   "add.problem.port.missing": "填写程序监听的端口，或关闭“公开到互联网”。",
+  "add.problem.port.mismatch": "PORT 和服务端口不一致，请把两处的端口号改成一样。",
+  "add.problem.zeroReplicas":
+    "副本数为 0 的服务无法导入。请从文件中去掉这个服务，或把副本数设为 1，导入后再暂停。",
   "add.problem.port.invalid": "1 到 65535 之间的端口。",
   "add.problem.host.empty": "填写域名。",
   "add.problem.host.invalid": "域名，例如 web.example.com。",
@@ -4296,6 +4305,10 @@ export const zhCN: Messages = {
   "connect.note.url": (secret, url, password) =>
     `密码保留在机密变量 ${secret} 中。服务启动时，${url} 会从 ${password} 代入密码。`,
   "connect.taken": (name, service) => `${service} 已有 ${name}。`,
+  "connect.override": (service, name, kind, source) =>
+    `${name} 来自${kind} ${source}。关联后，${service} 会使用新值。`,
+  "connect.unknown": (service, kind, source) =>
+    `无法读取${kind} ${source} 的变量名，不确定 ${service} 导入了哪些变量。`,
   "connect.disconnect": "取消关联",
   "connect.actionsFor": (name) => `${name} 的操作`,
   "connect.disconnectTitle": (service, database) => `取消 ${service} 与 ${database} 的关联`,
@@ -5641,6 +5654,7 @@ export const zhCN: Messages = {
     `${service}${latinEnd(service)}会优先在${latinStart(servers)}${servers}${latinEnd(servers)}运行。`,
   "confirm.servers.labels": (labels) =>
     `有${latinStart(labels)}${labels}${latinEnd(labels)}标签的服务器`,
+  "scaling.automatic": "副本数由自动扩缩规则控制，服务之后可能会再次启动。",
   "scaling.unread": "无法读取自动扩缩规则，目前不能修改副本数。",
   "scaling.title": "按时段调整",
   "scaling.none": "例如上班时间多开几个副本",
@@ -6489,6 +6503,9 @@ export const zhCN: Messages = {
   "sentence.files.secretReadOnly.fix": () => "在机密变量的编辑器里修改。",
   "sentence.crowdsec.failed": (p) => `无法运行 CrowdSec 的命令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "确认 crowdsec 项目里的 Pod 都在运行，然后重试。",
+  "sentence.databases.restoreSourceUnknown": () => "无法确定这个数据库是从哪份备份恢复的。",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "请在原数据库中选择备份，再恢复到新的数据库。",
   "sentence.databases.exportFailed": (p) => `无法开始导出数据库：${p.detail}`,
   "sentence.databases.exportFailed.fix": () => "确认数据库正在运行，然后重试。",
   "sentence.files.readOnly": (p) => `${p.path} 以只读挂载。`,

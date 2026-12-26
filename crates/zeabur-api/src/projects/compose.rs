@@ -140,6 +140,12 @@ fn services(
     index: usize,
 ) -> Result<Vec<Change>, ApiError> {
     let refused = |detail: String| at(index, Problem::new(Kind::BadRequest, detail));
+    if let Some(service) = conversion.services.iter().find(|s| s.replicas == 0) {
+        return Err(refused(format!(
+            "Can't import {} with 0 replicas. Leave it out of the file, or set it to 1 and pause it after import.",
+            service.compose_name
+        )));
+    }
     let find = |name: &str| conversion.services.iter().find(|s| s.name == name);
     let mut changes = Vec::new();
     let mut targets = BTreeMap::new();

@@ -41,6 +41,8 @@ If the cluster has multiple issuers, the form shows an **Issuer** field. Keep th
 
 A cluster administrator may also have set up a Gateway, a shared entry point for the cluster's traffic. If a Gateway accepts this project's domains, the form also shows a **Route** field. The default is **Ingress (default)**, the cluster's usual entry point. You can also select a Gateway's listener so the domain comes in through that entry point. When you select a Gateway, the issuer field disappears because the Gateway provides the HTTPS certificate. Only accounts that can read the cluster's Gateways see this option. If you don't see it, ask a cluster administrator for help.
 
+Choosing **Ingress (default)** uses Ingress even if other domains use a Gateway. When you rename a Gateway domain, Zeabur OSS checks that a listener accepts the new name, just as it does when you add a domain.
+
 </Step>
 <Step>
 

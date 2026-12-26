@@ -180,6 +180,8 @@ export type AddDomainChange = {
   certificate?: CertificateSource | null
   /** The hostname. */
   hostname: string
+  /** Use Ingress even if an existing HTTPRoute could serve the hostname. */
+  ingress?: boolean
   parent?: GatewayParent | null
   /** The workload. */
   workload: WorkloadRef
@@ -852,10 +854,10 @@ export type EnvEdit = {
 export type DataEdit = {
   /** The key. */
   key: string
-  /** `set` or `remove`. */
+  /** `set`, `remove`, or `add` for a new Secret key. */
   op: string
   /**
-   * The value, for `set`; for a Secret, the plain text (Zeabur encodes it).
+   * The value for `set` or `add`; for a Secret, the plain text (Zeabur encodes it).
    * @nullable
    */
   value?: string | null
@@ -6095,6 +6097,9 @@ export type PlanWarning =
       type: "nodeCapacityUnknown"
     }
   | {
+      type: "gatewaysUnknown"
+    }
+  | {
       type: "networkPolicyUnknown"
     }
   | {
@@ -7376,7 +7381,7 @@ export type ComposeService = {
   /** Compose publishes one of its ports on the host: the service may want a public domain. */
   published: boolean
   /**
-   * How many replicas (`deploy.replicas` or `scale`), from 1 to 20.
+   * How many replicas (`deploy.replicas` or `scale`), up to 20. Zero blocks the import.
    * @minimum 0
    */
   replicas: number
@@ -14704,7 +14709,7 @@ export type ScalingRule = {
 }
 
 /**
- * How KEDA scales a project's services.
+ * How a project's services scale automatically.
  */
 export type ProjectScaling = {
   /** Whether the person may create a `ScaledObject` in the project. */
@@ -14712,6 +14717,8 @@ export type ProjectScaling = {
   error?: Status | null
   /** The objects that do not read, so their rules are not known. */
   errors: Status[]
+  /** Workloads scaled by a `HorizontalPodAutoscaler`. */
+  horizontal: WorkloadRef[]
   /** `projects/{project}/scaling`. */
   id: string
   /** The rules, by workload. */
@@ -20690,9 +20697,8 @@ export const getGetProjectScalingUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary How KEDA scales the services of a project: the range of replicas, the triggers and whether the
-rule works. Always `200`: `error` says when the cluster does not serve `ScaledObject` or the
-person may not read it.
+ * @summary KEDA rules and workloads with horizontal autoscaling. `error` says when KEDA is unavailable.
+`errors` lists unreadable rules and failures to list horizontal autoscalers.
  */
 export const getProjectScaling = async (
   project: ProjectName,

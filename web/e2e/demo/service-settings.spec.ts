@@ -447,6 +447,35 @@ test("a service whose volume does not exist has no empty Backups section", async
   await expect(title).toBeHidden()
 })
 
+test("automatic replicas do not block a CPU edit", async ({ page }) => {
+  await changing(page, "shop", (s) =>
+    s.name === "api" && s.replicas ? { ...s, replicas: { ...s.replicas, desired: 1001 } } : s,
+  )
+  await change(page, "getProjectScaling", ["shop"], (body) => ({
+    ...body,
+    items: [],
+    horizontal: [{ kind: "Deployment" as const, name: "api" }],
+  }))
+  const settings = await open(page, "api")
+  const replicas = settings.getByRole("textbox", { name: "Replicas" })
+  await expect(replicas).toHaveValue("1001")
+  await expect(replicas).toBeDisabled()
+  await settings.getByLabel("Maximum CPU").fill("1")
+  await expect(review(page)).toBeEnabled()
+  await expect(replicas).toHaveAttribute("aria-invalid", "false")
+})
+
+test("patch updates follow the edited version", async ({ page }) => {
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+  const settings = await open(page, "api")
+  await settings.getByRole("textbox", { name: "Version" }).fill("2.4.0")
+  await settings.getByRole("combobox", { name: "Automatic updates" }).click()
+  await page.getByRole("option", { name: "Patch releases only" }).click()
+  await expect(settings).toContainText("2.4.x")
+})
+
 test("a manual deployment keeps its repository visible in Settings and above both build actions on a phone", async ({
   page,
 }) => {

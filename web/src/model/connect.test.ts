@@ -4,6 +4,7 @@ import {
   candidates,
   connectChanges,
   connected,
+  connectionImports,
   databaseOfEnv,
   disconnectChange,
   disconnectReader,
@@ -56,16 +57,50 @@ const literal = (name: string, value: string) =>
 const fromSecret = (name: string, secret: string, key: string) =>
   ({ name, source: { kind: "Secret", name: secret, key } }) as Env
 
-const web = (env: Env[] = [], containers = 1): Target => ({
+type Import = Target["containers"][number]["importedEnv"][number]
+
+const web = (
+  env: Env[] = [],
+  containers = 1,
+  imports: Pick<Import, "source" | "prefix" | "keys">[] = [],
+): Target => ({
   kind: "Deployment",
   name: "web",
   containers: Array.from({ length: containers }, (_, i) => ({
     name: i === 0 ? "web" : `side-${i}`,
     env: i === 0 ? env : [],
+    importedEnv: i === 0 ? imports : [],
   })) as Target["containers"],
 })
 
 describe("connecting a database to a service", () => {
+  test("imported names are allowed but never suggested", () => {
+    const target = web([], 1, [
+      { source: { kind: "Secret", name: "defaults" }, keys: ["DATABASE_URL"] },
+      { source: { kind: "ConfigMap", name: "app" }, prefix: "PG_MAIN_", keys: ["PGHOST"] },
+    ])
+    expect(suggestedName(postgres, [target], true)).toBe("PG_MAIN_2_DATABASE_URL")
+    expect(nameProblem(postgres, [target], "DATABASE_URL")).toBeUndefined()
+  })
+
+  test("the last import wins and unread names stay unknown", () => {
+    const source = { kind: "ConfigMap", name: "app" } as const
+    const hidden = { kind: "Secret", name: "hidden" } as const
+    const target = web([], 1, [
+      { source: { kind: "Secret", name: "defaults" }, keys: ["DATABASE_URL"] },
+      { source, prefix: "DATABASE_", keys: ["URL"] },
+      { source: hidden },
+    ])
+    const imports = connectionImports(target)
+    expect(imports.names.get("DATABASE_URL")).toEqual(source)
+    expect(imports.unknown).toEqual([hidden])
+    const explicit = web([literal("DATABASE_URL", "local")], 1, [
+      { source, keys: ["DATABASE_URL"] },
+    ])
+    expect(connectionImports(explicit).names.has("DATABASE_URL")).toBe(false)
+    expect(nameProblem(postgres, [explicit], "DATABASE_URL")?.kind).toBe("taken")
+  })
+
   test("PostgreSQL gives DATABASE_URL from the uri key, and PG* on request", () => {
     expect(variablesFor(postgres, web())).toEqual([
       { op: "set", name: "DATABASE_URL", valueFrom: { secretName: "pg-main-app", key: "uri" } },
@@ -201,6 +236,44 @@ describe("connecting a database to a service", () => {
     const both = { database: mongo, names: ["MONGOPASSWORD", "MONGO_URL"] }
     expect(disconnection("MONGO_URL", env, [postgres, mongo])).toEqual(both)
     expect(disconnection("MONGOPASSWORD", env, [postgres, mongo])).toEqual(both)
+  })
+
+  test("a renamed URL keeps its password", () => {
+    const env = [
+      fromSecret("MONGOPASSWORD", "mongo-custom-user-secret", "app"),
+      literal("MONGO_URL", "$(MONGOPASSWORD)"),
+    ]
+    expect(
+      disconnection(
+        "MONGO_URL",
+        env,
+        [mongo],
+        [
+          { op: "remove", name: "MONGO_URL" },
+          { op: "set", name: "DB_URL", value: "$(MONGOPASSWORD)" },
+        ],
+      )?.names,
+    ).toEqual(["MONGO_URL"])
+  })
+
+  test("only later readers in the edited list keep the password", () => {
+    const env = [
+      literal("EARLY", "$(MONGOPASSWORD)"),
+      fromSecret("MONGOPASSWORD", "mongo-custom-user-secret", "app"),
+      literal("MONGO_URL", "$(MONGOPASSWORD)"),
+      literal("COPY", "$(MONGOPASSWORD)"),
+    ]
+    expect(
+      disconnection(
+        "MONGO_URL",
+        env,
+        [mongo],
+        [
+          { op: "remove", name: "MONGO_URL" },
+          { op: "set", name: "COPY", value: "$$(MONGOPASSWORD)" },
+        ],
+      )?.names,
+    ).toEqual(["MONGOPASSWORD", "MONGO_URL"])
   })
 
   test("a password another URL still reads stays", () => {

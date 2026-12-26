@@ -33,6 +33,8 @@ pub struct Attachable {
 pub struct Listener {
     /// The listener's name.
     pub name: String,
+    /// The listener's port.
+    pub port: i32,
     /// The listener's hostname; `None` accepts every hostname.
     pub hostname: Option<String>,
 }
@@ -40,10 +42,10 @@ pub struct Listener {
 impl Attachable {
     /// Whether listener `section` (any listener when `None`) serves `hostname`.
     #[must_use]
-    pub fn serves(&self, section: Option<&str>, hostname: &str) -> bool {
+    pub fn serves(&self, section: Option<&str>, port: Option<i32>, hostname: &str) -> bool {
         self.listeners
             .iter()
-            .filter(|l| section.is_none_or(|s| s == l.name))
+            .filter(|l| section.is_none_or(|s| s == l.name) && port.is_none_or(|p| p == l.port))
             .any(|l| {
                 l.hostname
                     .as_deref()
@@ -75,6 +77,7 @@ pub fn attachable(
                 })
                 .map(|l| Listener {
                     name: l.name.clone(),
+                    port: l.port,
                     hostname: l.hostname.clone(),
                 })
                 .collect();
@@ -172,11 +175,13 @@ mod tests {
         let found = attachable(&gateways, "shop", &labels);
         let names: Vec<&str> = found[0].listeners.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(names, ["all", "projects", "https"]);
-        assert!(
-            attachable(&gateways, "shop", &BTreeMap::new())[0].serves(Some("all"), "a.example.com")
-        );
-        assert!(!found[0].serves(Some("all"), "example.com"));
-        assert!(found[0].serves(None, "example.org"));
+        assert!(attachable(&gateways, "shop", &BTreeMap::new())[0].serves(
+            Some("all"),
+            Some(80),
+            "a.example.com"
+        ));
+        assert!(!found[0].serves(Some("all"), None, "example.com"));
+        assert!(found[0].serves(None, None, "example.org"));
         let own = attachable(&gateways, "gateway", &BTreeMap::new());
         let names: Vec<&str> = own[0].listeners.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(names, ["same", "all", "https"]);

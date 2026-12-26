@@ -938,12 +938,14 @@ function workloadsText(t: Translate, warning: WorkloadsWarning): Said {
 
 type UnreadWarning = Extract<
   Schemas.PlanWarning,
-  { type: "nodeCapacityUnknown" | "networkPolicyUnknown" }
+  { type: "nodeCapacityUnknown" | "networkPolicyUnknown" | "gatewaysUnknown" }
 >
 
 /** Part of the plan was not decided, because what decides it could not be read. */
 const isUnread = (warning: Schemas.PlanWarning): warning is UnreadWarning =>
-  warning.type === "nodeCapacityUnknown" || warning.type === "networkPolicyUnknown"
+  warning.type === "nodeCapacityUnknown" ||
+  warning.type === "networkPolicyUnknown" ||
+  warning.type === "gatewaysUnknown"
 
 function warningText(
   t: Translate,

@@ -379,6 +379,34 @@ describe("the order of projects", () => {
 describe("Pausing a project", () => {
   const service = (kind: Service["kind"], name: string, rest: Partial<Service> = {}) =>
     fx.service({ kind, name, replicas: { ready: 1, desired: 1 }, ...rest })
+  test("scaling rules still control their services", () => {
+    const rules: Schemas.ProjectScaling = {
+      id: "shop",
+      canCreate: { allowed: true },
+      errors: [],
+      items: [
+        {
+          name: "hours",
+          workload: { kind: "Deployment", name: "web" },
+          minimum: 0,
+          maximum: 4,
+          triggers: [],
+          queue: false,
+          state: "active",
+        },
+      ],
+      horizontal: [{ kind: "StatefulSet", name: "queue" }],
+    }
+    const services = [
+      service("Deployment", "web"),
+      service("StatefulSet", "queue"),
+      service("Deployment", "queue"),
+    ]
+    const result = pausingOf(services, rules)
+    expect(result.pausable).toEqual([services[2]])
+    expect(result.scaled).toEqual(["web", "queue"])
+  })
+
   test("stops what can be scaled, and names what still runs and why", () => {
     const argo = { provenance: { tool: "Argo CD" as const } }
     const schedule = {

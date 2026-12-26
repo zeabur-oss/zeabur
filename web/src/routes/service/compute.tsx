@@ -57,7 +57,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   const { amount } = useQuantityFormat()
-  const { rule, loading, unread, manual } = useScaling(project, service)
+  const { rule, horizontal, loading, unread, manual } = useScaling(project, service)
   const maximum = useQuery(usageQuery(project)).data?.maxMemoryLimitBytes ?? undefined
   const now = computeOf(service)
   // Two edits, so that a change of an amount does not hold the number of replicas.
@@ -93,6 +93,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
         <>
           <ReplicasRow
             rule={rule}
+            horizontal={horizontal}
             loading={loading}
             unread={unread}
             replicas={values.replicas}
@@ -129,12 +130,14 @@ export function ComputeRows({ project, service }: { project: string; service: Se
 }
 
 function ReplicasRow({
+  horizontal,
   rule,
   loading,
   unread,
   replicas,
   onChange,
 }: {
+  horizontal: boolean
   rule?: Schemas.ScalingRule
   /** Whether a rule sets the replicas is not known yet, so neither is what an edit changes. */
   loading: boolean
@@ -144,13 +147,17 @@ function ReplicasRow({
   onChange: (replicas: string) => void
 }) {
   const t = useT()
-  const problem = unread ? undefined : replicasProblem(replicas)
+  const automatic = horizontal && !rule
+  const disabled = loading || unread || automatic
+  const problem = disabled ? undefined : replicasProblem(replicas)
   return (
     <SettingRow
       label={t("form.replicas")}
       hint={
         unread ? (
           t("scaling.unread")
+        ) : automatic ? (
+          t("scaling.automatic")
         ) : rule ? (
           <OtherwiseHint rule={rule} replicas={replicas} />
         ) : undefined
@@ -163,7 +170,7 @@ function ReplicasRow({
         mono
         inputMode="numeric"
         aria-label={t("form.replicas")}
-        disabled={loading || unread}
+        disabled={disabled}
         aria-invalid={problem !== undefined}
         className="w-full sm:w-28"
         value={replicas}

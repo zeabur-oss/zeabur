@@ -6110,9 +6110,8 @@ paths:
       tags:
       - projects
       summary: |-
-        How KEDA scales the services of a project: the range of replicas, the triggers and whether the
-        rule works. Always `200`: `error` says when the cluster does not serve `ScaledObject` or the
-        person may not read it.
+        KEDA rules and workloads with horizontal autoscaling. `error` says when KEDA is unavailable.
+        `errors` lists unreadable rules and failures to list horizontal autoscalers.
       operationId: getProjectScaling
       parameters:
       - name: project
@@ -8051,13 +8050,15 @@ components:
         hostname:
           type: string
           description: The hostname.
+        ingress:
+          type: boolean
+          description: Use Ingress even if an existing HTTPRoute could serve the hostname.
         parent:
           oneOf:
           - $ref: "#/components/schemas/GatewayParent"
             description: |-
-              The Gateway the hostname attaches to through an `HTTPRoute`. Absent: the hostname joins
-              the workload's route, else a new Ingress. Not together with `certificate`: the Gateway's
-              listener holds the certificate.
+              The Gateway for an `HTTPRoute`. Incompatible with `ingress` or `certificate`.
+              Omit all three to join a compatible route or create an Ingress.
           - type: "null"
         workload:
           $ref: "#/components/schemas/WorkloadRef"
@@ -13469,7 +13470,9 @@ components:
         replicas:
           type: integer
           format: int32
-          description: How many replicas (`deploy.replicas` or `scale`), from 1 to 20.
+          description: >-
+            How many replicas (`deploy.replicas` or `scale`), up to 20. Zero blocks the
+            import.
           minimum: 0
         variables:
           type: array
@@ -14134,12 +14137,12 @@ components:
           description: The key.
         op:
           type: string
-          description: "`set` or `remove`."
+          description: "`set`, `remove`, or `add` for a new Secret key."
         value:
           type:
           - string
           - "null"
-          description: The value, for `set`; for a Secret, the plain text (Zeabur encodes it).
+          description: The value for `set` or `add`; for a Secret, the plain text (Zeabur encodes it).
     DataKind:
       type: string
       description: A ConfigMap or a Secret.
@@ -22661,6 +22664,15 @@ components:
             enum:
             - nodeCapacityUnknown
       - type: object
+        description: The Gateways could not be read to check the route's hostname.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - gatewaysUnknown
+      - type: object
         description: |-
           The namespaces could not be read, so whether the cluster's own ones are marked is not
           known. The new project gets no `NetworkPolicy`.
@@ -25165,11 +25177,12 @@ components:
       - viewer
     ProjectScaling:
       type: object
-      description: How KEDA scales a project's services.
+      description: How a project's services scale automatically.
       required:
       - id
       - canCreate
       - items
+      - horizontal
       - errors
       properties:
         canCreate:
@@ -25187,6 +25200,11 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: The objects that do not read, so their rules are not known.
+        horizontal:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkloadRef"
+          description: Workloads scaled by a `HorizontalPodAutoscaler`.
         id:
           type: string
           description: "`projects/{project}/scaling`."

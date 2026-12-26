@@ -1793,7 +1793,7 @@ export const en = {
   "storage.problem.badSize": "Enter a size such as 1 GiB.",
   "storage.problem.shrinks": "A disk can grow but never shrink.",
   "storage.problem.badName": "Use lowercase letters, digits and -.",
-  "storage.problem.nameTaken": "Another new disk has this name.",
+  "storage.problem.nameTaken": "This name is already in use. Choose another one.",
   "storage.problem.badClaimName": "Use lowercase letters, digits, - and ., at most 253 characters.",
   "storage.problem.noClass": "Choose one, or the disk stays pending.",
   "storage.class": "Storage class",
@@ -2487,6 +2487,7 @@ export const en = {
   "projectSettings.unreadServices": "services",
   "projectSettings.unreadDatabases": "databases",
   "projectSettings.unreadStores": "object storage",
+  "projectSettings.unreadScaling": "scaling rules",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -2519,6 +2520,8 @@ export const en = {
     `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
   "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings.",
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
+  "pauseAll.scaled": (names: string) =>
+    `Can't pause ${names} here because scaling rules control the replica count.`,
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again.`,
   "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here.",
@@ -2908,6 +2911,8 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
+  "warn.gatewaysUnknown":
+    "Couldn't read the Gateways. Check that this domain's Gateway has a listener that accepts it.",
   "warn.networkPolicyUnknown":
     "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3358,7 +3363,7 @@ export const en = {
   "vars.moveToSecret": "Move to a secret",
   "vars.moveBack": "Move back to the service",
   "vars.moveLead":
-    "The value is stored in the secret, and the service reads it from there. Only people who can read secrets see it. The variable keeps its place, so it still wins over the same name in config files and secrets the service reads in whole.",
+    "The service will read the value from the secret. This variable still takes priority over an imported one with the same name. Earlier versions of the service keep the old value. If it's a password, set a new password after the move.",
   "vars.moveSecret": "Secret",
   "vars.moveNew": "New secret",
   "vars.moveNewName": "Name of the new secret",
@@ -3466,6 +3471,8 @@ export const en = {
   "net.viaIngress": "Ingress (default)",
   "net.viaGateway": (gateway: string, listener: string) =>
     `Gateway ${gateway}, listener ${listener}`,
+  "net.gatewayMismatch":
+    "This Gateway doesn't serve this domain. Choose another Gateway or Ingress.",
   "net.gatewayHttps": "HTTPS comes from the Gateway's listener.",
   "diagnosis.evidence": "Evidence",
   "diagnosis.replica": "Replica",
@@ -4299,6 +4306,9 @@ export const en = {
   "add.problem.name.taken": "Something in this project already has this name.",
   "add.problem.port.missing":
     "Enter the port the app listens on, or turn off access from the internet.",
+  "add.problem.port.mismatch": "PORT and the service port differ. Use the same number for both.",
+  "add.problem.zeroReplicas":
+    "Can't import a service with 0 replicas. Leave it out of the file, or set it to 1 and pause it after import.",
   "add.problem.port.invalid": "A port from 1 to 65535.",
   "add.problem.host.empty": "Enter the domain.",
   "add.problem.host.invalid": "A domain name, like web.example.com.",
@@ -4750,6 +4760,10 @@ export const en = {
   "connect.note.url": (secret: string, url: string, password: string) =>
     `The password stays in secret ${secret}; ${url} takes it from ${password} when the service starts.`,
   "connect.taken": (name: string, service: string) => `${service} already has ${name}.`,
+  "connect.override": (service: string, name: string, kind: string, source: string) =>
+    `${kind} ${source} sets ${name}. ${service} will use the new value instead.`,
+  "connect.unknown": (service: string, kind: string, source: string) =>
+    `Can't tell which variable names ${service} imports from ${kind} ${source}.`,
   "connect.disconnect": "Disconnect",
   "connect.actionsFor": (name: string) => `Actions for ${name}`,
   "connect.disconnectTitle": (service: string, database: string) =>
@@ -6247,6 +6261,7 @@ export const en = {
   "confirm.servers.useAnother": (service: string, servers: string) =>
     `${service} will run on ${servers} when possible.`,
   "confirm.servers.labels": (labels: string) => `servers labeled ${labels}`,
+  "scaling.automatic": "Scaling rules control the replica count and can start the service again.",
   "scaling.unread":
     "Couldn't read the scaling rules, so the number of replicas can't be changed now.",
   "scaling.title": "By time of day",
@@ -7188,6 +7203,10 @@ export const en = {
   "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
   "sentence.crowdsec.failed.fix": () =>
     "Check that all Pods in the crowdsec project are running, then try again.",
+  "sentence.databases.restoreSourceUnknown": () =>
+    "Can't tell which backup this database was restored from.",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "On the original database, choose a backup and restore it into a new database.",
   "sentence.databases.exportFailed": (p: P) => `Couldn't start the database export: ${p.detail}`,
   "sentence.databases.exportFailed.fix": () =>
     "Check that the database is running, then try again.",

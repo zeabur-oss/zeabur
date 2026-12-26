@@ -1,6 +1,7 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import { answer as answerGateways } from "../api"
 import { expect, test } from "../fixtures"
 
 const url = "/projects/shop/services/Deployment/web?tab=networking"
@@ -133,6 +134,33 @@ test("Overview and Networking say the same about a domain", async ({ page }) => 
   await expect(page.getByRole("main").getByText("No DNS record found")).toBeVisible()
   await page.goto(url)
   await expect(page.getByRole("main").getByText("No DNS record found")).toBeVisible()
+})
+
+test("a chosen Gateway stays when the new domain does not fit", async ({ page }) => {
+  await answerGateways(page, "listProjectGateways", ["shop"], {
+    gateways: {
+      items: [
+        { namespace: "edge", name: "public", listeners: [{ name: "web", hostname: "*.a.test" }] },
+      ],
+    },
+  })
+  await page.goto(url)
+  await page.getByRole("button", { name: "Add domain" }).click()
+  const dialog = page.getByRole("dialog", { name: "Add domain" })
+  const field = dialog.getByRole("textbox", { name: "Domain" })
+  const route = dialog.getByRole("combobox", { name: "Route" })
+  await field.fill("shop.a.test")
+  await route.click()
+  await page.getByRole("option", { name: /edge\/public/ }).click()
+  await field.fill("shop.b.test")
+  await expect(route).toContainText("edge/public")
+  await expect(dialog).toContainText("Choose another Gateway or Ingress")
+  await expect(dialog.getByRole("button", { name: "Add to changes" })).toBeDisabled()
+  await field.press("Enter")
+  await route.click()
+  await page.getByRole("option", { name: /Ingress/ }).click()
+  await dialog.getByRole("button", { name: "Add to changes" }).click()
+  await expect(dialog).toBeHidden()
 })
 
 test("a failed domain check can be retried and a missing result is inconclusive", async ({

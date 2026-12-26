@@ -358,6 +358,29 @@ services:
 }
 
 #[tokio::test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "a variable as Compose writes it"
+)]
+async fn zero_replicas_need_a_choice_before_import() {
+    for field in [
+        "scale: 0",
+        "deploy: {replicas: 0}",
+        "scale: \"0\"",
+        "deploy: {replicas: \"${COUNT:-0}\"}",
+    ] {
+        let file = format!(
+            "services:\n  db:\n    image: postgres:16\n    volumes: [data:/data]\n    {field}"
+        );
+        for managed in [&[][..], &["db"][..]] {
+            let error = opened(&file, managed, &json!({})).await.unwrap_err();
+            assert_eq!(error.0.status, 400);
+            assert!(error.0.detail.contains("db") && error.0.detail.contains("pause"));
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_choice_a_service_cannot_have_is_refused() {
     for (managed, published, named) in [
         (&["web"][..], json!({}), "web"),

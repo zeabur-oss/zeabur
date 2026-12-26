@@ -196,7 +196,7 @@ export type BuiltFormState = ReturnType<typeof builtForm<BuiltForm>>
 
 export interface BuiltProblems {
   name: FieldProblem | undefined
-  port: "invalid" | "missing" | undefined
+  port: "invalid" | "missing" | "mismatch" | undefined
   host: "empty" | "invalid" | undefined
   directory: unknown
   dockerfile: unknown

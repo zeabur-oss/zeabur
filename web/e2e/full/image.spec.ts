@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test"
+
 import type { ProjectList } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
@@ -25,6 +27,19 @@ test.use({ actionTimeout: 30_000 })
 
 const name = `img-${Date.now().toString(36)}`
 const baselineProject = `psa-${Date.now().toString(36)}`
+
+const isReady = (page: Page, inProject: string, service: string) =>
+  expect
+    .poll(
+      async () => {
+        const list = (await (await page.request.get("/api/v1/projects")).json()) as ProjectList
+        const workloads = list.items.find((p) => p.name === inProject)?.workloads
+        if (!workloads || "error" in workloads) return undefined
+        return workloads.services.find((s) => s.name === service)?.ready
+      },
+      { timeout: 180_000 },
+    )
+    .toBe(1)
 
 test("a Developer deploys an image and deletes it with what it made", async ({ page, browser }) => {
   test.setTimeout(600_000)
@@ -81,28 +96,19 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
         await expect(developer).toHaveURL(new RegExp(`/services/Deployment/${service}`), {
           timeout: 30_000,
         })
-        await expect
-          .poll(
-            async () => {
-              const list = (await (
-                await developer.request.get("/api/v1/projects")
-              ).json()) as ProjectList
-              const workloads = list.items.find((p) => p.name === baselineProject)?.workloads
-              if (!workloads || "error" in workloads) return undefined
-              return workloads.services.find((s) => s.name === service)?.ready
-            },
-            { timeout: 180_000 },
-          )
-          .toBe(1)
+        await isReady(developer, baselineProject, service)
       })
     }
   } finally {
     if (made)
-      await test.step(`the Developer deletes ${name}, its Ingress and its volume`, () =>
-        deleteService(developer, project, name, {
+      await test.step(`the Developer deletes ${name}, its Ingress and its volume`, async () => {
+        // A pod that becomes ready meanwhile makes the review out of date.
+        await isReady(developer, project, name)
+        await deleteService(developer, project, name, {
           also: [`Service ${name}`, `Secret ${name}-env`, `Ingress ${name}`, `Disk ${name}-data`],
           select: [`Disk ${name}-data`],
-        }))
+        })
+      })
     await test.step(`the admin deletes ${baselineProject}`, async () => {
       const deleted = await planAndApply(page, baselineProject, [{ op: "deleteProject" }])
       expect(deleted.status, JSON.stringify(deleted)).toBe(200)

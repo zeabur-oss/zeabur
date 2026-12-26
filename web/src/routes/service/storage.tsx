@@ -36,7 +36,10 @@ type Mount = Schemas.Mount
 
 /** What is wrong with a disk as typed, beside the service's other disks and mounts. */
 export function diskProblem(service: Service, disks: readonly VolumeRow[], typed: VolumeRow) {
-  const taken = new Set(otherMounts(service).map(({ mount }) => mount.mountPath))
+  const container = typed.container ?? service.containers.find((c) => !c.init)?.name
+  const taken = otherMounts(service)
+    .filter((other) => other.container === container)
+    .map(({ mount }) => ({ container: typed.container, mountPath: mount.mountPath }))
   return problemsOf([...disks.filter((r) => r.id !== typed.id), typed], taken).get(typed.id)
 }
 
@@ -69,7 +72,13 @@ function useDiskEdits(
     mount,
     row: edits.find((r) => r.id === now.id) ?? now,
   }))
-  const taken = new Set(otherMounts(service).map(({ mount }) => mount.mountPath))
+  const taken = service.containers.flatMap((c) =>
+    c.mounts.map((m) => ({
+      container: multi || c.init ? c.name : undefined,
+      mountPath: m.mountPath,
+      name: m.name,
+    })),
+  )
   const problemOf = (typed: VolumeRow) =>
     diskProblem(
       service,
@@ -78,10 +87,7 @@ function useDiskEdits(
     )
   /** The same for a new disk, which is there before the draft is applied. */
   const newProblemOf = (typed: VolumeRow) =>
-    problemsOf(
-      [typed],
-      new Set([...taken, ...live.map(({ now }) => now.mountPath), ...rows.map(pathOf)]),
-    ).get(typed.id)
+    problemsOf([typed], [...taken, ...rows.map(({ row }) => row)]).get(typed.id)
   const claimsBehind = (claim: string) => {
     const mount = mounts.find((m) => claimOf(m.mount) === claim)?.mount
     return mount ? diskOf(storage, service, mount).claims : [claim]

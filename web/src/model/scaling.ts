@@ -1,18 +1,30 @@
 // How KEDA scales a service, as a form edits it: the hours when it has more replicas, and the
 // changes that save them.
-import type { Schemas } from "@/api/client"
+import type { Reading, Schemas } from "@/api/client"
 import { isNotInstalled } from "@/lib/status"
 
 type Rule = Schemas.ScalingRule
 type Trigger = Schemas.ScaleTrigger
 
-/** A rule for another workload may be unreadable even when this one is known. */
-export function scalingRule(data: Schemas.ProjectScaling, workload: Schemas.WorkloadRef) {
-  const rule = data.items.find(
-    (r) => r.workload.kind === workload.kind && r.workload.name === workload.name,
-  )
-  const missing = isNotInstalled(data.error)
-  return { rule, missing, unread: !rule && !missing && (!!data.error || data.errors.length > 0) }
+/** Whether some rule or autoscaler may be missing from what was read. */
+export function rulesUnread(read: Reading<Schemas.ProjectScaling>) {
+  if (read.state !== "known") return read.state === "failed"
+  const { error, errors } = read.data
+  return read.stale || errors.length > 0 || (!!error && !isNotInstalled(error))
+}
+
+export function scalingFor(data: Schemas.ProjectScaling | undefined, service: Schemas.WorkloadRef) {
+  const matches = (w: Schemas.WorkloadRef) => w.kind === service.kind && w.name === service.name
+  return {
+    rule: data?.items.find((r) => matches(r.workload)),
+    horizontal: data?.horizontal.some(matches) ?? false,
+  }
+}
+
+/** What sets a service's replicas. Another service's rule may be unread when this one is known. */
+export function scalingRule(read: Reading<Schemas.ProjectScaling>, service: Schemas.WorkloadRef) {
+  const found = scalingFor(read.state === "known" ? read.data : undefined, service)
+  return { ...found, unread: !found.rule && !found.horizontal && rulesUnread(read) }
 }
 
 /** The days a schedule starts on, as cron has them, and the days it ends on after midnight. */
