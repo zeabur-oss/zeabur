@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { isUnread, shownData } from "@/api/client"
+import { shownData } from "@/api/client"
 import { clusterAlertsQuery, clusterGapsQuery, clusterHealthQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
-import { Unusable } from "@/components/refused"
+import { UnreadKinds, Unusable } from "@/components/refused"
 import { hasNews } from "@/model/alerts"
 import { ClusterGaps } from "@/components/gaps"
 import { FoldedRows, PageState, Sheet } from "@/components/section"
@@ -53,12 +53,16 @@ function Suggestions() {
   const t = useT()
   const gaps = useQuery(clusterGapsQuery)
   const items = gaps.data?.items ?? []
-  if (items.length === 0) return null
+  const errors = gaps.data?.errors ?? []
+  if (!items.length && !errors.length) return null
   return (
     <Section id="cluster-gaps" title={t("suggestions.title")}>
-      <Sheet>
-        <ClusterGaps gaps={items} />
-      </Sheet>
+      <UnreadKinds errors={errors} />
+      {items.length > 0 ? (
+        <Sheet>
+          <ClusterGaps gaps={items} />
+        </Sheet>
+      ) : null}
     </Section>
   )
 }
@@ -73,9 +77,9 @@ function useRows() {
   const data = shownData(health)
   return {
     ...read,
-    pending: pending || health.isPending,
+    pending: pending || gaps.isPending || health.isPending,
     troubled: data && troubled(data),
-    checked: checked && health.isSuccess && !isUnread(gaps),
+    checked: checked && health.isSuccess && gaps.isSuccess && gaps.data.errors.length === 0,
     rows: [
       ...problems.map((problem) => ({
         key: problem.id,

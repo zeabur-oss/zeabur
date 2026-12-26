@@ -67,6 +67,8 @@ If the panel says the component wasn't installed by Zeabur OSS, Zeabur OSS leave
 
 ## Change a component's values
 
+When you add servers, **Cluster** → **Overview** → **Suggestions** can suggest more copies for new Longhorn volumes and a second Traefik replica, so that they keep working when one server is down. For Longhorn, it suggests 2 copies with two servers that can run it and 3 with three or more. For Traefik, it suggests 2 replicas. Cluster administrators can select **Review setting** to open the setting with the suggested value. Nothing changes until you save. Volumes you already have keep their number of copies. Once you set a value yourself, there are no more suggestions for it.
+
 To change the values of a component Zeabur OSS installed, click it, change them and click **Save changes**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
 
 ```sh

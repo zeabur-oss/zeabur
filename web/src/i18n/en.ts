@@ -202,6 +202,7 @@ export const en = {
   "refused.membership": "the projects that services belong to",
   "refused.servers": "servers",
   "refused.setupLinks": "setup links",
+  "refused.componentSettings": "cluster component settings",
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -3558,6 +3559,13 @@ export const en = {
   "gap.why.volume-without-backup":
     "If the disk fails or data is deleted by mistake, it can't be restored",
   "gap.nodeWarnings": (n: number) => `View ${plural(n, "warning", "warnings")}`,
+  "gap.why.longhorn-copies":
+    "If the server with the copy goes down, services that use the volume stop. A new value applies only to volumes created later.",
+  "gap.why.traefik-replicas":
+    "If its server goes down, websites can't be reached until Traefik starts on another one.",
+  "gap.twoCopies":
+    "If both servers with a copy go down, services that use the volume stop. A new value applies only to volumes created later.",
+  "gap.reviewSetting": "Review setting",
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",
   "gap.openSettings": "Open settings",

@@ -2030,6 +2030,8 @@ export const GapRule = {
   "service-selector": "service-selector",
   "store-open": "store-open",
   "store-policy": "store-policy",
+  "longhorn-copies": "longhorn-copies",
+  "traefik-replicas": "traefik-replicas",
   "volume-without-backup": "volume-without-backup",
 } as const
 
@@ -10139,6 +10141,15 @@ export type Fix =
   | {
       /** The component's id. */
       component: string
+      /** The input in the catalog. */
+      input: string
+      type: "reviewSetting"
+      /** The proposed value. */
+      value: number
+    }
+  | {
+      /** The component's id. */
+      component: string
       type: "installComponent"
     }
   | {
@@ -10196,6 +10207,7 @@ export type GapGroup = (typeof GapGroup)[keyof typeof GapGroup]
 export const GapGroup = {
   broken: "broken",
   dataLoss: "dataLoss",
+  availability: "availability",
   security: "security",
 } as const
 

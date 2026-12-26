@@ -218,6 +218,7 @@ export const zhTW: Messages = {
   "refused.membership": "服務所屬的專案",
   "refused.servers": "伺服器",
   "refused.setupLinks": "登入設定連結",
+  "refused.componentSettings": "叢集元件的設定",
   "refused.some": "部分內容",
   "refused.terminal": "開啟終端機",
   "refused.reveal": "顯示機密變數的值",
@@ -3218,6 +3219,12 @@ export const zhTW: Messages = {
   "gap.title.volume-without-backup": (who) => `${who}${latinEnd(who)}沒有備份`,
   "gap.why.volume-without-backup": "磁碟損壞或誤刪資料時無法還原",
   "gap.nodeWarnings": (n) => `檢視 ${n} 則警告`,
+  "gap.why.longhorn-copies":
+    "資料只存在一台伺服器上，那台停機時，使用這個磁碟區的服務就會停止。新的設定只套用到之後建立的磁碟區。",
+  "gap.why.traefik-replicas": "那台伺服器停機時，要等 Traefik 在另一台啟動，網站才能恢復連線。",
+  "gap.twoCopies":
+    "如果存放資料的兩台伺服器都停機，使用這個磁碟區的服務就會停止。新的設定只套用到之後建立的磁碟區。",
+  "gap.reviewSetting": "檢視設定",
   "gap.install": "安裝",
   "gap.setUpBackups": "設定備份",
   "gap.openSettings": "開啟設定",

@@ -570,6 +570,10 @@ export const clusterGapsQuery = queryOptions({
   staleTime: 60_000,
 })
 
+/** Reads the servers again, and the suggestions that count them. */
+export const refreshNodes = () =>
+  Promise.all([refresh(nodesQuery), refresh(clusterGapsQuery, true)])
+
 /** The policy that lets only a store's own components and Zeabur reach it; writes nothing. */
 export const storeFencePlanQuery = (name: string) =>
   queryOptions({

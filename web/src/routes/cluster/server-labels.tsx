@@ -5,7 +5,7 @@ import PlusIcon from "~icons/ph/plus"
 import XIcon from "~icons/ph/x"
 
 import type { Schemas } from "@/api/client"
-import { nodesQuery, refresh } from "@/api/queries"
+import { refreshNodes } from "@/api/queries"
 import { changeLabels } from "@/api/reservation"
 import { TrimmedInput } from "@/components/form-field"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -43,7 +43,7 @@ export function LabelsDrawer({
   const save = useMutation({
     mutationFn: () => changeLabels(node.name, change),
     onSuccess: onClose,
-    onSettled: () => void refresh(nodesQuery),
+    onSettled: () => void refreshNodes(),
   })
   const submit = () => {
     if (rows.some((row) => labelProblem(row, rows))) return setTried(true)

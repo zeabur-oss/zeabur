@@ -217,6 +217,7 @@ export const zhCN: Messages = {
   "refused.membership": "服务所属的项目",
   "refused.servers": "服务器",
   "refused.setupLinks": "登录设置链接",
+  "refused.componentSettings": "集群组件的设置",
   "refused.some": "部分内容",
   "refused.terminal": "打开终端",
   "refused.reveal": "显示机密变量的值",
@@ -3210,6 +3211,12 @@ export const zhCN: Messages = {
   "gap.title.volume-without-backup": (who) => `${who}${latinEnd(who)}没有备份`,
   "gap.why.volume-without-backup": "磁盘损坏或误删数据时无法还原",
   "gap.nodeWarnings": (n) => `查看 ${n} 个警告`,
+  "gap.why.longhorn-copies":
+    "数据只存放在一台服务器上，那台停机时，使用这个卷的服务就会停止。新的设置只对之后创建的卷生效。",
+  "gap.why.traefik-replicas": "那台服务器停机时，要等 Traefik 在另一台启动，网站才能恢复访问。",
+  "gap.twoCopies":
+    "如果存放数据的两台服务器都停机，使用这个卷的服务就会停止。新的设置只对之后创建的卷生效。",
+  "gap.reviewSetting": "查看设置",
   "gap.install": "安装",
   "gap.setUpBackups": "设置备份",
   "gap.openSettings": "打开设置",

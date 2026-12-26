@@ -17075,6 +17075,28 @@ components:
               description: The workload that mounts it.
             - type: "null"
       - type: object
+        description: Review a suggested value in the component's settings.
+        required:
+        - component
+        - input
+        - value
+        - type
+        properties:
+          component:
+            type: string
+            description: The component's id.
+          input:
+            type: string
+            description: The input in the catalog.
+          type:
+            type: string
+            enum:
+            - reviewSetting
+          value:
+            type: integer
+            format: int64
+            description: The proposed value.
+      - type: object
         description: Install a component from Zeabur Catalog.
         required:
         - component
@@ -17174,6 +17196,7 @@ components:
       enum:
       - broken
       - dataLoss
+      - availability
       - security
     GapList:
       type: object
@@ -17214,6 +17237,8 @@ components:
       - service-selector
       - store-open
       - store-policy
+      - longhorn-copies
+      - traefik-replicas
       - volume-without-backup
     GapSeverity:
       type: string

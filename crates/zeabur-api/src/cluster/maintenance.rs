@@ -280,7 +280,7 @@ fn stops_etcd(name: &str, nodes: &[Node]) -> bool {
     left < members.len() / 2 + 1
 }
 
-fn is_ready(node: &Node) -> bool {
+pub(crate) fn is_ready(node: &Node) -> bool {
     node.status
         .iter()
         .flat_map(|s| s.conditions.iter().flatten())
