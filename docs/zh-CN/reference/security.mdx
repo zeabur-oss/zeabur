@@ -214,7 +214,7 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 ### 已有项目
 
-这项功能推出前创建的项目没有 `zeabur-project`。`zeaburctl doctor` 的 `cluster-gaps` 会列出这些项目。按上面的步骤选择**仅限允许的项目**，或直接用 kubectl 应用上面的 YAML。
+这项功能推出前创建的项目没有 `zeabur-project`。`zeaburctl doctor` 的 `cluster-gaps` 会列出这些项目。在同一项设置中选择**仅限允许的项目**，不要勾选任何项目，然后保存。也可以用 kubectl 应用“新项目里有什么”中的 `zeabur-project` YAML。
 
 **开发者**可以修改或删除自己项目的 NetworkPolicy。删除 `zeabur-project` 只会让自己的项目向其他项目开放，`zeaburctl doctor` 会继续提醒。
 
@@ -228,7 +228,7 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 容器终端使用你自己的 `pods/exec` 权限，可以读取该容器挂载的卷、Secret 和 ServiceAccount token。
 
-对于没有 shell 的容器，Zeabur 开源版会添加一个调试容器。如果副本或容器指定了用户，调试容器就以同一用户运行，移除所有 capabilities，通过 `targetContainerName` 共享目标容器的进程空间，并在相同路径挂载目标容器的卷（用 `subPath` 挂载的除外）。Kubernetes 不会移除 ephemeral container，关闭终端后，副本替换之前调试容器都会留在副本中。
+对于没有 shell 的容器，Zeabur 开源版会添加一个调试容器。如果副本或容器指定了用户，调试容器就以同一用户运行，移除所有 capabilities，通过 `targetContainerName` 共享目标容器的进程空间，并在相同路径挂载目标容器的卷（用 `subPath` 或 `subPathExpr` 挂载的除外）。Kubernetes 不会移除 ephemeral container，关闭终端后，副本替换之前调试容器都会留在副本中。
 
 ### kubectl 终端
 
@@ -337,7 +337,7 @@ sudo grep '"resource":"secrets"' /var/lib/rancher/k3s/server/logs/audit.log \
 
 RKE2 需要把路径中的 `k3s` 换成 `rke2`。`watch` 开始时记录一条 `ResponseStarted`，结束时才有 `ResponseComplete`。一次 `list` 或 `watch` 整个 Namespace 的 Secret 时，记录中没有名称，需要去掉按名称筛选的那一行，改用 Namespace 筛选。
 
-K3s 和 RKE2 要设置审计策略才会记录。本页以下面的路径和策略为例，日志只有 root 能读取。
+设置审计策略后，K3s 和 RKE2 才会在每台控制平面服务器上分别记录。本页以下面的路径和策略为例，日志只有 root 能读取。
 
 | | K3s | RKE2 |
 |---|---|---|

@@ -123,7 +123,7 @@ description: 给成员发一个设置链接，让他用通行密钥登录，只�
 
 | 看到的情况 | 怎么处理 |
 | --- | --- |
-| **没有安装 Zeabur Identity** | 请集群管理员确认 Zeabur Identity 已安装在 `zeabur-identity` Namespace 中。 |
+| **未安装 Zeabur Identity** | 请集群管理员确认 Zeabur Identity 已安装在 `zeabur-identity` Namespace 中。 |
 | 界面提示 Zeabur 开源版不知道 Zeabur Identity 的网址 | 使用 `--issuer-url` 启动 Zeabur 开源版。 |
 | 界面提示 Zeabur Identity 目前不接受设置链接 | 使用 `--invitations` 运行 Zeabur Identity。 |
 | **安装时没有开启成员角色** | 使用 `memberRoles.enabled=true` 升级 Chart，或将这位成员设为管理员。完整的权限对照见[权限](../reference/permissions.mdx)。 |

@@ -184,7 +184,7 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 
 如果服务不存在，命令会在创建前询问一次。添加 `--yes` 可以跳过这次确认。
 
-在脚本或 CI 中运行时，命令不会询问。你必须通过 `--service` 指定服务；context 没有设置 Namespace 时，还要通过 `--project` 指定项目。如果服务不存在，要添加 `--yes` 才会创建；不加时，命令以 `4` 退出，什么都不创建。
+在脚本或 CI 中运行时，命令不会询问。你必须通过 `--service` 指定服务；context 没有设置 Namespace，并且有多个项目时，才需要用 `--project` 指定项目。如果服务不存在，要添加 `--yes` 才会创建；不加时，命令以 `4` 退出，什么都不创建。
 
 新服务的内容与网页“上传文件夹”创建的服务相同，包含 Build 和 Deployment。如果提供了 `--port`，还会创建 Service，并设置 `PORT` 环境变量。如果未提供端口，服务就不接受连接。默认构建方式为 `railpack`，也可以通过 `--method dockerfile` 改用 Dockerfile。
 

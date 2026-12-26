@@ -98,7 +98,7 @@ zeabur.com/skipped-suggestions
 
 能访问 registry 的开发者，还能通过 registry 的 `/v2/_catalog` 列出每个镜像仓库的名称，格式为 `<项目>/<服务>`。`zeaburctl up` 和网页界面上传的文件夹存放在 `<项目>/<服务>/source`，既无法读取，也不会被列出。registry 没有单独关闭这份列表的设置。
 
-管理员保存成员或 API 令牌的权限时，Zeabur 开源版才会创建 registry 的 binding，并且只在 registry 运行在集群内时创建。如果之后才安装 registry，下次修改那位开发者的权限时就会创建。开发者最后一个担任开发者的项目被删除后，这个 binding 会保留到下次保存其权限为止。
+管理员保存成员或 API 令牌的权限时，Zeabur 开源版才会创建 registry 的 binding，并且只在 registry 运行在集群内时创建。如果之后才安装 registry，下次修改权限时，只要成员或 API 令牌仍在至少一个项目中担任开发者，就会创建这个 binding。开发者最后一个担任开发者的项目被删除后，这个 binding 会保留到下次保存其权限为止。
 
 ## API 令牌和 RBAC
 
@@ -185,7 +185,7 @@ sessionPersistent: false
 
 安装时无法确定集群是供一个团队使用，还是由多个团队共用，因此一律默认为 1 小时。只有一个团队使用集群时，管理员通常就是唯一的用户，闲置时间与普通账号相同。多个团队共用集群时，记得改为 15 分钟。
 
-Zeabur 开源版的 chart 默认会安装 Zeabur Identity。这两项配置保存在 `zeabur-identity-settings` ConfigMap 中。在**集群** → **设置**修改，或用 kubectl 修改同一个 ConfigMap：
+Zeabur 开源版的 chart 默认会安装 Zeabur Identity。这两项配置可以在**集群** → **设置**修改，或用 kubectl 修改同一个 ConfigMap：
 
 ```sh
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=teams=multiple

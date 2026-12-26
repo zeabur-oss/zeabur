@@ -184,7 +184,7 @@ If you omit `--project`, the command uses the namespace of the kubeconfig contex
 
 If the service doesn't exist, the command asks for confirmation before creating it. Add `--yes` to skip this confirmation.
 
-In scripts or CI, the command doesn't prompt. You must name the service with `--service`, and the project with `--project` unless the context sets a namespace. If the service doesn't exist, add `--yes` to create it; without it, the command exits with `4` and creates nothing.
+In scripts or CI, the command doesn't prompt. You must name the service with `--service`. You need `--project` only if the context has no namespace and there are several projects. If the service doesn't exist, add `--yes` to create it; without it, the command exits with `4` and creates nothing.
 
 A new service has the same contents as one created with **Upload a folder** in the web interface, including a Build and Deployment. If you pass `--port`, the command also creates a Kubernetes Service and sets the `PORT` environment variable. Without a port, the service doesn't accept connections. The default build method is `railpack`; use `--method dockerfile` to use a Dockerfile instead.
 

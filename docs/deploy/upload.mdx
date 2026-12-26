@@ -20,7 +20,7 @@ You don't need a Git repository. The browser packages the folder and sends it th
 
 ### Choose a folder
 
-Open **Create service** → **Upload a folder**, then drag a folder into the dashed box or click **Choose folder**. If you have a `.zip`, `.tar.gz`, or `.tgz` file, drag it in or click **Choose .zip or .tar.gz**. A `.zip` downloaded from GitHub often has an extra enclosing folder. Zeabur OSS removes it automatically.
+Open **Create service** → **Upload a folder**, then drag a folder into the dashed box or click **Choose folder**. If you have a `.zip`, `.tar.gz`, or `.tgz` file, drag it in or click **Choose .zip or .tar.gz**. Zeabur OSS sends `.tar.gz` and `.tgz` files unchanged. Exclude unwanted files before creating the archive. To use a Dockerfile in it, select **Dockerfile** under **More settings** → **Build with**. A `.zip` downloaded from GitHub often has an extra enclosing folder. Zeabur OSS removes it automatically.
 
 When packaging the folder:
 
@@ -131,11 +131,11 @@ To upload a new version, change the annotation value, push the new content, then
 | What you see | What to do next |
 | --- | --- |
 | **Waiting for upload** | The upload hasn't started, or the page was closed during the upload. Click **Upload a folder** in **Deployments**. |
-| **Couldn't get permission to upload.** | Check that Zeabur Builder has `registry.tokenKey` configured and that you can read the `<service-name>-upload` secret. |
-| **Couldn't upload the folder.** | Click **Try again**. Tokens expire after 15 minutes, so Zeabur OSS requests a new one. |
+| **Couldn't get permission to upload.** | Check that Zeabur Builder has `registry.tokenKey` configured. |
+| **Couldn't upload the folder.** | Check that you can read the `<service-name>-upload` secret, then click **Try again**. Tokens expire after 15 minutes, so Zeabur OSS requests a new one. |
 | **The folder is uploaded, but the build didn't start.** | Click **Try again**. If it still fails, check the Build's status in **Deployments**. |
 | The build reports that the source couldn't be found | The registry may have removed the uploaded content. By default, the registry keeps only the 20 most recent uploads for each service. Upload the folder again. |
 
 ## Delete a service
 
-When you delete a service, you choose whether to delete its Build too, unless another service uses it. Zeabur Builder then removes the service's uploaded content from the registry.
+When you delete a service, you choose whether to delete its Build too, unless another service uses it. If you delete the Build, Zeabur Builder removes the service's uploaded content from the registry.

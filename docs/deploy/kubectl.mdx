@@ -73,7 +73,7 @@ kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --nam
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
 ```
 
-`zeaburctl up --output json` prints the `BuildRun` that builds the uploaded folder, so after an upload, start at the third command. If `buildRun` is `null`, the build hasn't started yet: find it with the second command.
+`zeaburctl up --output json` prints the `BuildRun` that builds the uploaded folder, so after an upload, start at the third command. If `buildRun` is `null`, the command couldn't find a matching run within 60 seconds. Start with the first command, replacing the commit SHA with the `digest` from the JSON output.
 
 `.status.phase` is `Succeeded`, `Failed` or `Cancelled`. For a failed run, read the step that failed, and the build pod's logs while the pod exists (about ten minutes):
 

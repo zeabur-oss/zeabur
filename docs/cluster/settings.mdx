@@ -37,7 +37,7 @@ Click **Use the default name** to restore the `clusterName` set during installat
 
 ## Choose a usage history source
 
-The service **Usage** charts and disk usage read data from a storage service that supports the Prometheus HTTP API. A server's current CPU and memory come from metrics-server. Zeabur OSS reads that service through the Kubernetes API with each person's own permissions. When Zeabur Proxy is enabled, the Proxy reads service usage history from the default storage service, and project members can see only their project's metrics.
+The service **Usage** charts and disk usage read data from a storage service that supports the Prometheus HTTP API. Zeabur OSS checks each person's Kubernetes permissions before reading the metrics store. It reads a server's current CPU and memory usage from metrics-server through the Kubernetes API. When Zeabur Proxy is enabled, the Proxy reads service usage history from the default storage service, and project members can see only their project's metrics.
 
 The default is VictoriaMetrics, which Zeabur OSS recommends: `observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`. To use another storage service, go to **Cluster** → **Settings** → **Source of the usage history**, click **Edit**, choose **Your own Prometheus or VictoriaMetrics**, and enter its Kubernetes Service in **Service address**, in the format `namespace/name:port`. After you click **Save changes**, the row shows the address, or what is wrong:
 

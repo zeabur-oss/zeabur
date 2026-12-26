@@ -164,7 +164,7 @@ To restore without Zeabur OSS, follow the [K8up restore documentation](https://d
 
 ### Download files from a specific backup
 
-1. Follow the steps above to restore that point in time to a new disk. Don't click **Switch** and the service's name; that would make the running service use the older files.
+1. Follow the steps above to restore that point in time to a new disk. Don't click the **Switch** button labeled with the service's name; that would make the running service use the older files.
 2. No service mounts the new disk. Mount it in a temporary replica. This example uses project `shop` and the new disk `data-restored-1025`:
 
    ```sh
@@ -383,7 +383,7 @@ To discard storage changes you haven't applied, click **Discard** at the bottom 
 
 To stop backups, click **Stop backups** next to the disk in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the disk, but completed backups in S3 remain. The backup secret and the PodConfig also remain, because restoring those backups needs them. This button is available only for schedules created specifically for this disk. Ask an administrator to adjust schedules that cover multiple disks.
 
-To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**, wait until a backup has succeeded, then open the dialog again. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
+To delete a disk entirely, click **Edit** on its row, then **Delete disk**. The dialog says when the disk was last backed up. If there is no backup, click **Back up first**. If the schedule form opens, set up backups, then click **Back up now**. Review and apply the backup, wait for it to succeed, then reopen the deletion dialog. Tick the confirmation, then click **Delete disk**. The service stops mounting this path, and the disk is deleted too. StatefulSet and Job disks can't be deleted here.
 
 <Callout type="warn">
 The dialog also says whether the data is deleted with the disk (reclaim policy `Delete`) or stays in the cluster (`Retain`). Data that stays must be handled by an administrator, through the remaining PersistentVolume.

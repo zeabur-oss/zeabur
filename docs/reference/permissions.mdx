@@ -98,7 +98,7 @@ Images in the build registry aren't separated by project. A Developer in any pro
 
 A Developer who can reach the registry can also list the name of every image repository, `<project>/<service>`, through the registry's `/v2/_catalog`. The folders that `zeaburctl up` and the web interface upload, `<project>/<service>/source`, can't be read or listed. The registry has no setting that turns the list off on its own.
 
-Zeabur OSS creates the registry binding when an admin saves a member's or API token's access, and only when the registry runs in the cluster. If you install the registry later, the binding is made the next time you change that Developer's access. When a Developer's last Developer project is deleted, the binding stays until their access is next saved.
+Zeabur OSS creates the registry binding when an admin saves a member's or API token's access, and only when the registry runs in the cluster. If you install the registry later, the next access change creates the binding if the member or API token still has the Developer role in at least one project. When a Developer's last Developer project is deleted, the binding stays until their access is next saved.
 
 ## API tokens and RBAC
 
@@ -185,7 +185,7 @@ Terminals stay open while in use and close after 15 minutes of inactivity.
 
 Installation can't determine whether one team or multiple teams will use the cluster, so it always starts with 1 hour. In a single-team cluster, the admin is usually the only user, so the idle timeout matches regular accounts. If multiple teams share the cluster, change the setting to 15 minutes.
 
-The Zeabur OSS chart installs Zeabur Identity by default. These two settings are stored in the `zeabur-identity-settings` ConfigMap. Change them under **Cluster** → **Settings** or use kubectl to edit the same config file:
+The Zeabur OSS chart installs Zeabur Identity by default. Change these settings under **Cluster** → **Settings** or use kubectl to edit the same config file:
 
 ```sh
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=teams=multiple

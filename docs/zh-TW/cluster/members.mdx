@@ -123,7 +123,7 @@ description: 傳一個設定連結給成員，讓他用通行密鑰登入，只�
 
 | 看到的狀況 | 怎麼處理 |
 | --- | --- |
-| **沒有安裝 Zeabur Identity** | 請叢集管理員確認 Zeabur Identity 已安裝在 `zeabur-identity` 這個 Namespace。 |
+| **未安裝 Zeabur Identity** | 請叢集管理員確認 Zeabur Identity 已安裝在 `zeabur-identity` 這個 Namespace。 |
 | 畫面說 Zeabur 開源版不知道 Zeabur Identity 的網址 | 以 `--issuer-url` 啟動 Zeabur 開源版。 |
 | 畫面說 Zeabur Identity 目前不接受設定連結 | 以 `--invitations` 執行 Zeabur Identity。 |
 | **安裝時沒有開啟成員角色** | 用 `memberRoles.enabled=true` 升級 Chart，或把這位成員設為管理員。完整的權限對照見[權限](../reference/permissions.mdx)。 |

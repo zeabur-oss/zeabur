@@ -178,7 +178,7 @@ sudo zeatend apply --plan plan.json
 | MariaDB | `mariadb-operator` |
 | MongoDB | `percona-mongodb` |
 | Redis | `dragonfly-operator`。先確認應用程式能搭配 Dragonfly 使用，不行的話改用映像檔執行 Redis |
-| 備份 | 備份專案用 `velero`，備份磁碟裡的檔案用 `k8up`。資料庫由各自的 operator 備份 |
+| 備份 | 備份專案用 `velero`，備份磁碟裡的檔案用 `k8up`。資料庫由各自的 operator 備份，Dragonfly 不支援備份 |
 
 使用者可以在 Zeabur 開源版的**叢集** → **元件**頁面安裝，畫面會列出要做的變更。由你安裝時，在自己的電腦用 [`zeaburctl components export`](../reference/zeaburctl.mdx#components-export) 產生清單，複製到伺服器。先填好檔案裡留給你填的值：安裝 Zeabur Builder 時，Zot 的 `service.clusterIP` 填叢集 Service CIDR 裡還沒使用的 IP。再給使用者看差異，同意後套用：
 

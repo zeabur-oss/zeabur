@@ -184,7 +184,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 如果服務不存在，指令會在建立前詢問一次。加上 `--yes` 可以跳過這次確認。
 
-在腳本或 CI 裡執行時，指令不會詢問。你必須用 `--service` 指定服務；context 沒有設定 Namespace 時，也要用 `--project` 指定專案。如果服務不存在，要加 `--yes` 才會建立；沒加時，指令以 `4` 結束，什麼都不建立。
+在腳本或 CI 裡執行時，指令不會詢問。你必須用 `--service` 指定服務；context 沒有設定 Namespace，而且有多個專案時，才需要用 `--project` 指定專案。如果服務不存在，要加 `--yes` 才會建立；沒加時，指令以 `4` 結束，什麼都不建立。
 
 新服務的內容和網頁「上傳資料夾」建立的相同，包含 Build 和 Deployment。如果有給 `--port`，也會建立 Service，並設定 `PORT` 環境變數。如果沒給連接埠，服務就不接受連線。建置方式預設是 `railpack`，也可以用 `--method dockerfile` 改用 Dockerfile。
 

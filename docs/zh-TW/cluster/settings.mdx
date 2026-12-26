@@ -37,7 +37,7 @@ description: 在叢集設定改叢集名稱、登入設定、新服務的網域�
 
 ## 選擇用量歷史的來源
 
-服務的**用量**圖表和磁碟用量，從一個支援 Prometheus HTTP API 的儲存服務讀取。伺服器目前的 CPU 和記憶體用量來自 metrics-server。Zeabur 開源版經由 Kubernetes API，以每個人自己的權限讀取。開啟 Zeabur Proxy 時，服務的用量歷史改由 Proxy 讀取預設的儲存服務，專案成員只看得到自己專案的指標。
+服務的**用量**圖表和磁碟用量，從一個支援 Prometheus HTTP API 的儲存服務讀取。Zeabur 開源版會先確認每個人的 Kubernetes 權限，再讀取指標儲存服務。伺服器目前的 CPU 和記憶體用量則透過 Kubernetes API 從 metrics-server 讀取。開啟 Zeabur Proxy 時，服務的用量歷史改由 Proxy 讀取預設的儲存服務，專案成員只看得到自己專案的指標。
 
 預設是 Zeabur 開源版推薦的 VictoriaMetrics：`observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`。要改用其他儲存服務，到**叢集** → **設定** → **用量歷史的來源**按**編輯**，選擇**自己的 Prometheus 或 VictoriaMetrics**，在**服務位址**填入儲存服務的 Service，格式是 `namespace/name:port`。按**儲存變更**後，這一列會顯示目前的位址，有問題時則寫出原因：
 

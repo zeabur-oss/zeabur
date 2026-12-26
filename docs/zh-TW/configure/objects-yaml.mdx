@@ -165,9 +165,9 @@ Kubernetes 無法一次復原多個物件。叢集拒絕其中一個時，前面
 </Step>
 </Steps>
 
-Zeabur 開源版只寫入你改的欄位。編輯期間有人改了同一個物件時，檢查變更會同時保留你們兩邊的修改，兩邊都改到同一個欄位時會告訴你。套用前又有變動的話，要重新檢查一次。
+Zeabur 開源版只寫入你改的欄位。如果檢查後物件又有變動，導致 Zeabur 開源版拒絕套用，請重新檢查變更。
 
-`status`、`resourceVersion`、`ownerReferences` 這類由叢集維護的欄位，改了也不會寫入。Pod、ReplicaSet 這類由其他物件產生的物件，要改產生它們的上層物件。Pod 可以刪除，上層物件會再建立一個。
+`status`、`resourceVersion`、`ownerReferences` 這類由叢集維護的欄位，改了也不會寫入。Pod、ReplicaSet 這類由其他物件產生的物件，要改產生它們的上層物件。這裡不能刪除 ReplicaSet。Pod 可以刪除，上層物件會再建立一個。
 
 改了用 `kubectl apply` 寫入的欄位時，檢查畫面會提醒**下次執行 kubectl apply 時會把 hello 的 … 改回原值**。這時也要更新你手上的 YAML 檔，否則下次 apply 又會覆蓋回去。
 
@@ -200,7 +200,7 @@ kubectl -n demo get deployment hello -o yaml
 kubectl -n demo get deployment hello --show-managed-fields -o jsonpath='{.metadata.managedFields[*].manager}'
 ```
 
-前兩行確認物件都在。`-o yaml` 的設定和你在 Zeabur 開源版看到的 YAML 相同，只是 Zeabur 開源版不顯示 `status` 和叢集自己維護的欄位。最後一行列出寫過這個物件的程式，和檢查畫面**欄位擁有者**的資料來源相同。
+前兩行確認物件都在。`-o yaml` 的設定和你在 Zeabur 開源版看到的 YAML 相同，只是 Zeabur 開源版不顯示 `status` 和部分中繼資料，例如 `resourceVersion` 和 `uid`。最後一行列出寫過這個物件的程式，和檢查畫面**欄位擁有者**的資料來源相同。
 
 ## 遇到問題
 

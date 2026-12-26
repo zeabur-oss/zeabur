@@ -214,7 +214,7 @@ Existing connections can stay open until they end or the service restarts.
 
 ### Existing projects
 
-Projects created before this feature don't have `zeabur-project`. The `cluster-gaps` check in `zeaburctl doctor` lists these projects. In Zeabur OSS, choose **Only allowed projects** in the same place as above. You can also apply the YAML above directly with kubectl.
+Projects created before this feature don't have `zeabur-project`. The `cluster-gaps` check in `zeaburctl doctor` lists these projects. In the same settings, choose **Only allowed projects**, leave all projects unchecked, and save. You can also use kubectl to apply the `zeabur-project` YAML under **What a new project includes**.
 
 **Developer** users can modify or delete connection rules in their own projects. Deleting `zeabur-project` only opens their own project to other projects. `zeaburctl doctor` keeps flagging it.
 
@@ -228,7 +228,7 @@ Projects in the same cluster don't protect domains from each other. Two projects
 
 The container terminal uses your own `pods/exec` permission. It can read the volumes, secrets, and ServiceAccount tokens mounted in that container.
 
-For containers without a shell, Zeabur OSS adds a debug container. If the replica or container specifies a user, the debug container runs as that user. It drops all capabilities, shares the target container's process namespace through `targetContainerName`, and mounts the target container's volumes at the same paths, except those mounted with `subPath`. Kubernetes doesn't remove ephemeral containers. After you close the terminal, the debug container stays in the replica until the replica is replaced.
+For containers without a shell, Zeabur OSS adds a debug container. If the replica or container specifies a user, the debug container runs as that user. It drops all capabilities, shares the target container's process namespace through `targetContainerName`, and mounts the target container's volumes at the same paths, except those mounted with `subPath` or `subPathExpr`. Kubernetes doesn't remove ephemeral containers. After you close the terminal, the debug container stays in the replica until the replica is replaced.
 
 ### kubectl terminal
 
@@ -337,7 +337,7 @@ sudo grep '"resource":"secrets"' /var/lib/rancher/k3s/server/logs/audit.log \
 
 On RKE2, replace `k3s` with `rke2` in the path. A `watch` records `ResponseStarted` when it begins and `ResponseComplete` only when it ends. A `list` or `watch` of all secrets in a namespace doesn't record a name. Remove the name-filtering line and filter by namespace instead.
 
-K3s and RKE2 keep an audit log only after you turn it on with an audit policy. This page assumes the paths and the policy below, and only root can read the log.
+After you enable auditing with an audit policy, K3s and RKE2 keep a separate audit log on each control-plane server. This page assumes the paths and the policy below, and only root can read the log.
 
 | | K3s | RKE2 |
 |---|---|---|

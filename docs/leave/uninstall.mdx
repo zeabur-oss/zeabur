@@ -130,7 +130,7 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 
 ### Terminal objects
 
-Removing the chart deletes the `zeabur-terminals` namespace and the tools replicas in it. Server terminal replicas stay. After closing terminals, list the ones that remain:
+Removing the chart deletes the `zeabur-terminals` namespace and the tools replicas in it. Server terminal replicas stay. After closing terminals, list the ones that remain. A terminal you started yourself with a copied `kubectl debug` command isn't in this list; look for it with `kubectl get pods -n kube-system`:
 
 ```sh
 kubectl get pods --namespace kube-system -l zeabur.com/server-terminal

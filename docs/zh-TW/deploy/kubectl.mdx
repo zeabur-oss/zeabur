@@ -73,7 +73,7 @@ kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --nam
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
 ```
 
-`zeaburctl up --output json` 會印出用來建置已上傳資料夾的 `BuildRun`。上傳後，從第三個指令開始執行。`buildRun` 是 `null` 時，建置還沒開始，用第二個指令找。
+`zeaburctl up --output json` 會印出用來建置已上傳資料夾的 `BuildRun`。上傳後，從第三個指令開始執行。`buildRun` 是 `null`，表示指令在 60 秒內找不到對應的建置。從第一個指令開始，把提交的 SHA 換成 JSON 輸出裡的 `digest`。
 
 `.status.phase` 會是 `Succeeded`、`Failed` 或 `Cancelled`。如果建置失敗，先查哪個步驟出錯，再趁建置副本還在時查看日誌。副本約保留十分鐘：
 

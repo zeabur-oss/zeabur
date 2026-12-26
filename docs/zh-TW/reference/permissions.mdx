@@ -98,7 +98,7 @@ zeabur.com/skipped-suggestions
 
 連得到 registry 的開發者，也能從 registry 的 `/v2/_catalog` 列出每個映像檔儲存庫的名稱，格式是 `<專案>/<服務>`。`zeaburctl up` 和網頁介面上傳的資料夾放在 `<專案>/<服務>/source`，讀不到也列不出來。registry 沒有能單獨關掉這份清單的設定。
 
-管理員儲存成員或 API 權杖的權限時，Zeabur 開源版才會建立 registry 的 binding，而且只在 registry 跑在叢集內時建立。之後才安裝 registry 的話，下次修改那位開發者的權限時就會建立。開發者最後一個擔任開發者的專案被刪除後，這個 binding 會留到下次儲存他的權限為止。
+管理員儲存成員或 API 權杖的權限時，Zeabur 開源版才會建立 registry 的 binding，而且只在 registry 跑在叢集內時建立。如果之後才安裝 registry，下次修改權限時，只要成員或 API 權杖仍在至少一個專案擔任開發者，就會建立這個 binding。開發者最後一個擔任開發者的專案被刪除後，這個 binding 會留到下次儲存他的權限為止。
 
 ## API 權杖與 RBAC
 
@@ -185,7 +185,7 @@ Dashboard 和隨附的 Identity 共用 `global.session` 設定。若使用外部
 
 安裝時不知道叢集是一個團隊在用還是多個團隊共用，所以一律從 1 小時開始。只有一個團隊的叢集，管理員通常就是唯一在用的人，閒置時間和一般帳號一樣。多個團隊共用叢集時，記得改成 15 分鐘。
 
-Zeabur 開源版的 chart 預設會安裝 Zeabur Identity。這兩項設定存在 `zeabur-identity-settings` ConfigMap 裡。在**叢集** → **設定**改，或用 kubectl 改同一個 ConfigMap：
+Zeabur 開源版的 chart 預設會安裝 Zeabur Identity。這兩項設定可以在**叢集** → **設定**修改，或用 kubectl 改同一個 ConfigMap：
 
 ```sh
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=teams=multiple

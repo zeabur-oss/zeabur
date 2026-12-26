@@ -9,7 +9,7 @@ The service's **Networking** tab covers three things: **Private addresses** list
 
 ## Before you start
 
-- You need permission to modify services in the project. For services managed by Helm, Argo CD, or Flux, use that tool to expose ports or add rules instead.
+- You need permission to modify services in the project. For services managed by Helm, Argo CD, or Flux, use that tool to expose ports or limit outgoing IP addresses. You can add other connection rules here.
 - Connection rules depend on the cluster's network plugin (CNI) to enforce them. K3s's built-in controller supports them. If the plugin doesn't, you can still create rules, but they block nothing.
 - Exposing a port on its own number requires a load balancer, such as K3s's built-in ServiceLB. Without one, clients connect through a node port instead.
 
@@ -131,7 +131,7 @@ The `selector` must match the Deployment's replica labels.
 
 ### Public ports
 
-When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, with `-udp` or `-sctp` at the end when the port isn't TCP. It copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The label `zeabur.com/service` ties this Service to the service, so it is deleted along with it unless you deselect it. To expose port 5432 on `db`:
+When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, with `-udp` or `-sctp` at the end when the port isn't TCP. It copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `zeabur.com/service` label links the LoadBalancer Service to the workload. When you delete the workload, deselect the LoadBalancer Service in the review to keep it. To expose port 5432 on `db`:
 
 ```yaml
 apiVersion: v1
@@ -281,7 +281,7 @@ kubectl -n demo get networkpolicy -l app.kubernetes.io/managed-by=zeabur
 kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- -T 3 http://api:8080
 ```
 
-In the `TYPE` column of `get service`, a Service only for the cluster is `ClusterIP`, and a public port is `LoadBalancer`. `EXTERNAL-IP` is the load balancer's address, and `PORT(S)` shows the node port after the colon, such as `5432:31379/TCP`. The last command connects to `api` from a temporary replica in the same project. **Isolate this service** still allows this connection, because `probe` runs in the same project. To test the isolation, run the same command in another project and connect to `http://api.demo.svc.cluster.local:8080`: the connection times out after 3 seconds. From outside the cluster, use `nc -vz 203.0.113.7 5432` to check that the public port is reachable.
+In the `TYPE` column of `get service`, a Service only for the cluster is `ClusterIP`, and a public port is `LoadBalancer`. `EXTERNAL-IP` is the load balancer's address, and `PORT(S)` shows the node port after the colon, such as `5432:31379/TCP`. The last command connects to `api` from a temporary replica in the same project. **Isolate this service** still allows this connection, because `probe` runs in the same project. To test the isolation, replace `-n demo` with another project's namespace, such as `-n shop`, and connect to `http://api.demo.svc.cluster.local:8080`: the connection times out after 3 seconds. From outside the cluster, use `nc -vz 203.0.113.7 5432` to check that the public port is reachable.
 
 ## Troubleshooting
 

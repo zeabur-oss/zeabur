@@ -37,7 +37,7 @@ description: 在集群设置中修改集群名称、登录设置、新服务的�
 
 ## 选择用量历史的数据源
 
-服务的**用量**图表和磁盘用量，从支持 Prometheus HTTP API 的存储服务读取。服务器目前的 CPU 和内存用量来自 metrics-server。Zeabur 开源版通过 Kubernetes API，以各用户自己的权限读取数据。启用 Zeabur Proxy 后，服务的用量历史改由 Proxy 从默认存储服务读取，项目成员只能看到自己项目的指标。
+服务的**用量**图表和磁盘用量，从支持 Prometheus HTTP API 的存储服务读取。Zeabur 开源版会先检查各用户的 Kubernetes 权限，再读取指标存储服务。服务器当前的 CPU 和内存用量则通过 Kubernetes API 从 metrics-server 读取。启用 Zeabur Proxy 后，服务的用量历史改由 Proxy 从默认存储服务读取，项目成员只能看到自己项目的指标。
 
 默认使用 Zeabur 开源版推荐的 VictoriaMetrics：`observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`。要改用其他存储服务，前往**集群** → **设置** → **用量历史的来源**，点击**编辑**，选择**自己的 Prometheus 或 VictoriaMetrics**，在**服务地址**中填写该存储服务的 Service，格式为 `namespace/name:port`。点击**保存变更**后，这一行会显示当前的地址，有问题时则写出原因：
 

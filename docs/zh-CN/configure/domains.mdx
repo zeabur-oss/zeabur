@@ -303,7 +303,7 @@ spec:
 
 ### 使用自己的证书
 
-自己的证书是一个 `kubernetes.io/tls` Secret，Ingress 的 `tls.secretName` 指向它。Zeabur 开源版创建的 Secret 名称是 `<Ingress 名称>-<域名，点换成连字符>-cert`；Ingress 名称结尾已经是这个域名时，就是 `<Ingress 名称>-cert`。`ownerReferences` 指向 Ingress。Ingress 只有这个域名时，用 kubectl 创建 Secret，再将 Ingress 改为读取这个 Secret，并移除 cert-manager 的 annotation：
+自己的证书是一个 `kubernetes.io/tls` Secret，Ingress 的 `tls.secretName` 指向它。Zeabur 开源版创建的 Secret 名称是 `<Ingress 名称>-<域名，点换成连字符>-cert`；Ingress 名称已经以 `-<域名，点换成连字符>` 结尾时，就是 `<Ingress 名称>-cert`。`ownerReferences` 指向 Ingress。Ingress 只有这个域名时，用 kubectl 创建 Secret，再将 Ingress 改为读取这个 Secret，并移除 cert-manager 的 annotation：
 
 ```sh
 kubectl -n demo create secret tls web-app-example-com-cert --cert=fullchain.pem --key=privkey.pem
@@ -320,7 +320,7 @@ HTTPRoute 上的重定向是路由最前面的一条规则，匹配原有所有�
 
 Ingress 上的重定向和密码是 Traefik 的 Middleware，`ownerReferences` 指向 Ingress，删除 Ingress 时会一并删除。Ingress 的 annotation `traefik.ingress.kubernetes.io/router.middlewares` 按顺序列出这些 Middleware，格式是 `<项目>-<Middleware 名称>@kubernetescrd`，以逗号分隔。重定向排在第一位，密码排在最后一位。
 
-重定向的名称是 `<Ingress 名称>-redirect-<来源域名，点换成连字符>`，后面再加 8 个字符的哈希值。重定向只匹配来源域名，并保留路径。`permanent: true` 是 301，`false` 是 302：
+Zeabur 开源版创建的重定向名称是 `<Ingress 名称>-redirect-<来源域名，点换成连字符>-<8 个字符的哈希值>`。下面的 kubectl 示例使用较短的名称。重定向只匹配来源域名，并保留路径。`permanent: true` 是 301，`false` 是 302：
 
 ```yaml
 apiVersion: traefik.io/v1alpha1
@@ -371,7 +371,7 @@ Ingress 只剩这个域名，也没有 `spec.defaultBackend` 时，删除整个 
 kubectl -n demo delete ingress web-app-example-com
 ```
 
-其他情况用 `kubectl edit` 只移除这个域名的 `rules` 和 `tls.hosts`。
+其他情况用 `kubectl edit` 移除这个域名的规则，并从 `tls.hosts` 中移除这个域名。如果某条 `tls` 配置只有这个域名，就删除整条配置。
 
 ### 确认设置
 

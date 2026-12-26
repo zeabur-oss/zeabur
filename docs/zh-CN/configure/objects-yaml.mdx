@@ -165,9 +165,9 @@ Kubernetes 无法一次撤销多个对象的创建。集群拒绝其中一个对
 </Step>
 </Steps>
 
-Zeabur 开源版只写入你修改的字段。编辑期间有人修改了同一个对象时，检查变更会同时保留双方的修改，双方都改了同一个字段时会告诉你。应用前又有变动的话，要重新检查一次。
+Zeabur 开源版只写入你修改的字段。如果检查后对象又有变动，导致 Zeabur 开源版拒绝应用，请重新检查变更。
 
-`status`、`resourceVersion`、`ownerReferences` 这类由集群维护的字段，即使修改也不会写入。Pod、ReplicaSet 这类由其他对象生成的对象，需要修改其所属对象。Pod 可以删除，所属对象会重新创建一个。
+`status`、`resourceVersion`、`ownerReferences` 这类由集群维护的字段，即使修改也不会写入。Pod、ReplicaSet 这类由其他对象生成的对象，需要修改其所属对象。这里不能删除 ReplicaSet。Pod 可以删除，所属对象会重新创建一个。
 
 如果修改了用 `kubectl apply` 写入的字段，检查页面会提醒**下次运行 kubectl apply 时会把 hello 的 … 改回原值**。这时也要更新你手上的 YAML 文件，否则下次 apply 又会覆盖这些修改。
 
@@ -200,7 +200,7 @@ kubectl -n demo get deployment hello -o yaml
 kubectl -n demo get deployment hello --show-managed-fields -o jsonpath='{.metadata.managedFields[*].manager}'
 ```
 
-前两行确认对象都已存在。`-o yaml` 的配置与你在 Zeabur 开源版中看到的 YAML 相同，只是 Zeabur 开源版不显示 `status` 和集群自己维护的字段。最后一行列出写入过这个对象的程序，与检查页面中**字段所有者**的数据来源相同。
+前两行确认对象都已存在。`-o yaml` 的配置与你在 Zeabur 开源版中看到的 YAML 相同，只是 Zeabur 开源版不显示 `status` 和部分元数据，例如 `resourceVersion` 和 `uid`。最后一行列出写入过这个对象的程序，与检查页面中**字段所有者**的数据来源相同。
 
 ## 遇到问题
 

@@ -214,7 +214,7 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 ### 既有的專案
 
-這項功能之前建立的專案沒有 `zeabur-project`。`zeaburctl doctor` 的 `cluster-gaps` 會列出這些專案。照上面的步驟選**只限允許的專案**，或直接用 kubectl 套用上面的 YAML。
+這項功能之前建立的專案沒有 `zeabur-project`。`zeaburctl doctor` 的 `cluster-gaps` 會列出這些專案。在同一個設定裡選**只限允許的專案**，不要勾選任何專案，然後儲存。也可以用 kubectl 套用「新專案裡有什麼」裡的 `zeabur-project` YAML。
 
 **開發者**可以修改或刪除自己專案的 NetworkPolicy。刪掉 `zeabur-project` 只會讓自己的專案對其他專案開放，`zeaburctl doctor` 會繼續提醒。
 
@@ -228,7 +228,7 @@ kubectl -n shop delete networkpolicy zeabur-allow-from-blog
 
 容器終端機用你自己的 `pods/exec` 權限，能讀到這個容器掛載的磁碟區、Secret 和 ServiceAccount token。
 
-沒有 shell 的容器，Zeabur 開源版會加一個除錯容器。副本或容器有指定使用者時，除錯容器用同一個使用者執行，移除所有 capabilities，用 `targetContainerName` 共享目標容器的程序空間，並在相同路徑掛上目標容器的磁碟區（用 `subPath` 掛載的除外）。Kubernetes 不會移除 ephemeral container，關閉終端機後，副本替換之前除錯容器都會留在副本裡。
+沒有 shell 的容器，Zeabur 開源版會加一個除錯容器。副本或容器有指定使用者時，除錯容器用同一個使用者執行，移除所有 capabilities，用 `targetContainerName` 共享目標容器的程序空間，並在相同路徑掛上目標容器的磁碟區（用 `subPath` 或 `subPathExpr` 掛載的除外）。Kubernetes 不會移除 ephemeral container，關閉終端機後，副本替換之前除錯容器都會留在副本裡。
 
 ### kubectl 終端機
 
@@ -337,7 +337,7 @@ sudo grep '"resource":"secrets"' /var/lib/rancher/k3s/server/logs/audit.log \
 
 RKE2 把路徑裡的 `k3s` 換成 `rke2`。`watch` 開始時記一筆 `ResponseStarted`，結束時才有 `ResponseComplete`。一次 `list` 或 `watch` 整個 Namespace 的 Secret 時，紀錄裡沒有名稱，要拿掉名稱那一行，改用 Namespace 篩選。
 
-K3s 和 RKE2 要設定稽核政策才會記錄。這一頁以下面的路徑和政策為例，紀錄只有 root 能讀。
+設定稽核政策後，K3s 和 RKE2 才會在每台控制平面伺服器上分別記錄。這一頁以下面的路徑和政策為例，紀錄只有 root 能讀。
 
 | | K3s | RKE2 |
 |---|---|---|

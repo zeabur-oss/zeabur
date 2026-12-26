@@ -9,7 +9,7 @@ description: 集群有多台服务器对外提供服务时，让通配符记录�
 
 ## 开始之前
 
-- **要指向的地址。** 在**集群** → **设置** → **新服务的网址**点击**编辑**，查看应用域名需要添加的记录，集群的每个公网地址各一条。也可以用 `kubectl get ingress -A` 查看 `ADDRESS` 列。缺少哪台服务器，就自己填写它的公网 IP。
+- **要指向的地址。** 在**集群** → **设置** → **新服务的网址**，点击**编辑**或**使用自己的域名**，查看应用域名需要添加的记录，集群的每个公网地址各一条。也可以用 `kubectl get ingress -A` 查看 `ADDRESS` 列。缺少哪台服务器，就自己填写它的公网 IP。
 - **域名改由 Bunny DNS 托管。** 在 Bunny 添加 DNS zone 后，到域名注册商把 nameserver 改为 `kiki.bunny.net` 和 `coco.bunny.net`，通常几小时内生效，最长 48 小时，见 [Bunny 的 nameserver 说明](https://bunny.net/docs/dns/nameservers)。
 
 ## 添加记录

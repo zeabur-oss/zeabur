@@ -73,7 +73,7 @@ kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --nam
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
 ```
 
-`zeaburctl up --output json` 会输出用于构建已上传文件夹的 `BuildRun`。上传完成后，从第三条命令开始运行。`buildRun` 为 `null` 时，构建还没有开始，用第二条命令查找。
+`zeaburctl up --output json` 会输出用于构建已上传文件夹的 `BuildRun`。上传完成后，从第三条命令开始运行。`buildRun` 为 `null`，表示命令在 60 秒内没找到对应的构建。从第一条命令开始，把提交的 SHA 换成 JSON 输出中的 `digest`。
 
 `.status.phase` 的值为 `Succeeded`、`Failed` 或 `Cancelled`。构建失败时，先看哪个步骤出错，再查看构建副本的日志。副本大约保留十分钟：
 

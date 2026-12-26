@@ -131,7 +131,7 @@ spec:
 
 ### 对外端口
 
-Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，不是 TCP 时在后面加上 `-udp` 或 `-sctp`。它复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `zeabur.com/service` 表示它属于这个服务，删除服务时默认会一并删除。开放 `db` 的 5432 端口：
+Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，不是 TCP 时在后面加上 `-udp` 或 `-sctp`。它复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `zeabur.com/service` 表示这个 LoadBalancer Service 属于该服务。删除服务时，默认会一并删除。如果想保留，请在检查变更时取消勾选这个 LoadBalancer Service。开放 `db` 的 5432 端口：
 
 ```yaml
 apiVersion: v1
@@ -281,7 +281,7 @@ kubectl -n demo get networkpolicy -l app.kubernetes.io/managed-by=zeabur
 kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- -T 3 http://api:8080
 ```
 
-在 `get service` 的 `TYPE` 列中，只供集群内使用的 Service 是 `ClusterIP`，对外端口是 `LoadBalancer`。`EXTERNAL-IP` 是负载均衡器的地址，`PORT(S)` 冒号后面是节点端口，例如 `5432:31379/TCP`。最后一行从同一项目内的临时副本连接 `api`。`probe` 和 `api` 在同一个项目，所以**隔离这个服务**不会拦截这条连接。要测试隔离，在另一个项目运行同样的命令，改连 `http://api.demo.svc.cluster.local:8080`，会在 3 秒后超时。从集群外运行 `nc -vz 203.0.113.7 5432`，确认对外端口可以连接。
+在 `get service` 的 `TYPE` 列中，只供集群内使用的 Service 是 `ClusterIP`，对外端口是 `LoadBalancer`。`EXTERNAL-IP` 是负载均衡器的地址，`PORT(S)` 冒号后面是节点端口，例如 `5432:31379/TCP`。最后一行从同一项目内的临时副本连接 `api`。`probe` 和 `api` 在同一个项目，所以**隔离这个服务**不会拦截这条连接。要测试隔离，把命令中的 `-n demo` 换成其他项目的 Namespace，例如 `-n shop`，再改为连接 `http://api.demo.svc.cluster.local:8080`，会在 3 秒后超时。从集群外运行 `nc -vz 203.0.113.7 5432`，确认对外端口可以连接。
 
 ## 遇到问题
 

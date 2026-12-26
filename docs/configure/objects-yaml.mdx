@@ -165,9 +165,9 @@ Click **Review changes**. The review screen shows each changed line and whether 
 </Step>
 </Steps>
 
-Zeabur OSS writes only the fields you changed. If someone changed the same object while you were editing, the review keeps their changes and yours, and tells you where both changed the same field. If the object changes again before you apply, review once more.
+Zeabur OSS writes only the fields you changed. If the object changes after review and Zeabur OSS rejects the update, review the changes again.
 
-Changes to cluster-maintained fields, such as `status`, `resourceVersion`, and `ownerReferences`, aren't written. To change an object that another object made, such as a replica or a ReplicaSet, edit its owner instead. You can delete a replica, and its owner makes a new one.
+Changes to cluster-maintained fields, such as `status`, `resourceVersion`, and `ownerReferences`, aren't written. To change an object that another object made, such as a replica or a ReplicaSet, edit its owner instead. You can't delete a ReplicaSet here. You can delete a replica, and its owner makes a new one.
 
 If you change a field written by `kubectl apply`, the review screen warns you: **The next kubectl apply puts back … on hello.** Update your local YAML file too, or the next apply will overwrite the change.
 
@@ -200,7 +200,7 @@ kubectl -n demo get deployment hello -o yaml
 kubectl -n demo get deployment hello --show-managed-fields -o jsonpath='{.metadata.managedFields[*].manager}'
 ```
 
-The first two commands confirm that the objects exist. The settings in the `-o yaml` output match the YAML shown in Zeabur OSS, which leaves out `status` and what the cluster maintains. The last command lists the programs that have written to this object, using the same data source as **Fields owned by** on the review screen.
+The first two commands confirm that the objects exist. The settings in the `-o yaml` output match the YAML shown in Zeabur OSS, which leaves out `status` and some metadata, such as `resourceVersion` and `uid`. The last command lists the programs that have written to this object, using the same data source as **Fields owned by** on the review screen.
 
 ## Troubleshooting
 

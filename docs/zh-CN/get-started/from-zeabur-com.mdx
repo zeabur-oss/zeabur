@@ -178,7 +178,7 @@ sudo zeatend apply --plan plan.json
 | MariaDB | `mariadb-operator` |
 | MongoDB | `percona-mongodb` |
 | Redis | `dragonfly-operator`。先确认应用能配合 Dragonfly 使用，不行的话改用镜像运行 Redis |
-| 备份 | 备份项目用 `velero`，备份磁盘中的文件用 `k8up`。数据库由各自的 operator 备份 |
+| 备份 | 备份项目用 `velero`，备份磁盘中的文件用 `k8up`。数据库由各自的 operator 备份，Dragonfly 不支持备份 |
 
 用户可以在 Zeabur 开源版的**集群** → **组件**页面安装，界面会列出要做的变更。由你安装时，在自己的电脑上用 [`zeaburctl components export`](../reference/zeaburctl.mdx#components-export) 生成清单，复制到服务器。先填好文件里留给你填写的值：安装 Zeabur Builder 时，Zot 的 `service.clusterIP` 填写集群 Service CIDR 中还没使用的 IP。再给用户看差异，同意后应用：
 

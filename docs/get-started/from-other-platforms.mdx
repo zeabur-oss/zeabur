@@ -114,7 +114,7 @@ Services from your old platform need these components:
 | PostgreSQL | `cloudnative-pg` |
 | MySQL | `moco` |
 | Redis or Key Value | `dragonfly-operator`. Check first that the app works with Dragonfly; if not, run Redis from an image |
-| Backups of disks | `velero`, `k8up` |
+| Backups | `k8up` for individual disks, `velero` for whole projects |
 
 ### 3. Recreate projects and services
 
@@ -190,7 +190,7 @@ Test each service: open web services on their `sslip.io` address and walk throug
    - Railway: remove the cron schedule from the service's settings.
    - Fly.io: a stopped machine still starts on its schedule, and Fly.io documents no way to pause a schedule. Save each scheduled machine's config with `fly machine status <machine-id> --display-config -a <app> > <machine-id>.json`, then, after the user agrees, remove it with `fly machine destroy <machine-id> -a <app>`. To switch back, create it again with `fly machine run <image> --schedule <interval> -a <app>`, using the image and settings from the saved file.
 
-3. Stop the Zeabur OSS services and their scheduled jobs too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again, and select **Resume schedule** on each scheduled job you paused.
+3. Stop the Zeabur OSS services and their scheduled jobs too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again. For each scheduled job you paused, select **Resume schedule**, review the change, and click **Resume**.
 4. Add the custom domains to the services in Zeabur OSS.
 5. Ask the user to point the domain's DNS records at the new server's IP and delete the records that point at the old platform. On Render, delete the AAAA records too.
 6. Wait for the certificates with `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <project> --timeout=10m`, then open the domain to check it.

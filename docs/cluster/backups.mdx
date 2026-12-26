@@ -3,7 +3,7 @@ title: Back up a cluster and restore from a backup
 description: Set up an S3 backup location and schedule for Velero, check backup results, and restore projects from backups.
 ---
 
-Open **Cluster** → **Backups**. The first line says whether backups work and what to do next. The **Projects** table shows the newest time each project can be restored to, the data in it that has no backup, and **Restore**. Deleted projects are listed too when one of the ten latest backups has them. For an older backup, choose **Restore from this backup** in its menu under **History**.
+Open **Cluster** → **Backups**. The first line says whether backups work and what to do next. The **Projects** table shows the newest time each project can be restored to, the data in it that has no backup, and **Restore**. Deleted projects are listed too when one of the ten latest backups that can be restored has them. For an older backup, choose **Restore from this backup** in its menu under **History**.
 
 Velero runs cluster backups. It saves the Kubernetes objects of the selected namespaces to S3-compatible storage. Velero from Zeabur Catalog doesn't copy the files in volumes. Databases such as PostgreSQL and MongoDB have their own backups. Configure them in each database's **Backups** tab. See [Deploy databases](../deploy/databases.mdx). To back up only a single service's volumes, use [K8up volume backups](../configure/volumes.mdx).
 
@@ -15,12 +15,12 @@ Under **Settings**, **How each kind of data is backed up** shows what backs up w
 | Volumes | K8up | The service's **Settings** → **Backups** |
 | Whole project | Velero | **Cluster** → **Backups** |
 
-To see how far back one project can be restored, open the project, then **Data** → **Backups**. It lists each database and disk, with **Restore**, **Start backups**, or **Back up now** on its row.
+To see how far back one project can be restored, open the project, then **Data** → **Backups**. It lists the databases and disks. Depending on their status, rows may offer **Restore**, **Start backups**, or **Back up now**.
 
 ## Before you begin
 
 - Without Velero, the page shows **Turn on backups**. Fill in where the backups go and click **Turn on backups**: Zeabur OSS installs Velero, sets the location, and sets a daily schedule, and shows each change before it applies it. You can also [install Velero as a component](./components.mdx).
-- Have an S3-compatible bucket, endpoint, and keys ready, or click **Add storage location** on the same page. See [Storage locations](./s3-destinations.mdx).
+- Have an S3-compatible bucket, endpoint, and keys ready. To save them for reuse, click **Add storage location** on the same page. See [Storage locations](./s3-destinations.mdx).
 - You need permission to read and create backup locations, schedules, backups, restores, and secrets in Velero's namespace. Restoring a deleted project or restoring to a new project also needs permission to create namespaces. Member roles in the Zeabur OSS Chart don't include Velero permissions, so you'll usually need an admin account.
 
 <Callout type="warn">
@@ -38,7 +38,7 @@ Under **Settings**, click **Set a location**, or **Edit** on the location's row.
 
 For manual entry, fill in **Bucket**, **Access key ID**, and **Secret access key**. Leave **Endpoint** blank for AWS S3. For R2, B2, or MinIO, enter the provider's S3 address. Under **Advanced**, **Region** defaults to `us-east-1` when left blank, **Folder** keeps these backups separate from other files, and **CA certificate** is for an endpoint whose certificate a private CA signs.
 
-Velero trusts the CA of the selected storage location, or the one you enter, through the Secret `zeabur-backup-ca` in Velero's namespace. When you later change the storage location's CA, edit the location, select the destination again under **Storage location** or paste the new **CA certificate**, then review and apply so that Velero gets the new CA.
+Velero trusts the CA of the selected storage location, or the one you enter, through the Secret `zeabur-backup-ca` in Velero's namespace. When you later change the storage location's CA, click **Edit** on the **Where backups go** row, select the destination again under **Storage location** or paste the new **CA certificate**, then review and apply so that Velero gets the new CA.
 
 ![Backup location form with the r2-backups storage location selected and its endpoint and bucket filled in](../images/shots/backup-location-form.avif)
 
@@ -51,7 +51,7 @@ When editing an existing configuration, leave both key fields blank to keep the 
 
 Click **Review changes**, confirm the bucket, the endpoint, and the backup location and stored keys that Zeabur OSS creates or updates, then apply.
 
-Click **Edit** on the location again and wait for **Status** to change from **Not checked yet** to **Reachable**. If it shows **Can't reach**, check the bucket, endpoint, and keys before setting a schedule.
+Click **Edit** on the location again and wait for **Status** to show **Reachable, no backup yet** or **Reachable**. If it shows **Can't reach**, check the bucket, endpoint, and keys before setting a schedule.
 
 ![Backup location showing the bucket, endpoint, and Reachable status](../images/shots/backup-location.avif)
 
@@ -66,7 +66,7 @@ Click **Edit** on the location again and wait for **Status** to change from **No
    ![Schedule form set to 03:00 UTC daily, 7 days of retention, and the entire cluster](../images/shots/backup-schedule-form.avif)
 
 3. Click **Review changes**, confirm the time and scope, then apply. Zeabur OSS creates or updates a Velero Schedule named `zeabur`. It turns on volume file backups only when Velero's node agent runs in the cluster.
-4. Click **Back up now** at the top of the page, review the changes, then apply. This backup uses the scope and retention you just set without waiting for the schedule.
+4. Click **Back up now** at the top of the page or on the **Schedule** row, review the changes, then apply. This backup uses the scope and retention you just set without waiting for the schedule.
 5. Find the backup in **History**. Wait until it changes from running to backed up. **Details** in its menu shows the item count and the date it is kept until.
 
    ![Backup history showing each backup's status, item count, and retention date](../images/shots/backup-list.avif)
@@ -104,7 +104,7 @@ If the original project still exists, the backup restores to a new project while
 
    Then click **Start restore** again.
 
-4. Velero starts as soon as you apply the changes. If a deleted project was created again after your review, the restore is refused, and you review the changes again. The restore is listed under **Restore** at the top of the page, and in **History**.
+4. Once the changes are applied, Velero starts the restore. It appears under **Restore** at the top of the page and in **History**. If someone recreated the deleted project after your review, the restore is refused. Start over and review the new project name before applying.
 
 </Step>
 <Step>

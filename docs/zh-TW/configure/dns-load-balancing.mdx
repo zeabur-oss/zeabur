@@ -9,7 +9,7 @@ description: 叢集有多台伺服器對外服務時，讓萬用字元紀錄同�
 
 ## 開始之前
 
-- **要指向的位址。** 到**叢集** → **設定** → **新服務的網址**按**編輯**，看應用程式網域要新增的紀錄，叢集的每個對外位址各一筆。也可以用 `kubectl get ingress -A` 看 `ADDRESS` 欄。少了哪台伺服器，就自己填它的公開 IP。
+- **要指向的位址。** 到**叢集** → **設定** → **新服務的網址**，按**編輯**或**使用自己的網域**，看應用程式網域要新增的紀錄，叢集的每個對外位址各一筆。也可以用 `kubectl get ingress -A` 看 `ADDRESS` 欄。少了哪台伺服器，就自己填它的公開 IP。
 - **網域改由 Bunny DNS 代管。** 在 Bunny 新增 DNS zone 後，到網域註冊商把 nameserver 換成 `kiki.bunny.net` 和 `coco.bunny.net`，通常幾小時內生效，最久 48 小時，見 [Bunny 的 nameserver 說明](https://bunny.net/docs/dns/nameservers)。
 
 ## 新增紀錄

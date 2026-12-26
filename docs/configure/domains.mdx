@@ -303,7 +303,7 @@ spec:
 
 ### Use your own certificate
 
-Your own certificate is a `kubernetes.io/tls` secret referenced by the Ingress's `tls.secretName`. Zeabur OSS names this secret `<Ingress name>-<domain-with-dashes>-cert`, or `<Ingress name>-cert` when the Ingress name already ends with the domain. Its `ownerReferences` point to the Ingress. If the Ingress only has this domain, use kubectl to create the secret, update the Ingress to read it, and remove the cert-manager annotation:
+Your own certificate is a `kubernetes.io/tls` secret referenced by the Ingress's `tls.secretName`. Zeabur OSS names this secret `<Ingress name>-<domain-with-dashes>-cert`, or `<Ingress name>-cert` when the Ingress name already ends with `-<domain-with-dashes>`. Its `ownerReferences` point to the Ingress. If the Ingress only has this domain, use kubectl to create the secret, update the Ingress to read it, and remove the cert-manager annotation:
 
 ```sh
 kubectl -n demo create secret tls web-app-example-com-cert --cert=fullchain.pem --key=privkey.pem
@@ -320,7 +320,7 @@ On an HTTPRoute, a redirect is a rule at the start of the route that matches the
 
 On an Ingress, redirects and passwords use Traefik Middleware objects. Their `ownerReferences` point to the Ingress, so deleting the Ingress also deletes them. The Ingress annotation `traefik.ingress.kubernetes.io/router.middlewares` lists them in order as comma-separated entries in the format `<project>-<Middleware name>@kubernetescrd`. The redirect comes first, and the password check comes last.
 
-The redirect is named `<Ingress name>-redirect-<source-domain-with-dashes>`, followed by eight characters of a hash. It only matches the source domain and preserves the path. `permanent: true` means 301, and `false` means 302:
+Zeabur OSS names the redirect `<Ingress name>-redirect-<source-domain-with-dashes>-<8 hash characters>`. The kubectl example below uses a shorter name. It only matches the source domain and preserves the path. `permanent: true` means 301, and `false` means 302:
 
 ```yaml
 apiVersion: traefik.io/v1alpha1
@@ -371,7 +371,7 @@ If this is the Ingress's last domain and it has no `spec.defaultBackend`, delete
 kubectl -n demo delete ingress web-app-example-com
 ```
 
-Otherwise, use `kubectl edit` to remove only this domain's entries from `rules` and `tls.hosts`.
+Otherwise, use `kubectl edit` to remove this domain's rules and its name from `tls.hosts`. If it's the only host in a TLS entry, remove that entire entry.
 
 ### Verify the settings
 

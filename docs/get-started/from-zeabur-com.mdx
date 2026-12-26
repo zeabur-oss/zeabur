@@ -178,7 +178,7 @@ Choose the components from the inventory:
 | MariaDB | `mariadb-operator` |
 | MongoDB | `percona-mongodb` |
 | Redis | `dragonfly-operator`. Check that the app works with Dragonfly; if not, run Redis as an image service |
-| Backups | `velero` for projects, `k8up` for the files on disks. Databases are backed up by their own operator |
+| Backups | `velero` for projects, `k8up` for the files on disks. Databases are backed up by their own operator, except Dragonfly, which has no backups |
 
 The user can install them on Zeabur OSS's **Cluster** → **Components** page, which lists the changes first. To install them yourself, print the manifests on your computer with [`zeaburctl components export`](../reference/zeaburctl.mdx#components-export) and copy the file to the server. Fill in the placeholders first: for Zeabur Builder, `service.clusterIP` of Zot is an unused address of the cluster's Service CIDR. Show the diff to the user, and apply it once the user agrees:
 
