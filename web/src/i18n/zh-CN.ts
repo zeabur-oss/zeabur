@@ -1844,6 +1844,8 @@ export const zhCN: Messages = {
   "components.conflicts": (n) => `有 ${n} 项设置曾用其他工具修改`,
   "components.conflictOwner": (manager, object) => `由 ${manager} 修改，在 ${object}`,
   "components.conflictOptional": "更新会应用 Zeabur 开源版的设置。不更新也能继续使用。",
+  "components.keepChanges": "保留我的修改并重新检查",
+  "components.yourValue": "你填的值",
   "components.conflictNow": "当前的值",
   "components.conflictZeabur": "变更后的值",
   "components.conflictController": (managers) => `${managers} 会再改回原来的值`,
@@ -5233,6 +5235,7 @@ export const zhCN: Messages = {
   "sentence.problem.summary.log-unavailable": () => "无法读取这份日志。",
   "sentence.problem.summary.conflict": (p) =>
     p.name ? `这项请求与 ${p.name} 当前的状态冲突。` : "这项请求与当前状态冲突。",
+  "sentence.problem.summary.componentSettingsChanged": () => "编辑时有人改了设置。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你检查之后又有变更。` : "这个对象在你检查之后又有变更。",
   "sentence.problem.summary.replaced": (p) =>

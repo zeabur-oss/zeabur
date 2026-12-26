@@ -1,15 +1,20 @@
 // What a person must know or decide about a component's plan before it goes on.
+import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
+import { componentPlanQuery } from "@/api/queries"
+import { Problem } from "@/components/problem"
 import { DocsLink } from "@/components/docs-link"
 import { Entry, Sheet } from "@/components/section"
 import { YamlBlock } from "@/components/yaml"
-import { useT, type Translate } from "@/i18n"
+import { useI18n, useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
-import { failuresOf } from "@/model/component-plan"
-import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { differences, valueIn } from "@/model/component-settings"
+import { inputWords } from "@/model/inputs"
+import { failuresOf, givenLayer, mainRows, otherRows, type Values } from "@/model/component-plan"
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 /** The logs of a component's workload, or of the Job that installs it. */
 export function LogsLink({ workload }: { workload: Schemas.ObjectReference }) {
@@ -94,6 +99,105 @@ function causeOf(t: Translate, { component, chart, message }: Schemas.ComponentS
         body: t(`components.chart.check.${failure}`),
       }
     : { title: t("components.stepFailed", component), body: message }
+}
+
+/** Read without the draft so that the plan shows what the cluster holds. */
+export function ChangedSettings({
+  id,
+  base,
+  draft,
+  review,
+}: {
+  id: string
+  base: Schemas.ComponentPlan
+  draft: Values
+  review: (plan: Schemas.ComponentPlan) => void
+}) {
+  const t = useT()
+  const query = useQuery({
+    ...componentPlanQuery(id, { action: "install" }),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  })
+  const result = reading(query)
+  const error = result.state === "failed" ? result.error : null
+  const data = result.state === "known" ? result.data : undefined
+  return (
+    <Sheet>
+      <Entry
+        health="warn"
+        title={t("sentence.problem.summary.componentSettingsChanged")}
+        action={
+          error ? (
+            <Button size="sm" onClick={() => void query.refetch()}>
+              {t("common.retry")}
+            </Button>
+          ) : (
+            <Button size="sm" loading={!data} disabled={!data} onClick={() => data && review(data)}>
+              {t("components.keepChanges")}
+            </Button>
+          )
+        }
+      >
+        {error ? <Problem error={error} /> : null}
+      </Entry>
+      {data?.releases.map((release) => {
+        const old = base.releases.find(
+          (r) => r.component === release.component && r.release === release.release,
+        )
+        if (!old) return null
+        return (
+          <SettingValues
+            key={`${release.component}/${release.release}`}
+            release={release}
+            multiple={data.releases.length > 1}
+            before={old.layer}
+            draft={givenLayer(draft, old) ?? old.layer}
+          />
+        )
+      })}
+    </Sheet>
+  )
+}
+
+/** What changed on the cluster since `before`, next to the person's own value where they set one. */
+function SettingValues({
+  release,
+  multiple,
+  before,
+  draft,
+}: {
+  release: Schemas.ComponentRelease
+  multiple: boolean
+  before: Schemas.ComponentRelease["layer"]
+  draft: Schemas.ComponentRelease["layer"]
+}) {
+  const t = useT()
+  const { locale } = useI18n()
+  const rows = [...mainRows(release), ...otherRows(release)]
+  return differences(before, release.layer).map((path) => {
+    const key = JSON.stringify(path)
+    const row = rows.find((r) => r.paths.some((p) => JSON.stringify(p) === key))
+    const label = row ? inputWords(row.input, locale).label : path.join(".")
+    const show = (layer: typeof draft) => {
+      const set = valueIn(layer, path)
+      const fallback = release.inline ? row?.input.schema.default : valueIn(release.catalog, path)
+      const value = set === undefined ? fallback : set
+      return value === undefined ? t("components.notSet") : JSON.stringify(value)
+    }
+    const edited = differences(valueIn(before, path), valueIn(draft, path)).length > 0
+    return (
+      <div key={key} className="flex flex-col gap-2 px-5 py-4 type-body">
+        <p className="break-words text-main">
+          {multiple ? `${release.release}${t("common.sep")}${label}` : label}
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <ConflictValue label={t("components.conflictNow")} yaml={show(release.layer)} />
+          {edited ? <ConflictValue label={t("components.yourValue")} yaml={show(draft)} /> : null}
+        </div>
+      </div>
+    )
+  })
 }
 
 /** The fields that other tools set to other values. A controller sets its own again. */

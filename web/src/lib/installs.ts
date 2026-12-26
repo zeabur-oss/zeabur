@@ -15,6 +15,8 @@ export interface Install {
   values: Schemas.ComponentRequestValues
   /** The fields Zeabur takes over from other tools, as the person reviewed them. */
   takeOver: Schemas.TakeOver[]
+  /** The settings the person started editing. */
+  base?: Schemas.ComponentPlan
   /** The plan as last read. */
   plan?: Schemas.ComponentPlan
   running: boolean
@@ -35,21 +37,27 @@ const stopped = (plan: Schemas.ComponentPlan) => {
   return plan.done || states.includes("failed") || (!plan.next && !states.includes("waiting"))
 }
 
-type Job = Pick<Install, "id" | "name" | "action" | "values" | "takeOver">
+type Job = Pick<Install, "id" | "name" | "action" | "values" | "takeOver" | "base">
+
+export const settingsVersions = ({ releases }: Schemas.ComponentPlan) =>
+  Object.fromEntries(releases.map((r) => [`${r.component}/${r.release}`, r.settingsVersion]))
 
 /** Carries out the plan the person `reviewed`: writes each step when it is due, and reads the plan
  * until the plan is done or stops. One run per component; starting it again replaces the last. */
 export function startInstall(job: Job, reviewed: Schemas.ComponentPlan) {
   const current = installOf(installs.get(), job.id)
   if (current?.running) return
-  installs.set([...installs.get().filter((i) => i.id !== job.id), { ...job, running: true }])
+  installs.set([
+    ...installs.get().filter((i) => i.id !== job.id),
+    { ...job, plan: reviewed, running: true },
+  ])
   void run(job, reviewed)
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function run({ id, action, values, takeOver }: Job, reviewed: Schemas.ComponentPlan) {
-  const request = { action, values, takeOver }
+  const request = { action, values, takeOver, settingsVersions: settingsVersions(reviewed) }
   const read = () => planComponent(id, request)
   try {
     let plan = reviewed
@@ -59,6 +67,7 @@ async function run({ id, action, values, takeOver }: Job, reviewed: Schemas.Comp
       plan = due
         ? (await applyComponent(id, { ...request, ...reviewedStep(reviewed, due) })).plan
         : await read()
+      request.settingsVersions = settingsVersions(plan)
       update(id, { plan, error: undefined })
       if (stopped(plan)) break
       await sleep(POLL_MS)

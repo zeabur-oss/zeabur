@@ -17,7 +17,7 @@ import {
   otherRows,
   type Values,
 } from "@/model/component-plan"
-import { isLayer, type Layer, valueIn, withValue } from "@/model/component-settings"
+import { differences, isLayer, type Layer, valueIn, withValue } from "@/model/component-settings"
 import { choicesOf, inputProblem, textOf, valueOf } from "@/model/inputs"
 import { classNamed } from "@/model/storage"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -45,6 +45,24 @@ const withLayer = (values: Values, release: Schemas.ComponentRelease, layer: unk
     },
   },
 })
+
+/** Carry only edits made since the drawer opened onto the latest settings. */
+export function keepEdits(base: Fields, draft: Values, current: Fields): Values {
+  let kept = draft
+  for (const release of base.releases) {
+    const given = givenLayer(draft, release)
+    const now = current.releases.find(
+      (r) => r.component === release.component && r.release === release.release,
+    )
+    if (!now || !isLayer(given)) continue
+    const layer = differences(release.layer, given).reduce(
+      (next, path) => withValue(next, path, valueIn(given, path)),
+      now.layer,
+    )
+    kept = withLayer(kept, release, layer)
+  }
+  return kept
+}
 
 export function suggestedDraft(
   plan: Fields | undefined,

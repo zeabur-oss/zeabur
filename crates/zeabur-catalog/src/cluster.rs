@@ -11,12 +11,19 @@
 )]
 
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 use kube::core::params::{DeleteParams, PropagationPolicy};
 use kube::core::response::{Status as KubeStatus, StatusCause, StatusDetails, StatusSummary};
 use kube::core::{ApiResource, DynamicObject};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest as _, Sha256};
+use utoipa::ToSchema;
 use zeabur_catalog_engine::cluster::{Cluster, ClusterError, Written};
-use zeabur_catalog_engine::objects::{FIELD_MANAGER, SETTINGS_FIELD_MANAGER, ServedResource};
+use zeabur_catalog_engine::objects::{
+    FIELD_MANAGER, INPUTS, SETTINGS_FIELD_MANAGER, ServedResource,
+};
 use zeabur_catalog_engine::plan::{Op, Write};
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -25,17 +32,82 @@ use zeabur_kube::{
 };
 use zeabur_model::status::{self, Status};
 
+/// The object holding a release's settings, as read by the engine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsVersion {
+    /// Identifies this object even if another takes its name.
+    pub uid: String,
+    /// The precondition for the write.
+    pub resource_version: String,
+    /// Only the settings, independent of status and other metadata.
+    pub digest: String,
+}
+
+impl SettingsVersion {
+    /// The chart values or the inputs of an inline release.
+    #[must_use]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the raw Helm values before decoding"
+    )]
+    pub fn read(object: &DynamicObject) -> Self {
+        let values = if object
+            .types
+            .as_ref()
+            .is_some_and(|t| t.kind == "HelmChartConfig")
+        {
+            object.data.pointer("/spec/values").cloned()
+        } else {
+            object
+                .metadata
+                .annotations
+                .as_ref()
+                .and_then(|a| a.get(INPUTS))
+                .and_then(|s| serde_json::from_str(s).ok())
+        };
+        Self {
+            uid: object.metadata.uid.clone().unwrap_or_default(),
+            resource_version: object.metadata.resource_version.clone().unwrap_or_default(),
+            digest: settings_digest(
+                values.unwrap_or_else(|| Value::Object(serde_json::Map::new())),
+            ),
+        }
+    }
+}
+
+/// Map order does not change a setting.
+#[must_use]
+pub fn settings_digest(mut values: Value) -> String {
+    values.sort_all_objects();
+    hex::encode(Sha256::digest(values.to_string()))
+}
+
+/// The first read of each object in one plan, including a missing object.
+pub type Reads = Mutex<BTreeMap<ObjectTarget, Option<SettingsVersion>>>;
+
 /// The person's cluster, as the engine reads and writes it.
 #[derive(Clone, Copy)]
 pub struct PersonCluster<'a> {
     cluster: &'a dyn zeabur_kube::Cluster,
+    reads: Option<&'a Reads>,
 }
 
 impl<'a> PersonCluster<'a> {
     /// Use the caller's cluster for catalog operations.
     #[must_use]
     pub const fn new(cluster: &'a dyn zeabur_kube::Cluster) -> Self {
-        Self { cluster }
+        Self {
+            cluster,
+            reads: None,
+        }
+    }
+
+    /// Capture the version with the values, before the engine reads again for progress.
+    #[must_use]
+    pub const fn recording(mut self, reads: &'a Reads) -> Self {
+        self.reads = Some(reads);
+        self
     }
 }
 
@@ -61,7 +133,7 @@ impl PersonCluster<'_> {
         };
         let written = if matches!(
             request.body,
-            WriteBody::Apply(_) | WriteBody::ApplyAs { .. }
+            WriteBody::Apply(_) | WriteBody::ApplyAs { .. } | WriteBody::CreateAs { .. }
         ) {
             apply_when_serving(|| self.cluster.write(&request)).await
         } else {
@@ -119,10 +191,19 @@ impl Cluster for PersonCluster<'_> {
         namespace: Option<&str>,
         name: &str,
     ) -> Result<Option<DynamicObject>, ClusterError> {
-        self.cluster
+        let found = self
+            .cluster
             .find_object(&resource_ref(resource), namespace, name)
             .await
-            .map_err(from_zeabur)
+            .map_err(from_zeabur)?;
+        if let Some(reads) = self.reads {
+            reads
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(target(resource, namespace, name))
+                .or_insert_with(|| found.as_ref().map(SettingsVersion::read));
+        }
+        Ok(found)
     }
 
     async fn list(
@@ -247,15 +328,36 @@ pub fn request(write: &Write) -> Option<WriteRequest> {
     })
 }
 
-/// The server-side apply of `object` as `field_manager`.
+/// An inline manifest that carries the inputs of its release.
+#[must_use]
+pub fn has_inputs(object: &DynamicObject) -> bool {
+    object
+        .metadata
+        .annotations
+        .as_ref()
+        .is_some_and(|a| a.contains_key(INPUTS))
+}
+
+/// The server-side apply of `object` as `field_manager`. A settings write without a version
+/// must create. For an update Kubernetes [checks the version] and [refuses to create with a UID].
+///
+/// [checks the version]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go#L610-L680
+/// [refuses to create with a UID]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go#L553-L563
 fn apply_body(
     object: &DynamicObject,
     field_manager: &'static str,
     force: bool,
 ) -> Result<WriteBody, ClusterError> {
+    let create = object.metadata.resource_version.is_none()
+        && (field_manager == SETTINGS_FIELD_MANAGER || has_inputs(object));
     let object = serde_json::to_value(object).map_err(|e| ClusterError::Decode(e.to_string()))?;
     // Zeabur's client applies as `zeabur` by default.
-    Ok(if field_manager == FIELD_MANAGER && !force {
+    Ok(if create {
+        WriteBody::CreateAs {
+            field_manager,
+            object,
+        }
+    } else if field_manager == FIELD_MANAGER && !force {
         WriteBody::Apply(object)
     } else {
         WriteBody::ApplyAs {

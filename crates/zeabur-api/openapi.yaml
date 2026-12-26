@@ -473,7 +473,7 @@ paths:
       summary: |-
         Writes the step the request names, dry run first, and answers with each object written and the
         plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
-        read another catalog release than the plan's, or the step has a write the review did not list;
+        read another catalog release, settings changed, or the step has a write the review did not list;
         `422` while a required Secret key has no value or a release's values fail its schema.
       operationId: applyComponent
       parameters:
@@ -521,10 +521,10 @@ paths:
       summary: |-
         What installing or removing component `id` writes, and how far each step has come; writes
         nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
-        read the catalog; `409` when the component was installed by someone else, or another
-        component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
-        without a value is `missing` in the plan, and values that fail a release's schema are its
-        `problems`.
+        read the catalog; `409` when settings changed, the component was installed by someone else, or
+        another component needs it; `422` when Zeabur cannot install it on this cluster. A required
+        Secret key without a value is `missing` in the plan, and values that fail a release's schema are
+        its `problems`.
       operationId: planComponent
       parameters:
       - name: id
@@ -12884,6 +12884,7 @@ components:
       required:
       - component
       - release
+      - settingsVersion
       - schema
       - inputs
       - inline
@@ -12932,6 +12933,9 @@ components:
           description: |-
             The JSON Schema of the values a person may set: the catalog's `settings`, or for an
             inline release one property per input.
+        settingsVersion:
+          $ref: "#/components/schemas/ReleaseVersion"
+          description: The object holding the current settings, or null if it does not exist.
         write:
           type: boolean
           description: The plan writes the layer.
@@ -12944,6 +12948,15 @@ components:
         action:
           $ref: "#/components/schemas/ComponentAction"
           description: Install or remove.
+        settingsVersions:
+          type: object
+          description: |-
+            By `component/release`, null when absent. Required for each layer sent to plan and
+            every release reviewed for an install step.
+          additionalProperties:
+            $ref: "#/components/schemas/ReleaseVersion"
+          propertyNames:
+            type: string
         takeOver:
           type: array
           items:
@@ -25864,6 +25877,11 @@ components:
           type: integer
           format: int64
           description: Its number.
+    ReleaseVersion:
+      oneOf:
+      - $ref: "#/components/schemas/SettingsVersion"
+        description: The version of the settings, null when no object holds them yet.
+      - type: "null"
     ReloaderDeployment:
       type: object
       description: One Deployment of Reloader.
@@ -28775,6 +28793,23 @@ components:
             type: string
           propertyNames:
             type: string
+    SettingsVersion:
+      type: object
+      description: The object holding a release's settings, as read by the engine.
+      required:
+      - uid
+      - resourceVersion
+      - digest
+      properties:
+        digest:
+          type: string
+          description: Only the settings, independent of status and other metadata.
+        resourceVersion:
+          type: string
+          description: The precondition for the write.
+        uid:
+          type: string
+          description: Identifies this object even if another takes its name.
     SetupLinkRequest:
       type: object
       description: A member's setup link.

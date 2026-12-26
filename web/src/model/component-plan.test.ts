@@ -109,6 +109,7 @@ test("a value is a change only when the cluster holds another one", () => {
   const release: Schemas.ComponentRelease = {
     component: "keel",
     release: "keel",
+    settingsVersion: null,
     inline: false,
     schema: {},
     catalog: {},
