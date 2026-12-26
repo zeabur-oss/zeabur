@@ -324,7 +324,7 @@ function ServiceMenu({
         >
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
-        <MenuContent className="min-w-64" finalFocus={edit.finalFocus}>
+        <MenuContent className="min-w-64">
           <PhoneItems acts={acts} />
           {onReplicas ? (
             <MenuItem className="sm:hidden" onClick={onReplicas}>

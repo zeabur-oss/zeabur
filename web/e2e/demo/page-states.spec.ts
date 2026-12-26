@@ -298,6 +298,7 @@ test("a copy the browser refuses shows its text selected", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Copy name for kubectl" }).click()
   const field = page.getByRole("textbox", { name: "Text to copy" })
   await expect(field).toHaveValue("deployment/web")
+  await expect(page.getByRole("menu")).toHaveCount(0)
   await expect(field).toBeFocused()
   const selected = await field.evaluate((node: HTMLTextAreaElement) =>
     node.value.slice(node.selectionStart, node.selectionEnd),

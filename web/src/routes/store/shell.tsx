@@ -217,7 +217,7 @@ export function StoreMenu({
       >
         <DotsThreeIcon aria-hidden="true" />
       </MenuTrigger>
-      <MenuContent align="end" className="w-72" finalFocus={edit.finalFocus}>
+      <MenuContent align="end" className="w-72">
         <PhoneItems acts={acts} />
         <RefreshItem project={project} updatedAt={updatedAt} />
         <RenameItem edit={edit} />

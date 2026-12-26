@@ -1,6 +1,6 @@
 // The name Zeabur shows for a service, a database or an object store: a menu item that edits it in
 // the page's bar, and a row in the settings.
-import { useRef, useState } from "react"
+import { useState } from "react"
 import CheckIcon from "~icons/ph/check"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import XIcon from "~icons/ph/x"
@@ -54,25 +54,13 @@ function useRename(project: string, renaming: Renaming, onApplied?: () => void) 
 export function useNameEdit(project: string, renaming: Renaming) {
   const editable = useEditable(project, renaming)
   const [editing, setEditing] = useState(false)
-  const started = useRef(false)
   return {
     project,
     renaming,
     editing,
     /** Absent when the person may not rename it. */
-    start: editable
-      ? () => {
-          started.current = true
-          setEditing(true)
-        }
-      : undefined,
+    start: editable ? () => setEditing(true) : undefined,
     close: () => setEditing(false),
-    /** For the menu: the field keeps the keyboard when the menu closes. */
-    finalFocus: () => {
-      const taken = started.current
-      started.current = false
-      return !taken
-    },
   }
 }
 
