@@ -204,7 +204,7 @@ fn repository(backend: &Backend) -> Option<String> {
     Some(format!("s3:{}/{bucket}", endpoint.trim_end_matches('/')))
 }
 
-/// The endpoint and the bucket with its folder of `repository`, when it is S3: [`repository`] the
+/// The endpoint and the bucket with its folder of `repository`, when it is S3: `repository()` the
 /// other way round.
 #[must_use]
 pub fn s3_location(repository: &str) -> Option<(&str, &str)> {
