@@ -3601,6 +3601,7 @@ export const ProtectionState = {
   works: "works",
   waiting: "waiting",
   stopped: "stopped",
+  notUnderstood: "notUnderstood",
   off: "off",
   unknown: "unknown",
 } as const

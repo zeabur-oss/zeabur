@@ -64,11 +64,12 @@ function State({ state }: { state: Schemas.CrowdSec }) {
   const { t, locale } = useI18n()
   const standing = standingOf(state)
   const { lines } = state.reading
+  const canRead = state.reading.state !== "notUnderstood" && state.reading.state !== "stopped"
   return (
     <>
       {standing === "works" ? null : <StandingRow standing={standing} state={state} />}
-      {state.decisions ? <Decisions {...state.decisions} /> : null}
-      {lines > 0 ? (
+      {state.decisions ? <Decisions {...state.decisions} canRead={canRead} /> : null}
+      {canRead && lines > 0 ? (
         <p className="px-5 py-3 type-meta text-secondary">
           {t("crowdsec.visits", new Intl.NumberFormat(locale).format(lines))}
         </p>
@@ -94,7 +95,12 @@ function StandingRow({
       ? t("crowdsec.notBlocking.since", formatAgo(pulled, locale))
       : standing === "unread"
         ? t("crowdsec.unread.why", state.reading.answered, state.reading.nodes)
-        : t(`crowdsec.${standing}.why`)
+        : standing === "notUnderstood"
+          ? t(
+              "crowdsec.notUnderstood.why",
+              new Intl.NumberFormat(locale).format(state.reading.lines),
+            )
+          : t(`crowdsec.${standing}.why`)
   return (
     <Entry
       health={health}
@@ -112,7 +118,7 @@ function StandingRow({
   )
 }
 
-function Decisions({ blocked, attacks, more }: Schemas.Decisions) {
+function Decisions({ blocked, attacks, more, canRead }: Schemas.Decisions & { canRead: boolean }) {
   const t = useT()
   const [q, setQ] = useState("")
   const [latest, setLatest] = useState(false)
@@ -133,7 +139,9 @@ function Decisions({ blocked, attacks, more }: Schemas.Decisions) {
         ) : null}
       </div>
       {latest ? (
-        <Attacks attacks={attacks} />
+        canRead || attacks.length > 0 ? (
+          <Attacks attacks={attacks} />
+        ) : null
       ) : (
         <Blocked blocked={blocked} more={more} q={q} onSearch={setQ} />
       )}

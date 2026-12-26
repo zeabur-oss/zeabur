@@ -187,6 +187,8 @@ spec:
 
 如果有訪客打不開你的網站，可能是被 CrowdSec 封鎖了。請到**叢集** → **安全**，**阻擋攻擊**會列出封鎖中的位址、封鎖原因和解除時間，封鎖功能不正常時也會說明。
 
+如果 CrowdSec 無法解析存取日誌，請將 Traefik chart 的 `accessLog.format` 設為 `json`。
+
 點位址旁的「解除封鎖」，再選擇多久之內不要再封鎖它。訪客一分鐘內就能連上。
 
 Zeabur OSS 會用你的帳號，在 CrowdSec 的 Pod 裡執行它的 `cscli` 指令來讀取和修改名單，所以你需要在 CrowdSec 的命名空間 `create` `pods/exec` 的權限。

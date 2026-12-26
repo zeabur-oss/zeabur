@@ -59,6 +59,23 @@ test("it says on how many servers CrowdSec did not answer", async ({ page }) => 
   await expect(await open(page)).toContainText("CrowdSec answered on only 12 of 13 servers.")
 })
 
+test("unparsed logs warn about missed attacks", async ({ page }) => {
+  await page.route("**/api/v1/cluster/components/crowdsec/state", async (route) => {
+    const response = await route.fetch()
+    const state = await response.json()
+    state.reading = { ...state.reading, state: "notUnderstood", lines: 1450 }
+    state.decisions.attacks = []
+    await route.fulfill({ response, json: state })
+  })
+  const attacks = await open(page)
+  await expect(attacks).toContainText("CrowdSec can't understand Traefik's access log")
+  await expect(attacks).toContainText("CrowdSec read 1,450 lines and understood none")
+  await expect(attacks).toContainText("Set the format of Traefik's access log to JSON.")
+  await expect(attacks).not.toContainText("visits checked")
+  await attacks.getByText("Latest attacks").click()
+  await expect(attacks).not.toContainText("No attack has been seen.")
+})
+
 test("an address stays in the list when it could not be unblocked", async ({ page }) => {
   await page.route("**/api/v1/cluster/components/crowdsec/allow", (route) =>
     route.fulfill({ status: 503, body: "" }),

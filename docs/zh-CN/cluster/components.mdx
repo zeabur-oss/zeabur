@@ -187,6 +187,8 @@ spec:
 
 如果有访客打不开你的网站，可能是被 CrowdSec 封禁了。请到**集群** → **安全**，**拦截攻击**会列出封禁中的地址、封禁原因和解除时间，封禁功能不正常时也会说明。
 
+如果 CrowdSec 无法解析访问日志，请将 Traefik chart 的 `accessLog.format` 设为 `json`。
+
 点击地址旁的“解除封禁”，再选择多久之内不要再封禁它。访客一分钟内就能连上。
 
 Zeabur OSS 会用你的账号，在 CrowdSec 的 Pod 里运行它的 `cscli` 命令来读取和修改名单，所以你需要在 CrowdSec 的命名空间 `create` `pods/exec` 的权限。
