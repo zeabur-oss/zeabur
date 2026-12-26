@@ -84,7 +84,6 @@ const sources: Snapshot["sources"] = [
 ]
 
 const contexts: Context[] = entries.map((entry) => ({
-  key: `${entry.file}#${entry.name}`,
   sourceId: entry.file === kube ? "default" : (entry.file.split("/").pop()?.split(".")[0] ?? ""),
   current: false,
   namespace: null,
