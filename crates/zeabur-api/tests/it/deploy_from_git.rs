@@ -151,7 +151,7 @@ mod tests {
                 cluster.update(|s| {
                     s.dynamic.push(
                         serde_json::from_value(build_named("other", "dev", &json!({}))).unwrap(),
-                    )
+                    );
                 });
             }
             let changes = json!([git_service("git@github.com:acme/site.git", None)]);
@@ -897,7 +897,7 @@ mod tests {
         waiting_service(&cluster, Some("Failed"));
         cluster.update(|s| {
             s.dynamic
-                .push(serde_json::from_value(build_named("nightly", "n1", &json!({}))).unwrap())
+                .push(serde_json::from_value(build_named("nightly", "n1", &json!({}))).unwrap());
         });
         let before = site(&cluster).await;
         assert_eq!(
