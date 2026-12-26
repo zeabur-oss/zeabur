@@ -29,11 +29,22 @@ interface Request {
 }
 type Props = Request & { node?: string; close: () => void }
 
+const keyOf = ({ services }: Request) => services.map(serviceKey).join(" ")
+
+/** Each request has its own instance, because the page stays usable while a restart is planned. */
 export function useRestart(node?: string) {
-  const [request, open] = useState<Request>()
+  const [requests, set] = useState<Request[]>([])
   return {
-    open,
-    dialog: request && <RestartProjects {...request} node={node} close={() => open(undefined)} />,
+    open: (request: Request) =>
+      set((all) => (all.some((r) => keyOf(r) === keyOf(request)) ? all : [...all, request])),
+    dialog: requests.map((request) => (
+      <RestartProjects
+        key={keyOf(request)}
+        {...request}
+        node={node}
+        close={() => set((all) => all.filter((r) => r !== request))}
+      />
+    )),
   }
 }
 

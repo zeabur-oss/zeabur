@@ -125,6 +125,31 @@ test("a rolling restart goes ahead and an interruption waits for confirmation", 
   )
 })
 
+test("a second restart asked for during the first acts on its own service", async ({ page }) => {
+  await page.goto(shop)
+  let release!: () => void
+  await hold(
+    page,
+    "planProject",
+    ["shop", { changes: [] }],
+    new Promise<void>((resolve) => {
+      release = resolve
+    }),
+  )
+  const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
+  for (const name of ["web", "redis"]) {
+    await link(page, name).click({ button: "right" })
+    await item(page, "Restart").click()
+  }
+  await expect(page.getByRole("status").filter({ hasText: "Checking changes" })).toHaveCount(2)
+  release()
+  const body = (await (await applied).json()) as Schemas.ApplyResponse
+  expect(body.applied.map((a) => a.target.name)).toEqual(["web"])
+  const review = page.getByRole("dialog", { name: "Restart redis" })
+  await expect(review).toContainText("redis may be down")
+  await expect(review).not.toContainText("web")
+})
+
 test("a new group can be renamed from the sidebar", async ({ page }) => {
   await page.goto(shop)
   await check(page, "web").click()
