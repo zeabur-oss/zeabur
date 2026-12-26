@@ -4930,7 +4930,7 @@ export const zhCN: Messages = {
   "passkey.removeTitle": (name) => `要移除 ${name} 吗？`,
   "passkey.removeOwn": (name) => `你将无法再用 ${name} 登录，其他通行密钥照常可用。`,
   "passkey.removeOther": (name, member) => `${member} 将无法再用 ${name} 登录。`,
-  "passkey.sessionsStay": "已经用这个通行密钥登录的会话不受影响。",
+  "members.sessionsEnd": "上次用这种方式登录的会话会立即结束。应用最多还能访问 10 分钟。",
   "passkey.removeAction": "移除通行密钥",
   "linked.kind": "关联的账号",
   "linked.remove": "取消关联",

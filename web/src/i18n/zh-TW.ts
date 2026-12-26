@@ -4945,7 +4945,7 @@ export const zhTW: Messages = {
   "passkey.removeTitle": (name) => `要移除 ${name} 嗎？`,
   "passkey.removeOwn": (name) => `你將無法再用 ${name} 登入，其他通行密鑰照常可用。`,
   "passkey.removeOther": (name, member) => `${member} 將無法再用 ${name} 登入。`,
-  "passkey.sessionsStay": "已經用這把通行密鑰登入的工作階段不受影響。",
+  "members.sessionsEnd": "上次用這個方式登入的工作階段會立即結束。應用程式最多還能存取 10 分鐘。",
   "passkey.removeAction": "移除通行密鑰",
   "linked.kind": "連結的帳號",
   "linked.remove": "取消連結",

@@ -17,30 +17,20 @@ test.beforeAll(() => {
   if (!memberLink) throw new Error("ZEABUR_E2E_MEMBER_LINK is not set")
 })
 
-// Passkeys are one item of the "Sign-in methods" list, next to the password and linked accounts;
-// the passkeys themselves are the list inside that item.
-const passkeys = (page: Page) =>
-  page
-    .getByRole("region", { name: "Sign-in methods" })
-    .getByRole("listitem")
-    .filter({ has: page.getByRole("heading", { level: 3, name: "Passkeys" }) })
-const sessions = (page: Page) => page.getByRole("region", { name: "Sessions" })
+const passkeys = (page: Page) => page.getByRole("region", { name: "Passkeys" })
+const onlyWay = (page: Page) =>
+  page.getByRole("heading", { name: "You have only one way to sign in" })
+const sessions = (page: Page) => page.getByRole("region", { name: "Signed-in apps" })
 const passkey = (page: Page, label: string) =>
   passkeys(page).getByRole("list", { name: "Passkeys" }).getByRole("listitem").filter({
     hasText: label,
   })
-const confirmRemove = async (row: ReturnType<typeof passkey>) => {
+const confirmRemove = async (page: Page, label: string) => {
+  const row = passkey(page, label)
   await row.getByRole("button", { name: "Remove" }).click()
-  const dialog = row.getByRole("dialog", { name: "Remove this passkey?" })
+  const dialog = row.getByRole("dialog", { name: `Remove “${label}”?` })
   await expect(dialog).toBeVisible()
   await dialog.getByRole("button", { name: "Remove" }).click()
-}
-// The sessions other than the page's own sit in a disclosure, closed until it is opened.
-const otherSessions = async (page: Page) => {
-  await sessions(page)
-    .getByText(/^Other sessions/)
-    .click()
-  return sessions(page).getByRole("listitem")
 }
 
 async function signInToAccount(page: Page) {
@@ -80,7 +70,7 @@ test("a member renames, adds and removes passkeys, and cannot remove the last on
 
   await test.step("their one passkey is listed, cannot be removed, and takes a new name", async () => {
     const only = passkeys(accountPage).getByRole("list", { name: "Passkeys" }).getByRole("listitem")
-    await expect(passkeys(accountPage).getByText("Add a backup passkey")).toBeVisible()
+    await expect(onlyWay(accountPage)).toBeVisible()
     await expect(only).toContainText("This device")
     // With one passkey, the row has no Remove button.
     await expect(only.getByRole("button", { name: "Remove" })).toHaveCount(0)
@@ -90,9 +80,8 @@ test("a member renames, adds and removes passkeys, and cannot remove the last on
     await rename.getByRole("textbox", { name: "Passkey name" }).fill("Work laptop")
     await rename.getByRole("button", { name: "Save" }).click()
     await expect(passkey(accountPage, "Work laptop")).toBeVisible({ timeout: 30_000 })
-    await expect((await otherSessions(accountPage)).filter({ hasText: "Zeabur" })).toContainText(
-      "Work laptop",
-    )
+    const app = sessions(accountPage).getByRole("listitem").filter({ hasText: "Zeabur" })
+    await expect(app).toContainText("Work laptop")
   })
 
   // The page excludes passkeys the member already has, so the laptop is put away meanwhile.
@@ -104,7 +93,7 @@ test("a member renames, adds and removes passkeys, and cannot remove the last on
     await add.getByRole("textbox", { name: "Passkey name" }).fill("Phone")
     await add.getByRole("button", { name: "Add", exact: true }).click()
     await expect(passkey(accountPage, "Phone")).toBeVisible({ timeout: 30_000 })
-    await expect(passkeys(accountPage).getByText("Add a backup passkey")).toBeHidden()
+    await expect(onlyWay(accountPage)).toBeHidden()
     expect(await device.passkeys()).not.toEqual([])
     return device
   })
@@ -121,16 +110,23 @@ test("a member renames, adds and removes passkeys, and cannot remove the last on
   await test.step("removing the laptop's passkey signs out what it signed in", async () => {
     // Signing in a moment ago counts as the passkey confirmation, which lasts five minutes;
     // after that the page asks for one first (Zeabur Identity's own tests cover it).
-    await confirmRemove(passkey(accountPage, "Work laptop"))
-    // The account page's own session signed in with that passkey.
+    await expect(sessions(onPhone).getByText("Zeabur")).toBeVisible()
+    await confirmRemove(accountPage, "Work laptop")
+    // Both sessions end with the removal. An issued access token can outlive them.
     await expect(
-      accountPage.getByText("Sign in to see your passkeys and where you’re signed in."),
+      accountPage.getByText("Sign in to manage how you sign in and see where you’re signed in."),
     ).toBeVisible({ timeout: 30_000 })
+    // Keep the original phone tab stale for the last-passkey check.
+    const fresh = await other.newPage()
+    await fresh.goto("/account")
+    await expect(sessions(fresh)).toBeVisible()
+    await expect(sessions(fresh).getByText("Zeabur")).toHaveCount(0)
+    await fresh.close()
   })
 
   await test.step("the phone's page still lists two, but the last passkey is refused", async () => {
     const row = passkey(onPhone, "Phone")
-    await confirmRemove(row)
+    await confirmRemove(onPhone, "Phone")
     // The page lists the passkeys again and says why on the row.
     await expect(
       row.getByRole("alert").filter({
@@ -139,12 +135,9 @@ test("a member renames, adds and removes passkeys, and cannot remove the last on
       }),
     ).toBeVisible({ timeout: 30_000 })
     await expect(passkey(onPhone, "Work laptop")).toHaveCount(0)
-    await expect(row.getByText("Remove this passkey?")).toBeHidden()
-    await expect(passkeys(onPhone).getByText("Add a backup passkey")).toBeVisible()
+    await expect(row.getByRole("dialog", { name: "Remove “Phone”?" })).toBeHidden()
+    await expect(onlyWay(onPhone)).toBeVisible()
     await expect(row.getByRole("button", { name: "Remove" })).toHaveCount(0)
-    // Zeabur renews its session with a grant the removed passkey made, so that grant is revoked:
-    // the access token Zeabur holds works until it expires, within minutes, then renewing fails.
-    await expect(sessions(onPhone).getByText("Zeabur")).toHaveCount(0)
     await other.close()
   })
 

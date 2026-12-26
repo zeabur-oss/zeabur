@@ -685,10 +685,10 @@ pub struct MemberView {
     /// Their password, if they set one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub password: Option<PasswordView>,
-    /// The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
+    /// The latest sign-in Zeabur Identity knows of: from stored grants and recorded last use.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_sign_in_at: Option<Timestamp>,
-    /// Signed-in sessions (grants) that can still renew.
+    /// Stored grants, including sessions that can no longer renew.
     pub sessions: usize,
     /// Whether this is the person asking.
     pub you: bool,
@@ -820,7 +820,10 @@ mod tests {
             grants: vec![object(json!({"metadata": {"name": "g-1"},
                 "spec": {"user": "ada", "client": "web", "audience": "zeabur", "authTime": 1_760_947_200,
                     "expiresAt": 2_000_000_000, "initialIdleExpiresAt": 2_000_000_000,
-                    "initialHash": format!("sha256:{}", "0".repeat(64))}}))],
+                    "initialHash": format!("sha256:{}", "0".repeat(64))},
+                "status": {"currentHash": format!("sha256:{}", "1".repeat(64)),
+                    "reauth": {"authTime": 1_760_947_300, "credential": "c-1",
+                               "credentialVersion": "uid-c-1/1"}}}))],
             invitations_error: None,
             errors: Vec::new(),
             projects: None,
@@ -910,8 +913,9 @@ mod tests {
         let mut directory = directory();
         directory.users.push(user("cy", false));
         directory.credentials.push(object(json!({
-            "metadata": {"name": "password-cy", "creationTimestamp": "2026-10-04T00:00:00Z"},
-            "status": {"lastUsedAt": 1_792_483_200},
+            "metadata": {"name": "password-cy", "generation": 2,
+                         "creationTimestamp": "2026-10-04T00:00:00Z"},
+            "status": {"observedGeneration": 2, "lastUsedAt": 1_792_483_200},
             "spec": {"user": "cy", "password": {"hash": "$p$i=1$s$h",
                      "totp": {"secret": "sealed", "recovery": [], "enrolledStep": 1}}}
         })));

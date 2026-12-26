@@ -34,11 +34,11 @@ export async function authenticator(page: Page, passkeys: Passkey[] = []) {
   }
 }
 
-/** Opens a setup link (`zeabur-identityctl setup-link`, an invitation) and adds a passkey. */
+/** Opens a setup link from `setup-link` or an invitation and adds a passkey. */
 export async function enrol(page: Page, link: string) {
   await page.goto(link)
-  await page.locator('#setup button[type="submit"]').click()
-  await expect(page.locator("#done")).toBeVisible()
+  await page.getByRole("button", { name: "Create passkey" }).click()
+  await expect(page.getByRole("heading", { name: "You’re all set" })).toBeVisible()
 }
 
 /** The virtual authenticator may answer the page's autofill (conditional mediation) before the
