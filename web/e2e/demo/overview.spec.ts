@@ -386,8 +386,10 @@ test("a service scaled to zero leads to its replica settings", async ({ page }) 
   await expect(page).toHaveURL(/tab=settings.*#compute/)
 })
 
-test("an update on its way shows how far it is, under one headline", async ({ page }) => {
+test("an update on its way shows how far it is, until the service runs again", async ({ page }) => {
+  let recovered = false
   await asWeb(page, (web) => {
+    if (recovered) return
     web.status = { health: "progress", word: "rollingOut" }
     web.replicas = { ready: 1, desired: 2 }
   })
@@ -407,5 +409,9 @@ test("an update on its way shows how far it is, under one headline", async ({ pa
     }),
   )
   await page.goto(service("web"))
-  await expect(status(page)).toContainText("1 of 2 new replicas ready")
+  const progress = status(page).getByText("1 of 2 new replicas ready")
+  await expect(progress).toBeVisible()
+  recovered = true
+  await expect(state(page)).toHaveText("Running", { timeout: 30_000 })
+  await expect(progress).toHaveCount(0)
 })

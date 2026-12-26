@@ -34,13 +34,19 @@ export function useDomainProblems(
   }
 }
 
-export function useStanding(project: string, service: Service) {
-  const task = isTask(service.kind)
-  const rollout = useQuery({
+/** The release under way, read while `asks`. After that, the last answer no longer holds. */
+function useRollout(project: string, service: Service, asks: boolean) {
+  const { data, isPending } = useQuery({
     ...rolloutQuery(project, service.kind, service.name),
-    // A service that is fine has no release under way.
-    enabled: !task && !isHealthy(statusOf(service)),
+    enabled: asks,
   })
+  return { rollout: asks ? data : undefined, pending: asks && isPending }
+}
+
+export function useStanding(project: string, service: Service) {
+  // A service that is fine has no release under way, and a task never has one.
+  const releases = !isTask(service.kind) && !isHealthy(statusOf(service))
+  const { rollout } = useRollout(project, service, releases)
   const trace = useQuery(traceQuery(project, service.kind, service.name))
   const routes = trace.data?.routes ?? []
   const said = overviewOf(
@@ -49,12 +55,12 @@ export function useStanding(project: string, service: Service) {
       stopped: service.replicas?.desired === 0,
       replicas: service.replicas,
     },
-    task ? undefined : rollout.data,
+    rollout,
     routes,
   )
   const { ofDomains, others } = useDomainProblems(trace, said.waiting)
   return {
-    rollout: rollout.data,
+    rollout,
     trace,
     said,
     /** What is wrong with the service, worst first; a domain's trouble is shown with the domain. */
@@ -75,14 +81,9 @@ export function useCause(project: string, service: Service) {
 export function useGoBack(project: string, service: Service) {
   const { cause, failure, pending } = useCause(project, service)
   const failing = needsAttention(statusOf(service)) && !isTask(service.kind)
-  const rollout = useQuery({
-    ...rolloutQuery(project, service.kind, service.name),
-    enabled: failing,
-  })
+  const { rollout, pending: reading } = useRollout(project, service, failing)
   if (!failing || cause?.portFix != null) return { pending: false }
   const held =
-    rolloutShown(rollout.data, service.diagnoses ?? []).as === "none"
-      ? undefined
-      : rollout.data?.rollback
-  return { plan: failure?.rollback ?? held ?? undefined, pending: pending || rollout.isPending }
+    rolloutShown(rollout, service.diagnoses ?? []).as === "none" ? undefined : rollout?.rollback
+  return { plan: failure?.rollback ?? held ?? undefined, pending: pending || reading }
 }
