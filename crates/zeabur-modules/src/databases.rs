@@ -499,8 +499,6 @@ pub struct RecoveryWindow {
     pub stopped_at: Option<Timestamp>,
     /// The last event after `earliest_at` that can leave a gap in the log.
     pub archive_break: Option<ArchiveBreak>,
-    /// Nothing records where the newest backup is, so these may be times of another location.
-    pub location_unknown: bool,
 }
 
 /// The last event that can leave a gap in a database's log archive. The provider does not say
@@ -556,6 +554,20 @@ pub enum PerThreadCaches {
     Missing,
 }
 
+/// Every restore of the backup into the new database failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseRestoreFailure)]
+pub struct RestoreFailure {
+    /// Why the newest one failed, in the operator's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The object that restores the same backup again. Not sent.
+    #[serde(skip)]
+    // Edge: a new object with the failed one's spec, whatever it holds.
+    pub again: StoredJson,
+}
+
 /// The backup a database was made from, as Zeabur noted it on the object when it planned the
 /// restore.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -566,6 +578,10 @@ pub struct Restored {
     pub from: String,
     /// How far the restore is.
     pub stage: RestoreStage,
+    /// Why the backup is not in it, when a restore can be planned again
+    /// (`…/restore/again/plan`): the database is there, and only its restore failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<RestoreFailure>,
     /// The backup's name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
@@ -931,18 +947,21 @@ pub(crate) fn restored(metadata: &ObjectMeta, state: State) -> Option<Restored> 
             State::Failed => RestoreStage::Failed,
             State::Progressing | State::Unknown => RestoreStage::Restoring,
         },
+        failure: None,
         backup: annotations.get(RESTORED_BACKUP).cloned(),
         taken_at: annotations.get(RESTORED_TIME).and_then(|t| t.parse().ok()),
     })
 }
 
 /// The runs of the backup Jobs whose owner (a `CronJob` or the backup object) is named in
-/// `owners`. The restore point is the time the Job finished.
+/// `owners`. The restore point is the time the Job finished. `place` reads where the backup went
+/// from the command line of a container: the Job keeps it when the settings change.
 pub(crate) fn job_runs(
     provider: &str,
     target: &Target,
     jobs: &[Job],
     owners: &[String],
+    place: impl Fn(&[&str]) -> Option<Location>,
 ) -> Vec<Run> {
     jobs.iter()
         .filter(|job| {
@@ -973,13 +992,24 @@ pub(crate) fn job_runs(
                     .and_then(|c| c.message.clone())
                     .filter(|m| !m.is_empty()),
                 restore_from: finished.map(|t| t.to_string()),
-                location: None,
+                location: command_lines(job).find_map(|line| place(&line)),
                 location_unknown: false,
                 finished_at: finished,
                 object: None,
             }
         })
         .collect()
+}
+
+/// The command and arguments of each container of a Job.
+fn command_lines(job: &Job) -> impl Iterator<Item = Vec<&str>> {
+    let pod = job.spec.as_ref().and_then(|s| s.template.spec.as_ref());
+    pod.into_iter()
+        .flat_map(|pod| pod.init_containers.iter().flatten().chain(&pod.containers))
+        .map(|container| {
+            let words = container.command.iter().chain(&container.args).flatten();
+            words.map(String::as_str).collect()
+        })
 }
 
 /// The condition `kind` of a Job, when it is true.

@@ -202,7 +202,7 @@ function PageMenu(props: MenuProps) {
         <HostDialog
           value={host}
           hint={(typed) => (
-            <DnsHint host={typed} records={trace.data?.ingressRecords ?? []} suffixes={suffixes} />
+            <DnsHint host={typed} records={trace.data?.ingressRecords} suffixes={suffixes} />
           )}
           onCancel={() => setRenaming(false)}
           onReview={(to) => {

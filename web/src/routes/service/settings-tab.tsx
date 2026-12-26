@@ -38,6 +38,7 @@ const StorageRows = lazy(() => rows().then((m) => ({ default: m.StorageRows })))
 const StorageBackups = lazy(() => rows().then((m) => ({ default: m.StorageBackups })))
 const ScheduleRow = lazy(() => rows().then((m) => ({ default: m.ScheduleRow })))
 const TaskRows = lazy(() => rows().then((m) => ({ default: m.TaskRows })))
+const StartCommandRow = lazy(() => rows().then((m) => ({ default: m.StartCommandRow })))
 const SecurityRow = lazy(() => rows().then((m) => ({ default: m.SecurityRow })))
 const DisplayNameRow = lazy(() => rows().then((m) => ({ default: m.DisplayNameRow })))
 
@@ -97,6 +98,7 @@ function Settings({ project, service, network, unreadable, onDelete }: Props) {
         {/* A Job's pod template can't change. */}
         {service.kind === "Job" ? null : (
           <SettingRows id="security">
+            {task ? null : <StartCommandRow project={project} service={service} />}
             {serviceSettingsSections
               .filter((s) => s.applies(service))
               .map(({ module, Section }) => (

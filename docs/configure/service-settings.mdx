@@ -1,6 +1,6 @@
 ---
 title: Adjust replicas, resources, and health checks
-description: Set a service's replica count, CPU and memory, health checks, startup command, and whether containers can run as root.
+description: Set a service's replica count, CPU and memory, health checks, start command, and whether containers can run as root.
 ---
 
 When you finish this page, the service runs with the replica count, CPU, and memory you chose. Broken replicas restart on their own, and replicas that aren't ready get no traffic. All of these settings are grouped on the service's **Settings** tab. The bar at the bottom names each pending change. Select **Review changes** to review and apply them, or **Discard** to clear them. If you leave the service with changes waiting, Zeabur OSS asks for confirmation.
@@ -145,9 +145,22 @@ Select **Add to changes** in the drawer, then select **Review changes** at the b
 A failed restart check restarts the container. If the app takes a long time to start, configure a startup check first or increase the restart check's failure threshold. Otherwise, the cluster may keep restarting the container before the app finishes starting.
 </Callout>
 
-## Startup command
+## Start command
 
-Zeabur OSS doesn't have a startup command field. To change the command a container runs at startup, open the service's **Settings**, and select **Open YAML** on the **YAML** row under **How it runs**. Open **Run settings**, change the container's `command` (which replaces the image's `ENTRYPOINT`) and `args` (which replaces `CMD`), then review and apply:
+A container runs the command its image names, until you give it another one. Open the service's **Settings**, find **Start command** under **How it runs**, and select **Edit**. The drawer shows the image's own command when Zeabur OSS can read the image.
+
+Choose a **Command type**:
+
+- **Shell command**: One line or a whole script, such as `npm run migrate && exec npm start`. It runs in the image's `/bin/sh`, so variables like `$PORT`, `&&`, pipes and `$(date)` work as they do in a terminal. Put `exec` before the last program so that it gets the stop signal directly when a replica is replaced.
+- **Program and arguments**: For an image without a shell, or to change only the arguments. **Program** replaces the image's `ENTRYPOINT`, and **Arguments** replaces its `CMD`. Leave **Program** empty to keep the image's start program. Put quotes around an argument that contains spaces, as in `--title 'My shop'`. To use a variable here, write `$(PORT)`.
+
+Select **Add to changes** in the drawer, then select **Review changes** at the bottom of the page and apply them. The change replaces the service's replicas. If the review says that the service is down when the command doesn't work, set up a traffic check first: old replicas then keep serving until a new one passes. A service whose old replica stops first is down in either case.
+
+To go back, open the drawer again and select **Use the image's own command**.
+
+You can also set the start command under **More settings** when you create a service from an image, a Git repository or a folder. If the service has several containers, the setting changes the first one; use YAML for the others. Databases and jobs that run once (Jobs) don't have this setting.
+
+In YAML, the start command is the container's `command` and `args`. A shell command is stored as `["/bin/sh", "-c", "<command>"]`. Kubernetes replaces `$(NAME)` and `$$` in these fields before the shell starts, so Zeabur OSS doubles the `$` where needed and shows the command as you typed it. When you write the YAML yourself, write `$$(NAME)` to run a command named `NAME` in the shell:
 
 ```yaml
 containers:
@@ -244,7 +257,7 @@ kubectl -n demo set resources deployment/web -c web --requests=cpu=250m,memory=2
 
 `set resources` changes only the values listed in the command. It keeps any values you leave out, such as an existing `cpu` maximum.
 
-Health checks, the startup command, and security settings are all part of the Pod template:
+Health checks, the start command, and security settings are all part of the Pod template:
 
 ```yaml
 apiVersion: apps/v1

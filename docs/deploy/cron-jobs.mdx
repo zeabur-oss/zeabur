@@ -9,7 +9,7 @@ Open the service’s **Settings** → **Disks and schedules** → **Scheduled ta
 
 - The project must have a continuously running service, such as a Deployment. Scheduled jobs copy its container configuration, so you can’t create one from a Job or CronJob.
 - You need permission to modify services and create CronJobs. To run a job manually, you also need permission to create Jobs.
-- The source image must include `/bin/sh` and the program you want to run. The job runs the command through `/bin/sh -c`.
+- The program you want to run must be in the source image or on a volume the service mounts. A **Shell command** also needs `/bin/sh` in the image; without one, use **Program and arguments**.
 
 ## Create a scheduled job
 
@@ -20,7 +20,7 @@ Open the service’s **Settings** → **Disks and schedules** → **Scheduled ta
 
 Open the application service, go to **Settings** → **Disks and schedules** → **Scheduled tasks**, and click **Add scheduled task**.
 
-In **Command**, enter a command available in the image, such as an existing `npm run cleanup` script. The job uses the source container’s working directory. All programs and files the command needs must exist in the image or a mounted volume.
+In **Command**, enter a command available in the image, such as an existing `npm run cleanup` script. A script can have several lines. For **Command type**, see [Start command](../configure/service-settings.mdx#start-command). The job uses the source container’s working directory. All programs and files the command needs must exist in the image or a mounted volume.
 
 If the service has multiple regular containers, use **Container to copy** to select the one that contains the command. Each scheduled job copies only one container. The source service’s other containers don’t start with it.
 
@@ -101,7 +101,7 @@ Volume mounts point to the same disk (PVC). The scheduled job doesn’t get a co
 
 ## Edit or pause a schedule
 
-In the scheduled job’s **Settings**, find **Schedule** under **Disks and schedules** and click **Edit**. In the drawer, change **Schedule**, **Time zone**, **Command**, **If the last run is still running**, **Successful runs to keep**, or **Failed runs to keep**, then click **Add to changes**. Click **Review changes** at the bottom of the page and apply. The new settings take effect on the next run. Any run already in progress continues. The **Command** field is only available for jobs created through **Add scheduled task**.
+In the scheduled job’s **Settings**, find **Schedule** under **Disks and schedules** and click **Edit**. In the drawer, change **Schedule**, **Time zone**, **Command**, **If the last run is still running**, **Successful runs to keep**, or **Failed runs to keep**, then click **Add to changes**. Click **Review changes** at the bottom of the page and apply. The new settings take effect on the next run. Any run already in progress continues. Clear the command to run the image's own. A job with several containers has no **Command** field; change its commands in YAML.
 
 To pause automatic scheduling, click **Pause schedule** at the top of the page, then review and apply. **Run now** remains available while the schedule is paused. To resume, click **Resume schedule** in the same location.
 
@@ -168,7 +168,7 @@ spec:
 
 - The `zeabur.com/task-of` label holds the source service’s name. The interface uses it to list the job under the source service’s **Scheduled tasks**. If the source service is in a group, the job gets a `zeabur.com/group` label with that group too.
 - The container’s `image`, `env`, `envFrom`, `workingDir`, `imagePullPolicy`, `resources`, `securityContext`, and `volumeMounts` are copied from the source container. The replica’s `serviceAccountName`, `securityContext`, `imagePullSecrets`, `nodeSelector`, `affinity`, and `tolerations` are copied from the source replica. If it mounts volumes, the `volumes` it uses are copied too.
-- The command is always written as `["/bin/sh", "-c", "<command>"]`.
+- A shell command is written as `["/bin/sh", "-c", "<command>"]`. A program and its arguments are written to `command` and `args` as you entered them.
 - The `concurrencyPolicy` values `Forbid`, `Allow`, and `Replace` correspond to **Skip the new run**, **Run both**, and **Stop the last run and start the new one**, respectively.
 
 Other actions:
@@ -188,7 +188,7 @@ Like `kubectl create job --from`, Zeabur OSS’s **Run now** creates a Job with 
 | --- | --- |
 | Can’t find **Scheduled tasks** | Open **Settings** on a continuously running service. Jobs and CronJobs don’t have a section for creating another scheduled job. |
 | The cron schedule or time zone is rejected at creation | Check the five-field format and time zone name. Correct the fields based on the reasons returned by the cluster. |
-| `/bin/sh` or the command can’t be found | Use an image with a shell and the required program, and check the command path, working directory, and user permissions. |
+| `/bin/sh` or the command can’t be found | Set **Command type** to **Program and arguments**, or use an image with a shell and the required program. Check the command path, working directory, and user permissions. |
 | Creation warns that each replica has its own volume | The source uses volumes from a StatefulSet’s volume templates, which can’t be copied directly as job mounts. First, arrange storage the scheduled job can use. |
 | The job keeps waiting to start | Check events in **Deployments**, available resources, and volume mounts. Check for restrictions caused by the source service’s use of those resources. |
 | The job didn’t run at the expected time | Go to **Settings** → **Disks and schedules** and check the schedule and time zone. Confirm that **Paused** doesn’t appear next to run history, and check whether the previous run is still running. |

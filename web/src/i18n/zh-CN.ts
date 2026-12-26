@@ -2720,6 +2720,10 @@ export const zhCN: Messages = {
     `移除就绪检查后，${service} 的副本一启动就会收到流量。`,
   "confirm.probeRemoved.liveness": (service) =>
     `移除存活检查后，${service} 的容器卡住时，集群不会重启容器。`,
+  "confirm.start.shell": (service) => `${service} 会用这个 Shell 命令启动。`,
+  "confirm.start.program": (service) => `${service} 会启动这个程序。`,
+  "confirm.start.args": (service) => `${service} 会用这些参数运行镜像的启动程序。`,
+  "confirm.start.own": (service) => `${service} 会运行镜像自带的命令。`,
   "confirm.probeRemoved.startup": (service) =>
     `移除启动检查后，${service} 的容器一启动，其他检查就会开始。`,
   "confirm.check.http": (port, path) => `对 ${port} 端口的 ${path} 发 GET 请求`,
@@ -2827,6 +2831,7 @@ export const zhCN: Messages = {
   "action.swapClaim": "改挂磁盘",
   "action.deleteVolume": "删除磁盘",
   "action.saveVolumes": "保存磁盘",
+  "action.saveStartCommand": "保存启动命令",
   "action.saveHealthChecks": "保存健康检查",
   "action.scale": (replicas) => `调整为 ${replicas} 个副本`,
   "action.scaleMany": (n) => `修改 ${n} 个服务的副本数`,
@@ -4400,6 +4405,7 @@ export const zhCN: Messages = {
   "dbBackups.logFailed": "数据库的变更没有送到存放位置",
   "dbBackups.runUnread": "无法读取这条备份，无法确认是否成功。",
   "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
+  "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
@@ -4444,8 +4450,6 @@ export const zhCN: Messages = {
     `不一定能还原到这个时间。数据库在 ${at} 换过主副本，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
   "restore.db.scheduleChanged": (at) =>
     `不一定能还原到这个时间。备份设置在 ${at} 改过，那时的变更可能没有完整备份。如果还原失败，改选备份。`,
-  "restore.db.placeUnknown":
-    "无法确认备份存放在哪里。如果备份完成后改过存放位置，还原时会找不到备份。",
   "restore.db.open": "打开数据库",
   "restore.db.creating": (name) => `正在创建 ${name}`,
   "restore.db.failed": (name) => `${name} 还原失败`,
@@ -4623,8 +4627,15 @@ export const zhCN: Messages = {
   "db.restore.instant": (local, utc) =>
     `新数据库的数据停在 ${local}，也就是 UTC ${utc}，之后写入的不会包含。`,
   "db.restore.plan": (from, name) => `将 ${from} 的数据还原到新数据库 ${name}`,
+  "db.restore.again": (name) => `再次把备份还原到 ${name}`,
+  "db.restore.againAction": "再次还原",
+  "db.restore.againFrom": (name, at) =>
+    `把${at ? `${latinStart(at)}${at}${latinEnd(at)}的备份` : "同一份备份"}再次还原到 ${name}。`,
+  "db.restore.againReplaces": (name) =>
+    `${name} 中和备份同名的集合，会换成备份的内容。上次还原失败后写入的数据可能会丢失。`,
   "db.restore.copiedSecret": (from, into) =>
     `新数据库会有自己的机密变量 ${into}，内容复制自 ${from}。删除原数据库后，新数据库仍能使用这份机密变量。`,
+  "db.restored.incomplete": "这个数据库可能是空的，或数据不完整，请先不要把服务指向这里。",
   "db.restored.check": (name) => `确认你的应用使用 ${name} 时运行正常。`,
   "db.restored.remove": (name) => `不再需要 ${name} 时，把它删除。`,
   "db.restored.open": (name) => `打开 ${name}`,
@@ -5377,7 +5388,7 @@ export const zhCN: Messages = {
     `${check}，每 ${every} 秒检查一次，连续 ${failures} 次失败才算未通过`,
   "storage.none": "服务没有磁盘，重启时文件会丢失。",
   "storage.said.removed": (path) => `卸载磁盘 ${path}`,
-  "storage.said.changed": (path, changes) => `磁盘 ${path}：${changes}`,
+  "storage.said.changed": (path) => `磁盘 ${path}`,
   "storage.unmounts": "应用后卸载，文件会保留",
   "storage.unmount": "卸载磁盘",
   "storage.unmountHint": "卸载后，服务无法访问磁盘上的文件，磁盘和文件仍保留在项目中。",
@@ -5455,6 +5466,23 @@ export const zhCN: Messages = {
   "images.missing": "找不到镜像。检查名称和标签。",
   "images.failed": "无法在镜像仓库确认这个镜像，仍可保存。",
   "part.updates": "自动更新",
+  "start.title": "启动命令",
+  "start.own": "镜像自带的命令",
+  "start.argsOnly": "用这些参数运行镜像的启动程序",
+  "start.type": "命令类型",
+  "start.optional": "留空会运行镜像自带的命令。",
+  "start.type.shell": "Shell 命令",
+  "start.type.program": "程序和参数",
+  "start.about.shell": "在镜像的 /bin/sh 里运行，可以使用 $NAME、&& 和管道。",
+  "start.about.program": "镜像没有 shell，或只想改参数时使用。",
+  "start.program": "程序",
+  "start.programHint": (own) =>
+    own ? `留空会使用镜像的启动程序 ${own}。` : "留空会使用镜像的启动程序。",
+  "start.args": "参数",
+  "start.argsHint": "这里和“程序”中的 $(NAME) 会替换为环境变量 NAME 的值。",
+  "start.unclosed": "少了一个引号。",
+  "start.useOwn": "改用镜像自带的命令",
+  "start.ownRuns": "会运行镜像自带的命令。",
   "part.tasks": "定时任务",
   "part.schedule": "定时",
   "tasks.hint": "定时运行这个服务的命令，例如每晚清理数据或生成报表。",
@@ -5567,7 +5595,6 @@ export const zhCN: Messages = {
   "tasks.addHint": (service) =>
     `创建时会复制 ${service} 当前的镜像、环境变量和磁盘设置，每次运行都使用这一份。之后 ${service} 更换镜像，定时任务不会跟着更换。`,
   "tasks.command": "命令",
-  "tasks.commandHint": "在 shell 中运行，从镜像的工作目录开始。",
   "tasks.schedule": "定时",
   "tasks.scheduleHint": "五个 cron 字段：分、时、日、月、星期。",
   "tasks.zone": "时区",
@@ -5861,6 +5888,10 @@ export const zhCN: Messages = {
   "useShared.already": (container) => `${container} 已经读取所选来源的所有键。`,
   "vars.referenceKept": (source) => `${source} 和其中所有的键都会保留，只移除这个变量。`,
   "useShared.stop": (name) => `停止读取 ${name}`,
+  "warn.commandUnproven.stopsFirst": (service) =>
+    `${service} 的旧副本停止后，新副本才会启动。如果命令无法运行，改回来之前 ${service} 都会停止服务。`,
+  "warn.commandUnproven.noReadinessProbe": (service) =>
+    `${service} 没有设置就绪检查，新副本一启动就算就绪，旧副本会随之停止。如果命令无法运行，改回来之前 ${service} 可能会停止服务。`,
   "warn.taskImageCopied": (service, image) =>
     `任务使用 ${service} 当前的镜像 ${image}。之后 ${service} 更换镜像，任务不会跟着更换。`,
   "warn.domainMoved": (host, from, to) => `${host} 从 ${from} 移到自己的路由 ${to}。`,

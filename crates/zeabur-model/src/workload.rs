@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::provenance::Provenance;
 use crate::readiness::{Condition, Readiness};
 use crate::source::ObjectReference;
+use crate::start_command::StartCommand;
 
 /// One pod of a workload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -341,9 +342,10 @@ pub struct TaskSchedule {
     pub keep_succeeded: i32,
     /// How many failed runs Kubernetes keeps (`spec.failedJobsHistoryLimit`).
     pub keep_failed: i32,
-    /// The command, when the only container runs `/bin/sh -c <command>` as a task Zeabur made.
+    /// What a run starts; absent when the task has several containers or runs its image's own
+    /// command.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub command: Option<String>,
+    pub command: Option<StartCommand>,
 }
 
 /// A CronJob's `concurrencyPolicy` [k8s-concurrency].

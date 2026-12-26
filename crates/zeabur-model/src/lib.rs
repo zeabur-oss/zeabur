@@ -35,6 +35,7 @@ mod provenance;
 pub mod readiness;
 mod reload;
 mod source;
+mod start_command;
 pub mod starting;
 pub mod status;
 pub mod table;
@@ -73,6 +74,7 @@ pub use project::{
 pub use provenance::{Provenance, Tool};
 pub use reload::ConfigReload;
 pub use source::{Evidence, ObjectRef, ObjectReference, Source, SourceKind};
+pub use start_command::StartCommand;
 pub use status::{AccessReview, Listed, Loaded, Status, StatusCause, StatusDetails};
 pub use trace::{
     AddressKind, CertificateCheck, DnsRecord, DnsState, DomainCheck, DomainSetup, Hop, HopStatus,

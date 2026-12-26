@@ -3022,6 +3022,11 @@ export const en = {
     `Without its traffic check, a replica of ${service} gets traffic as soon as it starts.`,
   "confirm.probeRemoved.liveness": (service: string) =>
     `Without its restart check, a container of ${service} that hangs isn't restarted.`,
+  "confirm.start.shell": (service: string) => `${service} starts with this shell command.`,
+  "confirm.start.program": (service: string) => `${service} starts this program.`,
+  "confirm.start.args": (service: string) =>
+    `${service} runs its image's start program with these arguments.`,
+  "confirm.start.own": (service: string) => `${service} runs its image's own command.`,
   "confirm.probeRemoved.startup": (service: string) =>
     `Without its startup check, the other checks of ${service} start as soon as the container does.`,
   "confirm.check.http": (port: string, path: string) => `GET ${path} on port ${port}`,
@@ -3142,6 +3147,7 @@ export const en = {
   "action.swapClaim": "Switch disk",
   "action.deleteVolume": "Delete disk",
   "action.saveVolumes": "Save disks",
+  "action.saveStartCommand": "Save start command",
   "action.saveHealthChecks": "Save health checks",
   "action.scale": (replicas: number) => `Scale to ${replicas}`,
   "action.scaleMany": (n: number) =>
@@ -4867,6 +4873,7 @@ export const en = {
   "dbBackups.runUnread": "Couldn't read this backup, so it's unclear whether it succeeded.",
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
+  "dbBackups.placeUnknown": "Nothing records where this backup is stored, so it can't be restored.",
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",
@@ -4911,8 +4918,6 @@ export const en = {
     `This time may not be reachable. The database moved to another replica on ${at}, and some changes from around then may not be backed up. If the restore fails, choose a backup.`,
   "restore.db.scheduleChanged": (at: string) =>
     `This time may not be reachable. The backup settings changed on ${at}, and some changes from around then may not be backed up. If the restore fails, choose a backup.`,
-  "restore.db.placeUnknown":
-    "Can't tell where the backup is stored. If the storage location was changed after it was taken, the restore won't find it.",
   "restore.db.open": "Open database",
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,
@@ -5115,8 +5120,16 @@ export const en = {
     `The new database holds the data as of ${local}, which is ${utc} UTC, not what was written after it.`,
   "db.restore.plan": (from: string, name: string) =>
     `Restore ${from} to a new database named ${name}`,
+  "db.restore.again": (name: string) => `Restore the backup into ${name} again`,
+  "db.restore.againAction": "Restore again",
+  "db.restore.againFrom": (name: string, at?: string) =>
+    `${at ? `The backup from ${at}` : "The same backup"} is restored into ${name} again.`,
+  "db.restore.againReplaces": (name: string) =>
+    `The backup replaces the collections it holds. Data written to ${name} since the failed restore may be lost.`,
   "db.restore.copiedSecret": (from: string, into: string) =>
     `The new database gets its own secret ${into} with values copied from ${from}. It keeps using that secret if the original database is deleted.`,
+  "db.restored.incomplete":
+    "This database may be empty or incomplete. Don't point services to it yet.",
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,
   "db.restored.remove": (name: string) => `When you no longer need ${name}, delete it.`,
   "db.restored.open": (name: string) => `Open ${name}`,
@@ -5953,7 +5966,7 @@ export const en = {
     `${check}, every ${every} s, fails after ${failures} in a row`,
   "storage.none": "This service has no disk, so its files are lost when it restarts.",
   "storage.said.removed": (path: string) => `Unmount ${path}`,
-  "storage.said.changed": (path: string, changes: string) => `Disk ${path}: ${changes}`,
+  "storage.said.changed": (path: string) => `Disk ${path}`,
   "storage.unmounts": "Unmounts when applied; its files stay",
   "storage.unmount": "Unmount disk",
   "storage.unmountHint":
@@ -6038,6 +6051,26 @@ export const en = {
   "images.missing": "Image not found. Check the name and tag.",
   "images.failed": "Couldn't check this image in the image registry. You can still save.",
   "part.updates": "Automatic updates",
+  "start.title": "Start command",
+  "start.own": "The image's own command",
+  "start.argsOnly": "The image's start program with these arguments",
+  "start.type": "Command type",
+  "start.optional": "Leave empty to use the image's own command.",
+  "start.type.shell": "Shell command",
+  "start.type.program": "Program and arguments",
+  "start.about.shell": "Runs in the image's /bin/sh, so $NAME, && and pipes work.",
+  "start.about.program": "For an image without a shell, or to change only the arguments.",
+  "start.program": "Program",
+  "start.programHint": (own?: string) =>
+    own
+      ? `Leave empty to use the image's start program, ${own}.`
+      : "Leave empty to use the image's start program.",
+  "start.args": "Arguments",
+  "start.argsHint":
+    "$(NAME) is replaced by the value of the variable NAME, here and in the program.",
+  "start.unclosed": "A quotation mark is missing.",
+  "start.useOwn": "Use the image's own command",
+  "start.ownRuns": "Runs the image's own command.",
   "part.tasks": "Scheduled tasks",
   "part.schedule": "Schedule",
   "tasks.hint":
@@ -6170,7 +6203,6 @@ export const en = {
   "tasks.addHint": (service: string) =>
     `The task copies the image, variables, and disks of ${service} when you create it, and every run uses that copy. If the image of ${service} changes later, the task keeps the old one.`,
   "tasks.command": "Command",
-  "tasks.commandHint": "Runs in a shell, from the image's working folder.",
   "tasks.schedule": "Schedule",
   "tasks.scheduleHint": "Five cron fields: minute, hour, day of month, month, day of week.",
   "tasks.zone": "Time zone",
@@ -6481,6 +6513,10 @@ export const en = {
   "vars.referenceKept": (source: string) =>
     `${source} stays, with all its keys; only this variable goes.`,
   "useShared.stop": (name: string) => `Stop reading ${name}`,
+  "warn.commandUnproven.stopsFirst": (service: string) =>
+    `The old replica of ${service} stops before the new one starts. If the command doesn't work, ${service} is down until you change it back.`,
+  "warn.commandUnproven.noReadinessProbe": (service: string) =>
+    `${service} has no traffic check, so a new replica counts as ready as soon as it starts and the old one stops. If the command doesn't work, ${service} can be down until you change it back.`,
   "warn.taskImageCopied": (service: string, image: string) =>
     `The task uses ${image}, the current image for ${service}. If ${service} changes its image later, the task keeps using the same image.`,
   "warn.domainMoved": (host: string, from: string, to: string) =>

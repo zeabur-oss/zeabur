@@ -15,6 +15,7 @@ import {
   type BuildMethod,
   type BuiltService,
 } from "@/model/git-service"
+import { startText } from "@/model/start-command"
 
 type Change = Schemas.Change
 
@@ -32,6 +33,7 @@ export const newUploadService = (): UploadService => ({
   host: "",
   variables: [],
   security: "restricted",
+  start: startText(undefined),
 })
 
 /** What is wrong with each field of a form whose name, port and host are already resolved. */

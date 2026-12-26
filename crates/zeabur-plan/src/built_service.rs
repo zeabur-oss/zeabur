@@ -39,7 +39,9 @@ use zeabur_builder_api::common::{SecretKeyRef, SecretRef};
 use zeabur_builder_api::{annotations, labels};
 use zeabur_graph::Workload;
 use zeabur_model::adapters::{images, label};
-use zeabur_model::{ImageUpdates, PodSecurityLevel, UpdateSetting, WorkloadKind, WorkloadRef};
+use zeabur_model::{
+    ImageUpdates, PodSecurityLevel, StartCommand, UpdateSetting, WorkloadKind, WorkloadRef,
+};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds, check_upload_request};
 use crate::change::{BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update};
@@ -157,6 +159,9 @@ pub struct BuiltServiceChange {
     /// agent, which builds the folder's own Dockerfile when it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security: Option<PodSecurityLevel>,
+    /// What the container runs; absent for the image's own command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_command: Option<StartCommand>,
     /// Its `Build`.
     pub build: BuildInput,
 }
@@ -810,8 +815,7 @@ impl<'a> Planner<'a> {
                 // folder has none, as Zeabur Builder then checks that the image runs as non-root.
                 BuildMethod::Dockerfile | BuildMethod::Agent => PodSecurityLevel::Baseline,
             }),
-            command: Vec::new(),
-            args: Vec::new(),
+            start_command: change.start_command.clone(),
             wait_for: None,
         };
         let keel = BTreeMap::from([(KEEL_POLICY.to_owned(), KEEL_FORCE.to_owned())]);

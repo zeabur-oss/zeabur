@@ -1186,6 +1186,22 @@ export const imageInspectionQuery = (project: string, body: Schemas.InspectReque
     retry: false,
   })
 
+/** The image's own command, read with the first of the pull secrets, or none, that opens it; `null`
+ * when none does. */
+export const imageCommandQuery = (project: string, image: string, secrets: readonly string[]) =>
+  queryOptions({
+    queryKey: ["project", project, "image-command", image, secrets],
+    queryFn: async ({ signal }) => {
+      for (const pullSecret of [...secrets, undefined]) {
+        const read = await zeabur.inspectImage(project, { image, pullSecret }, { signal })
+        if (!read.unreadable) return { entrypoint: read.entrypoint, cmd: read.cmd }
+      }
+      return null
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+
 /** A Compose file as the services it describes. Kept only while its form is open, as the files may
  * hold passwords. */
 export const composeConversionQuery = (project: string, body: Schemas.ComposeRequest) =>

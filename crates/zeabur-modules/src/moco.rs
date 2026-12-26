@@ -25,11 +25,14 @@
 //! `spec.backupPolicyName` names a `BackupPolicy`: the schedule, the bucket and the Job's
 //! settings. MOCO runs it as the CronJob `moco-backup-<cluster>`; each backup is one of its Jobs.
 //! MOCO keeps every backup: it has no retention [moco-backup]. `status.backup.time` is when the
-//! last backup was taken, which a restore of it names as `spec.restore.restorePoint`.
+//! last backup was taken, which a restore of it names as `spec.restore.restorePoint`. No status
+//! names the bucket. The Job does: its arguments are `backup`, the options, then the bucket, the
+//! namespace and the cluster [moco-backup-job].
 //!
 //! [moco-usage]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/usage.md
 //! [moco-crd]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/crd_mysqlcluster_v1beta2.md
 //! [moco-backup]: https://github.com/cybozu-go/moco/blob/v0.37.0/docs/backup.md
+//! [moco-backup-job]: https://github.com/cybozu-go/moco/blob/v0.37.0/controllers/mysqlcluster_controller.go
 //! [moco-types]: https://github.com/cybozu-go/moco/blob/v0.37.0/api/v1beta2/mysqlcluster_types.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
@@ -48,7 +51,7 @@ use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Status};
 
 use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
-use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
@@ -236,6 +239,30 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
     }
 }
 
+/// Where MOCO puts the backups of the cluster `name` in `bucket`.
+fn destination(bucket: &str, namespace: &str, name: &str) -> String {
+    format!("s3://{bucket}/moco/{namespace}/{name}")
+}
+
+/// Where a backup Job with this command line writes.
+fn place(line: &[&str]) -> Option<Location> {
+    let words: Vec<&str> = line
+        .iter()
+        .copied()
+        .filter(|word| !word.starts_with("--"))
+        .collect();
+    let &["backup", bucket, namespace, name] = words.as_slice() else {
+        return None;
+    };
+    Some(Location {
+        destination: destination(bucket, namespace, name),
+        endpoint: line
+            .iter()
+            .find_map(|word| word.strip_prefix("--endpoint="))
+            .map(str::to_owned),
+    })
+}
+
 /// The backups of the cluster `name`: the policy it names (or one Zeabur made for it), the last
 /// backup it reports and its backup Jobs.
 #[expect(
@@ -272,7 +299,7 @@ fn backups_of(
         name: wanted.clone(),
         destination: policy
             .and_then(|p| p.bucket.as_ref())
-            .map(|bucket| format!("s3://{bucket}/moco/{namespace}/{name}")),
+            .map(|bucket| destination(bucket, namespace, name)),
         endpoint: policy.and_then(|p| p.endpoint.clone()),
         secret_name: policy.and_then(|p| p.secret.clone()),
         region: None,
@@ -297,7 +324,8 @@ fn backups_of(
         })
         .into_iter()
         .collect();
-    let mut runs = databases::job_runs(MODULE.id, &target, jobs, &[format!("moco-backup-{name}")]);
+    let owners = [format!("moco-backup-{name}")];
+    let mut runs = databases::job_runs(MODULE.id, &target, jobs, &owners, place);
     let stored = runs.iter().any(Run::stored) || last_backup.is_some();
     newest(&mut runs, 20);
     // The newest backup's binary logs are not in the bucket yet, so it restores to the time of
@@ -307,6 +335,10 @@ fn backups_of(
         last_backup,
     ) {
         run.restore_from = Some(time.clone());
+    }
+    let kept_at = store.location();
+    for run in &mut runs {
+        run.check_place(kept_at.as_ref());
     }
     Backups {
         ready: errors.is_empty() && store.in_use && state == State::Ready,
@@ -559,6 +591,9 @@ mod tests {
                 "metadata": {"name": name, "namespace": "shop", "ownerReferences": [
                     {"apiVersion": "batch/v1", "kind": "CronJob", "name": owner, "uid": "u",
                      "controller": true}]},
+                "spec": {"template": {"spec": {"containers": [{"name": "backup", "args": [
+                    "backup", "--threads=2", "--endpoint=https://s3.example.com", "b", "shop",
+                    "mysql"]}]}}},
                 "status": status
             }))
         };

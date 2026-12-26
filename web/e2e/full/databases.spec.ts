@@ -244,6 +244,26 @@ async function run(page: Page, db: Engine, name: string, script: string): Promis
   return kubectl(["exec", ...db.shell(name, script, login)])
 }
 
+/** Waits for the restore into the MongoDB database `copy` and, when it failed, starts it again as
+ * the page offers. The Percona operator may start the first one before the new database's backup
+ * agent listens, and gives up: https://github.com/zeabur-oss/zeabur/issues/2293 */
+async function restoreAgainIfFailed(page: Page, copy: string) {
+  let stage: string | undefined
+  await expect(async () => {
+    const answer = await page.request.get(
+      `/api/v1/projects/${encodeURIComponent(project)}/databases`,
+    )
+    const { items } = (await answer.json()) as ProjectDatabases
+    stage = items.find((d) => d.name === copy)?.restored?.stage
+    expect(["restored", "failed"]).toContain(stage)
+  }).toPass({ timeout: 300_000 })
+  if (stage !== "failed") return
+  await page.reload()
+  const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
+  await note.getByRole("button", { name: "Try again" }).click()
+  await apply(page, `Restore the backup into ${copy} again`)
+}
+
 /** Confirms the plan dialog titled `title` with its last button, which names the change. A
  * drawer's plan step loads first with only Close, so its Back (a dialog's Cancel) comes first. */
 async function apply(page: Page, title: string) {
@@ -407,9 +427,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(pageBar(developer).getByRole("status")).toContainText("Running", {
         timeout: 600_000,
       })
-      // The Percona operator may start the restore before the new database's backup agent listens,
-      // and gives up: https://github.com/zeabur-oss/zeabur/issues/2293
-      if (db.engine === "MongoDB") return
+      if (db.engine === "MongoDB") await restoreAgainIfFailed(developer, copy)
       await expect(async () => {
         expect(await run(developer, db, copy, db.read)).toBe(row)
       }).toPass({ timeout: 300_000 })
@@ -458,6 +476,8 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.goto(
         `/projects/${encodeURIComponent(project)}/services/Deployment/${service}?tab=variables`,
       )
+      // The row moves into its group once the databases are read, and an open menu would close.
+      await expect(developer.getByRole("main")).toContainText(`From database ${db.name}`)
       await developer.getByRole("button", { name: `Actions for ${db.variable}` }).click()
       await developer.getByRole("menuitem", { name: "Disconnect" }).click()
       const title = `Disconnect ${service} from ${db.name}`

@@ -3257,6 +3257,55 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/restore/again/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The restore of the same backup into this database again, read as the person: only when every
+        restore into it failed. The operator of MongoDB makes the database first and restores into it,
+        so the database is there and may be empty.
+      operationId: planDatabaseRestoreAgain
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`mongodb`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database the backup was restored into
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases/{engine}/{name}/restore/plan":
     post:
       tags:
@@ -3650,9 +3699,9 @@ paths:
       tags:
       - projects
       summary: |-
-        Reads an image's configuration from its registry: the ports it declares and the user it runs
-        as. Refused with `403` unless the person may create Deployments in the project. A registry
-        that cannot be read answers `200` with `unreadable`.
+        Reads an image's configuration from its registry: the ports it declares, the user it runs
+        as and its own command. Refused with `403` unless the person may create Deployments in the
+        project. A registry that cannot be read answers `200` with `unreadable`.
       operationId: inspectImage
       parameters:
       - name: project
@@ -8825,14 +8874,14 @@ components:
           oneOf:
           - $ref: "#/components/schemas/BackupLocation"
             description: |-
-              Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
-              not where the database keeps its backups now. Absent when it is not recorded.
+              Where it is, for a backup of a database, from the object of the backup itself. When
+              `restoreFrom` is absent, this is not where the database keeps its backups now.
           - type: "null"
         locationUnknown:
           type: boolean
           description: |-
-            It finished, and nothing records where it is. A restore finds it only when the database
-            still keeps its backups there.
+            It is a finished backup of a database and nothing says where it is, so it cannot be
+            restored. Said in the database's own list.
         message:
           type:
           - string
@@ -9874,6 +9923,11 @@ components:
               regular user, and `baseline` for a Dockerfile, which often runs as root, and for the
               agent, which builds the folder's own Dockerfile when it has one.
           - type: "null"
+        startCommand:
+          oneOf:
+          - $ref: "#/components/schemas/StartCommand"
+            description: What the container runs; absent for the image's own command.
+          - type: "null"
         variables:
           type: array
           items:
@@ -10616,6 +10670,31 @@ components:
             oneOf:
             - $ref: "#/components/schemas/ProbeRequest"
               description: The fields to change; absent to remove the probe.
+            - type: "null"
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The workload.
+      - type: object
+        description: >-
+          Set what a container runs in place of its image's own command, or go back to
+          that command.
+        required:
+        - workload
+        - op
+        properties:
+          container:
+            type:
+            - string
+            - "null"
+            description: The container; may be left out when the workload has only one.
+          op:
+            type: string
+            enum:
+            - startCommand
+          set:
+            oneOf:
+            - $ref: "#/components/schemas/StartCommand"
+              description: "The command. Absent, or one that names nothing to run: the image's own."
             - type: "null"
           workload:
             $ref: "#/components/schemas/WorkloadRef"
@@ -11369,8 +11448,8 @@ components:
         - op
         properties:
           command:
-            type: string
-            description: The command, run by `/bin/sh -c`.
+            $ref: "#/components/schemas/StartCommand"
+            description: What each run starts.
           concurrency:
             $ref: "#/components/schemas/TaskConcurrency"
             description: What happens when a run is due while the last one still runs.
@@ -11436,10 +11515,12 @@ components:
         - op
         properties:
           command:
-            type:
-            - string
-            - "null"
-            description: The command, run by `/bin/sh -c`. Only for a task whose only container runs one.
+            oneOf:
+            - $ref: "#/components/schemas/StartCommand"
+              description: |-
+                What each run starts; one that names nothing to run is the image's own command. Only
+                for a task with one container.
+            - type: "null"
           concurrency:
             oneOf:
             - $ref: "#/components/schemas/TaskConcurrency"
@@ -12480,6 +12561,12 @@ components:
         write:
           $ref: "#/components/schemas/PlannedWrite"
           description: The write.
+    CommandUnprovenReason:
+      type: string
+      description: Why the old pods do not wait until the changed command works.
+      enum:
+      - stopsFirst
+      - noReadinessProbe
     Component:
       type: object
       description: "One component of the catalogue: an upstream project that provides a capability."
@@ -13500,6 +13587,11 @@ components:
           - $ref: "#/components/schemas/ContainerResources"
             description: The CPU and memory it requests and is limited to; absent when it sets neither.
           - type: "null"
+        startCommand:
+          oneOf:
+          - $ref: "#/components/schemas/StartCommand"
+            description: What it runs; absent when it runs its image's own command.
+          - type: "null"
     ContainerCapabilities:
       type: object
       description: Capabilities of one container.
@@ -14238,11 +14330,6 @@ components:
           description: |-
             Any time from this one to `restorable_to` can be restored; absent when only the times of
             backups can.
-        anyTimeLocationUnknown:
-          type: boolean
-          description: |-
-            Nothing records where the backups that these times need are. A restore finds them only when
-            the database still keeps its backups there.
         archiveBreak:
           oneOf:
           - $ref: "#/components/schemas/DatabaseArchiveBreak"
@@ -14561,6 +14648,15 @@ components:
             Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
             host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
             database's operator are left out.
+    DatabaseRestoreFailure:
+      type: object
+      description: Every restore of the backup into the new database failed.
+      properties:
+        message:
+          type:
+          - string
+          - "null"
+          description: Why the newest one failed, in the operator's words.
     DatabaseRestoreForm:
       type: object
       description: A new database from a backup of another.
@@ -14626,6 +14722,13 @@ components:
           - string
           - "null"
           description: The backup's name.
+        failure:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseRestoreFailure"
+            description: |-
+              Why the backup is not in it, when a restore can be planned again
+              (`…/restore/again/plan`): the database is there, and only its restore failed.
+          - type: "null"
         from:
           type: string
           description: The database the backup is of.
@@ -17540,7 +17643,16 @@ components:
       required:
       - image
       - exposedPorts
+      - entrypoint
+      - cmd
       properties:
+        cmd:
+          type: array
+          items:
+            type: string
+          description: |-
+            `config.Cmd`, the arguments of `entrypoint`, or the image's own command when it has no
+            `entrypoint`; empty when the image sets none or was not read.
         detail:
           type:
           - string
@@ -17553,6 +17665,13 @@ components:
           - string
           - "null"
           description: The digest of the platform's manifest.
+        entrypoint:
+          type: array
+          items:
+            type: string
+          description: |-
+            `config.Entrypoint`, the image's own start program; empty when the image sets none or was
+            not read.
         exposedPorts:
           type: array
           items:
@@ -17625,16 +17744,6 @@ components:
       - replicas
       - security
       properties:
-        args:
-          type: array
-          items:
-            type: string
-          description: The container's arguments, when not the image's.
-        command:
-          type: array
-          items:
-            type: string
-          description: The container's command, when not the image's.
         host:
           type:
           - string
@@ -17689,6 +17798,11 @@ components:
         security:
           $ref: "#/components/schemas/PodSecurityLevel"
           description: "`restricted`, or `baseline` for any other level."
+        startCommand:
+          oneOf:
+          - $ref: "#/components/schemas/StartCommand"
+            description: What the container runs; absent for the image's own command.
+          - type: "null"
         variables:
           type: array
           items:
@@ -22869,6 +22983,25 @@ components:
             type: string
             enum:
             - passwordOverHttp
+      - type: object
+        description: |-
+          The old pods stop also when the changed command does not work, so the service can be down
+          until the command is changed back (added by the API, which knows the dry run's answer).
+        required:
+        - workload
+        - reason
+        - type
+        properties:
+          reason:
+            $ref: "#/components/schemas/CommandUnprovenReason"
+            description: Why the old pods do not wait.
+          type:
+            type: string
+            enum:
+            - commandUnproven
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The workload.
       - type: object
         description: |-
           The new task runs the service's image as it is now; a later change to the service's
@@ -28728,6 +28861,45 @@ components:
       type: string
       description: An sslip.io or nip.io name, which needs no DNS record.
       pattern: \.(sslip|nip)\.io$
+    StartCommand:
+      oneOf:
+      - type: object
+        description: One line, or a script, that `/bin/sh -c` runs.
+        required:
+        - line
+        - type
+        properties:
+          line:
+            type: string
+            description: The line as the shell gets it. Kubernetes replaces nothing in it.
+          type:
+            type: string
+            enum:
+            - shell
+      - type: object
+        description: A program and its arguments. No shell reads them.
+        required:
+        - type
+        properties:
+          args:
+            type: array
+            items:
+              type: string
+            description: |-
+              The container's `args`, as Kubernetes holds them. Kubernetes replaces `$(NAME)` with
+              the variable's value.
+          command:
+            type: array
+            items:
+              type: string
+            description: |-
+              The container's `command`, as Kubernetes holds it. Kubernetes replaces `$(NAME)` with
+              the variable's value. Empty: the image's own start program.
+          type:
+            type: string
+            enum:
+            - program
+      description: What a container runs in place of its image's own command.
     Status:
       type: object
       description: "A `meta/v1` `Status`: why a request or a read failed."
@@ -29146,12 +29318,12 @@ components:
       - keepFailed
       properties:
         command:
-          type:
-          - string
-          - "null"
-          description: >-
-            The command, when the only container runs `/bin/sh -c <command>` as a task
-            Zeabur made.
+          oneOf:
+          - $ref: "#/components/schemas/StartCommand"
+            description: |-
+              What a run starts; absent when the task has several containers or runs its image's own
+              command.
+          - type: "null"
         concurrency:
           $ref: "#/components/schemas/TaskConcurrency"
           description: >-
@@ -31365,10 +31537,14 @@ components:
       required:
       - id
       - takenAt
+      - repository
       properties:
         id:
           type: string
           description: restic's ID.
+        repository:
+          type: string
+          description: The restic repository it is in, such as `s3:https://s3.example.com/backups`.
         takenAt:
           type: string
           format: date-time

@@ -40,7 +40,8 @@ mod tests {
         fn new() -> Self {
             let config = serde_json::to_vec(&json!({
                 "architecture": "arm64", "os": "linux",
-                "config": {"ExposedPorts": {"3000/tcp": {}}, "User": "node"},
+                "config": {"ExposedPorts": {"3000/tcp": {}}, "User": "node",
+                    "Entrypoint": ["docker-entrypoint.sh"], "Cmd": ["node", "server.js"]},
             }))
             .unwrap();
             let manifest = serde_json::to_vec(&json!({
@@ -150,6 +151,8 @@ mod tests {
         );
         assert_eq!(body["platform"], "linux/arm64");
         assert_eq!(body["user"], "node");
+        assert_eq!(body["entrypoint"], json!(["docker-entrypoint.sh"]));
+        assert_eq!(body["cmd"], json!(["node", "server.js"]));
         assert!(body.get("unreadable").is_none(), "{body}");
         let sent = registry.sent.lock().unwrap().clone();
         assert!(

@@ -20,28 +20,38 @@
 //! is a storage of `spec.backup.storages`; scheduled backups are `spec.backup.tasks`, each with a
 //! five-field cron schedule and a retention count; an on-demand backup is a
 //! `PerconaServerMongoDBBackup` naming the cluster and the storage, whose `status.state` is
-//! `waiting`, `requested`, `running`, `ready`, `error` or `rejected` [psmdb-backups].
+//! `waiting`, `requested`, `running`, `ready`, `error` or `rejected` [psmdb-backups]. As a backup
+//! starts, the operator copies its storage into `status.s3` [psmdb-backup-start], which stays when
+//! the cluster's storage changes.
 //!
 //! [psmdb-cr]: https://docs.percona.com/percona-operator-for-mongodb/operator.html
 //! [psmdb-expose]: https://docs.percona.com/percona-operator-for-mongodb/expose.html
 //! [psmdb-users]: https://docs.percona.com/percona-operator-for-mongodb/users.html
 //! [psmdb-backups]: https://docs.percona.com/percona-operator-for-mongodb/backups.html
+//! [psmdb-backup-start]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.23.1/pkg/controller/perconaservermongodbbackup/backup.go
 
 pub mod crd;
 pub mod writes;
 
+use std::collections::BTreeMap;
+
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use kube::api::TypeMeta;
 use zeabur_kube::{DynamicObject, Listed};
+use zeabur_model::kernel::names::LABEL_DATABASE;
 
 use self::crd::{
     BackupSettings, BackupState, ClusterSpec, ClusterState, ConditionStatus, ConditionType, EnvVar,
-    PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, Storage, User,
+    PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, S3, Storage,
+    User,
 };
-use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
-    self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreStage, State,
-    Store,
+    self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreFailure,
+    RestoreStage, State, Store,
 };
+use crate::merge_patch::Json;
 use crate::{Module, NotReadable, Read, filled, try_parsed, wire_name};
 
 /// The module.
@@ -103,17 +113,20 @@ const fn outcome(word: Option<BackupState>) -> Outcome {
     }
 }
 
+/// The bucket and the folder in it.
+fn destination(s3: &S3) -> Option<String> {
+    let bucket = filled(s3.bucket.as_ref())?;
+    Some(filled(s3.prefix.as_ref()).map_or_else(
+        || format!("s3://{bucket}"),
+        |prefix| format!("s3://{bucket}/{prefix}"),
+    ))
+}
+
 fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<String>) -> Store {
     let s3 = storage.s3.clone().unwrap_or_default();
-    let destination = filled(s3.bucket.as_ref()).map(|bucket| {
-        filled(s3.prefix.as_ref()).map_or_else(
-            || format!("s3://{bucket}"),
-            |prefix| format!("s3://{bucket}/{prefix}"),
-        )
-    });
     Store {
         name: name.to_owned(),
-        destination,
+        destination: destination(&s3),
         endpoint: filled(s3.endpoint_url.as_ref()),
         secret_name: filled(s3.credentials_secret.as_ref()),
         region: filled(s3.region.as_ref()),
@@ -167,6 +180,12 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
                 crate::backups::started_at(status.start.map(|t| t.0), &object.metadata);
             run.finished_at = status.completed.map(|t| t.0);
             run.message = filled(status.error.as_ref());
+            run.location = status.s3.as_ref().and_then(|s3| {
+                Some(Location {
+                    destination: destination(s3)?,
+                    endpoint: filled(s3.endpoint_url.as_ref()),
+                })
+            });
             run.restore_from = (run.outcome == Outcome::Succeeded)
                 .then(|| filled(status.destination.as_ref()))
                 .flatten();
@@ -232,6 +251,10 @@ fn backups_of(
         .iter()
         .filter_map(|b| run(b, name, &target))
         .collect();
+    let kept_at = store.as_ref().and_then(Store::location);
+    for run in &mut runs {
+        run.check_place(kept_at.as_ref());
+    }
     let stored = runs.iter().any(Run::stored);
     let unreadable = runs.iter().any(|r| r.error.is_some());
     newest(&mut runs, 20);
@@ -294,11 +317,10 @@ fn app_user(users: &[User], name: &str) -> Option<AppUser> {
 }
 
 /// The backup `cluster` was made from. The operator makes the cluster empty and ready first, then
-/// its `PerconaServerMongoDBRestore` fills it, so the restore says how far it is. Once one
-/// succeeded the cluster is filled; until then the newest try counts. Without one, the apply
-/// stopped before it, it was deleted, or the person may not read it: a cluster that is ready may
-/// be empty. One that does not read may be the newest try of any cluster, so it is the same as
-/// none.
+/// its `PerconaServerMongoDBRestore` fills it, so the restores say how far it is: filled once one
+/// succeeded, failed when all did. Without one, the apply stopped before it, it was deleted, or
+/// the person may not read it: a cluster that is ready may be empty. One that does not read may
+/// be a try of any cluster that still runs, so it is the same as none.
 #[expect(
     clippy::disallowed_types,
     reason = "takes the generic list (`crate::Reading::Objects`)"
@@ -311,34 +333,74 @@ fn restored(
     let mut found = databases::restored(&cluster.metadata, state)?;
     let (read, unread) = restores
         .iter()
-        .map(try_parsed::<PerconaServerMongoDBRestore>)
+        .map(|r| try_parsed::<PerconaServerMongoDBRestore>(r).map(|parsed| (r, parsed)))
         .collect::<Listed<_, _>>()
         .partial();
     let tries: Vec<_> = read
         .into_iter()
-        .filter(|r| r.spec.cluster_name == cluster.metadata.name)
-        .map(|r| {
-            let state = r.status.and_then(|s| s.state);
-            (r.metadata.creation_timestamp.map(|t| t.0), state)
-        })
+        .filter(|(_, r)| r.spec.cluster_name == cluster.metadata.name)
+        .map(|(object, r)| (object, r.status.unwrap_or_default()))
         .collect();
     if tries
         .iter()
-        .any(|(_, state)| matches!(state, Some(BackupState::Ready)))
+        .any(|(_, status)| status.state == Some(BackupState::Ready))
     {
         return Some(found);
     }
     let newest = tries
         .iter()
-        .max_by_key(|(at, _)| *at)
+        .max_by_key(|(object, _)| object.metadata.creation_timestamp.as_ref().map(|t| t.0))
         .filter(|_| unread.is_empty());
-    found.stage = match newest {
-        None if found.stage == RestoreStage::Restored => RestoreStage::Unknown,
-        None => found.stage,
-        Some((_, Some(BackupState::Error | BackupState::Rejected))) => RestoreStage::Failed,
-        Some(_) => RestoreStage::Restoring,
+    let Some((failed, status)) = newest else {
+        if found.stage == RestoreStage::Restored {
+            found.stage = RestoreStage::Unknown;
+        }
+        return Some(found);
     };
+    let all_failed = tries
+        .iter()
+        .all(|(_, status)| outcome(status.state) == Outcome::Failed);
+    if all_failed {
+        found.stage = RestoreStage::Failed;
+        found.failure = Some(RestoreFailure {
+            message: filled(status.error.as_ref()),
+            again: again(failed, cluster.metadata.name.as_deref()?, restores),
+        });
+    } else {
+        found.stage = RestoreStage::Restoring;
+    }
     Some(found)
+}
+
+/// A restore into `cluster` with the spec of the `failed` one, under a name that none of the
+/// project's `restores` has. The operator never runs a failed restore again.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`)"
+)]
+fn again(failed: &DynamicObject, cluster: &str, restores: &[DynamicObject]) -> Json {
+    let first = writes::restore_name(cluster);
+    let mut name = first.clone();
+    let mut number = 1_u32;
+    while restores
+        .iter()
+        .any(|r| r.metadata.name.as_ref() == Some(&name))
+    {
+        number += 1;
+        name = format!("{first}-{number}");
+    }
+    databases::written(&DynamicObject {
+        types: Some(TypeMeta::resource::<PerconaServerMongoDBRestore>()),
+        metadata: ObjectMeta {
+            name: Some(name),
+            labels: Some(BTreeMap::from([(
+                LABEL_DATABASE.to_owned(),
+                cluster.to_owned(),
+            )])),
+            ..ObjectMeta::default()
+        },
+        data: failed.data.clone(),
+    })
 }
 
 /// Whether each replica set has the per-thread caches a MongoDB 8 needs; none for an earlier one.
@@ -536,7 +598,7 @@ mod tests {
             json!({"replsets": [{"name": "rs0", "size": 1}]}),
             Some(json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}})),
         );
-        copy.metadata.annotations = Some(std::collections::BTreeMap::from([(
+        copy.metadata.annotations = Some(BTreeMap::from([(
             "zeabur.com/restored-from".to_owned(),
             "shop".to_owned(),
         )]));
@@ -586,6 +648,66 @@ mod tests {
             RestoreStage::Unknown
         );
         assert_eq!(stage(&[tried(1, "ready"), odd]), RestoreStage::Restored);
+    }
+
+    #[test]
+    fn a_failed_restore_says_why_and_can_be_made_again_under_a_free_name() {
+        let mut copy = cluster(
+            json!({"replsets": [{"name": "rs0", "size": 1}]}),
+            Some(json!({"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}})),
+        );
+        copy.metadata.annotations = Some(BTreeMap::from([(
+            "zeabur.com/restored-from".to_owned(),
+            "shop".to_owned(),
+        )]));
+        let restore = |name: &str, hour: u8, state: &str, error: &str| {
+            object(json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                "metadata": {"name": name, "namespace": "shop", "uid": name,
+                             "creationTimestamp": format!("2026-10-01T{hour:02}:00:00Z")},
+                "spec": {"clusterName": "mongo", "backupSource": {
+                    "type": "logical", "destination": format!("s3://b/{name}"),
+                    "s3": {"bucket": "b", "credentialsSecret": "keys"}}},
+                "status": {"state": state, "error": error}
+            }))
+        };
+        let failure = |restores: &[DynamicObject]| {
+            super::database("shop", &copy, &[], restores)
+                .unwrap()
+                .restored
+                .unwrap()
+                .failure
+        };
+        let first = restore("mongo-restore", 1, "error", "no agent");
+        let failed = failure(std::slice::from_ref(&first)).unwrap();
+        assert_eq!(failed.message.as_deref(), Some("no agent"));
+        assert_eq!(
+            failed.again,
+            json!({
+                "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDBRestore",
+                "metadata": {"name": "mongo-restore-2", "labels": {"zeabur.com/database": "mongo"}},
+                "spec": {"clusterName": "mongo", "backupSource": {
+                    "type": "logical", "destination": "s3://b/mongo-restore",
+                    "s3": {"bucket": "b", "credentialsSecret": "keys"}}}
+            })
+        );
+
+        let second = restore("mongo-restore-2", 2, "rejected", "no bucket");
+        let failed = failure(&[second.clone(), first.clone()]).unwrap();
+        assert_eq!(failed.message.as_deref(), Some("no bucket"));
+        assert_eq!(failed.again["metadata"]["name"], "mongo-restore-3");
+        assert_eq!(
+            failed.again["spec"]["backupSource"]["destination"],
+            "s3://b/mongo-restore-2"
+        );
+
+        for other in ["running", "waiting", "ready"] {
+            for hour in [0, 3] {
+                let other = restore("other", hour, other, "");
+                assert_eq!(failure(&[first.clone(), other, second.clone()]), None);
+            }
+        }
+        assert_eq!(failure(&[]), None);
     }
 
     #[test]
