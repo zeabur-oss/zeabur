@@ -45,7 +45,7 @@ use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, never_a_project};
 use zeabur_core::problem::Denied;
 use zeabur_kube::{AccessRules, Cluster};
-use zeabur_model::ProjectDetails;
+use zeabur_model::{AccessReview, ProjectDetails};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
@@ -152,8 +152,19 @@ pub(crate) async fn role(
 
 /// Whether the person may do every verb on every resource, cluster-wide.
 pub(crate) async fn cluster_admin(cluster: &dyn Cluster) -> bool {
+    admin_review(cluster).await.allowed
+}
+
+async fn admin_review(cluster: &dyn Cluster) -> AccessReview {
     let everything = Denied::new("*", "*", "*", None, None);
-    cluster.review_access(&everything).await.unwrap_or(false)
+    cluster.review_access(&everything).await.into()
+}
+
+/// Whether the person is a cluster administrator, without reading their project roles.
+#[utoipa::path(get, path = "/api/v1/account/cluster-admin", tag = "identity", operation_id = "getClusterAdmin",
+    responses((status = 200, body = AccessReview), Problems<401>))]
+pub(crate) async fn admin(Person(cluster): Person) -> Json<AccessReview> {
+    Json(admin_review(cluster.as_ref()).await)
 }
 
 /// The adopted projects the person may list, by name; `None` when they may not list them.
