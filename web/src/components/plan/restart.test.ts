@@ -50,7 +50,7 @@ test("the review names each outcome and leaves jobs and paused services out of t
   expect(text).toMatch(/^db may be down.*All replicas stop/)
   expect(text).toContain("web will replace replicas one at a time")
   expect(text).toMatch(/agent.*delet/i)
-  expect(text).toContain("daily It still runs on schedule")
+  expect(text).toContain("daily won't restart It still runs on schedule")
   expect(text).toContain("once Runs once")
   expect(text).toContain("idle Paused")
 })
