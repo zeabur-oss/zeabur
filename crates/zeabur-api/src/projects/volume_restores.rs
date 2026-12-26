@@ -18,7 +18,8 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::{Controller, Stage, Workload};
 use zeabur_kube::k8s_openapi::api::apps::v1::StatefulSet;
 use zeabur_kube::k8s_openapi::api::core::v1::{
-    PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret, VolumeResourceRequirements,
+    LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret,
+    VolumeResourceRequirements,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -26,12 +27,13 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
 use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
 use zeabur_modules::NotReadable;
-use zeabur_modules::k8up::{self, RestoreInto, RestoreView, SnapshotView};
+use zeabur_modules::k8up::{self, JobSettings, RestoreInto, RestoreView, SnapshotView};
 use zeabur_plan::{Change, Draft};
 
 use super::backups::read_all;
 use super::database_changes::unread;
-use crate::error::{ApiError, Problems, project_read, read_problem};
+use super::volume_backups::{REGION, backend, pod_config, root};
+use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::snapshot;
@@ -51,7 +53,7 @@ pub struct VolumeRestores {
     /// refusal when the person may not read them. Absent when they were read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<Status>,
-    /// The schedule of the claim's backups. Without one the claim cannot be restored.
+    /// The schedule of the claim's backups. Without one a restore uses `keys`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
     /// The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
@@ -82,7 +84,8 @@ pub struct VolumeRestores {
 pub struct SnapshotKeys {
     /// Its name.
     pub secret: String,
-    /// It is there. Absent when that could not be read; `errors` says why.
+    /// It is there. Absent when that is not known: the person may not read Secrets, or the read
+    /// failed and `errors` says why.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exists: Option<bool>,
 }
@@ -176,6 +179,7 @@ pub(crate) async fn get(
         let secret = k8up::schedule_name(&claim);
         let exists = match cluster.find::<Secret>(Some(&project), &secret).await {
             Ok(found) => Some(found.is_some()),
+            Err(error) if error.is_refused() => None,
             Err(error) => {
                 out.errors.push(crate::views::status_of(error));
                 None
@@ -414,8 +418,7 @@ async fn can_restore_over(
             Kind::Invalid,
             format!(
                 "The disk {claim} can't be restored over, because only a disk that a StatefulSet \
-                 made for itself can. Restore into a new disk, check its files, then switch the \
-                 service to it."
+                 made for itself can. Restore into a new disk, then switch the service to it."
             ),
         )));
     }
@@ -456,9 +459,49 @@ fn may_write(snapshot: &zeabur_graph::Snapshot, workload: Workload<'_>) -> bool 
     }
 }
 
+/// How a restore of `claim`'s backups in `repository` runs without a schedule: with the keys and
+/// the region of the Secret and as the `PodConfig` that stopping the backups left, or as root
+/// without one, as the backups did.
+async fn without_schedule(
+    cluster: &dyn Cluster,
+    project: &str,
+    claim: &str,
+    repository: &str,
+) -> Result<JobSettings, ApiError> {
+    let conflict = |detail| ApiError::from(Problem::new(Kind::Conflict, detail));
+    let name = k8up::schedule_name(claim);
+    let (endpoint, bucket) = k8up::s3_location(repository).ok_or_else(|| {
+        conflict(format!(
+            "The disk {claim} has no backup schedule, and its backups in {repository} aren't in S3, \
+             so Zeabur OSS doesn't know their keys."
+        ))
+    })?;
+    let secret = cluster
+        .find::<Secret>(Some(project), &name)
+        .await
+        .map_err(|e| {
+            let read = get_read("", "secrets", Some(project), &name);
+            read_problem(e, &format!("Secret {name}"), read)
+        })?
+        .ok_or_else(|| {
+            conflict(format!(
+                "The Secret {name} is gone. It had the keys and the password of the backups of the \
+                 disk {claim}, so they can't be restored."
+            ))
+        })?;
+    let region = secret.data.is_some_and(|data| data.contains_key(REGION));
+    let left = pod_config(cluster, project, &name).await?.is_some();
+    Ok(JobSettings {
+        backend: Some(backend(endpoint, bucket, &name, region)),
+        pod_security_context: (!left).then(root),
+        pod_config_ref: left.then_some(LocalObjectReference { name }),
+    })
+}
+
 /// The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
 /// claim and the `Restore`. Into the claim itself, for one that a StatefulSet's claim template
-/// made: the `Restore`, once nothing uses the claim. Nothing is written.
+/// made: the `Restore`, once nothing uses the claim. It runs like the claim's schedule, or without
+/// one with what stopping the backups left. Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/restores/plan", tag = "projects",
     operation_id = "planVolumeRestore",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -487,9 +530,14 @@ pub(crate) async fn draft(
         .await?
         .map_err(unread)?;
     let (schedules, mut odd) = k8up::schedules(&schedules).partial();
-    let schedule = k8up::schedule_of(schedules, &claim)
-        .ok_or_else(|| absent(&odd, format!("backup schedule of claim {claim}")))?;
-    let (offered, more) = k8up::snapshots(&snapshots, Some(&schedule), &claim).partial();
+    let schedule = k8up::schedule_of(schedules, &claim);
+    // One that does not read may be the claim's.
+    if schedule.is_none()
+        && let Some(e) = odd.first()
+    {
+        return Err(unread(e.status()));
+    }
+    let (offered, more) = k8up::snapshots(&snapshots, schedule.as_ref(), &claim).partial();
     odd.extend(more);
     let snapshot = offered
         .into_iter()
@@ -512,10 +560,14 @@ pub(crate) async fn draft(
         .await
         .map_err(read)?
         .ok_or_else(|| missing(format!("claim {claim}")))?;
+    let settings = match &schedule {
+        Some(schedule) => JobSettings::of(schedule),
+        None => without_schedule(cluster.as_ref(), &project, &claim, &snapshot.repository).await?,
+    };
     let now = (state.clock)();
     let name = restore_name(&claim, now);
     let restore = |into| {
-        k8up::restore(&schedule, &source, &name, &form.snapshot, into)
+        k8up::restore(settings.clone(), &source, &name, &form.snapshot, into)
             .map(|object| Change::Create {
                 object,
                 yaml: None,

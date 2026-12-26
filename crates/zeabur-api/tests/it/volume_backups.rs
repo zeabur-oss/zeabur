@@ -1,5 +1,5 @@
 //! Backing a volume up on a schedule: the draft plans as it is, and its `Schedule` backs up the
-//! labelled claim alone. Stopping deletes the schedule and its `PodConfig`; a backup now runs the
+//! labelled claim alone. Stopping deletes the schedule alone; a backup now runs the
 //! schedule once.
 
 #[cfg(test)]
@@ -258,12 +258,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stopping_deletes_the_schedule_and_its_pod_config_and_keeps_the_secret() {
-        let body = planned(&with(scheduled(true), true), "stop").await;
-        assert_eq!(
-            body["changes"],
-            json!([delete("schedules"), delete("podconfigs")])
-        );
+    async fn stopping_deletes_the_schedule_alone_and_keeps_what_a_restore_needs() {
+        for pod_config in [true, false] {
+            let body = planned(&with(scheduled(pod_config), true), "stop").await;
+            assert_eq!(body["changes"], json!([delete("schedules")]));
+        }
 
         // Nothing owns the Secret, so Kubernetes doesn't delete it with the Schedule.
         let (status, made) = draft(&cluster(), &form(&json!({"type": "root"}))).await;
@@ -274,64 +273,38 @@ mod tests {
         );
     }
 
+    /// Stopping leaves the `PodConfig` and the claim's label.
     #[tokio::test]
-    async fn stopping_a_schedule_without_a_pod_config_deletes_the_schedule_alone() {
-        let body = planned(&with(scheduled(false), true), "stop").await;
-        assert_eq!(body["changes"], json!([delete("schedules")]));
-    }
-
-    /// `schedule` as `name` that uses the `PodConfig` `pod_config` and backs up claim `claim`.
-    fn using(
-        schedule: &DynamicObject,
-        name: &str,
-        pod_config: &Value,
-        claim: &str,
-    ) -> DynamicObject {
-        let mut value = serde_json::to_value(schedule).unwrap();
-        value["metadata"]["name"] = json!(name);
-        value["spec"]["podConfigRef"] = json!({"name": pod_config});
-        value["spec"]["backup"]["labelSelectors"][0]["matchLabels"]["zeabur.com/backup-volume"] =
-            json!(claim);
-        object(value)
-    }
-
-    #[tokio::test]
-    async fn stopping_keeps_a_pod_config_that_another_schedule_uses_or_may_use() {
-        let own = scheduled(true);
-        let schedule = own.last().unwrap();
-        let another = |pod_config: Value| {
-            let mut objects = own.clone();
-            objects.push(using(schedule, "uploads-backup", &pod_config, "uploads"));
-            objects
-        };
-        let mut pruning = own.clone();
-        let mut prune = serde_json::to_value(using(
-            schedule,
-            "uploads-backup",
-            &json!("uploads-backup"),
-            "uploads",
-        ))
-        .unwrap();
-        prune["spec"]["prune"]["podConfigRef"] = json!({"name": "data-backup"});
-        pruning.push(object(prune));
-        let mut foreign = own.clone();
-        foreign[0].metadata.labels = None;
-        let shared = vec![using(schedule, "data-backup", &json!("restricted"), "data")];
-        for (case, objects, deletes) in [
-            ("a config that is not there", shared, 1),
-            ("a config of that name made by the person", foreign, 1),
-            ("used by another schedule", another(json!("data-backup")), 1),
-            ("used by the prunes of another schedule", pruning, 1),
-            ("another schedule that does not read", another(json!(7)), 1),
-            (
-                "another schedule with its own",
-                another(json!("uploads-backup")),
-                2,
-            ),
+    async fn backups_can_be_set_up_again_over_what_stopping_the_last_ones_left() {
+        let as_user = |user: i64| json!({"type": "user", "user": user});
+        let (_, first) = draft(&cluster(), &form(&as_user(1000))).await;
+        let mut left = created(&first, "PodConfig").clone();
+        left["metadata"]["namespace"] = json!("shop");
+        left["metadata"]["resourceVersion"] = json!("1");
+        for (run_as, expected) in [
+            (as_user(1000), None),
+            (as_user(2000), Some(2000)),
+            (json!({"type": "root"}), Some(0)),
         ] {
-            let body = planned(&with(objects, true), "stop").await;
-            let all = [delete("schedules"), delete("podconfigs")];
-            assert_eq!(body["changes"], json!(all[..deletes]), "{case}");
+            let cluster = with(vec![object(left.clone())], true);
+            let (status, body) = draft(&cluster, &form(&run_as)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let edited = body["changes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["op"] == "edit")
+                .map(|c| serde_json::from_str::<Value>(c["yaml"].as_str().unwrap()).unwrap());
+            let user = edited.map(|copy| {
+                copy["spec"]["template"]["spec"]["securityContext"]["runAsUser"]
+                    .as_i64()
+                    .unwrap()
+            });
+            assert_eq!(user, expected, "{run_as}: {body}");
+            let request = json!({"changes": body["changes"]});
+            let plan = "/api/v1/projects/shop/plan";
+            let (status, planned) = send(&app(&cluster), "POST", plan, Some(&request)).await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
         }
     }
 
@@ -405,7 +378,8 @@ mod tests {
         let mut every = serde_json::to_value(&own).unwrap();
         every["metadata"]["name"] = json!("every");
         every["spec"]["backup"]["labelSelectors"] = json!([]);
-        let odd = using(&own, "data-backup", &json!(7), "data");
+        let mut odd = own.clone();
+        odd.data["spec"]["podConfigRef"] = json!({"name": 7});
         let app = app(&with(vec![object(every), odd], true));
         for action in ["stop", "now"] {
             let (status, body) = send(

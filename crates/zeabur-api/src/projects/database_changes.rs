@@ -271,9 +271,20 @@ fn write<K>(database: &Database, after: K, before: Option<K>) -> Result<Option<C
 where
     K: Resource<DynamicType = ()> + Serialize,
 {
+    if before.is_none() {
+        return write_object(&labelled(after, &database.name), None);
+    }
+    write_object(&after, before.as_ref())
+}
+
+/// `after` created, or, when the object exists as `before`, its spec edited where they differ.
+pub(super) fn write_object<K>(after: &K, before: Option<&K>) -> Result<Option<Change>, ApiError>
+where
+    K: Resource<DynamicType = ()> + Serialize,
+{
     let kind = K::kind(&());
     let Some(before) = before else {
-        return created(&labelled(after, &database.name), &kind).map(Some);
+        return created(after, &kind).map(Some);
     };
     let spec = |written: &K| {
         object(written)
@@ -287,12 +298,7 @@ where
         resource: K::plural(&()).into_owned(),
     };
     let name = after.meta().name.clone().unwrap_or_default();
-    spec_edit(
-        resource,
-        &kind,
-        &name,
-        diff(&spec(&after)?, &spec(&before)?),
-    )
+    spec_edit(resource, &kind, &name, diff(&spec(after)?, &spec(before)?))
 }
 
 /// The keys Secret, read as the person. A Secret the person may not read is taken to exist and

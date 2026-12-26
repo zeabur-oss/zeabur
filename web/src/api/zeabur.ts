@@ -15475,7 +15475,8 @@ export type SignInSetting = {
  */
 export type SnapshotKeys = {
   /**
-   * It is there. Absent when that could not be read; `errors` says why.
+   * It is there. Absent when that is not known: the person may not read Secrets, or the read
+   * failed and `errors` says why.
    * @nullable
    */
   exists?: boolean | null
@@ -16246,7 +16247,7 @@ export type VolumeRestores = {
   /** The restores of the claim's backups, newest first. */
   restores: VolumeRestore[]
   /**
-   * The schedule of the claim's backups. Without one the claim cannot be restored.
+   * The schedule of the claim's backups. Without one a restore uses `keys`.
    * @nullable
    */
   schedule?: string | null
@@ -21082,7 +21083,9 @@ export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => 
 /**
  * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
 a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
-claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. A `PodConfig` that
+earlier backups left is edited, for root too: a restore without a schedule runs as it says.
+Nothing is written.
  */
 export const planVolumeBackups = async (
   project: ProjectName,
@@ -21101,9 +21104,9 @@ export const getPlanStopVolumeBackupsUrl = (project: ProjectName, claim: string)
 }
 
 /**
- * @summary The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
-that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
-uses it. The Secret stays: its password restores the backups taken. Nothing is written.
+ * @summary The change that stops the backups of `claim`, read as the person: the delete of the `Schedule`
+that backs up the claim alone. The Secret and the `PodConfig` stay: a restore of the backups
+taken needs their keys and runs as their user. Nothing is written.
  */
 export const planStopVolumeBackups = async (
   project: ProjectName,
@@ -21142,7 +21145,8 @@ export const getPlanVolumeRestoreUrl = (project: ProjectName, claim: string) => 
 /**
  * @summary The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
 claim and the `Restore`. Into the claim itself, for one that a StatefulSet's claim template
-made: the `Restore`, once nothing uses the claim. Nothing is written.
+made: the `Restore`, once nothing uses the claim. It runs like the claim's schedule, or without
+one with what stopping the backups left. Nothing is written.
  */
 export const planVolumeRestore = async (
   project: ProjectName,

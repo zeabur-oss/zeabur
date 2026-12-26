@@ -64,6 +64,7 @@ mod tests {
             ("backups", "Backup"),
             ("snapshots", "Snapshot"),
             ("restores", "Restore"),
+            ("podconfigs", "PodConfig"),
         ]
         .into_iter()
         .map(|(resource, kind)| ServedResource::readable("k8up.io", "v1", resource, kind, true))
@@ -218,14 +219,7 @@ mod tests {
             json!({"secret": "data-backup", "exists": false})
         );
 
-        cluster.update(|s| {
-            let secret = json!({"metadata": {"name": "data-backup", "namespace": "shop"}});
-            let secrets = &mut s.objects.get_mut("shop").unwrap().secrets;
-            secrets.push(SecretSummary {
-                secret: serde_json::from_value(secret).unwrap(),
-                key_count: 0,
-            });
-        });
+        keep_secret(&cluster, "bm90aGluZw==");
         assert_eq!(read(&cluster).await["keys"]["exists"], true);
 
         cluster.update(|s| {
@@ -235,7 +229,79 @@ mod tests {
         });
         let refused = read(&cluster).await;
         assert_eq!(refused["keys"], json!({"secret": "data-backup"}));
-        assert_eq!(refused["errors"][0]["reason"], "Forbidden");
+        assert_eq!(refused["errors"], json!([]));
+    }
+
+    /// The Secret that stopping the backups left, with `region` in base64.
+    fn keep_secret(cluster: &MemoryCluster, region: &str) {
+        cluster.update(|s| {
+            let secret = json!({"metadata": {"name": "data-backup", "namespace": "shop"}});
+            let secrets = &mut s.objects.get_mut("shop").unwrap().secrets;
+            secrets.push(SecretSummary {
+                secret: serde_json::from_value(secret).unwrap(),
+                key_count: 1,
+            });
+            let region = [("AWS_DEFAULT_REGION".to_owned(), region.into())];
+            s.secret_values
+                .insert("shop/data-backup".to_owned(), region.into());
+        });
+    }
+
+    #[tokio::test]
+    async fn a_restore_without_a_schedule_runs_with_what_stopping_the_backups_left() {
+        let of = |repository: &str| {
+            snapshot(
+                "aaaaaaaa1111",
+                "2026-10-24T03:00:00Z",
+                repository,
+                "/data/data",
+            )
+        };
+        let taken = of("s3:https://s3.test/backups/shop/data");
+        let form =
+            json!({"snapshot": "aaaaaaaa1111", "into": {"type": "newClaim", "name": "copy"}});
+
+        let gone = k8up(vec![taken.clone()]);
+        let (status, refused) = draft(&gone, &form).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        let detail = refused["detail"].as_str().unwrap();
+        assert!(detail.contains("Secret data-backup"), "{detail}");
+
+        let pods = object(json!({
+            "apiVersion": "k8up.io/v1", "kind": "PodConfig",
+            "metadata": {"name": "data-backup", "namespace": "shop"},
+            "spec": {"template": {"spec": {"containers": []}}}
+        }));
+        let as_before = json!({"podConfigRef": {"name": "data-backup"}});
+        let as_root = json!({"podSecurityContext": {"runAsUser": 0}});
+        for (objects, user) in [
+            (vec![taken.clone(), pods], as_before),
+            (vec![taken], as_root),
+        ] {
+            let cluster = k8up(objects);
+            keep_secret(&cluster, "ZXU=");
+            let (status, body) = draft(&cluster, &form).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            let spec = &body["changes"][1]["object"]["spec"];
+            let key = |key: &str| json!({"name": "data-backup", "key": key});
+            assert_eq!(
+                spec["backend"],
+                json!({
+                    "repoPasswordSecretRef": key("RESTIC_PASSWORD"),
+                    "envFrom": [{"secretRef": {"name": "data-backup"}}],
+                    "s3": {"endpoint": "https://s3.test", "bucket": "backups/shop/data",
+                           "accessKeyIDSecretRef": key("AWS_ACCESS_KEY_ID"),
+                           "secretAccessKeySecretRef": key("AWS_SECRET_ACCESS_KEY")}
+                })
+            );
+            for field in ["podConfigRef", "podSecurityContext"] {
+                assert_eq!(spec.get(field), user.get(field), "{spec}");
+            }
+        }
+
+        let other = k8up(vec![of("rest:https://backups.test/shop")]);
+        let (status, refused) = draft(&other, &form).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
     }
 
     #[tokio::test]
@@ -564,7 +630,7 @@ mod tests {
             let refused = (Value::Null, StatusCode::UNPROCESSABLE_ENTITY);
             assert_eq!((said, status), refused, "{plan}");
             let detail = plan["detail"].as_str().unwrap();
-            assert!(detail.contains("new disk"), "{detail}");
+            assert!(detail.contains("new disk, then switch"), "{detail}");
         }
     }
 
