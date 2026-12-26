@@ -8127,6 +8127,17 @@ export type Provenance = {
 }
 
 /**
+ * Every restore of the backup into the new database failed.
+ */
+export type DatabaseRestoreFailure = {
+  /**
+   * Why the newest one failed, in the operator's words.
+   * @nullable
+   */
+  message?: string | null
+}
+
+/**
  * How far a restore into a new database is.
  */
 export type DatabaseRestoreStage = (typeof DatabaseRestoreStage)[keyof typeof DatabaseRestoreStage]
@@ -8148,6 +8159,7 @@ export type DatabaseRestored = {
    * @nullable
    */
   backup?: string | null
+  failure?: DatabaseRestoreFailure | null
   /** The database the backup is of. */
   from: string
   /** How far the restore is. */
@@ -18801,6 +18813,31 @@ export const getDatabaseReaders = async (
   return zeaburFetch<DatabaseReaders>(getGetDatabaseReadersUrl(project, engine, name), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPlanDatabaseRestoreAgainUrl = (
+  project: ProjectName,
+  engine: string,
+  name: string,
+) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/restore/again/plan`
+}
+
+/**
+ * @summary The restore of the same backup into this database again, read as the person: only when every
+restore into it failed. The operator of MongoDB makes the database first and restores into it,
+so the database is there and may be empty.
+ */
+export const planDatabaseRestoreAgain = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanDatabaseRestoreAgainUrl(project, engine, name), {
+    ...options,
+    method: "POST",
   })
 }
 

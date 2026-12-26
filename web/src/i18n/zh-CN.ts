@@ -4569,8 +4569,15 @@ export const zhCN: Messages = {
   "db.restore.instant": (local, utc) =>
     `新数据库的数据停在 ${local}，也就是 UTC ${utc}，之后写入的不会包含。`,
   "db.restore.plan": (from, name) => `将 ${from} 的数据还原到新数据库 ${name}`,
+  "db.restore.again": (name) => `再次把备份还原到 ${name}`,
+  "db.restore.againAction": "再次还原",
+  "db.restore.againFrom": (name, at) =>
+    `把${at ? `${latinStart(at)}${at}${latinEnd(at)}的备份` : "同一份备份"}再次还原到 ${name}。`,
+  "db.restore.againReplaces": (name) =>
+    `${name} 中和备份同名的集合，会换成备份的内容。上次还原失败后写入的数据可能会丢失。`,
   "db.restore.copiedSecret": (from, into) =>
     `新数据库会有自己的机密变量 ${into}，内容复制自 ${from}。删除原数据库后，新数据库仍能使用这份机密变量。`,
+  "db.restored.incomplete": "这个数据库可能是空的，或数据不完整，请先不要把服务指向这里。",
   "db.restored.check": (name) => `确认你的应用使用 ${name} 时运行正常。`,
   "db.restored.remove": (name) => `不再需要 ${name} 时，把它删除。`,
   "db.restored.open": (name) => `打开 ${name}`,

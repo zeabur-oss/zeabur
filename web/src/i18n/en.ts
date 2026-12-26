@@ -5054,8 +5054,16 @@ export const en = {
     `The new database holds the data as of ${local}, which is ${utc} UTC, not what was written after it.`,
   "db.restore.plan": (from: string, name: string) =>
     `Restore ${from} to a new database named ${name}`,
+  "db.restore.again": (name: string) => `Restore the backup into ${name} again`,
+  "db.restore.againAction": "Restore again",
+  "db.restore.againFrom": (name: string, at?: string) =>
+    `${at ? `The backup from ${at}` : "The same backup"} is restored into ${name} again.`,
+  "db.restore.againReplaces": (name: string) =>
+    `The backup replaces the collections it holds. Data written to ${name} since the failed restore may be lost.`,
   "db.restore.copiedSecret": (from: string, into: string) =>
     `The new database gets its own secret ${into} with values copied from ${from}. It keeps using that secret if the original database is deleted.`,
+  "db.restored.incomplete":
+    "This database may be empty or incomplete. Don't point services to it yet.",
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,
   "db.restored.remove": (name: string) => `When you no longer need ${name}, delete it.`,
   "db.restored.open": (name: string) => `Open ${name}`,
