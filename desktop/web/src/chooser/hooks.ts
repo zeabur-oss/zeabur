@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { listen } from "@tauri-apps/api/event"
 import { useEffect } from "react"
 
-import { api } from "./api"
+import { api, type ContextKey } from "./api"
 
 const snapshotKey = ["snapshot"]
 
@@ -32,8 +32,7 @@ export function useChanges() {
     addPaths: useMutation({ mutationFn: api.addPaths, onSuccess }),
     removeSource: useMutation({ mutationFn: api.removeSource, onSuccess }),
     open: useMutation({
-      mutationFn: (p: { key: string; name: string; lang: string }) =>
-        api.open(p.key, p.name, p.lang),
+      mutationFn: (p: { context: ContextKey; lang: string }) => api.open(p.context, p.lang),
       onSuccess,
     }),
   }

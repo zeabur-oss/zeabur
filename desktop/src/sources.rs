@@ -5,7 +5,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use kube::config::{AuthInfo, Kubeconfig};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::env::ChildEnv;
 
@@ -63,14 +63,31 @@ pub(crate) enum Auth {
     FileMissing { path: String },
 }
 
+/// Which context of which file. Both can hold any character, so they stay two values.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ContextKey {
+    pub(crate) file: String,
+    pub(crate) name: String,
+}
+
+impl ContextKey {
+    /// The label of the context's window: the same context always gives the same label.
+    pub(crate) fn window_label(&self) -> String {
+        // No path holds a NUL, so it marks where the file ends.
+        let bytes = self.file.bytes().chain([0]).chain(self.name.bytes());
+        let hash = bytes.fold(0xCBF2_9CE4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
+        });
+        format!("cluster-{hash:016x}")
+    }
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ContextView {
-    /// The file path and the context name; stable across launches.
-    pub(crate) key: String,
+    #[serde(flatten)]
+    pub(crate) key: ContextKey,
     pub(crate) source_id: String,
-    pub(crate) file: String,
-    pub(crate) name: String,
     pub(crate) cluster: String,
     pub(crate) server: Option<String>,
     pub(crate) user: Option<String>,
@@ -187,7 +204,6 @@ fn context_view(
     named: &kube::config::NamedContext,
     env: &ChildEnv,
 ) -> ContextView {
-    let file_text = file.display().to_string();
     let context = named.context.clone().unwrap_or_default();
     let cluster = config.clusters.iter().find(|c| c.name == context.cluster);
     let server = cluster
@@ -214,10 +230,11 @@ fn context_view(
             ),
     };
     ContextView {
-        key: format!("{file_text}#{}", named.name),
+        key: ContextKey {
+            file: file.display().to_string(),
+            name: named.name.clone(),
+        },
         source_id: source_id.to_owned(),
-        file: file_text,
-        name: named.name.clone(),
         cluster: context.cluster.clone(),
         server,
         user: context.user.clone(),
@@ -392,8 +409,37 @@ mod tests {
         ];
         let (views, contexts) = read_all(&sources, &ChildEnv::default());
         assert!(views.iter().all(|view| view.error.is_none()));
-        let staging: Vec<_> = contexts.iter().filter(|c| c.name == "staging").collect();
-        assert!(staging.iter().any(|c| c.file.ends_with("config")));
-        assert!(staging.iter().any(|c| c.file.ends_with("aks.yaml")));
+        let staging: Vec<_> = contexts
+            .iter()
+            .filter(|c| c.key.name == "staging")
+            .collect();
+        assert!(staging.iter().any(|c| c.key.file.ends_with("config")));
+        assert!(staging.iter().any(|c| c.key.file.ends_with("aks.yaml")));
+    }
+
+    #[test]
+    fn a_hash_sign_in_the_file_or_the_context_name_keeps_contexts_apart() {
+        let dir = std::env::temp_dir().join(format!("zeabur-desktop-hash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Joined with a `#`, both are `team#a#b`.
+        let pairs = [("team", "a#b"), ("team#a", "b")];
+        let files = pairs.map(|(file, name)| {
+            let path = dir.join(file);
+            let yaml = format!("contexts: [{{name: '{name}', context: {{cluster: c, user: u}}}}]");
+            std::fs::write(&path, yaml).unwrap();
+            path
+        });
+        let sources = files.each_ref().map(|path| SourceRef {
+            id: path.display().to_string(),
+            kind: SourceKind::File,
+            path,
+        });
+        let (_, contexts) = read_all(&sources, &ChildEnv::default());
+        std::fs::remove_dir_all(&dir).unwrap();
+        let [first, second] = contexts.as_slice() else {
+            panic!("expected two contexts, got {contexts:?}");
+        };
+        assert_ne!(first.key, second.key);
+        assert_ne!(first.key.window_label(), second.key.window_label());
     }
 }

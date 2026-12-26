@@ -17,11 +17,14 @@ export type Auth =
   | { state: "missingEntry"; what: string; name: string }
   | { state: "fileMissing"; path: string }
 
-export interface Context {
-  key: string
-  sourceId: string
+/** Which context of which file. */
+export interface ContextKey {
   file: string
   name: string
+}
+
+export interface Context extends ContextKey {
+  sourceId: string
   cluster: string
   server: string | null
   user: string | null
@@ -46,8 +49,8 @@ export const api = {
   snapshot: () => invoke<Snapshot>("snapshot"),
   addPaths: (paths: string[]) => invoke<void>("add_paths", { paths }),
   removeSource: (id: string) => invoke<void>("remove_source", { id }),
-  open: (key: string, name: string, lang: string) =>
-    invoke<void>("open_cluster", { key, name, lang }),
+  open: ({ file, name }: ContextKey, lang: string) =>
+    invoke<void>("open_cluster", { key: { file, name }, lang }),
 }
 
 /** Broken entries are shown but cannot be opened. */

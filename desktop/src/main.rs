@@ -27,13 +27,15 @@ mod update;
 mod win32;
 
 use std::ffi::{OsStr, OsString};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Mutex, PoisonError, RwLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use env::{ChildEnv, ShellRead};
 use serde::{Deserialize, Serialize};
-use sources::{ContextView, SourceKind, SourceRef, SourceView};
+use sources::{ContextKey, ContextView, SourceKind, SourceRef, SourceView};
 use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 /// What the app remembers between launches, in `settings.json`. Kubeconfig files are read in
@@ -50,12 +52,42 @@ struct Saved {
 }
 
 impl Saved {
-    /// What `settings.json` in `config_dir` holds; the defaults when it does not read.
-    fn read(config_dir: &Path) -> Self {
-        std::fs::read(config_dir.join("settings.json"))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+    /// What `settings.json` in `config_dir` holds; the defaults when there is no file. The error is
+    /// `InvalidData` when the file reads but does not hold settings.
+    fn read(config_dir: &Path) -> io::Result<Self> {
+        match std::fs::read(config_dir.join("settings.json")) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Changes what `settings.json` holds and returns the result. A file that does not hold
+    /// settings is renamed first, so the person can still get back what is in it.
+    fn change(config_dir: &Path, change: impl FnOnce(&mut Self)) -> io::Result<Self> {
+        let path = config_dir.join("settings.json");
+        let mut saved = match Self::read(config_dir) {
+            Err(err) if err.kind() == io::ErrorKind::InvalidData => {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .unwrap_or_default();
+                let aside = format!("settings-unreadable-{}.json", now.as_millis());
+                std::fs::rename(&path, config_dir.join(aside))?;
+                Self::default()
+            }
+            read => read?,
+        };
+        change(&mut saved);
+        std::fs::create_dir_all(config_dir)?;
+        // A new file that then takes the name: a write that stops halfway leaves the old one.
+        let new = config_dir.join("settings.json.new");
+        let mut file = std::fs::File::create(&new)?;
+        file.write_all(&serde_json::to_vec_pretty(&saved)?)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&new, &path)?;
+        Ok(saved)
     }
 }
 
@@ -76,10 +108,8 @@ impl App {
     )]
     fn update(&self, change: impl FnOnce(&mut Saved)) -> Result<(), String> {
         let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
-        change(&mut saved);
-        std::fs::create_dir_all(&self.config_dir).map_err(|e| e.to_string())?;
-        let text = serde_json::to_string_pretty(&*saved).map_err(|e| e.to_string())?;
-        std::fs::write(self.config_dir.join("settings.json"), text).map_err(|e| e.to_string())
+        *saved = Saved::change(&self.config_dir, change).map_err(|e| e.to_string())?;
+        Ok(())
     }
 }
 
@@ -196,19 +226,17 @@ fn remove_source(app: State<'_, App>, id: String) -> Result<(), String> {
 async fn open_cluster(
     handle: tauri::AppHandle,
     app: State<'_, App>,
-    key: String,
-    name: String,
+    key: ContextKey,
     lang: String,
 ) -> Result<(), String> {
-    let label = format!("cluster-{}", label_hash(&key));
+    let label = key.window_label();
     if let Some(window) = handle.get_webview_window(&label) {
         return window.set_focus().map_err(|e| e.to_string());
     }
-    let context = read_snapshot(&app)
-        .contexts
-        .into_iter()
-        .find(|c| c.key == key)
-        .ok_or_else(|| format!("{name} is no longer in the kubeconfig"))?;
+    if !read_snapshot(&app).contexts.iter().any(|c| c.key == key) {
+        return Err(format!("{} is no longer in the kubeconfig", key.name));
+    }
+    let ContextKey { file, name } = key;
     let mut page = "tauri://localhost/cluster.html"
         .parse::<tauri::Url>()
         .map_err(|e| e.to_string())?;
@@ -217,8 +245,8 @@ async fn open_cluster(
     app.clusters.set_target(
         &label,
         cluster::Target {
-            file: PathBuf::from(&context.file),
-            context: context.name,
+            file: PathBuf::from(file),
+            context: name.clone(),
         },
     );
     // Without a matching locale the web interface follows the system languages.
@@ -284,17 +312,12 @@ fn context() -> tauri::Context {
     tauri::tauri_build_context!()
 }
 
-/// A window label's part for a context key: the same key always gives the same label.
-fn label_hash(key: &str) -> String {
-    let hash = key.bytes().fold(0xCBF2_9CE4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
-    });
-    format!("{hash:016x}")
-}
-
 fn setup(tauri_app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_dir = tauri_app.path().app_config_dir()?;
-    let saved = Saved::read(&config_dir);
+    let saved = Saved::read(&config_dir).unwrap_or_else(|err| {
+        output::warn(&format!("cannot read settings.json: {err}"));
+        Saved::default()
+    });
     tauri_app.manage(App {
         config_dir,
         saved: Mutex::new(saved),
@@ -403,21 +426,59 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_chosen_terminal_app_is_there_after_a_restart() {
-        let config_dir =
-            std::env::temp_dir().join(format!("zeabur-desktop-saved-{}", std::process::id()));
-        let app = App {
-            config_dir: config_dir.clone(),
+    /// An app whose settings are in a new directory for `test`.
+    fn app(test: &str) -> App {
+        let name = format!("zeabur-desktop-{test}-{}", std::process::id());
+        let config_dir = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&config_dir).unwrap();
+        App {
+            config_dir,
             saved: Mutex::default(),
             env: RwLock::default(),
             shell: Mutex::new(ShellRead::Pending),
             clusters: cluster::Clusters::default(),
-        };
+        }
+    }
+
+    #[test]
+    fn the_chosen_terminal_app_is_there_after_a_restart() {
+        let app = app("saved");
         app.update(|saved| saved.terminal = Some("kitty".to_owned()))
             .unwrap();
-        let read = Saved::read(&config_dir);
-        std::fs::remove_dir_all(&config_dir).unwrap();
+        let read = Saved::read(&app.config_dir).unwrap();
+        std::fs::remove_dir_all(&app.config_dir).unwrap();
         assert_eq!(read.terminal.as_deref(), Some("kitty"));
+    }
+
+    #[test]
+    fn a_change_keeps_a_settings_file_that_does_not_read() {
+        let app = app("unreadable");
+        let broken = r#"{"added": ["/srv/kube/team.yaml"],"#;
+        std::fs::write(app.config_dir.join("settings.json"), broken).unwrap();
+        app.update(|saved| saved.terminal = Some("kitty".to_owned()))
+            .unwrap();
+        let read = Saved::read(&app.config_dir).unwrap();
+        let kept = std::fs::read_dir(&app.config_dir)
+            .unwrap()
+            .any(|file| std::fs::read_to_string(file.unwrap().path()).unwrap() == broken);
+        std::fs::remove_dir_all(&app.config_dir).unwrap();
+        assert_eq!(read.terminal.as_deref(), Some("kitty"));
+        assert!(kept);
+    }
+
+    /// The new settings are another file, so the old one stays whole until they are complete.
+    #[cfg(unix)]
+    #[test]
+    fn a_change_does_not_write_into_the_settings_file() {
+        let app = app("in-place");
+        let path = app.config_dir.join("settings.json");
+        std::fs::write(&path, r#"{"terminal": "kitty"}"#).unwrap();
+        // A second name for the old file shows what happens to it.
+        let old = app.config_dir.join("old");
+        std::fs::hard_link(&path, &old).unwrap();
+        app.update(|saved| saved.terminal = None).unwrap();
+        let text = std::fs::read_to_string(&old).unwrap();
+        std::fs::remove_dir_all(&app.config_dir).unwrap();
+        assert_eq!(text, r#"{"terminal": "kitty"}"#);
     }
 }
