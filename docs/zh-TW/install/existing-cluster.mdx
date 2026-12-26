@@ -210,10 +210,12 @@ zeabur-identityctl kube-config --issuer "https://identity.$DOMAIN" --distro k3s
 
 ### 讓電腦信任 CA
 
-把 `ca.crt` 加進作業系統或瀏覽器信任的憑證。瀏覽器只會在憑證受信任的頁面建立通行密鑰。接著開啟連結，[建立管理員帳號](#建立管理員帳號)。
+把 `ca.crt` 加進作業系統或瀏覽器信任的憑證。瀏覽器只會在憑證受信任的頁面建立通行密鑰。
 
 </Step>
 </Steps>
+
+最後開啟 `helm install` 印出的連結，[建立管理員帳號](#建立管理員帳號)。
 
 ## 遇到問題
 
