@@ -1,7 +1,8 @@
 import { describe as group, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { actionOf, claimDataSaid, describe, failureOf, replaced } from "@/components/plan/describe"
+import { actionOf, claimDataSaid, describe, replaced } from "@/components/plan/describe"
+import { failureOf } from "@/components/plan/failure"
 import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhTW } from "@/i18n/zh-TW"

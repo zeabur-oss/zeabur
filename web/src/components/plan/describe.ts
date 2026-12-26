@@ -1,5 +1,5 @@
 import type { Schemas } from "@/api/client"
-import type { Locale, Translate } from "@/i18n"
+import type { Translate } from "@/i18n"
 import {
   bounded,
   countRows,
@@ -14,7 +14,6 @@ import {
 import { actionOfChange, rolling, sentenceOf } from "@/components/plan/ops"
 import { kindName } from "@/i18n/kind-name"
 import { editCount, partOf } from "@/model/draft"
-import { problemText } from "@/model/problem"
 import { replicasBefore, undoOf, type PodsOf } from "@/model/undo"
 
 type Change = Schemas.Change
@@ -596,30 +595,6 @@ function manyAction(t: Translate, changes: readonly Change[]): string | undefine
   if (count > 1 && [...ops].every((op) => storageOps.has(op))) return t("action.saveVolumes")
   if (ops.size > 1) return t("action.applyMany", editCount(changes))
   return undefined
-}
-
-export interface Failure {
-  title: string
-  description?: string
-  review: boolean
-}
-
-/** Reads only the problem's typed members and keyed sentences, never its English wording. */
-export function failureOf(t: Translate, locale: Locale, problem: Schemas.Problem): Failure {
-  // Refused because Helm, Argo CD or Flux would undo it (a 409): reviewing again cannot help.
-  const tool = problem.managedBy
-  if (tool)
-    return {
-      title: t("toast.managed", tool),
-      description: tool === "Helm" ? t("toast.managedHelm") : t("toast.managedGit", tool),
-      review: false,
-    }
-  const text = problemText(t, locale, problem)
-  return {
-    title: text.headline,
-    description: t("common.sentences", [text.why, text.fix]),
-    review: problem.kind === "changed",
-  }
 }
 
 /** What becomes of a deleted claim's data. Its PersistentVolume and StorageClass are cluster-wide,
