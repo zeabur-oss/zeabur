@@ -13,9 +13,10 @@
 //! - high, with the reason the confirmation states: a restart that interrupts the service; scaling
 //!   to zero; removing a ConfigMap or Secret key; a rollback; a new volume that interrupts the
 //!   service, and any change of a volume it has (a claim cannot shrink, a moved mount hides the
-//!   files); a YAML edit, written as typed (a form's spec-only edit is not); removing a domain; the
-//!   project's own NetworkPolicy, which isolates the project, one that isolates its pods, or an
-//!   egress limit; opening a port to the internet; deleting an object or a project.
+//!   files); a YAML edit, written as typed (a form's spec-only edit is not), with the reasons of
+//!   what it shuts off or removes ([`edited`]); removing a domain; the project's own NetworkPolicy,
+//!   which isolates the project, one that isolates its pods, or an egress limit; opening a port to
+//!   the internet; deleting an object or a project.
 //! - normal: everything else.
 //!
 //! [nng-confirmation]: https://www.nngroup.com/articles/confirmation-dialog/
@@ -25,8 +26,12 @@ use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_model::WorkloadRef;
 use zeabur_model::kernel::isolation::PROJECT_POLICY;
-use zeabur_plan::Change;
 use zeabur_plan::json::{read, read_at};
+use zeabur_plan::{Change, PlannedObject};
+
+use super::preview::Preview;
+
+mod edited;
 
 /// How much a change can hurt.
 #[derive(
@@ -123,17 +128,26 @@ fn high_for(reason: RiskReason, workload: &WorkloadRef) -> Weight {
     }
 }
 
-/// The risk of `changes`, which interrupt the workloads `interrupted`; see the module
+/// The risk of `changes`, planned as `objects` with what `preview` says; see the module
 /// documentation.
-pub(crate) fn weigh(changes: &[Change], interrupted: &[&WorkloadRef]) -> Risk {
-    let weights: Vec<Weight> = changes.iter().map(|c| weigh_one(c, interrupted)).collect();
+pub(crate) fn weigh_plan(changes: &[Change], objects: &[PlannedObject], preview: &Preview) -> Risk {
+    let interrupted = preview.interrupted();
+    let asked = changes.iter().map(|c| weigh_one(c, &interrupted));
+    highest(
+        &asked
+            .chain(edited::weigh(changes, objects, preview))
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn highest(weights: &[Weight]) -> Risk {
     let level = weights
         .iter()
         .map(|w| w.level)
         .max()
         .unwrap_or(RiskLevel::Normal);
     let mut reasons: Vec<RiskCause> = Vec::new();
-    for one in &weights {
+    for one in weights {
         let Some(reason) = one.reason else { continue };
         let found = reasons.iter().position(|c| c.reason == reason);
         let at = found.unwrap_or_else(|| {
@@ -143,7 +157,9 @@ pub(crate) fn weigh(changes: &[Change], interrupted: &[&WorkloadRef]) -> Risk {
             });
             reasons.len() - 1
         });
-        if let (Some(cause), Some(workload)) = (reasons.get_mut(at), &one.workload) {
+        if let (Some(cause), Some(workload)) = (reasons.get_mut(at), &one.workload)
+            && !cause.workloads.contains(workload)
+        {
             cause.workloads.push(workload.clone());
         }
     }
@@ -310,6 +326,11 @@ mod tests {
 
     fn workload() -> serde_json::Value {
         json!({"kind": "Deployment", "name": "api"})
+    }
+
+    fn weigh(changes: &[Change], interrupted: &[&WorkloadRef]) -> Risk {
+        let weights: Vec<Weight> = changes.iter().map(|c| weigh_one(c, interrupted)).collect();
+        highest(&weights)
     }
 
     fn reasons(risk: &Risk) -> Vec<RiskReason> {

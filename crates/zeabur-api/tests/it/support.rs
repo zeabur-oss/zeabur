@@ -24,7 +24,7 @@ use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::memory::MemoryCluster;
 use zeabur_telemetry::Feature;
 
-use crate::common::send;
+use crate::common::{apply_body, send};
 
 /// The `resume` the browser sends once the apply of `planned` stopped with `problem`; `earlier`
 /// is that of `planned`, when it was itself of what was left.
@@ -60,9 +60,43 @@ pub(crate) fn recorder() -> (Used, Seen) {
     )
 }
 
+/// What `seen` holds once it has `count` features: an apply reports after its answer.
+pub(crate) async fn sent(seen: &Seen, count: usize) -> Vec<Feature> {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while taken(seen).len() < count {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("{count} features were not sent: {:?}", taken(seen)));
+    taken(seen)
+}
+
 /// What `seen` holds now.
 pub(crate) fn taken(seen: &Seen) -> Vec<Feature> {
     seen.lock().unwrap().clone()
+}
+
+/// Plans and applies `changes` for `project`, both answered `200`; the plan that applied. Nothing
+/// else writes to the in-memory cluster, so a plan refused as stale is a bug.
+pub(crate) async fn planned_and_applied(app: &Router, project: &str, changes: Value) -> Value {
+    let (status, planned) = send(
+        app,
+        "POST",
+        &format!("/api/v1/projects/{project}/plan"),
+        Some(&json!({"changes": changes})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{planned}");
+    let (status, applied) = send(
+        app,
+        "POST",
+        &format!("/api/v1/projects/{project}/apply"),
+        Some(&apply_body(&changes, &planned)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{applied}");
+    planned
 }
 
 /// The API over one cluster, as one person, with [`Options::default`] but for each `with_*`.

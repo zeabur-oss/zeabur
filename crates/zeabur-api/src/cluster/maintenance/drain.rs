@@ -2,9 +2,10 @@
 //! changed.
 //!
 //! Different stops: the eviction API refuses a pod while a `PodDisruptionBudget` allows no
-//! disruption [k8s-eviction], a pod that is evicted can stay `Pending` when no other node takes it
-//! (`places`), and a service with no ready replica on another node stops until a
-//! new one is ready. What the pods keep in an `emptyDir` goes with them.
+//! disruption, and always when more than one budget selects it [k8s-eviction]. A pod that is
+//! evicted can stay `Pending` when no other node takes it (`places`), and a service with no ready
+//! replica on another node stops until a new one is ready. What the pods keep in an `emptyDir` goes
+//! with them.
 //!
 //! [k8s-eviction]: https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/
 
@@ -59,6 +60,13 @@ pub struct DrainedService {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum DrainEffect {
+    /// More than one `PodDisruptionBudget` selects a pod. The eviction API answers `500` for it
+    /// whatever they allow, so the drain does not finish until only one selects it.
+    #[serde(rename_all = "camelCase")]
+    Refused {
+        /// The `PodDisruptionBudgets`, sorted.
+        budgets: Vec<String>,
+    },
     /// A claim is bound to a PersistentVolume whose node affinity names only this node: the pod
     /// does not start until the node takes pods again.
     #[serde(rename_all = "camelCase")]
@@ -240,12 +248,7 @@ fn effects(pod: &Pod, alone: bool, pods: &[Pod], around: &Around) -> Vec<DrainEf
     let held = around
         .budgets
         .as_ref()
-        .and_then(|budgets| refusing(pod, pods, budgets))
-        .map(|(budget, disruptions_allowed)| DrainEffect::Held {
-            budget,
-            disruptions_allowed,
-            only_here: alone,
-        });
+        .and_then(|budgets| refusal(pod, pods, budgets, alone));
     let last = if comes_back {
         // A budget that holds the drain keeps a replica up until another one is ready.
         (alone && stuck.is_none() && held.is_none()).then_some(DrainEffect::Interrupted)
@@ -259,31 +262,53 @@ fn is_running(pod: &Pod) -> bool {
     pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Running")
 }
 
-/// The `PodDisruptionBudget` that refuses evicting `pod` at once with the others of `pods` that it
-/// selects, with its `disruptionsAllowed`. The eviction API checks budgets only for a
-/// running pod; a budget with no selector selects nothing, one with an empty selector every pod of
-/// its namespace [k8s-pdb].
+/// Why the eviction API refuses to evict `pod` at once with the others of `pods`; `alone` as in
+/// [`effects`].
+///
+/// It checks budgets only for a running pod. A budget with no selector selects nothing, one with an
+/// empty selector every pod of its namespace [k8s-pdb].
 ///
 /// [k8s-pdb]: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#arbitrary-controllers-and-selectors
-fn refusing(pod: &Pod, pods: &[Pod], budgets: &[PodDisruptionBudget]) -> Option<(String, i32)> {
+fn refusal(
+    pod: &Pod,
+    pods: &[Pod],
+    budgets: &[PodDisruptionBudget],
+    alone: bool,
+) -> Option<DrainEffect> {
     if !is_running(pod) {
         return None;
     }
+    let name = |budget: &PodDisruptionBudget| budget.metadata.name.clone().unwrap_or_default();
+    let selecting: Vec<_> = budgets.iter().filter(|b| budget_selects(b, pod)).collect();
+    if let [budget] = selecting.as_slice() {
+        let disruptions_allowed = budget.status.as_ref().map_or(0, |s| s.disruptions_allowed);
+        let here = pods
+            .iter()
+            .filter(|p| is_running(p) && budget_selects(budget, p))
+            .count();
+        return (usize::try_from(disruptions_allowed).unwrap_or_default() < here).then(|| {
+            DrainEffect::Held {
+                budget: name(budget),
+                disruptions_allowed,
+                only_here: alone,
+            }
+        });
+    }
+    let mut budgets: Vec<String> = selecting.into_iter().map(name).collect();
+    budgets.sort();
+    (!budgets.is_empty()).then_some(DrainEffect::Refused { budgets })
+}
+
+fn budget_selects(budget: &PodDisruptionBudget, pod: &Pod) -> bool {
     let none = BTreeMap::new();
-    budgets.iter().find_map(|budget| {
-        if budget.metadata.namespace != pod.metadata.namespace {
-            return None;
-        }
-        let selector = budget.spec.as_ref()?.selector.as_ref()?;
-        let allowed = budget.status.as_ref().map_or(0, |s| s.disruptions_allowed);
-        let selected = |p: &Pod| {
-            p.metadata.namespace == pod.metadata.namespace
-                && selector::matches(selector, p.metadata.labels.as_ref().unwrap_or(&none))
-        };
-        let here = pods.iter().filter(|p| is_running(p) && selected(p)).count();
-        (selected(pod) && usize::try_from(allowed).unwrap_or_default() < here)
-            .then(|| (budget.metadata.name.clone().unwrap_or_default(), allowed))
-    })
+    budget.metadata.namespace == pod.metadata.namespace
+        && budget
+            .spec
+            .as_ref()
+            .and_then(|spec| spec.selector.as_ref())
+            .is_some_and(|selector| {
+                selector::matches(selector, pod.metadata.labels.as_ref().unwrap_or(&none))
+            })
 }
 
 #[cfg(test)]
@@ -395,6 +420,32 @@ mod tests {
             effects_on(&pods, &around(budgets)),
             [("web".to_owned(), vec![turns])]
         );
+    }
+
+    #[test]
+    fn a_pod_that_two_budgets_select_is_refused_whatever_they_allow() {
+        let refused = DrainEffect::Refused {
+            budgets: vec!["db-budget".to_owned(), "extra-budget".to_owned()],
+        };
+        for allowed in [0, 1] {
+            let budgets = vec![
+                budget("extra-budget", "db", allowed),
+                budget("db-budget", "db", allowed),
+                budget("web-budget", "web", 1),
+            ];
+            let around = Around {
+                elsewhere: Some(BTreeMap::new()),
+                ..around(budgets)
+            };
+            let pods = [owned(plain("web"), "web"), owned(plain("db"), "db")];
+            assert_eq!(
+                effects_on(&pods, &around),
+                [
+                    ("db".to_owned(), vec![refused.clone()]),
+                    ("web".to_owned(), vec![DrainEffect::Interrupted])
+                ]
+            );
+        }
     }
 
     #[test]

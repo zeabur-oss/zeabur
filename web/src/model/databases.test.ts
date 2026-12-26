@@ -17,7 +17,7 @@ import {
   createDatabase,
   databaseAddress,
   deleteDatabase,
-  eventsOf,
+  databaseEventObjects,
   nameProblem,
   newBackupTarget,
   newDatabase,
@@ -39,15 +39,7 @@ import {
   targetProblems,
   type Database,
 } from "@/model/databases"
-import {
-  echoT,
-  eventView,
-  objectKind,
-  objectList,
-  objectSummary,
-  origin,
-  pod,
-} from "@/test/fixtures"
+import { echoT, objectKind, objectList, objectSummary, pod } from "@/test/fixtures"
 
 const templates = [postgresTemplate(), ...engineTemplates()]
 
@@ -411,21 +403,13 @@ describe("asking for backups", () => {
   })
 })
 
-describe("events", () => {
-  const event = (kind: string, name: string) => eventView({ regarding: origin(kind, name) })
-  test("are those about the object, its members and their volumes", () => {
-    const withPods = { ...postgres, pods: [pod({ name: "pg-1" })] }
-    const events = [
-      event("Cluster", "pg"),
-      event("Cluster", "other"),
-      event("Pod", "pg-1"),
-      event("Pod", "pg-2"),
-      event("PersistentVolumeClaim", "pg-1"),
-      event("Deployment", "pg"),
-    ]
-    const shown = eventsOf(events, withPods).map((e) => `${e.regarding?.kind}/${e.regarding?.name}`)
-    expect(shown).toEqual(["Cluster/pg", "Pod/pg-1", "PersistentVolumeClaim/pg-1"])
-  })
+test("its events are those about the object, its members and their volumes", () => {
+  const withPods = { ...postgres, pods: [pod({ name: "pg-1" })] }
+  expect(databaseEventObjects(withPods)).toEqual([
+    "Cluster/pg",
+    "Pod/pg-1",
+    "PersistentVolumeClaim/pg-1",
+  ])
 })
 
 describe("reshaping", () => {

@@ -61,7 +61,7 @@ pub struct ProjectBackups {
     /// The providers this build has.
     pub providers: Vec<BackupProvider>,
     /// What the cluster's Velero backups do for the project; absent when Velero could not be
-    /// read.
+    /// read, or its backups do not say whether they hold the project.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cluster: Option<ClusterCoverage>,
     /// The S3 destination each Secret's keys were copied from, by the Secret's name; empty
@@ -115,6 +115,9 @@ fn cluster_coverage(
             at: run.finished_at.or(run.started_at),
             outcome: run.outcome,
         });
+    }
+    if row.is_some_and(|r| !r.errors.is_empty()) {
+        return None;
     }
     let prefix = format!("{}:", zeabur_modules::velero::MODULE.id);
     Some(

@@ -1026,8 +1026,14 @@ fn backend_hops(
         );
         Vec::new()
     } else if !selects {
+        // The service's own diagnosis read every pod: it says whether the Service has any.
+        let none = service.diagnoses.iter().any(|d| {
+            d.cause.key == "diagnosis.unreachable.cause.selectsNone"
+                && d.cause.params.get("endpoint").map(String::as_str) == Some(backend)
+        });
+        let variant = if none { "selectsNone" } else { "selectsOther" };
         hops.push(
-            base(HopStatus::Failed, "selectsOther").evidence(ObjectReference::field(
+            base(HopStatus::Failed, variant).evidence(ObjectReference::field(
                 "Service",
                 backend,
                 "spec.selector".to_owned(),
@@ -1200,6 +1206,7 @@ fn unreachable_by(step: HopStep, sub: &str) -> Option<&'static str> {
         (HopStep::Certificate, _) => "certificateNotReady",
         (HopStep::Service, "missing") => "noService",
         (HopStep::Service, "portMissing") => "backendPortMissing",
+        (HopStep::Service, "selectsNone") => "selectsNone",
         (HopStep::Service, _) => "selectsOther",
         (HopStep::TargetPort, _) => "targetPort",
         (HopStep::Route | HopStep::Ready | HopStep::Dns | HopStep::Address, _) => return None,

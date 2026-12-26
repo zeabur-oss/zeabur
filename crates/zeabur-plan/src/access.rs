@@ -54,6 +54,16 @@ const RULES_MAX: usize = 16;
 const RULE_MATCHES_MAX: usize = 64;
 const MATCHES_MAX: usize = 128;
 
+/// The parts of a redirect's regex around its hostname.
+const REDIRECT_FROM: &str = "^https?://";
+const REDIRECT_PATH: &str = "(:[0-9]+)?/(.*)";
+
+/// What a redirect of `hostname` matches: every path of the hostname, on any port.
+fn redirect_regex(hostname: &str) -> String {
+    let host = hostname.replace('.', "\\.");
+    format!("{REDIRECT_FROM}{host}{REDIRECT_PATH}")
+}
+
 pub(crate) fn middleware_resource() -> ResourceRef {
     ResourceRef {
         group: TRAEFIK_GROUP.to_owned(),
@@ -71,27 +81,28 @@ pub(crate) fn middleware_target(name: &str) -> Target {
     }
 }
 
-/// The Traefik `Middleware` a change reads first, if any: the plan updates or deletes it.
+/// The Traefik `Middleware`s a change reads first: the plan updates or deletes them.
 #[must_use]
-pub fn middleware_read(change: &Change) -> Option<(ResourceRef, String)> {
+pub fn middleware_reads(change: &Change) -> Vec<(ResourceRef, String)> {
     if let Change::Redirect(redirect) = change
         && redirect.route.kind == RouteKind::Ingress
     {
-        return Some((
-            middleware_resource(),
-            traefik::redirect_name(&redirect.route.name, &redirect.hostname),
-        ));
+        return traefik::redirect_names(&redirect.route.name, &redirect.hostname)
+            .map(|name| (middleware_resource(), name))
+            .into();
     }
     if let Change::BasicAuth(auth) = change
         && auth.route.kind == RouteKind::Ingress
     {
-        return Some((
+        return vec![(
             middleware_resource(),
             traefik::basic_auth_name(&auth.route.name),
-        ));
+        )];
     }
     crate::ip_limits::middleware_read(change)
         .or_else(|| crate::error_pages::middleware_read(change))
+        .into_iter()
+        .collect()
 }
 
 /// The `NetworkPolicy` a change reads first, if any: the plan updates or deletes it.
@@ -316,6 +327,33 @@ impl Planner<'_> {
         ))
     }
 
+    /// The middleware that redirects `hostname` of the Ingress `ingress`, or the name of a new one:
+    /// one that Zeabur made for another hostname is not it.
+    fn redirect_middleware(
+        &self,
+        meta: &ObjectMeta,
+        ingress: &str,
+        hostname: &str,
+    ) -> Result<String, PlanError> {
+        let listed = traefik::middlewares(meta);
+        for name in traefik::redirect_names(ingress, hostname) {
+            let regex: Option<String> = self
+                .fetched_middleware(&name)
+                .map(|found| read_at(&found, "/spec/redirectRegex/regex"))
+                .transpose()?
+                .flatten();
+            let others = regex.as_ref().is_some_and(|regex| {
+                regex.starts_with(REDIRECT_FROM)
+                    && regex.ends_with(REDIRECT_PATH)
+                    && *regex != redirect_regex(hostname)
+            });
+            if !others && (regex.is_some() || listed.contains(&name)) {
+                return Ok(name);
+            }
+        }
+        Ok(traefik::redirect_name(ingress, hostname))
+    }
+
     #[expect(
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
@@ -331,7 +369,7 @@ impl Planner<'_> {
         }: &Redirect<'_>,
     ) -> Result<(), PlanError> {
         let meta = meta_of(object)?;
-        let name = traefik::redirect_name(ingress, hostname);
+        let name = self.redirect_middleware(&meta, ingress, hostname)?;
         let listed = traefik::middlewares(&meta).contains(&name);
         let middleware = self.fetched_middleware(&name);
         let Some(to) = to else {
@@ -352,7 +390,7 @@ impl Planner<'_> {
             return Ok(());
         };
         let spec = MiddlewareSpec::RedirectRegex {
-            regex: format!("^https?://{}(:[0-9]+)?/(.*)", hostname.replace('.', "\\.")),
+            regex: redirect_regex(hostname),
             replacement: format!("https://{to}/${{2}}"),
             permanent,
         };

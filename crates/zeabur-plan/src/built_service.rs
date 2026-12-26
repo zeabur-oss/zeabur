@@ -13,9 +13,10 @@
 //!   policy, as a new service has. A service with one keeps it, and its source, method and paths
 //!   become the new ones: an uploaded folder becomes a repository, a repository another one or an
 //!   uploaded folder, and an uploaded folder is uploaded again.
-//! - [`crate::Change::RemoveBuild`] stops building a service: its `Build` goes, with the
-//!   credentials Secret only it reads, each container that runs what it built keeps the image it
-//!   runs, pinned to its digest, and Keel stops when no other `Build` makes the service's images.
+//! - [`crate::Change::RemoveBuild`] stops building a service: its `Build` goes, with the Secrets of
+//!   its credentials and variables that only it reads, each container that runs what it built keeps
+//!   the image it runs, pinned to its digest, and Keel stops when no other `Build` makes the
+//!   service's images.
 //!
 //! An uploaded folder's `Build` carries the annotation that asks Zeabur Builder for an upload
 //! token; the client uploads the folder after the plan.
@@ -396,6 +397,16 @@ impl BuildRead {
             .source
             .credentials_ref()
             .map(|r| r.name.as_str())
+    }
+
+    /// Whether it reads the Secret `name`, for its repository or its variables.
+    fn reads(&self, name: &str) -> bool {
+        self.credentials() == Some(name)
+            || self.0.spec.env.iter().any(|e| {
+                e.value_from
+                    .as_ref()
+                    .is_some_and(|from| from.secret_key_ref.name == name)
+            })
     }
 
     /// Its uploaded folder, when it builds one.
@@ -948,12 +959,7 @@ impl<'a> Planner<'a> {
         }
         if !build.build_variables.is_empty() {
             let secret = variables_name(name);
-            let reads = read.0.spec.env.iter().any(|e| {
-                e.value_from
-                    .as_ref()
-                    .is_some_and(|from| from.secret_key_ref.name == secret)
-            });
-            self.build_variables(name, &build.build_variables, reads, index)?;
+            self.build_variables(name, &build.build_variables, read.reads(&secret), index)?;
             for variable in &build.build_variables {
                 let edit = EnvEdit {
                     op: "set".to_owned(),
@@ -1120,17 +1126,17 @@ impl<'a> Planner<'a> {
         Ok(found)
     }
 
-    /// Deletes `Build` `name` and the Secret Zeabur made for its repository credentials, which
-    /// stays while another `Build` reads it.
+    /// Deletes `Build` `name` and the Secrets Zeabur made for its repository credentials and its
+    /// variables. Each stays while another `Build` reads it.
     pub(crate) fn delete_build(&mut self, name: &str) -> Result<(), PlanError> {
         self.delete(&builds(), name, None)?;
-        let secret = credentials_name(name);
         let read = self.builds_read()?;
-        let reads = |build: &BuildRead| build.credentials() == Some(secret.as_str());
-        let own = read.iter().any(|(n, build)| n == name && reads(build));
-        let shared = read.iter().any(|(n, build)| n != name && reads(build));
-        if own && !shared && self.input.snapshot.secret(&secret).is_some() {
-            self.delete(&secrets(), &secret, None)?;
+        for secret in [credentials_name(name), variables_name(name)] {
+            let own = read.iter().any(|(n, b)| n == name && b.reads(&secret));
+            let shared = read.iter().any(|(n, b)| n != name && b.reads(&secret));
+            if own && !shared && self.input.snapshot.secret(&secret).is_some() {
+                self.delete(&secrets(), &secret, None)?;
+            }
         }
         Ok(())
     }

@@ -1,0 +1,6 @@
+description: The namespace's Services could not be listed, so the governing Service of queue is not told as missing.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: queue
+  servicesReadable: false

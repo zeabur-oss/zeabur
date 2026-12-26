@@ -3,7 +3,7 @@ import { Fragment, useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { diagnosisAction } from "@/components/diagnoses"
+import { actionLink, diagnosisAction } from "@/components/diagnoses"
 import { FixerLine } from "@/components/origin"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
@@ -48,7 +48,7 @@ export function ProblemGroupRow({
       }
     >
       <Link
-        {...serviceLink(project, first, { ...action, pod })}
+        {...actionLink(project, first, { ...action, pod })}
         className={buttonVariants({ variant: "outline", size: "sm" })}
       >
         {t(action.label)}

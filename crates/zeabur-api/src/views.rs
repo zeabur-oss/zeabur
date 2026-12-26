@@ -811,7 +811,8 @@ pub struct Upgrades {
     /// Plan resolved a newer version.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch: Option<String>,
-    /// The next minor's build a Plan resolved (upgrade one minor at a time); absent otherwise.
+    /// The next minor's build a Plan resolved, or the next minor alone (`v1.35`) when the Plan is
+    /// further ahead (upgrade one minor at a time); absent otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_minor: Option<String>,
     /// Nodes whose kubelet minor differs from kube-apiserver's.

@@ -102,11 +102,18 @@ const BRANCH = new RegExp(rules["BuildSource.git.branch"].pattern)
  * access the form sends depends on it. */
 export type UrlProblem = "empty" | "pending" | "invalid" | "unread" | undefined
 
+/** Whether `url` holds a user name or password besides the plain user of an SSH address. */
+export function namesLogin(url: string): boolean {
+  const [, scheme = "", user] = /^\s*(?:([^:/@]+):\/\/)?(.*)@/s.exec(url) ?? []
+  return user !== undefined && (/^https?$/i.test(scheme) || user.includes(":"))
+}
+
 export function urlProblem(
   url: string,
   read: { current: boolean; answered: boolean; refused: boolean; failed: boolean },
 ): UrlProblem {
   if (url.trim() === "") return "empty"
+  if (namesLogin(url)) return "invalid"
   if (!read.current) return "pending"
   if (read.refused) return "invalid"
   if (read.failed) return "unread"

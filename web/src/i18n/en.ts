@@ -695,6 +695,8 @@ export const en = {
     "It cannot lose another replica now. The move waits until its other replicas are back.",
   "maint.effect.heldAlone":
     "It cannot lose its only replica. Add another replica first, or the move waits here.",
+  "maint.effect.refused": (budgets: string[]) =>
+    `It can't be moved, because more than one PodDisruptionBudget selects it (${listEn(budgets)}). Remove all but one, or the move doesn't finish.`,
   "maint.effect.turns": (n: number) =>
     n === 1
       ? "Only 1 of its replicas can stop at a time. The move takes them in turns."
@@ -863,15 +865,17 @@ export const en = {
   "deletion.dataDeleted": "Their data is deleted too",
   "deletion.dataDeletedOf": (s: string) => `The data of ${s} is deleted too.`,
   "deletion.dataKept": (s: string) => `The data of ${s} stays in the cluster.`,
-  "deletion.dataUnknown": (s: string) => `Unable to tell whether the data of ${s} stays.`,
+  "deletion.dataUnknown": (s: string) =>
+    `Couldn't read the settings of ${s}. The data may be deleted.`,
   "deletion.config": "Domains, variables and secrets",
   "deletion.configHint": "Domains stop opening",
   "deletion.backUpFirst": "Back up first",
   "deletion.backUpVolume": (claim: string) => `Back up ${claim} now`,
   "deletion.toolsPods": "The kubectl terminal you opened here",
   "deletion.toolsPodsHint": "Closes with the project",
-  "deletion.restorableTo": (s: string) => `Can be restored to ${s}`,
-  "deletion.restorable": "Can be restored from a cluster backup",
+  "deletion.clusterBackup": "This project has a cluster backup",
+  "deletion.lastAndWhere": (s: string) =>
+    `The last one ended ${s}. A cluster administrator restores it on the cluster's backups page.`,
   "deletion.restoreWhere": "A cluster administrator restores it on the cluster's backups page",
   "deletion.s3Stays": "Backups in S3 stay",
   "deletion.backupsGo": (names: string, place: string) =>
@@ -1030,7 +1034,6 @@ export const en = {
   "service.moreTabs": "Show more tabs",
   "service.delete": "Delete service",
   "service.notFound": "This service doesn't exist",
-  "service.created": (date: string) => `Created ${date}`,
   "tab.overview": "Overview",
   "tab.logs": "Logs",
   "tab.deployments": "Deployments",
@@ -1725,6 +1728,7 @@ export const en = {
   "storage.problem.badName": "Use lowercase letters, digits and -.",
   "storage.problem.nameTaken": "Another new disk has this name.",
   "storage.problem.badClaimName": "Use lowercase letters, digits, - and ., at most 253 characters.",
+  "storage.problem.noClass": "Choose one, or the disk stays pending.",
   "storage.class": "Storage class",
   "storage.kind.local": "Local disk",
   "storage.kind.replicated": "Replicated disk",
@@ -1741,6 +1745,8 @@ export const en = {
   "storage.selfReplicating": (engine: string) =>
     `${engine} copies its data to its other replicas itself, so local disks suit it.`,
   "storage.choosing": "Choosing a storage class",
+  "storage.choose": "Choose a storage class",
+  "storage.noDefault": "The cluster has no default storage class.",
   "storage.onDefault": "New disks go on the cluster's default storage class.",
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
@@ -1875,9 +1881,10 @@ export const en = {
     "A stopped service or a scheduled job has no Pod, but may still need this disk.",
   "disk.delete.unused": (service: string, path: string) =>
     `${service} no longer has the files in ${path}.`,
-  "disk.delete.restorable": (at: string) =>
-    `Its latest backup is from ${at}, and the files can be restored from it.`,
-  "disk.delete.noBackup": "This disk has no backup to restore from.",
+  "disk.delete.lastBackup": (at: string) => `Its last backup is from ${at}.`,
+  "disk.delete.lastRun": (at: string) =>
+    `Its last backup ended ${at}. Can't tell whether it can still be restored.`,
+  "disk.delete.noBackup": "This disk has no backup.",
   "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept
@@ -2175,7 +2182,7 @@ export const en = {
   "settings.homepage": "Home page",
   "settings.opensInNewTab": "(opens in a new tab)",
   // Objects and YAML
-  "project.entry.objects": "Objects",
+  "project.entry.objects": "Kubernetes objects",
   // A project's namespace
   "project.entry.settings": "Settings",
   "action.adopt": "Add to Zeabur",
@@ -2389,6 +2396,8 @@ export const en = {
   "projectSettings.buildInvalid": "Enter a number above 0",
   "projectSettings.pauseAll": "Pause all services",
   "projectSettings.pauseAllHint": "Services stop until you resume them",
+  "projectSettings.pauseUnread":
+    "Couldn't read the databases or object storage, so the services can't be paused now.",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
   "project.menu": "More actions for this project",
@@ -2427,9 +2436,7 @@ export const en = {
   "unadopt.runs": "Services keep running, and their domains still open.",
   "unadopt.others": "Other members won't see this project either",
   "unadopt.back": "You can add it again later from Projects",
-  "deletion.intro.project": "After this, it can only be restored from a cluster backup.",
-  "deletion.intro.s3": "After this, only the data backed up to S3 can be restored.",
-  "deletion.intro.none": "This can't be undone.",
+  "deletion.intro": "This can't be undone.",
   "projectSettings.deleteAction": "Delete",
   "icon.folder": "Folder",
   "icon.globe": "Globe",
@@ -2447,6 +2454,128 @@ export const en = {
   "icon.game": "Game",
   "icon.heart": "Heart",
   "icon.briefcase": "Briefcase",
+  "objects.about": (root: string) =>
+    `${root} is made of these objects. Select one to see or edit its YAML.`,
+  "objects.pick": "Select a service to see the objects it is made of",
+  "objects.search": "Search by name or kind, such as Ingress",
+  "objects.services": "Services",
+  "objects.unplaced": "Not part of any service",
+  "objects.found": "Search results",
+  "objects.foundOf": (kind: string, root: string) => `${kind}, part of ${root}`,
+  "objects.byKind": "See all objects by kind",
+  "objects.all": "All objects",
+  "objects.dashed": "Objects with a dashed border are created automatically and are read-only.",
+  "objects.path": "From the address to the replicas",
+  "objects.uses": (root: string) => `Used by ${root}`,
+  "objects.list": (root: string) => `Objects of ${root}`,
+  "objects.back": "Kubernetes objects",
+  "objects.login": (name: string) => `Login for ${name}`,
+  "objects.loginOwn": "Username and password for this database",
+  "objects.loginOf": (root: string, name: string) => `${root} signs in to ${name} with it`,
+  "objects.madeBy": (maker: string) => `Created by ${maker}`,
+  "objects.partOf": (root: string) => `Part of ${root}`,
+  "objects.missing": "Doesn't exist",
+  "objects.unknown": "Couldn't be read",
+  "objects.replicas": (n: number) => (n === 1 ? `${n} replica` : `${n} replicas`),
+  "objects.replicasWhy": (root: string) => `Each one runs a copy of ${root}`,
+  "objects.runs": (n: number) => (n === 1 ? `${n} run` : `${n} runs`),
+  "objects.runsWhy": "Records of past runs",
+  "objects.many": (n: number, kind: string) => `${n} ${kind} objects`,
+  "objects.is.domain": "Domain",
+  "objects.why.domain": "Sends traffic from a domain to the private address",
+  "objects.is.address": "Private address",
+  "objects.why.address": "Spreads traffic across the replicas",
+  "objects.is.runs": "Run settings",
+  "objects.why.runs": "Sets the image, the number of replicas, and resource limits",
+  "objects.why.schedule": "Sets when it runs and which image it uses",
+  "objects.why.job": "Sets the image it runs",
+  "objects.is.database": "Database settings",
+  "objects.why.database": "Sets the version, the number of replicas, and the disk size",
+  "objects.is.storage": "Object storage settings",
+  "objects.why.storage": "Sets the number of replicas and the disk size",
+  "objects.is.variables": "Variables",
+  "objects.why.variables": (root: string) => `Environment variables only ${root} uses`,
+  "objects.is.sharedVariables": "Shared variables",
+  "objects.why.sharedVariables": "Environment variables several services use",
+  "objects.is.files": "Config files",
+  "objects.why.files": (root: string) => `Files mounted into ${root}`,
+  "objects.is.config": "Configuration",
+  "objects.why.config": "Settings kept apart from the image",
+  "objects.is.registryLogin": "Registry login",
+  "objects.why.registryLogin": "Downloads private images",
+  "objects.is.secretVariables": "Secret variables",
+  "objects.why.secretVariables": (root: string) => `Passwords and keys ${root} uses`,
+  "objects.is.secretFiles": "Secret files",
+  "objects.why.secretFiles": (root: string) => `Passwords and keys mounted into ${root}`,
+  "objects.is.certificate": "HTTPS certificate",
+  "objects.why.certificate": "Certificate for the domain",
+  "objects.is.secret": "Secret",
+  "objects.why.secret": "Holds passwords and keys",
+  "objects.is.disk": "Disk",
+  "objects.why.disk": "Keeps data across restarts",
+  "objects.is.backup": "Backup",
+  "objects.why.backup": "Record of one backup",
+  "objects.is.backupSchedule": "Backup schedule",
+  "objects.why.backupSchedule": "Sets when to back up",
+  "objects.is.restore": "Restore",
+  "objects.why.restore": "Record of a restore from a backup",
+  "objects.is.scaling": "Autoscaling",
+  "objects.why.scaling": "Adds and removes replicas as usage changes",
+  "objects.is.availability": "Replicas kept during maintenance",
+  "objects.why.availability": "Replicas that keep running while a server is maintained",
+  "objects.unplaced.notReferenced": "no service uses it",
+  "objects.unplaced.namesNothing": "it points to nothing",
+  "objects.unplaced.selectsNothing": "its selector matches nothing",
+  "objects.unplaced.missing": (what: string) => `${what}, which it needs, doesn't exist`,
+  "objects.unplaced.onlyTiedTo": (what: string) =>
+    `only ${what} is related to it, and that belongs to no service either`,
+  "objects.unplaced.unread": (what: string) =>
+    `${what} couldn't be read, so its service isn't known`,
+  "objects.unplacedRow": (kind: string, why: string) => `${kind}, ${why}`,
+  "objects.pointsTo": (field: string, what: string) => `${field} points to ${what}`,
+  "objects.namedIn": (holder: string, field: string) => `Named in ${field} of ${holder}`,
+  "objects.relations": (n: number) => (n === 1 ? `${n} relation` : `${n} relations`),
+  "objects.shared": (names: string) => `Also used by ${names}. Changes here apply there too.`,
+  "objects.generated.banner": (maker: string) =>
+    `Created by ${maker}, which overwrites direct changes.`,
+  "objects.goTo": (what: string) => `Go to ${what}`,
+  "objects.viewOnly": "Read-only",
+  "objects.hasError": "Error",
+  "objects.edited": "Edited",
+  "objects.unchecked":
+    "This kind's fields couldn't be read, so typos aren't marked while you type. The cluster still checks your changes before they apply.",
+  "objects.belongsNowhere": (why: string) => `This object isn't part of any service: ${why}.`,
+  "objects.copyYaml": "Copy YAML",
+  "objects.showStatus": "Show status",
+  "objects.replica": "Replica",
+  "objects.noObjects": "This project has no services yet",
+  "objects.gone": (name: string) => `${name} no longer exists`,
+  "objects.editedCount": (n: number) => (n === 1 ? `${n} object edited` : `${n} objects edited`),
+  "objects.editMany": (n: number) => `Edit ${n} objects`,
+  "objects.discardOne": "Discard edits to this object",
+  "objects.errorIn": (what: string) => `${what} has an error`,
+  "yaml.lineIs": (line: number, what: string) => `Line ${line}: ${what}`,
+  "yaml.goToLine": (line: number) => `Go to line ${line}`,
+  "yaml.replaceWith": (text: string) => `Change to ${text}`,
+  "yaml.meant": (text: string) => `Did you mean ${text}?`,
+  "yaml.syntax": "The YAML can't be read here",
+  "yaml.syntaxHint": "Check the indentation, colons, and quotes",
+  "yaml.unknown": (field: string) => `${field} isn't a field here`,
+  "yaml.required": (field: string) => `${field} is required`,
+  "yaml.wrongType": (field: string, type: string) => `${field} must be ${type}`,
+  "yaml.quoted": "Remove the quotation marks",
+  "yaml.notAllowed": (field: string, value: string) => `${field} can't be ${value}`,
+  "yaml.allowed": (values: string) => `Choose from ${values}`,
+  "yaml.missingObject": (what: string) => `This project has no ${what}`,
+  "yaml.missingHint": "Replicas may not start until it exists",
+  "yaml.refused": "The cluster refused this change",
+  "yaml.at": (what: string, line: number) => `${what}, line ${line}`,
+  "yaml.type.string": "text",
+  "yaml.type.integer": "a whole number",
+  "yaml.type.number": "a number",
+  "yaml.type.boolean": "true or false",
+  "yaml.type.object": "a group of fields",
+  "yaml.type.array": "a list",
   "objects.filter": "Filter objects",
   "objects.generated": "Generated",
   "objects.count": (n: number) => plural(n, "object", "objects"),
@@ -2501,10 +2630,6 @@ export const en = {
   "create.cleanupTitle": (n: number) =>
     n === 1 ? "Delete the object just created" : `Delete the ${n} objects just created`,
   "tab.yaml": "YAML",
-  "yaml.intro": (name: string) =>
-    `This is how ${name} is set up in the cluster now. A change is written as you make it.`,
-  "yaml.podReplaced": (owner: string) =>
-    `If you delete this replica, ${owner} creates a new one in its place.`,
   "yaml.label": (name: string) => `YAML of ${name}`,
 
   // Plans
@@ -2591,7 +2716,7 @@ export const en = {
   "plan.showAll": (n: number) => `Show all ${n}`,
   "plan.ownedChoice": "Delete with the service",
   "plan.ownedChoiceHint":
-    "Only this service uses these objects. Zeabur selected the ones it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
+    "Zeabur selected the objects it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
   "plan.namedDisks": "Other disks with a matching name",
   "plan.namedDisksHint":
     "They aren't in use here and may hold the data of an older database or store of the same name. Select a disk to delete it too.",
@@ -2708,7 +2833,7 @@ export const en = {
   "warn.deletesDependents": (owner: string, names: string) =>
     `Also deletes what ${owner} owns: ${names}.`,
   "warn.deletesOwned": (owner: string, names: string) =>
-    `Also deletes what ${owner} made and nothing else uses: ${names}.`,
+    `Also deletes what was made for ${owner}: ${names}.`,
   "warn.staysShared": (object: string, names: string) =>
     `${object} stays: it is also used by ${names}.`,
   "warn.staysRoute": (object: string) => `${object} stays: it also leads to a Service that stays.`,
@@ -3037,14 +3162,11 @@ export const en = {
   "title.removeDomain": (host: string) => `Remove ${host}`,
   "title.uptimeOn": (host: string) => `Check whether ${host} answers`,
   "title.uptimeOff": (host: string) => `Stop checking ${host}`,
-  "yaml.edit": "Edit",
   "yaml.editSecret":
     "Values under data are base64-encoded, and stringData is not accepted. To type plain text, edit the secret from a service's variables.",
-  "yaml.notEditable": "Kubernetes manages this kind itself; edit the object that owns it.",
   "title.editYaml": (name: string) => `Edit ${name}`,
   "title.delete": (kind: string, name: string) => `Delete ${kind} ${name}`,
   "yaml.delete": "Delete",
-  "yaml.notDeletable": "Kubernetes creates this kind itself; delete the object that owns it.",
   "title.rollback": (service: string, revision: number) => `Roll back ${service} to #${revision}`,
   "releases.none": "Each time the image or a setting changes, a new deployment shows up here.",
   "deployments.title": "Deployments",
@@ -3068,6 +3190,7 @@ export const en = {
   "releases.compare": "Compare",
   "form.compute": "Compute",
   "form.health": "Health checks",
+  "form.healthUnread": "Couldn't read the health checks.",
   "form.jobs": "Jobs run once. Change their template in YAML.",
   "form.replicas": "Replicas",
   "form.cpuRequest": "Reserved CPU",
@@ -3250,6 +3373,7 @@ export const en = {
   "diagnosis.action.memory": "Change memory",
   "diagnosis.action.healthChecks": "Change health checks",
   "diagnosis.action.networking": "View domains",
+  "diagnosis.action.networkingTab": "View networking",
   "diagnosis.action.events": "View events",
   "diagnosis.action.replicas": "Change replicas",
   "diagnosis.action.reservation": "Change reservation",
@@ -3321,12 +3445,13 @@ export const en = {
   "gap.title.service-selector": (who: string, _n: number) =>
     `The private address ${who} leads nowhere`,
   "gap.why.service-selector": "Its labels match no replica",
-  "gap.title.stateful-service": (who: string, _n: number) =>
-    `The replicas of ${who} can't find each other`,
-  "gap.why.stateful-service": "The private address they use doesn't exist",
   "gap.title.store-open": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no rule that limits incoming connections`,
   "gap.why.store-open": "The metrics or logs of every project are stored there",
+  "gap.title.store-policy": (who: string, _n: number) =>
+    `The connection rule of ${who} differs from the default`,
+  "gap.why.store-policy":
+    "Check who can connect: the metrics or logs of every project are stored there",
   "gap.title.volume-without-backup": (who: string, n: number) =>
     `${who} ${n === 1 ? "has" : "have"} no backups`,
   "gap.why.volume-without-backup":
@@ -3462,7 +3587,7 @@ export const en = {
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
   "dataBackups.none.data": "This project has no databases or disks",
   "dataBackups.none.why": "Backups cover the data in databases and disks.",
-  "restore.volume.noService": "No service uses this disk",
+  "restore.volume.noService": "Can't tell which service to stop first",
   "restore.volume.checkNew": "You check the files on the new disk",
   "volumeRestore.noSnapshot": "No stored backup of this disk was found.",
   "backups.title": "Backups",
@@ -4593,9 +4718,8 @@ export const en = {
   "db.hide": "Hide",
   "db.inSecret": (secret: string) => `In secret ${secret}`,
   "db.revealFailed": "Couldn't read the secret.",
-  "db.commands": "Commands",
-  "db.command.describe": "The database object",
-  "db.command.shell": "A shell in the database",
+  "db.command.describe": "View with kubectl",
+  "db.command.shell": "Open a shell with kubectl",
   "dbBackups.restorableTo": (at: string) => `Restorable to ${at}`,
   "dbBackups.unknown": "Can't tell how backups stand",
   "dbBackups.first": "Waiting for the first backup",
@@ -4885,7 +5009,8 @@ export const en = {
   "db.restored.keep": (name: string) =>
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
   "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
-  "db.restored.noReaders": (name: string) => `No service reads ${name}.`,
+  "db.restored.noReaders": (name: string, here: string) =>
+    `No service that uses ${name} was found. If you have one, change its connection to ${here}.`,
   "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 
@@ -5457,6 +5582,14 @@ export const en = {
     "Read the replica's events for the reason; a policy may forbid the user it runs as.",
   "sentence.problem.badRequest.fix.toolsLocally": () =>
     "Run kubectl and helm in your own terminal; they use the same kubeconfig as Zeabur.",
+  "sentence.problem.summary.edit.changedSince": (p: P) =>
+    `${p.field} was changed by someone else after you began to edit.`,
+  "sentence.problem.edit.fix.changedSince": () =>
+    "Copy what you want to keep, discard your changes, and edit the object again.",
+  "sentence.problem.summary.delete.replaced": (p: P) =>
+    `${p.name} was deleted in the meantime, and a new one has its name.`,
+  "sentence.problem.delete.fix.replaced": () =>
+    "Close this and check the new one before you delete it.",
   "sentence.problem.summary.publicPort.alreadyPublic": (p: P) =>
     `A Service named ${p.name} already exists.`,
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
@@ -5657,7 +5790,6 @@ export const en = {
   "settings.group.nameAndDelete": "Name and deletion",
   "settings.createdAt": "Created",
   "settings.deleteHint": "A review shows what goes with it before anything is deleted.",
-  "yaml.back": "Back to settings",
   "yaml.rowHint": "View or edit the Kubernetes configuration",
   "yaml.open": "Open YAML",
   "security.label": "Permissions at run time",
@@ -5836,6 +5968,8 @@ export const en = {
   "confirm.servers.useAnother": (service: string, servers: string) =>
     `${service} will run on ${servers} when possible.`,
   "confirm.servers.labels": (labels: string) => `servers labeled ${labels}`,
+  "scaling.unread":
+    "Couldn't read the scaling rules, so the number of replicas can't be changed now.",
   "scaling.title": "By time of day",
   "scaling.none": "For example, more replicas during office hours",
   "scaling.addHours": "Add hours",
@@ -5950,6 +6084,7 @@ export const en = {
   "tasks.resumeTitle": (name: string) => `Resume ${name}`,
   "tasks.settingsHint": "Changes apply from the next run.",
   "tasks.overlapSkips": "A run is still going, and this task is set to skip the new run.",
+  "tasks.runsUnread": "Couldn't check whether the last run has finished.",
   "tasks.replaceStops": (runs: string) =>
     `A run is still going, and this task stops it for a new one: ${runs} stops first.`,
   "confirm.certificateIssuer": (host: string, issuer: string) =>
@@ -6251,6 +6386,7 @@ export const en = {
   "draft.stay": "Stay",
   "draft.leave": "Discard and leave",
   "draft.discard": "Discard",
+  "draft.discardAll": "Discard all",
   "draft.title": (name: string) => `Save changes to ${name}`,
   "project.view": "View",
   "project.viewMap": "Map",

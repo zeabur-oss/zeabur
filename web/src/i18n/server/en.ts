@@ -288,8 +288,6 @@ export const serverEn = {
     `HPA ${p.name ?? ""} cannot read a scaling metric (${p.reason ?? ""}). Check the metric provider and HPA events.`,
   "sentence.gap.unmatched": (p: P) =>
     `Service ${p.name ?? ""} matches no pod or workload template. Check the labels against ${p.selector ?? ""}.`,
-  "sentence.gap.governing": (p: P) =>
-    `StatefulSet ${p.name ?? ""} names a missing Service (${p.backend ?? ""}). Check serviceName and pod DNS records.`,
   "sentence.gap.paused": (p: P) =>
     `Deployment ${p.name ?? ""} is paused and fewer than ${p.desired ?? ""} replicas are updated. Resume when ready to continue.`,
   "sentence.gap.lost": (p: P) =>
@@ -304,6 +302,8 @@ export const serverEn = {
     `Project ${p.namespace ?? ""} has no Pod Security warn label, so Zeabur can't show which services fall short of Strict.`,
   "sentence.gap.storeOpen": (p: P) =>
     `No NetworkPolicy limits incoming connections to ${p.service ?? ""} in ${p.namespace ?? ""}, which holds every project's history.`,
+  "sentence.gap.storePolicy": (p: P) =>
+    `NetworkPolicy ${p.policy ?? ""} in ${p.namespace ?? ""} differs from the default. Check who can connect to ${p.service ?? ""}. To go back to the default, delete the policy, then create it again from this list.`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} is served by ${p.controller ?? ""}, which is no longer maintained.`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
@@ -499,6 +499,8 @@ export const serverEn = {
     `No private address (Service) is named ${p.endpoint ?? ""}.`,
   "sentence.trace.service.portMissing": (p: P) =>
     `Private address ${p.endpoint ?? ""} has no port ${p.port ?? ""}.`,
+  "sentence.trace.service.selectsNone": (p: P) =>
+    `Private address ${p.endpoint ?? ""} sends to no replica.`,
   "sentence.trace.service.selectsOther": (p: P) =>
     `Private address ${p.endpoint ?? ""} sends to other replicas, not ${p.service ?? ""}'s.`,
   "sentence.trace.service.ok": (p: P) =>
@@ -543,6 +545,24 @@ export const serverEn = {
     "A route sends to one port of a private address, by number or name; a port the address doesn't have receives nothing.",
   "sentence.diagnosis.unreachable.fix.backendPortMissing": (p: P) =>
     `Point the route at a port ${p.endpoint ?? ""} has, or add port ${p.port ?? ""} to ${p.endpoint ?? ""}.`,
+  "sentence.diagnosis.unreachable.cause.selectsNone": (p: P) =>
+    `The private address ${p.endpoint ?? ""} leads nowhere, because no replica has the ${items(p.selector).length === 1 ? `label` : `labels`} ${words(items(p.selector))}.`,
+  "sentence.diagnosis.unreachable.why.selectsNone": () =>
+    "A private address sends to the replicas whose labels match its selector.",
+  "sentence.diagnosis.unreachable.fix.selectsNone": (p: P) =>
+    `Make ${p.endpoint ?? ""}'s selector match the labels of ${p.service ?? ""}'s replicas.`,
+  "sentence.diagnosis.unreachable.cause.noGoverning": (p: P) =>
+    `The replicas of ${p.service ?? ""} can't find each other by name, because the private address ${p.endpoint ?? ""} doesn't exist.`,
+  "sentence.diagnosis.unreachable.why.noGoverning": () =>
+    "Each replica of a StatefulSet gets its own name from the Kubernetes Service in its serviceName. The Service has to exist, and its selector has to match the replicas.",
+  "sentence.diagnosis.unreachable.fix.noGoverning": (p: P) =>
+    `Create a Kubernetes Service named ${p.endpoint ?? ""} with clusterIP: None, and make its selector match the labels of ${p.service ?? ""}'s replicas.`,
+  "sentence.diagnosis.unreachable.cause.governingSelectsOther": (p: P) =>
+    `The replicas of ${p.service ?? ""} can't find each other by name, because the private address ${p.endpoint ?? ""} doesn't send to them.`,
+  "sentence.diagnosis.unreachable.why.governingSelectsOther": () =>
+    "Each replica of a StatefulSet gets its own name from the Kubernetes Service in its serviceName. The Service has to exist, and its selector has to match the replicas.",
+  "sentence.diagnosis.unreachable.fix.governingSelectsOther": (p: P) =>
+    `Make ${p.endpoint ?? ""}'s selector match the labels of ${p.service ?? ""}'s replicas.`,
   "sentence.diagnosis.unreachable.cause.selectsOther": (p: P) =>
     `A route to ${p.service ?? ""} sends to ${p.endpoint ?? ""}, which sends to other replicas, not ${p.service ?? ""}'s.`,
   "sentence.diagnosis.unreachable.why.selectsOther": () =>

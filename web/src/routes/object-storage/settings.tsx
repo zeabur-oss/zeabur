@@ -1,4 +1,5 @@
-// An object store's settings on one page: its version, its disk, its YAML, its name and deletion.
+// An object store's settings on one page: its version, its disk, the way to its YAML, its
+// name and deletion.
 import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { useGate } from "@/components/gate"
@@ -10,19 +11,16 @@ import {
   SettingRow,
   SettingRows,
   SettingsGroup,
-  YamlRow,
 } from "@/components/setting-rows"
-import { ObjectYaml } from "@/components/store-detail"
+import { YamlRow } from "@/components/yaml-row"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
-import { storeAddress, type ObjectStorage } from "@/model/object-storage"
+import { storeAddress, storeRef, type ObjectStorage } from "@/model/object-storage"
 import { nameRoot, renamed } from "@/model/rename"
-import type { ServiceMode } from "@/routes/search"
 import {
   DiskGroup,
   EditBar,
   NameAndDeletion,
-  SettingsOrYaml,
   summaryOf,
   useEdits,
   WhyFixed,
@@ -36,26 +34,6 @@ export const storeRenaming = (store: ObjectStorage): Renaming => ({
   action: "changeObjectStorage",
   change: (displayName) => nameRoot(storeAddress(store), displayName),
 })
-
-interface Props {
-  project: string
-  store: ObjectStorage
-  mode?: ServiceMode
-  onMode: (mode?: ServiceMode) => void
-  onDelete: () => void
-}
-
-export function ObjectStorageSettings({ mode, onMode, ...props }: Props) {
-  return (
-    <SettingsOrYaml
-      yaml={mode === "yaml"}
-      onBack={() => onMode()}
-      view={() => <ObjectYaml project={props.project} address={storeAddress(props.store)} />}
-    >
-      <Settings {...props} onYaml={() => onMode("yaml")} />
-    </SettingsOrYaml>
-  )
-}
 
 /** The size and the name as the person edits them, in words and as one draft. */
 function useStoreEdit(project: string, store: ObjectStorage) {
@@ -84,12 +62,15 @@ function useStoreEdit(project: string, store: ObjectStorage) {
   return { value, change, reset, said, plan }
 }
 
-function Settings({
+export function ObjectStorageSettings({
   project,
   store,
-  onYaml,
   onDelete,
-}: Pick<Props, "project" | "store" | "onDelete"> & { onYaml: () => void }) {
+}: {
+  project: string
+  store: ObjectStorage
+  onDelete: () => void
+}) {
   const t = useT()
   const gate = useGate(project, "changeObjectStorage")
   const renaming = storeRenaming(store)
@@ -97,36 +78,38 @@ function Settings({
   const planner = useDraftPlanner(project, reset)
   return (
     <ReadOnlySettings value={!!renaming.tool || !gate.open}>
-      <WhyFixed tool={renaming.tool} gate={gate} />
-      <Version project={project} store={store} />
-      <DiskGroup
-        project={project}
-        owned={store}
-        label={t("disk.size")}
-        value={value.storage}
-        onChange={(storage) => change({ storage })}
-      />
-      <SettingsGroup title={t("settings.group.advanced")}>
-        <YamlRow onOpen={onYaml} />
-      </SettingsGroup>
-      <NameAndDeletion
-        renaming={renaming}
-        createdAt={store.createdAt}
-        name={value.name}
-        onName={(name) => change({ name })}
-        remove={{ label: t("s3.delete"), hint: t("settings.deleteHint"), onDelete }}
-      />
-      <EditBar
-        said={said}
-        onDiscard={reset}
-        onReview={() =>
-          planner.ask(plan(), {
-            title: t("draft.title", store.name),
-            summary: summaryOf(t, said),
-          })
-        }
-      />
-      {planner.dialog}
+      <div className="flex min-w-0 flex-col gap-8">
+        <WhyFixed tool={renaming.tool} gate={gate} />
+        <Version project={project} store={store} />
+        <DiskGroup
+          project={project}
+          owned={store}
+          label={t("disk.size")}
+          value={value.storage}
+          onChange={(storage) => change({ storage })}
+        />
+        <SettingsGroup title={t("settings.group.advanced")}>
+          <YamlRow project={project} root={storeRef(store)} />
+        </SettingsGroup>
+        <NameAndDeletion
+          renaming={renaming}
+          createdAt={store.createdAt}
+          name={value.name}
+          onName={(name) => change({ name })}
+          remove={{ label: t("s3.delete"), hint: t("settings.deleteHint"), onDelete }}
+        />
+        <EditBar
+          said={said}
+          onDiscard={reset}
+          onReview={() =>
+            planner.ask(plan(), {
+              title: t("draft.title", store.name),
+              summary: summaryOf(t, said),
+            })
+          }
+        />
+        {planner.dialog}
+      </div>
     </ReadOnlySettings>
   )
 }

@@ -5,10 +5,10 @@ use std::time::Duration;
 use axum::Router;
 use axum::http::StatusCode;
 use kube::Client;
-use serde_json::Value;
+use serde_json::{Value, json};
 use zeabur_test_support::wait::until;
 
-use crate::common::send;
+use crate::common::{apply_body, send};
 
 /// Reads `uri` as the person until `done` holds of its answer.
 pub(crate) async fn answered(
@@ -47,4 +47,35 @@ pub(crate) async fn served(admin: &Client, group: &str, plural: &str) {
         },
     )
     .await;
+}
+
+/// Plans and applies `changes` for `project`, both answered `200`; the plan that applied.
+///
+/// A controller can write a status between the plan and its apply. The plan is then stale and the
+/// apply answers `409`, so the changes are planned again, as a person does.
+pub(crate) async fn planned_and_applied(app: &Router, project: &str, changes: Value) -> Value {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let (status, planned) = send(
+            app,
+            "POST",
+            &format!("/api/v1/projects/{project}/plan"),
+            Some(&json!({"changes": changes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let (status, applied) = send(
+            app,
+            "POST",
+            &format!("/api/v1/projects/{project}/apply"),
+            Some(&apply_body(&changes, &planned)),
+        )
+        .await;
+        if status == StatusCode::CONFLICT && tries < 5 {
+            continue;
+        }
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        return planned;
+    }
 }

@@ -12,7 +12,7 @@
 //! Each piece names the field it was read from. A connection read from a variable's value
 //! ([`crate::connections()`]) is not evidence of use: [`Evidence`] has no place for one.
 
-use k8s_openapi::api::core::v1::Service as KubeService;
+use k8s_openapi::api::core::v1::{PersistentVolumeClaim, PodSpec, Service as KubeService};
 use zeabur_model::{LocalObjectRef, ObjectReference, Relation, RelationKind, WorkloadRef};
 
 use crate::attribution::{relations_of, selects, spec_references};
@@ -83,7 +83,11 @@ pub fn evidence(snapshot: &Snapshot) -> Evidence {
         let declared = pod
             .spec
             .as_ref()
-            .map_or_else(Vec::new, |spec| spec_references(spec, "spec"))
+            .map_or_else(Vec::new, |spec| {
+                let mut references = spec_references(spec, "spec");
+                references.extend(ephemeral_claims(name, spec));
+                references
+            })
             .into_iter()
             .map(|(object, kind, path)| (object, kind, ObjectReference::field("Pod", name, path)));
         let selected = snapshot
@@ -117,6 +121,27 @@ pub fn evidence(snapshot: &Snapshot) -> Evidence {
         );
     }
     Evidence { relations, pods }
+}
+
+/// The claims Kubernetes makes for the generic ephemeral volumes of pod `pod`, named
+/// `<pod>-<volume>` [k8s-ephemeral].
+///
+/// [k8s-ephemeral]: https://kubernetes.io/docs/concepts/storage/ephemeral-volumes/#persistentvolumeclaim-naming
+fn ephemeral_claims(
+    pod: &str,
+    spec: &PodSpec,
+) -> impl Iterator<Item = (LocalObjectRef, RelationKind, String)> {
+    spec.volumes
+        .iter()
+        .flatten()
+        .filter(|volume| volume.ephemeral.is_some())
+        .map(move |volume| {
+            (
+                LocalObjectRef::of::<PersistentVolumeClaim>(&format!("{pod}-{}", volume.name)),
+                RelationKind::Volume,
+                format!("spec.volumes[name={}].ephemeral", volume.name),
+            )
+        })
 }
 
 impl Evidence {

@@ -459,6 +459,7 @@ fn deleted(resource: &str, name: String) -> Change {
         },
         name,
         resource_version: None,
+        uid: None,
         owned: false,
         with: None,
     }

@@ -24,6 +24,7 @@
 // https://www.dragonflydb.io/docs/managing-dragonfly/backups
 import type { Schemas } from "@/api/client"
 import type { ObjectAddress } from "@/api/queries"
+import type { Ref } from "@/lib/objects"
 import { rules } from "@/api/rules"
 import { parseQuantity } from "@/lib/amount"
 import { getExportDatabaseUrl } from "@/api/zeabur"
@@ -33,7 +34,7 @@ import type { Translate } from "@/i18n"
 import { type BackupTime, newTime, timeWords } from "@/lib/backup-time"
 import { fits, textProblem } from "@/model/rules"
 import { AWS_KEYS, needsKeys, type S3Target } from "@/model/s3-destinations"
-import type { Event } from "@/model/service"
+import { asRegarding } from "@/model/service"
 import { joinWords } from "@/lib/shell-words"
 import { unreadAsWhole } from "@/lib/status"
 
@@ -679,6 +680,12 @@ export function databaseAddress(database: Database): ObjectAddress {
   }
 }
 
+export const databaseRef = ({ apiGroup, kind, name }: Database): Ref => ({
+  group: apiGroup,
+  kind,
+  name,
+})
+
 /** The tool an export runs in the primary; Dragonfly has none. */
 export const exportTool: Partial<Record<Engine, string>> = {
   postgresql: "pg_dump",
@@ -751,17 +758,12 @@ export function shellCommand(database: Database): string[] {
   }
 }
 
-/** Events about the database's object, its members and their volumes. */
-export function eventsOf(events: Event[], database: Database): Event[] {
-  const pods = new Set(database.pods.map((p) => p.name))
-  const claims = new Set(database.claims)
-  return events.filter(({ regarding: r }) => {
-    if (!r?.name) return false
-    if (r.kind === database.kind) return r.name === database.name
-    if (r.kind === "Pod") return pods.has(r.name)
-    return r.kind === "PersistentVolumeClaim" && claims.has(r.name)
-  })
-}
+/** What the events of a database are about: its object, its members and their volumes. */
+export const databaseEventObjects = (database: Database): string[] => [
+  `${database.kind}/${database.name}`,
+  ...asRegarding("Pod", database.pods),
+  ...database.claims.map((claim) => `PersistentVolumeClaim/${claim}`),
+]
 
 /** kubectl commands for the tools terminal: the object, and a shell in the database. */
 export function commands(project: string, database: Database) {

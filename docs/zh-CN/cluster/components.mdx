@@ -177,13 +177,7 @@ spec:
 
 把 `10.0.0.0/8` 换成你的负载均衡器地址。RKE2 上把 `metadata.name` 改为 `rke2-traefik`，保存为 `/var/lib/rancher/rke2/server/manifests/rke2-traefik-config.yaml`。chart 有哪些值，请查看 chart 自己的文档。RKE2 的 chart 都在 [RKE2 charts 仓库](https://github.com/rancher/rke2-charts/tree/main/charts)。
 
-要撤销，先删除这个文件，再删除对象（RKE2 上是 `rke2-traefik`）。只删除文件不会删除集群中的对象：
-
-```sh
-kubectl delete helmchartconfig traefik -n kube-system
-```
-
-随后 helm-controller 会用发行版原本的值重新升级 chart。
+要复原这项设置，从文件的 `valuesContent` 中移除这几行再保存。集群会重新应用这个文件，helm-controller 随后升级 Chart，不再带这项设置。文件里的其他设置都会保留。
 
 ## 解除封禁
 
@@ -213,15 +207,15 @@ Zeabur 开源版从 `https://oss-catalog.zeabur.com/v3/` 下载 Zeabur Catalog�
 
 集群无法访问互联网时，自行通过 HTTPS 提供一份目录：
 
-1. 从 [Zeabur Catalog 的发布版本](https://github.com/zeabur-oss/catalog/releases)下载 `api-v1.tar.gz` 并解压，里面是 `v1` 文件夹。
-2. 用任意 Web 服务器提供包含 `v1` 的文件夹，使用 HTTPS，且集群要信任服务器的证书。使用私有 CA 时，参见[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
+1. 从 [Zeabur Catalog 的发布版本](https://github.com/zeabur-oss/catalog/releases)下载 `api-v3.tar.gz` 并解压，里面是 `v3` 文件夹。
+2. 用任意 Web 服务器提供包含 `v3` 的文件夹，使用 HTTPS，且集群要信任服务器的证书。使用私有 CA 时，参见[信任私有 CA](../install/existing-cluster.mdx#信任私有-ca)。
 3. 让 Zeabur 开源版改从镜像下载：
 
    ```sh
    helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
      --version <版本> \
      --namespace zeabur --reset-then-reuse-values \
-     --set catalog.url=https://catalog.example.internal/v1/
+     --set catalog.url=https://catalog.example.internal/v3/
    ```
 
 地址必须以 `https://` 开头。目录只说明要安装哪些 Chart 和镜像，helm-controller 和节点仍会从原来的镜像仓库拉取，所以这些也需要准备镜像。

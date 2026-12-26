@@ -74,8 +74,8 @@ mod tests {
     use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
     use zeabur_test_support::wait::until;
 
-    use crate::common::{app, apply_body, plan_and_apply, planned_and_applied, send};
-    use crate::waits::answered;
+    use crate::common::{app, apply_body, plan_and_apply, send};
+    use crate::waits::{answered, planned_and_applied};
 
     const SECRET_VALUE: &str = "s3cr3t-value-that-must-not-leak";
 

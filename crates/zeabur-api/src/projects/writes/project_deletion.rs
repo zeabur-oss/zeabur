@@ -21,6 +21,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeSpec, Pod};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef};
 use zeabur_modules::databases::PROVIDERS;
+use zeabur_modules::velero::holds::Holds;
 use zeabur_modules::{Reading, k8up, velero};
 use zeabur_plan::json::read_at;
 use zeabur_plan::terminal::{self as plans, ToolsScope};
@@ -314,8 +315,8 @@ fn database_backups(databases: &[zeabur_modules::databases::Database]) -> Vec<Pr
 /// The project's backups that a store holds: a database's ([`Backups::stored`]), once per store
 /// it may be in (none when no store could be read, so an unread store never counts as kept
 /// outside); a volume's, from K8up's `Snapshot`s, once per claim and endpoint, also when its
-/// schedule is gone ([`k8up::stored`]); the project's own, from every Velero `Backup` that covers
-/// it ([`velero::stored`]). When none does, also whether one that does not read may. A refused
+/// schedule is gone ([`k8up::stored`]); the project's own, from every Velero `Backup` that holds
+/// it ([`velero::stored`]). When none does, also whether one may that Zeabur can't tell. A refused
 /// read leaves its backups out, and its right is named in `unreadable`.
 ///
 /// [`Backups::stored`]: zeabur_modules::databases::Backups::stored
@@ -369,15 +370,14 @@ async fn backups(
         .map_err(|e| ApiError::from(e.into_problem("Velero backups")))?;
     match velero {
         Reading::Objects(backups) => {
-            let mut unread = Vec::new();
-            if velero::stored(project, &backups, &mut unread) {
+            let held = velero::stored(project, &backups);
+            project_backup_unknown = held == Holds::Unclear;
+            if held == Holds::Yes {
                 out.push(ProjectBackup {
                     kind: BackupKind::Project,
                     name: project.to_owned(),
                     store: BackupStore::Unknown,
                 });
-            } else {
-                project_backup_unknown = !unread.is_empty();
             }
         }
         Reading::NotInstalled(_) => {}

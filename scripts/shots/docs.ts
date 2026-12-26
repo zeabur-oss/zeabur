@@ -721,6 +721,24 @@ test("terminal-no-shell", async ({ page, shot }) => {
   await shot({ clip: "#dock" })
 })
 // YAML objects (docs/zh-TW/configure/objects-yaml.mdx).
+test("objects-map", async ({ page, shot }) => {
+  await page.goto("/projects/shop/objects?of=apps/Deployment/api", { waitUntil: "networkidle" })
+  await expect(page.locator("main svg path").first()).toBeAttached()
+  await shot({ clip: "main" })
+})
+test("objects-edit", async ({ page, shot }) => {
+  const object = "apps/v1/deployments/api"
+  await page.goto(`/projects/shop/objects?of=apps/Deployment/api&object=${object}`, {
+    waitUntil: "networkidle",
+  })
+  await page.locator('.cm-content :text("replicas")').first().click()
+  await page.keyboard.press("End")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("minReadySecond: 5")
+  await page.keyboard.press("Escape")
+  await expect(page.locator(".cm-mark-fail").first()).toBeVisible()
+  await shot({ clip: "main" })
+})
 test("objects-create", async ({ page, shot }) => {
   await page.goto("/projects/shop/create/yaml", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
@@ -857,10 +875,11 @@ test.describe(() => {
 })
 // External Secrets (docs/zh-TW/cluster/external-secrets.mdx): the demo's ExternalSecret `db`, synced from OpenBao.
 test("external-secret-synced", async ({ page, shot }) => {
-  await page.goto("/projects/shop/objects", { waitUntil: "networkidle" })
-  await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('main input[type="search"], main input').fill("external")
-  await page.locator('main button[class*="h-8.5"]').nth(0).click()
+  const secret = "external-secrets.io/v1/externalsecrets/db"
+  await page.goto(`/projects/shop/objects?object=${secret}`, { waitUntil: "networkidle" })
+  await expect(page.locator(".cm-content")).toBeVisible()
+  await page.locator('main button[aria-haspopup="menu"]').last().click()
+  await page.locator('[role="menuitem"]').first().click()
   await expect(page.locator('[role="dialog"]')).toBeVisible()
   await shot({ clip: '[role="dialog"]' })
 })

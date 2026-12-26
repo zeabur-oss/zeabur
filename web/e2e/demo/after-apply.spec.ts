@@ -17,6 +17,15 @@ function gate() {
   return { opened, open }
 }
 
+/** The upload form opens only where images can be built, and the demo cluster has no builder. */
+const canBuild = (page: Page) =>
+  page.route("**/api/v1/cluster/capabilities", async (route) => {
+    const response = await route.fetch()
+    const body = (await response.json()) as Schemas.CapabilityList
+    const items = body.items.map((c) => (c.name === "image-updates" ? { ...c, existing: true } : c))
+    await route.fulfill({ response, json: { ...body, items } })
+  })
+
 const replicasOf = (page: Page) =>
   page.getByRole("region", { name: "Replicas and resources" }).getByRole("textbox", {
     name: "Replicas",
@@ -102,12 +111,7 @@ test("a change whose answer was lost is said to be unknown until a new plan tell
 test("the folder goes up when its plan is confirmed after the person left the form", async ({
   page,
 }) => {
-  await page.route("**/api/v1/cluster/capabilities", async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as Schemas.CapabilityList
-    const items = body.items.map((c) => (c.name === "image-updates" ? { ...c, existing: true } : c))
-    await route.fulfill({ response, json: { ...body, items } })
-  })
+  await canBuild(page)
   const { opened, open } = gate()
   let request = ""
   await page.route(plans, async (route) => {
@@ -157,4 +161,45 @@ test("the folder goes up when its plan is confirmed after the person left the fo
   await review.getByRole("button", { name: "Create", exact: true }).click()
   await sent
   await expect(page).toHaveURL(/\/projects\/shop$/)
+})
+
+test("the archive chosen last is the one the form keeps, however long an earlier one takes", async ({
+  page,
+}) => {
+  await canBuild(page)
+  await page.goto("/projects/shop/create/upload")
+  const form = page.getByRole("main")
+  const slow = zipSync({ "a.txt": strToU8("a"), "b.txt": strToU8("b") })
+  const quick = zipSync({ "c.txt": strToU8("c") })
+  // `slow.zip` can be read only once the page gets `read-slow`.
+  await form.getByRole("group", { name: "Folder to upload" }).evaluate(
+    (zone, archives) => {
+      for (const [name, bytes] of archives) {
+        const file = new File([new Uint8Array(bytes)], name)
+        const entry = {
+          name,
+          isFile: true,
+          isDirectory: false,
+          file: (read: (file: File) => void) =>
+            name === "slow.zip"
+              ? window.addEventListener("read-slow", () => read(file))
+              : read(file),
+        }
+        const drop = new Event("drop", { bubbles: true, cancelable: true })
+        const dataTransfer = { items: [{ webkitGetAsEntry: () => entry }] }
+        zone.dispatchEvent(Object.assign(drop, { dataTransfer }))
+      }
+    },
+    [
+      ["slow.zip", [...slow]],
+      ["quick.zip", [...quick]],
+    ] satisfies [string, number[]][],
+  )
+  await expect(form).toContainText("1 file")
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event("read-slow"))
+    await new Promise((resolve) => setTimeout(resolve, 500))
+  })
+  await expect(form).toContainText("1 file")
+  await expect(form).not.toContainText("2 files")
 })

@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: queue
+  uid: u-queue
+  namespace: demo
+spec:
+  replicas: 3
+  serviceName: queue-peers
+  selector:
+    matchLabels: {app: queue}
+  template:
+    metadata:
+      labels: {app: queue}
+    spec:
+      containers:
+        - name: queue
+          image: rabbitmq:4
+status:
+  replicas: 3
+  readyReplicas: 3
+  availableReplicas: 3
+  updatedReplicas: 3
+  currentReplicas: 3
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: queue-0
+  namespace: demo
+  labels: {app: queue}
+  ownerReferences:
+    - {apiVersion: apps/v1, kind: StatefulSet, name: queue, uid: u-queue, controller: true}
+status:
+  phase: Running
+  conditions:
+    - {type: Ready, status: "True", lastTransitionTime: "2026-10-15T10:00:00Z"}

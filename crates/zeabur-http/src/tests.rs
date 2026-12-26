@@ -11,6 +11,20 @@ use tokio::net::TcpListener;
 use super::*;
 
 #[test]
+fn a_message_names_an_address_by_its_scheme_host_and_path() {
+    for (url, expected) in [
+        (
+            "https://me:word@cdn.test:8443/a@b/c?signature=abc#part",
+            "https://cdn.test:8443/a@b/c",
+        ),
+        ("https://cdn.test?signature=abc", "https://cdn.test"),
+        ("/a?signature=abc", "/a"),
+    ] {
+        assert_eq!(named(url), expected);
+    }
+}
+
+#[test]
 fn the_server_never_reaches_its_own_host_or_the_metadata_service() {
     for refused in [
         "127.0.0.1",

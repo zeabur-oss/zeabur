@@ -3,7 +3,6 @@
 import { Link } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Check } from "@/components/add/check"
 import {
@@ -22,11 +21,6 @@ import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
 import { hostPlaceholder } from "@/model/image-service"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
@@ -164,23 +158,6 @@ export function CreateForm({
       ) : null}
       {deployment.dialog}
     </form>
-  )
-}
-
-/** "More settings", open while one of its fields is `refused`. */
-export function FoldedFields({ refused, children }: { refused: boolean; children: ReactNode }) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  return (
-    <Collapsible open={open || refused} onOpenChange={setOpen}>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("add.more")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="flex flex-col gap-5 pt-4">{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
   )
 }
 

@@ -26,6 +26,7 @@ use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
+use crate::kind_schema::{self, GroupVersionKind, KindSchema};
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
@@ -535,6 +536,12 @@ impl Cluster for UserClient {
     fn version(&self) -> Answer<'_, String> {
         bounded(self.deadline, async move {
             Ok(self.kube().apiserver_version().await?.git_version)
+        })
+    }
+
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>> {
+        bounded(self.deadline, async move {
+            kind_schema::read(self.kube(), kind).await
         })
     }
 

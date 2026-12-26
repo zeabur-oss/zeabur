@@ -296,17 +296,23 @@ function Others({ names, known }: { names: string[]; known: boolean }) {
 const only = (effects: Schemas.DrainEffect[], wanted: Schemas.DrainEffect["type"]) =>
   effects.length > 0 && effects.every(({ type }) => type === wanted)
 
+function heldText(t: Translate, effect: Extract<Schemas.DrainEffect, { type: "held" }>): string {
+  if (effect.disruptionsAllowed > 0) return t("maint.effect.turns", effect.disruptionsAllowed)
+  return t(effect.onlyHere ? "maint.effect.heldAlone" : "maint.effect.held")
+}
+
 function effectText(t: Translate, node: string, effect: Schemas.DrainEffect): string {
   switch (effect.type) {
     case "localVolume":
       return t("maint.effect.localVolume", effect.claim, node)
     case "noOtherNode":
       return t("maint.effect.noOtherNode")
+    case "refused":
+      return t("maint.effect.refused", effect.budgets)
     case "notChecked":
       return t("maint.effect.notChecked")
     case "held":
-      if (effect.disruptionsAllowed > 0) return t("maint.effect.turns", effect.disruptionsAllowed)
-      return t(effect.onlyHere ? "maint.effect.heldAlone" : "maint.effect.held")
+      return heldText(t, effect)
     case "unmanaged":
       return t("maint.effect.unmanaged")
     case "interrupted":

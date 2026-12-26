@@ -58,6 +58,8 @@ struct Inner {
 pub struct Recorded {
     /// How many refreshes were answered with tokens.
     pub refreshes: usize,
+    /// How many refreshes were asked for, whatever the answer.
+    pub refresh_attempts: usize,
     /// Refresh tokens revoked through the revocation endpoint.
     pub revocations: Vec<String>,
     /// Lifetime of everyday access tokens, in seconds.
@@ -67,6 +69,8 @@ pub struct Recorded {
     pub refresh_expires_in: Option<i64>,
     /// Whether the token endpoint fails with `503`.
     pub down: bool,
+    /// When set, the token endpoint answers with this status and OAuth error code.
+    pub refuse: Option<(StatusCode, &'static str)>,
     /// When set, the token endpoint holds the answer to each refresh: see [`Hold`].
     pub hold: Option<Hold>,
 }
@@ -223,7 +227,11 @@ async fn token(State(shared): State<Shared>, headers: HeaderMap, body: String) -
     let refresh = form_urlencoded::parse(body.as_bytes())
         .any(|(name, value)| name == "grant_type" && value == "refresh_token");
     let hold = refresh
-        .then(|| shared.state.lock().unwrap().recorded.hold.clone())
+        .then(|| {
+            let recorded = &mut shared.state.lock().unwrap().recorded;
+            recorded.refresh_attempts += 1;
+            recorded.hold.clone()
+        })
         .flatten();
     let response = answer(&shared, &headers, &body);
     if let Some(hold) = hold {
@@ -244,6 +252,9 @@ fn answer(shared: &Shared, headers: &HeaderMap, body: &str) -> Response {
     let Inner { books, recorded } = &mut *inner;
     if recorded.down {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    if let Some((status, error)) = recorded.refuse {
+        return oauth_error(status, error);
     }
     let param = |name: &str| params.get(name).cloned().unwrap_or_default();
     match param("grant_type").as_str() {

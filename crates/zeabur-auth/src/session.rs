@@ -13,9 +13,12 @@
 //!   two concurrent renewals of one session would end it: each session has its own async lock, and
 //!   a request that waited on it finds the token already renewed. The renewal runs on a task of its
 //!   own, so a caller that goes away (a closed connection, a timeout) cannot stop it after the
-//!   issuer rotated the refresh token and before the new one is stored. An issuer that refuses
-//!   (`invalid_grant`: revoked, expired, user disabled) ends the session; an issuer that cannot be
-//!   reached does not, while the current token lasts.
+//!   issuer rotated the refresh token and before the new one is stored. Only `invalid_grant`
+//!   (revoked, expired, user disabled) ends the session ([rfc6749] §5.2). After any other failure
+//!   the session goes on with what is left of its token, the requests that waited do not ask again,
+//!   and the next renewal waits five seconds.
+//! - **A session that ends during its renewal is over**: the request that waited is signed out, and
+//!   the new refresh token is revoked.
 //! - **Idle and absolute limits** ([`Limits`]): a session unused for `idle`, or older than
 //!   `absolute`, is over, whatever its tokens say [owasp-session]. Zeabur Identity says how long
 //!   its refresh token lasts unused (`refresh_expires_in`: shorter for admin accounts on a shared
@@ -35,10 +38,12 @@
 //! # References
 //!
 //! - [owasp-session] OWASP Foundation, "Session Management Cheat Sheet," OWASP Cheat Sheet Series. <https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html>
+//! - [rfc6749] D. Hardt, Ed., "The OAuth 2.0 Authorization Framework," RFC 6749, IETF, Oct. 2012. <https://www.rfc-editor.org/rfc/rfc6749>
 //! - [rfc9700] T. Lodderstedt, J. Bradley, A. Labunets and D. Fett, "Best Current Practice for
 //!   OAuth 2.0 Security," RFC 9700, IETF, Jan. 2025. <https://www.rfc-editor.org/rfc/rfc9700>
 //!
 //! [owasp-session]: https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+//! [rfc6749]: https://www.rfc-editor.org/rfc/rfc6749
 //! [rfc9700]: https://www.rfc-editor.org/rfc/rfc9700
 
 use std::collections::HashMap;
@@ -48,7 +53,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use secrecy::SecretString;
 use zeabur_core::crypto::{RandomError, equal, random_token, sha256};
 
-use crate::client::{AuthError, OAuthClient};
+use crate::client::{AuthError, OAuthClient, TokenSet};
 
 /// The time now, in seconds since the epoch.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -82,6 +87,10 @@ impl Default for Limits {
         }
     }
 }
+
+/// How long after a failed renewal the next one waits, in seconds. Requests in between use what is
+/// left of the token.
+const RETRY_PAUSE: i64 = 5;
 
 /// Who a request comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,7 +131,7 @@ pub enum Lookup<T> {
     Active(Credentials<T>),
     /// No such session, or it is over.
     SignedOut,
-    /// The access token expired and the issuer could not be reached to renew it.
+    /// The access token expired and the issuer did not renew it.
     IssuerUnavailable,
 }
 
@@ -147,6 +156,8 @@ struct State<T> {
     idle: i64,
     base: Bound<T>,
     refresh: Option<SecretString>,
+    /// No renewal before this time: the last one failed.
+    retry_at: i64,
 }
 
 struct Entry<T> {
@@ -216,7 +227,7 @@ impl<T: Clone + Send + Sync + 'static> Sessions<T> {
 
     /// Starts a session for `username`; returns the identifier for the cookie. `value` is what
     /// [`Bind`] made of the access token, which expires in `expires_in` seconds. The other
-    /// arguments come from the same [`TokenSet`](crate::client::TokenSet).
+    /// arguments come from the same [`TokenSet`].
     ///
     /// # Errors
     ///
@@ -245,6 +256,7 @@ impl<T: Clone + Send + Sync + 'static> Sessions<T> {
                 idle: self.idle(refresh_expires_in),
                 base,
                 refresh,
+                retry_at: now,
             }),
             renewing: tokio::sync::Mutex::new(()),
             signed_out: tokio::sync::watch::channel(false).0,
@@ -272,29 +284,23 @@ impl<T: Clone + Send + Sync + 'static> Sessions<T> {
         self.entries().remove(&entry.hash);
     }
 
-    fn credentials(entry: &Entry<T>, now: i64, activity: Activity) -> Credentials<T> {
-        let mut state = entry.state();
-        if activity == Activity::Person {
-            state.last_seen = now;
-        }
-        Credentials {
-            username: state.username.clone(),
-            base: state.base.clone(),
-            signed_out: entry.signed_out.subscribe(),
-        }
+    /// Whether the session is in the store and within its limits.
+    fn live(&self, entry: &Entry<T>, now: i64) -> bool {
+        self.entries().contains_key(&entry.hash) && !self.over(entry, now)
     }
 
-    /// Whether the session's token is far enough from its expiry to use without renewal.
-    fn fresh(&self, entry: &Entry<T>, now: i64) -> bool {
-        now < entry
-            .state()
-            .base
-            .expires_at
-            .saturating_sub(self.limits.refresh_margin)
+    /// Whether to renew the session's token now: it is about to expire, and no renewal failed a
+    /// moment ago.
+    fn due(&self, entry: &Entry<T>, now: i64) -> bool {
+        let (expires_at, retry_at) = {
+            let state = entry.state();
+            (state.base.expires_at, state.retry_at)
+        };
+        now >= expires_at.saturating_sub(self.limits.refresh_margin) && now >= retry_at
     }
 
     /// The session `id` names, its token renewed when it is about to expire. A request of the
-    /// person's ([`Activity::Person`]) counts as use.
+    /// person's ([`Activity::Person`]) counts as use from when it arrives.
     pub async fn current(self: &Arc<Self>, id: &str, activity: Activity) -> Lookup<T> {
         let Some(entry) = self.find(id) else {
             return Lookup::SignedOut;
@@ -304,70 +310,102 @@ impl<T: Clone + Send + Sync + 'static> Sessions<T> {
             self.end(&entry);
             return Lookup::SignedOut;
         }
-        if self.fresh(&entry, now) {
-            return Lookup::Active(Self::credentials(&entry, now, activity));
+        if activity == Activity::Person {
+            entry.state().last_seen = now;
         }
-        let sessions = Arc::clone(self);
-        // An error only when the renewal panicked.
-        tokio::spawn(async move { sessions.renew(&entry, activity).await })
-            .await
-            .unwrap_or(Lookup::IssuerUnavailable)
+        if self.due(&entry, now) {
+            let (sessions, renewing) = (Arc::clone(self), Arc::clone(&entry));
+            let renewal = tokio::spawn(async move { sessions.renew(&renewing).await });
+            if let Err(error) = renewal.await {
+                tracing::error!(event = "session.renew", %error, "the renewal stopped");
+            }
+        }
+        self.outcome(&entry)
     }
 
-    /// Renews the token of `entry`, one renewal at a time.
-    async fn renew(&self, entry: &Entry<T>, activity: Activity) -> Lookup<T> {
+    /// What the session gives a request now. It is read after any wait for a renewal, during
+    /// which the session may have ended.
+    fn outcome(&self, entry: &Entry<T>) -> Lookup<T> {
+        let now = self.now();
+        if !self.live(entry, now) {
+            self.end(entry);
+            return Lookup::SignedOut;
+        }
+        let (credentials, renewable) = {
+            let state = entry.state();
+            let credentials = Credentials {
+                username: state.username.clone(),
+                base: state.base.clone(),
+                signed_out: entry.signed_out.subscribe(),
+            };
+            (credentials, state.refresh.is_some())
+        };
+        if now < credentials.base.expires_at {
+            Lookup::Active(credentials)
+        } else if renewable {
+            Lookup::IssuerUnavailable
+        } else {
+            self.end(entry);
+            Lookup::SignedOut
+        }
+    }
+
+    /// Renews the token of `entry`, one renewal at a time. The requests that waited find its
+    /// result in the session, a failure too.
+    async fn renew(&self, entry: &Entry<T>) {
         let _renewing = entry.renewing.lock().await;
         let now = self.now();
-        // Another request renewed it while this one waited.
-        if self.fresh(entry, now) {
-            return Lookup::Active(Self::credentials(entry, now, activity));
+        if !self.live(entry, now) || !self.due(entry, now) {
+            return;
         }
-        let (refresh, expires_at) = {
-            let state = entry.state();
-            (state.refresh.clone(), state.base.expires_at)
-        };
-        let still_valid = now < expires_at;
-        let Some(refresh) = refresh else {
-            return if still_valid {
-                Lookup::Active(Self::credentials(entry, now, activity))
-            } else {
-                self.end(entry);
-                Lookup::SignedOut
-            };
+        let Some(refresh) = entry.state().refresh.clone() else {
+            return;
         };
         match self.oauth.refresh(&refresh).await {
-            Ok(tokens) => match self.bound(tokens.access_token, tokens.expires_in) {
-                Ok(base) => {
+            Ok(tokens) => self.keep(entry, tokens).await,
+            // RFC 6749 §5.2: the refresh token is invalid, expired or revoked. Every other error
+            // is about the request, the client or the issuer.
+            Err(AuthError::Refused { error, .. }) if error == "invalid_grant" => {
+                tracing::info!(event = "session.renew", %error, "the issuer ended the session");
+                self.end(entry);
+            }
+            Err(error) => {
+                tracing::warn!(event = "session.renew", %error, "cannot renew the token");
+                entry.state().retry_at = self.now().saturating_add(RETRY_PAUSE);
+            }
+        }
+    }
+
+    /// Keeps the renewed `tokens` in the session. When the session ended meanwhile, nobody else
+    /// knows the new refresh token, so it is revoked here.
+    async fn keep(&self, entry: &Entry<T>, tokens: TokenSet) {
+        let mut refresh = tokens.refresh_token;
+        match self.bound(tokens.access_token, tokens.expires_in) {
+            Ok(base) => {
+                let now = self.now();
+                // `end_session` removes the entry before it takes the refresh token. Under this
+                // lock, either it takes the new one or this sees that the session is over.
+                let entries = self.entries();
+                if entries.contains_key(&entry.hash) && !self.over(entry, now) {
                     let mut state = entry.state();
                     state.base = base;
                     state.idle = self.idle(tokens.refresh_expires_in);
                     // RFC 6749 §6: the issuer may keep the refresh token; Zeabur Identity rotates
                     // it.
-                    if let Some(next) = tokens.refresh_token {
+                    if let Some(next) = refresh.take() {
                         state.refresh = Some(next);
                     }
-                    drop(state);
-                    Lookup::Active(Self::credentials(entry, self.now(), activity))
                 }
-                Err(error) => {
-                    tracing::warn!(event = "session.renew", %error, "cannot use the renewed token");
-                    self.end(entry);
-                    Lookup::SignedOut
-                }
-            },
-            Err(error @ AuthError::Refused { .. }) => {
-                tracing::info!(event = "session.renew", %error, "the issuer ended the session");
+            }
+            Err(error) => {
+                tracing::warn!(event = "session.renew", %error, "cannot use the renewed token");
                 self.end(entry);
-                Lookup::SignedOut
             }
-            Err(error @ (AuthError::Unreachable(_) | AuthError::Invalid(_))) => {
-                tracing::warn!(event = "session.renew", %error, "cannot renew the token");
-                if still_valid {
-                    Lookup::Active(Self::credentials(entry, now, activity))
-                } else {
-                    Lookup::IssuerUnavailable
-                }
-            }
+        }
+        if let Some(refresh) = refresh
+            && let Err(error) = self.oauth.revoke(&refresh).await
+        {
+            tracing::warn!(event = "auth.revoke", %error, "cannot revoke the refresh token");
         }
     }
 
@@ -394,10 +432,11 @@ mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
     use std::time::Duration;
 
+    use http::StatusCode;
     use secrecy::ExposeSecret as _;
 
     use super::*;
-    use crate::client::{ClientConfig, ExtraRoots, TokenSet};
+    use crate::client::{ClientConfig, ExtraRoots};
     use crate::flow::Pending;
     use crate::testing::{CLIENT_ID, CLIENT_SECRET, FakeIssuer};
     use crate::url::BaseUrl;
@@ -632,7 +671,126 @@ mod tests {
             Lookup::IssuerUnavailable
         ));
         rig.issuer.with(|r| r.down = false);
+        rig.advance(RETRY_PAUSE);
         assert!(rig.base(&id).await.is_some());
+    }
+
+    /// RFC 6749 §5.2: `invalid_grant` alone says that the refresh token is no longer good.
+    #[tokio::test]
+    async fn only_invalid_grant_ends_the_session() {
+        for (status, error) in [
+            (StatusCode::TOO_MANY_REQUESTS, "slow_down"),
+            (StatusCode::BAD_REQUEST, "invalid_request"),
+            (StatusCode::UNAUTHORIZED, "invalid_client"),
+        ] {
+            let rig = Rig::new(Limits::default()).await;
+            let id = rig.sign_in("alice").await;
+            rig.issuer.with(|r| r.refuse = Some((status, error)));
+            rig.advance(590);
+            assert!(rig.base(&id).await.is_some(), "{error}");
+            rig.advance(20);
+            assert!(
+                matches!(
+                    rig.sessions.current(&id, Activity::Person).await,
+                    Lookup::IssuerUnavailable
+                ),
+                "{error}"
+            );
+            rig.issuer.with(|r| r.refuse = None);
+            rig.advance(RETRY_PAUSE);
+            assert!(rig.base(&id).await.is_some(), "{error}");
+        }
+
+        let rig = Rig::new(Limits::default()).await;
+        let id = rig.sign_in("alice").await;
+        rig.issuer
+            .with(|r| r.refuse = Some((StatusCode::BAD_REQUEST, "invalid_grant")));
+        rig.advance(590);
+        assert!(matches!(
+            rig.sessions.current(&id, Activity::Person).await,
+            Lookup::SignedOut
+        ));
+    }
+
+    #[tokio::test]
+    async fn requests_that_waited_for_a_failed_renewal_share_its_result() {
+        let rig = Rig::new(Limits::default()).await;
+        let id = rig.sign_in("alice").await;
+        rig.issuer.with(|r| r.down = true);
+        rig.advance(610);
+        let barrier = Arc::new(tokio::sync::Barrier::new(64));
+        let tasks: Vec<_> = (0..64)
+            .map(|_| {
+                let sessions = Arc::clone(&rig.sessions);
+                let barrier = Arc::clone(&barrier);
+                let id = id.clone();
+                tokio::spawn(async move {
+                    barrier.wait().await;
+                    sessions.current(&id, Activity::Person).await
+                })
+            })
+            .collect();
+        for task in tasks {
+            assert!(matches!(task.await.unwrap(), Lookup::IssuerUnavailable));
+        }
+        assert_eq!(rig.issuer.with(|r| r.refresh_attempts), 1);
+        rig.advance(RETRY_PAUSE);
+        rig.issuer.with(|r| r.down = false);
+        assert!(rig.base(&id).await.is_some());
+        assert_eq!(rig.issuer.with(|r| r.refresh_attempts), 2);
+    }
+
+    /// Starts a renewal that the issuer holds, does `meanwhile`, and lets the issuer answer.
+    async fn during_a_renewal(rig: &Rig, id: &str, meanwhile: impl FnOnce(&Rig)) -> Lookup<String> {
+        let hold = crate::testing::Hold::default();
+        rig.issuer.with(|r| r.hold = Some(hold.clone()));
+        let renewal = rig.sessions.current(id, Activity::Person);
+        let (outcome, ()) = tokio::join!(renewal, async {
+            hold.arrived.notified().await;
+            meanwhile(rig);
+            hold.release.notify_one();
+        });
+        outcome
+    }
+
+    #[tokio::test]
+    async fn a_session_that_ends_during_its_renewal_stays_over_and_the_new_token_is_revoked() {
+        let rig = Rig::new(Limits::default()).await;
+        let id = rig.sign_in("alice").await;
+        rig.advance(590);
+        let mut handed_back = None;
+        let outcome = during_a_renewal(&rig, &id, |rig| {
+            handed_back = rig.sessions.end_session(&id);
+        })
+        .await;
+        assert!(matches!(outcome, Lookup::SignedOut));
+        let revoked = rig.issuer.with(|r| r.revocations.clone());
+        let [revoked] = revoked.as_slice() else {
+            panic!("{revoked:?}")
+        };
+        assert_ne!(revoked, handed_back.unwrap().expose_secret());
+
+        let id = rig.sign_in("bob").await;
+        rig.advance(590);
+        let outcome = during_a_renewal(&rig, &id, |rig| {
+            rig.advance(Limits::default().absolute);
+        })
+        .await;
+        assert!(matches!(outcome, Lookup::SignedOut));
+        assert_eq!(rig.issuer.with(|r| r.revocations.len()), 2);
+    }
+
+    #[tokio::test]
+    async fn a_request_counts_as_use_from_when_it_arrives() {
+        let limits = Limits {
+            idle: 600,
+            ..Limits::default()
+        };
+        let rig = Rig::new(limits).await;
+        let id = rig.sign_in("alice").await;
+        rig.advance(595);
+        let outcome = during_a_renewal(&rig, &id, |rig| rig.advance(10)).await;
+        assert!(matches!(outcome, Lookup::Active(_)));
     }
 
     #[tokio::test]

@@ -34,9 +34,10 @@ export async function deleteService(
       return ((await answer.json()) as ProjectBuilds).builds.map((b) => b.name)
     })
     .not.toContain(service)
+  // As the plan names them: it calls a PersistentVolumeClaim a disk.
   const left = (resources: { kind: string; name: string }[]) =>
     resources
-      .map((r) => `${r.kind} ${r.name}`)
+      .map((r) => `${r.kind === "PersistentVolumeClaim" ? "Disk" : r.kind} ${r.name}`)
       .filter((r) =>
         [`Service ${service}`, `Secret ${service}-env`, ...also, ...select].includes(r),
       )
@@ -46,7 +47,8 @@ export async function deleteService(
         const answer = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}`)
         return left(((await answer.json()) as ProjectDocument).resources)
       },
-      { timeout: 60_000 },
+      // A disk is there until the last pod that uses it is gone.
+      { timeout: 120_000 },
     )
     .toEqual([])
 }

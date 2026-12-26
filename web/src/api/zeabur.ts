@@ -1868,8 +1868,8 @@ export const GapRule = {
   "project-without-network-policy": "project-without-network-policy",
   "retired-ingress-controller": "retired-ingress-controller",
   "service-selector": "service-selector",
-  "stateful-service": "stateful-service",
   "store-open": "store-open",
+  "store-policy": "store-policy",
   "volume-without-backup": "volume-without-backup",
 } as const
 
@@ -2199,6 +2199,13 @@ export type Change =
       workload: WorkloadRef
     }
   | {
+      /**
+       * The object as it was read when the edit began. What changed since stays, and the plan
+       * is refused (`changed_since`) where that is a field the edit changes too. Without it,
+       * the copy replaces the object as it is now.
+       * @nullable
+       */
+      base?: string | null
       /** Its name. */
       name: string
       op: "edit"
@@ -2271,6 +2278,12 @@ export type Change =
        * @nullable
        */
       resourceVersion?: string | null
+      /**
+       * The `metadata.uid` of the object the person saw, so that one that has its name by now
+       * is not deleted in its place; when left out, whichever object the plan reads.
+       * @nullable
+       */
+      uid?: string | null
       /**
        * With `owned`, for a workload: the objects to delete with it, from those the plan
        * offers. When left out, the offered objects Zeabur made for the service, but a
@@ -2604,7 +2617,8 @@ export type PlannedWrite =
  */
 export type ReviewedWrite = {
   /**
-   * For an object a `create` makes, the index of that change in the request.
+   * For an object a `create` makes or an `edit` writes, the index of that change in the
+   * request.
    * @minimum 0
    * @nullable
    */
@@ -2950,8 +2964,8 @@ export type BackupCoverage = {
   /** A finished backup of it exists, by any provider, also one older than `points`. */
   backedUp: boolean
   /**
-   * Why the schedules and runs that name it could not be read. `state` is then `unknown`: the
-   * unreadable object may be a schedule or a later run of it.
+   * Why the schedules and runs that name it could not be read, or do not say whether they hold
+   * it. `state` is then `unknown`: such an object may be a schedule or a later run of it.
    */
   errors: Status[]
   /**
@@ -9110,6 +9124,11 @@ export type Draft = {
  */
 export type DrainEffect =
   | {
+      /** The `PodDisruptionBudgets`, sorted. */
+      budgets: string[]
+      type: "refused"
+    }
+  | {
       /** The PersistentVolumeClaim. */
       claim: string
       type: "localVolume"
@@ -9872,6 +9891,21 @@ export type GatewayView = {
 }
 
 /**
+ * How many objects of one kind a controller generates.
+ */
+export type GeneratedObjects = {
+  /**
+   * How many there are.
+   * @minimum 0
+   */
+  count: number
+  /** Their API group, empty for the core group. */
+  group: string
+  /** Their kind. */
+  kind: string
+}
+
+/**
  * The App, without its keys.
  */
 export type GitHubAppView = {
@@ -10223,6 +10257,17 @@ export type ImageUpdates = {
 }
 
 /**
+ * The address to read.
+ */
+export type InspectRepositoryRequest = {
+  /**
+   * `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
+   * `ssh://git@host/owner/repo.git`.
+   */
+  url: string
+}
+
+/**
  * The image to read.
  */
 export type InspectRequest = {
@@ -10368,6 +10413,22 @@ export type KindColumns = {
   /** The kind. */
   kind: string
 }
+
+/**
+ * A kind and its API group.
+ */
+export type KindRef = {
+  /** The API group, empty for the core group. */
+  group: string
+  /** The kind. */
+  kind: string
+}
+
+/**
+ * The JSON Schema of a kind: its `type`, `properties`, `required` and the other keywords at the
+ * top, and the schemas it refers to (`#/$defs/<name>`) in `$defs`.
+ */
+export type KindSchemaDocument = { [key: string]: unknown }
 
 /**
  * What set a machine up. An open set.
@@ -12465,6 +12526,56 @@ export type ObjectList = {
 }
 
 /**
+ * How a workload uses a resource.
+ */
+export type RelationKind = (typeof RelationKind)[keyof typeof RelationKind]
+
+export const RelationKind = {
+  envReference: "envReference",
+  envImport: "envImport",
+  volume: "volume",
+  claimTemplate: "claimTemplate",
+  imagePullSecret: "imagePullSecret",
+  selector: "selector",
+  route: "route",
+  scaleTarget: "scaleTarget",
+  owner: "owner",
+  throughOwner: "throughOwner",
+  declared: "declared",
+} as const
+
+/**
+ * Whether the object a relation names exists.
+ */
+export type RelationTarget = (typeof RelationTarget)[keyof typeof RelationTarget]
+
+export const RelationTarget = {
+  found: "found",
+  missing: "missing",
+  unknown: "unknown",
+} as const
+
+/**
+ * A relation between two objects of a project, read from fields of `from`.
+ */
+export type ObjectRelation = {
+  /**
+   * The fields of `from`, or of [`ObjectRelation::held_by`]. Empty when `from`'s kind selects
+   * without a field.
+   */
+  fieldPaths: string[]
+  /** The object that holds the fields. */
+  from: LocalObjectRef
+  heldBy?: LocalObjectRef | null
+  /** How `from` relates to `to`. */
+  kind: RelationKind
+  /** Whether `to` exists. */
+  target: RelationTarget
+  /** The object they name or select. */
+  to: LocalObjectRef
+}
+
+/**
  * An object that belongs to no service, database or volume.
  */
 export type OtherResource = {
@@ -12556,7 +12667,129 @@ export type PageServer = {
 }
 
 /**
- * The Other resources of a project.
+ * What a project's objects belong to.
+ */
+export type PlacementRootKind = (typeof PlacementRootKind)[keyof typeof PlacementRootKind]
+
+export const PlacementRootKind = {
+  service: "service",
+  database: "database",
+  objectStore: "objectStore",
+  volume: "volume",
+  owner: "owner",
+} as const
+
+/**
+ * One thing an object belongs to, and the relation that puts it there.
+ */
+export type PlacementRoot = {
+  /** What it is. */
+  kind: PlacementRootKind
+  /** Its object. */
+  object: LocalObjectRef
+  rule?: RelationKind | null
+  through?: LocalObjectRef | null
+}
+
+/**
+ * Why an object belongs to nothing.
+ */
+export type UnplacedReason =
+  | {
+      type: "notReferenced"
+    }
+  | {
+      type: "namesNothing"
+    }
+  | {
+      /**
+       * The selector's field path; absent when its kind selects without one.
+       * @nullable
+       */
+      fieldPath?: string | null
+      type: "selectsNothing"
+    }
+  | {
+      /** The field that names it. */
+      fieldPath: string
+      /** The object it names. */
+      object: LocalObjectRef
+      type: "missing"
+    }
+  | {
+      /** That object. */
+      object: LocalObjectRef
+      type: "onlyTiedTo"
+    }
+  | {
+      /** The field that names it. */
+      fieldPath: string
+      /** The object it names. */
+      object: LocalObjectRef
+      type: "unreadParent"
+    }
+  | {
+      /** The kinds. */
+      kinds: KindRef[]
+      type: "unreadKinds"
+    }
+
+/**
+ * A relation that would tie an object to another.
+ */
+export type PlacementTie = {
+  /**
+   * The object's own field that makes it; absent when the field is in the other object.
+   * @nullable
+   */
+  fieldPath?: string | null
+  /** The relation. */
+  kind: RelationKind
+}
+
+/**
+ * Why an object has no place, and what would give it one.
+ */
+export type Unplaced = {
+  /** Why. */
+  reason: UnplacedReason
+  /** The relations that would give it a place. */
+  tiedBy: PlacementTie[]
+}
+
+/**
+ * An object of a project and what it belongs to.
+ */
+export type PlacedObject = {
+  /** Its `apiVersion`. */
+  apiVersion: string
+  /**
+   * `metadata.creationTimestamp`; absent for an object that was not read.
+   * @nullable
+   */
+  createdAt?: string | null
+  /** The objects its controller generates, by kind. */
+  generated?: GeneratedObjects[]
+  madeBy?: LocalObjectRef | null
+  /** The object. */
+  object: LocalObjectRef
+  /**
+   * Its plural resource name (`deployments`); absent when the cluster does not serve its kind.
+   * @nullable
+   */
+  resource?: string | null
+  /** What it belongs to: several for a shared object, itself for a root such as a service. */
+  roots: PlacementRoot[]
+  unplaced?: Unplaced | null
+  /**
+   * Another object names it as its owner, but it could not be read: it is gone, or the person
+   * may not read it.
+   */
+  unread?: boolean
+}
+
+/**
+ * The objects of a project: what each belongs to, how they relate, and which belong to nothing.
  */
 export type ProjectPlacement = {
   /**
@@ -12564,12 +12797,22 @@ export type ProjectPlacement = {
    * was not read as a Table has none.
    */
   columns: KindColumns[]
+  /**
+   * Every object of the project, in object order. Generated objects are left out and counted
+   * in [`PlacedObject::generated`] of the object that makes them.
+   */
+  objects: PlacedObject[]
   /** The objects that belong to no root, in object order. */
   other: OtherResource[]
+  /**
+   * The relations between the objects, each once, in the order of the object that holds the
+   * field.
+   */
+  relations: ObjectRelation[]
 }
 
 /**
- * A project's Other resources.
+ * A project's objects, their relations, and its Other resources.
  */
 export type PlacementDocument = ProjectPlacement & {
   /** The kinds the person could not read; their objects are missing. */
@@ -12617,7 +12860,8 @@ export type PlannedObject = {
    */
   beforeYaml?: string | null
   /**
-   * For an object a `create` makes, the index of that change in the request.
+   * For an object a `create` makes or an `edit` writes, the index of that change in the
+   * request.
    * @minimum 0
    * @nullable
    */
@@ -15710,7 +15954,8 @@ export type Upgrades = {
    */
   minor?: string | null
   /**
-   * The next minor's build a Plan resolved (upgrade one minor at a time); absent otherwise.
+   * The next minor's build a Plan resolved, or the next minor alone (`v1.35`) when the Plan is
+   * further ahead (upgrade one minor at a time); absent otherwise.
    * @nullable
    */
   nextMinor?: string | null
@@ -16120,14 +16365,6 @@ export type GetTemplateReadmeParams = {
   language?: ReadmeLanguage
 }
 
-export type InspectGitRepositoryParams = {
-  /**
-   * `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
-   * `ssh://git@host/owner/repo.git`.
-   */
-  url: string
-}
-
 export type UploadBuildSourceParams = {
   /** The upload token request the Build has answered */
   request: string
@@ -16135,8 +16372,8 @@ export type UploadBuildSourceParams = {
 
 export type ListProjectEventsParams = {
   /**
-   * Only events about this object, as `<kind>/<name>` (`pod/web-1`, `Deployment/web`; the
-   * kind in any case).
+   * Only events about these objects, each as `<kind>/<name>`, separated by commas
+   * (`Deployment/web,pod/web-1`; the kind in any case).
    */
   regarding?: string
   /**
@@ -16996,7 +17233,7 @@ export const getListClusterGapsUrl = () => {
 /**
  * @summary What the cluster itself is missing, apart from any project: an IngressClass served by a
 retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
-Catalog that every pod can query.
+Catalog that every pod can query or whose NetworkPolicy is not the one Zeabur writes.
  */
 export const listClusterGaps = async (
   options?: Parameters<typeof zeaburFetch>[1],
@@ -17113,7 +17350,8 @@ export const getStartGitHubAppManifestUrl = () => {
 /**
  * @summary Starts GitHub's manifest flow: a `state` sealed for the person, valid for an hour, and the
 page that sends the manifest to GitHub. Writes nothing. A person who may not write Builder's
-Secret is refused here, before GitHub makes an App that Zeabur could not store.
+Secret, and a cluster without Zeabur Builder, are refused here, before GitHub makes an App
+that Zeabur could not store.
  */
 export const startGitHubAppManifest = async (
   gitHubManifestRequest: GitHubManifestRequest,
@@ -17952,20 +18190,8 @@ export const getZeaburUpgrade = async (
   })
 }
 
-export const getInspectGitRepositoryUrl = (params: InspectGitRepositoryParams) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/git/repository?${stringifiedParams}`
-    : `/api/v1/git/repository`
+export const getInspectGitRepositoryUrl = () => {
+  return `/api/v1/git/repository`
 }
 
 /**
@@ -17974,12 +18200,12 @@ an access token for it needs. Nothing is fetched; `422` for an address Zeabur Bu
 take.
  */
 export const inspectGitRepository = async (
-  params: InspectGitRepositoryParams,
+  inspectRepositoryRequest: InspectRepositoryRequest,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<GitRepository> => {
-  return zeaburFetch<GitRepository>(getInspectGitRepositoryUrl(params), {
+  return zeaburFetch<GitRepository>(getInspectGitRepositoryUrl(), {
     ...options,
-    method: "GET",
+    ...jsonRequestOptions("POST", inspectRepositoryRequest, options?.headers),
   })
 }
 
@@ -19490,7 +19716,8 @@ export const getGetProjectPlacementUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary The custom objects of a project that belong to no service, database or volume.
+ * @summary What each object of a project belongs to, the relations between the objects, and the custom
+objects that belong to nothing.
  */
 export const getProjectPlacement = async (
   project: ProjectName,
@@ -20903,6 +21130,25 @@ export const getVolumeUsers = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ClaimUsers> => {
   return zeaburFetch<ClaimUsers>(getGetVolumeUsersUrl(project, claim), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetKindSchemaUrl = (group: string, version: string, kind: string) => {
+  return `/api/v1/schemas/${encodeURIComponent(String(group))}/${encodeURIComponent(String(version))}/${encodeURIComponent(String(kind))}`
+}
+
+/**
+ * @summary The JSON Schema of one kind, as the cluster describes it.
+ */
+export const getKindSchema = async (
+  group: string,
+  version: string,
+  kind: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<KindSchemaDocument> => {
+  return zeaburFetch<KindSchemaDocument>(getGetKindSchemaUrl(group, version, kind), {
     ...options,
     method: "GET",
   })

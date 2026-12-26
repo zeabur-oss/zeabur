@@ -460,10 +460,12 @@ async fn forward_to(
                 &what,
                 list_read("discovery.k8s.io", "endpointslices", Some(namespace)),
             ),
-            other @ (NoPod::NoPort(_) | NoPod::NotReady) => ApiError::from(Problem::new(
-                Kind::Unavailable,
-                format!("The store's S3 gateway {name} cannot be reached: {other}."),
-            )),
+            other @ (NoPod::NoPort(_) | NoPod::NotTcp(_) | NoPod::NotReady) => {
+                ApiError::from(Problem::new(
+                    Kind::Unavailable,
+                    format!("The store's S3 gateway {name} cannot be reached: {other}."),
+                ))
+            }
         })?;
     let right = target.right();
     match person.review_access(&right).await {

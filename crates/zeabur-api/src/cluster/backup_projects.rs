@@ -25,6 +25,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::backups::{Coverage, CoverageState, Outcome, Target, TargetKind};
 use zeabur_modules::velero;
 use zeabur_modules::velero::cluster::BackupView;
+use zeabur_modules::velero::holds::Holds;
 
 use crate::cluster::backup_download;
 use crate::cluster::backups::{VeleroBackups, velero_backups};
@@ -127,7 +128,7 @@ fn point(backup: &BackupView) -> Option<RestorePoint> {
 /// `backup` holds the project that was created at `created`. One that started before may hold
 /// another project of its name.
 fn holds(backup: &BackupView, project: &str, created: Option<Timestamp>) -> bool {
-    backup.covers(project)
+    backup.holds(project) == Holds::Yes
         && created.is_none_or(|created| backup.time().is_some_and(|started| started >= created))
 }
 
@@ -274,15 +275,27 @@ pub struct DeletedProject {
     pub points: Vec<RestorePoint>,
 }
 
-/// The namespaces `backup` holds: those it names, or, when it covers every namespace, those in
-/// Velero's list of its objects.
+/// The namespaces whose project `backup` holds: those it names, or, when it covers every namespace
+/// or names them by a pattern, those in Velero's list of its objects.
 async fn held(
     state: AppState,
     cluster: Arc<dyn zeabur_kube::Cluster>,
     backup: BackupView,
 ) -> Result<Vec<String>, ApiError> {
-    if !backup.namespaces.is_empty() {
-        return Ok(backup.namespaces);
+    let spec = backup.spec.unwrap_or_default();
+    match spec.holds_whole_projects() {
+        Holds::Yes => {}
+        Holds::No => return Ok(Vec::new()),
+        Holds::Unclear => {
+            let error = velero::unclear(&velero::BACKUPS, &backup.name);
+            return Err(ApiError::from(Problem::new(
+                Kind::from_status(&error.reason, error.code),
+                error.message,
+            )));
+        }
+    }
+    if let Some(named) = spec.named_namespaces() {
+        return Ok(named);
     }
     let mut list = backup_download::resource_list(&state, cluster.as_ref(), &backup.name).await?;
     Ok(list.remove("v1/Namespace").unwrap_or_default())

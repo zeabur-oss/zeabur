@@ -73,7 +73,7 @@ const SHOWN: usize = 100;
 const HIDDEN: &str = "(hidden)";
 
 /// The cluster's backups as Velero keeps them.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterBackups {
     /// Why Velero's objects could not be read: `404 NotFound` when Velero is not installed, the
