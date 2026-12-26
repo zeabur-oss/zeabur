@@ -2819,7 +2819,8 @@ export const en = {
     `Also deletes what was made for ${owner}: ${names}.`,
   "warn.staysShared": (object: string, names: string) =>
     `${object} stays: it is also used by ${names}.`,
-  "warn.staysRoute": (object: string) => `${object} stays: it also leads to a Service that stays.`,
+  "warn.staysRoute": (object: string) =>
+    `${object} stays because it also sends traffic to another backend that stays.`,
   "warn.staysControlled": (object: string, owner: string) =>
     `${object} stays: it belongs to ${owner}.`,
   "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it.`,
@@ -5762,6 +5763,8 @@ export const en = {
     `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur OSS.`,
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "Only workloads, databases and object stores support “owned”. Leave it out to delete this object.",
   "sentence.problem.summary.refused": () => "This change wasn't sent to the cluster.",
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,

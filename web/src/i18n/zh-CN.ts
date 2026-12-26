@@ -2568,7 +2568,7 @@ export const zhCN: Messages = {
   "warn.deletesOwned": (owner: string, names: string) =>
     `也会删除为 ${owner} 创建的对象：${names}。`,
   "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
-  "warn.staysRoute": (object: string) => `保留 ${object}：也指向一个会保留的 Service。`,
+  "warn.staysRoute": (object: string) => `保留 ${object}，因为它也会将流量发送到其他保留的后端。`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}。`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理。`,
   "warn.staysRouteUses": (object: string, route: string) =>
@@ -5200,6 +5200,8 @@ export const zhCN: Messages = {
       : "这是 Kubernetes 或 Zeabur 开源版保留的名称。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `集群拒绝了对 ${p.name} 的变更。` : "集群拒绝了这项变更。",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "只有工作负载、数据库和对象存储支持“owned”。请移除这个字段再删除对象。",
   "sentence.problem.summary.refused": () => "这项变更没有发送到集群。",
   "sentence.problem.summary.too-many-requests": () => "集群正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 没有正常响应：${p.detail}`,

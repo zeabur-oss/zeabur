@@ -45,7 +45,7 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Map, Value, json};
-use zeabur_graph::{ObjectKey, OwnerGraph, Workload, workloads};
+use zeabur_graph::{ObjectKey, OwnerGraph, Workload};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
 use zeabur_model::kernel::quantity;
@@ -99,13 +99,24 @@ impl<'a> Planner<'a> {
     }
 
     pub(crate) fn container(
+        &self,
         found: Workload<'_>,
         reference: &WorkloadRef,
         container: Option<&str>,
     ) -> Result<Found, PlanError> {
-        let containers = found
-            .pod_spec()
-            .map_or_else(Vec::new, |s| s.containers.clone());
+        let target = workload_target(found);
+        let containers = match self.objects.iter().find(|w| w.target == target) {
+            Some(working) => list_at::<Container>(
+                &working.current,
+                &format!(
+                    "{}/spec/containers",
+                    pointer(reference.kind.pod_template_path())
+                ),
+            )?,
+            None => found
+                .pod_spec()
+                .map_or_else(Vec::new, |s| s.containers.clone()),
+        };
         let position = match container {
             Some(name) => containers.iter().position(|c| c.name == name),
             None if containers.len() == 1 => Some(0),
@@ -145,20 +156,12 @@ impl<'a> Planner<'a> {
     ) -> Result<(usize, String), PlanError> {
         let object = workload_json(found)?;
         let index = self.working(workload_target(found), object);
-        let mut tokens: Vec<String> = found
-            .kind()
-            .pod_template_path()
-            .iter()
-            .map(|t| (*t).to_owned())
-            .collect();
-        tokens.extend([
-            "spec".to_owned(),
-            "containers".to_owned(),
-            container.position.to_string(),
-        ]);
-        let refs: Vec<&str> = tokens.iter().map(String::as_str).collect();
+        let template = pointer(found.kind().pod_template_path());
         self.impact.insert(found.reference());
-        Ok((index, pointer(&refs)))
+        Ok((
+            index,
+            format!("{template}/spec/containers/{}", container.position),
+        ))
     }
 
     /// Whether `reference` reads a ConfigMap or Secret, into its environment or as files.
@@ -241,7 +244,6 @@ impl<'a> Planner<'a> {
 
     // ── Storage ──────────────────────────────────────────────────────────────────────────────
 
-    #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
     pub(crate) fn expand_volume(&mut self, name: &str, size: &str) -> Result<(), PlanError> {
         let Some(claim) = self.input.snapshot.persistent_volume_claim(name).cloned() else {
             return Err(error(
@@ -318,7 +320,11 @@ impl<'a> Planner<'a> {
             add("/spec/resources", json!({"requests": {"storage": size}}))
         };
         self.patch(index, vec![operation])?;
-        // Who mounts it, and the workloads it belongs to.
+        self.claim_impact(name, &claim);
+        Ok(())
+    }
+
+    fn claim_impact(&mut self, name: &str, claim: &PersistentVolumeClaim) {
         let mounting = self
             .project
             .services
@@ -338,14 +344,17 @@ impl<'a> Planner<'a> {
                 name: s.workload.name.clone(),
             });
         let graph = OwnerGraph::new(self.input.snapshot);
-        let key = ObjectKey::of(&claim);
+        let key = ObjectKey::of(claim);
         let owners = graph.owners(&key);
-        let owning = workloads(self.input.snapshot)
-            .into_iter()
+        self.impact.extend(mounting);
+        let owning: Vec<_> = self
+            .workloads()
+            .iter()
+            .copied()
             .filter(|w| owners.contains(&&w.key()))
-            .map(Workload::reference);
-        self.impact.extend(mounting.chain(owning));
-        Ok(())
+            .map(Workload::reference)
+            .collect();
+        self.impact.extend(owning);
     }
 
     #[expect(
@@ -456,7 +465,6 @@ impl<'a> Planner<'a> {
         self.patch(index, operations)
     }
 
-    #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
     #[expect(
         clippy::disallowed_methods,
         reason = "a plan's working object is a Value edited by JSON Patch"
@@ -477,7 +485,7 @@ impl<'a> Planner<'a> {
                  in its manifest.",
             ));
         }
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         // As this plan has left the template so far, so two new volumes cannot collide.
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let working = self.current(index);
@@ -499,6 +507,63 @@ impl<'a> Planner<'a> {
                 ),
             ));
         }
+        let claim_name = self.add_claim(reference, volume)?;
+        let spec_pointer = spec_of(&container_pointer);
+        let current = self.current(index);
+        let volume_entry =
+            json!({"name": volume.name, "persistentVolumeClaim": {"claimName": claim_name}});
+        let mount_entry = json!({"name": volume.name, "mountPath": volume.mount_path});
+        let mut operations = vec![test(
+            &format!("{container_pointer}/name"),
+            json!(target.name),
+        )];
+        operations.push(
+            if current
+                .pointer(&format!("{spec_pointer}/volumes"))
+                .is_some()
+            {
+                add(&format!("{spec_pointer}/volumes/-"), volume_entry)
+            } else {
+                add(&format!("{spec_pointer}/volumes"), json!([volume_entry]))
+            },
+        );
+        operations.push(
+            if current
+                .pointer(&format!("{container_pointer}/volumeMounts"))
+                .is_some()
+            {
+                add(&format!("{container_pointer}/volumeMounts/-"), mount_entry)
+            } else {
+                add(
+                    &format!("{container_pointer}/volumeMounts"),
+                    json!([mount_entry]),
+                )
+            },
+        );
+        self.patch(index, operations)?;
+        let replicas = read_at::<i64>(self.current(index), "/spec/replicas")?.unwrap_or(1);
+        if found.kind() == WorkloadKind::DaemonSet || replicas > 1 {
+            let workload = reference.clone();
+            match volume.access_mode.unwrap_or_default() {
+                AccessMode::ReadWriteOnce => {
+                    self.warnings
+                        .push(Warning::ReadWriteOnceShared { workload });
+                }
+                AccessMode::ReadWriteOncePod => {
+                    self.warnings
+                        .push(Warning::ReadWriteOncePodShared { workload });
+                }
+                AccessMode::ReadWriteMany | AccessMode::ReadOnlyMany => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn add_claim(
+        &mut self,
+        reference: &WorkloadRef,
+        volume: &VolumeRequest,
+    ) -> Result<String, PlanError> {
         let claim_name = volume
             .claim_name
             .clone()
@@ -536,67 +601,14 @@ impl<'a> Planner<'a> {
             ..PersistentVolumeClaim::default()
         };
         let body = to_json(&claim)?;
-        // The claim first, so the pods find it.
-        self.objects.insert(
-            0,
-            Working {
-                target: claim_target,
-                original: None,
-                current: body,
-                operations: Vec::new(),
-                deleted: false,
-            },
-        );
-        let (index, container_pointer) = self.container_slot(found, &target)?;
-        let spec_pointer = spec_of(&container_pointer);
-        let current = self.current(index);
-        let volume_entry =
-            json!({"name": volume.name, "persistentVolumeClaim": {"claimName": claim_name}});
-        let mount_entry = json!({"name": volume.name, "mountPath": volume.mount_path});
-        let mut operations = vec![test(
-            &format!("{container_pointer}/name"),
-            json!(target.name),
-        )];
-        operations.push(
-            if current
-                .pointer(&format!("{spec_pointer}/volumes"))
-                .is_some()
-            {
-                add(&format!("{spec_pointer}/volumes/-"), volume_entry)
-            } else {
-                add(&format!("{spec_pointer}/volumes"), json!([volume_entry]))
-            },
-        );
-        operations.push(
-            if current
-                .pointer(&format!("{container_pointer}/volumeMounts"))
-                .is_some()
-            {
-                add(&format!("{container_pointer}/volumeMounts/-"), mount_entry)
-            } else {
-                add(
-                    &format!("{container_pointer}/volumeMounts"),
-                    json!([mount_entry]),
-                )
-            },
-        );
-        self.patch(index, operations)?;
-        let replicas = read_at::<i64>(self.current(index), "/spec/replicas")?.unwrap_or(1);
-        if found.kind() == WorkloadKind::DaemonSet || replicas > 1 {
-            let workload = reference.clone();
-            match access_mode {
-                AccessMode::ReadWriteOnce => {
-                    self.warnings
-                        .push(Warning::ReadWriteOnceShared { workload });
-                }
-                AccessMode::ReadWriteOncePod => {
-                    self.warnings
-                        .push(Warning::ReadWriteOncePodShared { workload });
-                }
-                AccessMode::ReadWriteMany | AccessMode::ReadOnlyMany => {}
-            }
-        }
-        Ok(())
+        self.objects.push(Working {
+            target: claim_target,
+            original: None,
+            current: body,
+            operations: Vec::new(),
+            deleted: false,
+        });
+        Ok(claim_name)
     }
 
     pub(crate) fn edit_mount(
@@ -615,7 +627,7 @@ impl<'a> Planner<'a> {
             ));
         }
         let found = self.editable_workload(reference)?;
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let mounts: Vec<VolumeMount> = list_at(
             self.current(index),
@@ -736,7 +748,7 @@ impl<'a> Planner<'a> {
         mount_path: &str,
     ) -> Result<(), PlanError> {
         let found = self.editable_workload(reference)?;
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         let (index, container_pointer) = self.container_slot(found, &target)?;
         let working = self.current(index);
         let mounts: Vec<VolumeMount> =
@@ -795,7 +807,7 @@ impl<'a> Planner<'a> {
         set: Option<&ProbeRequest>,
     ) -> Result<(), PlanError> {
         let found = self.editable_workload(reference)?;
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         let ports: Vec<i32> = target
             .spec
             .ports
@@ -834,7 +846,7 @@ impl<'a> Planner<'a> {
         set: Option<&StartCommand>,
     ) -> Result<(), PlanError> {
         let found = self.editable_workload(reference)?;
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         let (index, slot) = self.container_slot(found, &target)?;
         let (command, args) = set
             .filter(|command| !command.is_empty())
@@ -951,7 +963,7 @@ impl<'a> Planner<'a> {
             ));
         }
         let found = self.editable_workload(reference)?;
-        let target = Self::container(found, reference, container)?;
+        let target = self.container(found, reference, container)?;
         let (index, slot) = self.container_slot(found, &target)?;
         let mut desired: ResourceRequirements =
             read_at(self.current(index), &format!("{slot}/resources"))?.unwrap_or_default();
@@ -981,31 +993,11 @@ impl<'a> Planner<'a> {
 
     // ── YAML edits ───────────────────────────────────────────────────────────────────────────
 
-    #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    pub(crate) fn edit(
+    fn edit_target(
         &mut self,
         resource: &ResourceRef,
         name: &str,
-        yaml: &str,
-        base: Option<&str>,
-        spec_only: bool,
-    ) -> Result<Target, PlanError> {
-        let edited = object_of(yaml)?;
-        let base = base.map(object_of).transpose()?;
-        // kube-apiserver folds `stringData` into `data` and never stores it, so it has no
-        // counterpart in the object as read to compare with, nor an owner to check.
-        if edited.get("stringData").is_some() {
-            return Err(error(
-                ErrorKind::Invalid,
-                "string_data",
-                "stringData is not stored; put the value under data, in base64.",
-            ));
-        }
+    ) -> Result<(Target, usize, Option<DataKind>), PlanError> {
         let allowed = resource_allowed(resource);
         if let Some(reason) = allowed.reason {
             return Err(error(
@@ -1048,45 +1040,71 @@ impl<'a> Planner<'a> {
                 format!("There is no {} named {name}.", resource.resource),
             ));
         };
-        let edited = if spec_only {
-            if let (Some(stored), Some(patch)) = (object.get("spec"), edited.get("spec"))
-                && let Some(path) = replaced_shape(stored, patch, "spec")
-            {
-                return Err(error(
-                    ErrorKind::Invalid,
-                    "unreadable_field",
-                    format!(
-                        "{path} is set to another kind of value than the edit gives, so Zeabur cannot tell what it holds. Fix it with kubectl first."
-                    ),
-                ));
-            }
-            let mut whole = object.clone();
-            if let (Some(map), Some(spec)) = (whole.as_object_mut(), edited.get("spec")) {
-                json_patch::merge(map.entry("spec").or_insert(Value::Null), spec);
-            }
-            whole
-        } else {
-            edited
-        };
-        let kind = object
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let namespace = self.input.snapshot.namespace.clone();
-        reconcile_identity(resource, &kind, &namespace, name, &edited)
-            .map_err(|r| bad(r, "The YAML names another object."))?;
-        let meta: ObjectMeta = object
-            .get("metadata")
-            .cloned()
-            .and_then(|m| serde_json::from_value(m).ok())
-            .unwrap_or_default();
+        let kind = read_at::<String>(&object, "/kind")?.unwrap_or_default();
+        let meta = crate::json::meta_of(&object)?;
         Self::refuse_managed(&meta, &kind, name)?;
         if keys == Some(DataKind::Secret) {
             self.with_secret_values(name, &mut object)?;
         }
+        let target = Target {
+            api_version: resource.api_version(),
+            kind,
+            plural: resource.resource.clone(),
+            name: name.to_owned(),
+        };
+        let index = self.working(target.clone(), object);
+        if keys == Some(DataKind::Secret)
+            && self
+                .objects
+                .get(index)
+                .is_some_and(|w| !w.operations.is_empty())
+        {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "secret_changed_twice",
+                format!("Secret {name} has two YAML edits. Plan them apart."),
+            ));
+        }
+        Ok((target, index, keys))
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    pub(crate) fn edit(
+        &mut self,
+        resource: &ResourceRef,
+        name: &str,
+        yaml: &str,
+        base: Option<&str>,
+        spec_only: bool,
+    ) -> Result<Target, PlanError> {
+        let edited = object_of(yaml)?;
+        let base = base.map(object_of).transpose()?;
+        // kube-apiserver folds `stringData` into `data` and never stores it, so it has no
+        // counterpart in the object as read to compare with, nor an owner to check.
+        if edited.get("stringData").is_some() {
+            return Err(error(
+                ErrorKind::Invalid,
+                "string_data",
+                "stringData is not stored; put the value under data, in base64.",
+            ));
+        }
+        let (target, index, keys) = self.edit_target(resource, name)?;
+        let kind = &target.kind;
+        let namespace = self.input.snapshot.namespace.clone();
+        let current = self.current(index);
+        let edited = if spec_only {
+            edited_spec(current, &edited)?
+        } else {
+            edited
+        };
+        reconcile_identity(resource, kind, &namespace, name, &edited)
+            .map_err(|r| bad(r, "The YAML names another object."))?;
         let edited = match base {
-            Some(base) => rebased(&base, &edited, &object).map_err(|field| PlanError {
+            Some(base) => rebased(&base, &edited, current).map_err(|field| PlanError {
                 field: Some(field.clone()),
                 words: Some(Box::new(Words {
                     summary: Message::new("problem.summary.edit.changedSince")
@@ -1103,27 +1121,6 @@ impl<'a> Planner<'a> {
             })?,
             None => edited,
         };
-        let target = Target {
-            api_version: resource.api_version(),
-            kind: kind.clone(),
-            plural: resource.resource.clone(),
-            name: name.to_owned(),
-        };
-        let index = self.working(target.clone(), object.clone());
-        // The working copy keeps an earlier edit's `stringData`, which the server folds into
-        // `data`.
-        if keys == Some(DataKind::Secret)
-            && self
-                .objects
-                .get(index)
-                .is_some_and(|w| !w.operations.is_empty())
-        {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "secret_changed_twice",
-                format!("Secret {name} has two YAML edits; plan them apart."),
-            ));
-        }
         let mut wanted = edited;
         // The namespace is the project's, said or not.
         if let Some(metadata) = wanted.get_mut("metadata").and_then(Value::as_object_mut) {
@@ -1157,7 +1154,7 @@ impl<'a> Planner<'a> {
         {
             self.readers(data_kind, name);
         }
-        if let Some(workload) = WorkloadKind::parse(&kind) {
+        if let Some(workload) = WorkloadKind::parse(kind) {
             self.impact.insert(WorkloadRef {
                 kind: workload,
                 name: name.to_owned(),
@@ -1165,6 +1162,30 @@ impl<'a> Planner<'a> {
         }
         Ok(target)
     }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a partial YAML edit merges into the current object of any kind"
+)]
+fn edited_spec(object: &Value, edited: &Value) -> Result<Value, PlanError> {
+    if let (Some(stored), Some(patch)) = (object.get("spec"), edited.get("spec"))
+        && let Some(path) = replaced_shape(stored, patch, "spec")
+    {
+        return Err(error(
+            ErrorKind::Invalid,
+            "unreadable_field",
+            format!(
+                "{path} is set to another kind of value than the edit gives, so Zeabur can't tell what it holds. Fix it with kubectl first."
+            ),
+        ));
+    }
+    let mut whole = object.clone();
+    if let (Some(map), Some(spec)) = (whole.as_object_mut(), edited.get("spec")) {
+        json_patch::merge(map.entry("spec").or_insert(Value::Null), spec);
+    }
+    Ok(whole)
 }
 
 /// The object that a person wrote as YAML.

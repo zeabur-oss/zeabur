@@ -1,0 +1,12 @@
+description: "Adding a disk keeps the key change on the Secret and creates the claim before the workload mounts it."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: data
+        kind: Secret
+        name: db
+        changes: [{op: set, key: password, value: new}]
+      - op: addVolume
+        workload: {kind: Deployment, name: web}
+        volume: {name: uploads, size: 1Gi, mountPath: /uploads}

@@ -1,0 +1,15 @@
+description: "Removing the last host does not discard a separate rename."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: renameDomain
+        route: {kind: Ingress, name: shop}
+        from: first.example.test
+        to: renamed.example.test
+      - op: removeDomain
+        route: {kind: Ingress, name: shop}
+        hostname: renamed.example.test
+      - op: removeDomain
+        route: {kind: Ingress, name: shop}
+        hostname: shop.example.test

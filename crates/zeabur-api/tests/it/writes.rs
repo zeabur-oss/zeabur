@@ -616,6 +616,56 @@ mod tests {
         );
     }
 
+    #[test]
+    fn extra_restarts_do_not_allocate_for_unrelated_workloads() {
+        use zeabur_plan::{Change, Input, PlanRequest, plan};
+        use zeabur_test_support::allocations::measure;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let extra = |size: usize| {
+            let mut snapshot = zeabur_graph::Snapshot {
+                namespace: "shop".to_owned(),
+                ..zeabur_graph::Snapshot::default()
+            };
+            for index in 0..size {
+                let name = format!("web-{index}");
+                snapshot
+                    .deployments
+                    .push(deployment(&name, &json!({"app": name})));
+            }
+            let allocated = |end: usize| {
+                let changes = (0..end)
+                    .map(|index| Change::Restart {
+                        workload: zeabur_model::WorkloadRef {
+                            kind: zeabur_model::WorkloadKind::Deployment,
+                            name: format!("web-{index}"),
+                        },
+                    })
+                    .collect();
+                let request = PlanRequest { changes };
+                let input = Input::new(&snapshot, "2026-12-25T00:00:00Z");
+                let (planned, allocations) =
+                    measure(&runtime, async { plan(input, &request).unwrap() });
+                assert!(
+                    planned
+                        .objects
+                        .iter()
+                        .any(|o| o.target.name == format!("web-{}", end - 1))
+                );
+                allocations.bytes_total
+            };
+            allocated(32) - allocated(1)
+        };
+        let small = extra(32);
+        let large = extra(512);
+        assert!(
+            large < small + small / 10,
+            "extra restart bytes: {small} in 32 workloads, {large} in 512"
+        );
+    }
+
     /// A restart is low risk while the service keeps serving, and high otherwise, with the workload
     /// named.
     #[tokio::test]
@@ -1325,6 +1375,7 @@ mod tests {
             for (i, name) in [
                 "mongod-data-mongo-rs0-0",
                 "mongod-data-mongo-rs0-1",
+                "mongod-data-mongo-rs0-00",
                 "mongod-data-mongo-rs0-extra-0",
                 "mongod-data-mongo2-rs0-0",
                 "data",
@@ -1406,6 +1457,14 @@ mod tests {
             ]
         );
 
+        assert!(
+            !planned["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|warning| warning["object"]["name"] == "mongod-data-mongo-rs0-00")
+        );
+
         let (status, applied) = post(
             app,
             "/api/v1/projects/shop/apply",
@@ -1416,6 +1475,7 @@ mod tests {
         assert_eq!(
             claims_left(&cluster),
             [
+                "mongod-data-mongo-rs0-00",
                 "mongod-data-mongo-rs0-extra-0",
                 "mongod-data-mongo2-rs0-0",
                 "data"
@@ -1527,6 +1587,28 @@ mod tests {
                 s.dynamic.push(serde_json::from_value(object).unwrap());
             }
         });
+    }
+
+    #[tokio::test]
+    async fn a_config_map_cant_take_a_databases_schedule() {
+        let cluster = cluster();
+        with_postgres(&cluster);
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().config_maps.push(
+                serde_json::from_value(json!({"metadata": {"name": "pg", "namespace": "shop",
+                    "uid": "map", "resourceVersion": "2"}}))
+                .unwrap(),
+            );
+        });
+        let request = json!({"changes": [{"op": "delete", "name": "pg", "owned": true,
+            "resource": {"group": "", "version": "v1", "resource": "configmaps"}}]});
+        let (status, problem) = post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(
+            problem["summary"]["key"],
+            "problem.summary.ownedUnsupported"
+        );
+        assert_eq!(problem["at"]["change"], 0);
     }
 
     /// Given a PostgreSQL database with a backup schedule Zeabur made for it, when it is deleted
@@ -2087,6 +2169,73 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND, "{problem}");
     }
 
+    #[tokio::test]
+    async fn a_shared_route_stays_even_when_resuming_a_deletion() {
+        let cluster = cluster();
+        let route = |weight| {
+            serde_json::from_value(json!({
+            "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+            "metadata": {"name": "site", "namespace": "shop", "uid": "r", "resourceVersion": "5",
+                "labels": {"zeabur.com/service": "web"}},
+            "spec": {"rules": [{"backendRefs": [{"name": "frontend", "port": 80},
+                {"name": "payments", "namespace": "billing", "port": 80, "weight": weight}]}]}
+        })).unwrap()
+        };
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.deployments[0].metadata.uid = Some("d".to_owned());
+            objects.services.push(
+                serde_json::from_value(json!({
+                    "metadata": {"name": "frontend", "namespace": "shop", "uid": "s",
+                        "resourceVersion": "3", "labels": {"zeabur.com/service": "web"}},
+                    "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}
+                }))
+                .unwrap(),
+            );
+            objects.http_routes = vec![route(0)];
+        });
+        let app = app(&cluster);
+        let request = json!({"changes": [{"op": "delete", "resource": deployments(),
+            "name": "web", "owned": true}]});
+        let original = plan(&app, &request).await;
+        assert!(planned_names(&original).contains(&"site"), "{original}");
+        let mut keep = request.clone();
+        keep["changes"][0]["with"] = json!([{"kind": "HTTPRoute", "name": "site"}]);
+        let kept = plan(&app, &keep).await;
+        assert_eq!(planned_names(&kept), ["web"]);
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().http_routes = vec![route(1)]);
+        let shared = plan(&app, &request).await;
+        cluster.update(|s| {
+            s.objects
+                .get_mut("shop")
+                .unwrap()
+                .deployments
+                .retain(|d| d.metadata.name.as_deref() != Some("web"));
+        });
+        assert!(shared["warnings"].as_array().unwrap().iter().any(|w| {
+            w["type"] == "deletesOwned"
+                && w["objects"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!({"kind": "Service", "name": "frontend"}))
+        }));
+        let remaining = plan(&app, &resumed(&request, &original, &["web"])).await;
+        for review in [shared, remaining] {
+            let names = planned_names(&review);
+            assert!(
+                names.contains(&"frontend") && !names.contains(&"site"),
+                "{review}"
+            );
+            assert!(
+                review["warnings"].as_array().unwrap().contains(&json!({
+                    "type": "stays", "object": {"kind": "HTTPRoute", "name": "site"},
+                    "reason": "routesElsewhere"
+                })),
+                "{review}"
+            );
+        }
+    }
+
     /// Given a service and its Ingress gone and their certificate still there, when what is left is
     /// planned, then the certificate stays while another Ingress serves it, though that one leads
     /// to no workload.
@@ -2115,7 +2264,7 @@ mod tests {
                 web.metadata.uid = Some("u-web".to_owned());
                 objects.services.push(
                     serde_json::from_value(json!({"metadata": {"name": "web", "namespace": "shop",
-                            "uid": "u-web-service"},
+                            "uid": "u-web-service", "resourceVersion": "3"},
                         "spec": {"selector": {"app": "web"}, "ports": [{"port": 80}]}}))
                     .unwrap(),
                 );
@@ -2128,9 +2277,15 @@ mod tests {
                 });
             });
             let app = app(&cluster);
-            let request = json!({"changes": [{"op": "delete", "resource": deployments(),
+            let mut request = json!({"changes": [{"op": "delete", "resource": deployments(),
                 "name": "web", "owned": true, "with": [
                     {"kind": "Ingress", "name": "site"}, {"kind": "Secret", "name": "shop-tls"}]}]});
+            let kept = plan(&app, &request).await;
+            assert_eq!(planned_names(&kept), ["web"]);
+            request["changes"][0]["with"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"kind": "Service", "name": "web"}));
             let planned = plan(&app, &request).await;
             assert!(planned_names(&planned).contains(&"shop-tls"), "{planned}");
             cluster.update(|s| {
@@ -2139,6 +2294,7 @@ mod tests {
                     .deployments
                     .retain(|d| d.metadata.name.as_deref() != Some("web"));
                 objects.ingresses.clear();
+                objects.services.clear();
                 if served {
                     objects.ingresses.push(ingress("elsewhere", "external"));
                 }

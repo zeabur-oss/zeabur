@@ -97,7 +97,7 @@ impl<'a> Planner<'a> {
                 "name",
             ));
         }
-        let container = Self::container(found, task.from, task.container)?;
+        let container = self.container(found, task.from, task.container)?;
         let spec = found.pod_spec().cloned().unwrap_or_default();
         let pod = task_pod(&spec, &container.spec, task.command, &task.from.name)?;
         let mut labels = service_labels(task.name);
@@ -282,7 +282,9 @@ impl<'a> Planner<'a> {
                 kind: WorkloadKind::CronJob,
                 name: name.to_owned(),
             };
-            let found = Self::container(Workload::CronJob(cron_job), &reference, None)?.spec;
+            let found = self
+                .container(Workload::CronJob(cron_job), &reference, None)?
+                .spec;
             let current = StartCommand::of(
                 &found.command.unwrap_or_default(),
                 &found.args.unwrap_or_default(),

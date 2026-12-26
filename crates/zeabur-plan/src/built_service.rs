@@ -836,7 +836,7 @@ impl<'a> Planner<'a> {
         let name = reference.name.as_str();
         change.build.check()?;
         let found = self.built_workload(reference)?;
-        let container = Self::container(found, reference, change.container.as_deref())?;
+        let container = self.container(found, reference, change.container.as_deref())?;
         // Keel takes new builds only with `force` alone: a same-tag policy or a poll schedule
         // would keep the pending tag.
         let keel =
@@ -1152,7 +1152,7 @@ impl<'a> Planner<'a> {
         workload: &WorkloadRef,
         owned: &mut Owned,
     ) -> Result<(), PlanError> {
-        let all = zeabur_graph::workloads(self.input.snapshot);
+        let all = self.workloads();
         let is_this = |w: &Workload<'_>| w.kind() == workload.kind && w.name() == workload.name;
         let this = all.iter().find(|w| is_this(w)).and_then(|w| w.pod_spec());
         for (name, build) in self.builds_read()? {

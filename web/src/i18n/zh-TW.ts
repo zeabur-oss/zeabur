@@ -2576,7 +2576,7 @@ export const zhTW: Messages = {
   "warn.deletesOwned": (owner: string, names: string) =>
     `也會刪除為 ${owner} 建立的物件：${names}。`,
   "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
-  "warn.staysRoute": (object: string) => `保留 ${object}：也導向一個會保留的 Service。`,
+  "warn.staysRoute": (object: string) => `保留 ${object}，因為它也會將流量送到其他保留的後端。`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}。`,
   "warn.staysManaged": (object: string, tool: string) => `保留 ${object}：由 ${tool} 管理。`,
   "warn.staysRouteUses": (object: string, route: string) =>
@@ -5215,6 +5215,8 @@ export const zhTW: Messages = {
       : "這是 Kubernetes 或 Zeabur 開源版保留的名稱。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `叢集拒絕了對 ${p.name} 的變更。` : "叢集拒絕了這項變更。",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "只有工作負載、資料庫和物件儲存支援「owned」。請移除這個欄位再刪除物件。",
   "sentence.problem.summary.refused": () => "這項變更沒有送到叢集。",
   "sentence.problem.summary.too-many-requests": () => "叢集正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 沒有正常回應：${p.detail}`,

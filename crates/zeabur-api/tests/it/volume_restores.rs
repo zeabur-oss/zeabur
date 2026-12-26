@@ -347,11 +347,17 @@ mod tests {
         let cluster = k8up(Vec::new());
         cluster.update(|s| {
             let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
-            for (name, from) in [("copy", "data"), ("orphan", "deleted")] {
+            let data = "uid-data";
+            for (name, from, uid) in [
+                ("copy", "data", data),
+                ("orphan", "deleted", "gone"),
+                ("copy-of-an-earlier-data", "data", "gone"),
+            ] {
                 claims.push(
                     serde_json::from_value(json!({
                         "metadata": {"name": name, "namespace": "shop",
-                                     "annotations": {"zeabur.com/restored-from": from}},
+                                     "annotations": {"zeabur.com/restored-from": from,
+                                                     "zeabur.com/restored-from-uid": uid}},
                         "spec": {}
                     }))
                     .unwrap(),
@@ -362,6 +368,7 @@ mod tests {
         for (claim, from) in [
             ("copy", json!("data")),
             ("orphan", Value::Null),
+            ("copy-of-an-earlier-data", Value::Null),
             ("data", Value::Null),
         ] {
             let url = format!("/api/v1/projects/shop/volumes/{claim}/restores");
@@ -510,7 +517,9 @@ mod tests {
         assert_eq!(claim["metadata"]["name"], "data-copy");
         assert_eq!(
             claim["metadata"]["annotations"],
-            json!({"zeabur.com/restored-from": "data", "zeabur.com/restored-snapshot": "aaaaaaaa1111"})
+            json!({"zeabur.com/restored-from": "data",
+                   "zeabur.com/restored-from-uid": "uid-data",
+                   "zeabur.com/restored-snapshot": "aaaaaaaa1111"})
         );
         assert_eq!(
             claim["spec"],

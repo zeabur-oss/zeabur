@@ -596,12 +596,15 @@ function sinceReviewed(
  * now that it did not, and what it no longer writes. */
 function Replanned({ reviewed, plan }: { reviewed: Reviewed; plan: Reviewed }) {
   const t = useT()
-  const { added, dropped } = changedSince(t, reviewed, plan)
+  const { added, dropped, replaced } = changedSince(t, reviewed, plan)
   return (
     <Alert variant="info" role="status">
       <ArrowsClockwiseIcon aria-hidden="true" />
       <AlertDescription>
         <p>{t("plan.replanned")}</p>
+        {replaced.length > 0 ? (
+          <Line said={namedText(t, replaced, (list) => t("effects.now.replaced", list))} />
+        ) : null}
         {added.length > 0 ? (
           <Line said={namedText(t, added, (list) => t("plan.replannedAdded", list))} />
         ) : null}

@@ -80,7 +80,7 @@ use serde::Deserialize;
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
-use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, created_by_claim_template};
+use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, created_by_claim_template, is_ordinal};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::{
     GATEWAY_GROUP, LocalObjectRef, Message, RelationKind, WorkloadKind, WorkloadRef,
@@ -139,12 +139,11 @@ fn named_for_mongodb(cluster: &Value, snapshot: &Snapshot) -> Result<Vec<String>
     if cluster.spec.sharding.enabled {
         replsets.push("cfg");
     }
-    let ordinal = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let of_member = |rest: &str| {
-        ordinal(rest)
+        is_ordinal(rest)
             || ["nv-", "hidden-"]
                 .iter()
-                .any(|p| rest.strip_prefix(p).is_some_and(ordinal))
+                .any(|p| rest.strip_prefix(p).is_some_and(is_ordinal))
     };
     Ok(snapshot
         .persistent_volume_claims
@@ -201,7 +200,6 @@ struct MongoSharding {
 fn named_for_seaweed(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>, ReadError> {
     let name = meta_of(store)?.name.unwrap_or_default();
     let name = name.as_str();
-    let ordinal = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let volume = format!("-{name}-volume-");
     let parts = [
         format!("{name}-master-{name}-master-"),
@@ -215,12 +213,12 @@ fn named_for_seaweed(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>, 
         .filter(|claim| {
             let disk = claim.strip_prefix("mount").and_then(|rest| {
                 let (d, rest) = rest.split_once(&volume)?;
-                (ordinal(d) && ordinal(rest)).then_some(())
+                (is_ordinal(d) && is_ordinal(rest)).then_some(())
             });
             disk.is_some()
                 || parts
                     .iter()
-                    .any(|p| claim.strip_prefix(p.as_str()).is_some_and(ordinal))
+                    .any(|p| claim.strip_prefix(p.as_str()).is_some_and(is_ordinal))
         })
         .collect())
 }
@@ -397,17 +395,21 @@ impl Planner<'_> {
         })
     }
 
-    #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn delete(
         &mut self,
         resource: &ResourceRef,
         name: &str,
         expected: Option<&str>,
+    ) -> Result<(), PlanError> {
+        self.delete_object(resource, name, expected, None)
+    }
+
+    pub(crate) fn delete_object(
+        &mut self,
+        resource: &ResourceRef,
+        name: &str,
+        expected: Option<&str>,
+        replaced_patch: Option<usize>,
     ) -> Result<(), PlanError> {
         if let Some(reason) = refused(resource) {
             return Err(error(
@@ -416,23 +418,14 @@ impl Planner<'_> {
                 format!("{} cannot be deleted here ({reason}).", resource.resource),
             ));
         }
-        let object = self.deletable_object(resource, name)?;
+        let object = match replaced_patch.and_then(|i| self.objects.get(i)?.original.clone()) {
+            Some(original) => original,
+            None => self.deletable_object(resource, name)?,
+        };
         let data_claims = data_claims(resource, &object, self.input.snapshot)?;
-        let meta: ObjectMeta = object
-            .get("metadata")
-            .cloned()
-            .and_then(|m| serde_json::from_value(m).ok())
-            .unwrap_or_default();
-        let kind = object
-            .get("kind")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
-        let api_version = object
-            .get("apiVersion")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned();
+        let meta = meta_of(&object)?;
+        let kind = read_at::<String>(&object, "/kind")?.unwrap_or_default();
+        let api_version = read_at::<String>(&object, "/apiVersion")?.unwrap_or_default();
         if kind == "Service" {
             self.refuse_unreadable_routes("whether it sends to this Service")?;
         }
@@ -471,7 +464,32 @@ impl Planner<'_> {
                 format!("{kind} {name} changed after version {expected}; review it again."),
             ));
         }
-        let controller = zeabur_graph::controller_of(&meta);
+        self.check_owner(&meta, &kind, name)?;
+        let existing = self.objects.iter().position(|w| w.target == target);
+        if existing != replaced_patch {
+            return Err(deleted_and_changed(&kind, name));
+        }
+        let deletion = Working {
+            target,
+            original: Some(object.clone()),
+            current: object,
+            operations: Vec::new(),
+            deleted: true,
+        };
+        match existing.and_then(|index| self.objects.get_mut(index)) {
+            Some(working) => *working = deletion,
+            None => self.objects.push(deletion),
+        }
+        self.deletion_effects(
+            ObjectName::of(&kind, name),
+            &api_version,
+            &meta,
+            &data_claims,
+        )
+    }
+
+    fn check_owner(&mut self, meta: &ObjectMeta, kind: &str, name: &str) -> Result<(), PlanError> {
+        let controller = zeabur_graph::controller_of(meta);
         match controller {
             Some(owner) if kind == "Pod" => self.warnings.push(Warning::PodReplaced {
                 pod: name.to_owned(),
@@ -493,24 +511,22 @@ impl Planner<'_> {
                     ),
                 ));
             }
-            None => refuse_managed_deletion(&meta, &kind, name)?,
+            None => refuse_managed_deletion(meta, kind, name)?,
         }
-        if self.objects.iter().any(|w| w.target == target) {
-            return Err(deleted_and_changed(&kind, name));
-        }
-        self.objects.push(Working {
-            target,
-            original: Some(object.clone()),
-            current: object,
-            operations: Vec::new(),
-            deleted: true,
-        });
-        let this = ObjectName {
-            kind: kind.clone(),
-            name: name.to_owned(),
-        };
-        let mut dependents = self.dependents(&this, &api_version, &meta);
-        let operator_deletes_claims = operator_deletes_claims(&meta);
+        Ok(())
+    }
+
+    fn deletion_effects(
+        &mut self,
+        this: ObjectName,
+        api_version: &str,
+        meta: &ObjectMeta,
+        data_claims: &DataClaims,
+    ) -> Result<(), PlanError> {
+        let kind = this.kind.as_str();
+        let name = &this.name;
+        let mut dependents = self.dependents(&this, api_version, meta);
+        let operator_deletes_claims = operator_deletes_claims(meta);
         if operator_deletes_claims {
             for claim in data_claims.made.iter().chain(&data_claims.named) {
                 let claim = ObjectName {
@@ -528,7 +544,7 @@ impl Planner<'_> {
                 dependents,
             });
         }
-        if let Some(workload) = WorkloadKind::parse(&kind) {
+        if let Some(workload) = WorkloadKind::parse(kind) {
             self.impact.insert(WorkloadRef {
                 kind: workload,
                 name: name.to_owned(),
@@ -757,15 +773,19 @@ impl Planner<'_> {
         else {
             return Ok(true);
         };
-        Ok(
-            list_at::<Volume>(&working.current, "/spec/template/spec/volumes")?
-                .iter()
-                .any(|v| {
-                    v.persistent_volume_claim
-                        .as_ref()
-                        .is_some_and(|c| c.claim_name == target.name)
-                }),
-        )
+        Ok(list_at::<Volume>(
+            &working.current,
+            &format!(
+                "{}/spec/volumes",
+                crate::json::pointer(workload.kind.pod_template_path())
+            ),
+        )?
+        .iter()
+        .any(|v| {
+            v.persistent_volume_claim
+                .as_ref()
+                .is_some_and(|c| c.claim_name == target.name)
+        }))
     }
 
     fn claim_data_warning(&mut self, claim: &ObjectName) -> Result<(), PlanError> {

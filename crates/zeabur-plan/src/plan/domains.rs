@@ -555,7 +555,15 @@ impl<'a> Planner<'a> {
                 format!("{} does not route {hostname}.", route.name),
             ));
         }
+        let removals_only = self.host_removals.contains(&index)
+            || self
+                .objects
+                .get(index)
+                .is_some_and(|w| w.original.is_some() && w.operations.is_empty() && !w.deleted);
         self.patch(index, operations)?;
+        if removals_only {
+            self.host_removals.insert(index);
+        }
         self.end_maintenance_ingress(route, hostname)
     }
 
@@ -573,7 +581,13 @@ impl<'a> Planner<'a> {
     /// maintenance Ingress it owns.
     fn delete_route(&mut self, route: &RouteRef, hostname: &str) -> Result<(), PlanError> {
         let (_, _, services) = self.route(route)?;
-        self.delete(&route.kind.resource(), &route.name, None)?;
+        let target = route.kind.target(&route.name);
+        let removals = self
+            .objects
+            .iter()
+            .position(|w| w.target == target)
+            .filter(|index| self.host_removals.remove(index));
+        self.delete_object(&route.kind.resource(), &route.name, None, removals)?;
         let behind = self.behind(&services);
         self.impact.extend(behind);
         self.warnings.push(Warning::RouteDeleted {

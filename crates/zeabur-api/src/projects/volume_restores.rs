@@ -42,6 +42,7 @@ use crate::projects::snapshot;
 
 /// The annotations of a claim a restore makes: the claim and the snapshot it came from.
 const RESTORED_FROM: &str = "zeabur.com/restored-from";
+const RESTORED_FROM_UID: &str = "zeabur.com/restored-from-uid";
 const RESTORED_SNAPSHOT: &str = "zeabur.com/restored-snapshot";
 
 /// The longest name of a `Restore`, so that its name fits a label value too.
@@ -122,13 +123,17 @@ async fn origin(
     project: &str,
     claim: Option<&PersistentVolumeClaim>,
 ) -> Result<Option<String>, zeabur_kube::ClusterError> {
-    let Some(from) = annotation(claim, RESTORED_FROM) else {
+    let Some((from, uid)) =
+        annotation(claim, RESTORED_FROM).zip(annotation(claim, RESTORED_FROM_UID))
+    else {
         return Ok(None);
     };
     let found = cluster
         .find::<PersistentVolumeClaim>(Some(project), from)
         .await?;
-    Ok(found.and_then(|c| c.metadata.name))
+    Ok(found
+        .filter(|c| c.metadata.uid.as_deref() == Some(uid))
+        .and_then(|c| c.metadata.name))
 }
 
 /// What `claim` can be restored from: the snapshots K8up lists for it and its restores, read as
@@ -262,6 +267,10 @@ fn new_claim(claim: &PersistentVolumeClaim, name: &str, snapshot: &str) -> Persi
                 (
                     RESTORED_FROM.to_owned(),
                     claim.metadata.name.clone().unwrap_or_default(),
+                ),
+                (
+                    RESTORED_FROM_UID.to_owned(),
+                    claim.metadata.uid.clone().unwrap_or_default(),
                 ),
                 (RESTORED_SNAPSHOT.to_owned(), snapshot.to_owned()),
             ])),

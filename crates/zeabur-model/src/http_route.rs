@@ -109,6 +109,20 @@ impl HttpRoute {
         self.errors.is_empty()
     }
 
+    /// Whether every forwarding backend is a local Service accepted by name.
+    pub fn routes_only_to(&self, mut accepts: impl FnMut(&str) -> bool) -> bool {
+        self.spec
+            .rules
+            .iter()
+            .flatten()
+            .flat_map(|rule| rule.backend_refs.iter().flatten())
+            .filter(|backend| forwards(backend))
+            .all(|backend| {
+                local_service(backend, self.metadata.namespace.as_deref())
+                    && backend.name.as_deref().is_some_and(&mut accepts)
+            })
+    }
+
     /// Whether the spec read: where the route sends and which hostnames it answers to. A plan that
     /// could change either needs it; the status only says what a controller made of the spec.
     #[must_use]
@@ -576,6 +590,15 @@ pub trait HttpRouteExt {
     }
 }
 
+fn local_service(backend: &HttpRouteRulesBackendRefs, namespace: Option<&str>) -> bool {
+    backend.kind.as_deref().is_none_or(|kind| kind == "Service")
+        && backend.group.as_deref().is_none_or(str::is_empty)
+        && backend
+            .namespace
+            .as_deref()
+            .is_none_or(|n| Some(n) == namespace)
+}
+
 /// The backends that are Services of `namespace`, with their field paths.
 fn local_backends(route: &HttpRoute) -> impl Iterator<Item = (String, &HttpRouteRulesBackendRefs)> {
     let namespace = route.metadata.namespace.as_deref();
@@ -593,14 +616,7 @@ fn local_backends(route: &HttpRoute) -> impl Iterator<Item = (String, &HttpRoute
                 .enumerate()
                 .map(move |(index, backend)| (rule, index, backend))
         })
-        .filter(move |(_, _, backend)| {
-            backend.kind.as_deref().is_none_or(|kind| kind == "Service")
-                && backend.group.as_deref().is_none_or(str::is_empty)
-                && backend
-                    .namespace
-                    .as_deref()
-                    .is_none_or(|n| Some(n) == namespace)
-        })
+        .filter(move |(_, _, backend)| local_service(backend, namespace))
         .map(|(rule, index, backend)| (format!("spec.rules[{rule}].backendRefs[{index}]"), backend))
 }
 
@@ -1087,6 +1103,7 @@ mod tests {
             route.local_services().collect::<Vec<_>>(),
             ["plain", "same-namespace"]
         );
+        assert!(!route.routes_only_to(|_| true));
         assert!(route.routes_to(|name| name == "plain"));
         assert!(!route.routes_to(|name| name == "other-namespace"));
     }
