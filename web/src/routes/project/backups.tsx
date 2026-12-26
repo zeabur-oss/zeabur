@@ -12,6 +12,7 @@ import { GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
+import { RestoreRows } from "@/components/restore-rows"
 import { RestoreVolumeDrawer, VolumeRestoreRows } from "@/components/volume-restore"
 import { ScheduleDrawer } from "@/components/volume-backups"
 import { useI18n, useT } from "@/i18n"
@@ -110,7 +111,7 @@ function Restores({
   restores?: Map<string, Schemas.VolumeRestores>
 }) {
   return (
-    <div className="flex flex-col gap-3 empty:hidden">
+    <RestoreRows>
       {rows.map((row) =>
         row.kind === "database" ? (
           <DatabaseRestores key={row.key} project={project} database={row.database} />
@@ -124,7 +125,7 @@ function Restores({
           />
         ) : null,
       )}
-    </div>
+    </RestoreRows>
   )
 }
 

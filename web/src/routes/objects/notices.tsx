@@ -24,24 +24,17 @@ interface About {
   root?: Ref
   roots: Roots
   editable: boolean
-  gate: Gate
   /** The fields of its kind could not be read. */
   unchecked: boolean
 }
 
 export function Notices(about: About) {
   const t = useT()
-  const closed = useGateReason()(about.gate)
   const { object, placed, root, editable, unchecked, address } = about
-  const maker = makerOf(about)
   const others = placed ? alsoUsedBy(placed, root) : []
-  const tool = object.provenance.tool
   return (
     <>
       <Unusable errors={object.errors} />
-      {maker ? <Generated maker={maker} about={about} /> : null}
-      {tool ? <Notice>{t("common.managedByDetail", tool)}</Notice> : null}
-      {closed && !maker && !tool ? <Notice>{closed}</Notice> : null}
       {placed?.unplaced ? <Notice>{whyNowhere(t, placed.unplaced)}</Notice> : null}
       {editable && others.length > 0 ? (
         <Notice>{t("objects.shared", t("common.list", others))}</Notice>
@@ -59,15 +52,38 @@ function whyNowhere(t: Translate, unplaced: Schemas.Unplaced) {
 }
 
 /** What made the object and writes it back. */
-const makerOf = ({ address, placed, root }: About): Ref | undefined =>
+const makerOf = ({
+  address,
+  placed,
+  root,
+}: Pick<About, "address" | "placed" | "root">): Ref | undefined =>
   placed?.madeBy ?? (address.resource === "pods" && address.group === "" ? root : undefined)
+
+export function ReadOnly(about: Omit<About, "unchecked" | "editable"> & { gate: Gate }) {
+  const t = useT()
+  const closed = useGateReason()(about.gate)
+  const maker = makerOf(about)
+  const tool = about.object.provenance.tool
+  return (
+    <>
+      <span className="font-medium text-main">{t("objects.viewOnly")}</span>
+      {maker ? (
+        <Generated maker={maker} about={about} />
+      ) : (
+        <span className="min-w-0 flex-1 wrap-anywhere">
+          {tool ? t("common.managedByDetail", tool) : (closed ?? t("objects.generated"))}
+        </span>
+      )}
+    </>
+  )
+}
 
 function Generated({
   maker,
   about: { project, placement, root, roots },
 }: {
   maker: Ref
-  about: About
+  about: Pick<About, "project" | "placement" | "root" | "roots">
 }) {
   const t = useT()
   const name = roots.get(refId(maker))?.title ?? label(maker)
@@ -82,12 +98,16 @@ function Generated({
         {t("objects.goTo", objectWords(t, placement, made, name).title)}
       </Link>
     ) : undefined
-  return <Notice action={link}>{t("objects.generated.banner", name)}</Notice>
+  return (
+    <>
+      <span className="min-w-0 flex-1 wrap-anywhere">{t("objects.generated.banner", name)}</span>
+      {link}
+    </>
+  )
 }
 
-const Notice = ({ action, children }: { action?: ReactNode; children: ReactNode }) => (
+const Notice = ({ children }: { children: ReactNode }) => (
   <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-v2-border bg-surface-frame px-4 py-2 text-xs text-secondary">
     <p className="min-w-0 flex-1">{children}</p>
-    {action}
   </div>
 )

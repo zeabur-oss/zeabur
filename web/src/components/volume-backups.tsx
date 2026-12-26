@@ -17,6 +17,7 @@ import { type PlanAsk, usePlanner, usePlanStep } from "@/components/plan/planner
 import { Problem } from "@/components/problem"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
+import { RestoreRows } from "@/components/restore-rows"
 import { NotRestorable, RestoreVolumeButton, VolumeRestores } from "@/components/volume-restore"
 import { type Translate, useT } from "@/i18n"
 import {
@@ -79,15 +80,17 @@ export function VolumeBackups({
     // The service can mount a volume that does not exist: then nothing goes under the title.
     <section
       aria-labelledby="storage-backups"
-      className="flex flex-col gap-3 has-[>div:empty]:hidden"
+      className="flex flex-col gap-3 not-has-[li,p]:hidden"
     >
       <h2 id="storage-backups" className="flex items-baseline gap-1.5 text-sm font-medium">
         {t("backups.title")}
       </h2>
       <div className="flex flex-col gap-3">
-        {claims.map((c) => (
-          <VolumeRestores key={c} project={project} service={service} claim={c} />
-        ))}
+        <RestoreRows>
+          {claims.map((c) => (
+            <VolumeRestores key={c} project={project} service={service} claim={c} />
+          ))}
+        </RestoreRows>
         {rows.length > 0 ? (
           <ul className="flex flex-col">
             {rows.map((c) => (
