@@ -12,6 +12,7 @@ import { Problem } from "@/components/problem"
 import { Steps } from "@/components/restore-form"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { StatusDot } from "@/components/status"
+import { diskWarning } from "@/model/cluster-backups"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { chosenPoint, rowsOfBackup, type ProjectRow } from "@/model/cluster-backup-page"
@@ -263,12 +264,7 @@ function NotBack({ row, point }: { row: ProjectRow; point: Schemas.ProjectRestor
           body: t("clusterBackups.form.missingBody"),
         }
       : undefined,
-    point.fsBackup
-      ? undefined
-      : {
-          title: t("clusterBackups.form.noFiles"),
-          body: t("clusterBackups.form.noFilesBody"),
-        },
+    diskWarning(t, point.fsBackup),
     point.partial ? { title: t("clusterBackups.form.partial"), body: undefined } : undefined,
   ].filter((note) => note !== undefined)
   return notes.map((note) => (

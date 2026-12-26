@@ -99,6 +99,9 @@ pub struct ZeaburBuilderBuild {
     pub credentials: Option<BuildCredentials>,
     /// How it reads the repository; none for an uploaded folder.
     pub access: Option<BuildGitAccess>,
+    /// The GitHub App installation that reads this source.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub installation_id: Option<i64>,
     /// The build context inside the repository or folder; none for its root.
     pub context_dir: Option<String>,
     /// The Dockerfile, relative to the context; none for `Dockerfile`.
@@ -391,6 +394,8 @@ impl From<build_run::PlanReport> for PlanReport {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum BuildGitAccess {
+    /// Through a GitHub App installation.
+    GithubApp,
     /// Over HTTP or HTTPS with no credentials.
     Public,
     /// Over HTTP or HTTPS with a token or password in a Secret.
@@ -498,8 +503,13 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
     let upload_token = status.upload_token.as_ref();
     let text = |value: Option<&str>| value.filter(|v| !v.is_empty()).map(str::to_owned);
     let git_url = git.and_then(|g| filled(Some(&g.url)));
+    let installation_id = source.github_app().map(|app| app.installation_id);
     ZeaburBuilderBuild {
-        access: access_of(git_url.as_deref(), credentials.is_some()),
+        installation_id,
+        access: installation_id.map_or_else(
+            || access_of(git_url.as_deref(), credentials.is_some()),
+            |_| Some(BuildGitAccess::GithubApp),
+        ),
         credentials,
         name,
         repository: spec
@@ -681,6 +691,9 @@ pub fn built_image<'a>(
         }
         return failed.then_some(build);
     }
+    if build.suspended && !running && !failed {
+        return None;
+    }
     service.status = if failed {
         build_failed(Health::Fail, zeabur_model::StatusWord::Failed)
     } else if build.awaiting_upload && !running {
@@ -804,6 +817,37 @@ mod tests {
                 .unwrap()
                 .contains("production")
         );
+    }
+
+    #[test]
+    fn git_sources_keep_their_app_installation() {
+        let build = object(serde_json::json!({
+            "apiVersion":"builder.zeabur.com/v1alpha1","kind":"Build","metadata":{"name":"site"},
+            "spec":{"builderRef":"dockerfile","source":{"type":"git","git":{
+                "url":"https://github.com/acme/site.git","githubApp":{"installationId":42}
+            }}}
+        }));
+        let read = read_build(&build, None);
+        assert_eq!(read.access, Some(BuildGitAccess::GithubApp));
+        assert_eq!(read.installation_id, Some(42));
+    }
+
+    #[test]
+    fn suspended_builds_leave_service_health_alone() {
+        let build = object(serde_json::json!({"metadata":{"name":"web"},
+            "spec":{"suspend":true,"builderRef":"dockerfile","output":{"image":"r/web"},
+            "source":{"type":"git","git":{"url":"https://github.com/acme/site.git"}}}}));
+        let mut snapshot = zeabur_graph::Snapshot::default();
+        snapshot.insert(serde_json::json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"web"},
+          "spec":{"selector":{},"template":{"spec":{"containers":[{"name":"web","image":"r/web:1"}]}}}})).unwrap();
+        let mut service = zeabur_graph::project(&snapshot).services.pop().unwrap();
+        let status = service.status.clone();
+        let mut builds = builds(&[build], None);
+        assert!(built_image(&mut service, &builds, &[]).is_none());
+        assert_eq!(service.status, status);
+        builds[0].suspended = false;
+        built_image(&mut service, &builds, &[]);
+        assert_eq!(service.status.word, zeabur_model::StatusWord::Building);
     }
 
     #[test]

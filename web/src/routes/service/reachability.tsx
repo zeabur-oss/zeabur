@@ -137,7 +137,7 @@ export function Reachability({
     }
   }
   const allow = (peer: Peer) => void choose("allow-from-service", peer.id)
-  const closed = summary.groups.filter((g) => g.access !== "allowed").flatMap((g) => g.peers)
+  const closed = summary.groups.flatMap((g) => g.peers.filter((p) => p.canAllow))
   const rules = reach.selectedBy
   const via = showsRules(policies)
   const row =
@@ -579,7 +579,7 @@ function GroupTable({
                     <RuleLinks project={column} via={peer.via} />
                   </td>
                 ) : null}
-                {onAllow ? (
+                {onAllow && peer.canAllow ? (
                   <td className="w-px px-3 py-1 text-right">
                     <GateTip gate={gate}>
                       <Button variant="ghost" size="xs" onClick={() => onAllow(peer)}>
@@ -638,7 +638,7 @@ function PeerList({
                 </span>
               ) : null}
             </span>
-            {onAllow ? (
+            {onAllow && peer.canAllow ? (
               <GateTip gate={gate}>
                 <Button variant="outline" size="xs" onClick={() => onAllow(peer)}>
                   {t("reach.allow")}

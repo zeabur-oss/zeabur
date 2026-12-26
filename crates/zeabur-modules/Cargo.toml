@@ -26,6 +26,7 @@ schemars.workspace = true
 utoipa.workspace = true
 
 [dev-dependencies]
+regex.workspace = true
 datatest-stable.workspace = true
 serde-saphyr.workspace = true
 zeabur-test-support.workspace = true

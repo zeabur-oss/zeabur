@@ -126,6 +126,7 @@ fn state(server: &MariaDB) -> State {
 
 /// A `Backup` of the server, read.
 struct BackupRead {
+    time_zone: Option<String>,
     name: String,
     max_retention: Option<String>,
     /// The cron expression and whether it is suspended.
@@ -140,6 +141,7 @@ impl BackupRead {
             name,
             max_retention: filled(spec.max_retention.as_ref()),
             schedule: spec.schedule.map(|s| (s.cron, s.suspend == Some(true))),
+            time_zone: spec.time_zone,
             s3: spec.storage.s3,
         }
     }
@@ -218,6 +220,7 @@ fn backups_of(
                 provider: MODULE.id.to_owned(),
                 cron: filled(Some(cron))?,
                 paused: *suspended,
+                time_zone: b.time_zone.clone(),
                 targets: vec![target.clone()],
                 note: None,
                 ..Schedule::default()

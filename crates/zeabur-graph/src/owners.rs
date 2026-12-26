@@ -107,7 +107,11 @@ fn health_of(readiness: Option<Readiness>) -> Health {
     }
 }
 
-fn created(meta: &ObjectMeta) -> Option<Timestamp> {
+pub(crate) fn run_order(created: Option<Timestamp>, name: &str) -> (Option<Timestamp>, &str) {
+    (created, name)
+}
+
+pub(crate) fn created(meta: &ObjectMeta) -> Option<Timestamp> {
     meta.creation_timestamp.as_ref().map(|time| time.0)
 }
 
@@ -147,7 +151,9 @@ impl<'a> Rollup<'a> {
         for child in children {
             if child.completes {
                 let slot = newest.entry(child.key.kind.as_str()).or_insert(child);
-                if (child.created, &child.key.name) > (slot.created, &slot.key.name) {
+                if run_order(child.created, &child.key.name)
+                    > run_order(slot.created, &slot.key.name)
+                {
                     *slot = child;
                 }
             } else {
@@ -398,7 +404,13 @@ mod tests {
                                  Some(&owner_ref("apps/v1", "ReplicaSet", "web"))),
                 "spec": {"containers": []}}))
             .unwrap();
-        let owners = crate::project(&snapshot).owners;
+        let project = crate::project(&snapshot);
+        assert!(
+            project.services.iter().any(
+                |s| s.workload.kind == WorkloadKind::CronJob && s.status.health == Health::Fail
+            )
+        );
+        let owners = project.owners;
         let [owner] = owners.as_slice() else {
             panic!("one owner: {owners:?}");
         };
@@ -431,7 +443,15 @@ mod tests {
                                  Some(&owner_ref("batch/v1", "Job", "nightly-1"))),
                 "spec": {"containers": []}, "status": {"phase": "Failed"}}))
             .unwrap();
-        let owners = crate::project(&snapshot).owners;
+        let project = crate::project(&snapshot);
+        let cron = project
+            .services
+            .iter()
+            .find(|s| s.workload.kind == WorkloadKind::CronJob)
+            .unwrap();
+        assert_eq!(cron.status.word, zeabur_model::StatusWord::Scheduled);
+        assert!(cron.pods.iter().any(|p| p.name == "nightly-1-x"));
+        let owners = project.owners;
         let [owner] = owners.as_slice() else {
             panic!("one owner: {owners:?}");
         };

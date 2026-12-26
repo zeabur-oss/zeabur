@@ -8,11 +8,16 @@ import { Credentials } from "@/routes/object-storage/credentials"
 import { Keys } from "@/routes/object-storage/keys"
 
 export function StoreConnection({ project, store }: { project: string; store: ObjectStorage }) {
+  const t = useT()
   const { connection } = store
   const accessKey = store.accessKey?.id
   return (
     <div className="flex flex-col gap-5">
-      <ConnectedServices project={project} database={connectable(store)} />
+      {store.httpsOnly ? (
+        <p className="text-sm text-text-secondary">{t("bucketFiles.httpsOnly")}</p>
+      ) : (
+        <ConnectedServices project={project} database={connectable(store)} />
+      )}
       {connection ? (
         <ConnectionDetails
           cluster={<Credentials project={project} connection={connection} accessKey={accessKey} />}

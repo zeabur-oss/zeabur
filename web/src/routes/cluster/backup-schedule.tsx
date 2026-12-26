@@ -77,7 +77,9 @@ export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas
           <LastSuccess schedule={schedule} />
         </Fact>
         <Fact label={t("clusterBackups.keeps")}>
-          {schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : "—"}
+          {schedule.keepDays
+            ? t("clusterBackups.keepDays", schedule.keepDays)
+            : (schedule.ttl ?? "—")}
         </Fact>
         <Fact label={t("clusterBackups.covers")}>
           <span className="min-w-0">{scope(schedule.namespaces)}</span>
@@ -129,8 +131,19 @@ export function ScheduleEditor({
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <ScheduleTime custom={custom} time={form.time} onChange={(time) => set({ time })} />
-        <FormField label={t("clusterBackups.keep")} errors={error("keep")}>
-          <NumberInput size="sm" value={form.keepDays} onValue={(keepDays) => set({ keepDays })} />
+        <FormField
+          label={t("clusterBackups.keep")}
+          hint={current && current.keepDays == null ? t("clusterBackups.keepCustom") : undefined}
+          errors={error("keep")}
+        >
+          <NumberInput
+            size="sm"
+            placeholder={current?.ttl ?? undefined}
+            value={form.keepDays}
+            onValue={(days, text) =>
+              set({ keepDays: initial.keepDays === undefined && !text.trim() ? undefined : days })
+            }
+          />
         </FormField>
       </div>
       <fieldset className="flex flex-col gap-2">

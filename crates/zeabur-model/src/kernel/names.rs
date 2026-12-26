@@ -26,6 +26,8 @@ pub const LABEL_GROUP: &str = "zeabur.com/group";
 
 /// Label on a scheduled task's CronJob that names the service it was made from.
 pub const LABEL_TASK_OF: &str = "zeabur.com/task-of";
+/// A temporary Job that tests a notification channel.
+pub const LABEL_NOTIFICATION_TEST: &str = "zeabur.com/notification-test";
 
 /// Label on every object Zeabur makes for a service, with the service's name.
 ///

@@ -244,14 +244,17 @@ pub fn is_longhorn(volume: &PersistentVolume) -> bool {
 }
 
 /// The Longhorn volume of `volume`, a PersistentVolume, among `volumes`; `None` when another
-/// driver provides it.
+/// driver provides it. The slice must be sorted by name, as returned by [`volumes`].
 #[must_use]
 pub fn of_persistent_volume<'a>(
     volume: &PersistentVolume,
     volumes: &'a [Volume],
 ) -> Option<&'a Volume> {
     let handle = handle(volume)?;
-    volumes.iter().find(|v| v.name == handle)
+    volumes
+        .binary_search_by(|v| v.name.as_str().cmp(handle))
+        .ok()
+        .map(|i| &volumes[i])
 }
 
 /// A claim of the project, its Longhorn volume and the workloads that mount it.
@@ -392,6 +395,26 @@ mod tests {
             owners: Vec::new(),
         };
         assert_eq!(gaps("shop", &[claim]), []);
+    }
+
+    #[test]
+    fn volume_handles_match_exact_names_in_sorted_volumes() {
+        let objects = ["pvc-30", "pvc-1", "pvc-20"].map(|name| {
+            let mut object = degraded();
+            object.metadata.name = Some(name.to_owned());
+            object
+        });
+        let found = volumes(&objects, &[]);
+        for handle in ["pvc-1", "pvc-20", "pvc-30", "pvc-2"] {
+            let pv = serde_json::from_value(
+                json!({"spec":{"csi":{"driver":DRIVER,"volumeHandle":handle}}}),
+            )
+            .unwrap();
+            assert_eq!(
+                of_persistent_volume(&pv, &found).map(|v| v.name.as_str()),
+                (handle != "pvc-2").then_some(handle)
+            );
+        }
     }
 
     #[test]

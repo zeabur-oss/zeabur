@@ -204,6 +204,9 @@ pub struct BackupStatus {
 pub struct BackupPolicySpec {
     /// A cron expression.
     pub schedule: String,
+    /// The time zone of the backup CronJob.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_zone: Option<String>,
     /// What happens when a backup is due while one runs: `Forbid` skips it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub concurrency_policy: Option<String>,

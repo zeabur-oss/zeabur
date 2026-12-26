@@ -121,6 +121,7 @@ fn backup_of(database: &str, object: &Json, name: &str, storage: BackupStorage) 
                 name: database.to_owned(),
             },
             schedule: None,
+            time_zone: None,
             max_retention: None,
             storage,
             compression: Some("gzip".to_owned()),
@@ -147,6 +148,7 @@ pub fn scheduled_backup(database: &str, object: &Json, target: &Target, suspend:
             &names.secret,
         ),
     );
+    backup.spec.time_zone = Some("Etc/UTC".into());
     backup.spec.schedule = Some(Schedule {
         cron: target.time.cron(false),
         suspend: suspend.then_some(true),
@@ -333,6 +335,7 @@ mod tests {
         let spec =
             to_value(scheduled_backup("db", &object(), &target, false)).unwrap()["spec"].clone();
         assert_eq!(spec["schedule"], json!({"cron": "0 3 * * *"}));
+        assert_eq!(spec["timeZone"], "Etc/UTC");
         assert_eq!(spec["maxRetention"], "72h");
         assert_eq!(spec["storage"]["s3"]["endpoint"], "s3.test:8333");
         assert_eq!(spec["storage"]["s3"]["prefix"], "db");

@@ -28,12 +28,24 @@ const reach = (accesses: Access[], selectedBy = ["default-deny"]): Reach => ({
   fromServices: accesses.map((access, i) => ({
     service: `p/deployment/s${String(i).padStart(2, "0")}`,
     access,
+    blockedAt: access === "blocked" ? ["ingress"] : [],
     via: access === "blocked" ? ["default-deny"] : [`allow-s${i}`],
   })),
 })
 const nameOf = (id: string) => id.split("/").pop() ?? id
 
 describe("reachSummary", () => {
+  test("only ingress alone offers an allow rule", () => {
+    const r = reach(["blocked", "blocked", "blocked"])
+    present(r.fromServices[0]).blockedAt = ["egress"]
+    present(r.fromServices[1]).blockedAt = ["egress", "ingress"]
+    expect(
+      reachSummary(r, nameOf).groups.flatMap((g) =>
+        g.peers.filter((p) => p.canAllow).map((p) => p.name),
+      ),
+    ).toEqual(["s02"])
+  })
+
   test("no rule here, but one on a sender's side: not open, the sender is named", () => {
     const s = reachSummary(
       { ...reach(["blocked", "allowed"], []), fromOtherNamespaces: "allowed" },
@@ -102,13 +114,13 @@ describe("rules per peer", () => {
   test("each peer keeps the rules that decide it", () => {
     const [blocked, allowed] = reachSummary(reach(["allowed", "blocked"]), nameOf).groups
     expect(present(blocked).peers).toEqual([
-      { id: "p/deployment/s01", name: "s01", via: ["default-deny"] },
+      { id: "p/deployment/s01", name: "s01", canAllow: true, via: ["default-deny"] },
     ])
     expect(present(present(allowed).peers[0]).via).toEqual(["allow-s0"])
   })
 
   test("peers decided by the same rules are said together, in name order", () => {
-    const peer = (name: string, via: string[]) => ({ id: name, name, via })
+    const peer = (name: string, via: string[]) => ({ id: name, name, via, canAllow: false })
     expect(
       byRules([
         peer("cron", ["allow-web", "deny-api"]),
@@ -125,7 +137,7 @@ describe("rules per peer", () => {
   })
 
   test("rules shared by every peer are said once, else on each", () => {
-    const peer = (name: string, via: string[]) => ({ id: name, name, via })
+    const peer = (name: string, via: string[]) => ({ id: name, name, via, canAllow: false })
     expect(sharedRules([peer("a", ["deny-all"]), peer("b", ["deny-all"])])).toEqual(["deny-all"])
     expect(sharedRules([peer("a", ["deny-all"]), peer("b", ["allow-b"])])).toBeUndefined()
   })
@@ -133,8 +145,8 @@ describe("rules per peer", () => {
 
 test("filterPeers matches part of a name, ignoring case and spaces", () => {
   const peers = [
-    { id: "a", name: "Billing-Sync", via: [] },
-    { id: "b", name: "db", via: [] },
+    { id: "a", name: "Billing-Sync", via: [], canAllow: false },
+    { id: "b", name: "db", via: [], canAllow: false },
   ]
   expect(filterPeers(peers, " sync ")).toEqual([present(peers[0])])
   expect(filterPeers(peers, "")).toEqual(peers)

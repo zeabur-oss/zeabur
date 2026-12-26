@@ -35,6 +35,7 @@ describe("notification channels", () => {
   })
 
   test("an edit keeps stored fields left empty, but ntfy's topic goes with its server", () => {
+    expect(missingInEdit(form({ kind: "ntfy", values: { topic: "alerts" } }))).toEqual(["server"])
     expect(missingInEdit(form({ kind: "webhook", values: {} }))).toEqual([])
     expect(missing(form({ kind: "webhook", values: {} }))).toEqual(["url"])
     expect(

@@ -27,9 +27,9 @@
 //!
 //! Pods are matched by the names their controllers give them, so pods a rollout replaced still
 //! count: `<name>-<template hash>-<5>` for a Deployment, `<name>-<ordinal>` for a StatefulSet,
-//! `<name>-<5>` for a DaemonSet or a Job, `<name>-<schedule>-<5>` for a CronJob's Jobs
-//! [k8s-generate-name]. The 5 characters are random, from lower-case letters and digits; a
-//! second service whose name is this one's plus such a suffix would match too.
+//! and a random five-character suffix for DaemonSets and Jobs. A Job can add an index before
+//! the suffix. A CronJob run adds a timestamp, prefixed with `manual-` for a manual run
+//! [k8s-generate-name]. Another service with the same name pattern can match too.
 //!
 //! # Ranges
 //!
@@ -177,8 +177,9 @@ pub fn pod_pattern(kind: &str, name: &str) -> Option<String> {
     let suffix = match kind.to_ascii_lowercase().as_str() {
         "deployment" => "-[a-z0-9]{1,10}-[a-z0-9]{5}",
         "statefulset" => "-[0-9]+",
-        "daemonset" | "job" => "-[a-z0-9]{5}",
-        "cronjob" => "-[0-9]+-[a-z0-9]{5}",
+        "daemonset" => "-[a-z0-9]{5}",
+        "job" => "-([0-9]+-)?[a-z0-9]{5}",
+        "cronjob" => "-(manual-)?[0-9]+-([0-9]+-)?[a-z0-9]{5}",
         _ => return None,
     };
     Some(format!("{name}{suffix}"))
@@ -204,7 +205,7 @@ pub struct Queries {
     pub memory: Query,
     /// Restarts per pod during each step.
     pub restarts: Query,
-    /// 1 where a pod's container last ended `OOMKilled`.
+    /// 1 where a container restarted after an out-of-memory termination.
     pub oom_killed: Query,
 }
 
@@ -243,7 +244,8 @@ pub fn queries(namespace: &str, pods: &str, range: PrometheusRange) -> Queries {
         },
         oom_killed: Query {
             promql: format!(
-                "max by (pod) (kube_pod_container_status_last_terminated_reason{{{pods_only},reason=\"OOMKilled\"}})"
+                "max by (pod) (kube_pod_container_status_last_terminated_reason{{{pods_only},reason=\"OOMKilled\"}} == 1 \
+                 and on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{{{pods_only}}}[{sample_window}s]) > 0))"
             ),
             scale: 1.0,
         },
@@ -538,10 +540,20 @@ mod tests {
             pod_pattern("statefulset", "db.v2").unwrap(),
             "db[.]v2-[0-9]+"
         );
-        assert_eq!(
-            pod_pattern("CronJob", "nightly").unwrap(),
-            "nightly-[0-9]+-[a-z0-9]{5}"
-        );
+        let matches = |kind, name, pod| {
+            regex::Regex::new(&format!("^{}$", pod_pattern(kind, name).unwrap()))
+                .unwrap()
+                .is_match(pod)
+        };
+        assert!(matches(
+            "CronJob",
+            "nightly",
+            "nightly-manual-1023101530-x2x4z"
+        ));
+        assert!(matches("CronJob", "nightly", "nightly-12345-x2x4z"));
+        assert!(matches("Job", "batch", "batch-0-x2x4z"));
+        assert!(matches("Job", "batch", "batch-x2x4z"));
+        assert!(!matches("Job", "batch", "batch-other-x2x4z"));
         assert_eq!(pod_pattern("Service", "web"), None);
         // A value that would end the PromQL string or widen the expression is not a name.
         for name in ["web\"}", "web|.*", "Web", ""] {
@@ -564,6 +576,10 @@ mod tests {
         );
         assert!(q.memory.promql.ends_with("[60s]))"));
         assert_eq!(q.cpu.scale, 1e9);
+        assert!(q.oom_killed.promql.contains(
+            "and on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total"
+        ));
+        assert!(q.oom_killed.promql.ends_with("[60s]) > 0))"));
         let q = queries("shop", "web-[0-9]+", PrometheusRange::Week);
         assert!(q.cpu.promql.ends_with("[1800s]))"));
     }

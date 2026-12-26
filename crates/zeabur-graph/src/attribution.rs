@@ -192,7 +192,7 @@ fn pod_template_relations(
     };
     let owner = workload.reference();
     out.extend(
-        spec_references(spec, &workload.pod_spec_path())
+        spec_references(spec, &workload.pod_spec_path(), Some(workload))
             .into_iter()
             .map(|(object, how, path)| relation(&owner, object, how, workload.origin(path))),
     );
@@ -204,12 +204,16 @@ fn pod_template_relations(
 pub(crate) fn spec_references(
     spec: &PodSpec,
     base: &str,
+    template: Option<Workload<'_>>,
 ) -> Vec<(LocalObjectRef, RelationKind, String)> {
     let mut out = Vec::new();
     for container in containers(spec) {
         container_references(&container.path_in(base), container, &mut out);
     }
     for volume in spec.volumes.iter().flatten() {
+        if template.is_some_and(|w| crate::mounts::claim_template(w, &volume.name).is_some()) {
+            continue;
+        }
         volume_references(
             &format!("{base}.volumes[name={}]", volume.name),
             volume,
@@ -287,6 +291,16 @@ fn volume_references(
         .and_then(|s| s.secret_name.as_deref())
     {
         add(LocalObjectRef::of::<Secret>(name), "secret");
+    }
+    if let Some(secret) = volume
+        .csi
+        .as_ref()
+        .and_then(|csi| csi.node_publish_secret_ref.as_ref())
+    {
+        add(
+            LocalObjectRef::of::<Secret>(&secret.name),
+            "csi.nodePublishSecretRef",
+        );
     }
     if let Some(source) = &volume.config_map {
         add(LocalObjectRef::of::<ConfigMap>(&source.name), "configMap");
@@ -741,4 +755,24 @@ fn objects(snapshot: &Snapshot) -> impl Iterator<Item = LocalObjectRef> + '_ {
         .chain(named(&snapshot.pod_disruption_budgets))
         .chain(others)
         .chain(owners)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn csi_publish_secrets_are_volume_dependencies() {
+        let spec = serde_json::from_value(serde_json::json!({
+            "containers": [], "volumes": [{"name":"data","csi":{
+                "driver":"storage.example","nodePublishSecretRef":{"name":"publish"}
+            }}]
+        }))
+        .unwrap();
+        assert!(spec_references(&spec, "spec", None).contains(&(
+            LocalObjectRef::of::<Secret>("publish"),
+            RelationKind::Volume,
+            "spec.volumes[name=data].csi.nodePublishSecretRef".into()
+        )));
+    }
 }

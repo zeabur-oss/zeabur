@@ -3114,7 +3114,7 @@ export type ProjectRestorePoint = {
   at: string
   /** The backup. */
   backup: string
-  /** It copied the files on every volume. */
+  /** File-system backup was enabled for mounted volumes. */
   fsBackup: boolean
   /** Some items failed, so it may not bring everything back. */
   partial: boolean
@@ -3422,11 +3422,12 @@ export type BackupsPlanRequest =
       /** Five cron fields, in the Velero server's clock. */
       cron?: string
       /**
-       * How many days each backup is kept.
+       * Days to keep backups. Omit to keep the current retention or start with a week.
        * @minimum 1
        * @maximum 365
+       * @nullable
        */
-      keepDays?: number
+      keepDays?: number | null
       /** The namespaces to back up; empty for every namespace. */
       namespaces?: string[]
       op: "schedule"
@@ -3768,6 +3769,7 @@ export type BuildCredentials = {
 export type BuildGitAccess = (typeof BuildGitAccess)[keyof typeof BuildGitAccess]
 
 export const BuildGitAccess = {
+  githubApp: "githubApp",
   public: "public",
   token: "token",
   deployKey: "deployKey",
@@ -4692,7 +4694,6 @@ export type ClusterBackupProjects = {
 export type VeleroFailure = (typeof VeleroFailure)[keyof typeof VeleroFailure]
 
 export const VeleroFailure = {
-  locationUnavailable: "locationUnavailable",
   invalid: "invalid",
   itemsFailed: "itemsFailed",
   other: "other",
@@ -4732,7 +4733,7 @@ export type VeleroBackup = {
    * @nullable
    */
   finishedAt?: string | null
-  /** It copied the files on every volume (file-system backup). */
+  /** File-system backup is enabled for mounted volumes. */
   fsBackup: boolean
   /**
    * Objects copied.
@@ -4989,7 +4990,7 @@ export type VeleroSchedule = {
   error?: Status | null
   /** The namespaces it leaves out. */
   excluded: string[]
-  /** It copies the files on every volume (file-system backup). */
+  /** File-system backup is enabled for mounted volumes. */
   fsBackup: boolean
   /**
    * Why `last_success` is not known: there is none among the backups read, and the list was
@@ -11873,6 +11874,8 @@ export type NetworkPolicyConnection = {
 export type NetworkPolicyPeer = {
   /** How far. */
   access: NetworkPolicyAccess
+  /** Which sides block this connection, egress then ingress. */
+  blockedAt: string[]
   /** The service's id. */
   service: string
   /**
@@ -13695,6 +13698,11 @@ export type ZeaburBuilderBuild = {
    * @nullable
    */
   gitUrl?: string | null
+  /**
+   * The GitHub App installation that reads this source.
+   * @nullable
+   */
+  installationId?: number | null
   /** The Keel webhooks it tells of new images. */
   keelWebhooks: string[]
   /**
@@ -14226,6 +14234,8 @@ export type SeaweedObjectStorage = {
    * only what needs it: the connection without a key it may be, a shown list without them.
    */
   errors?: Status[]
+  /** The gateway requires HTTPS. */
+  httpsOnly: boolean
   /** Its IAM objects: identities, credentials, policies and policy bindings, by kind and name. */
   iam: ObjectReference[]
   /**

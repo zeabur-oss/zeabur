@@ -4,6 +4,7 @@ import type { Schemas } from "@/api/client"
 import { backupCron, newTime } from "@/lib/backup-time"
 import {
   covers,
+  diskWarning,
   insideCluster,
   locationForm,
   locationProblems,
@@ -114,6 +115,11 @@ describe("the location form", () => {
   })
 })
 
+test("disk files stay uncertain with file backup enabled", () => {
+  expect(diskWarning(echoT, true).title).toBe(diskWarning(echoT, false).title)
+  expect(diskWarning(echoT, true).body).toContain("checkFiles")
+})
+
 describe("the schedule form", () => {
   test("starts daily at 02:00 of the browser, kept a week, for the whole cluster", () => {
     expect(scheduleForm(undefined)).toEqual({
@@ -128,6 +134,14 @@ describe("the schedule form", () => {
       keepDays: 7,
       namespaces: [],
     })
+  })
+
+  test("custom retention stays until days are entered", () => {
+    const current = schedule({ keepDays: undefined, ttl: "43200m" })
+    const form = scheduleForm(current)
+    expect(scheduleProblems(form)).toEqual([])
+    expect(scheduleRequest(form, current)).not.toHaveProperty("keepDays")
+    expect(scheduleRequest({ ...form, keepDays: 14 }, current)).toMatchObject({ keepDays: 14 })
   })
 
   test("a cron of another shape is kept as written", () => {

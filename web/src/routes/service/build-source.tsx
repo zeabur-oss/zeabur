@@ -226,7 +226,7 @@ function Connect({
   const github = useGitHubSource(project, current.url)
   const [form, setForm] = useState<GitSource>(current)
   const set = (patch: Partial<GitSource>) => setForm((f) => ({ ...f, ...patch }))
-  const git = useGitSource(github, form, set, secrets)
+  const git = useGitSource(github, form, set, secrets, current)
   const [tried, setTried] = useState(false)
   const shown: Shown = (problem, text) => (tried && problem ? [text()] : [])
   const [container, setContainer] = useState(sourceContainer(service, build) ?? "")

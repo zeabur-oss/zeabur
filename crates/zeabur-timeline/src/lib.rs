@@ -34,7 +34,7 @@
 //! [k8s-event-ttl]: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
 //! [kubelet-events]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/kubelet/events/event.go
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::Pod;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
@@ -475,9 +475,12 @@ fn names_pod_of(workload: &WorkloadRef, releases: &[Release], pod: &str) -> bool
             suffix_of(&workload.name).is_some_and(generated)
         }
         WorkloadKind::CronJob => suffix_of(&workload.name).is_some_and(|rest| {
-            rest.split_once('-').is_some_and(|(job, pod)| {
-                !job.is_empty() && job.chars().all(|c| c.is_ascii_digit()) && generated(pod)
-            })
+            rest.strip_prefix("manual-")
+                .unwrap_or(rest)
+                .split_once('-')
+                .is_some_and(|(job, pod)| {
+                    !job.is_empty() && job.chars().all(|c| c.is_ascii_digit()) && generated(pod)
+                })
         }),
     }
 }
@@ -535,12 +538,18 @@ fn warnings(
     releases: &[Release],
     events: &[zeabur_gaps::Event],
     pods: &[&Pod],
+    live: &BTreeSet<&str>,
 ) -> Vec<TimelineEntry> {
+    let mine: BTreeSet<_> = pods
+        .iter()
+        .filter_map(|pod| pod.metadata.name.as_deref())
+        .collect();
     let about = |event: &zeabur_gaps::Event| {
         event
             .regarding
             .as_ref()
             .is_some_and(|r| match r.kind.as_str() {
+                "Pod" if live.contains(r.name.as_str()) => mine.contains(r.name.as_str()),
                 "Pod" => names_pod_of(workload, releases, &r.name),
                 "ReplicaSet" => releases.iter().any(|release| release.name == r.name),
                 kind => {
@@ -549,15 +558,18 @@ fn warnings(
                 }
             })
     };
-    let mut folded: BTreeMap<&str, (Timestamp, i32, &zeabur_gaps::Event, Vec<ObjectReference>)> =
-        BTreeMap::new();
+    let mut folded = BTreeMap::new();
     for event in events.iter().filter(|e| e.kind == "Warning" && about(e)) {
         let Some(at) = event.last_seen else {
             continue;
         };
         let entry = folded
-            .entry(event.reason.as_str())
-            .or_insert((at, 0, event, Vec::new()));
+            .entry((
+                event.reason.as_str(),
+                warning_variant(event, pods),
+                zeabur_gaps::missing_claim(&event.note),
+            ))
+            .or_insert((at, 0_i32, event, Vec::new()));
         entry.1 = entry.1.saturating_add(event.count);
         entry.3.push(event.origin.clone());
         if at >= entry.0 {
@@ -566,20 +578,17 @@ fn warnings(
         }
     }
     folded
-        .into_values()
-        .map(|(at, count, latest, evidence)| {
-            let mut message = Message::new(&format!(
-                "timeline.warning.{}",
-                warning_variant(latest, pods)
-            ))
-            .with("service", workload.name.clone())
-            .with("reason", latest.reason.clone())
-            .with("note", latest.note.clone())
-            .with("count", count.to_string());
+        .into_iter()
+        .map(|((_, variant, claim), (at, count, latest, evidence))| {
+            let mut message = Message::new(&format!("timeline.warning.{variant}"))
+                .with("service", workload.name.clone())
+                .with("reason", latest.reason.clone())
+                .with("note", latest.note.clone())
+                .with("count", count.to_string());
             if let Some(pod) = latest.regarding.as_ref().filter(|r| r.kind == "Pod") {
                 message = message.with("replica", pod.name.clone());
             }
-            if let Some(claim) = zeabur_gaps::missing_claim(&latest.note) {
+            if let Some(claim) = claim {
                 message = message.with("claim", claim);
             }
             TimelineEntry {
@@ -670,12 +679,33 @@ fn terminations(workload: &WorkloadRef, pods: &[&Pod]) -> Vec<TimelineEntry> {
 /// What the timeline of one namespace is read from.
 #[derive(Debug)]
 pub struct Sources<'a> {
-    /// The namespace's objects.
-    pub snapshot: &'a Snapshot,
-    /// The namespace's events.
-    pub events: &'a [zeabur_gaps::Event],
-    /// The `ReplicaSets` and `ControllerRevisions`.
-    pub history: &'a History,
+    snapshot: &'a Snapshot,
+    events: &'a [zeabur_gaps::Event],
+    history: &'a History,
+    pods: zeabur_graph::WorkloadPods<'a>,
+    live: BTreeSet<&'a str>,
+}
+
+impl<'a> Sources<'a> {
+    /// Resolve pod ownership once for the timelines in this request.
+    #[must_use]
+    pub fn new(
+        snapshot: &'a Snapshot,
+        events: &'a [zeabur_gaps::Event],
+        history: &'a History,
+    ) -> Self {
+        Self {
+            snapshot,
+            events,
+            history,
+            pods: zeabur_graph::WorkloadPods::new(snapshot),
+            live: snapshot
+                .pods
+                .iter()
+                .filter_map(|p| p.metadata.name.as_deref())
+                .collect(),
+        }
+    }
 }
 
 /// The entries of `workload`, unsorted. What does not read goes to `unreadable`.
@@ -694,22 +724,13 @@ pub fn of_workload(
     } else {
         sources.history.of(workload, &sources.snapshot.pods)?
     };
-    let mine = zeabur_graph::pods_of(sources.snapshot, workload);
-    let pods: Vec<&Pod> = sources
-        .snapshot
-        .pods
-        .iter()
-        .filter(|p| {
-            mine.iter()
-                .any(|s| Some(s.name.as_str()) == p.metadata.name.as_deref())
-        })
-        .collect();
+    let pods = sources.pods.of(workload);
     let mut out = releases(&me, &held);
     let mut writes = writes(workload, unreadable);
     join_writes(&mut out, &mut writes);
     out.extend(writes);
-    out.extend(warnings(&me, &held, sources.events, &pods));
-    out.extend(terminations(&me, &pods));
+    out.extend(warnings(&me, &held, sources.events, pods, &sources.live));
+    out.extend(terminations(&me, pods));
     Ok(out)
 }
 
@@ -990,6 +1011,78 @@ mod tests {
     }
 
     #[test]
+    fn manual_run_warnings_follow_live_ownership_then_historical_names() {
+        let mut snapshot = Snapshot::default();
+        snapshot.insert(json!({"apiVersion":"batch/v1","kind":"CronJob","metadata":{"name":"backup","uid":"cron"}})).unwrap();
+        let owner = |kind, name, uid| json!([{"apiVersion":"batch/v1","kind":kind,"name":name,"uid":uid,"controller":true}]);
+        snapshot.insert(json!({"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"run","uid":"job","ownerReferences":owner("CronJob","backup","cron")}})).unwrap();
+        let mut events = Vec::new();
+        for (pod, uid, reason) in [
+            ("custom-run-abcde", "job", "BackOff"),
+            ("backup-12345-abcde", "other", "Evicted"),
+            ("backup-manual-1023101530-abcde", "gone", "FailedScheduling"),
+        ] {
+            if uid != "gone" {
+                snapshot.insert(json!({"apiVersion":"v1","kind":"Pod","metadata":{"name":pod,"ownerReferences":owner("Job","run",uid)}})).unwrap();
+            }
+            let mut event = warning(reason, "", 1);
+            event.regarding = Some(ObjectReference::object("Pod", pod));
+            events.push(event);
+        }
+        let history = History::new(Vec::new(), Vec::new());
+        let sources = Sources::new(&snapshot, &events, &history);
+        let entries = of_workload(
+            &sources,
+            Workload::CronJob(&snapshot.cron_jobs[0]),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        let seen = |name| entries.iter().any(|e| e.message.params["replica"] == name);
+        assert!(seen("custom-run-abcde"));
+        assert!(seen("backup-manual-1023101530-abcde"));
+        assert!(!seen("backup-12345-abcde"));
+    }
+
+    #[test]
+    fn warning_counts_follow_the_shortage_and_claim() {
+        let editor = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "editor".into(),
+        };
+        let events = [
+            warning("FailedScheduling", "Insufficient cpu", 12),
+            warning("FailedScheduling", "Insufficient memory", 1),
+            warning(
+                "FailedScheduling",
+                "persistentvolumeclaim \"data\" not found",
+                2,
+            ),
+            warning(
+                "FailedScheduling",
+                "persistentvolumeclaim \"logs\" not found",
+                3,
+            ),
+        ];
+        let entries = warnings(
+            &editor,
+            &[release("editor-5c8d9", 1, true)],
+            &events,
+            &[],
+            &BTreeSet::new(),
+        );
+        for (suffix, count) in [("cpu", 12), ("memory", 1), ("data", 2), ("logs", 3)] {
+            let entry = entries
+                .iter()
+                .find(|e| {
+                    e.message.key.ends_with(suffix)
+                        || e.message.params.get("claim").is_some_and(|v| v == suffix)
+                })
+                .unwrap();
+            assert_eq!(entry.count, Some(count));
+        }
+    }
+
+    #[test]
     fn a_warning_names_the_service_and_replica_and_reads_the_scheduler_as_the_diagnosis_does() {
         let editor = WorkloadRef {
             kind: WorkloadKind::Deployment,
@@ -1018,6 +1111,7 @@ mod tests {
                 ),
             ],
             &[&crashing],
+            &BTreeSet::new(),
         );
         let messages: Vec<_> = entries.iter().map(|e| &e.message).collect();
         assert_eq!(messages[0].key, "timeline.warning.crashLoop");

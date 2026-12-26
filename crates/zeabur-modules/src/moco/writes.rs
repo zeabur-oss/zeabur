@@ -80,6 +80,7 @@ pub fn policy(
         &names.store,
         BackupPolicySpec {
             schedule: target.time.cron(false),
+            time_zone: Some("Etc/UTC".into()),
             concurrency_policy: Some("Forbid".to_owned()),
             job_config: job_config(
                 names.account,

@@ -152,9 +152,29 @@ fn by_name<T>(items: impl Iterator<Item = T>, name: impl Fn(&T) -> &String) -> V
 /// Service selects every workload.
 struct Index<'a> {
     objects: ByName<'a>,
+    newest: BTreeMap<&'a str, Workload<'a>>,
     pods: WorkloadPods<'a>,
     endpoints: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
     routes: BTreeMap<&'a WorkloadRef, Vec<&'a str>>,
+}
+
+fn newest_runs(snapshot: &Snapshot) -> BTreeMap<&str, Workload<'_>> {
+    use crate::owners::{created, run_order};
+    let mut runs = BTreeMap::new();
+    for job in &snapshot.jobs {
+        let Some(owner) = crate::pods::controller(&job.metadata).filter(|o| o.kind == "CronJob")
+        else {
+            continue;
+        };
+        let run = Workload::Job(job);
+        let latest = runs.entry(owner.uid.as_str()).or_insert(run);
+        if run_order(created(run.meta()), run.name())
+            > run_order(created(latest.meta()), latest.name())
+        {
+            *latest = run;
+        }
+    }
+    runs
 }
 
 impl<'a> Index<'a> {
@@ -179,10 +199,42 @@ impl<'a> Index<'a> {
         }
         Self {
             objects: ByName::new(snapshot),
+            newest: newest_runs(snapshot),
             pods: WorkloadPods::new(snapshot),
             endpoints,
             routes,
         }
+    }
+
+    fn status(
+        &self,
+        snapshot: &Snapshot,
+        workload: Workload<'_>,
+        summary: &zeabur_model::WorkloadSummary,
+        pods: &[zeabur_model::PodSummary],
+    ) -> zeabur_model::ServiceStatus {
+        let stage = crate::workload::stage(snapshot, workload);
+        if let Workload::CronJob(cron) = workload
+            && let Some(job) = cron
+                .metadata
+                .uid
+                .as_deref()
+                .and_then(|uid| self.newest.get(uid))
+                .copied()
+        {
+            let run = crate::workload::stage(snapshot, job);
+            if run == crate::Stage::Completed {
+                return crate::health::status(summary, stage, &[], snapshot.now);
+            }
+            let current = summaries(snapshot, self.pods.of(job));
+            let stage = if run == crate::Stage::Failed {
+                run
+            } else {
+                stage
+            };
+            return crate::health::status(summary, stage, &current, snapshot.now);
+        }
+        crate::health::status(summary, stage, pods, snapshot.now)
     }
 
     /// The names of the Services or Ingresses in `by_owner` that `owner` is an owner of, sorted,
@@ -440,7 +492,10 @@ fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
         .iter()
         .flat_map(|rule| page_refs(rule.backend_refs.as_deref().unwrap_or_default(), page))
         .collect();
-    let route_rules = http_route_rules(&name, &hostnames, rules, &|b| page_refs.contains(&b));
+    let route_rules = http_route_rules(&name, &hostnames, rules, &|b| {
+        page_refs.contains(&b)
+            || !zeabur_model::http_route::local_service(b, meta.namespace.as_deref())
+    });
     let mut backends: Vec<String> = route_rules.iter().map(|r| r.service.clone()).collect();
     backends.sort();
     backends.dedup();
@@ -527,11 +582,7 @@ fn http_route_rules(
             let Some(service) = backend.name.as_deref().filter(|n| !n.is_empty()) else {
                 continue;
             };
-            let local = !skipped(backend)
-                && backend.namespace.is_none()
-                && backend.group.as_deref().unwrap_or_default().is_empty()
-                && backend.kind.as_deref().unwrap_or("Service") == "Service";
-            if !local {
+            if skipped(backend) {
                 continue;
             }
             for host in &hosts {
@@ -639,12 +690,7 @@ fn service<'a>(
         .and_then(|spec| security_profile(spec, &violations));
     let mut service = Service {
         id: zeabur_model::id::service(&snapshot.namespace, me.kind, &me.name),
-        status: crate::health::status(
-            &summary,
-            crate::workload::stage(snapshot, workload),
-            &pods,
-            snapshot.now,
-        ),
+        status: index.status(snapshot, workload, &summary, &pods),
         display_name: zeabur_model::display_name(workload.meta().annotations.as_ref(), conventions),
         app_name: label(workload.meta().labels.as_ref(), "app.kubernetes.io/name")
             .filter(|name| *name != workload.name())

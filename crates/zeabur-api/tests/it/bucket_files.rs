@@ -382,6 +382,7 @@ mod tests {
             ("seaweeds", "Seaweed"),
             ("buckets", "Bucket"),
             ("s3credentials", "S3Credentials"),
+            ("s3policybindings", "S3PolicyBinding"),
         ]
         .into_iter()
         .map(|(resource, kind)| {
@@ -585,6 +586,32 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{made}");
         (held, app)
+    }
+
+    #[tokio::test]
+    async fn files_prefers_the_unbound_store_key() {
+        let cluster = store();
+        cluster.update(|s| {
+            let key = s.secret_values.remove("lab/files-app").unwrap();
+            s.secret_values.insert("lab/files-owner".into(),key);
+            s.dynamic.retain(|o| o.metadata.name.as_deref() != Some("files-app"));
+            for name in ["files-cdn","files-owner"] {
+                s.dynamic.push(object(json!({
+                    "apiVersion":"seaweed.seaweedfs.com/v1","kind":"S3Credentials",
+                    "metadata":{"name":name,"namespace":"lab"},
+                    "spec":{"seaweedRef":{"name":"files"},"identityRef":{"name":name}},
+                    "status":{"phase":"Ready","accessKey":ACCESS}
+                })));
+            }
+            s.dynamic.push(object(json!({
+                "apiVersion":"seaweed.seaweedfs.com/v1","kind":"S3PolicyBinding",
+                "metadata":{"name":"files-cdn","namespace":"lab"},
+                "spec":{"seaweedRef":{"name":"files"},"policyRef":{"name":"files-cdn"},"subjects":[{"name":"files-cdn"}]}
+            })));
+        });
+        let app = app(&cluster, serve(Held::default()).await);
+        let (status, body) = json_of(&app, "GET", &format!("{BASE}/objects"), None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
     }
 
     #[tokio::test]

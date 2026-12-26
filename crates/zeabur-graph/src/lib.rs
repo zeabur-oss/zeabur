@@ -39,7 +39,7 @@ pub use mounts::mounts;
 pub use network::{port_protocol, ports, with_node_addresses};
 pub use owners::owners;
 pub use ownership::{ObjectKey, OwnerGraph, controller_of, maintenance_of};
-pub use pods::{pods_of, summary as pod_summary};
+pub use pods::{WorkloadPods, pods_of, summary as pod_summary};
 pub use project::{endpoint, opened_port, project, project_with, provenance, with_http_routes};
 pub use snapshot::{DeclaredObject, OtherObject, OwnerObject, Snapshot};
 pub use workload::{

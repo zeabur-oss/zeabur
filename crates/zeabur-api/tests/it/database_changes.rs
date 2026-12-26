@@ -416,6 +416,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn saving_existing_database_schedules_sets_utc() {
+        for (engine, kind, name) in [
+            ("mysql/mysql", "BackupPolicy", "mysql-backups"),
+            ("mariadb/maria", "Backup", "maria-scheduled"),
+        ] {
+            let path = format!("databases/{engine}/backups/plan");
+            let plan = planned(&cluster(), &path, &backups()).await;
+            let mut previous = write_to(&plan, kind, name)["body"].clone();
+            previous["spec"].as_object_mut().unwrap().remove("timeZone");
+            previous["metadata"]["namespace"] = json!("shop");
+            previous["metadata"]["resourceVersion"] = json!("7");
+            let mut objects = databases();
+            if kind == "BackupPolicy" {
+                let mysql = objects
+                    .iter_mut()
+                    .find(|o| o.metadata.name.as_deref() == Some("mysql"))
+                    .unwrap();
+                mysql.data["spec"]["backupPolicyName"] = json!(name);
+            }
+            objects.push(object(previous));
+            let saved = planned(&cluster_with(objects), &path, &backups()).await;
+            assert_eq!(patched(&saved, kind, name)["/spec/timeZone"], "Etc/UTC");
+        }
+    }
+
+    #[tokio::test]
     async fn mysql_backups_make_the_job_account_and_name_the_policy() {
         let plan = planned(&cluster(), "databases/mysql/mysql/backups/plan", &backups()).await;
         let account = &write_to(&plan, "ServiceAccount", "mysql-backup")["body"];
@@ -424,6 +450,7 @@ mod tests {
             "mysql"
         );
         let policy = &write_to(&plan, "BackupPolicy", "mysql-backups")["body"];
+        assert_eq!(policy["spec"]["timeZone"], "Etc/UTC");
         assert_eq!(
             policy["spec"]["jobConfig"]["envFrom"],
             json!([{"secretRef": {"name": "mysql-backups-s3"}}])
@@ -444,6 +471,7 @@ mod tests {
         )
         .await;
         let backup = &write_to(&plan, "Backup", "maria-scheduled")["body"];
+        assert_eq!(backup["spec"]["timeZone"], "Etc/UTC");
         assert_eq!(backup["spec"]["maxRetention"], "168h");
         assert_eq!(
             backup["spec"]["podMetadata"]["labels"]["templates.zeabur.com/template"],

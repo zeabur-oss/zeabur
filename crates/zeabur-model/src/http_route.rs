@@ -576,6 +576,17 @@ pub trait HttpRouteExt {
     }
 }
 
+/// Whether the backend names a Service in the route's namespace, regardless of weight.
+#[must_use]
+pub fn local_service(backend: &HttpRouteRulesBackendRefs, namespace: Option<&str>) -> bool {
+    backend.kind.as_deref().is_none_or(|kind| kind == "Service")
+        && backend.group.as_deref().is_none_or(str::is_empty)
+        && backend
+            .namespace
+            .as_deref()
+            .is_none_or(|n| Some(n) == namespace)
+}
+
 /// The backends that are Services of `namespace`, with their field paths.
 fn local_backends(route: &HttpRoute) -> impl Iterator<Item = (String, &HttpRouteRulesBackendRefs)> {
     let namespace = route.metadata.namespace.as_deref();
@@ -593,14 +604,7 @@ fn local_backends(route: &HttpRoute) -> impl Iterator<Item = (String, &HttpRoute
                 .enumerate()
                 .map(move |(index, backend)| (rule, index, backend))
         })
-        .filter(move |(_, _, backend)| {
-            backend.kind.as_deref().is_none_or(|kind| kind == "Service")
-                && backend.group.as_deref().is_none_or(str::is_empty)
-                && backend
-                    .namespace
-                    .as_deref()
-                    .is_none_or(|n| Some(n) == namespace)
-        })
+        .filter(move |(_, _, backend)| local_service(backend, namespace))
         .map(|(rule, index, backend)| (format!("spec.rules[{rule}].backendRefs[{index}]"), backend))
 }
 

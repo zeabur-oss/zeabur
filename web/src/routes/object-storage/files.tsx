@@ -44,6 +44,7 @@ export function BucketFilesTab({
   const t = useT()
   const size = useSize()
   const why = useGateReason()(useGate(project, "changeObjectStorage"))
+  if (store.httpsOnly) return <EmptyPage icon={HardDrivesIcon} title={t("bucketFiles.httpsOnly")} />
   if (store.buckets.length === 0) return <NoBuckets onOverview={onOverview} />
   const bucket = named(store.buckets, asked, (b) => b.s3Name)?.s3Name
   if (bucket === undefined)
