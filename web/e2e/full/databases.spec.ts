@@ -248,26 +248,40 @@ async function run(page: Page, db: Engine, name: string, script: string): Promis
  * the page offers. The Percona operator may start the first one before the new database's backup
  * agent listens, and gives up: https://github.com/zeabur-oss/zeabur/issues/2293 */
 async function restoreAgainIfFailed(page: Page, copy: string) {
-  const stageOf = async () => {
-    const answer = await page.request.get(
-      `/api/v1/projects/${encodeURIComponent(project)}/databases`,
-    )
-    const { items } = (await answer.json()) as ProjectDatabases
-    return items.find((d) => d.name === copy)?.restored?.stage
+  type Attempt = {
+    metadata: { uid: string }
+    spec: { clusterName: string }
+    status?: { state?: string }
   }
-  const ended = async () => ["restored", "failed"].includes((await stageOf()) ?? "")
-  // The second try can fail as well: once the new database is ready, the operator sets up its
-  // backup storage, and a restore that starts at that moment times out.
-  for (let tries = 0; tries < 3; tries++) {
-    await expect.poll(ended, { timeout: 300_000 }).toBe(true)
-    if ((await stageOf()) === "restored") return
+  const seen = new Set<string>()
+  for (let tries = 0; tries <= 3; tries++) {
+    let state: string | undefined
+    await expect
+      .poll(
+        async () => {
+          const raw = await kubectl([
+            "get",
+            "perconaservermongodbrestores.psmdb.percona.com",
+            "-o",
+            "json",
+          ])
+          const { items } = JSON.parse(raw) as { items: Attempt[] }
+          const next = items.find((r) => r.spec.clusterName === copy && !seen.has(r.metadata.uid))
+          state = next?.status?.state
+          if (!next || !state || !["ready", "error", "rejected"].includes(state)) return false
+          seen.add(next.metadata.uid)
+          return true
+        },
+        { timeout: 300_000 },
+      )
+      .toBe(true)
+    if (state === "ready") return
+    if (tries === 3) throw new Error("MongoDB restore ended with " + state)
     await page.reload()
     const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
     await note.getByRole("button", { name: "Try again" }).click()
     await apply(page, `Restore the backup into ${copy} again`)
-    await expect.poll(stageOf, { timeout: 30_000 }).not.toBe("failed")
   }
-  await expect.poll(stageOf, { timeout: 300_000 }).toBe("restored")
 }
 
 /** Confirms the plan dialog titled `title` with its last button, which names the change. A

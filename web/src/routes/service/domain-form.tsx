@@ -59,13 +59,12 @@ export function HostDialog({
   }).data?.gateways
   const gateways = listItems(read) ?? []
   const unread = unreadError(read)
+  const valid = (host: string) =>
+    isHost(host) && (!gateway || offered(gateways, host.trim().toLowerCase()).includes(gateway))
   const form = useForm({
     defaultValues: { host: value },
     onSubmit: ({ value: { host } }) => {
-      if (!isHost(host)) return
-      const name = host.trim().toLowerCase()
-      const chosen = offered(gateways, name).includes(gateway) ? gateway : ""
-      onReview(name, routeChoice(chosen, issuer))
+      if (valid(host)) onReview(host.trim().toLowerCase(), routeChoice(gateway, issuer))
     },
   })
   return (
@@ -115,12 +114,15 @@ export function HostDialog({
                 <form.Subscribe selector={(s) => s.values.host.trim().toLowerCase()}>
                   {(host) => {
                     const listeners = offered(gateways, host)
-                    const chosen = listeners.includes(gateway) ? gateway : ""
                     return (
                       <>
                         {unread ? <Unusable errors={[unread]} /> : null}
-                        <GatewayChoice listeners={listeners} value={chosen} onChange={setGateway} />
-                        {chosen ? null : (
+                        <GatewayChoice
+                          listeners={listeners}
+                          value={gateway}
+                          onChange={setGateway}
+                        />
+                        {gateway ? null : (
                           <IssuerChoice host={host} value={issuer} onChange={setIssuer} />
                         )}
                       </>
@@ -137,9 +139,9 @@ export function HostDialog({
             <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
               {t("edit.cancel")}
             </Button>
-            <form.Subscribe selector={(s) => isHost(s.values.host)}>
-              {(valid) => (
-                <Button type="submit" size="sm" disabled={!valid}>
+            <form.Subscribe selector={(s) => valid(s.values.host)}>
+              {(canSubmit) => (
+                <Button type="submit" size="sm" disabled={!canSubmit}>
                   <ReviewWord />
                 </Button>
               )}
@@ -151,7 +153,7 @@ export function HostDialog({
   )
 }
 
-/** Ingress, or one of `listeners`. Shown only when there is one. */
+/** Keep the chosen listener visible even when the host changes. */
 function GatewayChoice({
   listeners,
   value,
@@ -162,21 +164,23 @@ function GatewayChoice({
   onChange: (gateway: string) => void
 }) {
   const t = useT()
-  if (listeners.length === 0) return null
-  const items = listeners.map((l) => {
+  if (!value && listeners.length === 0) return null
+  const mismatch = !!value && !listeners.includes(value)
+  const items = (mismatch ? [value, ...listeners] : listeners).map((l) => {
     const [namespace, name, listener] = l.split("/")
     return { value: l, label: t("net.viaGateway", `${namespace}/${name}`, listener ?? "") }
   })
   return (
     <div className="flex flex-col gap-2">
-      <FormField label={t("net.routeKind")}>
+      <FormField label={t("net.routeKind")} errors={mismatch ? [t("net.gatewayMismatch")] : []}>
         <Select
           value={value}
+          aria-invalid={mismatch}
           onValueChange={(next) => onChange(String(next))}
           items={[{ value: "", label: t("net.viaIngress") }, ...items]}
         />
       </FormField>
-      {value ? (
+      {value && !mismatch ? (
         <span className="type-meta text-muted-foreground">{t("net.gatewayHttps")}</span>
       ) : null}
     </div>

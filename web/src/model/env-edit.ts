@@ -214,57 +214,50 @@ export function parseDotenv(text: string): Parsed {
       continue
     }
     const name = statement.slice(0, equals).trim()
-    let rest = statement.slice(equals + 1).trimStart()
-    let value: string
+    const rest = statement.slice(equals + 1).trimStart()
+    let value: string | undefined
     if (rest.startsWith('"')) {
-      let out = ""
-      let at = 1
-      let closed = false
-      for (;;) {
-        while (at < rest.length) {
-          const c = rest[at] as string
-          if (c === '"') {
-            closed = true
-            break
-          }
-          if (c === "\\" && at + 1 < rest.length) {
-            const next = rest[at + 1] as string
-            if (next === "u" && /^[0-9a-fA-F]{4}$/.test(rest.slice(at + 2, at + 6))) {
-              out += String.fromCharCode(parseInt(rest.slice(at + 2, at + 6), 16))
-              at += 6
-              continue
-            }
-            out += escapes[next] ?? `\\${next}`
-            at += 2
-            continue
-          }
-          out += c
-          at++
-        }
-        if (closed || i + 1 >= lines.length) break
-        i++
-        out += "\n"
-        rest = lines[i] ?? ""
-        at = 0
-      }
-      if (!closed) {
-        unread.push(line)
-        continue
-      }
-      value = out
+      const quoted = doubleQuoted(lines, i, rest)
+      i = quoted.end
+      value = quoted.value
     } else if (rest.startsWith("'")) {
-      const end = rest.indexOf("'", 1)
-      if (end === -1) {
-        unread.push(line)
-        continue
-      }
-      value = rest.slice(1, end)
+      value = /^'([^']*)'\s*(?:#.*)?$/.exec(rest)?.[1]
     } else {
       value = rest.replace(/\s+#.*$/, "").trimEnd()
+    }
+    if (value === undefined) {
+      unread.push(line)
+      continue
     }
     entries.push({ name, value, line })
   }
   return { entries, unread }
+}
+
+function doubleQuoted(lines: string[], end: number, rest: string) {
+  let value = ""
+  const tokens = /\\(?:u[0-9a-fA-F]{4}|.)|"/gs
+  tokens.lastIndex = 1 // Skip the opening quote.
+  for (;;) {
+    const at = tokens.lastIndex
+    const match = tokens.exec(rest)
+    if (!match) {
+      if (end + 1 >= lines.length) return { end, value: undefined }
+      value += rest.slice(at) + "\n"
+      rest = lines[++end] ?? ""
+      continue
+    }
+    value += rest.slice(at, match.index)
+    const token = match[0]
+    if (token === '"') {
+      const valid = /^\s*(?:#.*)?$/.test(rest.slice(tokens.lastIndex))
+      return { end, value: valid ? value : undefined }
+    }
+    value +=
+      token.length === 6
+        ? String.fromCharCode(parseInt(token.slice(2), 16))
+        : (escapes[token.slice(1)] ?? token)
+  }
 }
 
 /** A value as one `.env` line can hold it. */

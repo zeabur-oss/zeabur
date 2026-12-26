@@ -4,12 +4,13 @@ import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
-import { saidEdit, useHold } from "@/components/plan/draft"
+import { saidEdit, useDraft, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { KeelRow } from "@/routes/service/keel-row"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { missingKeel } from "@/model/git-service"
 import {
+  allowedPolicies,
   dayName,
   formOf,
   keptPolicy,
@@ -35,13 +36,28 @@ export function ImageUpdateRows({ service }: { service: Service }) {
   const t = useT()
   const capabilities = useQuery({ ...capabilitiesQuery, retry: false })
   const missing = missingKeel(capabilities.data?.items)
-  const updates = service.imageUpdates ?? undefined
-  if (!updates) return null
+  const changes = useDraft()?.withHeld() ?? []
+  if (!service.imageUpdates) return null
+  const images = service.containers
+    .filter((c) => !c.init)
+    .map((c) => {
+      const edit = changes.findLast(
+        (change) =>
+          change.op === "image" &&
+          change.workload.name === service.name &&
+          change.workload.kind === service.kind &&
+          (!change.container || change.container === c.name),
+      )
+      return edit?.op === "image" ? edit.image : (c.image ?? "")
+    })
+  const updates = { ...service.imageUpdates, allowed: allowedPolicies(images) }
   if (updates.allowed.length === 0 && !updates.setting)
     return <SettingRow label={t("part.updates")} hint={t("imageUpdates.pinned")} />
   return (
     <>
-      {missing && !updates.setting ? null : <UpdatesForm service={service} updates={updates} />}
+      {missing && !updates.setting ? null : (
+        <UpdatesForm service={service} updates={updates} tag={tagOf(images[0] ?? "")} />
+      )}
       {missing ? (
         <KeelRow
           label={t(updates.setting ? "imageUpdates.keelLabel" : "part.updates")}
@@ -67,7 +83,15 @@ function usePolicies(updates: Schemas.ImageUpdates) {
 
 const timed = (form: UpdateForm) => form.policy !== "off" && form.policy !== "other"
 
-function UpdatesForm({ service, updates }: { service: Service; updates: Schemas.ImageUpdates }) {
+function UpdatesForm({
+  service,
+  updates,
+  tag,
+}: {
+  service: Service
+  updates: Schemas.ImageUpdates
+  tag: string
+}) {
   const { t, locale } = useI18n()
   const readOnly = useReadOnly()
   const [now] = useState(() => new Date())
@@ -96,7 +120,6 @@ function UpdatesForm({ service, updates }: { service: Service; updates: Schemas.
         }
       : undefined,
   )
-  const tag = tagOf(service.containers.find((c) => !c.init)?.image ?? "")
   return (
     <>
       <SettingRow

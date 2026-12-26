@@ -185,6 +185,7 @@ export function useEnvEditor({
 
   return {
     rows: effective,
+    edits,
     openId,
     problems,
     blocked,

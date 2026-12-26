@@ -1,4 +1,5 @@
 import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
 import { expect, test } from "../fixtures"
 
 test("the name and description change in a drawer, without a review", async ({ page }) => {
@@ -145,4 +146,42 @@ test("a project that is a reserved namespace offers only to stop being one", asy
   await expect(main.getByRole("button", { name: "Delete" })).toHaveCount(0)
   await main.getByRole("button", { name: "Remove", exact: true }).click()
   await expect(page.getByRole("dialog")).toBeVisible()
+})
+
+test("Pause names unread workloads", async ({ page }) => {
+  await change(page, "getProject", ["shop"], (body) => ({
+    ...body,
+    services: [],
+    errors: [
+      {
+        code: 403,
+        reason: "Forbidden",
+        message: "forbidden",
+        details: { group: "apps", kind: "deployments" },
+        denied: { verb: "list", group: "apps", resource: "deployments", namespace: "shop" },
+      },
+    ],
+  }))
+  await page.goto("/projects/shop/settings")
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
+  await expect(page.getByRole("main")).toContainText("Deployments")
+  await expect(page.getByRole("main")).not.toContainText("No service here can be paused")
+})
+
+test("Pause checks scaling again when opened", async ({ page }) => {
+  let scaled = false
+  await change(page, "getProjectScaling", ["shop"], (body) => ({
+    ...body,
+    horizontal: scaled ? [{ kind: "Deployment" as const, name: "api" }] : [],
+  }))
+  await page.goto("/projects/shop/settings")
+  const pause = page.getByRole("button", { name: "Pause", exact: true })
+  await expect(pause).toBeEnabled()
+  scaled = true
+  const plan = page.waitForRequest("**/projects/shop/plan")
+  await pause.click()
+  expect((await plan).postDataJSON().changes).not.toContainEqual(
+    expect.objectContaining({ workload: { kind: "Deployment", name: "api" } }),
+  )
+  await expect(page.getByRole("dialog")).toContainText("api")
 })

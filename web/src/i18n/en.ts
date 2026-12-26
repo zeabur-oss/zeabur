@@ -2812,6 +2812,8 @@ export const en = {
     `${host} is HTTP only: ${route}'s certificates don't come from cert-manager, so add ${host} where they're made.`,
   "warn.nodeCapacityUnknown":
     "Couldn't read the servers, so the build limits weren't checked against the largest one.",
+  "warn.gatewaysUnknown":
+    "Couldn't read the Gateways. Check that the selected listener serves this domain.",
   "warn.networkPolicyUnknown":
     "Couldn't read the namespaces, so this project gets no network isolation: other projects can reach its services.",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3368,6 +3370,8 @@ export const en = {
   "net.viaIngress": "Ingress (default)",
   "net.viaGateway": (gateway: string, listener: string) =>
     `Gateway ${gateway}, listener ${listener}`,
+  "net.gatewayMismatch":
+    "This Gateway doesn't serve this domain. Choose another Gateway or Ingress.",
   "net.gatewayHttps": "HTTPS comes from the Gateway's listener.",
   "diagnosis.evidence": "Evidence",
   "diagnosis.replica": "Replica",
@@ -7051,6 +7055,10 @@ export const en = {
   "sentence.crowdsec.failed": (p: P) => `Couldn't run CrowdSec's command: ${p.detail}`,
   "sentence.crowdsec.failed.fix": () =>
     "Check that all Pods in the crowdsec project are running, then try again.",
+  "sentence.databases.restoreSourceUnknown": () =>
+    "Can't tell which backup this database was restored from.",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "On the original database, choose a backup and restore it into a new database.",
   "sentence.databases.exportFailed": (p: P) => `Couldn't start the database export: ${p.detail}`,
   "sentence.databases.exportFailed.fix": () =>
     "Check that the database is running, then try again.",

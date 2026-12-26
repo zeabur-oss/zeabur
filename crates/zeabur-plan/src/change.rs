@@ -2216,6 +2216,8 @@ pub enum Warning {
     },
     /// The nodes could not be read, so a build limit was not checked against the largest node.
     NodeCapacityUnknown,
+    /// The Gateways could not be read to check the route's hostname.
+    GatewaysUnknown,
     /// The namespaces could not be read, so whether the cluster's own ones are marked is not
     /// known. The new project gets no `NetworkPolicy`.
     NetworkPolicyUnknown,

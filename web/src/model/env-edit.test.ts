@@ -38,7 +38,7 @@ describe("parseDotenv", () => {
       "EMPTY=",
       "not a line",
       `MULTI="one`,
-      `two"`,
+      `two" # comment`,
     ].join("\n")
     expect(parseDotenv(text)).toEqual({
       entries: [
@@ -62,7 +62,9 @@ describe("parseDotenv", () => {
 
   test("unfinished text cannot replace the list", () => {
     const rows = [row("A", "1"), row("B", "2")]
-    expect(fromDotenv(rows, "app", parseDotenv('A="open\nB=2'))).toBeUndefined()
+    for (const text of ['A="open\nB=2', 'A="open\nB="old value"', "A='one'junk"]) {
+      expect(fromDotenv(rows, "app", parseDotenv(text))).toBeUndefined()
+    }
   })
 
   test("an unclosed quote is a line it cannot read", () => {

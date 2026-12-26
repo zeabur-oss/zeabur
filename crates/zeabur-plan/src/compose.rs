@@ -1269,10 +1269,20 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
         // Match the credential to its connection before comparing the value.
         for variable in &mut service.variables {
             let name = variable.name.to_ascii_uppercase();
-            let Some(prefix) = ["PASSWORD", "PASS", "SECRET_ACCESS_KEY", "SECRET_KEY"]
-                .iter()
-                .find_map(|suffix| name.strip_suffix(suffix))
-            else {
+            let Some((prefix, suffix)) = [
+                "PASSWORD",
+                "PASSWD",
+                "PASS",
+                "PWD",
+                "PW",
+                "SECRET_ACCESS_KEY",
+                "SECRET_KEY",
+                "TOKEN",
+                "SECRET",
+                "KEY",
+            ]
+            .into_iter()
+            .find_map(|suffix| name.strip_suffix(suffix).map(|prefix| (prefix, suffix))) else {
                 continue;
             };
             let mut targets = databases.iter().filter(|(db, ..)| {
@@ -1283,17 +1293,29 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
                     && (matches!(prefix, "DB_" | "DATABASE_")
                         || prefix.trim_end_matches('_').eq_ignore_ascii_case(db))
             });
-            if let Some((db, _, creds)) = targets.next()
-                && targets.next().is_none()
-                && *db != service.name
-                && creds.password.as_ref() == Some(&variable.value)
-                && (creds.http || !name.ends_with("_KEY"))
-            {
-                variable.refers = Some(Refers {
-                    service: db.clone(),
-                    part: Part::Password,
-                });
+            let Some((db, _, creds)) = targets.next() else {
+                continue;
+            };
+            if *db == service.name || variable.value.is_empty() {
+                continue;
             }
+            let password = match suffix {
+                "SECRET_ACCESS_KEY" | "SECRET_KEY" => creds.http,
+                "TOKEN" | "SECRET" | "KEY" => false,
+                _ => true,
+            };
+            let part = if password
+                && targets.next().is_none()
+                && creds.password.as_ref() == Some(&variable.value)
+            {
+                Part::Password
+            } else {
+                Part::Mention
+            };
+            variable.refers = Some(Refers {
+                service: db.clone(),
+                part,
+            });
         }
     }
 }
@@ -1301,14 +1323,23 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
 fn part_of(variable: &ComposeVariable, hosts: &[String], creds: &Credentials) -> Option<Part> {
     let value = variable.value.as_str();
     let upper = variable.name.to_ascii_uppercase();
+    let secret = ["PASS", "PWD", "TOKEN", "SECRET"]
+        .iter()
+        .any(|word| upper.contains(word))
+        || upper.ends_with("PW")
+        || upper.ends_with("KEY")
+        || upper
+            .split(['_', '-', '.'])
+            .any(|word| matches!(word, "KEY" | "PW"));
     if let Some((scheme, rest)) = value.split_once("://") {
         let authority = rest.split(['/', '?']).next().unwrap_or(rest);
         let host_port = authority.rsplit('@').next().unwrap_or(authority);
         let host = host_port.split(':').next().unwrap_or(host_port);
         if hosts.iter().any(|h| h == host) {
             return Some(
-                if URL_SCHEMES.contains(&scheme)
-                    || (creds.http && matches!(scheme, "http" | "https"))
+                if !secret
+                    && (URL_SCHEMES.contains(&scheme)
+                        || (creds.http && matches!(scheme, "http" | "https")))
                 {
                     Part::Url
                 } else {
@@ -1324,15 +1355,13 @@ fn part_of(variable: &ComposeVariable, hosts: &[String], creds: &Credentials) ->
             .nth(1)
             .is_none_or(|p| p.parse::<u16>().is_ok())
     {
-        return Some(Part::Host);
+        return Some(if secret { Part::Mention } else { Part::Host });
     }
     let same = |wanted: &Option<String>| wanted.as_deref() == Some(value);
     // The user and the password can have the same value, for example `minioadmin`.
     // Then the variable name selects the part.
-    let secret = upper.contains("PASS") || upper.contains("SECRET");
     if same(&creds.user)
-        && !secret
-        && (upper.contains("USER") || (creds.http && upper.contains("ACCESS")))
+        && ((!secret && upper.contains("USER")) || (creds.http && upper.ends_with("ACCESS_KEY_ID")))
     {
         return Some(Part::User);
     }
@@ -1557,6 +1586,55 @@ services:
     }
 
     #[test]
+    fn credentials_are_not_hosts() {
+        let c = convert_yaml(
+            r"
+services:
+  db:
+    image: postgres
+    environment: {POSTGRES_PASSWORD: local}
+  web:
+    image: web
+    environment:
+      ADMIN_PASSWORD: db
+      API_KEY: db
+      TOKEN: db
+      SECRET: db
+      DB_HOST: db
+      DB_PASSWD: local
+      DB_PWD: local
+      DB_PW: local
+      DB_TOKEN: local
+      DB_SECRET: local
+      DB_KEY: local
+      VALKEY_HOST: cache
+  cache:
+    image: valkey/valkey:8
+",
+            &[],
+        );
+        let web = find(&c, "web");
+        for name in [
+            "ADMIN_PASSWORD",
+            "API_KEY",
+            "TOKEN",
+            "SECRET",
+            "DB_TOKEN",
+            "DB_SECRET",
+            "DB_KEY",
+        ] {
+            assert_eq!(refers(web, name), Some(("db".into(), Part::Mention)));
+        }
+        assert_eq!(
+            refers(web, "VALKEY_HOST"),
+            Some(("cache".into(), Part::Host))
+        );
+        for name in ["DB_PASSWD", "DB_PWD", "DB_PW"] {
+            assert_eq!(refers(web, name), Some(("db".into(), Part::Password)));
+        }
+    }
+
+    #[test]
     fn database_credentials_follow_the_connection() {
         let c = convert_yaml(
             r"
@@ -1596,7 +1674,10 @@ services:
             refers(find(&c, "batch"), "DB_PASSWORD"),
             Some(("first".into(), Part::Password))
         );
-        assert_eq!(refers(find(&c, "report"), "DB_PASSWORD"), None);
+        assert_eq!(
+            refers(find(&c, "report"), "DB_PASSWORD"),
+            Some(("first".into(), Part::Mention))
+        );
     }
 
     #[test]

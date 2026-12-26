@@ -1,5 +1,5 @@
 // A service's automatic image updates through Keel: which versions and when. The server says which
-// policies the image's tags allow; the window is stored in UTC and picked in the browser's zone.
+// policies the current tags allow. The form checks edited tags and shows times in the browser's zone.
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 
@@ -132,6 +132,14 @@ export function updateOf(
 export function policyChoices(updates: Schemas.ImageUpdates): ImagePolicy[] {
   const saved = updates.setting?.type === "image" ? updates.setting.policy : undefined
   return saved && !updates.allowed.includes(saved) ? [...updates.allowed, saved] : updates.allowed
+}
+
+/** The same tag rules as ImagePolicy::allowed, applied to the draft. */
+export function allowedPolicies(images: string[]): ImagePolicy[] {
+  if (!images.length || images.some((image) => image.includes("@"))) return []
+  return images.every((image) => /:(?:latest|v?\d+(?:\.\d+){0,2})$/.test(image))
+    ? ["patch", "minor", "major", "sameTag"]
+    : ["sameTag"]
 }
 
 /** The image's tag, `latest` when it names none. */

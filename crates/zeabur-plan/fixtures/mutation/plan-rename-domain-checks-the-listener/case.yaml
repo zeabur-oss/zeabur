@@ -13,6 +13,11 @@ params:
             protocol: HTTPS
             hostname: "*.example.test"
             allowedRoutes: {namespaces: {from: All}}
+          - name: other
+            port: 8080
+            protocol: HTTP
+            hostname: "*.other.test"
+            allowedRoutes: {namespaces: {from: All}}
   request:
     changes:
       - op: renameDomain

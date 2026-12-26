@@ -561,11 +561,11 @@ mod tests {
     async fn a_failed_mongodb_restore_is_tried_again_under_a_free_name() {
         let source = json!({"type": "logical", "destination": "s3://b/mongo/2026",
                             "s3": {"bucket": "b", "credentialsSecret": "mongo-backups-s3"}});
-        let copied = |states: &[&str]| {
+        let copied = |states: &[&str], backup: &str| {
             let database = json!({
                 "apiVersion": "psmdb.percona.com/v1", "kind": "PerconaServerMongoDB",
                 "metadata": {"name": "copy", "namespace": "shop",
-                             "annotations": {"zeabur.com/restored-from": "mongo"}},
+                             "annotations": {"zeabur.com/restored-from": "mongo", "zeabur.com/restored-backup": backup}},
                 "spec": {"replsets": [{"name": "rs0", "size": 1}]},
                 "status": {"state": "ready", "replsets": {"rs0": {"ready": 1, "size": 1}}}});
             let restores = states.iter().zip(1..).map(|(state, n)| {
@@ -580,7 +580,10 @@ mod tests {
                        "spec": {"clusterName": "copy", "backupSource": source},
                        "status": {"state": state, "error": "wait for resync to start"}})
             });
-            let objects = std::iter::once(database).chain(restores).collect();
+            let daily = json!({"apiVersion":"psmdb.percona.com/v1","kind":"PerconaServerMongoDBBackup",
+                "metadata":{"name":"daily","namespace":"shop"}, "spec":{"clusterName":"mongo"},
+                "status":{"state":"ready","destination":"s3://b/mongo/2026","s3":{"bucket":"b"}}});
+            let objects = [database, daily].into_iter().chain(restores).collect();
             cluster(
                 &MONGO_KINDS,
                 Value::Array(objects),
@@ -589,7 +592,11 @@ mod tests {
         };
         let path = "/api/v1/projects/shop/databases/mongodb/copy/restore/again/plan";
 
-        let failed = copied(&["error", "error"]);
+        let missing = copied(&["error"], "gone");
+        let (status, _) = send(&app(&missing), "POST", path, None).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+        let failed = copied(&["error", "error"], "daily");
         let (_, databases) = send(
             &app(&failed),
             "GET",
@@ -628,7 +635,7 @@ mod tests {
             &["ready"],
             &[],
         ] {
-            let (status, body) = send(&app(&copied(states)), "POST", path, None).await;
+            let (status, body) = send(&app(&copied(states, "daily")), "POST", path, None).await;
             assert_eq!(
                 status,
                 StatusCode::UNPROCESSABLE_ENTITY,

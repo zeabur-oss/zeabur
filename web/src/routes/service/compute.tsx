@@ -73,7 +73,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
       ? {
           changes,
           said: computeSaid(t, amount, fixed(before), fixed(values)),
-          blocked: computeValid(values) ? undefined : t("form.computeBlocked"),
+          blocked: computeValid(fixed(values)) ? undefined : t("form.computeBlocked"),
           scope: { ops: ["scale", "resources"], workload },
           applied: () => {
             replicas.applied()
@@ -139,7 +139,8 @@ function ReplicasRow({
   onChange: (replicas: string) => void
 }) {
   const t = useT()
-  const problem = replicasProblem(replicas)
+  const disabled = loading || unread || horizontal
+  const problem = disabled ? undefined : replicasProblem(replicas)
   return (
     <SettingRow
       label={t("form.replicas")}
@@ -160,7 +161,7 @@ function ReplicasRow({
         mono
         inputMode="numeric"
         aria-label={t("form.replicas")}
-        disabled={loading || unread || horizontal}
+        disabled={disabled}
         aria-invalid={problem !== undefined}
         className="w-full sm:w-28"
         value={replicas}

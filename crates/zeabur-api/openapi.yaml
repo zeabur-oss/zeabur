@@ -22399,6 +22399,15 @@ components:
             enum:
             - nodeCapacityUnknown
       - type: object
+        description: The Gateways could not be read to check the route's hostname.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - gatewaysUnknown
+      - type: object
         description: |-
           The namespaces could not be read, so whether the cluster's own ones are marked is not
           known. The new project gets no `NetworkPolicy`.

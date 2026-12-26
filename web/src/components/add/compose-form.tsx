@@ -25,6 +25,7 @@ import { TextFile } from "@/components/text-file"
 import { useT, type Translate } from "@/i18n"
 import {
   composeChange,
+  composeChoices,
   differences,
   imageServices,
   managedOffer,
@@ -118,7 +119,7 @@ function useConversion(project: string, yaml: string, envFiles: Files) {
 /** What each service offers, and what the person chose for it. */
 function useChoices(
   conversion: Conversion | undefined,
-  { states, mayCreate }: ReturnType<typeof useComposeContext>,
+  { states, mayCreate, options }: ReturnType<typeof useComposeContext>,
 ) {
   const [unmanaged, setUnmanaged] = useState<ReadonlySet<string>>(new Set())
   const [published, setPublished] = useState<ReadonlyMap<string, string>>(new Map())
@@ -127,7 +128,7 @@ function useChoices(
   const managed = services
     .filter((s) => offersEngine(offers.get(s.name)) && !unmanaged.has(s.name))
     .map((s) => s.name)
-  const choices: ComposeChoices = { managed: new Set(managed), published }
+  const choices = composeChoices(options.publicUrl ? services : [], new Set(managed), published)
   const offered = services.filter((s) => offersEngine(offers.get(s.name))).map((s) => s.name)
   const setAll = (on: boolean) => setUnmanaged(new Set(on ? [] : offered))
   return {
@@ -177,7 +178,7 @@ export function ComposeForm({ project }: { project: string }) {
     title: t("add.composePlan", made.length),
     via: "compose",
     view: router.buildLocation(place).href,
-    changes: conversion ? [composeChange({ yaml, envFiles }, conversion, choices)] : [],
+    changes: conversion ? [composeChange({ yaml, envFiles }, choices)] : [],
     notes: conversion ? notesOf(t, conversion, offers, diffs, choices.managed, envFiles) : [],
   })
   return (

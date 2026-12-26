@@ -488,7 +488,7 @@ async fn deploy(
                     *ask,
                     &format!("{service} does not exist in {project}. Make it? [Y/n] "),
                 )?;
-                if answer.trim().to_lowercase().starts_with('n') {
+                if !matches!(answer.to_ascii_lowercase().as_str(), "" | "y" | "yes") {
                     return Err(Failure::failed(format!("{service} was not made.")));
                 }
             }
@@ -1070,31 +1070,33 @@ mod tests {
         let address = registry().await;
         let cluster = cluster(&address);
         let api = local(&cluster);
-        let mut questions = Vec::new();
-        let mut answers = vec!["n", "", "2"]
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        let mut ask = |question: &str| {
-            questions.push(question.to_owned());
-            answers.pop()
-        };
-        let error = deploy(
-            &api,
-            &target(None, None),
-            vec![7],
-            "up-4",
-            QUICK,
-            Some(&mut ask),
-        )
-        .await
-        .unwrap_err()
-        .detail;
-        assert!(error.contains("my-app was not made"), "{error}");
-        assert!(questions[0].contains("blog") && questions[0].contains("shop"));
-        assert!(questions[1].contains("[my-app]"));
-        assert!(questions[2].contains("my-app") && questions[2].contains("shop"));
-        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        for reply in ["n", "cancel", "q", "yesterday", " ", "yes "] {
+            let mut questions = Vec::new();
+            let mut answers = vec![reply, "", "2"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            let mut ask = |question: &str| {
+                questions.push(question.to_owned());
+                answers.pop()
+            };
+            let error = deploy(
+                &api,
+                &target(None, None),
+                vec![7],
+                "up-4",
+                QUICK,
+                Some(&mut ask),
+            )
+            .await
+            .unwrap_err()
+            .detail;
+            assert!(error.contains("my-app was not made"), "{error}");
+            assert!(questions[0].contains("blog") && questions[0].contains("shop"));
+            assert!(questions[1].contains("[my-app]"));
+            assert!(questions[2].contains("my-app") && questions[2].contains("shop"));
+            assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        }
     }
 
     #[test]

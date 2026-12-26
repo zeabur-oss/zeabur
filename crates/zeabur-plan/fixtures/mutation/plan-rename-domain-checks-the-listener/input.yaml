@@ -33,7 +33,11 @@ metadata:
   namespace: demo
   resourceVersion: "3"
 spec:
-  parentRefs: [{name: public, namespace: gateway, sectionName: https}]
+  parentRefs:
+    - {name: public, namespace: gateway, port: 443}
+    - {name: public, namespace: gateway, sectionName: https}
+    - {name: gone}
+    - {group: "", kind: Service, name: web}
   hostnames: [a.example.test]
   rules:
     - backendRefs: [{name: web, port: 8080}]

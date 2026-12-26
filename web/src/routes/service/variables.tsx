@@ -100,7 +100,8 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
   const disconnector = usePlanner(project, undefined, true)
   const disconnect = (container: string, name: string) => {
     const env = service.containers.find((c) => c.name === container)?.env ?? []
-    const found = disconnection(name, env, databases)
+    const pending = editor.edits.find((edit) => edit.container === container)
+    const found = disconnection(name, env, databases, pending?.changes)
     if (!found) return
     disconnector.plan({
       title: t("connect.disconnectTitle", service.name, found.database.name),

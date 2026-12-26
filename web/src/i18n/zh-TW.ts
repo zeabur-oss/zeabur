@@ -2569,6 +2569,8 @@ export const zhTW: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的憑證不是 cert-manager 簽發的，請到產生憑證的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "無法讀取伺服器，所以沒有和最大的伺服器比對建置上限。",
+  "warn.gatewaysUnknown":
+    "無法讀取 Gateway，請確認選取的接聽程式（listener）能接收這個網域的流量。",
   "warn.networkPolicyUnknown":
     "無法讀取 Namespace，所以這個專案不會有網路隔離，其他專案連得到它的服務。",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3052,6 +3054,7 @@ export const zhTW: Messages = {
   "net.routeKind": "路由",
   "net.viaIngress": "Ingress（預設）",
   "net.viaGateway": (gateway, listener) => `Gateway ${gateway}，接聽程式（listener）${listener}`,
+  "net.gatewayMismatch": "選取的 Gateway 不支援這個網域。請改選其他 Gateway 或 Ingress。",
   "net.gatewayHttps": "HTTPS 憑證由 Gateway 的 listener 提供。",
   "diagnosis.evidence": "依據",
   "diagnosis.replica": "副本",
@@ -6381,6 +6384,9 @@ export const zhTW: Messages = {
   "sentence.files.secretReadOnly.fix": () => "在機密變數的編輯器裡修改。",
   "sentence.crowdsec.failed": (p) => `無法執行 CrowdSec 的指令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "確認 crowdsec 專案裡的 Pod 都在執行，再試一次。",
+  "sentence.databases.restoreSourceUnknown": () => "無法確認這個資料庫是從哪一份備份還原的。",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "請到原本的資料庫選擇備份，再還原到新的資料庫。",
   "sentence.databases.exportFailed": (p) => `無法開始匯出資料庫：${p.detail}`,
   "sentence.databases.exportFailed.fix": () => "確認資料庫在運作，再試一次。",
   "sentence.files.readOnly": (p) => `${p.path} 以唯讀掛載。`,

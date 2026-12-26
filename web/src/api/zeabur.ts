@@ -5916,6 +5916,9 @@ export type PlanWarning =
       type: "nodeCapacityUnknown"
     }
   | {
+      type: "gatewaysUnknown"
+    }
+  | {
       type: "networkPolicyUnknown"
     }
   | {

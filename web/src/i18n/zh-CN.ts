@@ -2561,6 +2561,7 @@ export const zhCN: Messages = {
   "warn.httpOnlyElsewhere": (host: string, route: string) =>
     `${host} 只有 HTTP：${route} 的证书不是由 cert-manager 签发的，请到生成证书的地方加入 ${host}。`,
   "warn.nodeCapacityUnknown": "无法读取服务器，所以没有和最大的服务器比对构建上限。",
+  "warn.gatewaysUnknown": "无法读取 Gateway。请检查所选的监听器（listener）是否支持这个域名。",
   "warn.networkPolicyUnknown":
     "无法读取 Namespace，所以这个项目不会有网络隔离，其他项目可以连接它的服务。",
   "warn.configNotRolledBack": (workload: string) =>
@@ -3044,6 +3045,7 @@ export const zhCN: Messages = {
   "net.routeKind": "路由",
   "net.viaIngress": "Ingress（默认）",
   "net.viaGateway": (gateway, listener) => `Gateway ${gateway}，监听器（listener）${listener}`,
+  "net.gatewayMismatch": "这个域名无法通过所选的 Gateway 访问。请选择其他 Gateway 或改用 Ingress。",
   "net.gatewayHttps": "HTTPS 证书由 Gateway 的 listener 提供。",
   "diagnosis.evidence": "依据",
   "diagnosis.replica": "副本",
@@ -6364,6 +6366,9 @@ export const zhCN: Messages = {
   "sentence.files.secretReadOnly.fix": () => "在机密变量的编辑器里修改。",
   "sentence.crowdsec.failed": (p) => `无法运行 CrowdSec 的命令：${p.detail}`,
   "sentence.crowdsec.failed.fix": () => "确认 crowdsec 项目里的 Pod 都在运行，然后重试。",
+  "sentence.databases.restoreSourceUnknown": () => "无法确定这个数据库是从哪份备份恢复的。",
+  "sentence.databases.restoreSourceUnknown.fix": () =>
+    "请在原数据库中选择备份，再恢复到新的数据库。",
   "sentence.databases.exportFailed": (p) => `无法开始导出数据库：${p.detail}`,
   "sentence.databases.exportFailed.fix": () => "确认数据库正在运行，然后重试。",
   "sentence.files.readOnly": (p) => `${p.path} 以只读挂载。`,

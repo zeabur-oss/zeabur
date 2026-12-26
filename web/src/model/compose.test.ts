@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   composeChange,
+  composeChoices,
   differences,
   managedOffer,
   type ComposeService,
@@ -81,7 +82,9 @@ describe("composeChange", () => {
       ["db", "db.example.com"],
       ["gone", "gone.example.com"],
     ])
-    expect(composeChange(file, conversion, { managed: new Set(["db"]), published })).toEqual({
+    expect(
+      composeChange(file, composeChoices(conversion.services, new Set(["db"]), published)),
+    ).toEqual({
       op: "compose",
       ...file,
       managed: ["db"],

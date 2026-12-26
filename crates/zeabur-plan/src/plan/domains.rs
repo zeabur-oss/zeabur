@@ -251,8 +251,9 @@ impl<'a> Planner<'a> {
 
     /// Refuses `parent` when the Gateways could be read and none of its listeners accepts a
     /// route from the project for `hostname`.
-    fn check_parent(&self, parent: &GatewayParent, hostname: &str) -> Result<(), PlanError> {
+    fn check_parent(&mut self, parent: &GatewayParent, hostname: &str) -> Result<(), PlanError> {
         let Some(gateways) = self.input.cluster.gateways else {
+            self.warn_gateways_unknown();
             return Ok(());
         };
         let shown = format!("{}/{}", parent.namespace, parent.name);
@@ -272,7 +273,7 @@ impl<'a> Planner<'a> {
                 format!("Gateway {shown} does not accept routes from this project."),
             ));
         };
-        if !gateway.serves(parent.section_name.as_deref(), hostname) {
+        if !gateway.serves(parent.section_name.as_deref(), None, hostname) {
             return Err(listener_mismatch(&shown, hostname));
         }
         Ok(())
@@ -283,57 +284,72 @@ impl<'a> Planner<'a> {
     /// hostname would do the same. A route whose Gateway listeners cannot serve the hostname is
     /// left out, as Gateway API ignores such a hostname.
     fn joinable_http_route(
-        &self,
+        &mut self,
         names: &BTreeSet<String>,
         hostname: &str,
         parent: Option<&GatewayParent>,
     ) -> Option<&'a httproutes::HttpRoute> {
         let namespace = self.input.snapshot.namespace.as_str();
         let server = self.page_server().ok();
-        self.input
-            .http_routes
-            .iter()
-            .filter(|route| {
-                !self.deletes(
-                    "HTTPRoute",
-                    route.metadata.name.as_deref().unwrap_or_default(),
-                ) && route.routes_to(|name| names.contains(name))
-            })
-            .filter(|route| {
-                redirect_rule(route).is_none() && !shows_maintenance(route, server.as_ref())
-            })
-            .filter(|route| {
-                parent.is_none_or(|p| {
-                    route.spec.parent_refs.iter().flatten().any(|r| {
-                        ParentKey::from(r).gateway(namespace)
-                            == Some((p.namespace.as_str(), p.name.as_str()))
-                            && r.section_name == p.section_name
-                    })
-                })
-            })
-            .find(|route| self.listeners_serve(route, hostname).is_ok())
+        for route in self.input.http_routes {
+            if self.deletes("HTTPRoute", route.route_name())
+                || !route.routes_to(|name| names.contains(name))
+                || redirect_rule(route).is_some()
+                || shows_maintenance(route, server.as_ref())
+            {
+                continue;
+            }
+            if let Some(p) = parent {
+                let matches = route.spec.parent_refs.iter().flatten().any(|r| {
+                    ParentKey::from(r).gateway(namespace)
+                        == Some((p.namespace.as_str(), p.name.as_str()))
+                        && r.section_name == p.section_name
+                        && self.input.cluster.gateways.is_none_or(|gateways| {
+                            gateways.iter().any(|g| {
+                                g.namespace == p.namespace
+                                    && g.name == p.name
+                                    && g.serves(r.section_name.as_deref(), r.port, hostname)
+                            })
+                        })
+                });
+                if matches {
+                    return Some(route);
+                }
+            } else if self.listeners_serve(route, hostname).is_ok() {
+                return Some(route);
+            }
+        }
+        None
     }
 
-    /// Refuse only when all Gateway parents are known and none serves the name.
+    /// One warning, however many routes were looked at.
+    fn warn_gateways_unknown(&mut self) {
+        if !self.warnings.contains(&Warning::GatewaysUnknown) {
+            self.warnings.push(Warning::GatewaysUnknown);
+        }
+    }
+
+    /// Refuse only when the Gateways were read and no listener serves the name.
     fn listeners_serve(
-        &self,
+        &mut self,
         route: &httproutes::HttpRoute,
         hostname: &str,
     ) -> Result<(), PlanError> {
-        let Some(gateways) = self.input.cluster.gateways else {
-            return Ok(());
-        };
         let namespace = self.input.snapshot.namespace.as_str();
         let mut refused = Vec::new();
         for parent in route.spec.parent_refs.iter().flatten() {
             let Some((ns, name)) = ParentKey::from(parent).gateway(namespace) else {
                 continue;
             };
-            if gateways
-                .iter()
-                .find(|g| g.namespace == ns && g.name == name)
-                .is_none_or(|g| g.serves(parent.section_name.as_deref(), hostname))
-            {
+            let Some(gateways) = self.input.cluster.gateways else {
+                self.warn_gateways_unknown();
+                return Ok(());
+            };
+            if gateways.iter().any(|g| {
+                g.namespace == ns
+                    && g.name == name
+                    && g.serves(parent.section_name.as_deref(), parent.port, hostname)
+            }) {
                 return Ok(());
             }
             refused.push(format!("{ns}/{name}"));

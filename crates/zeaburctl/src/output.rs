@@ -45,6 +45,6 @@ pub(crate) fn ask(question: &str) -> Option<String> {
     eprint!("{question}");
     let mut line = String::new();
     std::io::stdin().read_line(&mut line).ok()?;
-    line.strip_suffix('\n')
-        .map(|answer| answer.trim_end().to_owned())
+    let answer = line.strip_suffix('\n')?;
+    Some(answer.strip_suffix('\r').unwrap_or(answer).to_owned())
 }
