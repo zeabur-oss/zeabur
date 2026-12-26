@@ -114,25 +114,30 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   )
 }
 
+/** The cluster's problems on this server, read only when it may have one. */
+function useServerProblems(node: NodeView, suspected: boolean) {
+  const query = serverProblemsQuery(node, suspected)
+  const read = reading(useQuery(query))
+  if (!query.enabled || read.state === "loading") return { problems: [], unchecked: false }
+  if (read.state === "failed") return { problems: [], unchecked: true }
+  return {
+    problems: read.data.items.filter((p) => p.nodes?.some((at) => at.name === node.name)),
+    unchecked: read.data.errors.length > 0,
+  }
+}
+
 /** The problems and the maintenance of this server, from the lists the cluster page shows. */
 function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
   const write = useSentence()
-  const here = (at: { name: string }) => at.name === node.name
   const attention = data.attention.flatMap((group) => {
     const nodes = group.nodes.filter((at) => at.node === node.name)
     return nodes.length > 0 && !isMaintenance(group) ? [{ ...group, nodes }] : []
   })
-  const query = serverProblemsQuery(
+  const { problems, unchecked } = useServerProblems(
     node,
     attention.some((group) => group.problem),
   )
-  const read = reading(useQuery(query))
-  const listed = query.enabled && read.state === "known" ? read.data.items : []
-  const problems = listed.filter((problem) => problem.nodes?.some(here))
-  const unchecked =
-    query.enabled &&
-    (read.state === "failed" || (read.state === "known" && read.data.errors.length > 0))
   const items = nodeItems(t, write, { attention }, problems)
   const maintenance = node.issues.find(isMaintenance)
   if (problems.length + items.length === 0 && !maintenance && !unchecked) return null
