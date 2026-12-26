@@ -27,6 +27,41 @@ pub enum PortProtocol {
     Udp,
 }
 
+/// The transport protocol of a port. A Service can have the same port number once for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "UPPERCASE")]
+pub enum TransportProtocol {
+    /// TCP.
+    Tcp,
+    /// UDP.
+    Udp,
+    /// SCTP.
+    Sctp,
+}
+
+impl TransportProtocol {
+    /// The `protocol` of a Kubernetes port, which defaults to `TCP` and can only be one of these.
+    #[must_use]
+    pub fn of(protocol: Option<&str>) -> Self {
+        match protocol {
+            Some("UDP") => Self::Udp,
+            Some("SCTP") => Self::Sctp,
+            _ => Self::Tcp,
+        }
+    }
+
+    /// Port `port` of this protocol in a sentence: `53`, or `53/UDP` when it is not TCP.
+    #[must_use]
+    pub fn label(self, port: i32) -> String {
+        match self {
+            Self::Tcp => port.to_string(),
+            Self::Udp => format!("{port}/UDP"),
+            Self::Sctp => format!("{port}/SCTP"),
+        }
+    }
+}
+
 /// One port of a Kubernetes Service.
 #[expect(
     clippy::struct_field_names,
@@ -49,6 +84,8 @@ pub struct Port {
     pub node_port: Option<i32>,
     /// The application protocol, declared or inferred.
     pub protocol: PortProtocol,
+    /// The transport protocol: the Service port's own `protocol`.
+    pub transport: TransportProtocol,
     /// Where clients connect to this port: in the project, in the cluster, on the nodes and from
     /// the load balancer, as far as the Service type gives each.
     #[serde(default)]
@@ -105,7 +142,7 @@ pub struct Endpoint {
     /// The ports.
     pub ports: Vec<Port>,
     /// For a `LoadBalancer` Service with the name Zeabur gives a public port
-    /// (`<service>-public-<port>`): the Service port it opens.
+    /// (`kernel::names::public_service_name`) and one port: the Service port it opens.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opens: Option<OpenedPort>,
     /// The tool that manages the Service, if any.
@@ -123,6 +160,8 @@ pub struct OpenedPort {
     pub service: String,
     /// Its port.
     pub port: i32,
+    /// The protocol of that port.
+    pub protocol: TransportProtocol,
 }
 
 /// An Ingress or a Gateway API `HTTPRoute` routing to workloads' Services: how they are reached

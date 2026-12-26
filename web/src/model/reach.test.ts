@@ -34,8 +34,17 @@ const reach = (accesses: Access[], selectedBy = ["default-deny"]): Reach => ({
 const nameOf = (id: string) => id.split("/").pop() ?? id
 
 describe("reachSummary", () => {
+  test("no rule here, but one on a sender's side: not open, the sender is named", () => {
+    const s = reachSummary(
+      { ...reach(["blocked", "allowed"], []), fromOtherNamespaces: "allowed" },
+      nameOf,
+    )
+    expect(s.open).toBe(false)
+    expect(s.groups[0]).toMatchObject({ access: "blocked", peers: [{ name: "s00" }] })
+  })
+
   test("no rule: open, nothing grouped", () => {
-    const s = reachSummary(reach([], []), nameOf)
+    const s = reachSummary({ ...reach([], []), fromOtherNamespaces: "allowed" }, nameOf)
     expect(s.open).toBe(true)
     expect(s.groups).toEqual([])
     expect(s.few).toBe(true)

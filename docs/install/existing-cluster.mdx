@@ -138,8 +138,8 @@ You can list multiple application domains separated by commas; the first is the 
 | --- | --- |
 | The browser can't open Zeabur OSS | Check that `kubectl -n zeabur rollout status deployment/zeabur` succeeds, then check DNS, the Ingress class, and that ports 80 and 443 are open. |
 | The browser warns about the certificate for minutes | Run `kubectl get certificate -A`. A certificate that stays not ready usually means Let's Encrypt can't reach port 80, or the IP address in an sslip.io domain isn't the public one. |
-| `kubectl -n zeabur get job zeabur-components` shows `Failed` | Zeabur OSS is installed, but cert-manager isn't. `kubectl -n zeabur logs job/zeabur-components --all-containers` shows why. Fix that, then run `helm uninstall zeabur -n zeabur` and the `helm install` command again. |
-| `kubectl -n zeabur get job zeabur-components` stays `Running`, and `kubectl -n kube-system get jobs` shows no `helm-install-cert-manager` | The cluster runs no helm-controller. Run `helm uninstall zeabur -n zeabur`, then the `helm install` command again with `--set helmController.enabled=true`. An upgrade isn't enough: only an install runs `zeabur-components`. |
+| `kubectl -n zeabur get job zeabur-components` shows `Failed` | Zeabur OSS is installed, but its setup didn't finish. `kubectl -n zeabur logs job/zeabur-components --all-containers` shows why. If the log says that the ClusterRoleBinding was not deleted, cert-manager is installed: run `kubectl delete clusterrolebinding zeabur-components`, and you are done. Otherwise cert-manager is missing: fix the cause, then [run `zeabur-components` again](#run-zeabur-components-again). |
+| `kubectl -n zeabur get job zeabur-components` stays `Running`, and `kubectl -n kube-system get jobs` shows no `helm-install-cert-manager` | The cluster runs no helm-controller. Run the [`helm upgrade` command](#give-new-services-a-public-url) with `--set helmController.enabled=true` in place of its `--set` line, then [run `zeabur-components` again](#run-zeabur-components-again): an upgrade doesn't run it. |
 | On KubeSolo, `kubectl -n kube-system get jobs` shows `helm-install-` Jobs that stay `Suspended` | KubeSolo's admission webhook changes each new Job, so helm-controller suspends it. Hosts that zeatend set up already have the fix. On others, remove `jobs` from the rules of the MutatingWebhookConfiguration `webhook.kubesolo.io` after each KubeSolo start, then delete the suspended Jobs. |
 | The cluster already has cert-manager | The install leaves it as it is. Make sure it has a ClusterIssuer named `letsencrypt`, or set `ingress.clusterIssuer`, `identity.ingress.clusterIssuer` and `domains.clusterIssuer` to yours. |
 | Every page says you are not signed in to the cluster | kube-apiserver doesn't accept the tokens yet. Check the steps of [Let the cluster trust sign-in](#let-the-cluster-trust-sign-in). |
@@ -151,6 +151,22 @@ You can list multiple application domains separated by commas; the first is the 
 The commands in this table use `kubectl` and `zeaburctl`. A new K3s server has neither. On the server, write `k3s kubectl` where the table says `kubectl`. For `zeaburctl`, see [Release files and verification](../reference/releases.mdx).
 
 Zeabur OSS's own ServiceAccount doesn't read the cluster on behalf of the signed-in person. It only manages the kubectl terminal's replicas in `zeabur-terminals` and stores the last Zeabur Catalog content it read. See [Security](../reference/security.mdx#sign-in-and-credentials).
+
+### Run `zeabur-components` again
+
+This runs only the Job that installs cert-manager, with the values of your release. Zeabur OSS, its accounts and its API tokens stay as they are. Use the version you installed.
+
+```sh
+kubectl -n zeabur delete job zeabur-components --ignore-not-found
+helm get values zeabur --namespace zeabur -o yaml |
+  helm template zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+    --version <version> \
+    --namespace zeabur --values - \
+    --show-only templates/components.yaml |
+  kubectl apply -f -
+```
+
+The Job takes a few minutes. `kubectl -n zeabur get job zeabur-components` shows `Complete` when cert-manager is ready.
 
 ## Trust a private CA
 

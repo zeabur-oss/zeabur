@@ -1,0 +1,5 @@
+description: The governing Service of StatefulSet queue has its name and selects no pod. The two causes are one mistake, so it is told once.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
+  service: queue

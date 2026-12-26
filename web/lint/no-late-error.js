@@ -1,8 +1,9 @@
 // A read that fails after it once worked keeps its data on the page, so what shows an error in
-// place of content asks `isUnread(query)` (web/src/api/client.ts), not `query.isError`. A plan is
-// read once, and one that fails must not be applied, so a query named `plan` is left alone.
+// place of content asks `reading(query)` (web/src/api/client.ts), or `isUnread(query)`, not
+// `query.isError`. A plan is read once, and one that fails must not be applied, so a query named
+// `plan` is left alone.
 const MESSAGE =
-  "A failed poll would take the place of what the page already read. Use `isUnread(query)`."
+  "A failed poll would take the place of what the page already read. Use `reading(query)`."
 
 const isQuery = (node) =>
   node?.type === "CallExpression" && /^use(Infinite)?Query$/.test(node.callee.name ?? "")

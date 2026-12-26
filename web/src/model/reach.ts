@@ -17,7 +17,7 @@ export interface PeerGroup {
 }
 
 export interface ReachSummary {
-  /** No rule selects the service: everything may reach it. */
+  /** No rule selects the service, and none on the other side keeps anything from it. */
   open: boolean
   /** Blocked, then partly allowed, then allowed; empty groups left out. */
   groups: PeerGroup[]
@@ -43,7 +43,15 @@ export function reachSummary(reach: Reach, nameOf: (id: string) => string): Reac
         .toSorted((a, b) => a.name.localeCompare(b.name)),
     }))
     .filter((g) => g.peers.length > 0)
-  return { open: reach.selectedBy.length === 0, groups, few: peers.length <= FEW_PEERS }
+  const all = [
+    ...reach.fromServices.map((p) => p.access),
+    reach.fromIngressController,
+    reach.fromOtherNamespaces,
+    reach.toDns,
+    reach.toOutside,
+  ]
+  const open = reach.selectedBy.length === 0 && all.every((access) => access === "allowed")
+  return { open, groups, few: peers.length <= FEW_PEERS }
 }
 
 /** Which rule decides each peer is worth saying only when the project has more than one. */

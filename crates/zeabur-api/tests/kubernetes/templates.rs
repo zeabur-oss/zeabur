@@ -15,7 +15,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_test_support::sandbox::Sandbox;
 use zeabur_test_support::wait::until;
 
-use crate::common::planned_and_applied;
+use crate::waits::planned_and_applied;
 
 const TEMPLATE: &str = "browserless";
 const OLD_FIELD: &str = "e2e.zeabur.test/old-revision";

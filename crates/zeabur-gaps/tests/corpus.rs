@@ -1,8 +1,9 @@
 //! The diagnoses of real charts, the corpus in `fixtures/charts`, read as installed: no chart
-//! there leaves a workload that something sends to without a Service, so `noService` must not
-//! fire on any. Some of their workloads declare ports and have no Service (the Vertical Pod
-//! Autoscaler's recommender, Falco, Velero's node agent: metrics and health ports read on the
-//! pod); a declared port alone is no sign one is wanted.
+//! there leaves a workload that something sends to without a Service, or replicas without their
+//! governing Service, so `noService` and `noGoverning` must not fire on any. Some of their
+//! workloads declare ports and have no Service (the Vertical Pod Autoscaler's recommender, Falco,
+//! Velero's node agent: metrics and health ports read on the pod); a declared port alone is no sign
+//! one is wanted.
 
 #![allow(
     clippy::disallowed_types,
@@ -54,6 +55,10 @@ mod tests {
         files.sort();
         assert!(!files.is_empty(), "no charts in {}", dir.display());
 
+        let missing = [
+            "diagnosis.unreachable.cause.noService",
+            "diagnosis.unreachable.cause.noGoverning",
+        ];
         let (mut services, mut ports_without_service, mut fired) = (0, 0, Vec::new());
         for file in &files {
             let text = std::fs::read_to_string(file).unwrap();
@@ -93,7 +98,7 @@ mod tests {
                     }
                     if diagnose(service, &snapshot, &[], &http_routes)
                         .iter()
-                        .any(|d| d.cause.key == "diagnosis.unreachable.cause.noService")
+                        .any(|d| missing.contains(&d.cause.key.as_str()))
                     {
                         fired.push(format!("{namespace}/{}", service.workload.name));
                     }
@@ -102,7 +107,7 @@ mod tests {
         }
         let report = format!(
             "{services} workloads, {ports_without_service} declare ports without a Service, \
-             noService on {}: {fired:?}",
+             a Service is missing for {}: {fired:?}",
             fired.len()
         );
         println!("{report}");

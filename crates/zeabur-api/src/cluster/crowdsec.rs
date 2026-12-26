@@ -36,8 +36,7 @@ const ALLOWLIST: &str = "zeabur";
 /// The most alerts with a decision read; the newest come first.
 const MAX_BLOCKED: usize = 100;
 const MAX_ATTACKS: usize = 20;
-/// The most agents asked, a few at a time.
-const MAX_AGENTS: usize = 12;
+/// Agents asked at once.
 const AT_ONCE: usize = 4;
 /// CrowdSec sends each alert with its log lines, up to some tens of KiB.
 const MAX_OUTPUT: u64 = 16 * 1024 * 1024;
@@ -81,6 +80,10 @@ pub struct LogReading {
     pub state: ProtectionState,
     /// The lines read since the agents started.
     pub lines: u64,
+    /// The nodes whose access log an agent has to read.
+    pub nodes: usize,
+    /// How many of those agents answered.
+    pub answered: usize,
 }
 
 /// The Traefik plugin that turns blocked addresses away.
@@ -408,13 +411,12 @@ async fn reading(cluster: &dyn Cluster, all: &[Pod]) -> Result<LogReading, ApiEr
         .collect();
     let stopped = agents.is_empty() || agents.len() < nodes.len();
     let ask = async |agent: Place| read(cluster, &agent, &["metrics", "show", "acquisition"]).await;
-    let answers: Vec<Result<Metrics, ApiError>> =
-        futures_util::stream::iter(agents.into_values().take(MAX_AGENTS))
-            .map(ask)
-            .buffer_unordered(AT_ONCE)
-            .collect()
-            .await;
-    let unread = answers.iter().any(Result::is_err);
+    let answers: Vec<Result<Metrics, ApiError>> = futures_util::stream::iter(agents.into_values())
+        .map(ask)
+        .buffer_unordered(AT_ONCE)
+        .collect()
+        .await;
+    let answered = answers.iter().flatten().count();
     let lines = answers
         .iter()
         .flatten()
@@ -423,11 +425,16 @@ async fn reading(cluster: &dyn Cluster, all: &[Pod]) -> Result<LogReading, ApiEr
         .sum();
     let state = match lines {
         _ if stopped => ProtectionState::Stopped,
-        _ if unread => ProtectionState::Unknown,
+        _ if answered < answers.len() => ProtectionState::Unknown,
         0 => ProtectionState::Waiting,
         _ => ProtectionState::Works,
     };
-    Ok(LogReading { state, lines })
+    Ok(LogReading {
+        state,
+        lines,
+        nodes: nodes.len(),
+        answered,
+    })
 }
 
 /// Whether the bouncer's Middleware is on; its settings can turn it off.

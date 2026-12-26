@@ -224,6 +224,18 @@ expect minimal "$(render -f "$chart/ci/minimal-values.yaml")" "$image" "ghcr.io/
 digest="sha256:$(printf '%064d' 0)"
 expect digest "$(render -f "$chart/ci/minimal-values.yaml" --set image.tag=ignored --set image.digest="$digest")" \
   "$image" "ghcr.io/zeabur-oss/zeabur@$digest"
+# A label cannot hold the `+` that build metadata adds to a version.
+metadata_chart=$(mktemp -d)
+helm package "$chart" --version "$chart_version+build.1" --destination "$metadata_chart" >/dev/null
+rendered=$(helm template zeabur "$metadata_chart/zeabur-$chart_version+build.1.tgz" --namespace zeabur \
+  -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=true --set helmController.enabled=true)
+rm -r "$metadata_chart"
+expect "version with build metadata" "$rendered" \
+  '[.. | select(tag == "!!map" and has("helm.sh/chart")) | .[] | select(contains("+"))] | length' 0
+expect "version with build metadata" "$rendered" \
+  'select(.kind == "Deployment" and .metadata.name == "zeabur") | .metadata.labels["app.kubernetes.io/version", "helm.sh/chart"]' \
+  "${chart_version}_build.1
+zeabur-${chart_version}_build.1"
 # The release publishes only these two images, so a chart that runs any other cannot install.
 expected_images="ghcr.io/zeabur-oss/proxy:$chart_version
 ghcr.io/zeabur-oss/zeabur:$chart_version"
@@ -338,7 +350,9 @@ expect proxy "$(render -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=tr
   'select(.kind == "Secret" and .metadata.name == "zeabur-proxy-tls") | .data | keys | join(",")' ca.crt,tls.crt,tls.key
 proxy_check full "$(render -f "$chart/ci/full-values.yaml")"
 expect full "$(render -f "$chart/ci/full-values.yaml")" \
-  'select(.kind == "NetworkPolicy") | .spec.egress[3].to[].ipBlock.cidr' 192.0.2.10/32
+  'select(.kind == "NetworkPolicy") | .spec.egress[3] | [.to[].ipBlock.cidr, .ports[].port] | join(",")' 192.0.2.10/32,443,6443
+expect proxy "$(render -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=true)" \
+  'select(.kind == "NetworkPolicy") | .spec.egress[3] | [has("to"), .ports[].port] | join(",")' false,443,6443
 expect proxy "$(render -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=true --set metricsStore.service=monitoring/prometheus:9090)" \
   'select(.kind == "Deployment" and .metadata.name == "zeabur-proxy") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_PROXY_METRICS_URL") | .value' \
   http://prometheus.monitoring.svc:9090
@@ -442,8 +456,9 @@ expect full "$(render_all -f "$chart/ci/full-values.yaml")" '[select(.kind == "O
 hook='select(.metadata.annotations."helm.sh/hook")'
 expect components "$out" "[$hook | .kind + \"/\" + .metadata.name] | sort | join(\",\")" \
   "Job/zeabur-identity-setup,Role/zeabur-identity-setup,RoleBinding/zeabur-identity-setup,ServiceAccount/zeabur-identity-setup"
-expect components "$out" "[select(.metadata.name == \"zeabur-components\") | .metadata.annotations.\"argocd.argoproj.io/hook-delete-policy\"] | unique | join(\",\")" \
-  BeforeHookCreation,HookSucceeded
+# In Argo CD the binding also goes when the Job failed; the Job stays, for its log.
+expect components "$out" "[select(.metadata.name == \"zeabur-components\") | .kind + \" \" + .metadata.annotations.\"argocd.argoproj.io/hook-delete-policy\"] | sort | join(\";\")" \
+  "ClusterRoleBinding BeforeHookCreation,HookSucceeded,HookFailed;Job BeforeHookCreation,HookSucceeded;ServiceAccount BeforeHookCreation,HookSucceeded"
 expect components "$out" 'select(.kind == "ClusterRoleBinding" and .metadata.name == "zeabur-components") | .roleRef.name' cluster-admin
 expect components "$(render_all -f "$chart/ci/full-values.yaml")" \
   'select(.kind == "Job" and .metadata.name == "zeabur-components") | .spec.template.spec | [(.initContainers[], .containers[]) | .args | join(" ")] | join(",")' \

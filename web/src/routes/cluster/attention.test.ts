@@ -7,6 +7,7 @@ import { en } from "@/i18n/en"
 import type { Release } from "@/model/update-check"
 import type { Schemas } from "@/api/client"
 import {
+  allChecked,
   componentsBehind,
   eolItem,
   nodeItems,
@@ -169,7 +170,62 @@ describe("node items", () => {
     expect(item?.members?.map((m) => m.label)).toEqual(["a", "b"])
   })
 
-  test("a group that is a problem is left to the problem list", () => {
-    expect(nodeItems(t, says, { attention: [group({ problem: true })] })).toEqual([])
+  const down = group({
+    kind: "notReady",
+    health: "fail",
+    problem: true,
+    says: [{ key: "sentence.nodeIssue.notReady" }],
+  })
+
+  test("a server that is down is listed next to an old empty list of problems", () => {
+    const [item] = nodeItems(t, () => "not ready", { attention: [down] }, [])
+    expect(item).toMatchObject({
+      health: "fail",
+      text: "a needs attention",
+      detail: "Not ready.",
+    })
+  })
+
+  test("a server that is down is said once when the problems name it", () => {
+    const problems = [{ nodes: [{ name: "a" }] }]
+    expect(nodeItems(t, says, { attention: [down] }, problems)).toEqual([])
+    const both = { ...down, nodes: [at("a"), at("b")] }
+    expect(nodeItems(t, says, { attention: [both] }, problems)).toHaveLength(1)
+  })
+})
+
+describe("all clear", () => {
+  const read = <T>(data: T) => ({ data, error: null, isSuccess: true })
+  const all = {
+    problems: read({ errors: [] }),
+    upgrades: read({ errors: [] }),
+    nodes: read<Pick<Schemas.NodeList, "errors" | "usageError" | "diskError">>({ errors: [] }),
+    capabilities: read({}),
+  }
+  const status = (code: number): Schemas.Status => ({ code, reason: "", message: "" })
+
+  test("every source was read", () => {
+    expect(allChecked(all)).toBe(true)
+  })
+
+  test.each(["problems", "upgrades", "nodes", "capabilities"] as const)(
+    "is not said when the last read of %s failed, whatever an earlier one gave",
+    (source) => {
+      const failed = { ...all[source], error: new Error("down"), isSuccess: false }
+      expect(allChecked({ ...all, [source]: failed })).toBe(false)
+    },
+  )
+
+  test.each(["problems", "upgrades", "nodes"] as const)(
+    "is not said when a part of %s was not read",
+    (source) => {
+      expect(allChecked({ ...all, [source]: read({ errors: [status(403)] }) })).toBe(false)
+    },
+  )
+
+  test("metrics that failed are not metrics that are not installed", () => {
+    const usage = (code: number) => read({ errors: [], usageError: status(code) })
+    expect(allChecked({ ...all, nodes: usage(503) })).toBe(false)
+    expect(allChecked({ ...all, nodes: usage(404) })).toBe(true)
   })
 })

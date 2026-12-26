@@ -56,7 +56,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   const { amount } = useQuantityFormat()
-  const { rule, loading } = useScaling(project, service)
+  const { rule, loading, unread } = useScaling(project, service)
   const now = computeOf(service)
   // Two edits, so that a change of an amount does not hold the number of replicas.
   const replicas = useEdit(rule ? String(lowest(rule)) : now.replicas)
@@ -90,6 +90,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
           <ReplicasRow
             rule={rule}
             loading={loading}
+            unread={unread}
             replicas={values.replicas}
             onChange={replicas.set}
           />
@@ -121,12 +122,15 @@ export function ComputeRows({ project, service }: { project: string; service: Se
 function ReplicasRow({
   rule,
   loading,
+  unread,
   replicas,
   onChange,
 }: {
   rule?: Schemas.ScalingRule
   /** Whether a rule sets the replicas is not known yet, so neither is what an edit changes. */
   loading: boolean
+  /** The rules could not be read. */
+  unread: boolean
   replicas: string
   onChange: (replicas: string) => void
 }) {
@@ -135,7 +139,13 @@ function ReplicasRow({
   return (
     <SettingRow
       label={t("form.replicas")}
-      hint={rule ? <OtherwiseHint rule={rule} replicas={replicas} /> : undefined}
+      hint={
+        unread ? (
+          t("scaling.unread")
+        ) : rule ? (
+          <OtherwiseHint rule={rule} replicas={replicas} />
+        ) : undefined
+      }
       error={useProblemWord()(problem)}
       value={replicas}
     >
@@ -144,7 +154,7 @@ function ReplicasRow({
         mono
         inputMode="numeric"
         aria-label={t("form.replicas")}
-        disabled={loading}
+        disabled={loading || unread}
         aria-invalid={problem !== undefined}
         className="w-full sm:w-28"
         value={replicas}

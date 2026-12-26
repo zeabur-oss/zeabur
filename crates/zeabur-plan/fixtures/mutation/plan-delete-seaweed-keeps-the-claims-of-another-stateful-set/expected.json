@@ -1,0 +1,32 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Seaweed",
+        "name": "files"
+      },
+      "write": {
+        "type": "delete",
+        "resourceVersion": "2"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "mount0-files-volume-0"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "files-master-files-master-0"
+      },
+      "reason": "notSelected"
+    }
+  ]
+}

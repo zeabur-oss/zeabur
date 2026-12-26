@@ -156,28 +156,18 @@ function KeyDocument({
   const key = keyOf(mount, path)
   const { data, value, why } = useKeyValue(project, object, key, visible)
   const draft = useDraft()
-  const [reviewed, setReviewed] = useState({ text: "", file: "" })
-  const { plan, dialog } = usePlanner(
-    project,
-    () => draft.saved(reviewed.text, reviewed.file),
-    true,
-  )
+  const { plan, dialog } = usePlanner(project, undefined, true)
   const href = source.download({ path, name: nameOf(path), folder: false, opens: true })
   const save = (original: string, text: string) => {
     if (key === undefined) return
     const file = withLineEndsOf(original, text)
-    setReviewed({ text, file })
-    void plan({
-      title: t("title.data", kindName(t, kind), name),
-      changes: [
-        {
-          op: "data",
-          kind,
-          name,
-          changes: [{ key, op: "set", value: file }],
-        },
-      ],
-    })
+    void plan(
+      {
+        title: t("title.data", kindName(t, kind), name),
+        changes: [{ op: "data", kind, name, changes: [{ key, op: "set", value: file }] }],
+      },
+      { onApplied: () => draft.saved(text, file) },
+    )
   }
   const contents = () => {
     if (!visible) return <Hidden onShow={() => setVisible(true)} />

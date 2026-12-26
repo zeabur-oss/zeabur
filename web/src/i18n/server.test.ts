@@ -6,6 +6,7 @@ import { en, type Messages } from "@/i18n/en"
 import { NodeIssueKind } from "@/api/zeabur"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
+import { cliSentences, cliSentencesFile } from "@/test/cli-sentences"
 import { present } from "@/test/present"
 
 const crates = resolve(import.meta.dir, "../../../crates")
@@ -58,6 +59,23 @@ describe("server sentences", () => {
         .map(([language]) => `${language} ${key}`),
     )
     expect(missing).toEqual([])
+  })
+
+  test("zeaburctl prints the English sentences of this catalogue", () => {
+    expect(readFileSync(cliSentencesFile, "utf8")).toBe(cliSentences())
+  })
+
+  test("the labels no replica has are one or several", () => {
+    const key = "diagnosis.unreachable.cause.selectsNone"
+    expect(say("en", key, { endpoint: "web", selector: "app=web" })).toBe(
+      "The private address web leads nowhere, because no replica has the label app=web.",
+    )
+    expect(say("en", key, { endpoint: "web", selector: "app=web,tier=api" })).toBe(
+      "The private address web leads nowhere, because no replica has the labels app=web, tier=api.",
+    )
+    expect(say("zh-TW", key, { endpoint: "web", selector: "app=web,tier=api" })).toBe(
+      "沒有副本同時帶有標籤 app=web、tier=api，所以私有位址 web 沒有連到任何副本。",
+    )
   })
 
   test("a select picks the case for the value, and none when the value is absent", () => {

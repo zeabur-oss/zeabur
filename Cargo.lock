@@ -3856,6 +3856,7 @@ dependencies = [
  "zeabur-http",
  "zeabur-kube",
  "zeabur-plan",
+ "zeabur-proxy",
  "zeabur-telemetry",
  "zeabur-ui",
 ]
@@ -4263,11 +4264,13 @@ dependencies = [
  "k8s-openapi",
  "kube",
  "proptest",
+ "rcgen",
  "rustix",
  "rustls",
  "secrecy",
  "serde_json",
  "sha2",
+ "tempfile",
  "thiserror",
  "tokio",
  "tokio-rustls",
@@ -4397,6 +4400,7 @@ dependencies = [
  "zeabur-model",
  "zeabur-plan",
  "zeabur-telemetry",
+ "zeabur-test-support",
 ]
 
 [[package]]

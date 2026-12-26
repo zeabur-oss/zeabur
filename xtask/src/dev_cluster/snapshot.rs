@@ -8,8 +8,8 @@ use serde::Deserialize;
 
 use super::DevCluster;
 
-/// Lists the cluster. A kind whose list fails (an aggregated API that is not ready) is left out,
-/// as `kubectl api-resources` leaves it out.
+/// Lists the cluster. `kubectl api-resources` leaves out an aggregated API that is not ready; a
+/// kind it names whose list fails is an error.
 pub(crate) fn take(dev: &DevCluster) -> Result<String, String> {
     let resources = dev
         .kubectl()
@@ -23,14 +23,8 @@ pub(crate) fn take(dev: &DevCluster) -> Result<String, String> {
         .output()?;
     let mut objects = BTreeMap::new();
     for resource in String::from_utf8_lossy(&resources.stdout).split_whitespace() {
-        let listed = dev
-            .kubectl()
-            .args(["get", resource, "-o", "name"])
-            .output()?;
-        let names = String::from_utf8_lossy(&listed.stdout)
-            .lines()
-            .map(str::to_owned)
-            .collect();
+        let listed = dev.kubectl().args(["get", resource, "-o", "name"]).read()?;
+        let names = listed.lines().map(str::to_owned).collect();
         objects.insert(resource.to_owned(), names);
     }
     let namespaces = dev

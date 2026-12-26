@@ -1,8 +1,8 @@
 import type { ReactNode } from "react"
 
 import type { Check } from "@/components/add/check"
-import { FoldedFields } from "@/components/add/create-form"
 import { ConnectionVariables, UsedBy, type useNewConnections } from "@/components/connect"
+import { FoldedFields } from "@/components/folded-fields"
 import { NameField } from "@/components/form-field"
 import { useT } from "@/i18n"
 
@@ -14,6 +14,7 @@ export function StoreFields({
   onName,
   connections,
   check,
+  settingsRefused,
   children,
 }: {
   name: string
@@ -21,6 +22,8 @@ export function StoreFields({
   onName: (name: string) => void
   connections: ReturnType<typeof useNewConnections>
   check: Check
+  /** Something is wrong in `children`. */
+  settingsRefused: boolean
   children: ReactNode
 }) {
   const t = useT()
@@ -28,7 +31,7 @@ export function StoreFields({
     <>
       <NameField label={t("db.field.name")} error={nameError} value={name} onChange={onName} />
       <UsedBy {...connections.fieldProps} />
-      <FoldedFields refused={check.tried && !!connections.problem}>
+      <FoldedFields refused={check.tried && (!!connections.problem || settingsRefused)}>
         <ConnectionVariables {...connections.fieldProps} tried={check.tried} />
         {children}
       </FoldedFields>

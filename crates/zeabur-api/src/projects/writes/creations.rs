@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 )]
 use serde_json::Value;
 use zeabur_apply::effect;
-use zeabur_apply::redact::{body_values, is_secret, scrub_text, scrubbed, written_values};
+use zeabur_apply::redact::SecretValues;
 use zeabur_apply::refusals::{already_exist, refused, refused_field};
 use zeabur_core::problem::{FailedWrite, Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, ClusterError, ServedResource, WriteRequest};
@@ -58,7 +58,7 @@ pub(super) async fn served_kinds(
     let middlewares = request
         .changes
         .iter()
-        .any(|c| zeabur_plan::access::middleware_read(c).is_some() || is_ingress_maintenance(c));
+        .any(|c| !zeabur_plan::access::middleware_reads(c).is_empty() || is_ingress_maintenance(c));
     if !creates(request) && !middlewares {
         return Ok(Vec::new());
     }
@@ -119,7 +119,7 @@ pub(super) async fn dry_run(
                 if let Some(object) = plan.objects.get_mut(i) {
                     object.warnings = written.warnings;
                     for warning in &mut object.warnings {
-                        scrub_text(warning, &values);
+                        values.hide(warning);
                     }
                     if let Some(answer) = written.object
                         && !matches!(object.write, Write::Delete { .. })
@@ -159,7 +159,8 @@ pub(super) async fn dry_run(
                 }
             }
             Err(error) => {
-                let mut problem = refused(cluster, &shown(&object.target), &write, error).await;
+                let mut problem =
+                    refused(cluster, &shown(&object.target), &write, error, &values).await;
                 if problem.kind == Kind::AlreadyExists {
                     problem = every_taken(cluster, project, plan, i, problem).await;
                     problem.failed = Some(FailedWrite {
@@ -175,7 +176,7 @@ pub(super) async fn dry_run(
                         field: refused_field(&problem),
                     });
                 }
-                return Err(ApiError::from(scrubbed(problem, values)));
+                return Err(ApiError::from(problem));
             }
         }
     }
@@ -259,41 +260,26 @@ async fn read(
         .map_err(|e| read_problem(ClusterError::Decode(e.to_string()), &what, read()))
 }
 
-/// `problem` without any value a Secret in `plan` has once written, as written or base64: a
-/// message from kube-apiserver or a policy may quote the object, as a `422` to a patch does.
-pub(super) fn without_secret_values(problem: Problem, plan: &Plan) -> Problem {
-    scrubbed(problem, secret_values(plan))
-}
-
-/// `plan` without any value a Secret in it has once written in the warnings of its objects, as
-/// [`without_secret_values`] for a problem: an admission webhook or policy may quote the object.
+/// `plan` without any value a Secret in it has once written in the warnings of its objects: an
+/// admission webhook or policy may quote the object.
 pub(super) fn warnings_without_secret_values(plan: &mut Plan) {
     let values = secret_values(plan);
-    if values.is_empty() {
-        return;
-    }
     for warning in plan.objects.iter_mut().flat_map(|o| &mut o.warnings) {
-        scrub_text(warning, &values);
+        values.hide(warning);
     }
 }
 
-/// The values the Secrets of `plan` hold once written, as written and in or out of base64, the
-/// longest first: those of the object as read and those of the write, which holds the values
-/// the apply fills in.
-fn secret_values(plan: &Plan) -> Vec<String> {
-    let mut values: Vec<String> = Vec::new();
-    for object in plan
-        .objects
-        .iter()
-        .filter(|o| is_secret(&o.target.api_version, &o.target.kind))
-    {
+/// The values the Secrets of `plan` hold once written: those of the object as read and those of
+/// the write, which holds the values the apply fills in.
+pub(super) fn secret_values(plan: &Plan) -> SecretValues {
+    let mut values = SecretValues::default();
+    for object in &plan.objects {
+        let (target, body) = (&object.target, zeabur_apply::body(&object.write));
+        values.add_written(&target.api_version, &target.kind, &body);
         if let Some(before) = &object.raw_before {
-            body_values(before, &mut values);
+            values.add_held(&target.api_version, &target.kind, before);
         }
-        written_values(&zeabur_apply::body(&object.write), &mut values);
     }
-    values.retain(|v| !v.is_empty());
-    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
     values
 }
 
@@ -336,8 +322,14 @@ mod tests {
 
     use super::*;
 
+    fn hidden(plan: &Plan, message: &str) -> String {
+        let mut text = message.to_owned();
+        secret_values(plan).hide(&mut text);
+        text
+    }
+
     #[test]
-    fn a_problem_never_quotes_a_secret_value() {
+    fn a_message_never_quotes_a_secret_value() {
         let secret = |name: &str, write: Value| {
             json!({
                 "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets", "name": name},
@@ -360,13 +352,11 @@ mod tests {
             .push("hunter4 (aHVudGVyNA==)".to_owned());
         warnings_without_secret_values(&mut plan);
         assert_eq!(plan.objects[1].warnings, ["(hidden) ((hidden))"]);
-        let problem = Problem::new(
-            Kind::PolicyDenied,
-            "TOKEN is hunter22 (aHVudGVyMjI=); B is secret-b; password is aHVudGVyMw==; old hunter4 (aHVudGVyNA==)",
-        );
-        let problem = without_secret_values(problem, &plan);
         assert_eq!(
-            problem.detail,
+            hidden(
+                &plan,
+                "TOKEN is hunter22 (aHVudGVyMjI=); B is secret-b; password is aHVudGVyMw==; old hunter4 (aHVudGVyNA==)"
+            ),
             "TOKEN is (hidden) ((hidden)); B is (hidden); password is (hidden); old (hidden) ((hidden))"
         );
     }
@@ -387,20 +377,18 @@ mod tests {
             "impact": [], "warnings": []
         }))
         .unwrap();
-        let problem = Problem::new(
-            Kind::Invalid,
-            "stringData.PIN: 982451653 is not a string; data.CODE: secret-c",
-        );
-        let problem = without_secret_values(problem, &plan);
         assert_eq!(
-            problem.detail,
+            hidden(
+                &plan,
+                "stringData.PIN: 982451653 is not a string; data.CODE: secret-c"
+            ),
             "stringData.PIN: (hidden) is not a string; data.CODE: (hidden)"
         );
     }
 
     /// A value the apply filled in is in the write only; the plan's object holds the stand-in.
     #[test]
-    fn a_problem_never_quotes_a_value_filled_in_at_apply() {
+    fn a_message_never_quotes_a_value_filled_in_at_apply() {
         let plan: Plan = serde_json::from_value(json!({
             "objects": [{
                 "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
@@ -412,8 +400,9 @@ mod tests {
             "impact": [], "warnings": []
         }))
         .unwrap();
-        let problem = Problem::new(Kind::Invalid, "ssh-privatekey: PRIVATE-KEY-1 is invalid");
-        let problem = without_secret_values(problem, &plan);
-        assert_eq!(problem.detail, "ssh-privatekey: (hidden) is invalid");
+        assert_eq!(
+            hidden(&plan, "ssh-privatekey: PRIVATE-KEY-1 is invalid"),
+            "ssh-privatekey: (hidden) is invalid"
+        );
     }
 }

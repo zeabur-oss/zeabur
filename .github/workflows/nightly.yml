@@ -101,6 +101,5 @@ jobs:
           results=$(jq '
             .["zeaburctl-windows-inputs"].result = .ci.outputs["windows-inputs"]
             | .["zeaburctl-windows"].result = .ci.outputs.windows
-            | del(.ci)
           ' <<< "$JOBS")
           RESULTS="$results" scripts/nightly-issues.sh

@@ -4,13 +4,15 @@ import { useState } from "react"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import TreeStructureIcon from "~icons/ph/tree-structure"
 
-import type { Schemas } from "@/api/client"
+import { reading, type Reading, type Schemas } from "@/api/client"
 import { projectQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { useDatabases } from "@/components/databases"
 import { CreateServiceButton } from "@/components/add/menu"
 import { OutsideEmpty, OutsideNotice } from "@/components/outside-notice"
 import { Freshness } from "@/components/freshness"
+import { LoadingRows } from "@/components/page"
+import { Problem } from "@/components/problem"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
@@ -79,6 +81,18 @@ function useView(project: string, data: Project): ProjectView {
   return search.view ?? initial
 }
 
+/** What the page shows. Without a service, whether the project is `empty` is known only once its
+ * databases are, and until then there is no view. */
+function useShown(project: string, data: Project, unreadable: Schemas.Status[]) {
+  const view = useView(project, data)
+  const databases = reading(useDatabases(project))
+  const refused = refusedAmong(unreadable, refusedPlaces.services)
+  const bare = data.services.length === 0 && refused.length === 0
+  const none = databases.state === "known" && databases.data.items.length === 0
+  const hidden = bare && (none || databases.state !== "known")
+  return { databases, bare, empty: bare && none, view: hidden ? undefined : view }
+}
+
 function ProjectBody({
   project,
   data,
@@ -88,39 +102,52 @@ function ProjectBody({
   data: Project
   unreadable: Schemas.Status[]
 }) {
-  const view = useView(project, data)
-  const refused = refusedAmong(unreadable, refusedPlaces.services)
-  const databases = useProjectDatabases(project)
+  const { databases, bare, empty, view } = useShown(project, data, unreadable)
   const outside = useOutside(project)
-  const empty = [data.services, databases, refused].every((list) => list.length === 0)
   return (
     <>
-      <Header
-        project={project}
-        data={data}
-        unreadable={unreadable}
-        view={empty ? undefined : view}
-      />
-      {outside && !empty ? (
+      <Header project={project} data={data} unreadable={unreadable} view={view} />
+      {outside && view ? (
         <PageColumn className="mb-4">
           <OutsideNotice namespace={outside} />
         </PageColumn>
       ) : null}
       <BuildWarning errors={unreadable} />
-      {empty ? (
-        outside ? (
-          <PageColumn className="mb-12">
-            <OutsideEmpty namespace={outside} />
-          </PageColumn>
-        ) : (
-          <NextStep project={project} />
-        )
-      ) : view === "map" ? (
+      <DatabasesUnread read={databases} bare={bare} />
+      {empty ? <NoServices project={project} /> : null}
+      {view === "map" ? (
         <MapView project={project} data={data} unreadable={unreadable} />
-      ) : (
+      ) : view === "list" ? (
         <ListView project={project} data={data} unreadable={unreadable} />
-      )}
+      ) : null}
     </>
+  )
+}
+
+/** That the databases are not known: `bare` when the page has nothing else to show meanwhile. */
+function DatabasesUnread({ read, bare }: { read: Reading<unknown>; bare: boolean }) {
+  const t = useT()
+  if (read.state === "failed")
+    return (
+      <PageColumn className="mb-4">
+        <Problem error={read.error} />
+      </PageColumn>
+    )
+  if (read.state === "known" || !bare) return null
+  return (
+    <PageColumn>
+      <LoadingRows label={t("common.loading")} rows={4} />
+    </PageColumn>
+  )
+}
+
+function NoServices({ project }: { project: string }) {
+  const outside = useOutside(project)
+  if (!outside) return <NextStep project={project} />
+  return (
+    <PageColumn className="mb-12">
+      <OutsideEmpty namespace={outside} />
+    </PageColumn>
   )
 }
 

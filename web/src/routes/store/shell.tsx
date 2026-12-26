@@ -1,8 +1,9 @@
 // The page of something an operator runs, a database or object storage, with a service's tabs.
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
-import type { ReactNode } from "react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
+import CodeIcon from "~icons/ph/code"
 import CopyIcon from "~icons/ph/copy"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import TrashIcon from "~icons/ph/trash"
@@ -17,17 +18,17 @@ import { RefreshItem } from "@/components/freshness"
 import { useT } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { copyText } from "@/lib/copy"
+import type { Ref } from "@/lib/objects"
+import { objectsLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Gate } from "@/components/gate"
 import {
-  modeSearch,
   podSearch,
   previousSearch,
   sourceSearch,
   tabSearch,
   type DatabaseTab,
   type ObjectStorageTab,
-  type ServiceMode,
 } from "@/routes/search"
 import { TabRow } from "@/routes/service/tab-row"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -153,14 +154,18 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
   const leave = useNavigate()
   const go = useNavigate()
   const logs = useLogsReadable(project)
+  const tab = asked !== undefined && all.includes(asked) ? asked : ("overview" as Tab)
+  const [opened, setOpened] = useState(tab === "settings")
+  if (tab === "settings" && !opened) setOpened(true)
   return {
     setTab: (next: Tab) => void go({ to: ".", search: tabSearch(next), hash: "" }),
     setPod: (pod?: string) => void go({ to: ".", search: podSearch(pod), replace: true }),
     setPrevious: (previous?: boolean) =>
       void go({ to: ".", search: previousSearch(previous), replace: true }),
     logsOf: (pod: string) => void go({ to: ".", search: { tab: "logs", pod }, hash: "" }),
-    setMode: (mode?: ServiceMode) => void go({ to: ".", search: modeSearch(mode), hash: "" }),
-    tab: asked !== undefined && all.includes(asked) ? asked : ("overview" as Tab),
+    tab,
+    /** Settings keeps its edits while another tab is shown. */
+    keepMounted: (id: Tab) => id === "settings" && opened,
     /** Without the right to read logs, the Logs tab holds the events alone. */
     logsLabel: logs ? ("tab.logs" as const) : ("tab.events" as const),
     openEvents: () =>
@@ -267,3 +272,11 @@ function ShellPanels<Tab extends string>({ tab, tabs }: { tab: Tab; tabs: ShellT
     </TabsContent>
   ))
 }
+
+/** To the objects that a service, database or object store is made of. */
+export const YamlItem = ({ project, root }: { project: string; root: Ref }) => (
+  <MenuItem render={<Link {...objectsLink(project, root)} />}>
+    <CodeIcon aria-hidden="true" />
+    YAML
+  </MenuItem>
+)

@@ -11,9 +11,11 @@ import {
   filesOfInput,
   archiveKindOf,
   archiveOfDrop,
+  UnreadableError,
   type ArchiveKind,
   type SourceFile,
 } from "@/lib/pack/source"
+import { turns } from "@/lib/turns"
 import { cn } from "@/lib/utils"
 import type { Packed } from "@/lib/pack/pack"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -44,7 +46,16 @@ export function useFolder() {
   const t = useT()
   const { locale } = useI18n()
   const [state, setState] = useState<FolderState>({ phase: "empty" })
+  const [choose] = useState(turns)
   const fail = (error: unknown): FolderState => {
+    if (error instanceof UnreadableError)
+      return {
+        phase: "failed",
+        message: t(
+          error.kind === "ignoreFile" ? "upload.problem.ignoreFile" : "upload.problem.unreadable",
+          error.path,
+        ),
+      }
     const largest = (error as { largest?: { name: string; bytes: number }[] }).largest
     const reason = (error as { reason?: string }).reason
     const limit = (error as { limit?: string }).limit
@@ -63,36 +74,32 @@ export function useFolder() {
     if (key) return { phase: "failed", message: t(key) }
     return { phase: "failed", message: error instanceof Error ? error.message : String(error) }
   }
-  const take = async (files: () => Promise<SourceFile[]>, name: string) => {
+  /** Shows what `read` makes of a choice, unless another one was made since. */
+  const show = async (read: () => Promise<FolderState>) => {
+    const current = choose()
     setState({ phase: "reading" })
-    try {
+    const next = await read().catch(fail)
+    if (current()) setState(next)
+  }
+  const take = (files: () => Promise<SourceFile[]>, name: string) =>
+    show(async () => {
       const found = await files()
       const { pack } = await import("@/lib/pack/pack")
       const packed = await pack(found)
-      setState(
-        packed.files === 0
-          ? { phase: "failed", message: t("upload.problem.empty") }
-          : { phase: "ready", packed, name, dockerfiles: dockerfilesOf(packed.paths ?? []) },
-      )
-    } catch (error) {
-      setState(fail(error))
-    }
-  }
-  const takeArchive = async (kind: ArchiveKind, archive: Promise<File> | File, name: string) => {
+      return packed.files === 0
+        ? { phase: "failed", message: t("upload.problem.empty") }
+        : { phase: "ready", packed, name, dockerfiles: dockerfilesOf(packed.paths ?? []) }
+    })
+  const takeArchive = (kind: ArchiveKind, archive: Promise<File> | File, name: string) => {
     if (kind === "zip")
       return take(async () => (await import("@/lib/pack/zip")).filesOfZip(await archive), name)
-    setState({ phase: "reading" })
-    try {
+    return show(async () => {
       const { inspectTarGz } = await import("@/lib/pack/targz")
       const packed = await inspectTarGz(await archive)
-      setState(
-        packed.files === 0
-          ? { phase: "failed", message: t("upload.problem.empty") }
-          : { phase: "ready", packed, name, dockerfiles: undefined },
-      )
-    } catch (error) {
-      setState(fail(error))
-    }
+      return packed.files === 0
+        ? { phase: "failed", message: t("upload.problem.empty") }
+        : { phase: "ready", packed, name, dockerfiles: undefined }
+    })
   }
   return {
     state,
@@ -110,7 +117,10 @@ export function useFolder() {
       const kind = archiveKindOf(file.name)
       return kind ? takeArchive(kind, file, withoutArchive(file.name)) : undefined
     },
-    clear: () => setState({ phase: "empty" }),
+    clear: () => {
+      choose()
+      setState({ phase: "empty" })
+    },
   }
 }
 

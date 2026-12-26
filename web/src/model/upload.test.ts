@@ -1,7 +1,9 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, spyOn, test } from "bun:test"
 
+import type { Schemas } from "@/api/client"
 import type { Build } from "@/model/builds"
-import { newRequest, waitForToken } from "@/model/upload"
+import { newRequest, startUpload, waitForToken } from "@/model/upload"
+import { build as projectBuild, echoT, projectBuilds } from "@/test/fixtures"
 
 const build = (uploadRequest?: string) => ({ name: "site", uploadRequest }) as Build
 
@@ -32,4 +34,70 @@ describe("upload", () => {
     })
     expect(found).toBe(false)
   })
+})
+
+/** The folder of each request sent, answered when the test says so. */
+function sending() {
+  const sent: { request: string | null; answer: (digest: string) => void }[] = []
+  class Sent {
+    upload = {}
+    status = 200
+    responseText = ""
+    request: string | null = null
+    onload?: () => void
+    open(_method: string, url: string) {
+      this.request = new URL(url, "http://zeabur.test").searchParams.get("request")
+    }
+    setRequestHeader() {}
+    send() {
+      sent.push({
+        request: this.request,
+        answer: (digest) => {
+          this.responseText = JSON.stringify({ digest })
+          this.onload?.()
+        },
+      })
+    }
+  }
+  Object.assign(globalThis, { XMLHttpRequest: Sent })
+  return sent
+}
+
+test("an upload that ends after a later one to the same Build does not replace it", async () => {
+  const browser = globalThis.XMLHttpRequest
+  let answered = "first"
+  const planned: Schemas.Change[] = []
+  const fetched = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (_input: string | URL | Request, init?: RequestInit) => {
+        if (init?.method !== "POST")
+          return Response.json(
+            projectBuilds({ builds: [projectBuild({ name: "site", uploadRequest: answered })] }),
+          )
+        const body = JSON.parse(String(init.body)) as Schemas.ApplyRequest
+        if (!body.writes) planned.push(...body.changes)
+        return Response.json(body.writes ? { applied: [] } : { objects: [] })
+      },
+      { preconnect: fetch.preconnect },
+    ),
+  )
+  const sent = sending()
+  const upload = (request: string) =>
+    startUpload({ project: "shop", build: "site", blob: new Blob([request]), request, t: echoT })
+  try {
+    const first = upload("first")
+    while (sent.length < 1) await Bun.sleep(1)
+    answered = "second"
+    const second = upload("second")
+    while (sent.length < 2) await Bun.sleep(1)
+    sent[1]?.answer("sha256:second")
+    await second
+    sent[0]?.answer("sha256:first")
+    await first
+    expect(sent.map((s) => s.request)).toEqual(["first", "second"])
+    expect(planned).toEqual([{ op: "archiveDigest", build: "site", digest: "sha256:second" }])
+  } finally {
+    fetched.mockRestore()
+    globalThis.XMLHttpRequest = browser
+  }
 })

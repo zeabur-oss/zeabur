@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
-import type { Schemas } from "@/api/client"
+import { reading, isStatus, type Schemas } from "@/api/client"
 import { clusterBackupsQuery } from "@/api/queries"
 import { GroupRow } from "@/components/group"
 import { StatusDot } from "@/components/status"
@@ -88,9 +88,10 @@ function holds(t: Translate, rows: (DatabaseRow | DiskRow)[]): string {
 /** Restoring is done with the cluster's backups, by who may create a restore there. */
 function WholeAction({ cluster }: { cluster: Data["cluster"] }) {
   const t = useT()
-  const read = useQuery({ ...clusterBackupsQuery, retry: false })
-  if (read.isPending) return null
-  const may = read.data !== undefined && !read.data.canRestore.denied
+  const read = reading(useQuery({ ...clusterBackupsQuery, retry: false }))
+  if (read.state === "loading") return null
+  // Another failure says nothing about the rights; the cluster's page says why.
+  const may = read.state === "failed" ? !isStatus(read.error, 403) : !read.data.canRestore.denied
   const restorable = cluster?.type === "last"
   if (!may)
     return <span className="max-w-64 type-meta text-secondary">{t("dataBackups.askAdmin")}</span>

@@ -59,6 +59,18 @@ describe("the branch and folders of a repository", () => {
     ).toBe("unread")
   })
 
+  test("an address with a user name or password is refused before it is read", () => {
+    const unasked = { current: false, answered: false, refused: false, failed: false }
+    for (const url of [
+      "https://ada:secret@github.com/acme/site",
+      "https://secret@github.com/acme/site",
+      "ssh://git:secret@github.com/acme/site",
+    ])
+      expect(urlProblem(url, unasked)).toBe("invalid")
+    for (const url of ["ssh://git@github.com:22/acme/site", "https://git.example.com:8443/a/b"])
+      expect(urlProblem(url, unasked)).toBe("pending")
+  })
+
   test("branches and folders are checked as Git takes them", () => {
     expect(branchProblem("main")).toBeUndefined()
     expect(branchProblem("release/1.2")).toBeUndefined()

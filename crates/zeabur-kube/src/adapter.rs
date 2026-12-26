@@ -26,9 +26,10 @@ use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
+use crate::kind_schema::{self, GroupVersionKind, KindSchema};
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterClaims, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads,
+    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ClusterWorkloads, EachObject,
     ExecRequest, ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, RawList, SecretSummary, ServicePort, TerminalSize, Unreadable,
     WriteRequest, Written,
@@ -538,6 +539,12 @@ impl Cluster for UserClient {
         })
     }
 
+    fn kind_schema<'a>(&'a self, kind: &'a GroupVersionKind) -> Answer<'a, Option<KindSchema>> {
+        bounded(self.deadline, async move {
+            kind_schema::read(self.kube(), kind).await
+        })
+    }
+
     fn readyz(&self) -> Answer<'_, String> {
         bounded(self.deadline, async move {
             let request = http::Request::get("/readyz?verbose")
@@ -806,8 +813,17 @@ impl Cluster for UserClient {
         })
     }
 
-    fn cluster_claims(&self, limit: usize) -> Answer<'_, ClusterClaims> {
-        Box::pin(async move { wide::cluster_claims(self.kube(), limit, self.deadline).await })
+    fn list_each<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        limit: usize,
+        each: &'a mut EachObject<'a>,
+    ) -> Answer<'a, Option<bool>> {
+        Box::pin(async move {
+            names::optional_namespace(namespace)?;
+            wide::list_each(self.kube(), resource, namespace, limit, self.deadline, each).await
+        })
     }
 
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {

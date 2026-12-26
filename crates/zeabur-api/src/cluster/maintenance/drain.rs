@@ -2,11 +2,10 @@
 //! changed.
 //!
 //! Different stops: the eviction API refuses a pod while a `PodDisruptionBudget` allows no
-//! disruption [k8s-eviction], a pod that is evicted can stay `Pending` when no other node can
-//! take it, and a service with no ready replica on another node stops until a new one is ready. For
-//! the second, only a volume bound to this node and the pod's required node selector and node
-//! affinity are read, against the labels of the other nodes that take new pods; taints and free
-//! resources are not.
+//! disruption, and always when more than one budget selects it [k8s-eviction]. A pod that is
+//! evicted can stay `Pending` when no other node takes it (`places`), and a service with no ready
+//! replica on another node stops until a new one is ready. What the pods keep in an `emptyDir` goes
+//! with them.
 //!
 //! [k8s-eviction]: https://kubernetes.io/docs/concepts/scheduling-eviction/api-eviction/
 
@@ -16,13 +15,13 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_graph::controller_of;
-use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume, Pod, PodSpec};
+use zeabur_kube::k8s_openapi::api::core::v1::{Node, PersistentVolume, Pod};
 use zeabur_kube::k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use zeabur_kube::{ClusterError, ClusterExt as _, ClusterPod};
 use zeabur_model::adapters::selector;
-use zeabur_model::node_match::selector_matches;
 
-use super::{bound_volumes, hostname, is_cordoned, kept_on, read_node};
+use super::places::{Places, Stuck, volumes_of};
+use super::read_node;
 use crate::cluster::node_services::{NodeWorkload, elsewhere};
 use crate::cluster::{WIDE_LIMIT, optional};
 use crate::error::{ApiError, Problems, list_of};
@@ -53,12 +52,21 @@ pub struct DrainedService {
     pub pods: Vec<String>,
     /// What happens to it, worst first. Empty when its replicas on other nodes keep running.
     pub effects: Vec<DrainEffect>,
+    /// Those of `pods` with an `emptyDir` on disk, whose files the drain deletes.
+    pub scratch_pods: Vec<String>,
 }
 
 /// What a drain does to a service. An open set.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum DrainEffect {
+    /// More than one `PodDisruptionBudget` selects a pod. The eviction API answers `500` for it
+    /// whatever they allow, so the drain does not finish until only one selects it.
+    #[serde(rename_all = "camelCase")]
+    Refused {
+        /// The `PodDisruptionBudgets`, sorted.
+        budgets: Vec<String>,
+    },
     /// A claim is bound to a PersistentVolume whose node affinity names only this node: the pod
     /// does not start until the node takes pods again.
     #[serde(rename_all = "camelCase")]
@@ -68,9 +76,13 @@ pub enum DrainEffect {
         /// The PersistentVolume.
         volume: String,
     },
-    /// No other node that takes new pods matches its required node selector or node affinity, or
-    /// there is no such node.
+    /// No other node takes it now: each is not ready, takes no new pods, has a taint the pod does
+    /// not tolerate, or does not match the pod's required node selector or node affinity or that
+    /// of its volume.
     NoOtherNode,
+    /// The nodes or the PersistentVolumes were not read, so whether another node takes it is not
+    /// known.
+    NotChecked,
     /// Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
     /// it gets `--force`.
     Unmanaged,
@@ -91,7 +103,7 @@ pub enum DrainEffect {
 }
 
 /// What draining the node would do to each service on it: which one stops, waits or cannot start
-/// elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
+/// elsewhere. Free room is not checked. Reads only; refused reads are in `errors`.
 #[utoipa::path(get, path = "/api/v1/cluster/nodes/{node}/drain", tag = "cluster",
     operation_id = "previewNodeDrain",
     params(("node" = String, Path, description = "The node's name")),
@@ -126,24 +138,18 @@ pub(crate) async fn preview(
         .map_err(failed("the PodDisruptionBudgets"))?;
     let nodes = optional(nodes, list_of::<Node>(None), &mut errors)
         .map_err(failed("the cluster's nodes"))?;
-    let volumes = if pods.iter().any(|p| !claims(p).is_empty()) {
-        optional(
-            bound_volumes(cluster.as_ref()).await,
-            list_of::<PersistentVolume>(None),
-            &mut errors,
-        )
-        .map_err(failed("the PersistentVolumes"))?
-    } else {
-        Some(BTreeMap::new())
-    };
+    let volumes = optional(
+        volumes_of(cluster.as_ref(), &pods).await,
+        list_of::<PersistentVolume>(None),
+        &mut errors,
+    )
+    .map_err(failed("the PersistentVolumes"))?;
     let services = judge(
-        &node,
         &pods,
         &Around {
             elsewhere,
             budgets,
-            nodes,
-            volumes,
+            places: Places::of(&node, nodes, volumes),
         },
     )
     .map_err(failed("the node's pods"))?;
@@ -168,30 +174,34 @@ fn drained(pod: &Pod) -> bool {
     !daemon && !mirror && !finished && meta.deletion_timestamp.is_none()
 }
 
-fn claims(pod: &Pod) -> Vec<&str> {
+/// Whether the pod has an `emptyDir` that keeps its files on the node's disk, not in memory.
+fn has_scratch_files(pod: &Pod) -> bool {
     pod.spec
         .iter()
         .flat_map(|s| s.volumes.iter().flatten())
-        .filter_map(|v| Some(v.persistent_volume_claim.as_ref()?.claim_name.as_str()))
-        .collect()
+        .filter_map(|v| v.empty_dir.as_ref())
+        .any(|dir| dir.medium.as_deref().unwrap_or_default().is_empty())
 }
 
-/// What decides where a pod can go. A list that is `None` was not read, and the check that needs
-/// it is left out.
+/// What decides what happens to a pod. A list that is `None` was not read.
 #[derive(Default)]
 struct Around {
     /// The ready replicas of each workload on the other nodes.
     elsewhere: Option<BTreeMap<NodeWorkload, u64>>,
     budgets: Option<Vec<PodDisruptionBudget>>,
-    nodes: Option<Vec<Node>>,
-    /// The PersistentVolumes by the claim bound to them, as `namespace/name`.
-    volumes: Option<BTreeMap<String, PersistentVolume>>,
+    places: Places,
 }
 
-/// What draining `node` does to each service with one of `pods`.
-fn judge(node: &Node, pods: &[Pod], around: &Around) -> Result<Vec<DrainedService>, ClusterError> {
-    let mut services: BTreeMap<NodeWorkload, (Vec<String>, BTreeSet<DrainEffect>)> =
-        BTreeMap::new();
+#[derive(Default)]
+struct Drained {
+    pods: Vec<String>,
+    effects: BTreeSet<DrainEffect>,
+    scratch_pods: Vec<String>,
+}
+
+/// What draining the node of `pods` does to each service with one of them.
+fn judge(pods: &[Pod], around: &Around) -> Result<Vec<DrainedService>, ClusterError> {
+    let mut services: BTreeMap<NodeWorkload, Drained> = BTreeMap::new();
     let mut read = Vec::new();
     for pod in pods {
         read.push((NodeWorkload::of(&ClusterPod::of(pod)?), pod));
@@ -201,17 +211,21 @@ fn judge(node: &Node, pods: &[Pod], around: &Around) -> Result<Vec<DrainedServic
             .elsewhere
             .as_ref()
             .is_some_and(|counts| !counts.contains_key(&workload));
-        let effects = effects(node, pod, alone, pods, around);
-        let (names, all) = services.entry(workload).or_default();
-        names.push(pod.metadata.name.clone().unwrap_or_default());
-        all.extend(effects);
+        let service = services.entry(workload).or_default();
+        let name = pod.metadata.name.clone().unwrap_or_default();
+        if has_scratch_files(pod) {
+            service.scratch_pods.push(name.clone());
+        }
+        service.pods.push(name);
+        service.effects.extend(effects(pod, alone, pods, around));
     }
     let mut services: Vec<DrainedService> = services
         .into_iter()
-        .map(|(workload, (pods, effects))| DrainedService {
+        .map(|(workload, service)| DrainedService {
             workload,
-            pods,
-            effects: effects.into_iter().collect(),
+            pods: service.pods,
+            effects: service.effects.into_iter().collect(),
+            scratch_pods: service.scratch_pods,
         })
         .collect();
     services.sort_by(|a, b| {
@@ -221,44 +235,25 @@ fn judge(node: &Node, pods: &[Pod], around: &Around) -> Result<Vec<DrainedServic
     Ok(services)
 }
 
-/// What evicting `pod` from `node` does to its service. `alone` when the service has no ready
-/// replica on another node; `pods` are all that the drain evicts.
-fn effects(node: &Node, pod: &Pod, alone: bool, pods: &[Pod], around: &Around) -> Vec<DrainEffect> {
-    let namespace = pod.metadata.namespace.as_deref().unwrap_or_default();
-    let host = hostname(node);
-    let local = around.volumes.as_ref().and_then(|volumes| {
-        claims(pod).into_iter().find_map(|claim| {
-            let volume = volumes.get(&format!("{namespace}/{claim}"))?;
-            kept_on(volume, &host).then(|| DrainEffect::LocalVolume {
-                claim: claim.to_owned(),
-                volume: volume.metadata.name.clone().unwrap_or_default(),
-            })
-        })
+/// What evicting `pod` does to its service. `alone` when the service has no ready replica on
+/// another node; `pods` are all that the drain evicts.
+fn effects(pod: &Pod, alone: bool, pods: &[Pod], around: &Around) -> Vec<DrainEffect> {
+    let comes_back = controller_of(&pod.metadata).is_some();
+    let stuck = comes_back.then(|| around.places.stuck(pod)).flatten();
+    let stuck = stuck.map(|stuck| match stuck {
+        Stuck::LocalVolume { claim, volume } => DrainEffect::LocalVolume { claim, volume },
+        Stuck::NoOtherNode => DrainEffect::NoOtherNode,
+        Stuck::NotChecked => DrainEffect::NotChecked,
     });
-    let nowhere = || {
-        let others = around
-            .nodes
-            .as_ref()?
-            .iter()
-            .filter(|n| n.metadata.name != node.metadata.name && !is_cordoned(n));
-        let spec = pod.spec.as_ref()?;
-        (!others.into_iter().any(|n| fits(spec, n))).then_some(DrainEffect::NoOtherNode)
-    };
-    let stuck = local.or_else(nowhere);
     let held = around
         .budgets
         .as_ref()
-        .and_then(|budgets| refusing(pod, pods, budgets))
-        .map(|(budget, disruptions_allowed)| DrainEffect::Held {
-            budget,
-            disruptions_allowed,
-            only_here: alone,
-        });
-    let last = if controller_of(&pod.metadata).is_none() {
-        Some(DrainEffect::Unmanaged)
-    } else {
+        .and_then(|budgets| refusal(pod, pods, budgets, alone));
+    let last = if comes_back {
         // A budget that holds the drain keeps a replica up until another one is ready.
         (alone && stuck.is_none() && held.is_none()).then_some(DrainEffect::Interrupted)
+    } else {
+        Some(DrainEffect::Unmanaged)
     };
     [stuck, held, last].into_iter().flatten().collect()
 }
@@ -267,52 +262,53 @@ fn is_running(pod: &Pod) -> bool {
     pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Running")
 }
 
-/// The `PodDisruptionBudget` that refuses evicting `pod` at once with the others of `pods` that it
-/// selects, with its `disruptionsAllowed`. The eviction API checks budgets only for a
-/// running pod; a budget with no selector selects nothing, one with an empty selector every pod of
-/// its namespace [k8s-pdb].
+/// Why the eviction API refuses to evict `pod` at once with the others of `pods`; `alone` as in
+/// [`effects`].
+///
+/// It checks budgets only for a running pod. A budget with no selector selects nothing, one with an
+/// empty selector every pod of its namespace [k8s-pdb].
 ///
 /// [k8s-pdb]: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#arbitrary-controllers-and-selectors
-fn refusing(pod: &Pod, pods: &[Pod], budgets: &[PodDisruptionBudget]) -> Option<(String, i32)> {
+fn refusal(
+    pod: &Pod,
+    pods: &[Pod],
+    budgets: &[PodDisruptionBudget],
+    alone: bool,
+) -> Option<DrainEffect> {
     if !is_running(pod) {
         return None;
     }
-    let none = BTreeMap::new();
-    budgets.iter().find_map(|budget| {
-        if budget.metadata.namespace != pod.metadata.namespace {
-            return None;
-        }
-        let selector = budget.spec.as_ref()?.selector.as_ref()?;
-        let allowed = budget.status.as_ref().map_or(0, |s| s.disruptions_allowed);
-        let selected = |p: &Pod| {
-            p.metadata.namespace == pod.metadata.namespace
-                && selector::matches(selector, p.metadata.labels.as_ref().unwrap_or(&none))
-        };
-        let here = pods.iter().filter(|p| is_running(p) && selected(p)).count();
-        (selected(pod) && usize::try_from(allowed).unwrap_or_default() < here)
-            .then(|| (budget.metadata.name.clone().unwrap_or_default(), allowed))
-    })
+    let name = |budget: &PodDisruptionBudget| budget.metadata.name.clone().unwrap_or_default();
+    let selecting: Vec<_> = budgets.iter().filter(|b| budget_selects(b, pod)).collect();
+    if let [budget] = selecting.as_slice() {
+        let disruptions_allowed = budget.status.as_ref().map_or(0, |s| s.disruptions_allowed);
+        let here = pods
+            .iter()
+            .filter(|p| is_running(p) && budget_selects(budget, p))
+            .count();
+        return (usize::try_from(disruptions_allowed).unwrap_or_default() < here).then(|| {
+            DrainEffect::Held {
+                budget: name(budget),
+                disruptions_allowed,
+                only_here: alone,
+            }
+        });
+    }
+    let mut budgets: Vec<String> = selecting.into_iter().map(name).collect();
+    budgets.sort();
+    (!budgets.is_empty()).then_some(DrainEffect::Refused { budgets })
 }
 
-/// Whether `node` matches the pod's `nodeSelector` and required node affinity.
-fn fits(spec: &PodSpec, node: &Node) -> bool {
-    let empty = BTreeMap::new();
-    let labels = node.metadata.labels.as_ref().unwrap_or(&empty);
-    let name = node.metadata.name.as_deref().unwrap_or_default();
-    let selected = spec
-        .node_selector
-        .iter()
-        .flatten()
-        .all(|(k, v)| labels.get(k) == Some(v));
-    let required = spec
-        .affinity
-        .as_ref()
-        .and_then(|a| a.node_affinity.as_ref())
-        .and_then(|a| {
-            a.required_during_scheduling_ignored_during_execution
-                .as_ref()
-        });
-    selected && required.is_none_or(|selector| selector_matches(selector, labels, name))
+fn budget_selects(budget: &PodDisruptionBudget, pod: &Pod) -> bool {
+    let none = BTreeMap::new();
+    budget.metadata.namespace == pod.metadata.namespace
+        && budget
+            .spec
+            .as_ref()
+            .and_then(|spec| spec.selector.as_ref())
+            .is_some_and(|selector| {
+                selector::matches(selector, pod.metadata.labels.as_ref().unwrap_or(&none))
+            })
 }
 
 #[cfg(test)]
@@ -324,7 +320,9 @@ mod tests {
     fn node(name: &str, labels: serde_json::Value) -> Node {
         let mut labels = labels;
         labels["kubernetes.io/hostname"] = json!(name);
-        serde_json::from_value(json!({"metadata": {"name": name, "labels": labels}})).unwrap()
+        serde_json::from_value(json!({"metadata": {"name": name, "labels": labels},
+            "status": {"conditions": [{"type": "Ready", "status": "True"}]}}))
+        .unwrap()
     }
 
     fn pod(name: &str, spec: &serde_json::Value) -> Pod {
@@ -357,18 +355,22 @@ mod tests {
         ]
     }
 
+    /// The places for the pods of `vps-3`.
+    fn places(nodes: Vec<Node>, volumes: BTreeMap<String, PersistentVolume>) -> Places {
+        Places::of(&self::nodes()[1], Some(nodes), Some(volumes))
+    }
+
     fn around(budgets: Vec<PodDisruptionBudget>) -> Around {
         Around {
             elsewhere: None,
             budgets: Some(budgets),
-            nodes: Some(nodes()),
-            volumes: Some(BTreeMap::new()),
+            places: places(nodes(), BTreeMap::new()),
         }
     }
 
     /// The effects on each service, by name.
     fn effects_on(pods: &[Pod], around: &Around) -> Vec<(String, Vec<DrainEffect>)> {
-        judge(&nodes()[1], pods, around)
+        judge(pods, around)
             .unwrap()
             .into_iter()
             .map(|s| (s.workload.name, s.effects))
@@ -421,6 +423,32 @@ mod tests {
     }
 
     #[test]
+    fn a_pod_that_two_budgets_select_is_refused_whatever_they_allow() {
+        let refused = DrainEffect::Refused {
+            budgets: vec!["db-budget".to_owned(), "extra-budget".to_owned()],
+        };
+        for allowed in [0, 1] {
+            let budgets = vec![
+                budget("extra-budget", "db", allowed),
+                budget("db-budget", "db", allowed),
+                budget("web-budget", "web", 1),
+            ];
+            let around = Around {
+                elsewhere: Some(BTreeMap::new()),
+                ..around(budgets)
+            };
+            let pods = [owned(plain("web"), "web"), owned(plain("db"), "db")];
+            assert_eq!(
+                effects_on(&pods, &around),
+                [
+                    ("db".to_owned(), vec![refused.clone()]),
+                    ("web".to_owned(), vec![DrainEffect::Interrupted])
+                ]
+            );
+        }
+    }
+
+    #[test]
     fn a_pending_pod_is_not_held_since_the_eviction_api_skips_its_budget() {
         let mut pending = owned(plain("db"), "db");
         pending.status.as_mut().unwrap().phase = Some("Pending".to_owned());
@@ -449,7 +477,10 @@ mod tests {
         }))
         .unwrap();
         let around = Around {
-            volumes: Some(BTreeMap::from([("shop/data-db-0".to_owned(), volume)])),
+            places: places(
+                nodes(),
+                BTreeMap::from([("shop/data-db-0".to_owned(), volume)]),
+            ),
             elsewhere: Some(BTreeMap::new()),
             ..around(vec![budget("db-budget", "db", 0)])
         };
@@ -537,7 +568,7 @@ mod tests {
         let mut all = nodes();
         all[0].spec.get_or_insert_default().unschedulable = Some(true);
         let around = Around {
-            nodes: Some(all),
+            places: places(all, BTreeMap::new()),
             ..around(Vec::new())
         };
         assert_eq!(
@@ -547,14 +578,14 @@ mod tests {
     }
 
     #[test]
-    fn a_list_not_read_leaves_its_check_out() {
+    fn without_the_nodes_no_place_is_known() {
         let ssd = pod(
             "ssd",
             &json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "ssd"}}),
         );
         assert_eq!(
             effects_on(&[owned(ssd, "ssd")], &Around::default()),
-            [("ssd".to_owned(), vec![])]
+            [("ssd".to_owned(), vec![DrainEffect::NotChecked])]
         );
     }
 }

@@ -16,6 +16,7 @@ import { formatDayTime } from "@/lib/format"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { engineName, ownBackups } from "@/model/databases"
 import type { BackupRow, DatabaseRow, DiskRow } from "@/model/project-backups"
+import { withoutPod } from "@/model/project-disks"
 import type { Health } from "@/model/service"
 import { useFirstTarget, useStartBackups } from "@/routes/database/backup-settings"
 import { BackUpNow } from "@/routes/database/backups"
@@ -168,7 +169,7 @@ function Kind({ row }: { row: Row }) {
       row.disk.disk.claims.length > 1
         ? [row.disk.mount.mountPath, row.claim].join(t("common.sep"))
         : row.disk.mount.mountPath
-  else if (row.disk.kind === "unused") text = t("dataBackups.unused")
+  else if (withoutPod(row.disk)) text = t("disk.withoutPod")
   else text = t("dataBackups.disk")
   return <span className="type-meta wrap-anywhere text-secondary">{text}</span>
 }

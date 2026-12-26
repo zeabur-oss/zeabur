@@ -243,7 +243,7 @@ curl -sI https://app.example.com/
 
 按**結束維護**，網域會轉回原本的服務。在**錯誤頁面**面板改選**只顯示錯誤代碼**，會拿掉這個 Ingress 的錯誤頁面規則。頁面伺服器和 HTML 都留著，之後可以再用。
 
-整個專案都不再需要這些頁面時，先關掉每個網域的維護模式和錯誤頁面，確認流量都恢復了，再到專案**物件**刪除 `error-pages` 的 Deployment、Service 和 NetworkPolicy，以及 ConfigMap `error-pages` 和 `error-pages-nginx`。每個物件在 **YAML** 按**刪除**，檢查後套用。
+整個專案都不再需要這些頁面時，先關掉每個網域的維護模式和錯誤頁面，確認流量都恢復了，再到專案的 **Kubernetes 物件**刪除 `error-pages` 的 Deployment、Service 和 NetworkPolicy，以及 ConfigMap `error-pages` 和 `error-pages-nginx`。每個物件都是點開後從 **⋯** 選單選**刪除**，檢查後套用。
 
 <Callout type="warn">
 還有網域在維護或開著錯誤頁面時刪掉頁面伺服器，這些網域的訪客會直接看到錯誤，看不到你的頁面。

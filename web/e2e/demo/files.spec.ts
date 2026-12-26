@@ -109,9 +109,11 @@ test("the keyboard finds, opens, renames, copies and takes back", async ({ page 
   await page.keyboard.press("Enter")
   await expect(row(page, "gamma.txt")).toHaveAttribute("aria-selected", "true")
 
+  await filesIdle(page)
   await page.keyboard.press("ControlOrMeta+z")
   await expect(row(page, "beta.txt")).toBeVisible()
 
+  await filesIdle(page)
   await row(page, "beta.txt").click()
   await page.keyboard.press("ControlOrMeta+c")
   await page.keyboard.press("ControlOrMeta+v")
@@ -238,6 +240,7 @@ test("a move can be taken back, and a copy keeps what is put in it", async ({ pa
   await undo.click()
   await expect(row(page, "moved.txt")).toBeVisible()
 
+  await filesIdle(page)
   await row(page, "new-folder").click()
   await page.keyboard.press("ControlOrMeta+c")
   await page.keyboard.press("ControlOrMeta+v")
@@ -245,6 +248,7 @@ test("a move can be taken back, and a copy keeps what is put in it", async ({ pa
   await drop(page, ["later.txt"])
   await expect(row(page, "later.txt")).toBeVisible()
   await expect(undo).toHaveCount(0)
+  await filesIdle(page)
   await row(page, "later.txt").click()
   await page.keyboard.press("ControlOrMeta+z")
   await panel(page).getByRole("button", { name: "Up one folder" }).click()
@@ -346,7 +350,13 @@ test("a config file's file is saved as a reviewed change of the config file", as
     .getByRole("textbox", { name: /^Contents/ })
     .fill("theme: dark")
   await panel(page).getByRole("button", { name: "Review changes" }).click()
-  await expect(dialog(page, /web-files/)).toContainText("app.yaml")
+  const review = dialog(page, /web-files/)
+  await expect(review).toContainText("app.yaml")
+  await review.getByRole("button", { name: /^Save/ }).click()
+  await expect(page.getByText("Applied", { exact: true })).toBeVisible()
+  // The text that was applied is no draft any more.
+  await expect(panel(page).getByRole("button", { name: "Review changes" })).toHaveCount(0)
+  await expect(panel(page).getByRole("textbox", { name: /^Contents/ })).toHaveText("theme: dark")
 })
 
 test("a secret's file shows only on request", async ({ page }) => {

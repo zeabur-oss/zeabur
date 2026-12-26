@@ -7,7 +7,8 @@ import { rules } from "@/api/rules"
 import type { Connectable } from "@/model/connect"
 import { templateOf } from "@/model/databases"
 import { fits } from "@/model/rules"
-import type { Event } from "@/model/service"
+import { asRegarding } from "@/model/service"
+import type { Ref } from "@/lib/objects"
 import type { AppTemplate } from "@/model/app-templates"
 
 export type ObjectStorage = Schemas.SeaweedObjectStorage
@@ -137,6 +138,12 @@ export const storeAddress = (store: Pick<ObjectStorage, "name">) => ({
   name: store.name,
 })
 
+export const storeRef = (store: Pick<ObjectStorage, "name">): Ref => ({
+  group: GROUP,
+  kind: "Seaweed",
+  name: store.name,
+})
+
 /** The `S3Credentials` of an access key. */
 export const keyAddress = (name: string) => ({
   group: GROUP,
@@ -145,17 +152,12 @@ export const keyAddress = (name: string) => ({
   name,
 })
 
-/** Events about the store, its pods and its buckets. */
-export function storeEvents(events: Event[], store: ObjectStorage): Event[] {
-  const pods = new Set(store.pods.map((p) => p.name))
-  const buckets = new Set(store.buckets.map((b) => b.name))
-  return events.filter(({ regarding: r }) => {
-    if (!r?.name) return false
-    if (r.kind === "Seaweed") return r.name === store.name
-    if (r.kind === "Bucket") return buckets.has(r.name)
-    return r.kind === "Pod" && pods.has(r.name)
-  })
-}
+/** What the events of a store are about: the store, its pods and its buckets. */
+export const storeEventObjects = (store: ObjectStorage): string[] => [
+  `Seaweed/${store.name}`,
+  ...asRegarding("Pod", store.pods),
+  ...asRegarding("Bucket", store.buckets),
+]
 
 /** What a key may do in one bucket. */
 export type BucketAccess = "read" | "readWrite"

@@ -202,7 +202,7 @@ impl Preview {
 }
 
 /// The workload a planned object is, when it is one.
-fn workload_of(object: &PlannedObject) -> Option<WorkloadRef> {
+pub(super) fn workload_of(object: &PlannedObject) -> Option<WorkloadRef> {
     let kind = WorkloadKind::parse(&object.target.kind)?;
     matches!(
         kind,
@@ -448,17 +448,25 @@ fn domains(plan: &Plan, serving: &BTreeSet<String>) -> Result<Vec<String>, ReadE
         let Some(after) = object.after.as_ref() else {
             continue;
         };
-        let hosts: Vec<String> = match object.target.kind.as_str() {
-            "Ingress" => list_at::<IngressRule>(after, "/spec/rules")?
-                .into_iter()
-                .filter_map(|r| r.host)
-                .collect(),
-            "HTTPRoute" => list_at(after, "/spec/hostnames")?,
-            _ => Vec::new(),
-        };
-        out.extend(hosts);
+        out.extend(hosts(&object.target.kind, after)?);
     }
     Ok(out.into_iter().filter(|h| !serving.contains(h)).collect())
+}
+
+/// The hosts that an Ingress or `HTTPRoute` serves; none for another kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+pub(super) fn hosts(kind: &str, object: &Value) -> Result<Vec<String>, ReadError> {
+    Ok(match kind {
+        "Ingress" => list_at::<IngressRule>(object, "/spec/rules")?
+            .into_iter()
+            .filter_map(|r| r.host)
+            .collect(),
+        "HTTPRoute" => list_at(object, "/spec/hostnames")?,
+        _ => Vec::new(),
+    })
 }
 
 #[expect(
@@ -522,9 +530,14 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadErr
             && replicas(Some(before))?.unwrap_or(1) > replicas(object.after.as_ref())?.unwrap_or(1);
         if replaced || scaled_down {
             for container in list_at::<Container>(before, "/spec/template/spec/containers")? {
+                let env = container.env.iter().flatten();
                 let mounts = container.volume_mounts.iter().flatten();
                 let directory = container.image.as_deref().and_then(|image| {
-                    zeabur_gaps::data_in_container(image, mounts.map(|m| m.mount_path.as_str()))
+                    zeabur_gaps::data_in_container(
+                        image,
+                        env.map(|v| (v.name.as_str(), v.value.as_deref())),
+                        mounts.map(|m| m.mount_path.as_str()),
+                    )
                 });
                 if let Some(directory) = directory {
                     out.push(DataLoss {

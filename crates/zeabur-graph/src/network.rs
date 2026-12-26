@@ -5,8 +5,10 @@ use k8s_openapi::api::networking::v1::{Ingress, IngressServiceBackend};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::{
     Endpoint, ObjectReference, Port, PortAddress, PortAddressKind, PortProtocol, RouteRule,
+    TransportProtocol,
 };
 
+use crate::pods::ready;
 use crate::snapshot::{Snapshot, name_of};
 
 /// The application protocol of a Service port.
@@ -76,6 +78,7 @@ pub fn ports(service: &KubeService) -> Vec<Port> {
             }),
             node_port: port.node_port,
             protocol: port_protocol(port),
+            transport: TransportProtocol::of(port.protocol.as_deref()),
             addresses: addresses(service, port.port),
             origin: ObjectReference::field(
                 "Service",
@@ -191,17 +194,6 @@ pub fn with_node_addresses(endpoints: &mut [Endpoint], nodes: &[Node], snapshot:
             }));
         }
     }
-}
-
-/// Whether a pod is a ready endpoint: its `Ready` condition is `True` and it is not being
-/// deleted.
-fn ready(pod: &Pod) -> bool {
-    pod.metadata.deletion_timestamp.is_none()
-        && pod
-            .status
-            .iter()
-            .flat_map(|s| s.conditions.iter().flatten())
-            .any(|c| c.type_ == "Ready" && c.status == "True")
 }
 
 /// Whether a Service's selector selects a pod. A Service without a selector selects no pod.

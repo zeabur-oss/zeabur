@@ -1,0 +1,9 @@
+description: "A NetworkPolicy that only has the name of the service's egress limit stays and is offered."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        owned: true

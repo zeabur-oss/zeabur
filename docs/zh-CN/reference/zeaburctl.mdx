@@ -126,6 +126,8 @@ JSON 最外层是 `checks` 数组，每一项都有 `name`、`status`、`finding
 
 集群中没有 Zeabur 开源版面板时，`zeaburctl doctor` 会跳过 Zeabur Identity 的检查，因为只有面板需要 Zeabur Identity。只用 `zeaburctl ui` 打开的集群没有面板。doctor 会在你能看到的项目中，查找带有 `app.kubernetes.io/name=zeabur` label 的 Deployment。读不到 Namespace 或某个项目的 Deployment 时，就照常检查。
 
+`setup-rights` 检查安装时使用的管理员权限是否还留着。chart 的 `zeabur-components` Job 用这个权限安装 cert-manager，最后一步会删除自己的 ClusterRoleBinding，交还权限。Job 已不再运行，ClusterRoleBinding 却还在时，这一项是 `warning`，`fix` 会列出删除用的 `kubectl delete clusterrolebinding` 命令。Job 还在运行时，会说明安装尚未完成。无法列出 ClusterRoleBinding 或读取这个 Job 时，这一项是 `skipped`。
+
 kube-apiserver 是否信任 Zeabur Identity 的 issuer，记录在控制平面的 `AuthenticationConfiguration` 文件中，RBAC 无法读取，因此这一项会标记为未检查。要检查的话，到控制平面的主机上读取这个文件。
 
 ## `lint`
@@ -135,7 +137,7 @@ zeaburctl lint --namespace shop
 zeaburctl lint --namespace shop --context production --output json
 ```
 
-`lint` 输出网页界面上的建议和诊断，方便脚本和 coding agent 读取。命令使用你的 kubeconfig 读取，不会修改集群，只需要你已有的读取权限。任何 Kubernetes 集群都能用，不需要安装 Zeabur 开源版，Namespace 也不需要是项目。
+`lint` 输出网页界面上的建议和问题，措辞也相同（英文），方便脚本和 coding agent 读取。命令使用你的 kubeconfig 读取，不会修改集群，只需要你已有的读取权限。任何 Kubernetes 集群都能用，不需要安装 Zeabur 开源版，Namespace 也不需要是项目。
 
 | 选项 | 默认值和用途 |
 |---|---|
@@ -145,7 +147,7 @@ zeaburctl lint --namespace shop --context production --output json
 
 JSON 包含以下字段：
 
-- `findings`：最严重的排在最前面。每一项都有 `level`（`fail`、`warning` 或 `advice`）、`gap` 或 `diagnosis`，属于某个 Namespace 或服务时还有 `namespace` 和 `service`。`gap` 表示缺少什么，附带 `rule`、对象（`subject`）、`message`、`fix` 和依据的 `citations`。`diagnosis` 说明服务为什么出问题，附带 `cause`、`fix` 和从集群读取的 `evidence`。没有 `namespace` 的项属于整个集群。
+- `findings`：最严重的排在最前面。每一项都有 `level`（`fail`、`warning` 或 `advice`）、`gap` 或 `problem`，属于某个 Namespace 或服务时还有 `namespace` 和 `service`。`gap` 表示缺少什么，附带 `rule`、对象（`subject`）、`message`、`fix` 和依据的 `citations`。`problem` 是一个原因和受影响的所有对象：`diagnosis` 里有 `cause`、`fix` 和从集群读取的 `evidence`，`services` 列出服务。没有 `namespace` 的项属于整个集群。
 - `omitted`：省略了多少项。命令最多输出 500 项。
 - `skipped`：哪些数据无法读取，以及原因。依赖这些数据的项不会列出。
 
@@ -154,10 +156,11 @@ JSON 包含以下字段：
 | `0` | 没有发现问题，或只有建议 |
 | `1` | 有警告 |
 | `2` | 有服务出问题、Namespace 不存在，或命令参数错误 |
-| `3` | 无法连接集群，或读取失败 |
+| `3` | 无法连接集群，或指定的 Namespace 什么都读不到 |
 | `4` | 没有权限列出 Namespace，也没有指定 |
+| `5` | 没有比建议更严重的结果，但有些项目没有检查到。`skipped` 会列出缺少什么 |
 
-同时出现多种结果时，按服务出问题、警告、读取失败的顺序决定退出码。因权限不足而读不到的数据会列在 `skipped` 中，不影响退出码；但指定的 Namespace 什么都读不到时，退出码为 `3`。
+同时出现多种结果时，按服务出问题、警告、`5` 的顺序决定退出码。如果你只有一个项目的权限，就读不到集群的节点和组件，退出码会是 `5` 而不是 `0`。在 CI 中，如果这样就够了，把 `5` 也当作通过。
 
 ## `up`
 

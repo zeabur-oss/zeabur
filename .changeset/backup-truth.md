@@ -12,6 +12,5 @@ A schedule set up before this version doesn't record the location yet. Open the 
 
 Zeabur OSS also stops saying that data is safe when it doesn't know:
 
-- **Rewrite addresses** on a restored copy of a project stops with the reason when it can't read the services, ConfigMaps or Secrets of the copy.
 - A disk no longer says that its data survives the failure of a server when only the setting of its storage class is known.
 - The review of a project deletion says that a volume's data stays only when it could read the PersistentVolume, and offers a cluster backup only when it could read one that has the project.

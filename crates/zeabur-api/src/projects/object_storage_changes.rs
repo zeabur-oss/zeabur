@@ -247,6 +247,7 @@ async fn edit_store(
         resource: resource(read.resource),
         name: store.to_owned(),
         yaml,
+        base: None,
         spec_only: true,
     }])))
 }

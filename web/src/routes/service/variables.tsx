@@ -8,7 +8,7 @@ import PlusIcon from "~icons/ph/plus"
 import StackIcon from "~icons/ph/stack"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
-import type { Schemas } from "@/api/client"
+import { toProblem, reading, type Schemas } from "@/api/client"
 import { configMapsQuery, databasesQuery, projectQuery } from "@/api/queries"
 import { ManagedTip, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
@@ -16,7 +16,7 @@ import { FilterField } from "@/components/filter-field"
 import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { Refused, RefusedKinds } from "@/components/refused"
+import { isRefusal, Refused, RefusedKinds } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import { copyText } from "@/lib/copy"
 import { serviceLink } from "@/lib/place"
@@ -53,16 +53,28 @@ interface TabProps {
   refused: Schemas.Status[]
 }
 
+/** The ConfigMaps by name. A refusal is not in `failure`: the page says it for all its kinds. */
+function useConfigMaps(project: string) {
+  const read = reading(useQuery(configMapsQuery(project)))
+  const problem = read.state === "failed" ? toProblem(read.error) : undefined
+  return {
+    configMaps: new Map(
+      read.state === "known" ? read.data.items.map((c) => [c.origin.name, c.data]) : [],
+    ),
+    listed: read.state === "known",
+    failure: problem && !isRefusal(problem) ? problem : undefined,
+  }
+}
+
 /** What the rows share, and the dialogs they open. */
 function useVariablesOf({ project, service, edges, refused }: TabProps) {
   const t = useT()
   const gates = useGates(project)
   const listRefused = refused.some((u) => resourceOf(u) === "secrets")
   const secrets = useSecretValues(project, envSecretsOf(service), listRefused)
-  const configMaps = new Map(
-    (useQuery(configMapsQuery(project)).data?.items ?? []).map((c) => [c.origin.name, c.data]),
-  )
-  const databases = useQuery(databasesQuery(project)).data?.items ?? []
+  const { configMaps, listed, failure } = useConfigMaps(project)
+  const databasesRead = reading(useQuery(databasesQuery(project)))
+  const databases = databasesRead.state === "known" ? databasesRead.data.items : []
   const projectSecrets = useProjectSecrets(project)
   const valueOf = keyValueOf(secrets.states, configMaps)
   const disconnectNote = (database: Database) =>
@@ -74,7 +86,10 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
   const editor = useEnvEditor({
     service,
     databases,
-    exists: existsIn(new Set([...projectSecrets, ...secrets.names]), configMaps),
+    exists: existsIn(
+      new Set([...projectSecrets, ...secrets.names]),
+      listed ? configMaps : undefined,
+    ),
     valueOf,
     disconnectNote,
   })
@@ -103,6 +118,7 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
     secrets,
     configMaps,
     databases,
+    databasesUnread: databasesRead.state === "failed",
     valueOf,
     editable: !service.provenance.tool,
     change: gates("changeServices"),
@@ -141,7 +157,14 @@ function useVariablesOf({ project, service, edges, refused }: TabProps) {
       {disconnector.dialog}
     </>
   )
-  return { variables, dialogs, listRefused, query, setQuery }
+  return {
+    variables,
+    dialogs,
+    listRefused,
+    configMapsFailure: failure,
+    query,
+    setQuery,
+  }
 }
 
 /** Asks which key of which Secret a row's value moves into. */
@@ -196,7 +219,8 @@ function targetsBy(edges: Edge[]) {
 export function VariablesTab(props: TabProps) {
   const { project, service, refused } = props
   const t = useT()
-  const { variables, dialogs, listRefused, query, setQuery } = useVariablesOf(props)
+  const { variables, dialogs, listRefused, configMapsFailure, query, setQuery } =
+    useVariablesOf(props)
   const { editor, secrets } = variables
   const [asText, setAsText] = useState(false)
   const planner = usePlanner(project)
@@ -218,6 +242,9 @@ export function VariablesTab(props: TabProps) {
         <RestartAlert planner={planner} />
         {secrets.refusal && !listRefused ? (
           <Refused refusal={secrets.refusal} what={t("refused.reveal")} line />
+        ) : null}
+        {configMapsFailure && groups.objects.some((g) => g.kind === "ConfigMap") ? (
+          <Problem problem={configMapsFailure} />
         ) : null}
         {secrets.failures.map((problem, at) => (
           <Problem key={at} problem={problem} what={t("refused.reveal")} />
@@ -246,13 +273,13 @@ export function VariablesTab(props: TabProps) {
 /** The view on the left, what adds variables on the right. */
 function Toolbar({ asText, onAsText }: { asText: boolean; onAsText: (asText: boolean) => void }) {
   const t = useT()
-  const { project, service, databases, editor, change } = useVariables()
+  const { project, service, databases, databasesUnread, editor, change } = useVariables()
   const tool = service.provenance.tool ?? undefined
   const targets = useTargets(project)
   const [connecting, setConnecting] = useState(false)
   const mayConnect =
     !tool &&
-    databases.some((d) => d.app) &&
+    (databasesUnread || databases.some((d) => d.app)) &&
     targets.some((s) => s.kind === service.kind && s.name === service.name)
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">

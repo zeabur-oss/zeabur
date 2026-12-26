@@ -390,14 +390,14 @@ export function claimsOf(project: Pick<Project, "services" | "resources">): Clai
 export const newestFirst = (a: Event, b: Event) =>
   (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? "")
 
-/** About the workload itself or one of its pods. */
-export function eventsFor(events: Event[], service: Service): Event[] {
-  const pods = new Set(service.pods.map((p) => p.name))
-  return events.filter(
-    (event) =>
-      (event.regarding?.kind === service.kind && event.regarding.name === service.name) ||
-      (event.regarding?.kind === "Pod" && pods.has(event.regarding.name ?? "")),
-  )
-}
+/** `objects` as events name what they are about. */
+export const asRegarding = (kind: string, objects: readonly { name: string }[]) =>
+  objects.map(({ name }) => `${kind}/${name}`)
+
+/** What the events of a service are about: the workload itself and its pods. */
+export const eventObjects = (service: Service): string[] => [
+  `${service.kind}/${service.name}`,
+  ...asRegarding("Pod", service.pods),
+]
 
 export const isWarning = (event: Event) => event.type === "Warning"

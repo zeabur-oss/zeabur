@@ -234,6 +234,7 @@ fn spec_edit(
         resource,
         name: name.to_owned(),
         yaml,
+        base: None,
         spec_only: true,
     }))
 }

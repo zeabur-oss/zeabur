@@ -187,6 +187,110 @@ fn private_addresses_recognize_native_sidecar_ports() {
 }
 
 #[test]
+fn a_route_to_a_service_that_selects_no_pod_is_told_once() {
+    let mut snapshot = snapshot();
+    let mut ingress = serde_json::to_value(&snapshot.ingresses[0]).unwrap();
+    ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["port"] =
+        json!({"number": 80});
+    snapshot.ingresses = vec![typed(ingress)];
+    snapshot.deployments[0].metadata.uid = Some("u-web".to_owned());
+    let pod = |name: &str, label: &str, owner: Value| {
+        typed(
+            json!({"metadata": {"name": name, "namespace": "shop", "labels": {"app": label},
+            "ownerReferences": owner}}),
+        )
+    };
+    snapshot.replica_sets = vec![typed(json!({"name": "web-1", "uid": "u-web-1",
+        "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "web",
+            "uid": "u-web", "controller": true}]}))];
+    snapshot.pods = vec![pod(
+        "web-1-a",
+        "web",
+        json!([{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "web-1",
+            "uid": "u-web-1", "controller": true}]),
+    )];
+    snapshot.services[0].spec.as_mut().unwrap().selector =
+        Some(BTreeMap::from([("app".to_owned(), "other".to_owned())]));
+    let resolved = BTreeMap::new();
+    let hop_and_causes = |snapshot: &Snapshot| {
+        let mut project = zeabur_graph::project(snapshot);
+        let service = &mut project.services[0];
+        service.diagnoses = crate::diagnose(service, snapshot, &[], &[]);
+        let input = input(snapshot, &[], Certificates::NotInstalled, &resolved);
+        let traces = trace(&input, service);
+        let hop = traces[0]
+            .hops
+            .iter()
+            .find(|h| h.step == HopStep::Service)
+            .unwrap();
+        let addresses = diagnoses(&traces, service);
+        let told = service.diagnoses.iter().chain(&addresses);
+        let causes: Vec<String> = told
+            .map(|d| variant(&d.cause).to_owned())
+            .filter(|cause| cause.starts_with("selects"))
+            .collect();
+        (variant(&hop.message).to_owned(), causes)
+    };
+    assert_eq!(
+        hop_and_causes(&snapshot),
+        ("selectsNone".to_owned(), vec!["selectsNone".to_owned()])
+    );
+
+    snapshot.pods.push(pod("other-1", "other", json!([])));
+    assert_eq!(
+        hop_and_causes(&snapshot),
+        ("selectsOther".to_owned(), vec!["selectsOther".to_owned()])
+    );
+}
+
+#[test]
+fn a_domain_that_one_gateway_serves_has_not_failed_because_another_refuses_it() {
+    let snapshot = snapshot();
+    let project = zeabur_graph::project(&snapshot);
+    let status = |gateway: &str, accepted: &str, resolved: &str| {
+        let condition = |kind: &str, status: &str| {
+            json!({"type": kind, "status": status, "reason": "NoMatchingParent", "message": "",
+                "lastTransitionTime": "2026-01-01T00:00:00Z"})
+        };
+        json!({"parentRef": {"name": gateway}, "controllerName": "x",
+            "conditions": [condition("Accepted", accepted), condition("ResolvedRefs", resolved)]})
+    };
+    let resolved = BTreeMap::new();
+    for (second, hop, diagnosed) in [
+        (status("private", "True", "True"), HopStatus::Ok, false),
+        (status("private", "True", "False"), HopStatus::Failed, true),
+        (status("private", "False", "True"), HopStatus::Failed, true),
+    ] {
+        let routes = [serde_json::from_value(json!({
+            "metadata": {"name": "web", "namespace": "shop"},
+            "spec": {"parentRefs": [{"name": "public"}, {"name": "private"}],
+                "hostnames": ["api.example.test"],
+                "rules": [{"backendRefs": [{"name": "web", "port": 80}]}]},
+            "status": {"parents": [status("public", "False", "True"), second]}
+        }))
+        .unwrap()];
+        let input = input(&snapshot, &routes, Certificates::NotInstalled, &resolved);
+        let service = &project.services[0];
+        let traces = trace(&input, service);
+        let route = traces
+            .iter()
+            .filter(|t| t.address == "api.example.test")
+            .flat_map(|t| &t.hops)
+            .find(|h| h.step == HopStep::Route)
+            .unwrap();
+        assert_eq!(route.status, hop, "{routes:?}");
+        let found = crate::diagnose(service, &snapshot, &[], &routes);
+        assert_eq!(
+            found
+                .iter()
+                .any(|d| d.kind == DiagnosisKind::RouteNotAccepted),
+            diagnosed,
+            "{routes:?}"
+        );
+    }
+}
+
+#[test]
 fn an_http_route_a_gateway_refused_fails_its_route_hop() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);

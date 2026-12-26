@@ -17,7 +17,7 @@ export const serviceTabs = [
 ] as const
 export type ServiceTab = (typeof serviceTabs)[number]
 
-/** Settings as YAML, for people who know Kubernetes, in `?mode=`. */
+/** The YAML of a service, for people who know Kubernetes, in `?mode=`. It leads to the Objects page. */
 export type ServiceMode = "yaml"
 
 /** The parts of Settings, each an anchor. */
@@ -212,8 +212,6 @@ export type DatabaseTab = (typeof databaseTabs)[number]
 interface StoreSearch<Tab> {
   /** Overview when absent. */
   tab?: Tab
-  /** Settings' YAML view; only with Settings. */
-  mode?: "yaml"
   /** Its events in place of its logs; only with Logs. */
   source?: "events"
   pod?: string
@@ -233,7 +231,6 @@ function storeFields<Tab extends string>(
   const logs = tab === "logs"
   return {
     tab: tab === "overview" ? undefined : tab,
-    mode: tab === "settings" ? given.mode : undefined,
     source: logs ? (source ?? given.source) : undefined,
     pod: keepsPod(tab) ? given.pod : undefined,
     previous: logs ? given.previous : undefined,
@@ -241,7 +238,6 @@ function storeFields<Tab extends string>(
 }
 
 const storeGiven = {
-  mode: choice(["yaml"]),
   source: choice(["events"]),
   pod: text,
   previous: flag,
@@ -294,10 +290,12 @@ export const objectStorageSearch = z.pipe(
 
 export const objectsSearch = z.object({
   q: text,
-  /** `group/version/resource/name` of the open object. */
+  /** `group/Kind/name` of the service, database or object store whose objects are shown. */
+  of: text,
+  /** `group/version/resource/name` of the object whose YAML is open. */
   object: text,
-  /** Opens the object on its YAML. */
-  view: z.catch(z.optional(z.literal("yaml")), undefined),
+  /** Absent: by service. */
+  view: choice(["kinds"]),
   generated: flag,
   empty: flag,
 })
@@ -330,7 +328,7 @@ export const clusterEventsSearch = z.object({
 export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
 
 /** Cluster → Disks: the search, and the disks of one server or those nothing uses. */
-export const clusterDisksSearch = z.object({ q: text, server: text, unused: choice(["1"]) })
+export const clusterDisksSearch = z.object({ q: text, server: text, withoutPod: choice(["1"]) })
 export type ClusterDisksSearch = z.output<typeof clusterDisksSearch>
 
 /** Cluster → Components: the search, and the component whose details are open. */
@@ -381,13 +379,6 @@ export const tabSearch =
   (previous: { pod?: string }) => ({
     tab: next === "overview" ? undefined : next,
     pod: keepsPod(next) ? previous.pod : undefined,
-  })
-
-export const modeSearch =
-  (mode?: ServiceMode) =>
-  <S extends object>(previous: S) => ({
-    ...previous,
-    mode,
   })
 
 export const sourceSearch =

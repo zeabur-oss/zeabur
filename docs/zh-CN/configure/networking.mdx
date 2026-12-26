@@ -102,7 +102,7 @@ ServiceLB 会在每个节点监听外部端口，因此整个集群内同一个�
 
 要让隔离的服务连接外部 API，在同一页的**连接规则**中用**限制此服务能连到哪里**加入地址，见[限制入站和出站 IP](./ip-limits.mdx)。
 
-要删除规则，点击规则名称进入**对象**页，在 YAML 视图中点击**删除**。
+要删除规则，点击规则名称打开它的 YAML，再从 **⋯** 菜单选择**删除**。
 
 ## 用 kubectl 完成相同操作
 
@@ -131,7 +131,7 @@ spec:
 
 ### 对外端口
 
-Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `app.kubernetes.io/name` 的值是服务名称，删除服务时会一并删除这个 Service。开放 `db` 的 5432 端口：
+Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，不是 TCP 时在后面加上 `-udp` 或 `-sctp`。它复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `app.kubernetes.io/name` 的值是服务名称，删除服务时会一并删除这个 Service。开放 `db` 的 5432 端口：
 
 ```yaml
 apiVersion: v1

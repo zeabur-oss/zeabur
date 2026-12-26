@@ -266,7 +266,7 @@ fn version(template: &Template, image: &str) -> (String, bool) {
         .map_or("", |(_, tag)| tag);
     let names = |version: &str| {
         tag.strip_prefix(version)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '-']))
     };
     // The version input of MariaDB and MongoDB is a pinned image.
     let choices = input(template, "version")
@@ -319,10 +319,11 @@ impl Target {
     }
 
     /// The variables `variable` becomes, by the `part` of the connection it holds; none when it
-    /// stays as written.
+    /// stays as written. `all` are the variables of the same service.
     pub(super) fn rewrite(
         &self,
         variable: &ComposeVariable,
+        all: &[ComposeVariable],
         part: Part,
     ) -> Option<Vec<ServiceVariable>> {
         let name = variable.name.as_str();
@@ -331,7 +332,7 @@ impl Target {
         } = self;
         let store = matches!(self.counterpart, Counterpart::ObjectStorage);
         Some(match part {
-            Part::Url => self.url(name),
+            Part::Url => self.url(variable, all),
             Part::Host => {
                 // The value's own port, which a pooler in the file can differ in; the gateway of
                 // object storage has one port.
@@ -370,20 +371,48 @@ impl Target {
         }
     }
 
-    /// The connection URL as the variable `name`: PostgreSQL's from its Secret; for the others,
-    /// the password before the URL that reads it.
-    fn url(&self, name: &str) -> Vec<ServiceVariable> {
+    /// The connection URL as the variable `name`, in place of `written`: PostgreSQL's from its
+    /// Secret; for the others, the password before the URL that reads it. It keeps the number of
+    /// a Redis database, and the options. MongoDB's options are the operator's, because those
+    /// written name the file's own user and replica set.
+    fn url(&self, variable: &ComposeVariable, all: &[ComposeVariable]) -> Vec<ServiceVariable> {
+        let ComposeVariable {
+            name,
+            value: written,
+            ..
+        } = variable;
+        let beside = |main, companion| free_beside(variable, all, main, companion);
+        let after_host = written
+            .split_once("://")
+            .and_then(|(_, rest)| Some(rest.get(rest.find(['/', '?'])?..)?.replace('$', "$$")))
+            .unwrap_or_default();
+        let options = after_host
+            .find('?')
+            .and_then(|at| after_host.get(at..))
+            .unwrap_or_default();
         let HostPort { host, port } = self.address();
         let user = &self.app.username;
         let database = self.app.database.as_deref().unwrap_or_default();
         // The usual name of the main variable, and of the password beside it, then the URL.
         let (password, url) = match self.counterpart {
-            Counterpart::Postgresql => return vec![self.secret(name, "uri")],
+            Counterpart::Postgresql if options.is_empty() => {
+                return vec![self.secret(name, "uri")];
+            }
+            Counterpart::Postgresql => {
+                let uri = beside("DATABASE_URL", "POSTGRES_URI");
+                return vec![
+                    self.secret(&uri, "uri"),
+                    ServiceVariable {
+                        expands: true,
+                        ..literal(name, format!("$({uri}){options}"))
+                    },
+                ];
+            }
             Counterpart::ObjectStorage => {
                 return vec![literal(name, format!("http://{host}:{port}"))];
             }
             Counterpart::Mongodb => {
-                let password = beside(name, "MONGO_URL", "MONGOPASSWORD");
+                let password = beside("MONGO_URL", "MONGOPASSWORD");
                 let options = self
                     .connection
                     .options
@@ -395,13 +424,13 @@ impl Target {
                 (password, url)
             }
             Counterpart::Mysql | Counterpart::Mariadb => {
-                let password = beside(name, "DATABASE_URL", "MYSQLPASSWORD");
-                let url = format!("mysql://{user}:$({password})@{host}:{port}/{database}");
+                let password = beside("DATABASE_URL", "MYSQLPASSWORD");
+                let url = format!("mysql://{user}:$({password})@{host}:{port}/{database}{options}");
                 (password, url)
             }
             Counterpart::Dragonfly => {
-                let password = beside(name, "REDIS_URL", "REDIS_PASSWORD");
-                let url = format!("redis://:$({password})@{host}:{port}");
+                let password = beside("REDIS_URL", "REDIS_PASSWORD");
+                let url = format!("redis://:$({password})@{host}:{port}{after_host}");
                 (password, url)
             }
         };
@@ -422,6 +451,47 @@ fn literal(name: &str, value: String) -> ServiceVariable {
         value_from: None,
         expands: false,
     }
+}
+
+/// The name of the variable beside the URL `variable`: [`beside`], or with the URL's whole name
+/// when the URL of another database has the same one. It gets a number when the service uses the
+/// name for something else than the same password.
+fn free_beside(
+    variable: &ComposeVariable,
+    all: &[ComposeVariable],
+    main: &str,
+    companion: &str,
+) -> String {
+    let short = beside(&variable.name, main, companion);
+    let service = variable.refers.as_ref().map(|r| &r.service);
+    // `DB_URL` and `DB_URI` of two databases.
+    let shared = all.iter().any(|v| {
+        v.refers
+            .as_ref()
+            .is_some_and(|r| r.part == Part::Url && Some(&r.service) != service)
+            && beside(&v.name, main, companion) == short
+    });
+    let usual = if shared {
+        format!("{}_{companion}", variable.name)
+    } else {
+        short
+    };
+    let taken = |name: &str| {
+        all.iter().any(|v| {
+            let same = v
+                .refers
+                .as_ref()
+                .is_some_and(|r| r.part == Part::Password && Some(&r.service) == service);
+            v.name == name && !v.value.is_empty() && !same
+        })
+    };
+    let mut name = usual.clone();
+    let mut number = 2;
+    while taken(&name) {
+        name = format!("{usual}_{number}");
+        number += 1;
+    }
+    name
 }
 
 /// The name of the password beside the URL `name`: `companion` with what `name` has before
