@@ -90,7 +90,7 @@ test.describe("with Longhorn", () => {
 
   test("reviewing a suggestion fills in the setting without saving", async ({ page }) => {
     await page.goto("/cluster")
-    await expect(page.getByText(/Longhorn defaults to 1 copy per new volume/)).toBeVisible()
+    await expect(page.getByText(/Longhorn keeps 1 copy of each new volume/)).toBeVisible()
     await page.getByRole("link", { name: "Review setting" }).click()
     const copies = page.getByRole("textbox", { name: "Copies of each volume" })
     await expect(copies).toHaveValue("2")
@@ -101,7 +101,7 @@ test.describe("with Longhorn", () => {
     await page.keyboard.press("Escape")
     await expect(page.getByRole("dialog")).toBeHidden()
     await page.goto("/cluster")
-    await expect(page.getByText(/Longhorn defaults to 1 copy per new volume/)).toBeVisible()
+    await expect(page.getByText(/Longhorn keeps 1 copy of each new volume/)).toBeVisible()
   })
 
   test("a link cannot supply a missing suggestion", async ({ page }) => {

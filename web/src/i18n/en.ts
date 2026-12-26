@@ -3511,11 +3511,11 @@ export const en = {
     "If the disk fails or data is deleted by mistake, it can't be restored",
   "gap.nodeWarnings": (n: number) => `View ${plural(n, "warning", "warnings")}`,
   "gap.why.longhorn-copies":
-    "When the server with the copy is down, services that use the volume stop. Existing volumes keep their number of copies.",
+    "If the server with the copy goes down, services that use the volume stop. A new value applies only to volumes created later.",
   "gap.why.traefik-replicas":
-    "When its server is down, websites can't be reached until it starts on another one.",
+    "If its server goes down, websites can't be reached until Traefik starts on another one.",
   "gap.twoCopies":
-    "If both servers with a copy are down, services that use the volume stop. Existing volumes keep their number of copies.",
+    "If both servers with a copy go down, services that use the volume stop. A new value applies only to volumes created later.",
   "gap.reviewSetting": "Review setting",
   "gap.install": "Install",
   "gap.setUpBackups": "Set up backups",

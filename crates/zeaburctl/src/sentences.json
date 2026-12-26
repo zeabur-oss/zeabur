@@ -161,7 +161,7 @@
 "gap.ephemeralData.ephemeral": [{"text":"{container} keeps its {software} data in {path}, on a disk that lasts only as long as the replica. The data is lost when the replica is replaced, and adding a disk replaces it too. Export the data first, put a disk at {path}, then import it."}],
 "gap.ephemeralData.none": [{"text":"{container} keeps its {software} data in {path}, which isn't on a disk. The data is lost when the replica is replaced, and adding a disk replaces it too. Export the data first, add a disk at {path}, then import it."}],
 "gap.ephemeralData.statefulSet": [{"text":"{container} stores {software} data at {path} without a disk that keeps it, so the data is lost every time the replica is replaced. This service can't get a disk after it's created. Export the data, delete the service, then create it again with a disk at {path}."}],
-"gap.longhorn-copies": [{"when":{"current":"1"},"text":"Longhorn defaults to 1 copy per new volume. {servers} servers can run it."},{"text":"Longhorn defaults to {current} copies per new volume. {servers} servers can run it."}],
+"gap.longhorn-copies": [{"when":{"current":"1"},"text":"Longhorn keeps 1 copy of each new volume. {servers} servers can run it."},{"text":"Longhorn keeps {current} copies of each new volume. {servers} servers can run it."}],
 "gap.lost": [{"text":"Disk claim (PVC) {name} no longer has its original disk. Check the disk and backups before replacing the claim."}],
 "gap.metric": [{"text":"HPA {name} couldn't read a scaling metric ({reason}). Check the metric provider and HPA events."}],
 "gap.networkPolicyNotEnforced": [{"text":"The cluster doesn't enforce connection rules (NetworkPolicy), so project {namespace} isn't isolated. Ask a cluster administrator to turn on enforcement."}],

@@ -294,9 +294,9 @@ export const serverZhTw = {
   "sentence.gap.podSecurityWarn": (p: P) =>
     `專案 ${p.namespace ?? ""} 沒有 Pod Security 的 warn 標籤，無法指出哪些服務達不到「嚴格」。`,
   "sentence.gap.longhorn-copies": (p: P) =>
-    `Longhorn 的新磁碟區預設保留 ${p.current ?? ""} 份副本。有 ${p.servers ?? ""} 台伺服器能執行 Longhorn。`,
+    `Longhorn 把每個新磁碟區的資料存成 ${p.current ?? ""} 份，有 ${p.servers ?? ""} 台伺服器可以執行 Longhorn。`,
   "sentence.gap.traefik-replicas": (p: P) =>
-    `Traefik 設為 ${p.current ?? ""} 個副本。有 ${p.servers ?? ""} 台伺服器能執行 Traefik。`,
+    `Traefik 設為 ${p.current ?? ""} 個副本。有 ${p.servers ?? ""} 台伺服器可以執行 Traefik。`,
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 裡的 ${p.service ?? ""} 存有每個專案的歷史資料，但沒有 NetworkPolicy 限制誰可以連線。`,
   "sentence.gap.storePolicy": (p: P) =>

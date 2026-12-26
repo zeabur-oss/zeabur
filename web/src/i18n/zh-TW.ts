@@ -3173,11 +3173,10 @@ export const zhTW: Messages = {
   "gap.why.volume-without-backup": "磁碟損壞或誤刪資料時無法還原",
   "gap.nodeWarnings": (n) => `檢視 ${n} 則警告`,
   "gap.why.longhorn-copies":
-    "存放唯一副本的伺服器一旦停機，使用這個磁碟區的服務就會中斷。既有磁碟區的副本數不變。",
-  "gap.why.traefik-replicas":
-    "這台伺服器一旦停機，要等 Traefik 在另一台伺服器上啟動，網站才能恢復連線。",
+    "資料只存在一台伺服器上，那台停機時，使用這個磁碟區的服務就會停止。新的設定只套用到之後建立的磁碟區。",
+  "gap.why.traefik-replicas": "那台伺服器停機時，要等 Traefik 在另一台啟動，網站才能恢復連線。",
   "gap.twoCopies":
-    "如果存放副本的兩台伺服器都停機，使用這個磁碟區的服務就會中斷。既有磁碟區的副本數不變。",
+    "如果存放資料的兩台伺服器都停機，使用這個磁碟區的服務就會停止。新的設定只套用到之後建立的磁碟區。",
   "gap.reviewSetting": "檢視設定",
   "gap.install": "安裝",
   "gap.setUpBackups": "設定備份",
