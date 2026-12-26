@@ -1138,7 +1138,7 @@ impl World {
         let mut releases: Vec<_> = plan.settings.iter().map(release_view).collect();
         if action == Action::Install {
             warnings.extend(restarts(cluster, &plan).await?);
-            check_upgrade(cluster, &mut releases, &request.values).await?;
+            check_upgrade(cluster, &mut releases).await?;
             for (component, release, problem) in store_disks::refused(cluster, &plan).await? {
                 if let Some(shown) =
                     (releases.iter_mut()).find(|r| r.component == component && r.release == release)
@@ -1186,7 +1186,6 @@ impl World {
 async fn check_upgrade(
     cluster: &dyn Cluster,
     releases: &mut [ComponentRelease],
-    given: &Values,
 ) -> Result<(), ApiError> {
     for release in releases {
         let (at, detail, key) = match (release.component.as_str(), release.release.as_str()) {
@@ -1195,7 +1194,7 @@ async fn check_upgrade(
                 VELERO_LOCATION,
                 "problem.summary.veleroLocation",
             ),
-            ("zeabur-builder", "builder") if uses_agent(cluster, release, given).await? => (
+            ("zeabur-builder", "builder") if uses_agent(cluster, release).await? => (
                 "agent.enabled",
                 BUILDER_AGENT,
                 "problem.summary.builderAgent",
@@ -1211,40 +1210,48 @@ async fn check_upgrade(
     Ok(())
 }
 
-async fn uses_agent(
-    cluster: &dyn Cluster,
-    release: &ComponentRelease,
-    given: &Values,
-) -> Result<bool, ApiError> {
-    if engine::inputs::lookup(&release.layer, "agent.enabled").and_then(ChartValue::as_bool)
-        == Some(true)
-    {
-        return Ok(true);
-    }
-    if !given
-        .get(&release.component)
-        .is_some_and(|settings| settings.releases.contains_key(&release.release))
-    {
-        return Ok(false);
-    }
-    let config = cluster
-        .find::<HelmChartConfig>(Some(engine::objects::CHART_NAMESPACE), "builder")
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("HelmChartConfig builder")))?;
-    Ok(config.is_some_and(|c| sets(&c, "agent.enabled", |on| on.as_bool() == Some(true))))
+async fn uses_agent(cluster: &dyn Cluster, release: &ComponentRelease) -> Result<bool, ApiError> {
+    let on = |value: &ChartValue| value.as_bool() == Some(true);
+    Ok(
+        engine::inputs::lookup(&release.layer, "agent.enabled").is_some_and(on)
+            || helm_value(cluster, "builder", "agent.enabled")
+                .await?
+                .as_ref()
+                .is_some_and(on),
+    )
 }
 
-/// Whether the value at `path` passes `test` in `spec.values` or in the YAML of
-/// `spec.valuesContent`, which a person may have written by hand.
-pub(super) fn sets(config: &HelmChartConfig, path: &str, test: fn(&ChartValue) -> bool) -> bool {
-    let written = (config.spec.values_content.as_deref())
-        .and_then(|yaml| serde_saphyr::from_str::<ChartValue>(yaml).ok());
-    [config.spec.values.as_ref(), written.as_ref()]
+/// The value at `path` that helm-controller gives Helm for release `name`. The `HelmChartConfig`
+/// goes over the `HelmChart`, and `spec.values` over the YAML of `spec.valuesContent`. An early
+/// v0.3 kept a person's settings in the `HelmChart`.
+pub(super) async fn helm_value(
+    cluster: &dyn Cluster,
+    name: &str,
+    path: &str,
+) -> Result<Option<ChartValue>, ApiError> {
+    let namespace = Some(engine::objects::CHART_NAMESPACE);
+    let unread = |kind: &str, plural: &str, e| {
+        let read = crate::error::get_read("helm.cattle.io", plural, namespace, name);
+        crate::error::read_problem(e, &format!("{kind} {name}"), read)
+    };
+    let config = cluster
+        .find::<HelmChartConfig>(namespace, name)
+        .await
+        .map_err(|e| unread("HelmChartConfig", "helmchartconfigs", e))?;
+    let chart = cluster
+        .find::<HelmChart>(namespace, name)
+        .await
+        .map_err(|e| unread("HelmChart", "helmcharts", e))?;
+    let layers = [
+        config.map(|c| (c.spec.values, c.spec.values_content)),
+        chart.map(|c| (c.spec.values, c.spec.values_content)),
+    ];
+    Ok(layers
         .into_iter()
         .flatten()
-        .filter_map(ChartValue::as_object)
-        .filter_map(|values| engine::inputs::lookup(values, path))
-        .any(test)
+        .flat_map(|(values, yaml)| [values, yaml.and_then(|y| serde_saphyr::from_str(&y).ok())])
+        .flatten()
+        .find_map(|values: ChartValue| engine::inputs::lookup(values.as_object()?, path).cloned()))
 }
 
 /// The fields other managers own with other values at the places that the pending steps of

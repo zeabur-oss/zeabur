@@ -3,7 +3,7 @@ title: 改用 Catalog v4
 description: 升級到 Zeabur 開源版 v0.4.0 前，先保留備份設定、確認 SeaweedFS 的專案範圍，並更新 Catalog 鏡像站。
 ---
 
-Zeabur 開源版 v0.4.0 讀取 Catalog v4。升級前，先看你用到的部分。如果元件由 Flux、Argo CD 或 Helm 管理，請在那裡修改設定。
+Zeabur 開源版 v0.4.0 讀取 Catalog v4。升級前，先看你用到的部分。如果元件是用 Flux、Argo CD 或 Helm 管理的，請直接到對應的工具修改設定。
 
 以下指令需要叢集管理員權限、Bash 或 Zsh、Helm 4 和 kubectl。每一節都在同一個 Shell 裡依序執行。最後更新元件要用 zeaburctl v0.4.0。
 
@@ -15,7 +15,7 @@ Zeabur 開源版 v0.4.0 讀取 Catalog v4。升級前，先看你用到的部分
 
 前兩步要在 v0.3 完成。如果已經升級 Zeabur 開源版，請改用下方指令。先讓 Helm 套用空清單，才能更新。
 
-1. 開啟**叢集 → 元件 → Velero → 其他設定和 YAML**。記下儲存貯體、端點、區域和資料夾。沒有 `configuration.backupStorageLocation` 或清單為空時，直接跳到第 3 步。否則，先依下方指令備份加密金鑰，只把這份清單改成 `[]`，儲存並等 Helm 完成。
+1. 開啟**叢集 → 元件 → Velero → 其他設定和 YAML**。記下儲存貯體、端點、區域和資料夾。沒有 `configuration.backupStorageLocation` 或清單為空時，直接跳到第 3 步。如果有設定，先照下方指令備份加密金鑰，只把這份清單改成 `[]`，儲存後等 Helm 完成。
 2. 到**叢集 → 備份 → 備份存放位置**編輯同一個位置。重新填入 S3 金鑰，需要時加上私有 CA 憑證。檢查並套用，等到顯示可連線。
 3. [升級 Zeabur 開源版](steps.mdx)，再到**叢集 → 元件**更新 Velero。建立一次備份，並試著[從舊備份還原](../cluster/backups.mdx)。
 
@@ -27,7 +27,7 @@ in_settings
 kubectl -n kube-system get helmchartconfig velero -o jsonpath='{range .spec.values.configuration.backupStorageLocation[*]}{.name} {.bucket}{"\n"}{end}'
 ```
 
-兩個指令應該列出相同的位置和儲存貯體，例如 `default backups`。兩者都成功且沒有輸出，就照平常的方式更新。結果不同或出現 `NotFound` 時先停下來，確認設定的來源，包括手動填的 `valuesContent`。
+兩個指令應該列出相同的位置和儲存貯體，例如 `default backups`。如果兩個指令都成功且沒有輸出，就照平常的方式更新。如果只有第一個指令列出位置，請先在 v0.3 更新一次 Velero，再重新執行這兩個指令。其他結果不同的情況請先停下來，確認設定的來源，包括手動填的 `valuesContent`。
 
 ### 2. 備份設定和加密金鑰
 
@@ -41,7 +41,7 @@ kubectl -n velero get secret velero-backup-key -o go-template='{{len (index .dat
 kubectl -n velero get backups.velero.io -o custom-columns=NAME:.metadata.name,PHASE:.status.phase
 ```
 
-請把 `backup-key.yaml` 安全地保存在叢集外，還原時需要這把金鑰。確認三個檔案都有內容，數字是 `44`（32 位元組經過 base64 編碼），且沒有備份處於 `InProgress`。長度不符就停下來。還在備份就等它完成。
+請把 `backup-key.yaml` 妥善保存在叢集外面，還原時會用到這把金鑰。確認三個檔案都有內容、數字是 `44`（32 位元組經過 base64 編碼），而且沒有備份正在 `InProgress`。長度不符就停下來。還在備份就等它完成。
 
 ### 3. 只清空備份位置清單
 
@@ -70,7 +70,7 @@ for s in velero-credentials zeabur-backup-credentials velero-ca zeabur-backup-ca
 done
 ```
 
-比對新舊 Secret 裡 `cloud` 和 `ca.crt` 的長度，每一對都要相同。如果用公開憑證且 CA 為空，執行 `kubectl -n velero delete secret zeabur-backup-ca`，並在下一步的修補指令裡使用 `"caCertRef":null`。
+比對新舊 Secret 裡 `cloud` 和 `ca.crt` 的長度，每一對都要相同。如果用公開憑證且 CA 為空，執行 `kubectl -n velero delete secret zeabur-backup-ca`，下一步修改設定時使用 `"caCertRef":null`。
 
 如果找不到 `velero-credentials`、`cloud` 為空或金鑰錯誤，請用編輯器把下列內容存成 `cloud`，填入兩個值。執行指令後確認長度大於零。
 
@@ -152,7 +152,7 @@ recheck
 helm get all velero -n velero --template 'useSecret={{.Release.Config.credentials.useSecret}}{{"\n"}}'
 ```
 
-確認狀態為 `deployed`、部署成功、較新的檢查顯示 `Available`，最後一行是 `useSecret=false`。看到 `useSecret=true` 表示沒有更新。失敗時請看第 3 步的 Job 記錄。
+確認狀態為 `deployed`、部署成功、最新的檢查顯示 `Available`，而且最後一行是 `useSecret=false`。看到 `useSecret=true` 表示沒有更新。失敗時請看第 3 步的 Job 記錄。
 
 ### 7. 測試新備份和舊備份還原
 
@@ -181,7 +181,7 @@ kubectl -n velero wait restores.velero.io/check-v4 --for=jsonpath='{.status.phas
 kubectl -n check-v4 get configmaps
 ```
 
-兩次等待都應顯示 `condition met`，並列出預期的 ConfigMap。逾時請執行 `kubectl -n velero get backups.velero.io/after-v4 restores.velero.io/check-v4 -o yaml` 和 `kubectl -n velero logs deployment/velero --tail=50`。如果只有還原失敗，先比對加密金鑰和備份的副本。
+兩次等待都應顯示 `condition met`，並列出預期的 ConfigMap。逾時請執行 `kubectl -n velero get backups.velero.io/after-v4 restores.velero.io/check-v4 -o yaml` 和 `kubectl -n velero logs deployment/velero --tail=50`。如果只有還原失敗，先比對現在的加密金鑰和先前備份的那一份。
 
 ### 8. 移除測試副本和舊 Secret
 
@@ -202,7 +202,7 @@ recheck
 
 ## SeaweedFS
 
-如果你關掉**所有專案**卻沒有選專案，Operator 只會監看 `seaweedfs-operator`。在**叢集 → 元件 → SeaweedFS Operator** 保留這個命名空間的勾選，就能維持原有權限。也可以勾選需要的專案。清空選取範圍會讓 Operator 能讀寫叢集裡所有 Secret。
+如果你關掉**所有專案**卻沒有選專案，Operator 只會監看 `seaweedfs-operator`。在**叢集 → 元件 → SeaweedFS Operator** 保留勾選這個命名空間，就能維持原有權限。也可以勾選需要的專案。清空選取範圍會讓 Operator 能讀寫叢集裡所有 Secret。
 
 ### 確認專案範圍
 
@@ -211,7 +211,7 @@ helm get all seaweedfs-operator -n seaweedfs-operator --template 'clusterWide={{
 kubectl get seaweeds.seaweed.seaweedfs.com -A
 ```
 
-確認是否為 `clusterWide=false`，且 `projects` 是 `<no value>`、`<nil>` 或 `[]`。請包含 kubectl 列出的所有專案。每個命名空間都必須存在。
+確認是否為 `clusterWide=false`，且 `projects` 是 `<no value>`、`<nil>` 或 `[]`。選取專案時，請把 kubectl 列出的所有專案都加進去。每個命名空間都必須存在。
 
 ### 選擇專案並檢查權限
 
@@ -232,7 +232,7 @@ kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.s
 kubectl get rolebindings -A | grep seaweedfs-operator
 ```
 
-確認狀態是 `deployed`、部署成功、`--watch-namespaces` 列出選取的專案，每個專案都有 RoleBinding。開放所有專案時沒有這個參數。若沒有變更，查看 `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30`，修正不存在的命名空間後再套用。
+確認狀態是 `deployed`、部署成功、`--watch-namespaces` 列出選取的專案，每個專案都有 RoleBinding。如果開放所有專案，就不會出現 `--watch-namespaces` 這個參數。若沒有變更，查看 `kubectl -n kube-system logs job/helm-install-seaweedfs-operator --tail=30`，修正不存在的命名空間後再套用。
 
 ### 更新 SeaweedFS
 
@@ -244,7 +244,7 @@ zeaburctl components export seaweedfs-operator > seaweedfs.yaml
 kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml
 ```
 
-確認顯示 `helmchart.helm.cattle.io/seaweedfs-operator serverside-applied`。如果欄位有衝突，先和管理該欄位的工具確認並解決衝突。
+確認顯示 `helmchart.helm.cattle.io/seaweedfs-operator serverside-applied`。如果欄位有衝突，先確認是哪個工具管理這個欄位，再解決衝突。
 
 ```sh
 want=$(kubectl create --dry-run=client -l catalog.zeabur.com/component=seaweedfs-operator -f seaweedfs.yaml -o jsonpath='{.spec.version}')
@@ -256,7 +256,7 @@ kubectl -n seaweedfs-operator get deployment seaweedfs-operator -o jsonpath='{.s
 kubectl get rolebindings -A | grep seaweedfs-operator
 ```
 
-確認 `now` 顯示目標 chart 版本和 `deployed`，再檢查專案及 RoleBinding。修訂號不變可能代表已經是目標版本。若版本不同或狀態為 `failed`，請檢查套用結果和同一個 Job 的記錄。
+確認 `now` 顯示目標 chart 版本和 `deployed`，再檢查專案及 RoleBinding。如果修訂號沒變，可能代表原本就已經是目標版本。若版本不同或狀態為 `failed`，請檢查套用結果和同一個 Job 的記錄。
 
 ## Zeabur Builder
 
@@ -269,7 +269,7 @@ helm get all zeabur -n zeabur --template '{{.Release.Config.catalog.url}}{{"\n"}
 kubectl -n zeabur get deployment zeabur -o jsonpath='{range .spec.template.spec.containers[*].env[?(@.name=="ZEABUR_CATALOG_URL")]}{.value}{"\n"}{end}'
 ```
 
-第一個指令顯示設定的網址，第二個顯示實際使用的網址。沒有自訂網址時，新 chart 會提供預設值。使用鏡像站時，先把 Catalog 發行版的 `api-v4.tar.gz` 解開，放在 `v3` 旁邊。所有安裝都改用 v4 前，請保留兩個資料夾。
+第一個指令顯示設定的網址，第二個顯示實際使用的網址。沒有自訂網址時，新 chart 會提供預設值。使用鏡像站時，先把 Catalog 發行版的 `api-v4.tar.gz` 解開，放在 `v3` 旁邊。在全部都改用 v4 之前，請保留這兩個資料夾。
 
 把 `url` 換成鏡像站網址，升級時一起修改。Zeabur 開源版會重新啟動，所有人都要重新登入。
 

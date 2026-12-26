@@ -469,6 +469,7 @@ mod tests {
     async fn a_component_location_must_be_handed_off_before_backups_edits_it() {
         let request = json!({"op": "location", "bucket": "other", "endpoint": "https://s3.example.com",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
+        const BY_HAND: &str = "configuration:\n  backupStorageLocation:\n    - bucket: backups\n";
         let settings = |spec: Value| {
             object(json!({
                 "apiVersion":"helm.cattle.io/v1", "kind":"HelmChartConfig",
@@ -481,8 +482,12 @@ mod tests {
         for owner in [
             config(explicit),
             config(json!({"configuration":{"backupStorageLocation":[{"bucket":"backups"}]}})),
-            settings(json!({"valuesContent":
-                "configuration:\n  backupStorageLocation:\n    - bucket: backups\n"})),
+            settings(json!({"valuesContent": BY_HAND})),
+            object(json!({
+                "apiVersion":"helm.cattle.io/v1", "kind":"HelmChart",
+                "metadata":{"name":"velero","namespace":"kube-system"},
+                "spec":{"chart":"velero","valuesContent":BY_HAND}
+            })),
         ] {
             let cluster = velero(vec![location(), schedule()]);
             let app = app(&cluster);
@@ -514,7 +519,8 @@ mod tests {
             assert_eq!(status, StatusCode::CONFLICT, "{problem}");
             assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
             cluster.update(|s| {
-                s.dynamic.pop();
+                s.dynamic
+                    .retain(|o| o.types.as_ref().is_none_or(|t| t.kind != "HelmChartConfig"));
                 s.dynamic.push(config(
                     json!({"configuration":{"backupStorageLocation":[]}}),
                 ));

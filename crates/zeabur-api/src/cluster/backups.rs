@@ -32,9 +32,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_catalog_engine::objects::CHART_NAMESPACE;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
-use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -1997,23 +1995,9 @@ async fn check_location_owner(
 }
 
 pub(super) async fn location_in_settings(cluster: &dyn Cluster) -> Result<bool, ApiError> {
-    let namespace = Some(CHART_NAMESPACE);
-    let name = velero::server::DEFAULT;
-    let config = cluster
-        .find::<HelmChartConfig>(namespace, name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                "HelmChartConfig velero",
-                get_read("helm.cattle.io", "helmchartconfigs", namespace, name),
-            )
-        })?;
-    Ok(config.is_some_and(|c| {
-        super::components::sets(&c, "configuration.backupStorageLocation", |locations| {
-            locations.as_array().is_some_and(|l| !l.is_empty())
-        })
-    }))
+    let path = "configuration.backupStorageLocation";
+    let set = super::components::helm_value(cluster, velero::server::DEFAULT, path).await?;
+    Ok(set.is_some_and(|locations| locations.as_array().is_some_and(|l| !l.is_empty())))
 }
 
 /// Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,
