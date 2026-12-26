@@ -415,6 +415,8 @@ export const AiIssue = {
   forbidden: "forbidden",
   changed: "changed",
   invalidSettings: "invalidSettings",
+  stagingFailed: "stagingFailed",
+  removalPending: "removalPending",
   writeFailed: "writeFailed",
   unknown: "unknown",
 } as const
@@ -425,8 +427,10 @@ export const AiIssue = {
 export type AiOutcome = (typeof AiOutcome)[keyof typeof AiOutcome]
 
 export const AiOutcome = {
+  staged: "staged",
   updated: "updated",
   oldKey: "oldKey",
+  kept: "kept",
   stillOff: "stillOff",
   turnedOff: "turnedOff",
   stillOn: "stillOn",
@@ -445,7 +449,7 @@ export type AiProjectResult = {
 }
 
 /**
- * Independent results of the writes.
+ * The builder result and any project keys left to clean up.
  */
 export type AiBuilderApplied = {
   builderProblem?: AiIssue | null
@@ -507,6 +511,7 @@ export const AiChange = {
   enable: "enable",
   replace: "replace",
   disable: "disable",
+  cleanUp: "cleanUp",
   keepOn: "keepOn",
   keepOff: "keepOff",
   unknown: "unknown",
@@ -831,7 +836,7 @@ export type ClusterWrite = {
  * The changes for review, without credentials.
  */
 export type AiBuilderPlan = {
-  /** Digest of the public review and current builder version. */
+  /** Digest of the review, project identities and object versions. */
   id: string
   /** The projects in this request. */
   projects: AiProjectChange[]
@@ -839,7 +844,7 @@ export type AiBuilderPlan = {
   services: AiBuilderPlanServices
   /** Projects whose affected services could not be checked. */
   unreadProjects: string[]
-  /** The reviewed writes, in order. */
+  /** Writes in order. Cleanup uses the version returned when saving the new key. */
   writes: ClusterWrite[]
 }
 

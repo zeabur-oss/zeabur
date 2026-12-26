@@ -360,11 +360,15 @@ pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
             name: name.to_owned(),
         },
     };
-    let (readiness, conditions) = kstatus(
-        &builder.metadata,
-        None,
-        builder.status.as_ref().map_or(&[][..], |s| &s.conditions),
-    );
+    let reported = builder.status.as_ref().map_or(&[][..], |s| &s.conditions);
+    let observed = reported
+        .iter()
+        .find(|c| c.kind == ConditionType::Ready)
+        .and_then(|c| c.observed_generation);
+    let (readiness, mut conditions) = kstatus(&builder.metadata, observed.or(Some(0)), reported);
+    if builder.metadata.generation.is_some() && builder.metadata.generation != observed {
+        conditions.retain(|c| c.type_ != "Ready");
+    }
     Some(AgentBuilder {
         health: placement::health_once_ready(Some(readiness)),
         readiness,

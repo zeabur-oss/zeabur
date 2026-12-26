@@ -29,11 +29,12 @@ zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
 zeaburctl lint --namespace shop --output json
 zeaburctl up ./site --project shop --service site
+zeaburctl ai-builder get
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --set domain=rss.example.com --set clusterIssuer=letsencrypt
 ```
 
-`ui`、`doctor`、`lint`、`up`、`templates export` 各自接受 `--context`。省略時使用 kubeconfig 的目前 context，指令不會改動 kubeconfig。
+`ui`、`doctor`、`lint`、`up`、`ai-builder`、`templates export` 各自接受 `--context`。省略時使用 kubeconfig 的目前 context，指令不會改動 kubeconfig。
 
 | 指令 | 成果 | 會變更什麼 |
 |---|---|---|
@@ -41,6 +42,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `doctor` | 檢查叢集版本、元件和 Zeabur Identity 設定 | 只讀取，不修改設定 |
 | `lint` | 列出 Namespace 和叢集少了什麼，以及服務為什麼出問題 | 只讀取 |
 | `up` | 把資料夾上傳到從資料夾建立的服務，並開始建置 | 修改該服務的 Build，把資料夾推到 registry |
+| `ai-builder` | 查看 AI 建置設定，檢查要開啟的專案 | 加上 `--apply` 才會儲存設定或移除 AI 建置工具 |
 | `components export` | 印出安裝 Zeabur Catalog 元件的 manifest 或 Helm 指令 | 不連叢集，什麼都不改 |
 | `templates export` | 印出部署 Zeabur Catalog 範本時寫入專案的物件 | 只讀叢集來檢查範本需要的元件，什麼都不改 |
 | `telemetry status` | 顯示 `zeaburctl ui` 會不會傳送事件，以及是哪個設定決定的 | 不連叢集，什麼都不改 |
@@ -222,6 +224,34 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 | `--method railpack\|dockerfile` | 新服務的建置方式，預設是 `railpack` |
 | `--port <連接埠>` | 新服務接收連線的連接埠，同時設定 Service 和 `PORT` 環境變數。省略時不接受連線 |
 | `--yes` | 直接建立不存在的服務，不再詢問。在腳本和 CI 裡要建立服務時必填 |
+
+## `ai-builder`
+
+使用 Zeabur Builder 0.4 以上版本。把 `MODEL` 換成模型名稱，並將 API 金鑰存到 `./key`。也可以用 `--key-file -` 從標準輸入讀取金鑰。
+
+```sh
+zeaburctl ai-builder get
+zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ./key
+zeaburctl ai-builder remove
+```
+
+`set` 要列出所有要開啟的專案。儲存後會刪除其他專案由 Zeabur 管理的金鑰。要全部關閉，請用 `--no-projects`。如果登入方式由其他工具管理，請到原本的工具修改權限，或加上 `--use-api-key` 並提供金鑰。
+
+先檢查 `set` 或 `remove` 列出的變更。確定後再執行同一個指令，加上 `--apply`。指令會重新檢查叢集，列出最新變更後立即套用。
+
+- 新金鑰必須存入所有勾選的專案，AI 建置工具才會改用新設定。若儲存失敗，部分專案可能已存入新金鑰。請先用 `get` 確認設定，再排除問題或取消勾選有問題的專案。
+- 儲存成功後，如果仍有專案保留舊金鑰或仍開啟，請再儲存一次，不必重填金鑰。若新增專案、換供應商或網址，或專案缺少金鑰，就要重新提供金鑰。
+- `remove` 會列出受影響的服務，並指出哪些專案沒能完整檢查。確認 AI 建置工具已移除後才會刪除金鑰。若還有金鑰留在專案，請再執行一次 `remove --apply`。
+
+### 接手 Helm 保留的設定
+
+升級到 Zeabur Builder 0.4 後，若 `get` 仍顯示由 Helm 管理，請先執行 `helm get manifest RELEASE -n NAMESPACE`，填入實際的發行名稱和命名空間。確認清單裡已經沒有名為 `agent` 的 `ClusterBuilder`，也沒有其他工具在管理它，才移除 Helm 的註解和標籤。
+
+```sh
+kubectl annotate clusterbuilder agent meta.helm.sh/release-name- meta.helm.sh/release-namespace- helm.sh/resource-policy-
+kubectl label clusterbuilder agent app.kubernetes.io/managed-by-
+zeaburctl ai-builder get
+```
 
 ## `components export`
 

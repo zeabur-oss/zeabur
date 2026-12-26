@@ -20,7 +20,7 @@ use zeabur_core::names::{LABEL_SERVICE, never_a_project};
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::{Cluster, ResourceRef};
+use zeabur_kube::{Cluster, ResourceRef, WriteBody, Written};
 use zeabur_model::adapters::images::repository;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::{ObjectReference, Tool};
@@ -42,6 +42,7 @@ use crate::writes::{ClusterWrite, WriteTarget};
 pub const SECRET: &str = "zeabur-ai-builder";
 /// Only copies carrying this label with value `true` belong to Zeabur.
 pub const LABEL: &str = "zeabur.com/ai-builder";
+const SLOTS: &str = "zeabur.com/ai-builder-slots";
 const CONCURRENCY: usize = 8;
 
 /// What the caller can see and change.
@@ -86,9 +87,9 @@ pub struct AiProject {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum AiState {
-    /// The required Secret or ServiceAccount exists.
+    /// The project has the required key or external sign-in.
     On,
-    /// The required Secret or ServiceAccount is absent.
+    /// The required key or external sign-in is missing.
     Off,
     /// Could not confirm.
     Unknown,
@@ -133,35 +134,62 @@ pub enum MissingCredential {
     ServiceAccount,
 }
 
-#[expect(clippy::large_enum_variant, reason = "one per project for one request")]
-enum ProjectCredential {
-    ZeaburSecret(Result<Option<ObjectMeta>, ()>),
-    External(AiState),
+struct ProjectCredential {
+    uid: Option<String>,
+    visible: bool,
+    object: Result<Option<ObjectMeta>, ()>,
+    state: AiState,
 }
 
-impl ProjectCredential {
-    fn from_metadata(
-        external: Option<&AgentCredential>,
-        object: Result<Option<ObjectMeta>, ()>,
-    ) -> Self {
-        match external {
-            Some(_) => Self::External(presence(&object)),
-            None => Self::ZeaburSecret(object),
-        }
-    }
+fn slots(meta: &ObjectMeta) -> BTreeSet<&str> {
+    meta.annotations
+        .as_ref()
+        .and_then(|a| a.get(SLOTS))
+        .into_iter()
+        .flat_map(|names| names.split(','))
+        .filter(|name| !name.is_empty())
+        .collect()
+}
 
-    const fn state(&self, settings: &AiBuilderSettings) -> AiState {
-        if settings.error.is_some() {
-            return AiState::Unknown;
-        }
-        if settings.agent.is_none() {
-            return AiState::NotSetUp;
-        }
-        match self {
-            Self::ZeaburSecret(secret) => presence(secret),
-            Self::External(state) => *state,
-        }
+fn availability(settings: &AiBuilderSettings, object: &Result<Option<ObjectMeta>, ()>) -> AiState {
+    let Ok(object) = object else {
+        return AiState::Unknown;
+    };
+    if settings.error.is_some() {
+        return AiState::Unknown;
     }
+    let Some(agent) = &settings.agent else {
+        return AiState::NotSetUp;
+    };
+    let Some(meta) = object else {
+        return AiState::Off;
+    };
+    if let Some(AgentCredential::Secret { name, key }) = &agent.credential
+        && name == SECRET
+        && (!ours(meta) || !slots(meta).contains(key.as_str()))
+    {
+        return AiState::Off;
+    }
+    AiState::On
+}
+
+fn display_url(address: &str) -> Option<String> {
+    let mut url = url::Url::parse(address).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
+        return None;
+    }
+    if url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+    {
+        return Some(address.to_owned());
+    }
+    url.set_username("").ok()?;
+    url.set_password(None).ok()?;
+    url.set_query(None);
+    url.set_fragment(None);
+    Some(url.into())
 }
 
 async fn allowed(cluster: &dyn Cluster, action: Denied) -> bool {
@@ -206,7 +234,7 @@ async fn read(cluster: &dyn Cluster) -> Result<Current, ApiError> {
         .find(|b| b.metadata.name.as_deref() == Some(AGENT));
     let managed_by = builder.as_ref().and_then(|b| detect_tool(&b.metadata));
     let model = builder.as_ref().and_then(zeabur_builder::agent_model);
-    let base_url = model.and_then(|m| m.base_url.clone());
+    let base_url = model.and_then(|m| display_url(m.base_url.as_deref()?));
     let sign_in = model.and_then(|m| json!(m.auth).get("type")?.as_str().map(str::to_owned));
     let editable = installed == Some(true)
         && error.is_none()
@@ -214,7 +242,8 @@ async fn read(cluster: &dyn Cluster) -> Result<Current, ApiError> {
         && (builder.is_none() || agent.is_some());
     let verb = if builder.is_some() { "patch" } else { "create" };
     let can_change = editable && allowed(cluster, builder_right(verb)).await;
-    let can_remove = editable && allowed(cluster, builder_right("delete")).await;
+    let can_remove =
+        editable && (builder.is_none() || allowed(cluster, builder_right("delete")).await);
     let settings = AiBuilderSettings {
         installed,
         exists: error.is_none().then_some(builder.is_some()),
@@ -230,8 +259,21 @@ async fn read(cluster: &dyn Cluster) -> Result<Current, ApiError> {
     Ok(Current { settings, builder })
 }
 
-async fn visible(cluster: &dyn Cluster, project: Option<&str>) -> bool {
-    allowed(cluster, Denied::new("list", "", "pods", project, None)).await
+async fn visible(cluster: &dyn Cluster, project: Option<&str>) -> Result<bool, ()> {
+    cluster
+        .review_access(&Denied::new("list", "", "pods", project, None))
+        .await
+        .map_err(|_error| ())
+}
+
+async fn namespaces(cluster: &dyn Cluster) -> Result<Vec<(String, Option<String>)>, ApiError> {
+    Ok(backup_projects::namespaces(cluster)
+        .await?
+        .into_iter()
+        .filter(backup_projects::live_project)
+        .filter_map(|n| Some((n.metadata.name?, n.metadata.uid)))
+        .filter(|(name, _)| !never_a_project(name))
+        .collect())
 }
 
 fn required(external: Option<&AgentCredential>) -> (ResourceRef, &str) {
@@ -257,22 +299,15 @@ async fn one(
         .map_err(|_error| ())
 }
 
-const fn presence(object: &Result<Option<ObjectMeta>, ()>) -> AiState {
-    match object {
-        Ok(Some(_)) => AiState::On,
-        Ok(None) => AiState::Off,
-        Err(()) => AiState::Unknown,
-    }
-}
-
 async fn projects(
     cluster: &dyn Cluster,
+    settings: &AiBuilderSettings,
     external: Option<&AgentCredential>,
 ) -> Result<BTreeMap<String, ProjectCredential>, ApiError> {
     let mut projects = BTreeMap::new();
     let (resource, required_name) = required(external);
-    let names = backup_projects::live_projects(backup_projects::namespaces(cluster).await?);
-    let all = visible(cluster, None).await;
+    let names = namespaces(cluster).await?;
+    let all = visible(cluster, None).await.unwrap_or(false);
     let wide = cluster
         .named_metadata(&resource, None, required_name)
         .await
@@ -284,18 +319,33 @@ async fn projects(
                 .collect::<BTreeMap<_, _>>()
         });
     for chunk in names.chunks(CONCURRENCY) {
-        let rows = chunk.iter().cloned().map(|(name, _)| {
+        let rows = chunk.iter().cloned().map(|(name, uid)| {
             let wide = &wide;
             let resource = &resource;
             async move {
-                if never_a_project(&name) || (!all && !visible(cluster, Some(&name)).await) {
-                    return None;
-                }
-                let object = match wide {
-                    Some(items) => Ok(items.get(&name).cloned()),
-                    None => one(cluster, &name, resource, required_name).await,
+                let access = if all {
+                    Ok(true)
+                } else {
+                    visible(cluster, Some(&name)).await
                 };
-                Some((name, ProjectCredential::from_metadata(external, object)))
+                let object = match access {
+                    Ok(false) => return None,
+                    Err(()) => Err(()),
+                    Ok(true) => match wide {
+                        Some(items) => Ok(items.get(&name).cloned()),
+                        None => one(cluster, &name, resource, required_name).await,
+                    },
+                };
+                let state = availability(settings, &object);
+                Some((
+                    name,
+                    ProjectCredential {
+                        uid,
+                        visible: access.is_ok(),
+                        object,
+                        state,
+                    },
+                ))
             }
         });
         projects.extend(join_all(rows).await.into_iter().flatten());
@@ -309,11 +359,11 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<AiBuilderSetting
     let cluster = cluster.as_ref();
     let mut settings = read(cluster).await?.settings;
     if settings.installed == Some(true) && settings.error.is_none() {
-        for (project, credential) in projects(cluster, settings.external()).await? {
+        for (project, credential) in projects(cluster, &settings, settings.external()).await? {
             settings.projects.push(AiProject {
                 origin: ObjectReference::complete("v1", "Namespace", None, &project),
                 project,
-                state: credential.state(&settings),
+                state: credential.state,
             });
         }
     }
@@ -322,47 +372,84 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<AiBuilderSetting
 
 #[utoipa::path(get, path = "/api/v1/projects/{project}/ai-builder", tag = "projects",
     operation_id = "getProjectAiBuilder", params(("project" = crate::rules::ProjectName, Path, description = "The project name")),
-    responses((status = 200, body = ProjectAiBuilder), Problems<403>))]
+    responses((status = 200, body = ProjectAiBuilder), Problems<403>, Problems<404>))]
 pub(crate) async fn project(
     Person(cluster): Person,
     Path(name): Path<String>,
+    headers: HeaderMap,
 ) -> Result<Json<ProjectAiBuilder>, ApiError> {
     let cluster = cluster.as_ref();
+    if !namespaces(cluster)
+        .await?
+        .iter()
+        .any(|(project, _)| project == &name)
+    {
+        return Err(Problem::new(
+            Kind::NotFound,
+            localized(
+                Lang::of(&headers),
+                [
+                    "Can't find this project.",
+                    "找不到這個專案。",
+                    "找不到这个项目。",
+                ],
+            ),
+        )
+        .into());
+    }
+    if !visible(cluster, None).await.unwrap_or(false) {
+        match visible(cluster, Some(&name)).await {
+            Ok(false) => {
+                return Err(Problem::new(
+                    Kind::Forbidden,
+                    localized(
+                        Lang::of(&headers),
+                        [
+                            "Can't view this project.",
+                            "沒有權限查看這個專案。",
+                            "无权查看这个项目。",
+                        ],
+                    ),
+                )
+                .into());
+            }
+            Err(()) => {
+                return Ok(Json(ProjectAiBuilder {
+                    state: AiState::Unknown,
+                    missing: None,
+                    can_enable: false,
+                }));
+            }
+            Ok(true) => {}
+        }
+    }
     let settings = read(cluster).await?.settings;
     let external = settings.external();
     let (resource, required_name) = required(external);
     let object = one(cluster, &name, &resource, required_name).await;
-    let credential = ProjectCredential::from_metadata(external, object);
-    let state = credential.state(&settings);
+    let state = availability(&settings, &object);
     let missing = (state == AiState::Off).then_some(match external {
         Some(AgentCredential::ServiceAccount { .. }) => MissingCredential::ServiceAccount,
-        _ => MissingCredential::Secret,
+        None | Some(AgentCredential::Secret { .. }) => MissingCredential::Secret,
     });
     let can_enable = settings.can_change
         && external.is_none()
-        && !never_a_project(&name)
-        && visible(cluster, Some(&name)).await
-        && cluster.namespaces().await.is_ok_and(|namespaces| {
-            backup_projects::live_projects(namespaces)
-                .iter()
-                .any(|(project, _)| project == &name)
-        })
-        && match credential {
-            ProjectCredential::ZeaburSecret(Ok(None)) => {
+        && match object {
+            Ok(None) => {
                 allowed(
                     cluster,
                     Denied::new("create", "", "secrets", Some(&name), None),
                 )
                 .await
             }
-            ProjectCredential::ZeaburSecret(Ok(Some(meta))) if ours(&meta) => {
+            Ok(Some(meta)) if ours(&meta) => {
                 allowed(
                     cluster,
                     Denied::new("patch", "", "secrets", Some(&name), Some(SECRET)),
                 )
                 .await
             }
-            ProjectCredential::ZeaburSecret(_) | ProjectCredential::External(_) => false,
+            Ok(Some(_)) | Err(()) => false,
         };
     Ok(Json(ProjectAiBuilder {
         state,
@@ -430,9 +517,9 @@ pub struct AiBuilderApply {
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AiBuilderPlan {
-    /// Digest of the public review and current builder version.
+    /// Digest of the review, project identities and object versions.
     pub id: String,
-    /// The reviewed writes, in order.
+    /// Writes in order. Cleanup uses the version returned when saving the new key.
     pub writes: Vec<ClusterWrite>,
     /// The projects in this request.
     pub projects: Vec<AiProjectChange>,
@@ -464,6 +551,8 @@ pub enum AiChange {
     Replace,
     /// Delete the credential.
     Disable,
+    /// Remove unused keys.
+    CleanUp,
     /// Keep the credential.
     KeepOn,
     /// Leave off.
@@ -486,6 +575,10 @@ pub enum AiIssue {
     Changed,
     /// The builder refused the settings.
     InvalidSettings,
+    /// At least one selected project did not get its key.
+    StagingFailed,
+    /// The builder is still present.
+    RemovalPending,
     /// The write failed.
     WriteFailed,
     /// Could not confirm.
@@ -521,6 +614,16 @@ impl AiIssue {
                 "Zeabur Builder refused these settings. Check them and update Zeabur Builder if it's older than 0.4.",
                 "Zeabur Builder 不接受這些設定。請檢查設定，若版本低於 0.4，請更新 Zeabur Builder。",
                 "Zeabur Builder 拒绝了这组设置。请核对设置。如果版本低于 0.4，请升级 Zeabur Builder。",
+            ],
+            Self::StagingFailed => [
+                "Couldn't save the key in every selected project. The AI builder hasn't changed.",
+                "部分勾選的專案無法儲存金鑰，AI 建置設定維持原樣。",
+                "有些选中的项目没能保存密钥，AI 构建设置保持不变。",
+            ],
+            Self::RemovalPending => [
+                "The AI builder is still there. Try removing it again later.",
+                "AI 建置工具還在，請稍後再試著移除。",
+                "AI 构建工具还没移除，请稍后重试。",
             ],
             Self::WriteFailed => [
                 "Couldn't save this change. Try again.",
@@ -601,15 +704,48 @@ fn patch(meta: &ObjectMeta, mut operations: Vec<Value>) -> Write {
     Write::patch(meta.uid.as_deref(), operations)
 }
 
-#[expect(clippy::too_many_lines, reason = "one review, read top to bottom")]
-fn builder_write(
+fn external_access(auth: &AgentCredential, lang: Lang) -> ApiError {
+    let (name, text) = match auth {
+        AgentCredential::ServiceAccount { name } => (
+            name,
+            [
+                "The service account {name} controls which projects can sign in. Change access there or choose “Use an API key”.",
+                "哪些專案能登入由服務帳號 {name} 決定。請修改帳號權限，或選「使用 API 金鑰」。",
+                "项目能否登录取决于服务账号 {name}。请修改账号权限，或选择“使用 API 密钥”。",
+            ],
+        ),
+        AgentCredential::Secret { name, .. } => (
+            name,
+            [
+                "The key named {name} is managed outside Zeabur. Change access there or choose “Use an API key”.",
+                "金鑰 {name} 由 Zeabur 以外的工具管理。請到原本的工具修改權限，或選「使用 API 金鑰」。",
+                "密钥 {name} 由其他工具管理。请在原来的工具里修改权限，或选择“使用 API 密钥”。",
+            ],
+        ),
+    };
+    Problem::new(Kind::Invalid, localized(lang, text).replace("{name}", name)).into()
+}
+
+fn new_slot(existing: Option<&ClusterBuilder>, provider: &str, address: Option<&str>) -> String {
+    let uid = existing
+        .and_then(|b| b.metadata.uid.as_deref())
+        .unwrap_or_default();
+    let version = existing
+        .and_then(|b| b.metadata.resource_version.as_deref())
+        .unwrap_or_default();
+    let input = format!(
+        "{provider}\n{}\n{uid}\n{version}",
+        address.unwrap_or_default()
+    );
+    format!("api-{}", hex::encode(Sha256::digest(input)))
+}
+
+fn desired_model(
     current: &Current,
     credentials: &BTreeMap<String, ProjectCredential>,
     request: &AiBuilderRequest,
     lang: Lang,
-) -> Result<(Option<ClusterWrite>, Option<String>), ApiError> {
-    let target = WriteTarget::of(&CLUSTER_BUILDERS.resource(), "", AGENT);
-    let existing = current.builder.as_ref();
+) -> Result<Option<ModelSpec>, ApiError> {
     let AiBuilderRequest::Set {
         provider,
         model,
@@ -619,17 +755,9 @@ fn builder_write(
         use_api_key,
     } = request
     else {
-        return Ok((
-            existing.map(|o| {
-                ClusterWrite::delete(
-                    target,
-                    o.metadata.uid.clone(),
-                    o.metadata.resource_version.clone(),
-                )
-            }),
-            None,
-        ));
+        return Ok(None);
     };
+    let existing = current.builder.as_ref();
     let address = base_url.as_deref().filter(|s| !s.is_empty());
     checked_model(provider, model, address, lang)?;
     if key
@@ -648,21 +776,18 @@ fn builder_write(
     let before = existing.and_then(zeabur_builder::agent_model);
     let changed =
         before.is_some_and(|m| m.provider != *provider || m.base_url.as_deref() != address);
-    let external = current.settings.external().is_some();
-    let keep = external && !use_api_key;
-    let adding = projects.iter().any(|name| {
-        matches!(
-            credentials.get(name),
-            Some(
-                ProjectCredential::ZeaburSecret(Ok(None))
-                    | ProjectCredential::External(AiState::Off)
-            )
-        )
-    });
-    if keep
-        && (key.is_some()
-            || adding
-            || (changed && current.settings.sign_in.as_deref() == Some("apiKey")))
+    let external = current.settings.external();
+    let keep = external.is_some() && !use_api_key;
+    if let Some(auth) = external
+        && keep
+        && (projects.is_empty()
+            || credentials.iter().any(|(name, c)| {
+                c.state == AiState::Unknown || projects.contains(name) != (c.state == AiState::On)
+            }))
+    {
+        return Err(external_access(auth, lang));
+    }
+    if keep && (key.is_some() || (changed && current.settings.sign_in.as_deref() == Some("apiKey")))
     {
         return Err(invalid(
             lang,
@@ -673,9 +798,12 @@ fn builder_write(
             ],
         ));
     }
-    if !keep
-        && key.is_none()
-        && (changed || adding || ((existing.is_none() || external) && !projects.is_empty()))
+    let adding = projects.iter().any(|name| {
+        credentials
+            .get(name)
+            .is_some_and(|c| matches!(c.state, AiState::Off | AiState::NotSetUp))
+    });
+    if !keep && key.is_none() && (changed || adding || (external.is_some() && !projects.is_empty()))
     {
         return Err(invalid(
             lang,
@@ -687,37 +815,39 @@ fn builder_write(
         ));
     }
 
-    // A failed rotation must never send a previous provider's key to the new address.
-    let slot = if !changed
-        && !external
-        && let Some(ModelAuth::ApiKey { api_key }) = before.map(|m| &m.auth)
-    {
-        api_key.key.clone()
-    } else {
-        format!(
-            "api-{}",
-            hex::encode(Sha256::digest(format!(
-                "{provider}\n{}",
-                address.unwrap_or_default()
-            )))
-        )
-    };
     let auth = match before {
-        Some(before) if keep => before.auth.clone(),
-        _ => ModelAuth::ApiKey {
+        Some(old) if keep || (key.is_none() && !changed && external.is_none()) => old.auth.clone(),
+        Some(_) | None => ModelAuth::ApiKey {
             api_key: SecretKeyRef {
                 name: SECRET.to_owned(),
-                key: slot.clone(),
+                key: new_slot(existing, provider, address),
             },
         },
     };
-    let desired = ModelSpec {
+    Ok(Some(ModelSpec {
         provider: provider.clone(),
         model: model.clone(),
         base_url: address.map(str::to_owned),
         auth,
+    }))
+}
+
+fn builder_write(
+    existing: Option<&ClusterBuilder>,
+    desired: Option<&ModelSpec>,
+) -> Option<ClusterWrite> {
+    let target = WriteTarget::of(&CLUSTER_BUILDERS.resource(), "", AGENT);
+    let Some(desired) = desired else {
+        return existing.map(|o| {
+            ClusterWrite::delete(
+                target,
+                o.metadata.uid.clone(),
+                o.metadata.resource_version.clone(),
+            )
+        });
     };
-    let write = if let (Some(builder), Some(before)) = (existing, before) {
+    if let Some(builder) = existing {
+        let before = zeabur_builder::agent_model(builder)?;
         let (old, new) = (json!(before), json!(desired));
         let mut ops = Vec::new();
         for field in ["provider", "model", "baseUrl", "auth"] {
@@ -736,20 +866,24 @@ fn builder_write(
                 target,
                 patch(&builder.metadata, ops),
                 Some(&shown(before)),
-                Some(&shown(&desired)),
+                Some(&shown(desired)),
             )
         })
     } else {
         let body = json!({"apiVersion":target.api_version,"kind":target.kind,"metadata":{"name":AGENT},
             "spec":{"type":AGENT,"frontend":{"type":"dockerfile.v0"},"agent":{"model":desired}}});
         Some(ClusterWrite::create(target, body.clone(), &body))
-    };
-    Ok((write, key.as_ref().map(|_| slot)))
+    }
 }
 
 /// The model as the review shows it: another way to sign in by its type only.
 fn shown(model: &ModelSpec) -> Value {
     let mut value = json!(model);
+    if let Some(address) = &model.base_url
+        && let Some(url) = value.get_mut("baseUrl")
+    {
+        *url = json!(display_url(address));
+    }
     let own = matches!(&model.auth, ModelAuth::ApiKey { api_key } if api_key.name == SECRET);
     if !own && let Some(auth) = value.get_mut("auth") {
         *auth = json!({"type":auth.get("type")});
@@ -757,40 +891,67 @@ fn shown(model: &ModelSpec) -> Value {
     value
 }
 
-fn secret_write(project: &str, existing: Option<&ObjectMeta>, slot: Option<&str>) -> ClusterWrite {
-    let target = WriteTarget::of(&ResourceRef::of::<Secret>(), project, SECRET);
-    let Some(slot) = slot else {
-        return ClusterWrite::delete(
-            target,
-            existing.and_then(|m| m.uid.clone()),
-            existing.and_then(|m| m.resource_version.clone()),
+fn secret_patch(meta: &ObjectMeta, names: &str, mut ops: Vec<Value>) -> Write {
+    use zeabur_plan::json::pointer;
+    ops.insert(
+        0,
+        json!({"op":"test","path":pointer(&["metadata","labels",LABEL]),"value":"true"}),
+    );
+    if meta.annotations.as_ref().is_none_or(BTreeMap::is_empty) {
+        ops.push(json!({"op":"add","path":"/metadata/annotations","value":{SLOTS:names}}));
+    } else {
+        ops.push(
+            json!({"op":"add","path":pointer(&["metadata","annotations",SLOTS]),"value":names}),
         );
-    };
-    let shown = json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":SECRET,"namespace":project,"labels":{LABEL:"true"}},
-        "stringData":{slot:FILLED_AT_APPLY}});
+    }
+    patch(meta, ops)
+}
+
+/// Secret `stringData` merges into `data`. Adding `/data` would replace it (RFC 6902 §4.1).
+fn stage(project: &str, existing: Option<&ObjectMeta>, slot: &str) -> ClusterWrite {
+    let target = WriteTarget::of(&ResourceRef::of::<Secret>(), project, SECRET);
+    let mut names = existing.map(slots).unwrap_or_default();
+    names.insert(slot);
+    let names = names.into_iter().collect::<Vec<_>>().join(",");
+    let shown = json!({"apiVersion":"v1","kind":"Secret","metadata":{"name":SECRET,"namespace":project,
+        "labels":{LABEL:"true"},"annotations":{SLOTS:names}}, "stringData":{slot:FILLED_AT_APPLY}});
     let write = existing.map_or_else(
         || Write::Create {
             body: shown.clone(),
         },
         |meta| {
-            patch(
+            secret_patch(
                 meta,
-                vec![
-                    json!({"op":"test","path":zeabur_plan::json::pointer(&["metadata", "labels", LABEL]),"value":"true"}),
-                    json!({"op":"add","path":"/data","value":{}}),
-                    json!({"op":"add","path":"/stringData","value":{slot:FILLED_AT_APPLY}}),
-                ],
+                &names,
+                vec![json!({"op":"add","path":"/stringData","value":{slot:FILLED_AT_APPLY}})],
             )
         },
     );
     ClusterWrite::new(target, write, None, Some(&shown))
 }
 
+fn cleanup(project: &str, meta: &ObjectMeta, keep: Option<&str>) -> Option<ClusterWrite> {
+    let target = WriteTarget::of(&ResourceRef::of::<Secret>(), project, SECRET);
+    let Some(keep) = keep else {
+        return Some(ClusterWrite::delete(
+            target,
+            meta.uid.clone(),
+            meta.resource_version.clone(),
+        ));
+    };
+    let ops: Vec<_> = slots(meta)
+        .into_iter()
+        .filter(|name| *name != keep)
+        .map(|name| json!({"op":"remove","path":zeabur_plan::json::pointer(&["data",name])}))
+        .collect();
+    (!ops.is_empty()).then(|| ClusterWrite::new(target, secret_patch(meta, keep, ops), None, None))
+}
+
 async fn affected(
     cluster: &dyn Cluster,
     project: &str,
     state: &AppState,
-) -> Result<BTreeSet<String>, ()> {
+) -> Result<(BTreeSet<String>, bool), ()> {
     let builds = cluster
         .list_objects(&BUILDS.resource(), Some(project))
         .await
@@ -821,12 +982,13 @@ async fn affected(
             images.insert(repository(image));
         }
     }
+    let mut complete = true;
     if !images.is_empty() {
-        let objects = cluster
-            .namespace_workloads(project)
-            .await
-            .map_err(|_error| ())?;
-        let (snapshot, _) = crate::projects::snapshot(objects, (state.clock)());
+        let Ok(objects) = cluster.namespace_workloads(project).await else {
+            return Ok((services, false));
+        };
+        let (snapshot, errors) = crate::projects::snapshot(objects, (state.clock)());
+        complete = !crate::projects::workloads_unread(&errors);
         for workload in zeabur_graph::workloads(&snapshot) {
             if workload.pod_spec().is_some_and(|pod| {
                 pod.containers
@@ -838,18 +1000,17 @@ async fn affected(
             }
         }
     }
-    Ok(services)
+    Ok((services, complete))
 }
 
-#[expect(clippy::too_many_lines, reason = "one review, read top to bottom")]
-async fn review(
-    state: &AppState,
-    cluster: &dyn Cluster,
-    request: &AiBuilderRequest,
-    lang: Lang,
-) -> Result<(AiBuilderPlan, Option<String>), ApiError> {
-    let current = read(cluster).await?;
-    let settings = &current.settings;
+struct Review {
+    plan: AiBuilderPlan,
+    staged: usize,
+    desired: Option<ModelSpec>,
+    credentials: BTreeMap<String, ProjectCredential>,
+}
+
+fn check_access(settings: &AiBuilderSettings, removing: bool, lang: Lang) -> Result<(), ApiError> {
     if let Some(tool) = settings.managed_by {
         let mut problem = Problem::new(
             Kind::Managed,
@@ -879,17 +1040,132 @@ async fn review(
         )
         .into());
     }
-    let removing = matches!(request, AiBuilderRequest::Remove);
-    if (removing && !settings.can_remove) || (!removing && !settings.can_change) {
+    if removing && !settings.can_remove {
+        return Err(Problem::new(Kind::Forbidden, localized(lang, [
+            "Can't remove the AI builder. Check your permissions. The project keys were kept.",
+            "無法移除 AI 建置工具，請確認權限。已保留專案金鑰。",
+            "无法移除 AI 构建工具，请检查权限。项目密钥已保留。",
+        ])).into());
+    }
+    if !removing && !settings.can_change {
         return Err(Problem::new(Kind::Forbidden, AiIssue::Forbidden.message(lang)).into());
     }
+    Ok(())
+}
+
+async fn impact(
+    plan: &mut AiBuilderPlan,
+    state: &AppState,
+    cluster: &dyn Cluster,
+    credentials: &BTreeMap<String, ProjectCredential>,
+) {
+    let names: Vec<_> = credentials
+        .iter()
+        .filter_map(|(name, c)| {
+            if !c.visible {
+                plan.unread_projects.push(name.clone());
+                return None;
+            }
+            Some(name)
+        })
+        .collect();
+    for chunk in names.chunks(CONCURRENCY) {
+        let users = chunk
+            .iter()
+            .map(|&project| async move { (project, affected(cluster, project, state).await) });
+        for (project, services) in join_all(users).await {
+            let (names, complete) = services.unwrap_or_default();
+            if !names.is_empty() {
+                plan.services.insert(project.clone(), names);
+            }
+            if !complete {
+                plan.unread_projects.push(project.clone());
+            }
+        }
+    }
+}
+
+fn managed_slot(model: &ModelSpec) -> Option<&str> {
+    if let ModelAuth::ApiKey { api_key } = &model.auth
+        && api_key.name == SECRET
+    {
+        return Some(&api_key.key);
+    }
+    None
+}
+
+fn project_change(
+    project: &str,
+    credential: &ProjectCredential,
+    selected: bool,
+    desired: Option<&ModelSpec>,
+    rotating: bool,
+    plan: &mut AiBuilderPlan,
+    after: &mut Vec<ClusterWrite>,
+) -> (AiChange, Option<AiIssue>) {
+    let Ok(object) = &credential.object else {
+        return (AiChange::Unknown, Some(AiIssue::CantRead));
+    };
+    let slot = desired.and_then(managed_slot);
+    if desired.is_some() && slot.is_none() {
+        return (
+            if credential.state == AiState::On {
+                AiChange::KeepOn
+            } else {
+                AiChange::KeepOff
+            },
+            None,
+        );
+    }
+    if object.as_ref().is_some_and(|m| !ours(m)) {
+        return (AiChange::KeepOff, Some(AiIssue::ForeignSecret));
+    }
+    let keep = slot.filter(|_| selected);
+    let change = if let Some(name) = keep
+        && rotating
+    {
+        plan.writes.push(stage(project, object.as_ref(), name));
+        if object.is_some() {
+            AiChange::Replace
+        } else {
+            AiChange::Enable
+        }
+    } else if selected {
+        AiChange::KeepOn
+    } else {
+        AiChange::KeepOff
+    };
+    if let Some(meta) = object
+        && let Some(write) = cleanup(project, meta, keep)
+    {
+        after.push(write);
+        if !selected {
+            return (AiChange::Disable, None);
+        }
+        if !rotating {
+            return (AiChange::CleanUp, None);
+        }
+    }
+    (change, None)
+}
+
+async fn review(
+    state: &AppState,
+    cluster: &dyn Cluster,
+    request: &AiBuilderRequest,
+    lang: Lang,
+) -> Result<Review, ApiError> {
+    let current = read(cluster).await?;
+    let settings = &current.settings;
+    let removing = matches!(request, AiBuilderRequest::Remove);
+    check_access(settings, removing, lang)?;
     let external = match request {
         AiBuilderRequest::Set {
             use_api_key: false, ..
         } => settings.external(),
         AiBuilderRequest::Set { .. } | AiBuilderRequest::Remove => None,
     };
-    let credentials = projects(cluster, external).await?;
+    let credentials = projects(cluster, settings, external).await?;
     let wanted = match request {
         AiBuilderRequest::Set { projects, .. } => {
             if projects.iter().any(|name| !credentials.contains_key(name)) {
@@ -906,7 +1182,8 @@ async fn review(
         }
         AiBuilderRequest::Remove => None,
     };
-    let (mut builder, slot) = builder_write(&current, &credentials, request, lang)?;
+    let desired = desired_model(&current, &credentials, request, lang)?;
+    let rotating = matches!(request, AiBuilderRequest::Set { key: Some(_), .. });
     let mut plan = AiBuilderPlan {
         id: String::new(),
         writes: Vec::new(),
@@ -915,74 +1192,46 @@ async fn review(
         unread_projects: Vec::new(),
     };
     if removing {
-        plan.writes.extend(builder.take());
-        let names: Vec<_> = credentials.keys().collect();
-        for chunk in names.chunks(CONCURRENCY) {
-            let users = chunk
-                .iter()
-                .map(|&project| async move { (project, affected(cluster, project, state).await) });
-            for (project, services) in join_all(users).await {
-                match services {
-                    Ok(names) if !names.is_empty() => {
-                        plan.services.insert(project.clone(), names);
-                    }
-                    Err(()) => plan.unread_projects.push(project.clone()),
-                    Ok(_) => {}
-                }
-            }
-        }
+        impact(&mut plan, state, cluster, &credentials).await;
     }
-    for (project, credential) in credentials {
-        let on = wanted.is_some_and(|names| names.contains(&project));
-        let (change, existing) = match credential {
-            ProjectCredential::External(AiState::On) => (AiChange::KeepOn, None),
-            ProjectCredential::External(AiState::Off) => (AiChange::KeepOff, None),
-            ProjectCredential::External(_) | ProjectCredential::ZeaburSecret(Err(())) => {
-                (AiChange::Unknown, None)
-            }
-            ProjectCredential::ZeaburSecret(Ok(secret)) => {
-                let change = match (&secret, on) {
-                    (Some(_), false) => AiChange::Disable,
-                    (None, true) => AiChange::Enable,
-                    (Some(_), true) if slot.is_some() => AiChange::Replace,
-                    (Some(_), true) => AiChange::KeepOn,
-                    (None, false) => AiChange::KeepOff,
-                };
-                (change, secret)
-            }
-        };
-        let problem = if matches!(change, AiChange::Unknown) {
-            Some(AiIssue::CantRead)
-        } else if existing.as_ref().is_some_and(|meta| !ours(meta)) {
-            Some(AiIssue::ForeignSecret)
-        } else {
-            if matches!(
-                change,
-                AiChange::Enable | AiChange::Replace | AiChange::Disable
-            ) {
-                plan.writes.push(secret_write(
-                    &project,
-                    existing.as_ref(),
-                    if on { slot.as_deref() } else { None },
-                ));
-            }
-            None
-        };
-        plan.projects.push(AiProjectChange {
+    let mut after = Vec::new();
+    let mut versions = Vec::new();
+    for (project, credential) in &credentials {
+        let selected = wanted.is_some_and(|names| names.contains(project));
+        let (change, problem) = project_change(
             project,
+            credential,
+            selected,
+            desired.as_ref(),
+            rotating,
+            &mut plan,
+            &mut after,
+        );
+        plan.projects.push(AiProjectChange {
+            project: project.clone(),
             change,
             problem,
         });
+        let meta = credential.object.as_ref().ok().and_then(Option::as_ref);
+        versions.push((&credential.uid, meta.map(|m| (&m.uid, &m.resource_version))));
     }
-    plan.writes.extend(builder);
+    let staged = plan.writes.len();
+    plan.writes
+        .extend(builder_write(current.builder.as_ref(), desired.as_ref()));
+    plan.writes.extend(after);
     let version = current
         .builder
         .as_ref()
-        .and_then(|b| b.metadata.resource_version.as_ref());
-    let bytes = serde_json::to_vec(&(&plan, version))
+        .map(|b| (&b.metadata.uid, &b.metadata.resource_version));
+    let bytes = serde_json::to_vec(&(&plan, version, versions, wanted))
         .map_err(|_error| Problem::new(Kind::Internal, AiIssue::WriteFailed.message(lang)))?;
     plan.id = hex::encode(Sha256::digest(bytes));
-    Ok((plan, slot))
+    Ok(Review {
+        plan,
+        staged,
+        desired,
+        credentials,
+    })
 }
 
 // An extractor error can include field names from the request.
@@ -1012,15 +1261,16 @@ pub(crate) async fn plan(
 ) -> Result<Json<AiBuilderPlan>, ApiError> {
     let lang = Lang::of(&headers);
     let Json(request) = body.map_err(|_error| bad_settings(lang))?;
-    let (plan, _) = review(&state, cluster.as_ref(), &request, lang).await?;
-    Ok(Json(plan))
+    Ok(Json(
+        review(&state, cluster.as_ref(), &request, lang).await?.plan,
+    ))
 }
 
-/// Independent results of the writes.
+/// The builder result and any project keys left to clean up.
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AiBuilderApplied {
-    /// Why saving the builder failed.
+    /// Absent when the settings were saved, even if cleanup needs another try.
     pub builder_problem: Option<AiIssue>,
     /// The projects in this request.
     pub projects: Vec<AiProjectResult>,
@@ -1042,10 +1292,14 @@ pub struct AiProjectResult {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum AiOutcome {
-    /// The key was written.
+    /// The key was saved but the switch was not confirmed.
+    Staged,
+    /// The new key is in use or unused keys were deleted.
     Updated,
-    /// The previous key remains.
+    /// An unused key remains.
     OldKey,
+    /// The project's key was kept because removal stopped.
+    Kept,
     /// Still absent.
     StillOff,
     /// Removed.
@@ -1060,18 +1314,32 @@ async fn send(
     cluster: &dyn Cluster,
     write: &ClusterWrite,
     credential: Option<(&str, &str)>,
-) -> Result<(), AiIssue> {
-    use zeabur_kube::WriteBody;
+) -> Result<Written, AiIssue> {
     let mut request = zeabur_apply::request(&write.target.object(), &write.write);
-    if write.target.kind == "Secret" && !matches!(request.body, WriteBody::Delete(_)) {
-        let (slot, key) = credential.ok_or(AiIssue::WriteFailed)?;
+    let target = &request.target;
+    if target.kind == "Secret" {
+        let verb = zeabur_apply::refusals::verb(&request.body);
+        let right = Denied::new(
+            verb,
+            "",
+            "secrets",
+            target.namespace(),
+            (verb != "create").then_some(SECRET),
+        );
+        match cluster.review_access(&right).await {
+            Ok(true) => {}
+            Ok(false) => return Err(AiIssue::Forbidden),
+            Err(_error) => return Err(AiIssue::CantRead),
+        }
+    }
+    if let Some((slot, key)) = credential {
         let data = match &mut request.body {
             WriteBody::Create(body) => body.get_mut("stringData"),
             WriteBody::JsonPatch(ops) => ops
                 .as_array_mut()
                 .and_then(|ops| {
                     ops.iter_mut()
-                        .find(|op| op["op"] == "add" && op["path"] == "/stringData")
+                        .find(|op| op.get("path").and_then(Value::as_str) == Some("/stringData"))
                 })
                 .and_then(|op| op.get_mut("value")),
             WriteBody::CreateAs { .. }
@@ -1084,85 +1352,268 @@ async fn send(
         .ok_or(AiIssue::WriteFailed)?;
         *data = json!({slot:key});
     }
-    cluster
-        .write(&request)
-        .await
-        .map(|_| ())
-        .map_err(|e| match e.code() {
-            Some(403) => AiIssue::Forbidden,
-            Some(404 | 409) => AiIssue::Changed,
-            Some(422) => AiIssue::InvalidSettings,
-            Some(400..=499) => AiIssue::WriteFailed,
-            _ => AiIssue::Unknown,
-        })
+    let error = match cluster.write(&request).await {
+        Ok(written) => return Ok(written),
+        Err(error) => error,
+    };
+    if error.code() == Some(422)
+        && let WriteBody::JsonPatch(ops) = &request.body
+    {
+        let metadata = cluster
+            .named_metadata(&target.resource(), target.namespace(), &target.name)
+            .await
+            .map_err(|_error| AiIssue::CantRead)?;
+        if !metadata
+            .first()
+            .is_some_and(|meta| zeabur_apply::tests_hold(ops, &json!({"metadata":meta})))
+        {
+            return Err(AiIssue::Changed);
+        }
+    }
+    Err(match error.code() {
+        Some(403) => AiIssue::Forbidden,
+        Some(404 | 409) => AiIssue::Changed,
+        Some(422) if target.kind == "ClusterBuilder" => AiIssue::InvalidSettings,
+        Some(400..=499) => AiIssue::WriteFailed,
+        Some(_) | None => AiIssue::Unknown,
+    })
 }
 
-fn same_version(write: &Write, meta: &ObjectMeta) -> bool {
-    matches!(write, Write::Patch { uid, operations }
-        if Some(uid) == meta.uid.as_ref() && meta.resource_version.is_some()
-        && operations.first().and_then(|op| op["value"].as_str()) == meta.resource_version.as_deref())
-}
-
-async fn save_project(
+async fn switch(
     cluster: &dyn Cluster,
-    row: AiProjectChange,
     write: Option<&ClusterWrite>,
-    credential: Option<(&str, &str)>,
-) -> AiProjectResult {
-    let project = row.project;
-    let Some(write) = write else {
-        let outcome = match row.change {
-            AiChange::Unknown => AiOutcome::Unknown,
-            AiChange::KeepOff | AiChange::Enable => AiOutcome::StillOff,
-            AiChange::KeepOn | AiChange::Disable | AiChange::Replace => AiOutcome::StillOn,
-        };
-        return AiProjectResult {
-            project,
-            outcome,
-            problem: row.problem,
-        };
-    };
-    let verb = match row.change {
-        AiChange::Enable => "create",
-        AiChange::Disable => "delete",
-        AiChange::Replace | AiChange::KeepOn | AiChange::KeepOff | AiChange::Unknown => "patch",
-    };
-    let right = Denied::new(
-        verb,
-        "",
-        "secrets",
-        Some(&project),
-        (verb != "create").then_some(SECRET),
-    );
-    let mut problem = if allowed(cluster, right).await {
-        send(cluster, write, credential).await.err()
-    } else {
-        Some(AiIssue::Forbidden)
-    };
-    // A timeout can follow a successful write. A delete can leave a finalizer.
-    let outcome = if problem.is_none() && !matches!(row.change, AiChange::Disable) {
-        AiOutcome::Updated
-    } else {
-        match (
-            one(cluster, &project, &ResourceRef::of::<Secret>(), SECRET).await,
-            row.change,
-        ) {
-            (Ok(None), AiChange::Disable) => AiOutcome::TurnedOff,
-            (Ok(None), _) => AiOutcome::StillOff,
-            (Ok(Some(_)), AiChange::Disable) => AiOutcome::StillOn,
-            (Ok(Some(meta)), AiChange::Replace) if same_version(&write.write, &meta) => {
-                AiOutcome::OldKey
+    desired: Option<&ModelSpec>,
+) -> Result<(), AiIssue> {
+    if let Some(write) = write {
+        match send(cluster, write, None).await {
+            Ok(written) if desired.is_some() => {
+                let model = written
+                    .object
+                    .as_ref()
+                    .and_then(|o| o.pointer("/spec/agent/model"));
+                if model == Some(&json!(desired)) {
+                    return Ok(());
+                }
             }
-            _ => AiOutcome::Unknown,
+            Ok(_) | Err(AiIssue::Unknown) => {}
+            Err(problem) => return Err(problem),
+        }
+    } else if desired.is_some() {
+        return Ok(());
+    }
+    let current = read(cluster).await.map_err(|_error| AiIssue::Unknown)?;
+    if current.settings.installed != Some(true) || current.settings.error.is_some() {
+        return Err(AiIssue::Unknown);
+    }
+    match (desired, current.builder.as_ref()) {
+        (None, None) => Ok(()),
+        (None, Some(_)) => Err(AiIssue::RemovalPending),
+        (Some(model), Some(builder)) if zeabur_builder::agent_model(builder) == Some(model) => {
+            Ok(())
+        }
+        (Some(_), Some(_) | None) => Err(AiIssue::Unknown),
+    }
+}
+
+async fn put_key(
+    cluster: &dyn Cluster,
+    write: &ClusterWrite,
+    slot: &str,
+    key: &str,
+) -> Result<ObjectMeta, AiIssue> {
+    let written = send(cluster, write, Some((slot, key))).await?;
+    let meta: ObjectMeta = written
+        .object
+        .and_then(|mut o| serde_json::from_value(o.get_mut("metadata")?.take()).ok())
+        .ok_or(AiIssue::Unknown)?;
+    if !ours(&meta)
+        || meta.uid.is_none()
+        || meta.resource_version.is_none()
+        || meta.deletion_timestamp.is_some()
+        || !slots(&meta).contains(slot)
+    {
+        return Err(AiIssue::Unknown);
+    }
+    Ok(meta)
+}
+
+async fn finish_project(
+    cluster: &dyn Cluster,
+    write: &ClusterWrite,
+    slot: Option<&str>,
+) -> (AiOutcome, Option<AiIssue>) {
+    let error = send(cluster, write, None).await.err();
+    let deleting = matches!(write.write, Write::Delete { .. });
+    if !deleting && error.is_none() {
+        return (AiOutcome::Updated, None);
+    }
+    match one(
+        cluster,
+        &write.target.namespace,
+        &ResourceRef::of::<Secret>(),
+        SECRET,
+    )
+    .await
+    {
+        Ok(None) if deleting => (AiOutcome::TurnedOff, None),
+        Ok(Some(meta)) if ours(&meta) => {
+            let names = slots(&meta);
+            let active = slot.is_some_and(|name| names.contains(name));
+            if !deleting && active && names.iter().all(|name| Some(*name) == slot) {
+                return (AiOutcome::Updated, None);
+            }
+            let outcome = if deleting && active {
+                AiOutcome::StillOn
+            } else {
+                AiOutcome::OldKey
+            };
+            (outcome, Some(error.unwrap_or(AiIssue::Unknown)))
+        }
+        Ok(_) | Err(()) => (AiOutcome::Unknown, Some(error.unwrap_or(AiIssue::Unknown))),
+    }
+}
+
+fn blocked(plan: &AiBuilderPlan, request: &AiBuilderRequest, lang: Lang) -> Result<(), ApiError> {
+    let AiBuilderRequest::Set { projects, .. } = request else {
+        return Ok(());
+    };
+    let problems = plan
+        .projects
+        .iter()
+        .filter(|row| projects.contains(&row.project))
+        .filter_map(|row| Some(format!("{}  {}", row.project, row.problem?.message(lang))))
+        .collect::<Vec<_>>();
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let message = localized(
+        lang,
+        [
+            "The AI builder hasn't changed. Leave these projects out or fix the problems and try again.",
+            "AI 建置設定維持原樣。請取消勾選這些專案，或解決問題後再試一次。",
+            "AI 构建设置没有变化。请取消选择这些项目，或解决问题后重试。",
+        ],
+    );
+    Err(Problem::new(Kind::Invalid, format!("{message} {}", problems.join(" "))).into())
+}
+
+async fn stage_keys(
+    cluster: &dyn Cluster,
+    before: &[ClusterWrite],
+    slot: &str,
+    key: &str,
+    results: &mut BTreeMap<String, AiProjectResult>,
+) -> Result<BTreeMap<String, ObjectMeta>, AiIssue> {
+    let mut staged_meta = BTreeMap::new();
+    let mut failed = false;
+    for chunk in before.chunks(CONCURRENCY) {
+        let writes = chunk.iter().map(|w| put_key(cluster, w, slot, key));
+        for (write, result) in chunk.iter().zip(join_all(writes).await) {
+            let name = &write.target.namespace;
+            let row = results.get_mut(name).ok_or(AiIssue::StagingFailed)?;
+            match result {
+                Ok(meta) => {
+                    staged_meta.insert(name.clone(), meta);
+                    row.outcome = AiOutcome::Staged;
+                }
+                Err(problem) => {
+                    failed = true;
+                    row.problem = Some(problem);
+                    if matches!(problem, AiIssue::Unknown | AiIssue::Changed) {
+                        row.outcome = AiOutcome::Unknown;
+                    }
+                }
+            }
+        }
+    }
+    if failed {
+        Err(AiIssue::StagingFailed)
+    } else {
+        Ok(staged_meta)
+    }
+}
+
+async fn save(
+    cluster: &dyn Cluster,
+    review: Review,
+    request: &AiBuilderRequest,
+) -> AiBuilderApplied {
+    let Review {
+        plan,
+        staged,
+        desired,
+        credentials,
+    } = review;
+    let slot = desired.as_ref().and_then(managed_slot);
+    let (before, rest) = plan.writes.split_at(staged);
+    let (builder, after) = match rest.split_first() {
+        Some((first, after)) if first.target.namespace.is_empty() => (Some(first), after),
+        Some(_) | None => (None, rest),
+    };
+    let mut results = BTreeMap::new();
+    for row in plan.projects {
+        let state = credentials.get(&row.project).map(|c| c.state);
+        let outcome = match state {
+            Some(AiState::On) => AiOutcome::StillOn,
+            Some(AiState::Off | AiState::NotSetUp) => AiOutcome::StillOff,
+            Some(AiState::Unknown) | None => AiOutcome::Unknown,
+        };
+        results.insert(
+            row.project.clone(),
+            AiProjectResult {
+                project: row.project,
+                outcome,
+                problem: row.problem,
+            },
+        );
+    }
+    let staged_meta = match (slot, request) {
+        (Some(slot), AiBuilderRequest::Set { key: Some(key), .. }) => {
+            stage_keys(cluster, before, slot, key, &mut results).await
+        }
+        (None, AiBuilderRequest::Set { key: Some(_), .. }) => Err(AiIssue::StagingFailed),
+        (_, AiBuilderRequest::Set { key: None, .. } | AiBuilderRequest::Remove) => {
+            Ok(BTreeMap::new())
         }
     };
-    if matches!(outcome, AiOutcome::StillOn | AiOutcome::Unknown) {
-        problem.get_or_insert(AiIssue::Unknown);
+    let builder_problem = match &staged_meta {
+        Ok(_) => switch(cluster, builder, desired.as_ref()).await.err(),
+        Err(issue) => Some(*issue),
+    };
+    if let (None, Ok(staged_meta)) = (builder_problem, staged_meta) {
+        for name in staged_meta.keys() {
+            if let Some(row) = results.get_mut(name) {
+                row.outcome = AiOutcome::Updated;
+            }
+        }
+        for chunk in after.chunks(CONCURRENCY) {
+            let jobs = chunk.iter().map(|write| async {
+                let name = &write.target.namespace;
+                let updated = staged_meta
+                    .get(name)
+                    .and_then(|meta| cleanup(name, meta, slot));
+                let write = updated.as_ref().unwrap_or(write);
+                (name, finish_project(cluster, write, slot).await)
+            });
+            for (name, result) in join_all(jobs).await {
+                if let Some(row) = results.get_mut(name) {
+                    (row.outcome, row.problem) = result;
+                }
+            }
+        }
+    } else if desired.is_none() {
+        for row in results.values_mut() {
+            if credentials
+                .get(&row.project)
+                .is_some_and(|c| matches!(c.object, Ok(Some(_))))
+            {
+                row.outcome = AiOutcome::Kept;
+            }
+        }
     }
-    AiProjectResult {
-        project,
-        outcome,
-        problem,
+    AiBuilderApplied {
+        builder_problem,
+        projects: results.into_values().collect(),
     }
 }
 
@@ -1178,39 +1629,10 @@ pub(crate) async fn apply(
     let lang = Lang::of(&headers);
     let Json(input) = body.map_err(|_error| bad_settings(lang))?;
     let cluster = cluster.as_ref();
-    let (plan, slot) = review(&state, cluster, &input.request, lang).await?;
-    if plan.id != input.plan_id {
+    let review = review(&state, cluster, &input.request, lang).await?;
+    if review.plan.id != input.plan_id {
         return Err(Problem::new(Kind::Changed, AiIssue::Changed.message(lang)).into());
     }
-    let mut builder_problem = None;
-    let credential = match &input.request {
-        AiBuilderRequest::Set { key: Some(key), .. } => slot.as_deref().map(|s| (s, key.as_str())),
-        AiBuilderRequest::Set { .. } | AiBuilderRequest::Remove => None,
-    };
-    let mut writes: BTreeMap<_, _> = plan
-        .writes
-        .iter()
-        .map(|w| (w.target.namespace.as_str(), w))
-        .collect();
-    let builder = writes.remove("");
-    let removing = matches!(input.request, AiBuilderRequest::Remove);
-    if removing && let Some(write) = builder {
-        builder_problem = send(cluster, write, None).await.err();
-    }
-    let mut projects = Vec::new();
-    let mut rows = plan.projects.into_iter();
-    while !rows.as_slice().is_empty() {
-        let batch = rows.by_ref().take(CONCURRENCY).map(|row| {
-            let write = writes.get(row.project.as_str()).copied();
-            save_project(cluster, row, write, credential)
-        });
-        projects.extend(join_all(batch).await);
-    }
-    if !removing && let Some(write) = builder {
-        builder_problem = send(cluster, write, None).await.err();
-    }
-    Ok(Json(AiBuilderApplied {
-        builder_problem,
-        projects,
-    }))
+    blocked(&review.plan, &input.request, lang)?;
+    Ok(Json(save(cluster, review, &input.request).await))
 }

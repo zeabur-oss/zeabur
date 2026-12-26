@@ -2497,6 +2497,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/alerts":
     get:
       tags:
@@ -8258,14 +8263,14 @@ components:
       description: What a project needs for the `agent` builder's runs to sign in to the model.
     AiBuilderApplied:
       type: object
-      description: Independent results of the writes.
+      description: The builder result and any project keys left to clean up.
       required:
       - projects
       properties:
         builderProblem:
           oneOf:
           - $ref: "#/components/schemas/AiIssue"
-            description: Why saving the builder failed.
+            description: Absent when the settings were saved, even if cleanup needs another try.
           - type: "null"
         projects:
           type: array
@@ -8298,7 +8303,7 @@ components:
       properties:
         id:
           type: string
-          description: Digest of the public review and current builder version.
+          description: Digest of the review, project identities and object versions.
         projects:
           type: array
           items:
@@ -8323,7 +8328,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ClusterWrite"
-          description: The reviewed writes, in order.
+          description: Writes in order. Cleanup uses the version returned when saving the new key.
     AiBuilderRequest:
       oneOf:
       - type: object
@@ -8436,6 +8441,7 @@ components:
       - enable
       - replace
       - disable
+      - cleanUp
       - keepOn
       - keepOff
       - unknown
@@ -8448,14 +8454,18 @@ components:
       - forbidden
       - changed
       - invalidSettings
+      - stagingFailed
+      - removalPending
       - writeFailed
       - unknown
     AiOutcome:
       type: string
       description: The outcome in one project.
       enum:
+      - staged
       - updated
       - oldKey
+      - kept
       - stillOff
       - turnedOff
       - stillOn

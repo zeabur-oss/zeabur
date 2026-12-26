@@ -216,6 +216,8 @@ pub struct State {
     /// pods/exec`); the calls themselves are not refused, as on a cluster that checks fewer
     /// verbs.
     pub refused_rights: BTreeSet<String>,
+    /// Namespaces whose access review fails, or the empty name for cluster-wide checks.
+    pub failed_reviews: BTreeSet<String>,
     /// The cluster's clock, Unix seconds, from which an issued token's expiry is counted.
     pub now: i64,
     /// The longest a token kube-apiserver issues may last, in seconds
@@ -679,6 +681,20 @@ impl State {
         let key = format!("{}/{}", target.namespace, target.name);
         if request.dry_run {
             self.dry_runs += 1;
+            return Ok(());
+        }
+        if let Some(object) = self.dynamic.iter_mut().find(|o| is_target(o, target))
+            && object
+                .metadata
+                .finalizers
+                .as_ref()
+                .is_some_and(|items| !items.is_empty())
+        {
+            let now = k8s_openapi::jiff::Timestamp::from_second(self.now)
+                .map_err(|error| ClusterError::Decode(error.to_string()))?;
+            object.metadata.deletion_timestamp =
+                Some(k8s_openapi::apimachinery::pkg::apis::meta::v1::Time(now));
+            self.writes.push(request.clone());
             return Ok(());
         }
         self.remove(target);
@@ -2178,6 +2194,9 @@ impl Cluster for MemoryCluster {
         Box::pin(async move {
             let state = self.lock()?;
             let namespace = request.namespace.as_deref();
+            if state.failed_reviews.contains(namespace.unwrap_or_default()) {
+                return Err(ClusterError::Transport("access check failed".to_owned()));
+            }
             let refused_object = request.name.as_ref().is_some_and(|name| {
                 state.forbidden_writes.iter().any(|key| {
                     key.rsplit_once('/')

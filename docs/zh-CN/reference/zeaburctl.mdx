@@ -29,11 +29,12 @@ zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
 zeaburctl lint --namespace shop --output json
 zeaburctl up ./site --project shop --service site
+zeaburctl ai-builder get
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --set domain=rss.example.com --set clusterIssuer=letsencrypt
 ```
 
-`ui`、`doctor`、`lint`、`up`、`templates export` 都接受 `--context`。省略时使用 kubeconfig 的当前 context，命令不会修改 kubeconfig。
+`ui`、`doctor`、`lint`、`up`、`ai-builder`、`templates export` 都接受 `--context`。省略时使用 kubeconfig 的当前 context，命令不会修改 kubeconfig。
 
 | 命令 | 结果 | 会修改什么 |
 |---|---|---|
@@ -41,6 +42,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `doctor` | 检查集群版本、组件和 Zeabur Identity 配置 | 仅读取，不修改配置 |
 | `lint` | 列出 Namespace 和集群缺少什么，以及服务为什么出问题 | 仅读取 |
 | `up` | 将文件夹上传到通过文件夹创建的服务，并开始构建 | 修改该服务的 Build，将文件夹推送到 registry |
+| `ai-builder` | 查看 AI 构建设置和项目权限 | 加上 `--apply` 后保存设置或移除 AI 构建工具 |
 | `components export` | 输出安装 Zeabur Catalog 组件的 manifest 或 Helm 命令 | 不连接集群，不做任何修改 |
 | `templates export` | 输出部署 Zeabur Catalog 模板时写入项目的对象 | 只读取集群来检查模板需要的组件，不做任何修改 |
 | `telemetry status` | 显示 `zeaburctl ui` 是否发送事件，以及由哪个设置决定 | 不连接集群，不做任何修改 |
@@ -222,6 +224,34 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 | `--method railpack\|dockerfile` | 新服务的构建方式，默认为 `railpack` |
 | `--port <端口>` | 新服务接收连接的端口，同时配置 Service 和 `PORT` 环境变量。省略时不接受连接 |
 | `--yes` | 直接创建不存在的服务，不再询问。在脚本和 CI 中要创建服务时必填 |
+
+## `ai-builder`
+
+需要 Zeabur Builder 0.4 或更高版本。将 `MODEL` 换成模型名称，把 API 密钥放在 `./key` 文件里。也可以用 `--key-file -` 从标准输入读取密钥。
+
+```sh
+zeaburctl ai-builder get
+zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ./key
+zeaburctl ai-builder remove
+```
+
+运行 `set` 时，请列出所有需要开启的项目。保存后，Zeabur 会删除自己在其他项目里管理的密钥。要全部关闭，请用 `--no-projects`。如果登录方式由其他工具管理，请在原来的工具中修改权限，或用 `--use-api-key` 和 `--key-file` 改用 API 密钥。
+
+先核对 `set` 或 `remove` 显示的变更。确认后，在原命令末尾加上 `--apply` 再运行一次。命令会重新检查集群，列出最新变更并立即应用。
+
+- 只有每个选中的项目都存好新密钥，AI 构建工具才会切换设置。如果保存中断，部分项目可能已经有了新密钥。请先用 `get` 查看当前设置，解决问题或取消选择相关项目后再试。
+- 如果设置已保存，但有项目仍保留旧密钥或仍处于开启状态，请再保存一次，无需提供密钥。新增项目、更换提供商或地址，以及项目缺少密钥时，需要重新输入密钥。
+- `remove` 会列出受影响的服务，并标出没能查完的项目。确认 AI 构建工具已移除后，才会删除项目密钥。如果还有密钥没删掉，请再次运行 `remove --apply`。
+
+### 接管 Helm 保留的设置
+
+升级到 Zeabur Builder 0.4 后，如果 `get` 仍显示由 Helm 管理，请将发行名称和命名空间填入 `helm get manifest RELEASE -n NAMESPACE` 并运行。确认清单中已经没有名为 `agent` 的 `ClusterBuilder`，也没有其他工具管理它，再移除 Helm 的注解和标签。
+
+```sh
+kubectl annotate clusterbuilder agent meta.helm.sh/release-name- meta.helm.sh/release-namespace- helm.sh/resource-policy-
+kubectl label clusterbuilder agent app.kubernetes.io/managed-by-
+zeaburctl ai-builder get
+```
 
 ## `components export`
 

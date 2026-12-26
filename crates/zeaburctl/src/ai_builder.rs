@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use clap::{Args, Subcommand};
 use serde::{Deserialize, Serialize};
 use zeabur_api::cluster::ai_builder::{
-    AiBuilderApplied, AiBuilderPlan, AiBuilderSettings, AiChange, AiOutcome, AiState,
+    AiBuilderApplied, AiBuilderPlan, AiBuilderSettings, AiChange, AiIssue, AiOutcome, AiState,
 };
 use zeabur_api::page::Lang;
 
@@ -255,6 +255,13 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
             read.base_url.as_deref().unwrap_or_default(),
             read.sign_in.as_deref().unwrap_or_default()
         ));
+        if !agent
+            .conditions
+            .iter()
+            .any(|condition| condition.type_ == "Ready")
+        {
+            lines.push(text(lang, "Checking…", "正在檢查…", "正在检查…").to_owned());
+        }
         for c in &agent.conditions {
             lines.push(format!(
                 "{}  {}  {}",
@@ -293,16 +300,18 @@ fn settings(read: &AiBuilderSettings, lang: Lang) -> Vec<String> {
     lines
 }
 
-fn review(plan: &AiBuilderPlan, lang: Lang) -> Vec<String> {
-    let mut lines = vec![
+fn review(plan: &AiBuilderPlan, lang: Lang, apply: bool) -> Vec<String> {
+    let mut lines = vec![if apply {
+        text(lang, "Changes to apply", "即將套用的變更", "即将应用的变更").to_owned()
+    } else {
         text(
             lang,
             "Review the changes. Add --apply to save.",
             "請確認變更，加上 --apply 才會儲存。",
             "请核对更改，加上 --apply 后才会保存。",
         )
-        .to_owned(),
-    ];
+        .to_owned()
+    }];
     for w in &plan.writes {
         if w.target.namespace.is_empty() {
             lines.push(w.after_yaml.clone().unwrap_or_else(|| {
@@ -326,6 +335,12 @@ fn review(plan: &AiBuilderPlan, lang: Lang) -> Vec<String> {
                 "关闭并删除密钥",
             ),
             AiChange::Replace => text(lang, "Replace the key", "更換金鑰", "替换密钥"),
+            AiChange::CleanUp => text(
+                lang,
+                "Delete unused keys",
+                "刪除不再使用的金鑰",
+                "删除不用的密钥",
+            ),
             AiChange::KeepOn => text(lang, "Keep on", "維持開啟", "保持开启"),
             AiChange::KeepOff => text(lang, "Keep off", "維持關閉", "保持关闭"),
             AiChange::Unknown => "",
@@ -353,35 +368,92 @@ fn review(plan: &AiBuilderPlan, lang: Lang) -> Vec<String> {
             "{name}  {}",
             text(
                 lang,
-                "Couldn't check services.",
-                "無法查看受影響的服務。",
-                "无法查看受影响的服务。"
+                "Couldn't check all the services.",
+                "無法確認所有受影響的服務。",
+                "没能查完所有服务。"
             )
         ));
     }
     lines
 }
 
-fn results(done: &AiBuilderApplied, lang: Lang) -> Vec<String> {
-    let mut lines = vec![
-        done.builder_problem
-            .map_or_else(
-                || {
+fn results(done: &AiBuilderApplied, lang: Lang, removing: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    match done.builder_problem {
+        Some(issue) => {
+            if removing {
+                lines.push(
+                    text(
+                        lang,
+                        "Project keys were kept.",
+                        "已保留專案金鑰。",
+                        "项目密钥已保留。",
+                    )
+                    .to_owned(),
+                );
+            } else if !matches!(
+                issue,
+                AiIssue::Unknown | AiIssue::StagingFailed | AiIssue::Changed
+            ) {
+                lines.push(
+                    text(
+                        lang,
+                        "The AI builder hasn't changed.",
+                        "AI 建置設定維持原樣。",
+                        "AI 构建设置没有变化。",
+                    )
+                    .to_owned(),
+                );
+            }
+            lines.push(issue.message(lang).to_owned());
+        }
+        None => {
+            lines.push(
+                if removing {
+                    text(
+                        lang,
+                        "AI builder removed.",
+                        "已移除 AI 建置工具。",
+                        "已移除 AI 构建工具。",
+                    )
+                } else {
                     text(
                         lang,
                         "AI builder settings saved.",
                         "已儲存 AI 建置設定。",
                         "已保存 AI 构建设置。",
                     )
-                },
-                |e| e.message(lang),
-            )
-            .to_owned(),
-    ];
+                }
+                .to_owned(),
+            );
+            if done.projects.iter().any(|row| {
+                row.problem
+                    .is_some_and(|e| !matches!(e, AiIssue::ForeignSecret))
+            }) {
+                lines.push(if removing {
+                    text(lang, "Run remove again to finish deleting keys.", "請再執行一次 remove，刪除剩下的金鑰。", "请重新运行 remove 删除剩余密钥。")
+                } else {
+                    text(lang, "Save again to finish deleting unused keys. You can leave the key blank.", "請再儲存一次，刪除不再使用的金鑰。金鑰欄可留白。", "再次保存即可继续删除不用的密钥，无需重新输入密钥。")
+                }.to_owned());
+            }
+        }
+    }
     for row in &done.projects {
         let result = match row.outcome {
+            AiOutcome::Staged => text(
+                lang,
+                "New key stored. Check the AI builder before retrying.",
+                "已存入新金鑰，重試前請確認 AI 建置設定。",
+                "已存入新密钥。重试前请检查 AI 构建设置。",
+            ),
+            AiOutcome::Kept => text(lang, "Key kept", "已保留金鑰", "已保留密钥"),
             AiOutcome::Updated => text(lang, "Key updated", "已更新金鑰", "已更新密钥"),
-            AiOutcome::OldKey => text(lang, "Still has the old key", "仍是舊金鑰", "仍保留原密钥"),
+            AiOutcome::OldKey => text(
+                lang,
+                "Still has an unused key",
+                "仍保留未使用的金鑰",
+                "还有不用的密钥",
+            ),
             AiOutcome::StillOff => text(lang, "Still off", "仍未開啟", "仍未开启"),
             AiOutcome::TurnedOff => text(lang, "Turned off", "已關閉", "已关闭"),
             AiOutcome::StillOn => text(lang, "Still on", "仍開啟", "仍在使用"),
@@ -425,10 +497,13 @@ async fn execute(
         .post(&format!("{PATH}/plan"), &request)
         .await
         .map_err(|e| Failure::from_problem(&e))?;
+    let lines = review(&plan, lang, apply);
     if !apply {
-        report(&plan, format, &review(&plan, lang))?;
+        report(&plan, format, &lines)?;
         return Ok(ExitCode::SUCCESS);
     }
+    output::info(&lines.join("\n"));
+    let removing = matches!(request, Request::Remove);
     let input = Apply {
         request,
         plan_id: plan.id,
@@ -437,14 +512,12 @@ async fn execute(
         .post(&format!("{PATH}/apply"), &input)
         .await
         .map_err(|e| Failure::from_problem(&e))?;
-    report(&done, format, &results(&done, lang))?;
-    Ok(
-        if done.builder_problem.is_some() || done.projects.iter().any(|p| p.problem.is_some()) {
-            ExitCode::from(2)
-        } else {
-            ExitCode::SUCCESS
-        },
-    )
+    report(&done, format, &results(&done, lang, removing))?;
+    Ok(if done.builder_problem.is_some() {
+        ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 #[cfg(test)]
