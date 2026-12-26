@@ -105,7 +105,7 @@ test("install starts at once with the chosen values and goes on when the drawer 
     request.url().endsWith("/apply") ? withLast(plan, { state: "waiting" }) : plan,
   )
   await expect(drawer).toContainText("Needs more permissions")
-  await drawer.getByRole("combobox").click()
+  await drawer.getByRole("combobox", { name: "Keep logs for" }).click()
   await page.getByRole("option", { name: "30 days" }).click()
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
   await expect(drawer.getByRole("status")).toContainText("You can close this")
