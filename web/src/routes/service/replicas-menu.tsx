@@ -1,7 +1,7 @@
 import { copyText } from "@/lib/copy"
 import { Link } from "@tanstack/react-router"
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
+import { useState, type RefObject } from "react"
 import { toast } from "sonner"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
@@ -44,22 +44,40 @@ import {
 } from "@zeabur-oss/design-system/components/popover"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 
+/** Whether a service has a count of replicas to show. A schedule has runs instead. */
+const hasReplicas = ({ schedule, replicas, pods }: Service) =>
+  !schedule && (replicas != null || pods.length > 0)
+
+/** The list of replicas, which the count opens, and on a phone the menu while it has the count. */
+export function useReplicasList(service: Service, menu: RefObject<HTMLElement | null>) {
+  const [open, setOpen] = useState<"count" | "menu">()
+  return {
+    shown: hasReplicas(service),
+    open: open !== undefined,
+    toggle: (next: boolean) => setOpen(next ? "count" : undefined),
+    openFromMenu: () => setOpen("menu"),
+    /** Where the keyboard goes on close; the count is hidden while the menu has it. */
+    finalFocus: () => (open === "menu" ? menu.current : true),
+  }
+}
+
 /** The service's replica count, which opens the replicas, the ones in trouble first. */
 export function ReplicasMenu({
   project,
   service,
+  list: { shown, open, toggle: setOpen, finalFocus },
   onTab,
 }: {
   project: string
   service: Service
+  list: ReturnType<typeof useReplicasList>
   onTab: (place: ServicePlace) => void
 }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
   const planner = usePlanner(project)
   const { ready, desired } = replicaCounts(service)
   const pods = service.pods.toSorted((a, b) => healthRank[a.health] - healthRank[b.health])
-  if (!service.replicas && pods.length === 0) return null
+  if (!shown) return null
   const counted = isTask(service.kind)
     ? t("replicas.count", pods.length)
     : t("replicas.ready", ready, desired)
@@ -92,6 +110,7 @@ export function ReplicasMenu({
         <PopoverContent
           align="end"
           aria-label={t("pod.pods")}
+          finalFocus={finalFocus}
           className="w-108 max-w-(--available-width)"
         >
           <div className="-m-1">

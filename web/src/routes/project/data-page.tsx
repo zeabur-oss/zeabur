@@ -20,7 +20,7 @@ export function DataPage() {
   return (
     <ProjectData project={project}>
       {(data, unreadable) => (
-        <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+        <PageColumn width="content" gap="sm" className="my-6 md:my-8">
           <PageHeader title={t("project.entry.data")} />
           <Tabs
             variant="page"

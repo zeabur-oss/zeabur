@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { expect, openMore, pageBar, test } from "../fixtures"
+import { expect, openMore, pageBar, readOnly, test } from "../fixtures"
 
 const web = "/projects/shop/services/Deployment/web"
 const crasher = "/projects/lab/services/Deployment/crasher"
@@ -59,6 +59,10 @@ test("a service that fails after a deployment offers to roll back, in one place"
   await expect(open(page)).toHaveCount(0)
   await button(page, "Roll back").click()
   await expect(page.getByRole("dialog", { name: /^Roll back/ })).toContainText("crasher")
+  await page.keyboard.press("Escape")
+  await expect(
+    (await openMore(page)).getByRole("menuitem", { name: /^Open website/ }),
+  ).toHaveAttribute("href", "https://shop.example.com")
 })
 
 test("a service without a domain says so and has no button for a website", async ({ page }) => {
@@ -105,6 +109,11 @@ test("on a phone Roll back stays in the bar, and the other steps are in the menu
   await page.setViewportSize(phone)
   await page.goto(crasher)
   await expect(button(page, "Roll back")).toBeVisible()
+  await expect(button(page, "0 of 1 replica ready")).toBeHidden()
+  await (await openMore(page)).getByRole("menuitem", { name: "Replicas" }).click()
+  await expect(page.getByRole("dialog", { name: "Replicas" })).toContainText("0 of 1 replica ready")
+  await page.keyboard.press("Escape")
+  await expect(button(page, "More")).toBeFocused()
   await page.goto(report)
   const task = await openMore(page)
   await expect(task.getByRole("menuitem", { name: "Pause schedule" })).toBeVisible()
@@ -113,6 +122,73 @@ test("on a phone Roll back stays in the bar, and the other steps are in the menu
   await page.goto(pg)
   await (await openMore(page)).getByRole("menuitem", { name: "Back up now" }).click()
   await expect(page.getByRole("dialog", { name: "Back up pg now" })).toBeVisible()
+})
+
+test("on a phone the state of a failing service has the place of its address", async ({ page }) => {
+  await page.setViewportSize(phone)
+  await crasherHasSite(page)
+  await page.goto(crasher)
+  const [name, state] = [page.getByRole("heading", { level: 1 }), pageBar(page).getByRole("status")]
+  await expect(state).toHaveText("Keeps crashing")
+  const [above, below] = [await name.boundingBox(), await state.boundingBox()]
+  expect(below?.y).toBeGreaterThan((above?.y ?? 0) + (above?.height ?? 0) - 1)
+  await expect(pageBar(page).getByText("shop.example.com")).toBeHidden()
+  await expect(
+    (await openMore(page)).getByRole("menuitem", { name: /^Open website/ }),
+  ).toBeVisible()
+})
+
+test("a schedule has no count of replicas, also while it fails", async ({ page }) => {
+  await page.goto("/projects/billing/services/CronJob/invoice-run")
+  await expect(button(page, "Run now")).toBeVisible()
+  await expect(pageBar(page).getByRole("button", { name: /replica/ })).toHaveCount(0)
+})
+
+test("a person who may only view has no buttons for changes", async ({ page }) => {
+  await readOnly(page)
+  await page.goto(web)
+  await expect(open(page)).toBeVisible()
+  await expect(button(page, "Restart")).toHaveCount(0)
+  const menu = await openMore(page)
+  await expect(menu.getByRole("menuitem", { name: "YAML" })).toBeVisible()
+  await expect(
+    menu.getByRole("menuitem", { name: /Delete|Rename|Rebuild|Update image/ }),
+  ).toHaveCount(0)
+  await page.goto(crasher)
+  await expect(page.getByRole("region", { name: "Service details" })).toBeVisible()
+  await expect(button(page, "Roll back")).toHaveCount(0)
+  await page.goto(pg)
+  await expect(pageBar(page)).toContainText("pg-rw.lab.svc:5432")
+  await expect(button(page, "Back up now")).toHaveCount(0)
+  await expect(button(page, "Restart")).toHaveCount(0)
+})
+
+test("a resource with a title has its own name in the details", async ({ page }) => {
+  await page.route(/\/api\/v1\/projects\/shop(\?.*)?$/, async (to) => {
+    const response = await to.fetch()
+    const body = (await response.json()) as Schemas.ProjectDocument
+    const service = body.services.find((s) => s.kind === "Deployment" && s.name === "web")
+    if (service) service.displayName = "Storefront"
+    await to.fulfill({ response, json: body })
+  })
+  await page.goto(web)
+  await expect(page.getByRole("heading", { level: 1, name: "Storefront" })).toBeVisible()
+  const name = page.getByRole("term").filter({ hasText: "Kubernetes name" }).locator("..")
+  await expect(name).toContainText("web")
+})
+
+test("tabs that do not fit lose their icons before they scroll", async ({ page }) => {
+  const tabs = page.getByRole("tablist", { name: "Service sections" })
+  const icon = tabs.getByRole("tab", { name: "Overview" }).locator("svg")
+  const scrolls = page.getByRole("button", { name: "Show more tabs" })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(web)
+  await expect(icon).toBeVisible()
+  await page.setViewportSize({ width: 860, height: 900 })
+  await expect(icon).toBeHidden()
+  await expect(scrolls).toHaveCount(0)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(icon).toBeVisible()
 })
 
 test("a long name and a long domain leave the buttons on the page", async ({ page }) => {

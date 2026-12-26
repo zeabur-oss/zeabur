@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import PauseCircleIcon from "~icons/ph/pause-circle"
+import PlayIcon from "~icons/ph/play"
+import PlayCircleIcon from "~icons/ph/play-circle"
 
 import { taskRunsQuery } from "@/api/queries"
 import { reading, type Reading, isUnread, type Schemas } from "@/api/client"
@@ -222,6 +225,7 @@ function pauseAct({ t, service, gate, planner }: Acting): Act | undefined {
   const suspended = service.schedule?.suspended === true
   return {
     label: t(suspended ? "tasks.resume" : "tasks.pause"),
+    itemIcon: suspended ? PlayCircleIcon : PauseCircleIcon,
     gate,
     run: () =>
       void planner.plan({
@@ -267,6 +271,7 @@ function runNowAct({
       : undefined
   return {
     label: t("tasks.runNow"),
+    itemIcon: PlayIcon,
     gate,
     blocked: skipped ? t("tasks.overlapSkips") : undefined,
     waits,

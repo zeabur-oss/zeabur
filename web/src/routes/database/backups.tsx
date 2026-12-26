@@ -258,6 +258,7 @@ export function useBackUpNow(project: string, database: Database) {
     return { act: undefined, dialog: null }
   const act: Act = {
     label: t("db.backup.now"),
+    itemIcon: ArchiveIcon,
     gate,
     blocked: database.backups.ready ? undefined : t("db.backup.starting"),
     run: () =>

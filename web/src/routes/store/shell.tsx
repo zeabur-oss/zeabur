@@ -11,7 +11,7 @@ import TrashIcon from "~icons/ph/trash"
 import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import type { Act } from "@/components/act"
-import { GatedMenuItem, useGates } from "@/components/gate"
+import { useGates, type Gate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { PageTabsList } from "@/components/page-tabs"
 import { RenameItem, type NameEdit } from "@/components/rename"
@@ -23,7 +23,6 @@ import { copyText } from "@/lib/copy"
 import type { Ref } from "@/lib/objects"
 import { objectsLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
-import type { Gate } from "@/components/gate"
 import {
   podSearch,
   previousSearch,
@@ -65,6 +64,7 @@ export function StoreShell<Tab extends string>({
   state,
   since,
   address,
+  failing,
   actions,
   banner,
   tab,
@@ -80,6 +80,7 @@ export function StoreShell<Tab extends string>({
   since?: ReactNode
   /** Where it is reached: the bar's second line. */
   address: ReactNode
+  failing?: boolean
   /** The menu among them, before the button for what comes next. */
   actions: ReactNode
   /** Above every tab's content. */
@@ -102,7 +103,14 @@ export function StoreShell<Tab extends string>({
     >
       <header className="shrink-0 border-b border-main bg-card">
         <PageColumn width="content">
-          <PageBar icon={icon} edit={edit} state={state} since={since} address={address}>
+          <PageBar
+            icon={icon}
+            edit={edit}
+            state={state}
+            since={since}
+            address={address}
+            failing={failing}
+          >
             {actions}
           </PageBar>
           <ShellTabList tabs={shown} label={tabsLabel} />
@@ -200,6 +208,7 @@ export function StoreMenu({
   children?: ReactNode
 }) {
   const t = useT()
+  const deletes = onDelete && deleteGate?.open
   const copyName = () => copyText(copy, () => toast.success(t("common.copied")))
   return (
     <Menu>
@@ -217,13 +226,13 @@ export function StoreMenu({
           {t("service.copyName")}
         </MenuItem>
         {children}
-        {deleteGate && onDelete ? (
+        {deletes ? (
           <>
             <MenuSeparator />
-            <GatedMenuItem gate={deleteGate} onClick={onDelete}>
+            <MenuItem onClick={onDelete}>
               <TrashIcon aria-hidden="true" />
               {deleteLabel}
-            </GatedMenuItem>
+            </MenuItem>
           </>
         ) : null}
       </MenuContent>
@@ -239,11 +248,14 @@ function ShellTabList<Tab extends string>({
   label: string
 }) {
   return (
-    <TabRow>
+    <TabRow names={tabs.map((tab) => tab.label).join()}>
       <PageTabsList label={label}>
         {tabs.map(({ id, icon: TabIcon, label, mark }) => (
           <TabsTrigger key={id} value={id}>
-            <TabIcon aria-hidden="true" className="max-sm:hidden" />
+            <TabIcon
+              aria-hidden="true"
+              className="group-data-compact/tabs-row:hidden max-sm:hidden"
+            />
             <span className="relative">
               {label}
               {mark ? (

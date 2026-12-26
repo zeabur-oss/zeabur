@@ -264,7 +264,7 @@ function hasReadinessCheck(service: Service): boolean {
 }
 
 export const isHealthy = (status: Status) => status.health === "ok" || status.health === "idle"
-export const needsAttention = (status: Status) =>
+export const needsAttention = (status: Pick<Status, "health">) =>
   status.health === "fail" || status.health === "warn"
 
 export const healthRank: Record<Health, number> = { fail: 0, warn: 1, progress: 2, ok: 3, idle: 4 }

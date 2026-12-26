@@ -17,6 +17,7 @@ export function PageBar({
   state,
   since,
   address,
+  failing = false,
   children,
 }: {
   icon: ReactNode
@@ -26,6 +27,8 @@ export function PageBar({
   since?: ReactNode
   /** The second line. */
   address: ReactNode
+  /** On a phone the name then has the first line, and the state the second. */
+  failing?: boolean
   /** The buttons. */
   children: ReactNode
 }) {
@@ -40,12 +43,17 @@ export function PageBar({
         <div className="flex h-12 min-w-0 flex-1 flex-col">
           <div className="flex h-7 min-w-0 items-center gap-2.5">
             <PageName renaming={edit.renaming} />
-            {state}
+            <span className={cn("flex max-w-3/5 shrink-0", failing && "max-sm:hidden")}>
+              {state}
+            </span>
             <span className="hidden min-w-0 flex-1 basis-0 truncate text-sm text-secondary @3xl/bar:block">
               {since}
             </span>
           </div>
-          <div className="flex h-5 min-w-0 items-center gap-2 text-sm text-main">{address}</div>
+          <div className="flex h-5 min-w-0 items-center gap-2 text-sm text-main">
+            {failing ? <span className="flex min-w-0 sm:hidden">{state}</span> : null}
+            <span className={cn("contents", failing && "max-sm:hidden")}>{address}</span>
+          </div>
         </div>
       )}
       <div className={cn("flex shrink-0 items-center gap-2", edit.editing && "max-sm:hidden")}>
@@ -140,8 +148,7 @@ export const PhoneItems = ({ acts }: { acts: (Act | undefined)[] }) =>
 export function StoreSince({ store }: { store: StoreStanding }) {
   const t = useT()
   const { health, word } = store.status
-  if (health === "progress") return t("overview.updates")
-  if (word !== "ready" && store.members && store.members > 1)
+  if (health !== "progress" && word !== "ready" && store.members && store.members > 1)
     return t("db.membersReady", store.ready ?? 0, store.members)
   return <Since of={store} />
 }

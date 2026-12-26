@@ -16,9 +16,11 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
-import { ActButton, type Act } from "@/components/act"
+import { ActButton, allowed, type Act } from "@/components/act"
 import { EngineVersion } from "@/components/databases"
-import { GatedMenuItem, useGate } from "@/components/gate"
+import { useGate, type Gate } from "@/components/gate"
+import { needsAttention } from "@/model/service"
+import { MenuItem } from "@zeabur-oss/design-system/components/menu"
 import { useOpenTerminal } from "@/components/open-terminal"
 import { usePlanner } from "@/components/plan/planner"
 import { Column, MissingIn } from "@/components/page"
@@ -40,7 +42,6 @@ import {
   restartDatabase,
   type Database,
 } from "@/model/databases"
-import type { Gate } from "@/components/gate"
 import { useEventsAbout } from "@/routes/project/data"
 import { DatabaseBackups, useBackUpNow } from "@/routes/database/backups"
 import { DatabaseConnection } from "@/routes/database/connection"
@@ -148,21 +149,23 @@ function Body({
   const edit = useNameEdit(project, databaseRenaming(database))
   const { host, port } = database.connection
   const kind = useStoreKind(<EngineVersion database={database} />, database)
-  const restart: Act | undefined = restartable
-    ? {
-        label: t("ops.restart"),
-        icon: ArrowClockwiseIcon,
-        gate: changeGate,
-        run: () =>
-          restarter.plan({
-            title: t("title.restart", database.name),
-            changes: restartDatabase(database),
-          }),
-      }
-    : undefined
+  const restart = allowed(
+    restartable
+      ? {
+          label: t("ops.restart"),
+          icon: ArrowClockwiseIcon,
+          gate: changeGate,
+          run: () =>
+            restarter.plan({
+              title: t("title.restart", database.name),
+              changes: restartDatabase(database),
+            }),
+        }
+      : undefined,
+  )
   const backup = useBackUpNow(project, database)
   // As on its Backups tab: only where backups are set up, and by an operator Zeabur can ask.
-  const backUp = backupsOn(database) && !database.unmanaged ? backup.act : undefined
+  const backUp = allowed(backupsOn(database) && !database.unmanaged ? backup.act : undefined)
   const planDelete = () =>
     deleter.plan({
       title: t("title.delete", database.kind, database.name),
@@ -183,6 +186,7 @@ function Body({
       edit={edit}
       state={<BarState health={database.status.health} word={t(dbWord(database.status))} />}
       since={<StoreSince store={database} />}
+      failing={needsAttention(database.status)}
       address={
         <>
           <BarAddress text={`${host}:${port}`} mono />
@@ -273,17 +277,17 @@ function ExportItem({ project, database }: { project: string; database: Database
   const terminalGate = useGate(project, "openTerminal")
   const secretsGate = useGate(project, "readSecrets")
   const tool = exportTool[database.engine]
-  if (!tool) return null
   // MOCO's dump reads moco-writable's password from its Secret.
-  const gate = terminalGate.open && database.engine === "mysql" ? secretsGate : terminalGate
+  const may = terminalGate.open && (database.engine !== "mysql" || secretsGate.open)
+  if (!tool || !may) return null
   return (
-    <GatedMenuItem gate={gate} render={<a href={exportUrl(project, database)} download />}>
+    <MenuItem render={<a href={exportUrl(project, database)} download />}>
       <DownloadSimpleIcon aria-hidden="true" />
       <span className="flex min-w-0 flex-col">
         {t("db.export")}
         <span className="type-meta text-muted-foreground">{t("db.exportHint", tool)}</span>
       </span>
-    </GatedMenuItem>
+    </MenuItem>
   )
 }
 
@@ -311,12 +315,12 @@ function DatabaseMenu({
   const t = useT()
   const terminalGate = useGate(project, "openTerminal")
   const menu = { project, updatedAt, edit, acts, copy: `${database.resource}/${database.name}` }
-  const terminal = (
-    <GatedMenuItem gate={terminalGate} onClick={onShell}>
+  const terminal = terminalGate.open ? (
+    <MenuItem onClick={onShell}>
       <TerminalWindowIcon aria-hidden="true" />
       {t("tab.terminal")}
-    </GatedMenuItem>
-  )
+    </MenuItem>
+  ) : null
   const yaml = <YamlItem project={project} root={databaseRef(database)} />
   if (database.unmanaged)
     return (

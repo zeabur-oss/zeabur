@@ -1,19 +1,21 @@
 // The bar of a service: where it is reached, and the one button for what comes next.
 import { useQuery } from "@tanstack/react-query"
+import { useRef, type ReactNode, type Ref } from "react"
 import { toast } from "sonner"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import ArrowUpRightIcon from "~icons/ph/arrow-up-right"
 import CopyIcon from "~icons/ph/copy"
 import DotsThreeIcon from "~icons/ph/dots-three"
+import StackIcon from "~icons/ph/stack"
 import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
 import { taskRunsQuery } from "@/api/queries"
-import { ActButton, ActItem, type Act } from "@/components/act"
+import { ActButton, ActItem, allowed, type Act } from "@/components/act"
 import { diagnosisCopy } from "@/components/diagnoses"
 import { RefreshItem } from "@/components/freshness"
-import { GatedMenuItem, useGate, useGates } from "@/components/gate"
+import { useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { refusedAmong } from "@/components/refused"
 import { RenameItem, type NameEdit } from "@/components/rename"
@@ -27,7 +29,6 @@ import {
   hostUrl,
   needsAttention,
   restartsOf,
-  serviceTitle,
   sitesOf,
   statusOf,
   type Network,
@@ -35,7 +36,7 @@ import {
 } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
 import type { ServicePlace } from "@/routes/search"
-import { ReplicasMenu } from "@/routes/service/replicas-menu"
+import { ReplicasMenu, useReplicasList } from "@/routes/service/replicas-menu"
 import { useGoBack } from "@/routes/service/standing"
 import { Since, useNewVersion, useRollBack } from "@/routes/service/status-card"
 import { useTaskActions, zoned } from "@/routes/service/task-runs"
@@ -69,7 +70,7 @@ export function ServiceSince({ project, service }: { project: string; service: S
   const t = useT()
   const restarts = restartsOf(service)
   if (service.schedule) return <NextRun project={project} service={service} />
-  if (needsAttention(statusOf(service)) && restarts > 0) return t("pod.restarts", restarts)
+  if (needsAttention(statusOf(service)) && restarts > 0) return t("overview.restarted", restarts)
   return <Since of={service} />
 }
 
@@ -87,31 +88,18 @@ export function ServiceAddress({
 }: Omit<Shown, "project"> & { unreadable: Schemas.Status[] }) {
   const t = useT()
   const [first, ...more] = sitesOf(network, service)
-  // Two apps can share a title, so the resource's own name stays in sight.
-  const own =
-    serviceTitle(service) === service.name ? null : (
-      <BarAside>
-        <span translate="no">{service.name}</span>
-      </BarAside>
-    )
   if (service.schedule)
     return (
-      <>
-        <span className="min-w-0 truncate">
-          <Schedule cron={zoned(service.schedule.cron, service.schedule.timeZone)} />
-        </span>
-        {own}
-      </>
+      <span className="min-w-0 truncate">
+        <Schedule cron={zoned(service.schedule.cron, service.schedule.timeZone)} />
+      </span>
     )
   if (!first) {
     const unread = refusedAmong(unreadable, refusedPlaces.routes).length > 0
     return (
-      <>
-        <span className="min-w-0 truncate text-secondary">
-          {t(unread ? "overview.domainsFailed" : "service.noDomain")}
-        </span>
-        {own}
-      </>
+      <span className="min-w-0 truncate text-secondary">
+        {t(unread ? "overview.domainsFailed" : "service.noDomain")}
+      </span>
     )
   }
   return (
@@ -132,7 +120,6 @@ export function ServiceAddress({
           </button>
         </BarAside>
       ) : null}
-      {own}
     </>
   )
 }
@@ -209,35 +196,104 @@ function useRestart(project: string, service: Service) {
   return { act, dialog }
 }
 
-export function ServiceButtons({
-  updatedAt,
-  edit,
-  onDelete,
-  ...shown
-}: Shown & {
+interface MenuProps {
   updatedAt: number
   edit: NameEdit
   onDelete: () => void
-}) {
+}
+
+export function ServiceButtons({ updatedAt, edit, onDelete, ...shown }: Shown & MenuProps) {
   const { project, service, network, onTab } = shown
-  const t = useT()
   const url = siteUrl(network, service)
-  const { plan, pending } = useGoBack(project, service)
-  const back = useRollBack(project, service, plan)
+  const goBack = useGoBack(project, service)
+  const change = useGate(project, "changeServices")
+  const { act, dialog } = useRollBack(project, service, goBack.plan)
+  const back = allowed(act)
+  const pending = goBack.pending && change.open
+  // The count of replicas has no room on a phone beside Roll back.
+  const crowded = back !== undefined || pending
   const task = useTaskActions(project, service)
-  const version = useNewVersion({ project, service, onTab })
   const restart = useRestart(project, service)
-  const second = task.pause ?? restart.act
+  const second = allowed(task.pause ?? restart.act)
+  const runNow = allowed(task.runNow)
+  const button = useRef<HTMLButtonElement>(null)
+  const replicas = useReplicasList(service, button)
   return (
     <>
-      <span className={cn("contents", (back.act ?? pending) && "max-sm:hidden")}>
-        <ReplicasMenu project={project} service={service} onTab={onTab} />
+      {/* The list still opens at the hidden count. */}
+      <span className={cn("contents", crowded && "max-sm:invisible max-sm:absolute max-sm:block")}>
+        <ReplicasMenu project={project} service={service} list={replicas} onTab={onTab} />
       </span>
       {second ? <BarButton act={second} /> : null}
+      <ServiceMenu
+        {...shown}
+        button={button}
+        updatedAt={updatedAt}
+        edit={edit}
+        onDelete={onDelete}
+        acts={[runNow, second]}
+        onReplicas={crowded && replicas.shown ? replicas.openFromMenu : undefined}
+      >
+        <SiteItem url={url} service={service} always={back !== undefined} />
+      </ServiceMenu>
+      {runNow ? (
+        <ActButton act={runNow} variant="secondary" className="max-sm:hidden" />
+      ) : (
+        <SiteButton url={url} back={back} pending={pending} />
+      )}
+      {dialog}
+      {task.dialog}
+      {restart.dialog}
+    </>
+  )
+}
+
+/** The website while its button or its address gives way to something else. */
+function SiteItem({ url, service, always }: { url?: string; service: Service; always: boolean }) {
+  const t = useT()
+  if (!url || !needsAttention(statusOf(service))) return null
+  return (
+    <MenuItem
+      className={always ? undefined : "sm:hidden"}
+      render={<a href={url} target="_blank" rel="noreferrer noopener" />}
+    >
+      <ArrowUpRightIcon aria-hidden="true" />
+      {t("service.open")}
+      <span className="sr-only"> {t("common.newTab")}</span>
+    </MenuItem>
+  )
+}
+
+function ServiceMenu({
+  project,
+  service,
+  onTab,
+  button,
+  updatedAt,
+  edit,
+  onDelete,
+  acts,
+  onReplicas,
+  children,
+}: Shown &
+  MenuProps & {
+    button: Ref<HTMLButtonElement>
+    /** The bar's buttons, which a phone has no room for. */
+    acts: (Act | undefined)[]
+    /** Opens the replicas on a phone, when their count is not in the bar. */
+    onReplicas?: () => void
+    children: ReactNode
+  }) {
+  const t = useT()
+  const version = useNewVersion({ project, service, onTab })
+  const update = allowed(version.act)
+  return (
+    <>
       <Menu>
         <MenuTrigger
           render={
             <Button
+              ref={button}
               variant="secondary"
               size="icon"
               className="max-sm:order-last"
@@ -248,26 +304,24 @@ export function ServiceButtons({
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent className="min-w-64" finalFocus={edit.finalFocus}>
-          <PhoneItems acts={[task.runNow, second]} />
+          <PhoneItems acts={acts} />
+          {onReplicas ? (
+            <MenuItem className="sm:hidden" onClick={onReplicas}>
+              <StackIcon aria-hidden="true" />
+              {t("pod.pods")}
+            </MenuItem>
+          ) : null}
+          {children}
           <RefreshItem project={project} updatedAt={updatedAt} />
-          {version.act ? <ActItem act={version.act} /> : null}
+          {update ? <ActItem act={update} /> : null}
           <RenameItem edit={edit} />
           <CopyItems project={project} service={service} />
           <YamlItem project={project} root={workloadRef(service)} />
           <DocumentationItem service={service} />
-          <MenuSeparator />
           <DeleteItem project={project} service={service} onDelete={onDelete} />
         </MenuContent>
       </Menu>
-      {task.runNow ? (
-        <ActButton act={task.runNow} variant="secondary" className="max-sm:hidden" />
-      ) : (
-        <SiteButton url={url} back={back.act} pending={pending} />
-      )}
-      {back.dialog}
-      {task.dialog}
       {version.dialog}
-      {restart.dialog}
     </>
   )
 }
@@ -319,23 +373,19 @@ function DeleteItem({
   onDelete: () => void
 }) {
   const t = useT()
-  const gates = useGates(project)
+  const gate = useGate(project, "deleteServices")
   const { tool } = service.provenance
-  const label = (
-    <>
+  if (!gate.open) return null
+  const item = (
+    <MenuItem disabled={Boolean(tool)} onClick={onDelete}>
       <TrashIcon aria-hidden="true" />
       {t("service.delete")}
-    </>
+    </MenuItem>
   )
-  if (!tool)
-    return (
-      <GatedMenuItem gate={gates("deleteServices")} onClick={onDelete}>
-        {label}
-      </GatedMenuItem>
-    )
   return (
-    <Tooltip content={t("common.managedByDetail", tool)}>
-      <MenuItem disabled>{label}</MenuItem>
-    </Tooltip>
+    <>
+      <MenuSeparator />
+      {tool ? <Tooltip content={t("common.managedByDetail", tool)}>{item}</Tooltip> : item}
+    </>
   )
 }

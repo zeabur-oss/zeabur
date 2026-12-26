@@ -60,7 +60,8 @@ export function LogsButton({ project, onTab }: { project: string; onTab: OnTab }
 /** Building a service again from its source, or opening its image where none is built. */
 export function useNewVersion({ project, service, onTab }: Standing) {
   const t = useT()
-  const gate = useHereGate("build")
+  const build = useHereGate("build")
+  const change = useHereGate("changeServices")
   const { plan, dialog } = usePlanner(project, undefined, true)
   const [made] = useServiceBuilds(project, service).built
   if (service.kind === "Job" || (service.provenance.tool && !made))
@@ -69,7 +70,7 @@ export function useNewVersion({ project, service, onTab }: Standing) {
     ? {
         label: t("builds.rebuild"),
         icon: HammerIcon,
-        gate,
+        gate: build,
         run: () =>
           void plan({
             title: t("title.rebuild", made.build.name),
@@ -79,7 +80,7 @@ export function useNewVersion({ project, service, onTab }: Standing) {
     : {
         label: t("overview.updateImage"),
         icon: PackageIcon,
-        gate: { open: true },
+        gate: change,
         run: () => onTab("images"),
       }
   return { act, dialog }

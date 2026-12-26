@@ -37,7 +37,14 @@ import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
 import type { RequestSearch } from "@/model/request-log"
-import { eventObjects, serviceId, statusOf, type Project, type Service } from "@/model/service"
+import {
+  eventObjects,
+  needsAttention,
+  serviceId,
+  statusOf,
+  type Project,
+  type Service,
+} from "@/model/service"
 import { inServiceTabs, refusedPlaces } from "@/routes/project/data"
 import {
   podSearch,
@@ -352,6 +359,7 @@ function ServiceView({
         edit={edit}
         state={<ServiceBarState status={statusOf(service)} />}
         since={<ServiceSince project={project} service={service} />}
+        failing={needsAttention(statusOf(service))}
         address={
           <ServiceAddress service={service} network={data} unreadable={unreadable} onTab={go} />
         }

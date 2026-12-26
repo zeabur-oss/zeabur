@@ -5,8 +5,16 @@ import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
-/** The tabs, with a button to scroll on while some of them are out of view. */
-export function TabRow({ children }: { children: ReactNode }) {
+/** The tabs of a page. When they do not fit they lose their icons (`data-compact`), and when they
+ * still do not, a button scrolls on. */
+export function TabRow({
+  names,
+  children,
+}: {
+  /** What the tabs say, to measure them again. */
+  names: string
+  children: ReactNode
+}) {
   const t = useT()
   const ref = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState<"none" | "more" | "end">("none")
@@ -15,23 +23,26 @@ export function TabRow({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     const row = list()
     if (!row) return
-    const check = () =>
+    const check = () => {
+      const box = ref.current
+      const wide = () => row.scrollWidth > row.clientWidth + 1
+      box?.removeAttribute("data-compact")
+      if (wide()) box?.setAttribute("data-compact", "")
       setOverflow(
-        row.scrollWidth <= row.clientWidth + 1
-          ? "none"
-          : row.scrollLeft + row.clientWidth >= row.scrollWidth - 1
-            ? "end"
-            : "more",
+        !wide() ? "none" : row.scrollLeft + row.clientWidth >= row.scrollWidth - 1 ? "end" : "more",
       )
+    }
     check()
     row.addEventListener("scroll", check, { passive: true })
     const observer = new ResizeObserver(check)
     observer.observe(row)
+    // Their widths change once the font is there.
+    for (const tab of row.querySelectorAll("[role=tab]")) observer.observe(tab)
     return () => {
       row.removeEventListener("scroll", check)
       observer.disconnect()
     }
-  }, [])
+  }, [names])
   // The button narrows the row: keep the chosen tab clear of it.
   useLayoutEffect(() => {
     const row = list()
@@ -41,7 +52,7 @@ export function TabRow({ children }: { children: ReactNode }) {
     if (end > row.clientWidth) row.scrollLeft += end - row.clientWidth + 24
   }, [showing])
   return (
-    <div ref={ref} className="flex items-center gap-1">
+    <div ref={ref} className="group/tabs-row flex items-center gap-1">
       <div className="min-w-0 flex-1">{children}</div>
       {overflow === "none" ? null : (
         <Button

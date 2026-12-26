@@ -9,6 +9,8 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 export interface Act {
   label: string
   icon?: Icon
+  /** Its icon as a menu item, where its button has none. */
+  itemIcon?: Icon
   gate: Gate
   /** Why it can't be done now, although the person may do it. */
   blocked?: string
@@ -16,6 +18,9 @@ export interface Act {
   waits?: boolean
   run: () => void
 }
+
+/** For a bar, which leaves out what the person has no right to do. */
+export const allowed = (act?: Act) => (act?.gate.open ? act : undefined)
 
 export function ActButton({
   act: { label, icon: ActIcon, gate, blocked, waits, run },
@@ -60,7 +65,7 @@ export function ActButton({
 }
 
 export function ActItem({ act, className }: { act: Act; className?: string }) {
-  const { label, icon: ActIcon, gate, blocked, waits, run } = act
+  const { label, icon, itemIcon: ActIcon = icon, gate, blocked, waits, run } = act
   return (
     <GatedMenuItem
       gate={gate}

@@ -1243,7 +1243,7 @@ export const en = {
   "overview.lastStopped": (ago: string) => `Last stopped ${ago}`,
   "overview.waitingSince": (ago: string) => `Created ${ago}, not started yet`,
   "overview.domainsFailed": "The domains could not be read",
-  "overview.restarted": (n: number) => (n === 1 ? "Restarted once." : `Restarted ${n} times.`),
+  "overview.restarted": (n: number) => (n === 1 ? "Restarted once" : `Restarted ${n} times`),
   "overview.why": "Why and what to do",
   "overview.causeUnknown": "No cause found yet.",
   "overview.visitorsSee": "Visitors see an error page.",
@@ -1270,7 +1270,6 @@ export const en = {
     "Have the app write its error to the log before it stops. If a change above could explain this, undo it.",
   "overview.seeAll": "See all",
   "overview.updateImage": "Update image",
-  "overview.updates": "Its state updates by itself",
   "overview.connection": "Connection details",
   "overview.replicasReady": (ready: number, desired: number) =>
     ready === desired
@@ -1330,6 +1329,7 @@ export const en = {
   "numbers.left": (time: string) => `In ${time}`,
   "numbers.asOf": (time: string) => `As of ${time}`,
   "details.title": "Service details",
+  "details.kubernetesName": "Kubernetes name",
   "details.managedBy": "Managed by",
   "details.deployed": (when: string) => `Deployed ${when}`,
   "details.uploaded": "Folder uploaded from a computer",

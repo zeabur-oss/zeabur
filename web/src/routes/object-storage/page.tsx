@@ -18,6 +18,7 @@ import { UnreadKinds } from "@/components/refused"
 import { useNameEdit } from "@/components/rename"
 import { BarState } from "@/components/status"
 import { useT } from "@/i18n"
+import { needsAttention } from "@/model/service"
 import type { Icon } from "@/lib/icon"
 import { dbWord } from "@/model/databases"
 import {
@@ -127,6 +128,7 @@ function Body({
       edit={edit}
       state={<BarState health={store.status.health} word={t(dbWord(store.status))} />}
       since={<StoreSince store={store} />}
+      failing={needsAttention(store.status)}
       address={
         <>
           <BarAddress text={endpointOf(connectable(store).connection)} mono />

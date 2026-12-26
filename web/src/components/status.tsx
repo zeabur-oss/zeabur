@@ -145,7 +145,7 @@ export function BarState({
   facts?: string
 }) {
   const state = (
-    <span className="flex max-w-3/5 shrink-0 items-center gap-1.75 text-sm font-medium text-main">
+    <span className="flex max-w-full min-w-0 items-center gap-1.75 text-sm font-medium text-main">
       <StatusDot health={health} />
       <span role="status" className="min-w-0 truncate" title={facts ? undefined : word}>
         {word}

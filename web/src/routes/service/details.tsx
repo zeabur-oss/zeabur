@@ -22,7 +22,15 @@ import { madeBy } from "@/model/deployments"
 import { ownerChain, ownerName, type Owner } from "@/model/owners"
 import { wentBack } from "@/model/recent"
 import { changesOf, type Changes, type VariableChange } from "@/model/release-settings"
-import { imageParts, isTask, sitesOf, statusOf, type Network, type Service } from "@/model/service"
+import {
+  imageParts,
+  isTask,
+  serviceTitle,
+  sitesOf,
+  statusOf,
+  type Network,
+  type Service,
+} from "@/model/service"
 import { templateAmounts } from "@/model/usage"
 import { refusedPlaces } from "@/routes/project/data"
 import type { ServicePlace } from "@/routes/search"
@@ -91,8 +99,22 @@ export function ServiceDetails(shown: Shown) {
           </OverviewFact>
         ) : null}
         <CreatedBy project={project} service={service} />
+        <KubernetesName service={service} />
       </OverviewFacts>
     </OverviewPart>
+  )
+}
+
+/** Two apps can share a title. */
+function KubernetesName({ service }: { service: Service }) {
+  const t = useT()
+  if (serviceTitle(service) === service.name) return null
+  return (
+    <OverviewFact label={t("details.kubernetesName")}>
+      <FactValue>
+        <Code>{service.name}</Code>
+      </FactValue>
+    </OverviewFact>
   )
 }
 
