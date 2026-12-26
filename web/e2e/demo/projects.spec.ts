@@ -75,3 +75,27 @@ test("a project without a sample has empty bars beside their labels", async ({ p
   if (!label || !bar) throw new Error("the card shows a label and a bar")
   expect(bar.x).toBeGreaterThanOrEqual(label.x + label.width)
 })
+
+test("clearing an unmatched search keeps system components visible", async ({ page }) => {
+  await page.route("**/api/v1/projects", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const json = await response.json()
+    for (let i = 0; i < 11; i++)
+      json.items.push({
+        adopted: false,
+        name: "outside-" + i,
+        id: "projects/outside-" + i,
+        system: false,
+      })
+    await route.fulfill({ response, json })
+  })
+  await page.goto("/projects")
+  const other = page.getByRole("region", { name: "Other services in the cluster" })
+  const system = other.getByRole("switch")
+  await system.click()
+  await other.getByRole("searchbox").fill("unmatched")
+  await other.getByRole("button", { name: "Clear search" }).click()
+  await expect(other.getByText("outside-0")).toBeVisible()
+  await expect(system).toBeChecked()
+})

@@ -4,7 +4,7 @@ import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { ObjectName } from "@/components/backups"
-import { GateTip, type Gate } from "@/components/gate"
+import type { Gate } from "@/components/gate"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { UnreadList } from "@/components/refused"
 import { Schedule } from "@/components/schedule"
@@ -166,56 +166,49 @@ function ScheduleWith({ schedule }: { schedule: Schemas.VeleroSchedule }) {
   )
 }
 
-function BackUpNow({ gate, onPlan }: Pick<SettingsProps, "gate" | "onPlan">) {
+function BackUpNow({ onPlan }: Pick<SettingsProps, "onPlan">) {
   const t = useT()
   return (
-    <GateTip gate={gate}>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() =>
-          onPlan({ op: "backupNow" }, t("clusterBackups.plan.now"), t("clusterBackups.now"))
-        }
-      >
-        {t("clusterBackups.now")}
-      </Button>
-    </GateTip>
+    <Button
+      size="sm"
+      variant="ghost"
+      onClick={() =>
+        onPlan({ op: "backupNow" }, t("clusterBackups.plan.now"), t("clusterBackups.now"))
+      }
+    >
+      {t("clusterBackups.now")}
+    </Button>
   )
 }
 
 function ScheduleActions({ data, gate, onEdit, onPlan, runNow }: SettingsProps) {
   const t = useT()
   const schedule = mainSchedule(data)
+  if (!gate.open) return null
   if (!schedule) {
     if (locationSetup(data) === "none" || scheduleSetup(data) !== "none") return null
     return (
-      <GateTip gate={gate}>
-        <Button size="sm" variant="secondary" onClick={() => onEdit("schedule")}>
-          {t("clusterBackups.step.addSchedule")}
-        </Button>
-      </GateTip>
+      <Button size="sm" variant="secondary" onClick={() => onEdit("schedule")}>
+        {t("clusterBackups.step.addSchedule")}
+      </Button>
     )
   }
   const action = schedule.paused ? "resume" : "pause"
   return (
     <>
-      {runNow ? <BackUpNow gate={gate} onPlan={onPlan} /> : null}
-      <GateTip gate={gate}>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() =>
-            onPlan({ op: "pause", paused: !schedule.paused }, t(`clusterBackups.plan.${action}`))
-          }
-        >
-          {t(`clusterBackups.${action}`)}
-        </Button>
-      </GateTip>
-      <GateTip gate={gate}>
-        <Button size="sm" variant="secondary" onClick={() => onEdit("schedule")}>
-          {t("clusterBackups.edit")}
-        </Button>
-      </GateTip>
+      {runNow ? <BackUpNow onPlan={onPlan} /> : null}
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() =>
+          onPlan({ op: "pause", paused: !schedule.paused }, t(`clusterBackups.plan.${action}`))
+        }
+      >
+        {t(`clusterBackups.${action}`)}
+      </Button>
+      <Button size="sm" variant="secondary" onClick={() => onEdit("schedule")}>
+        {t("clusterBackups.edit")}
+      </Button>
     </>
   )
 }
@@ -292,17 +285,16 @@ function LocationRows({ data, gate, onEdit }: SettingsProps) {
           key={l.name}
           data={data}
           location={l}
-          gate={gate}
-          onEdit={l.name === main?.name ? () => onEdit("location") : undefined}
+          onEdit={gate.open && l.name === main?.name ? () => onEdit("location") : undefined}
         />
       ))}
       {locationSetup(data) === "none" ? (
         <Row title={t("clusterBackups.location")} sub={t("clusterBackups.needLocation")}>
-          <GateTip gate={gate}>
+          {gate.open ? (
             <Button size="sm" variant="secondary" onClick={() => onEdit("location")}>
               {t("clusterBackups.step.addLocation")}
             </Button>
-          </GateTip>
+          ) : null}
         </Row>
       ) : null}
     </>
@@ -322,12 +314,10 @@ function locationState(
 function LocationRow({
   data,
   location,
-  gate,
   onEdit,
 }: {
   data: Data
   location: Schemas.VeleroLocation
-  gate: Gate
   onEdit: (() => void) | undefined
 }) {
   const t = useT()
@@ -340,11 +330,9 @@ function LocationRow({
       sub={[t("clusterBackups.location"), state].filter(Boolean).join(t("common.sep"))}
     >
       {onEdit ? (
-        <GateTip gate={gate}>
-          <Button size="sm" variant="secondary" onClick={onEdit}>
-            {t("clusterBackups.edit")}
-          </Button>
-        </GateTip>
+        <Button size="sm" variant="secondary" onClick={onEdit}>
+          {t("clusterBackups.edit")}
+        </Button>
       ) : null}
     </Row>
   )

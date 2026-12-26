@@ -146,3 +146,43 @@ test("a project that is a reserved namespace offers only to stop being one", asy
   await main.getByRole("button", { name: "Remove", exact: true }).click()
   await expect(page.getByRole("dialog")).toBeVisible()
 })
+
+test("project details, builds and connections respect their own permissions even on a direct link", async ({
+  page,
+}) => {
+  let readOnly = true
+  await page.route("**/api/v1/projects/lab/namespace", async (route) => {
+    const response = await route.fetch()
+    const denied = { allowed: false, denied: true }
+    await route.fulfill({
+      response,
+      json: {
+        ...(await response.json()),
+        readOnly,
+        canAdopt: denied,
+        canChange: readOnly ? denied : { allowed: true },
+      },
+    })
+  })
+  const main = page.getByRole("main")
+  const build = main.getByRole("button", { name: "Edit: Build resources" })
+  const reach = main.getByRole("button", { name: "Edit: Connections from other projects" })
+  for (const part of ["builds", "connections"]) {
+    await page.goto(`/projects/lab/settings#${part}`)
+    if (part === "connections") await page.reload()
+    await expect(main).toContainText("Connections from other projects")
+    await expect(main).toContainText("Build resources")
+    await expect(build).toBeHidden()
+    await expect(reach).toBeHidden()
+    await expect(page.getByRole("dialog")).toBeHidden()
+  }
+  readOnly = false
+  await page.reload()
+  const drawer = page.getByRole("dialog", { name: "Connections from other projects" })
+  await expect(drawer).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(drawer).toBeHidden()
+  await expect(build).toBeHidden()
+  await main.getByRole("button", { name: "Edit", exact: true }).click()
+  await expect(page.getByRole("dialog", { name: "Name and description" })).toBeVisible()
+})

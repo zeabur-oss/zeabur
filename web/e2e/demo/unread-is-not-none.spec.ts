@@ -244,6 +244,23 @@ test.describe("with the kubectl terminal", () => {
   })
 })
 
+test("the app list reports a failed read and manual YAML still works without examples", async ({
+  page,
+}) => {
+  await fail(page, "cluster/templates", "projects/shop/creatable")
+  await open(page, "/projects/shop/create", (main) =>
+    expect(failed(main.getByRole("region", { name: "Ready-made apps" }))).toBeVisible(),
+  )
+  await page.goto("/projects/shop/create/yaml")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("Couldn't load the examples")
+  await expect(main.getByRole("button", { name: "Insert example" })).toBeDisabled()
+  const editor = main.getByRole("textbox", { name: "YAML to create" })
+  await editor.press("ControlOrMeta+Home")
+  await page.keyboard.insertText("# manual edit\n")
+  await expect(editor).toContainText("# manual edit")
+  await expect(main.getByRole("button", { name: "Review changes" })).toBeEnabled()
+})
 const denied = (kind: string, group = ""): Schemas.Status => ({
   code: 403,
   reason: "Forbidden",
@@ -266,9 +283,7 @@ test("a refused database list keeps the project and sidebar from claiming emptin
     }),
   )
   await page.goto("/projects/default")
-  await expect(page.getByRole("main")).toContainText(
-    "Viewing clusters.postgresql.cnpg.io needs more permissions.",
-  )
+  await expect(page.getByRole("main")).toContainText("Viewing databases needs more permissions.")
   await expect(page.getByText("Couldn't read this project's services.")).toBeVisible()
   await expect(page.getByText("No services yet")).toBeHidden()
   await expect(page.getByRole("main")).not.toContainText("No services here")
@@ -320,13 +335,13 @@ test("unread schedules block Pause but leave Restart all available", async ({ pa
   await page.goto("/projects/shop/services/Deployment/web?tab=settings")
   const settings = page.getByRole("tabpanel", { name: "Settings" })
   await expect(settings).toContainText(
-    /Scheduled tasks\s*Viewing CronJobs needs more permissions\./,
+    /Scheduled tasks\s*Viewing scheduled tasks needs more permissions\./,
   )
   await page.goto("/projects/shop")
   await menu(page)
   await expect(page.getByRole("menuitem", { name: "Restart all services" })).toBeEnabled()
   await page.goto("/projects/shop/settings")
-  await expect(page.getByRole("main")).toContainText("Couldn't read CronJobs")
+  await expect(page.getByRole("main")).toContainText("Couldn't read scheduled tasks")
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
 })
 
@@ -340,7 +355,7 @@ for (const path of ["services/Deployment/web", "databases/mongodb/sessions"])
       await route.fulfill({ response, json: data })
     })
     await page.goto(`/projects/shop/${path}?tab=files`)
-    const why = "Viewing Pods needs more permissions."
+    const why = "Viewing replicas needs more permissions."
     await expect(page.getByRole("tabpanel", { name: "Files" })).toContainText(why)
     await page
       .getByRole("navigation", { name: "Project sections" })
@@ -355,9 +370,9 @@ test("Restart all and Pause name the missing workload kind", async ({ page }) =>
   await menu(page)
   const restart = page.getByRole("menuitem", { name: /Restart all services/ })
   await expect(restart).toBeDisabled()
-  await expect(restart).toContainText("Couldn't read StatefulSets.")
+  await expect(restart).toContainText("Couldn't read services.")
   await page.goto("/projects/shop/settings")
-  await expect(page.getByRole("main")).toContainText("Couldn't read StatefulSets")
+  await expect(page.getByRole("main")).toContainText("Couldn't read services")
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
 })
 
@@ -380,7 +395,7 @@ for (const path of ["databases", "object-storage"])
     await page.goto("/projects/shop/settings")
     const pause = page.getByRole("button", { name: "Pause", exact: true })
     await expect(page.getByRole("main")).toContainText(
-      `Couldn't read ${error.details?.kind}.${error.details?.group}`,
+      path === "databases" ? "Couldn't read databases" : "Couldn't read object storage",
     )
     await expect(pause).toBeDisabled()
     await page.unrouteAll()

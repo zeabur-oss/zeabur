@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, shownData, type Schemas } from "@/api/client"
 import { s3DestinationsQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { UnreadList } from "@/components/refused"
@@ -20,7 +20,13 @@ import {
 import { listItems, unreadError } from "@/lib/status"
 import type { TargetProblem } from "@/model/databases"
 import { dayName } from "@/model/image-updates"
-import { type Destination, fromDestination, manual, type S3Target } from "@/model/s3-destinations"
+import {
+  type Destination,
+  destinationNames,
+  fromDestination,
+  manual,
+  type S3Target,
+} from "@/model/s3-destinations"
 import {
   Collapsible,
   CollapsibleContent,
@@ -49,43 +55,59 @@ export function DestinationPicker({
   blank: boolean
   onPick: (destination: Destination | undefined) => void
 }) {
-  const found = useQuery(s3DestinationsQuery).data
+  const t = useT()
+  const query = useQuery(s3DestinationsQuery)
+  const found = shownData(query)
   const items = listItems(found?.destinations) ?? []
   const usable = found !== undefined && !found.canUseKeys.denied
   const started = useFirstPick(
     usable && blank && value === undefined ? items[0] : undefined,
     onPick,
   )
+  const unread = unreadError(found?.destinations)
+  const notice = isUnread(query) ? (
+    <p className="type-meta text-secondary">{t("s3d.unread")}</p>
+  ) : unread ? (
+    <UnreadList error={unread} what={t("s3d.what")} />
+  ) : null
   if (items.length === 0 && value === undefined)
-    return found ? <NothingToPick found={found} /> : null
+    return notice ?? (found?.canChange.allowed ? <NoDestinations /> : null)
   return (
-    <DestinationSelect
-      value={value}
-      found={found}
-      typed={typed}
-      onValueChange={(name) => {
-        started.current = true
-        onPick(items.find((d) => d.name === name))
-      }}
-    />
+    <>
+      {notice}
+      <DestinationSelect
+        usable={usable}
+        items={items}
+        value={value}
+        found={found}
+        typed={typed}
+        onValueChange={(name) => {
+          started.current = true
+          onPick(items.find((d) => d.name === name))
+        }}
+      />
+    </>
   )
 }
 
 /** The choice itself; a person who may not use the destinations' keys sees why it is closed. */
 function DestinationSelect({
+  usable,
+  items,
   value,
   found,
   typed,
   onValueChange,
 }: {
+  usable: boolean
+  items: Destination[]
   value?: string
   found: Schemas.S3Destinations | undefined
   typed?: string
   onValueChange: (name: string) => void
 }) {
   const t = useT()
-  const usable = found !== undefined && !found.canUseKeys.denied
-  const names = usable ? (listItems(found.destinations) ?? []).map((d) => d.name) : []
+  const names = destinationNames(usable ? items : [], value)
   const copied = value === undefined ? undefined : t("s3d.copied", value)
   return (
     <FormField
@@ -94,7 +116,7 @@ function DestinationSelect({
     >
       <Select
         size="sm"
-        disabled={!usable}
+        disabled={!usable && value === undefined}
         value={value ?? MANUAL}
         onValueChange={onValueChange}
         items={[
@@ -118,12 +140,6 @@ function useFirstPick(
     onPick(first)
   }, [first, onPick])
   return started
-}
-
-function NothingToPick({ found }: { found: Schemas.S3Destinations }) {
-  const unread = unreadError(found.destinations)
-  if (unread) return <UnreadList error={unread} />
-  return found.canChange.allowed ? <NoDestinations /> : null
 }
 
 function NoDestinations() {

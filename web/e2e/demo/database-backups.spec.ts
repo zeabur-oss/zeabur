@@ -336,3 +336,17 @@ test("a failed MongoDB restore says why and is tried again from either database"
   await expect(row).toContainText("Creating mongo-restored-1022")
   await expect(row.getByRole("button", { name: "Try again" })).toHaveCount(0)
 })
+
+test("database backup settings still accept a location if saved locations are unreadable", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/s3-destinations", (route) =>
+    route.fulfill({ status: 500, json: {} }),
+  )
+  await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
+  await page.getByRole("button", { name: "Backup settings", exact: true }).click()
+  const form = page.getByRole("dialog")
+  await expect(form).toContainText("Couldn't load saved storage locations.")
+  await form.getByRole("button", { name: "Location details" }).click()
+  await expect(form.getByRole("textbox", { name: "Endpoint" })).toBeEditable()
+})
