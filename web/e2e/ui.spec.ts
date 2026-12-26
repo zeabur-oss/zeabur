@@ -477,9 +477,7 @@ test("a service with no traffic check reads Running in the list and on its page"
 // They expect a fresh namespace: scripts/e2e-ui.sh recreates it before a run.
 const editor = "editor"
 
-test("a service's objects are drawn with what connects them, and open as YAML", async ({
-  page,
-}) => {
+test("a service opens its YAML beside its other objects", async ({ page }) => {
   await page.goto(`${project}/objects`)
   const heading = page.getByRole("heading", { level: 1, name: "Kubernetes objects" })
   await expect(heading).toBeVisible()
@@ -488,16 +486,13 @@ test("a service's objects are drawn with what connects them, and open as YAML", 
     .getByRole("link", { name: new RegExp(`^${editor}\\b`) })
     .click()
   await expect(page).toHaveURL((url) => url.searchParams.get("of") === `apps/Deployment/${editor}`)
-  await page
-    .getByRole("link", { name: /ConfigMap/ })
-    .first()
-    .click()
+  await page.getByRole("link", { name: /editor-config/ }).click()
   await expect(
     page.getByRole("textbox", { name: "YAML of ConfigMap/editor-config" }),
   ).toContainText(/mode: (blue|green)/)
-  await expect(page.locator("main")).toContainText(`of Deployment/${editor}`)
-  await page.getByRole("link", { name: "Kubernetes objects" }).last().click()
-  await expect(heading).toBeVisible()
+  await expect(page.locator("main")).toContainText(`Run settings ${editor}, linked through its`)
+  await page.goBack()
+  await expect(page.getByRole("textbox", { name: `YAML of Deployment/${editor}` })).toBeVisible()
 })
 
 test("every object of the project is listed by kind", async ({ page }) => {
