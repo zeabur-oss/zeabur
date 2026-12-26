@@ -60,10 +60,6 @@ use k8s_openapi::jiff::Timestamp;
     reason = "a module reads any kind through the generic list path"
 )]
 use serde_json::Value;
-#[expect(
-    clippy::disallowed_types,
-    reason = "a module reads any kind through the generic list path"
-)]
 use zeabur_kube::{DynamicObject, Listed};
 use zeabur_model::Status;
 use zeabur_model::adapters::selector::matches;
