@@ -351,6 +351,11 @@ pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
 
 /// Whether an AI agent does the builder's work.
 #[must_use]
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "the two ClusterBuilder versions share only part of the spec"
+)]
 pub fn is_agent(builder: &zeabur_kube::DynamicObject) -> bool {
     builder
         .data
