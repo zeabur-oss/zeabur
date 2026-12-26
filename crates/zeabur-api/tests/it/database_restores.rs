@@ -327,10 +327,13 @@ mod tests {
     /// The next backup reports the oldest one in the place it went to.
     #[tokio::test]
     async fn an_earlier_postgresql_backup_is_restored_once_the_next_one_shows_that_it_is_there() {
-        for (next, oldest, known) in [
-            ("failed", "2026-10-20T03:05:00Z", false),
-            ("completed", "2026-10-20T03:05:00Z", true),
-            ("completed", "2026-10-22T03:05:00Z", false),
+        let (before, after) = ("2026-10-21T03:05:00Z", "2026-10-22T03:05:00Z");
+        for (next, oldest, newest, known) in [
+            ("failed", "2026-10-20T03:05:00Z", after, false),
+            ("completed", "2026-10-20T03:05:00Z", after, true),
+            ("completed", after, after, false),
+            // The plugin reported the backup but could not write what is in its store.
+            ("completed", "2026-10-20T03:05:00Z", before, false),
         ] {
             let cluster = recorded(None);
             cluster.update(|s| {
@@ -342,8 +345,10 @@ mod tests {
                                  "time": "2026-10-21T12:00:00Z"}
                             ]))
                             .unwrap();
-                            o.data["status"]["serverRecoveryWindow"]["pg-2025"]
-                                ["firstRecoverabilityPoint"] = json!(oldest);
+                            o.data["status"]["serverRecoveryWindow"]["pg-2025"] = json!({
+                                "firstRecoverabilityPoint": oldest,
+                                "lastSuccessfulBackupTime": newest
+                            });
                         }
                         Some("pg-2") => {
                             o.data["status"] = json!({
@@ -357,7 +362,11 @@ mod tests {
                 }
             });
             let (database, run) = listed(&cluster, "pg-1").await;
-            assert_eq!(run["restoreFrom"].is_string(), known, "{next}: {run}");
+            assert_eq!(
+                run["restoreFrom"].is_string(),
+                known,
+                "{next} {newest}: {run}"
+            );
             if known {
                 // What was archived in another place meanwhile would be missing.
                 assert_eq!(

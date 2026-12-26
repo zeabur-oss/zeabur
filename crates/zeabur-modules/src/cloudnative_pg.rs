@@ -702,7 +702,8 @@ pub fn database(
         .unwrap_or_else(|| name.clone());
     let has_backup = found.runs.iter().any(Run::stored)
         || in_use_store.is_some_and(|s| store_holds_backup(&server, s));
-    // The window stays that of the location before until the first backup in the new one.
+    // The window stays that of the location before until the first backup in the new one. The
+    // plugin can fail to write it and still report that backup as completed.
     let newest_run = found
         .runs
         .iter()
@@ -715,7 +716,11 @@ pub fn database(
         };
         newest_run.map_or_else(
             || since_written(last()),
-            |run| run.location.is_some() && run.location == kept_at,
+            |run| {
+                run.location.is_some()
+                    && run.location == kept_at
+                    && last() >= run.started_at.or(run.finished_at)
+            },
         )
     });
     // An older backup that is still an object is there too, from the oldest one there on.
@@ -1385,7 +1390,8 @@ mod tests {
                              "managedFields": [{"manager": "zeabur", "operation": "Apply", "time": MADE}]},
                 "spec": {"configuration": {"destinationPath": "s3://b/p"}},
                 "status": {"serverRecoveryWindow": {
-                    "pg": {"firstRecoverabilityPoint": "2026-10-20T03:05:00Z"}}}
+                    "pg": {"firstRecoverabilityPoint": "2026-10-20T03:05:00Z",
+                           "lastSuccessfulBackupTime": "2026-10-23T03:05:00Z"}}}
             }));
             let schedule = object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",
