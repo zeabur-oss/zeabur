@@ -562,14 +562,20 @@ where
         .transpose()
 }
 
+/// The locations in Velero's `namespace`; `None` when Velero is not installed.
+pub(crate) async fn locations(
+    cluster: &dyn Cluster,
+    namespace: &str,
+) -> Result<Option<Vec<BackupStorageLocation>>, ApiError> {
+    list(cluster, &v::LOCATIONS, Some(namespace)).await
+}
+
 /// The locations and schedules in Velero's `namespace`.
 pub(crate) async fn objects(cluster: &dyn Cluster, namespace: &str) -> Result<Found, ApiError> {
-    let within = Some(namespace);
-    let Some(locations) = list::<BackupStorageLocation>(cluster, &v::LOCATIONS, within).await?
-    else {
+    let Some(locations) = locations(cluster, namespace).await? else {
         return Ok(Found::NotInstalled);
     };
-    let schedules = list::<VeleroSchedule>(cluster, &velero::SCHEDULES, within)
+    let schedules = list::<VeleroSchedule>(cluster, &velero::SCHEDULES, Some(namespace))
         .await?
         .unwrap_or_default();
     Ok(Found::Read(Objects {

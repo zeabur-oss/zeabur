@@ -71,7 +71,7 @@ mod tests {
     use tower::ServiceExt as _;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
     use zeabur_kube::k8s_openapi::api::rbac::v1::{Role, RoleBinding};
-    use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
+    use zeabur_test_support::sandbox::{PERSON, Sandbox, create, quota_refuses};
     use zeabur_test_support::wait::until;
 
     use crate::common::{app, apply_body, plan_and_apply, send};
@@ -1348,19 +1348,14 @@ mod tests {
                                      "count/networkpolicies.networking.k8s.io": "0"}}}),
         )
         .await;
-        // Quota admission refuses everything until the quota controller has filled the status.
-        until("the quota's status", Duration::from_secs(60), async || {
-            let quota = quotas.get("limits").await.unwrap().data;
-            match quota.pointer("/status/used") {
-                Some(_) => Ok(()),
-                None => Err(quota),
-            }
-        })
-        .await;
-
         let preset = json!({"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
             "metadata": {"name": "zeabur-isolate-web"},
             "spec": {"podSelector": {"matchLabels": {"app": "web"}}, "policyTypes": ["Ingress"]}});
+        quota_refuses(
+            &objects(&admin, &ns, "networking.k8s.io", "NetworkPolicy"),
+            &preset,
+        )
+        .await;
         let (status, problem) =
             plan_and_apply(&app, &ns, json!([{"op": "create", "object": preset}])).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");

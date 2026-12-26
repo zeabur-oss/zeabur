@@ -117,6 +117,28 @@ describe("problem text", () => {
     expect(bare.why).toBe("You do not have permission to read the cluster's nodes.")
   })
 
+  test("a refusal with a headline and a fix of its own folds the detail that repeats them", () => {
+    const problem: Problem = {
+      ...refused({ denied: undefined }),
+      type: "/problems/bad-request",
+      kind: "bad-request",
+      status: 400,
+      detail: "Deployment web has runAsUser: 0 in its YAML, which Strict doesn't allow.",
+      summary: {
+        key: "problem.summary.podSecurity.breaksLevel",
+        params: { name: "web", profile: "restricted", settings: "runAsUser: 0" },
+      },
+      fixKey: { key: "problem.podSecurity.fix.editYaml" },
+    }
+    const text = problemText(translator(zhTW), "zh-TW", problem)
+    expect(text.headline).toContain("runAsUser: 0")
+    expect(text.why).toBeUndefined()
+    expect(text.folded).toContain(problem.detail)
+    // A server newer than this build sends a sentence that it can't write.
+    const newer = { ...problem, summary: { key: "problem.summary.podSecurity.new" } }
+    expect(problemText(translator(zhTW), "zh-TW", newer).why).toBe(problem.detail)
+  })
+
   test("Zeabur's own refusal does not say the cluster refused it", () => {
     const detail =
       "An HTTPRoute cannot take basic auth: Gateway API has no basic auth filter. Add basic auth to a domain on an Ingress."

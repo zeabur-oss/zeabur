@@ -1,0 +1,9 @@
+description: "Kubernetes deletes the claims that name the StatefulSet as their owner (`whenDeleted: Delete`), also one from before the MariaDB was scaled down; the plan lists them and does not delete them itself."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: k8s.mariadb.com, version: v1alpha1, resource: mariadbs}
+        name: shop
+        owned: true

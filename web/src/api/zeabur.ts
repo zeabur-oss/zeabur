@@ -2414,7 +2414,7 @@ export type Change =
        * With `owned`, for a workload: the objects to delete with it, from those the plan
        * offers. When left out, the offered objects Zeabur made for the service, but a
        * PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-       * plan names it. For a MongoDB or an object store: the claims to delete with it, from
+       * plan names it. For a database or an object store: the claims to delete with it, from
        * those that only have the name of one of its data claims.
        * @nullable
        */
@@ -5675,6 +5675,16 @@ export type ConnectionRef = {
 }
 
 /**
+ * Capabilities of one container.
+ */
+export type ContainerCapabilities = {
+  /** The capabilities, as the YAML names them (`CHOWN`). */
+  capabilities: string[]
+  /** The container. */
+  container: string
+}
+
+/**
  * A database that goes with the project.
  */
 export type DatabaseDeletion = {
@@ -5996,6 +6006,13 @@ export type PlanWarning =
       /** The hostname that redirects. */
       hostname: string
       type: "permanentRedirect"
+    }
+  | {
+      /** Its containers that lose a capability. */
+      containers: ContainerCapabilities[]
+      type: "removesCapabilities"
+      /** The workload. */
+      workload: WorkloadRef
     }
   | {
       dataStore?: DataStore | null
@@ -7912,8 +7929,8 @@ export type DatabaseBackupStanding = {
    */
   nextAt?: string | null
   /**
-   * The newest time its data can be restored to; absent when it cannot be restored, or that is
-   * not known.
+   * The newest time its data can be restored to: the end of its log when any time can, else the
+   * newest backup. Absent when it cannot be restored, or that is not known.
    * @nullable
    */
   restorableTo?: string | null
@@ -13052,6 +13069,25 @@ export type PlanResponse = Plan & {
   risk: Risk
 }
 
+/**
+ * A setting of a pod template that a level does not allow.
+ */
+export type PodSecuritySetting = {
+  /**
+   * The container that has it; absent for a setting of the pod.
+   * @nullable
+   */
+  container?: string | null
+  /** Its field, as the YAML names it, without `securityContext` (`capabilities.add`). */
+  field: string
+  /**
+   * Its value, the volume's name for a volume; absent when the level requires the field and
+   * it is not set.
+   * @nullable
+   */
+  value?: string | null
+}
+
 export type PodTemplatesItem = {
   apiVersion: string
   kind: string
@@ -13402,6 +13438,8 @@ export type Service = WorkloadSummary & {
    * @nullable
    */
   appName?: string | null
+  /** The settings that break the `restricted` level, when it has no `podSecurity`. */
+  breaksRestricted?: PodSecuritySetting[]
   configReload?: ConfigReload | null
   /** Its regular containers, then its init containers. */
   containers: Container[]
