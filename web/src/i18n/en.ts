@@ -4809,6 +4809,7 @@ export const en = {
   "dbBackups.runUnread": "Couldn't read this backup, so it's unclear whether it succeeded.",
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
+  "dbBackups.placeUnknown": "Nothing records where this backup is stored, so it can't be restored.",
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",
@@ -4853,8 +4854,6 @@ export const en = {
     `This time may not be reachable. The database moved to another replica on ${at}, and some changes from around then may not be backed up. If the restore fails, choose a backup.`,
   "restore.db.scheduleChanged": (at: string) =>
     `This time may not be reachable. The backup settings changed on ${at}, and some changes from around then may not be backed up. If the restore fails, choose a backup.`,
-  "restore.db.placeUnknown":
-    "Can't tell where the backup is stored. If the storage location was changed after it was taken, the restore won't find it.",
   "restore.db.open": "Open database",
   "restore.db.creating": (name: string) => `Creating ${name}`,
   "restore.db.failed": (name: string) => `${name} couldn't be restored`,

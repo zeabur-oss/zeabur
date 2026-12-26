@@ -18,10 +18,12 @@
 //! of the same name; without, as one Job. Each Job is one backup. A new `MariaDB` restores one
 //! with `spec.bootstrapFrom`: the closest backup at or before `targetRecoveryTime`
 //! [mdb-backup]. It names the bucket and not the scheduled `Backup`, which counts as complete
-//! only when its last run worked [mdb-complete].
+//! only when its last run worked [mdb-complete]. The `Backup` says where backups go now. Where one
+//! went is in the arguments of its Job, `--s3-bucket` and the others [mdb-command].
 //!
 //! [mdb-api]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/api_reference.md
 //! [mdb-backup]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/logical_backup.md
+//! [mdb-command]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/pkg/command/backup.go
 //! [mdb-complete]: https://github.com/mariadb-operator/mariadb-operator/blob/26.10.2/pkg/condition/complete.go
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
@@ -38,7 +40,7 @@ use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 
 use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
-use crate::backups::{Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
@@ -143,19 +145,40 @@ impl BackupRead {
     }
 }
 
+/// The bucket and the folder in it.
+fn destination(bucket: &str, prefix: Option<&str>) -> String {
+    prefix.map_or_else(
+        || format!("s3://{bucket}"),
+        |prefix| format!("s3://{bucket}/{prefix}"),
+    )
+}
+
+/// The address of the S3 host.
+fn endpoint(host: &str, tls: bool) -> String {
+    format!("{}://{host}", if tls { "https" } else { "http" })
+}
+
+/// Where a backup Job with this command line writes.
+fn place(line: &[&str]) -> Option<Location> {
+    let value = |option: &str| {
+        let at = line.iter().position(|word| *word == option)?;
+        line.get(at + 1).copied().filter(|value| !value.is_empty())
+    };
+    Some(Location {
+        destination: destination(value("--s3-bucket")?, value("--s3-prefix")),
+        endpoint: value("--s3-endpoint").map(|host| endpoint(host, line.contains(&"--s3-tls"))),
+    })
+}
+
 /// The store a `Backup` writes to.
 fn store_of(backup: &BackupRead, s3: &S3) -> Store {
     Store {
         name: backup.name.clone(),
-        destination: filled(Some(&s3.bucket)).map(|bucket| {
-            filled(s3.prefix.as_ref()).map_or_else(
-                || format!("s3://{bucket}"),
-                |prefix| format!("s3://{bucket}/{prefix}"),
-            )
-        }),
+        destination: filled(Some(&s3.bucket))
+            .map(|bucket| destination(&bucket, filled(s3.prefix.as_ref()).as_deref())),
         endpoint: filled(Some(&s3.endpoint)).map(|host| {
             let tls = s3.tls.as_ref().and_then(|t| t.enabled) == Some(true);
-            format!("{}://{host}", if tls { "https" } else { "http" })
+            endpoint(&host, tls)
         }),
         secret_name: s3
             .secret_access_key_secret_key_ref
@@ -212,7 +235,11 @@ fn backups_of(
         .iter()
         .filter_map(|b| Some(store_of(b, b.s3.as_ref()?).endpoint))
         .collect();
-    let mut runs = databases::job_runs(MODULE.id, &target, jobs, owners);
+    let mut runs = databases::job_runs(MODULE.id, &target, jobs, owners, place);
+    let kept_at = store.as_ref().and_then(Store::location);
+    for run in &mut runs {
+        run.check_place(kept_at.as_ref());
+    }
     let stored = runs.iter().any(Run::stored);
     newest(&mut runs, 20);
     Backups {
@@ -452,6 +479,11 @@ mod tests {
                 "apiVersion": "batch/v1", "kind": "Job",
                 "metadata": {"name": name, "namespace": "shop", "ownerReferences": [
                     {"apiVersion": "x", "kind": "CronJob", "name": owner, "uid": "u", "controller": true}]},
+                "spec": {"template": {"spec": {
+                    "initContainers": [{"name": "mariadb", "command": ["bash", "-c"], "args": ["mariadb-dump"]}],
+                    "containers": [{"name": "mariadb-operator", "args": ["backup", "--path", "/backup",
+                        "--s3", "--s3-bucket", "b", "--s3-endpoint", "s3.example.com",
+                        "--s3-region", "auto", "--s3-tls", "--s3-prefix", "maria"]}]}}},
                 "status": {"startTime": "2026-10-20T03:00:00Z", "completionTime": "2026-10-20T03:01:00Z"}
             }))
         };

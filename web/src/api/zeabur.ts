@@ -2961,8 +2961,8 @@ export type BackupRun = {
   finishedAt?: string | null
   location?: BackupLocation | null
   /**
-   * It finished, and nothing records where it is. A restore finds it only when the database
-   * still keeps its backups there.
+   * It is a finished backup of a database and nothing says where it is, so it cannot be
+   * restored. Said in the database's own list.
    */
   locationUnknown?: boolean
   /**
@@ -7905,11 +7905,6 @@ export type DatabaseBackupStanding = {
    * @nullable
    */
   anyTimeFrom?: string | null
-  /**
-   * Nothing records where the backups that these times need are. A restore finds them only when
-   * the database still keeps its backups there.
-   */
-  anyTimeLocationUnknown?: boolean
   archiveBreak?: DatabaseArchiveBreak | null
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]
@@ -16184,6 +16179,8 @@ export type VolumeRestore = {
 export type VolumeSnapshot = {
   /** restic's ID. */
   id: string
+  /** The restic repository it is in, such as `s3:https://s3.example.com/backups`. */
+  repository: string
   /** When it was taken. */
   takenAt: string
 }

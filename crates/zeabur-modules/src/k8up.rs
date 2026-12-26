@@ -597,6 +597,8 @@ pub struct SnapshotView {
     pub id: String,
     /// When it was taken.
     pub taken_at: Timestamp,
+    /// The restic repository it is in, such as `s3:https://s3.example.com/backups`.
+    pub repository: String,
 }
 
 /// A `Restore` of a claim's backups.
@@ -732,6 +734,7 @@ pub fn snapshots(
         .map(|o| SnapshotView {
             id: o.spec.id.clone(),
             taken_at: o.spec.date.0,
+            repository: o.spec.repository.clone(),
         })
         .collect();
     out.sort_by_key(|s| std::cmp::Reverse(s.taken_at));

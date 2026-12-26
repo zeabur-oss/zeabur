@@ -20,12 +20,15 @@
 //! is a storage of `spec.backup.storages`; scheduled backups are `spec.backup.tasks`, each with a
 //! five-field cron schedule and a retention count; an on-demand backup is a
 //! `PerconaServerMongoDBBackup` naming the cluster and the storage, whose `status.state` is
-//! `waiting`, `requested`, `running`, `ready`, `error` or `rejected` [psmdb-backups].
+//! `waiting`, `requested`, `running`, `ready`, `error` or `rejected` [psmdb-backups]. As a backup
+//! starts, the operator copies its storage into `status.s3` [psmdb-backup-start], which stays when
+//! the cluster's storage changes.
 //!
 //! [psmdb-cr]: https://docs.percona.com/percona-operator-for-mongodb/operator.html
 //! [psmdb-expose]: https://docs.percona.com/percona-operator-for-mongodb/expose.html
 //! [psmdb-users]: https://docs.percona.com/percona-operator-for-mongodb/users.html
 //! [psmdb-backups]: https://docs.percona.com/percona-operator-for-mongodb/backups.html
+//! [psmdb-backup-start]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.23.1/pkg/controller/perconaservermongodbbackup/backup.go
 
 pub mod crd;
 pub mod writes;
@@ -34,9 +37,10 @@ use zeabur_kube::{DynamicObject, Listed};
 
 use self::crd::{
     BackupSettings, BackupState, ClusterSpec, ClusterState, ConditionStatus, ConditionType, EnvVar,
-    PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, Storage, User,
+    PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, S3, Storage,
+    User,
 };
-use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreStage, State,
@@ -103,17 +107,20 @@ const fn outcome(word: Option<BackupState>) -> Outcome {
     }
 }
 
+/// The bucket and the folder in it.
+fn destination(s3: &S3) -> Option<String> {
+    let bucket = filled(s3.bucket.as_ref())?;
+    Some(filled(s3.prefix.as_ref()).map_or_else(
+        || format!("s3://{bucket}"),
+        |prefix| format!("s3://{bucket}/{prefix}"),
+    ))
+}
+
 fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<String>) -> Store {
     let s3 = storage.s3.clone().unwrap_or_default();
-    let destination = filled(s3.bucket.as_ref()).map(|bucket| {
-        filled(s3.prefix.as_ref()).map_or_else(
-            || format!("s3://{bucket}"),
-            |prefix| format!("s3://{bucket}/{prefix}"),
-        )
-    });
     Store {
         name: name.to_owned(),
-        destination,
+        destination: destination(&s3),
         endpoint: filled(s3.endpoint_url.as_ref()),
         secret_name: filled(s3.credentials_secret.as_ref()),
         region: filled(s3.region.as_ref()),
@@ -167,6 +174,12 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
                 crate::backups::started_at(status.start.map(|t| t.0), &object.metadata);
             run.finished_at = status.completed.map(|t| t.0);
             run.message = filled(status.error.as_ref());
+            run.location = status.s3.as_ref().and_then(|s3| {
+                Some(Location {
+                    destination: destination(s3)?,
+                    endpoint: filled(s3.endpoint_url.as_ref()),
+                })
+            });
             run.restore_from = (run.outcome == Outcome::Succeeded)
                 .then(|| filled(status.destination.as_ref()))
                 .flatten();
@@ -232,6 +245,10 @@ fn backups_of(
         .iter()
         .filter_map(|b| run(b, name, &target))
         .collect();
+    let kept_at = store.as_ref().and_then(Store::location);
+    for run in &mut runs {
+        run.check_place(kept_at.as_ref());
+    }
     let stored = runs.iter().any(Run::stored);
     let unreadable = runs.iter().any(|r| r.error.is_some());
     newest(&mut runs, 20);

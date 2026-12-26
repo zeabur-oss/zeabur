@@ -96,6 +96,10 @@ pub(crate) async fn restore(
              its backups in another place. Set its backups to that place again, then restore it.",
             endpoint.as_deref().unwrap_or("the default endpoint")
         )),
+        NoPoint::PlaceUnknown => refused(format!(
+            "Nothing records where this backup of database {name} is stored, so Zeabur OSS can't \
+             restore it."
+        )),
         NoPoint::OutsideRange(at) => {
             refused(format!("The backups of database {name} do not reach {at}."))
         }
