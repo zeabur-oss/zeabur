@@ -188,6 +188,7 @@ pub(crate) fn changes_for(
             },
             name: secret,
             resource_version: None,
+            uid: None,
             owned: false,
             with: None,
         });

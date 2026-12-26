@@ -82,3 +82,16 @@ export const workloadRef = ({ kind, name }: { kind: string; name: string }): Ref
   kind,
   name,
 })
+
+/** Deletes the object as it was read, not one that has its name by now. */
+export function deletionShown(
+  { group, version, resource, name }: ObjectAddress,
+  object: Pick<Schemas.ObjectDocument, "origin">,
+): Schemas.Change {
+  return {
+    op: "delete",
+    resource: { group, version, resource },
+    name,
+    uid: object.origin.uid,
+  }
+}

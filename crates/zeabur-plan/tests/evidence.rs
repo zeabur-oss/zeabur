@@ -296,6 +296,7 @@ mod tests {
                 },
                 name: "data-db-1".to_owned(),
                 resource_version: None,
+                uid: None,
                 owned: false,
                 with: None,
             }],

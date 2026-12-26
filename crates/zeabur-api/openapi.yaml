@@ -11114,6 +11114,13 @@ components:
             description: |-
               The `resourceVersion` the object must still have, such as the one an apply returned
               for an object it just created; when left out, the version the plan reads.
+          uid:
+            type:
+            - string
+            - "null"
+            description: |-
+              The `metadata.uid` of the object the person saw, so that one that has its name by now
+              is not deleted in its place; when left out, whichever object the plan reads.
           with:
             type:
             - array

@@ -2279,6 +2279,12 @@ export type Change =
        */
       resourceVersion?: string | null
       /**
+       * The `metadata.uid` of the object the person saw, so that one that has its name by now
+       * is not deleted in its place; when left out, whichever object the plan reads.
+       * @nullable
+       */
+      uid?: string | null
+      /**
        * With `owned`, for a workload: the objects to delete with it, from those the plan
        * offers. When left out, the offered objects Zeabur made for the service, but a
        * PersistentVolumeClaim, which holds data. An offered object left out stays, and the

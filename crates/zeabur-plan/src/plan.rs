@@ -777,15 +777,21 @@ impl<'a> Planner<'a> {
                 resource,
                 name,
                 resource_version,
+                uid,
                 owned,
                 with,
-            } => self.delete_change(
-                resource,
-                name,
-                resource_version.as_deref(),
-                *owned,
-                with.as_deref(),
-            ),
+            } => {
+                if let Some(uid) = uid {
+                    self.refuse_replaced(resource, name, uid)?;
+                }
+                self.delete_change(
+                    resource,
+                    name,
+                    resource_version.as_deref(),
+                    *owned,
+                    with.as_deref(),
+                )
+            }
             Change::CreateProject { display_name } => self.create_project(display_name.as_deref()),
             Change::Adopt => self.adopt(),
             Change::Unadopt => self.unadopt(),
@@ -1338,6 +1344,7 @@ mod class_tests {
             resource,
             name: "web".to_owned(),
             resource_version: None,
+            uid: None,
             owned,
             with: None,
         }

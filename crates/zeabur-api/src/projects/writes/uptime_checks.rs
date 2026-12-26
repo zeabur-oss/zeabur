@@ -76,6 +76,7 @@ pub(super) async fn follow(
             },
             name: check.name.clone(),
             resource_version: None,
+            uid: None,
             owned: false,
             with: None,
         });

@@ -5580,6 +5580,10 @@ export const en = {
     `${p.field} was changed by someone else after you began to edit.`,
   "sentence.problem.edit.fix.changedSince": () =>
     "Copy what you want to keep, discard your changes, and edit the object again.",
+  "sentence.problem.summary.delete.replaced": (p: P) =>
+    `${p.name} was deleted in the meantime, and a new one has its name.`,
+  "sentence.problem.delete.fix.replaced": () =>
+    "Close this and check the new one before you delete it.",
   "sentence.problem.summary.publicPort.alreadyPublic": (p: P) =>
     `A Service named ${p.name} already exists.`,
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
