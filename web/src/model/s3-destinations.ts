@@ -134,3 +134,9 @@ export const saveRequest = (
   accessKeyId: form.accessKeyId.trim(),
   secretAccessKey: form.secretAccessKey.trim(),
 })
+
+export function destinationNames(items: readonly Destination[], value?: string) {
+  const names = items.map((d) => d.name)
+  if (value && !names.includes(value)) names.unshift(value)
+  return names
+}

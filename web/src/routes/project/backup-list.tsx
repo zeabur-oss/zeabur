@@ -119,6 +119,7 @@ function Item(props: OneProps) {
           ) : (
             <At row={row} />
           )}
+          {row.schedules.length > 0 ? <Schedules row={row} /> : null}
           <Note {...props} />
         </span>
       }
@@ -183,6 +184,8 @@ function At({ row }: { row: Row }) {
   if (row.restorableTo) return <span>{formatDayTime(row.restorableTo, locale)}</span>
   if (row.standing === "reading")
     return <Skeleton aria-label={t("common.loading")} className="h-4 w-24" />
+  if (row.kind === "disk" && row.projectCopy && row.standing === "none")
+    return <span>{t("dataBackups.inProject")}</span>
   if (row.kind === "disk" && hasUnrestorable(row))
     return <span>{t("dataBackups.noRestorable")}</span>
   return <span>{t(`dataBackups.${row.standing === "restorable" ? "unknown" : row.standing}`)}</span>
@@ -208,7 +211,7 @@ function DiskNotes({ row }: { row: DiskRow }) {
     <>
       {hasUnrestorable(row) ? <NotRestorable stored={row.stored} /> : null}
       {row.standing === "none" && row.projectCopy ? (
-        <NoteLine>{t("dataBackups.inProject")}</NoteLine>
+        <NoteLine>{t("dataBackups.noSeparate")}</NoteLine>
       ) : null}
       {row.stopped ? <NoteLine>{t("dataBackups.stopped")}</NoteLine> : null}
     </>

@@ -2,13 +2,12 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
-import CheckCircleIcon from "~icons/ph/check-circle"
 import PulseIcon from "~icons/ph/pulse"
 
 import { isStatus, isUnreachable, type Schemas, isUnread } from "@/api/client"
 import { clusterEventsQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
-import { EmptyPage, NothingFound } from "@/components/empty-page"
+import { EmptyLine, EmptyPage, NothingFound } from "@/components/empty-page"
 import { EventFacts, EventFrame, eventRowClass, EventRows } from "@/components/event-frame"
 import { FilterField } from "@/components/filter-field"
 import { LoadingRows } from "@/components/page"
@@ -97,7 +96,7 @@ function Listed({
   return search.type === "all" ? (
     <EmptyPage icon={PulseIcon} title={t("events.none")} framed />
   ) : (
-    <EmptyPage icon={CheckCircleIcon} title={t("events.noWarnings")} framed />
+    <EmptyLine>{t(partial ? "clusterEvents.partialWarnings" : "events.noWarnings")}</EmptyLine>
   )
 }
 

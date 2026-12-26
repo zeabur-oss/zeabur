@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  destinationNames,
   AWS_KEYS,
   destinationForm,
   destinationProblems,
@@ -59,4 +60,11 @@ describe("S3 destinations", () => {
     expect(destinationProblems(form, ["r2"], true)).toEqual([])
     expect(destinationProblems({ ...form, accessKeyId: "id" }, [], true)).toEqual(["keys"])
   })
+})
+
+test("the picker keeps a copied destination even when it is no longer listed", () => {
+  expect(destinationNames([], "old")).toEqual(["old"])
+  expect(destinationNames([r2], "old")).toEqual(["old", r2.name])
+  expect(destinationNames([r2], r2.name)).toEqual([r2.name])
+  expect(destinationNames([])).toEqual([])
 })

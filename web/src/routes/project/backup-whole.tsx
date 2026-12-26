@@ -88,7 +88,7 @@ function holds(t: Translate, rows: (DatabaseRow | DiskRow)[]): string {
 /** Restoring is done with the cluster's backups, by who may create a restore there. */
 function WholeAction({ cluster }: { cluster: Data["cluster"] }) {
   const t = useT()
-  const read = reading(useQuery({ ...clusterBackupsQuery, retry: false }))
+  const read = reading(useQuery({ ...clusterBackupsQuery, retry: false, refetchInterval: false }))
   if (read.state === "loading") return null
   // Another failure says nothing about the rights; the cluster's page says why.
   const may = read.state === "failed" ? !isStatus(read.error, 403) : !read.data.canRestore.denied

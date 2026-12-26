@@ -46,6 +46,7 @@ const unread = (page: Page, path: string, list: string, resource: string, group 
       details: { kind: resource, group },
       denied: { verb: "list", group, resource },
     }
+    if (list === "destinations") answer.canChange = { allowed: false, denied: true }
     await route.fulfill({ response, json: { ...answer, [list]: { error } } })
   })
 
@@ -83,6 +84,10 @@ for (const { open, path = open.slice(1), group = "", lists } of [
       await page.goto(open)
       const section = page.getByRole("region", { name: region.trim(), exact: true })
       await expect(section).toContainText("needs more permissions")
+      if (resource === "configmaps") {
+        await expect(section).toContainText("Viewing storage locations needs more permissions.")
+        await expect(section.getByRole("button", { name: "Add storage location" })).toBeHidden()
+      }
       await expect(section).not.toContainText(/\bno\b.*\byet\b/i)
       await section.getByRole("button", { name: "Details", exact: true }).click()
       await expect(section).toContainText(`list ${resource}${group && `.${group}`}`)
@@ -99,3 +104,15 @@ for (const [list, resource, setup] of [
     await expect(settings).toContainText("needs more permissions")
     await expect(settings.getByRole("button", { name: setup })).toHaveCount(0)
   })
+
+test("the project members page names API tokens and keeps the exact permission under Details", async ({
+  page,
+}) => {
+  await unread(page, "members", "apiTokens", "serviceaccounts")
+  await page.goto("/projects/shop/settings/members")
+  const tokens = page.getByRole("region", { name: "API tokens that can use this project" })
+  await expect(tokens).toContainText("Viewing API tokens needs more permissions.")
+  await expect(tokens).not.toContainText("serviceaccounts")
+  await tokens.getByRole("button", { name: "Details" }).click()
+  await expect(tokens).toContainText("list serviceaccounts")
+})

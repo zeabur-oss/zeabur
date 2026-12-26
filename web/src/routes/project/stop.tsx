@@ -34,11 +34,10 @@ function missingOf<T>(
   read: Reading<T>,
   name: string,
   errors: (data: T) => (Schemas.Status | null | undefined)[],
+  nameOf: (error: Schemas.Status) => string = () => name,
 ): string[] {
   if (read.state !== "known") return read.state === "failed" ? [name] : []
-  return errors(read.data).flatMap((e) =>
-    e && !isNotInstalled(e) ? [resourceName(e) || name] : [],
-  )
+  return errors(read.data).flatMap((e) => (e && !isNotInstalled(e) ? [nameOf(e)] : []))
 }
 
 /** Pause also names what keeps running. A database's backup permissions do not affect that list. */
@@ -48,8 +47,11 @@ function usePause(project: string) {
   const databases = reading(useQuery(databasesQuery(project)))
   const objects = reading(useQuery(objectStorageQuery(project)))
   const missing = [
-    ...missingOf(workloads, t("projectSettings.unreadServices"), (d) =>
-      refusedAmong(d.errors, pauseKinds),
+    ...missingOf(
+      workloads,
+      t("projectSettings.unreadServices"),
+      (d) => refusedAmong(d.errors, pauseKinds),
+      (e) => resourceName(t, e),
     ),
     ...missingOf(databases, t("projectSettings.unreadDatabases"), (d) =>
       d.operators.map((o) => o.error),
@@ -60,7 +62,11 @@ function usePause(project: string) {
     databases.state === "known" && objects.state === "known"
       ? [...databases.data.items, ...objects.data.items].map((s) => s.name)
       : undefined
-  return { view: workloads.state === "known" ? workloads.data : undefined, stores, missing }
+  return {
+    view: workloads.state === "known" ? workloads.data : undefined,
+    stores,
+    missing: [...new Set(missing)],
+  }
 }
 
 function PauseRow({ project }: { project: string }) {

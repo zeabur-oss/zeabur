@@ -21,6 +21,9 @@ use crate::projects::writes::releases::read_history;
 pub struct ReleaseList {
     /// Newest first. Jobs and CronJobs have none.
     pub items: Vec<Release>,
+    /// The registry and repository of each image in the history, keyed by its original reference.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub repositories: std::collections::BTreeMap<String, String>,
 }
 
 /// The releases of a service's workload, newest first, each with its pod template; one is
@@ -53,9 +56,19 @@ pub(crate) async fn releases(
         .find(|w| w.kind() == workload_kind && w.name() == name)
         .ok_or_else(missing)?;
     if matches!(workload_kind, WorkloadKind::Job | WorkloadKind::CronJob) {
-        return Ok(Json(ReleaseList { items: Vec::new() }));
+        return Ok(Json(ReleaseList {
+            items: Vec::new(),
+            repositories: std::collections::BTreeMap::new(),
+        }));
     }
     let history = read_history(cluster.as_ref(), &project).await?;
     let items = history.of(workload, &snapshot.pods)?;
-    Ok(Json(ReleaseList { items }))
+    Ok(Json(ReleaseList {
+        repositories: items
+            .iter()
+            .flat_map(|r| &r.images)
+            .map(|i| (i.clone(), zeabur_graph::builds::repository(i)))
+            .collect(),
+        items,
+    }))
 }

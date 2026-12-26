@@ -24,6 +24,11 @@ export function ClusterName() {
   const setting = query.data
   if (!cluster) return null
   const editable = setting && !unread && mayChange(setting)
+  const hint =
+    setting &&
+    (!setting.storedIn
+      ? t("clusterSettings.local")
+      : t(editable ? "clusterSettings.name.seen" : "clusterSettings.readOnly"))
   return (
     <Anchor id="settings-cluster-name">
       <Card variant="list">
@@ -35,13 +40,7 @@ export function ClusterName() {
             <span className="text-base font-semibold wrap-anywhere text-main" translate="no">
               {cluster.name}
             </span>
-            <span className="text-xs text-secondary">
-              {editable
-                ? t("clusterSettings.name.seen")
-                : setting && !setting.storedIn
-                  ? t("clusterSettings.local")
-                  : t("clusterSettings.readOnly")}
-            </span>
+            <span className="text-xs text-secondary">{unread ?? hint}</span>
           </div>
           {editable ? (
             <Button

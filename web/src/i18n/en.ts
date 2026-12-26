@@ -180,6 +180,29 @@ export const en = {
   "refused.missing": "Missing permissions",
   "refused.see": (what: string) => `Viewing ${what}`,
   "refused.page": (what: string) => `You can't see ${what}`,
+  "refused.secrets": "secrets",
+  "refused.config": "config files",
+  "refused.disks": "disks",
+  "refused.addresses": "private addresses",
+  "refused.domains": "public domains",
+  "refused.connections": "connection rules",
+  "refused.services": "services",
+  "refused.jobs": "tasks",
+  "refused.scheduled": "scheduled tasks",
+  "refused.replicas": "replicas",
+  "refused.availability": "replica availability rules",
+  "refused.classes": "storage classes",
+  "refused.events": "events",
+  "refused.checks": "security reports",
+  "refused.backups": "backups",
+  "refused.schedules": "backup schedules",
+  "refused.restores": "restore history",
+  "refused.buckets": "buckets",
+  "refused.other": "other data",
+  "refused.membership": "the projects that services belong to",
+  "refused.servers": "servers",
+  "refused.setupLinks": "setup links",
+  "refused.componentSettings": "cluster component settings",
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -269,6 +292,7 @@ export const en = {
   "clusterEvents.server": "Server",
   "clusterEvents.servers": "Servers",
   "clusterEvents.times": (n: number) => `${n} times`,
+  "clusterEvents.partialWarnings": "No warnings in the events that were read",
   "clusterEvents.noneRead": "None of the events that were read match",
   "clusterEvents.filter": "Search services and messages",
   "clusterEvents.noMatch": "No events match",
@@ -417,11 +441,13 @@ export const en = {
   "server.kept": "The running ones stay.",
   "server.leaving": (n: number) =>
     `${plural(n, "replica is", "replicas are")} still leaving this server.`,
+  "server.lastReported": "Usage shows the last measurements this server reported.",
+  "server.placed": "Services assigned to this server",
   "server.services": "Running services",
   "server.services.ownProjects": "Only services from projects you can open are shown.",
   "server.services.partial":
     "The cluster has more replicas than Zeabur OSS reads at once, so some services can be missing.",
-  "server.services.none": "No project services run here.",
+  "server.services.none": "No project services are assigned to this server.",
   "server.services.others": (n: number) =>
     n === 1 ? "1 service outside projects" : `${n} services outside projects`,
   "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
@@ -606,6 +632,7 @@ export const en = {
   "cluster.sourceOther": "—",
   "cluster.roleReadsSecrets":
     "This role can read every secret in the cluster: passwords, keys, and tokens. Grant it only to someone you would trust as a cluster administrator.",
+  "cluster.roleUnread": "Couldn't load the ClusterRole.",
   "cluster.copyRole": "Copy ClusterRole",
   "cluster.whatProjects": "the projects",
   "cluster.whatNodes": "the servers",
@@ -748,7 +775,7 @@ export const en = {
   "projects.partlyRead": "Couldn't read all",
   "projects.domainsNotRead": "Couldn't read its domains",
   "projects.filterOther": "Filter namespaces",
-  "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
+  "projects.noOtherMatch": "No other services match",
   "projects.noneDenied":
     "Ask a cluster administrator to create a project or give you access to an existing one.",
   "projects.new": "Create project",
@@ -1081,6 +1108,18 @@ export const en = {
   "builds.deploy": "Deploy latest image",
   "builds.incomplete":
     "Build history is incomplete. Service health may not reflect the latest build.",
+  "builds.choose": "Choose source",
+  "builds.changeChoice": "Choose another source",
+  "builds.chooseTitle": (name: string) => `Choose the source of ${name}`,
+  "builds.several": (n: number) => `${n} sources build this image`,
+  "builds.chooseHint": (n: number) =>
+    `${n} sources build the image of this service. Build again will use the one you choose.`,
+  "builds.useSource": "Use this source",
+  "builds.useRebuild": "Build from this source",
+  "builds.builtAgo": (ago: string) => `Built ${ago}`,
+  "builds.alsoPushes": "Pushes to the same image repository",
+  "confirm.chooseBuild": (container: string, build: string) =>
+    `Use ${build} to build ${container}.`,
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>
@@ -1439,6 +1478,7 @@ export const en = {
   "reach.anyIn": "Public domains and services in all projects",
   "reach.anyOut": "All services and the internet",
   "domain.checkAgain": "Check again",
+  "domain.checkUnread": "Couldn't read the connection check",
   "domain.checking": "Checking…",
   "pod.pods": "Replicas",
   "pod.named": (pod: string) => `Replica ${pod}`,
@@ -1686,6 +1726,7 @@ export const en = {
   "vars.view": "View",
   "vars.list": "List",
   "vars.allKeys": "All keys",
+  "vars.keysUnknown": "Couldn't read the number of keys",
   "vars.keys": (n: number) => plural(n, "key", "keys"),
 
   // Networking
@@ -2646,6 +2687,7 @@ export const en = {
   "create.button": "Create",
   "create.title": (project: string) => `Create in ${project}`,
   "create.palette": (project: string) => `Create in ${project}…`,
+  "create.examplesUnread": "Couldn't load the examples. You can still write YAML.",
   "create.templateAdd": "Insert example",
   "create.common": "Common kinds",
   "create.custom": "Custom resources",
@@ -3256,6 +3298,7 @@ export const en = {
   "form.memoryLimit": "Maximum memory",
   "form.suggestion": (cpu: string | undefined, memory: string | undefined) =>
     `Measured use suggests reserving ${[cpu, memory].filter(Boolean).join(" and ")}.`,
+  "form.memoryMaximum": (max: string) => `Each container in this project can have at most ${max}.`,
   "form.useSuggestion": "Use suggestion",
   "form.measuring":
     "This service's usage is being measured. Suggested reserves appear here after the service runs for a while.",
@@ -3688,7 +3731,8 @@ export const en = {
   "dataBackups.failing": "New backups are failing",
   "dataBackups.noRestorable": "No backup to restore",
   "dataBackups.stopped": "Automatic backups are stopped",
-  "dataBackups.inProject": "Copied by the whole-project backup",
+  "dataBackups.noSeparate": "No separate disk backup",
+  "dataBackups.inProject": "Included in the project backup",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
   "dataBackups.noMatch": "No databases or disks match",
@@ -3929,7 +3973,7 @@ export const en = {
   "clusterBackups.copy.webhooks": (source: string) =>
     `Auto-deploy and Git webhooks still go to ${source}.`,
   "clusterBackups.copy.sameName": (source: string) =>
-    `${source} no longer exists, so the backup goes back under its own name. If it is made again before you apply, what is in it is kept and only the rest is restored.`,
+    `${source} no longer exists, so the backup goes back under its own name. If someone creates it again before you apply, the restore is refused.`,
   "clusterBackups.copy.domainsStay": (source: string, into: string) =>
     `Domains stay on ${source}, and services in ${into} may still use its addresses. After the restore, you can change domains and addresses on each service's page.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
@@ -4014,6 +4058,7 @@ export const en = {
   "clusterBackups.table.deleted": "Deleted",
   "clusterBackups.table.none": "No backup to restore",
   "clusterBackups.table.partial": (at: string) => `${at}, some items missing`,
+  "clusterBackups.table.coverageUnknown": "Couldn't check which data is backed up.",
   "clusterBackups.table.unread": "Couldn't read",
   "clusterBackups.table.failed": "The last backup failed",
   "clusterBackups.table.failing": (names: string) => `Backups of ${names} fail`,
@@ -4778,9 +4823,9 @@ export const en = {
   "s3.fullHint": "New files can't be uploaded. Existing files can still be downloaded.",
   "s3.buckets": "Buckets",
   "s3.newBucket": "New bucket",
+  "s3.bucketsUnread": "Couldn't read some buckets",
   "s3.noBuckets": "No buckets yet",
-  "s3.usage": (size: string, objects: number) =>
-    objects === 1 ? `${size}, 1 object` : `${size}, ${objects} objects`,
+  "s3.objects": (n: number) => plural(n, "object", "objects"),
   "s3.noUsage": "Not counted yet",
   "s3.planBucket": (bucket: string, store: string) => `Create bucket ${bucket} in ${store}`,
   "s3.deleteBucket": (bucket: string) => `Delete bucket ${bucket}`,
@@ -5007,7 +5052,7 @@ export const en = {
       ? `1 backup in ${place} can't be restored yet`
       : `${count} backups in ${place} can't be restored yet`,
   "restore.volume.keysGone": (secret: string) =>
-    `The Secret ${secret} is gone. It has the keys of the backups`,
+    `The secret ${secret} is gone. It held the keys of these backups`,
 
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which doesn't support backups for a MongoDBCommunity database. Back it up yourself, for example with mongodump.",
@@ -5069,6 +5114,8 @@ export const en = {
   "githubApp.return.body": (project: string) =>
     `When GitHub is set up, go back to ${project} and pick a repository in Deploy from Git.`,
   "githubApp.return.action": "Back to Deploy from Git",
+  "s3d.what": "storage locations",
+  "s3d.unread": "Couldn't load saved storage locations.",
   "s3d.title": "Storage locations",
   "s3d.save": "Save storage location",
   "s3d.plan.copy": (name: string, namespace: string) =>
@@ -5339,8 +5386,8 @@ export const en = {
 
   // The cluster's settings
   "clusterSettings.local":
-    "This runs on your computer and keeps no settings, so nothing can be changed here.",
-  "clusterSettings.readOnly": "Only a cluster administrator can change these settings.",
+    "Zeabur OSS is running on your computer, so it can't save a cluster name.",
+  "clusterSettings.readOnly": "Only a cluster administrator can rename this cluster.",
   "clusterSettings.unread": "Couldn't read this setting. Try again later.",
   "clusterSettings.unreadRights":
     "You don't have permission to view this setting. Ask a cluster administrator.",
@@ -5491,7 +5538,6 @@ export const en = {
   "account.askAdmin": "To use another project or do more, ask a cluster administrator.",
   "account.allProjects": "All projects",
   "account.filter": "Filter projects",
-  "account.noMatch": "No projects match.",
   "account.role.admin": "Admin",
   "account.role.developer": "Developer",
   "account.role.viewer": "Viewer",
@@ -5615,7 +5661,7 @@ export const en = {
   "members.revoked": "Link revoked",
   "members.notInstalled": "Zeabur Identity isn't installed",
   "members.notInstalledBody":
-    "Members are the people who sign in to this cluster through Zeabur Identity.",
+    "A cluster administrator needs to install Zeabur Identity before you can invite people.",
   "members.noIssuer":
     "Can't make setup links without the Zeabur Identity address. Start Zeabur OSS with --issuer-url.",
   "members.notRedeemed":
@@ -5873,6 +5919,7 @@ export const en = {
     p.name
       ? `A policy in the cluster refused the change to ${p.name}.`
       : "A policy in the cluster refused this.",
+  "sentence.problem.why.log-range": () => "Choose a time range of seven days or less.",
   "sentence.problem.why.quota-exceeded": (p: P) =>
     p.resource
       ? `The project's limit ${p.quota} allows ${p.hard} of ${p.resource}, and ${p.used} is already used.`
@@ -6049,9 +6096,9 @@ export const en = {
   "buildSource.image":
     "The service runs an image now. Build it from Git or from a folder instead, and each new build goes live.",
   "buildSource.git":
-    "Zeabur Builder builds this repository, and each new build goes live. Change the repository or branch, or upload a folder instead.",
+    "Zeabur Builder builds this repository. Change the repository or branch, or upload a folder instead.",
   "buildSource.upload":
-    "Zeabur Builder builds the folder you upload, and each new build goes live. Upload a new version, or build from Git instead.",
+    "Zeabur Builder builds the folder you upload. Upload a new version, or build from Git instead.",
   "buildSource.changeGit": "Change repository",
   "buildSource.uploadBody": (service: string) =>
     `${service} then runs what Zeabur Builder builds from this folder, and each new build goes live.`,
@@ -6063,6 +6110,8 @@ export const en = {
   "stopBuilding.action": "Stop building from source",
   "stopBuilding.note": (service: string) =>
     `${service} keeps running its current image and stops updating when you push. Images already in the registry stay.`,
+  "stopBuilding.noteOthers": (service: string) =>
+    `${service} keeps running its current image. Other sources push to the same image repository and can still update this service.`,
   "buildOptions.hint":
     "Where in the repository Zeabur Builder builds from, and the variables only the build can read.",
   "buildOptions.none": "No build variables yet. Add KEY=value lines below.",

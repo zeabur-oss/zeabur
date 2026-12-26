@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
 import GitBranchIcon from "~icons/ph/git-branch"
 
@@ -31,7 +31,7 @@ import {
 import type { Service } from "@/model/service"
 import { newRequest, startUpload } from "@/model/upload"
 import { folderMethod, uploadSourceChange } from "@/model/upload-service"
-import { UploadAction } from "@/routes/service/builds"
+import { RepositoryName, UploadAction } from "@/routes/service/builds"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -44,9 +44,11 @@ export function BuildSource({
   service,
   build,
   secrets,
+  alternative,
 }: {
   project: string
   service: Service
+  alternative?: ReactNode
   /** The Build named after the service, if any. */
   build?: Build
   secrets: boolean
@@ -62,6 +64,7 @@ export function BuildSource({
       label={t(build ? "buildSource.title" : "buildSource.fromSource")}
       hint={<SourceSummary build={build} why={why} />}
     >
+      {alternative}
       <SourceActions project={project} build={build} disabled={!choice.open} onOpen={setOpen} />
       {open === "git" ? <Connect {...form} secrets={secrets} /> : null}
       {open === "folder" ? <UploadSource {...form} /> : null}
@@ -80,10 +83,15 @@ function SourceSummary({ build, why }: { build?: Build; why?: string }) {
   return (
     <>
       {build?.gitUrl ? (
-        <span className="flex min-w-0 items-center gap-3 type-mono text-main" translate="no">
-          <span className="truncate">{build.gitUrl}</span>
+        <span
+          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 type-mono text-main"
+          translate="no"
+        >
+          <span className="truncate">
+            <RepositoryName url={build.gitUrl} />
+          </span>
           {branch ? (
-            <span className="inline-flex shrink-0 items-center gap-1">
+            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
               <GitBranchIcon aria-hidden="true" className="size-3.5" />
               {branch}
             </span>

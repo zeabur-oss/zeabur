@@ -3,7 +3,7 @@ import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 import WarningIcon from "~icons/ph/warning"
 
-import { type Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import {
   refresh as refreshQuery,
@@ -12,7 +12,7 @@ import {
 } from "@/api/queries"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { FormField } from "@/components/form-field"
-import { GateTip, gateOf } from "@/components/gate"
+import { GateTip, gateOf, useGateReason } from "@/components/gate"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { UnreadList } from "@/components/refused"
 import { useT } from "@/i18n"
@@ -45,11 +45,18 @@ const refresh = () => {
  * project, so no backup reads them here. New keys go to the copies in the same plan. */
 export function S3DestinationRows() {
   const t = useT()
-  const data = useQuery(s3DestinationsQuery).data
-  const gate = gateOf("changeS3Destinations", data?.canChange, "cluster")
+  const query = useQuery(s3DestinationsQuery)
+  const gate = gateOf("changeS3Destinations", query.data?.canChange, "cluster")
   const [editing, setEditing] = useState<Destination | "new">()
   const [plan, setPlan] = useState<Planned>()
-  if (!data) return null
+  const reason = useGateReason()(gate)
+  if (query.isPending || isUnread(query))
+    return (
+      <li className="px-4 py-2.5 type-body text-secondary">
+        {t(query.isPending ? "common.loading" : "s3d.unread")}
+      </li>
+    )
+  const data = query.data
   const unread = unreadError(data.destinations)
   const items = listItems(data.destinations) ?? []
   const review = (planned: Planned) => {
@@ -60,7 +67,7 @@ export function S3DestinationRows() {
     <>
       {unread ? (
         <li className="px-4 py-2.5">
-          <UnreadList error={unread} />
+          <UnreadList error={unread} what={t("s3d.what")} />
         </li>
       ) : null}
       {items.map((d) => (
@@ -78,24 +85,55 @@ export function S3DestinationRows() {
           }
         />
       ))}
-      <li id="s3-destinations" className="px-2 py-1.5">
-        <GateTip gate={gate}>
-          <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>
-            <PlusIcon aria-hidden="true" data-icon="inline-start" />
-            {t("s3d.add")}
-          </Button>
-        </GateTip>
-        {editing ? (
-          <DestinationEditor
-            editing={editing === "new" ? undefined : editing}
-            taken={items.map((d) => d.name)}
-            onCancel={() => setEditing(undefined)}
-            onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
-          />
-        ) : null}
-        {plan ? <DestinationsPlan planned={plan} onClose={() => setPlan(undefined)} /> : null}
-      </li>
+      {!unread && reason ? (
+        <li className="px-4 py-2.5 type-body text-secondary">{reason}</li>
+      ) : null}
+      {gate.open ? (
+        <DestinationActions
+          editing={editing}
+          setEditing={setEditing}
+          items={items}
+          review={review}
+          plan={plan}
+          onClose={() => setPlan(undefined)}
+        />
+      ) : null}
     </>
+  )
+}
+
+function DestinationActions({
+  editing,
+  setEditing,
+  items,
+  review,
+  plan,
+  onClose,
+}: {
+  editing?: Destination | "new"
+  setEditing: (value: Destination | "new" | undefined) => void
+  items: Destination[]
+  review: (planned: Planned) => void
+  plan?: Planned
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
+    <li id="s3-destinations" className="px-2 py-1.5">
+      <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>
+        <PlusIcon aria-hidden="true" data-icon="inline-start" />
+        {t("s3d.add")}
+      </Button>
+      {editing ? (
+        <DestinationEditor
+          editing={editing === "new" ? undefined : editing}
+          taken={items.map((d) => d.name)}
+          onCancel={() => setEditing(undefined)}
+          onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
+        />
+      ) : null}
+      {plan ? <DestinationsPlan planned={plan} onClose={onClose} /> : null}
+    </li>
   )
 }
 
@@ -222,7 +260,6 @@ function DestinationEditor({
       placeholder={placeholder}
       autoComplete="off"
       spellCheck={false}
-      disabled={key === "name" && editing !== undefined}
       onChange={(event) => setForm((f) => ({ ...f, [key]: event.target.value }))}
     />
   )
@@ -237,9 +274,11 @@ function DestinationEditor({
       footer={<ReviewFooter onCancel={onCancel} onReview={review} />}
     >
       <ReviewForm onReview={review}>
-        <FormField label={t("vars.name")} errors={errors("name", "taken")}>
-          {input("name", "r2-backups")}
-        </FormField>
+        {editing ? null : (
+          <FormField label={t("vars.name")} errors={errors("name", "taken")}>
+            {input("name", "r2-backups")}
+          </FormField>
+        )}
         {fields.map((f) => (
           <FormField key={f.key} label={t(f.label)} errors={errors(f.problem)}>
             {input(f.key, f.placeholder)}
