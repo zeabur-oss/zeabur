@@ -101,7 +101,10 @@ async fn services_reach_the_databases_an_operator_makes() {
 
     let web = image(&changes, "web");
     assert_eq!(web["host"], "web.example.com");
-    assert_eq!(web["args"], json!(["node", "server.js"]));
+    assert_eq!(
+        web["startCommand"],
+        json!({"type": "program", "command": [], "args": ["node", "server.js"]})
+    );
     let mut variables = web["variables"].as_array().unwrap().clone();
     let place = |name: &str| variables.iter().position(|v| v["name"] == name);
     assert!(place("REDIS_PASSWORD") < place("REDIS_URL"));

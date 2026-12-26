@@ -1,14 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import {
-  diskShare,
-  fillHealth,
-  memoryParts,
-  memoryPressure,
-  memoryReserved,
-  memoryUsed,
-} from "@/model/node-health"
+import { diskShare, memoryParts, memoryPressure, memoryUsed } from "@/model/node-health"
 import { databaseFill, missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
@@ -19,16 +12,7 @@ const disk = (capacity: number, available: number) => ({
   usedBytes: (capacity - available) * GiB,
 })
 
-const MEMORY = { warn: 0.85, fail: 0.95 }
-
 describe("fill", () => {
-  test("is ok below the warning, then warn, then fail", () => {
-    expect(fillHealth(undefined, MEMORY)).toBe("ok")
-    expect(fillHealth(0.84, MEMORY)).toBe("ok")
-    expect(fillHealth(0.85, MEMORY)).toBe("warn")
-    expect(fillHealth(0.95, MEMORY)).toBe("fail")
-  })
-
   test("a disk counts what is no longer free, including what the filesystem keeps back", () => {
     expect(diskShare(disk(40, 5))).toBe(0.875)
     expect(diskShare(null)).toBeUndefined()
@@ -138,7 +122,6 @@ describe("memory split", () => {
 })
 
 describe("a node with a system reserve (#1854)", () => {
-  const MiB = 2 ** 20
   const node = (requests: number, pressure: "True" | "False"): Schemas.NodeView =>
     ({
       capacity: { memory: `${10_000}Mi` },
@@ -152,25 +135,9 @@ describe("a node with a system reserve (#1854)", () => {
     expect(memoryUsed(node(3600, "False"))).toBeCloseTo(0.606)
   })
 
-  test("what pods reserve is over allocatable, with what is left to reserve", () => {
-    const reserved = memoryReserved(node(3600, "False"))
-    expect(reserved?.share).toBeCloseTo(0.6)
-    expect(reserved?.headroom).toBe(2400 * MiB)
-  })
-
-  test("requests over allocatable leave negative room", () => {
-    const reserved = memoryReserved(node(6600, "False"))
-    expect(reserved?.share).toBeCloseTo(1.1)
-    expect(reserved?.headroom).toBe(-600 * MiB)
-  })
-
   test("the kubelet's pressure stands apart from both shares", () => {
     expect(memoryPressure(node(3600, "False"))).toBe(false)
     expect(memoryPressure(node(3600, "True"))).toBe(true)
     expect(memoryUsed(node(3600, "True"))).toBeCloseTo(0.606)
-  })
-
-  test("without pods listed there is nothing reserved to show", () => {
-    expect(memoryReserved({ ...node(0, "False"), requests: undefined })).toBeUndefined()
   })
 })

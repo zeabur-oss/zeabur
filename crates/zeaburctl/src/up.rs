@@ -418,6 +418,7 @@ async fn create_service(
         host: None,
         variables: Vec::new(),
         security: None,
+        start_command: None,
         build: BuildInput {
             source: BuildSource::Upload {
                 request: request.to_owned(),

@@ -301,6 +301,7 @@ mod tests {
             host: None,
             variables: Vec::new(),
             security: None,
+            start_command: None,
             build: upload("up-1"),
         }
     }

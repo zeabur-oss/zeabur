@@ -1,7 +1,7 @@
 //! The five workload kinds behind one shape.
 
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
-use k8s_openapi::api::batch::v1::{CronJob, Job};
+use k8s_openapi::api::batch::v1::{CronJob, CronJobSpec, Job};
 use k8s_openapi::api::core::v1::{
     Container, ContainerPort, EnvFromSource, EnvVar, PodSpec, PodTemplateSpec, Probe,
     ResourceRequirements, VolumeMount,
@@ -12,8 +12,8 @@ use zeabur_model::adapters::group::group_with;
 use zeabur_model::adapters::{Conventions, documentation};
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 use zeabur_model::{
-    Classification, ObjectReference, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
-    WorkloadRef, WorkloadSummary,
+    Classification, ObjectReference, Replicas, StartCommand, TaskConcurrency, TaskSchedule,
+    WorkloadKind, WorkloadRef, WorkloadSummary,
 };
 
 use crate::ownership::ObjectKey;
@@ -160,6 +160,8 @@ pub(crate) struct ContainerView<'a> {
     pub(crate) env: &'a [EnvVar],
     pub(crate) env_from: &'a [EnvFromSource],
     pub(crate) volume_mounts: &'a [VolumeMount],
+    pub(crate) command: &'a [String],
+    pub(crate) args: &'a [String],
     pub(crate) resources: Option<&'a ResourceRequirements>,
     pub(crate) ports: &'a [ContainerPort],
     /// Liveness, readiness and startup, in that order.
@@ -175,6 +177,8 @@ impl ContainerView<'_> {
             env: container.env.as_deref().unwrap_or_default(),
             env_from: container.env_from.as_deref().unwrap_or_default(),
             volume_mounts: container.volume_mounts.as_deref().unwrap_or_default(),
+            command: container.command.as_deref().unwrap_or_default(),
+            args: container.args.as_deref().unwrap_or_default(),
             resources: container.resources.as_ref(),
             ports: container.ports.as_deref().unwrap_or_default(),
             probes: [
@@ -224,6 +228,8 @@ pub(crate) fn containers(spec: &PodSpec) -> impl Iterator<Item = ContainerView<'
             env: container.env.as_deref().unwrap_or_default(),
             env_from: container.env_from.as_deref().unwrap_or_default(),
             volume_mounts: container.volume_mounts.as_deref().unwrap_or_default(),
+            command: container.command.as_deref().unwrap_or_default(),
+            args: container.args.as_deref().unwrap_or_default(),
             // Ephemeral containers may not set resources, ports or probes.
             resources: None,
             ports: &[],
@@ -636,31 +642,22 @@ fn schedule(workload: Workload<'_>) -> Option<TaskSchedule> {
         concurrency: TaskConcurrency::from_kubernetes(spec.concurrency_policy.as_deref()),
         keep_succeeded: spec.successful_jobs_history_limit.unwrap_or(3),
         keep_failed: spec.failed_jobs_history_limit.unwrap_or(1),
-        command: shell_command(cron_job),
+        command: command(spec),
     })
 }
 
-/// The command of a CronJob whose only container runs `/bin/sh -c <command>`.
-fn shell_command(cron_job: &CronJob) -> Option<String> {
-    let pod = cron_job
-        .spec
-        .as_ref()?
-        .job_template
-        .spec
-        .as_ref()?
-        .template
-        .spec
-        .as_ref()?;
+/// The command of a CronJob's only container.
+fn command(spec: &CronJobSpec) -> Option<StartCommand> {
+    let pod = spec.job_template.spec.as_ref()?.template.spec.as_ref()?;
     let [container] = pod.containers.as_slice() else {
         return None;
     };
-    if container.args.as_ref().is_some_and(|a| !a.is_empty()) {
-        return None;
-    }
-    match container.command.as_deref()? {
-        [shell, flag, command] if shell == "/bin/sh" && flag == "-c" => Some(command.clone()),
-        _ => None,
-    }
+    StartCommand::of(
+        container.command.as_deref().unwrap_or_default(),
+        container.args.as_deref().unwrap_or_default(),
+        container.env.as_deref().unwrap_or_default(),
+        container.env_from.as_deref().unwrap_or_default(),
+    )
 }
 
 #[cfg(test)]

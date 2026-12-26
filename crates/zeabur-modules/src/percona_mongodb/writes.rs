@@ -319,6 +319,11 @@ struct StoredStorage {
     s3: Option<Json>,
 }
 
+/// The name of the first restore into the cluster `cluster`.
+pub(super) fn restore_name(cluster: &str) -> String {
+    format!("{cluster}-restore")
+}
+
 /// The spec of the copy `name` that starts from a backup, whose users are in the Secret `users`,
 /// and the restore of the backup at `destination` in the storage `store` into it.
 ///
@@ -350,7 +355,7 @@ pub fn restore(
     spec.secrets.get_or_insert_default().users = Some(users);
     per_thread_caches(spec, version);
     Ok(PerconaServerMongoDBRestore::new(
-        &format!("{name}-restore"),
+        &restore_name(name),
         RestoreSpec {
             cluster_name: Some(name.to_owned()),
             backup_source: Some(BackupSource {

@@ -66,7 +66,9 @@ use zeabur_kube::{Cluster, DynamicObject, NamespaceObjects};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::databases::{DatabaseProvider, Engine, Objects};
 use zeabur_plan::json::{ReadError, list_at, read_at};
-use zeabur_plan::{Change, ObjectName, Plan, PlanRequest, PlannedObject, Warning, Write};
+use zeabur_plan::{
+    Change, CommandUnprovenReason, ObjectName, Plan, PlanRequest, PlannedObject, Warning, Write,
+};
 
 use crate::error::ApiError;
 
@@ -301,6 +303,56 @@ pub(crate) fn strategy(
         }
         WorkloadKind::Job | WorkloadKind::CronJob => (None, false),
     })
+}
+
+/// The services that a changed command can take down: their old pods stop before the new ones
+/// run, or do not wait until the new ones work.
+pub(super) fn unproven_commands(
+    changes: &[Change],
+    plan: &Plan,
+    preview: &Preview,
+) -> Result<Vec<Warning>, ReadError> {
+    let mut out = Vec::new();
+    for change in changes {
+        let Change::StartCommand {
+            workload,
+            container,
+            ..
+        } = change
+        else {
+            continue;
+        };
+        let rolls = preview.rollouts.iter().find(|r| {
+            r.workload == *workload
+                && r.actions.contains(&RolloutAction::Roll)
+                && r.replicas != Some(0)
+                && r.strategy.as_deref() != Some("OnDelete")
+        });
+        let after = plan
+            .objects
+            .iter()
+            .find(|o| workload_of(o).as_ref() == Some(workload))
+            .and_then(|o| o.after.as_ref());
+        let (Some(rollout), Some(after)) = (rolls, after) else {
+            continue;
+        };
+        let checked = list_at::<Container>(after, "/spec/template/spec/containers")?
+            .iter()
+            .filter(|c| container.as_ref().is_none_or(|name| *name == c.name))
+            .any(|c| c.readiness_probe.is_some());
+        let reason = if rollout.downtime {
+            CommandUnprovenReason::StopsFirst
+        } else if checked {
+            continue;
+        } else {
+            CommandUnprovenReason::NoReadinessProbe
+        };
+        out.push(Warning::CommandUnproven {
+            workload: workload.clone(),
+            reason,
+        });
+    }
+    Ok(out)
 }
 
 fn template_fields(object: &PlannedObject) -> Vec<String> {

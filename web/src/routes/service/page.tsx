@@ -21,7 +21,8 @@ import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
-import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
+import { DraftEdits } from "@/components/plan/draft-edits"
+import { DraftProvider, useDraftState, type Draft, type SaidEdit } from "@/components/plan/draft"
 import { RefreshItem } from "@/components/freshness"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
@@ -549,14 +550,14 @@ function ServiceActions({
 /** `value`, or while `current` is false what it was when that was last true. */
 function useLast<T extends Record<string, unknown>>(value: T, current: boolean): T {
   const [last, setLast] = useState(value)
-  if (current && Object.keys(value).some((key) => value[key] !== last[key])) setLast(value)
+  if (current && JSON.stringify(value) !== JSON.stringify(last)) setLast(value)
   return last
 }
 
-function DraftDetail({ detail, effect }: { detail?: string; effect?: string }) {
+function DraftDetail({ edits, effect }: { edits: SaidEdit[]; effect?: string }) {
   return (
     <>
-      {detail}
+      <DraftEdits edits={edits} />
       {effect ? <span className="block whitespace-normal">{effect}</span> : null}
     </>
   )
@@ -576,16 +577,16 @@ function PendingChanges({
   onReview: () => void
 }) {
   const t = useT()
-  const { label, detail } = describeDraft(t, draft, service)
+  const { label, edits } = describeDraft(t, draft, service)
   const effect = useDraftEffect(project, service, draft)
   // While it fades out after Discard or Apply, it keeps saying what it held.
-  const shown = useLast({ label, detail, effect }, draft.count > 0 || draft.blocked !== undefined)
+  const shown = useLast({ label, edits, effect }, draft.count > 0 || draft.blocked !== undefined)
   // The wrapper sticks in the bar's place, so it can fade the bar in and out.
   return (
     <div {...presence} className="sticky bottom-3 z-10 mt-6 overlay-motion">
       <DraftBar
-        label={shown.label}
-        detail={<DraftDetail detail={shown.detail} effect={shown.effect} />}
+        label={shown.label ?? <DraftEdits edits={shown.edits} />}
+        detail={<DraftDetail edits={shown.label ? shown.edits : []} effect={shown.effect} />}
         blocked={draft.blocked}
         actions={
           <>

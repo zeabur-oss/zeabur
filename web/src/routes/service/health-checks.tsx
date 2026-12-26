@@ -4,7 +4,7 @@ import { useState } from "react"
 import { reading, type Schemas } from "@/api/client"
 import { releasesQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
-import { useHold } from "@/components/plan/draft"
+import { saidEdit, useHold } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { useT, type Translate } from "@/i18n"
 import {
@@ -104,7 +104,7 @@ function ProbeRow({
     edit
       ? {
           changes: [{ op: "probe", workload, container, probe: kind, ...edit }],
-          said: [t("draft.fromTo", label, probeWords(t, before), probeWords(t, values))],
+          said: [saidEdit(label, probeWords(t, before), probeWords(t, values))],
           scope: { ops: ["probe"], workload, probe: kind },
           applied,
         }

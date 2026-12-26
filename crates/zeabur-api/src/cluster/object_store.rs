@@ -21,6 +21,7 @@ use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
 use http_body_util::Empty;
 use hyper_util::client::legacy::Client;
+use md5::{Digest as _, Md5};
 use zeabur_http::{self, Connector, IDLE, Tls, connector, describe, pooled, refuse_named};
 
 /// How long the store may take to start answering.
@@ -104,7 +105,7 @@ pub(crate) fn customer_key_headers(key: &[u8]) -> Vec<(HeaderName, HeaderValue)>
         ),
         (
             HeaderName::from_static("x-amz-server-side-encryption-customer-key-md5"),
-            sensitive(STANDARD.encode(md5(key))),
+            sensitive(STANDARD.encode(Md5::digest(key))),
         ),
     ]
 }
@@ -137,91 +138,21 @@ pub(crate) async fn fetched(
     Ok(answer.into_body())
 }
 
-/// The MD5 digest of `data` (RFC 1321). S3 takes it as the customer key's checksum; it protects
-/// nothing.
-#[must_use]
-pub(crate) fn md5(data: &[u8]) -> [u8; 16] {
-    const SHIFTS: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
-        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
-        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-    ];
-    let table: [u32; 64] = std::array::from_fn(|i| {
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            clippy::cast_precision_loss,
-            reason = "RFC 1321 defines T[i] as the integer part of 2^32 * |sin(i + 1)|"
-        )]
-        let value = ((i as f64 + 1.0).sin().abs() * 4_294_967_296.0) as u32;
-        value
-    });
-    let mut message = data.to_vec();
-    let bits = (data.len() as u64).wrapping_mul(8);
-    message.push(0x80);
-    while message.len() % 64 != 56 {
-        message.push(0);
-    }
-    message.extend_from_slice(&bits.to_le_bytes());
-    let mut state: [u32; 4] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476];
-    for block in message.as_chunks::<64>().0 {
-        let words: Vec<u32> = block
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|w| u32::from_le_bytes(*w))
-            .collect();
-        let [mut first, mut second, mut third, mut fourth] = state;
-        for (round, (shift, constant)) in SHIFTS.iter().zip(table).enumerate() {
-            let (mix, index) = match round / 16 {
-                0 => ((second & third) | (!second & fourth), round),
-                1 => ((fourth & second) | (!fourth & third), (5 * round + 1) % 16),
-                2 => (second ^ third ^ fourth, (3 * round + 5) % 16),
-                _ => (third ^ (second | !fourth), (7 * round) % 16),
-            };
-            let word = words.get(index).copied().unwrap_or_default();
-            let rotated = first
-                .wrapping_add(mix)
-                .wrapping_add(constant)
-                .wrapping_add(word)
-                .rotate_left(*shift);
-            (first, second, third, fourth) = (fourth, second.wrapping_add(rotated), second, third);
-        }
-        for (word, add) in state.iter_mut().zip([first, second, third, fourth]) {
-            *word = word.wrapping_add(add);
-        }
-    }
-    let mut out = [0_u8; 16];
-    for (chunk, word) in out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
-        *chunk = word.to_le_bytes();
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use std::fmt::Write as _;
-
     use super::*;
 
+    /// The known value is the digest of "abc" in the test suite of RFC 1321.
     #[test]
-    fn md5_matches_the_rfc_1321_test_suite() {
-        for (text, digest) in [
-            ("", "d41d8cd98f00b204e9800998ecf8427e"),
-            ("abc", "900150983cd24fb0d6963f7d28e17f72"),
-            (
-                "12345678901234567890123456789012345678901234567890123456789012345678901234567890",
-                "57edf4a22be3c955ac49da2e2107b67a",
-            ),
-        ] {
-            let hex = md5(text.as_bytes())
-                .iter()
-                .fold(String::new(), |mut out, b| {
-                    write!(out, "{b:02x}").unwrap_or_default();
-                    out
-                });
-            assert_eq!(hex, digest, "{text}");
-        }
+    fn the_customer_keys_headers_carry_its_md5_digest() {
+        let digest = customer_key_headers(b"abc")
+            .into_iter()
+            .find(|(name, _)| name.as_str().ends_with("-md5"))
+            .map(|(_, value)| value);
+        assert_eq!(
+            digest,
+            Some(HeaderValue::from_static("kAFQmDzST7DWlj99KOF/cg=="))
+        );
     }
 
     #[test]

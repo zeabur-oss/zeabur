@@ -381,7 +381,8 @@ impl Registry {
     fn new() -> Self {
         let config = serde_json::to_vec(&json!({
             "architecture": "arm64", "os": "linux",
-            "config": {"ExposedPorts": {"8080/tcp": {}}, "User": "101"},
+            "config": {"ExposedPorts": {"8080/tcp": {}}, "User": "101",
+                "Entrypoint": ["docker-entrypoint.sh"], "Cmd": ["node", "server.js"]},
         }))
         .expect("example config");
         let digest = format!("sha256:{}", hex::encode(Sha256::digest(&config)));
@@ -1377,6 +1378,13 @@ fn state() -> State {
                 "v1",
                 "perconaservermongodbbackups",
                 "PerconaServerMongoDBBackup",
+                true,
+            ),
+            ServedResource::readable(
+                "psmdb.percona.com",
+                "v1",
+                "perconaservermongodbrestores",
+                "PerconaServerMongoDBRestore",
                 true,
             ),
             ServedResource::readable("builder.zeabur.com", "v1alpha1", "builds", "Build", true),

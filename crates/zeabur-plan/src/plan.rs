@@ -724,6 +724,11 @@ impl<'a> Planner<'a> {
                 probe,
                 set,
             } => self.probe(workload, container.as_deref(), *probe, set.as_ref()),
+            Change::StartCommand {
+                workload,
+                container,
+                set,
+            } => self.start_command(workload, container.as_deref(), set.as_ref()),
             Change::Port {
                 workload,
                 container,
@@ -847,7 +852,7 @@ impl<'a> Planner<'a> {
                 cron_job,
                 schedule: schedule.as_deref(),
                 time_zone: time_zone.as_deref(),
-                command: command.as_deref(),
+                command: command.as_ref(),
                 concurrency: *concurrency,
                 keep_succeeded: *keep_succeeded,
                 keep_failed: *keep_failed,

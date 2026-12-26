@@ -564,6 +564,8 @@ async fn build_plan(
     creations::warnings_without_secret_values(&mut plan);
     let from_yaml = creations::from_yaml(&opened);
     let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
+    let unproven = preview::unproven_commands(&opened.changes, &plan, &preview)?;
+    plan.warnings.extend(unproven);
     let risk = risk::weigh_plan(&request.changes, &plan.objects, &preview);
     let gaps = if from_yaml {
         creations::gaps(project, &plan)

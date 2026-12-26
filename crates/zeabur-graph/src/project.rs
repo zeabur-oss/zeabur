@@ -20,7 +20,7 @@ use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
     OpenedPort, PageServer, PodSecurityLevel, ProbeHandler, ProbeSummary, Probes, Project,
     Provenance, Resource, ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls,
-    RunAs, Service, ServiceRole, TransportProtocol, WorkloadRef, WorkloadSelector,
+    RunAs, Service, ServiceRole, StartCommand, TransportProtocol, WorkloadRef, WorkloadSelector,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -608,6 +608,7 @@ fn service<'a>(
                 name: name.to_owned(),
                 image: view.image.map(str::to_owned),
                 init: view.is_init(),
+                start_command: StartCommand::of(view.command, view.args, view.env, view.env_from),
                 env: env(workload, name)?,
                 imported_env: env_from_in(
                     snapshot,
