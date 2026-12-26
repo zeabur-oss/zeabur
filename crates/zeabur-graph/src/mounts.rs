@@ -3,6 +3,7 @@
 use k8s_openapi::api::core::v1::{
     ConfigMap, PersistentVolumeClaim, PersistentVolumeClaimSpec, Secret, Volume, VolumeMount,
 };
+use zeabur_model::kernel::names::{KEPT_FILE, ORIGINAL_FILE, kept_file};
 use zeabur_model::{Mount, MountCategory, NamespaceAttribution, ObjectRef, ObjectReference};
 
 use crate::snapshot::{ByName, Snapshot, name_of};
@@ -48,6 +49,29 @@ pub(crate) fn mounts_in(
                 let mut out = new_mount(mount, origin);
                 if let Some(volume) = volumes.iter().find(|volume| volume.name == mount.name) {
                     describe_volume(&mut out, volume, objects, attribution);
+                    if out.sub_path.as_deref() == Some("file") {
+                        let meta = volume
+                            .config_map
+                            .as_ref()
+                            .and_then(|s| objects.config_map(&s.name))
+                            .map(|c| &c.metadata)
+                            .or_else(|| {
+                                objects
+                                    .secret(volume.secret.as_ref()?.secret_name.as_deref()?)
+                                    .map(|s| &s.metadata)
+                            });
+                        if let Some(marks) = meta.and_then(|m| m.annotations.as_ref())
+                            && marks.get(KEPT_FILE)
+                                == Some(&kept_file(
+                                    &workload.reference(),
+                                    container,
+                                    &mount.mount_path,
+                                ))
+                        {
+                            out.kept_original =
+                                Some(marks.get(ORIGINAL_FILE).is_some_and(|v| v == "true"));
+                        }
+                    }
                 } else if let Some(template) = claim_template(workload, &mount.name) {
                     describe_claim_template(&mut out, template, workload, objects, attribution);
                 }
@@ -60,6 +84,7 @@ pub(crate) fn mounts_in(
 /// A mount of unknown kind, until its volume is found.
 fn new_mount(mount: &VolumeMount, origin: ObjectReference) -> Mount {
     Mount {
+        kept_original: None,
         name: mount.name.clone(),
         mount_path: mount.mount_path.clone(),
         sub_path: mount.sub_path.clone().filter(|path| !path.is_empty()),

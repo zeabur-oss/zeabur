@@ -102,7 +102,7 @@ zeabur-identityctl kube-config --issuer "https://identity.$DOMAIN" --distro k3s 
 
 ### Install Zeabur OSS
 
-Helm uses the K3s kubeconfig that the previous step set. In a new SSH session, run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` first. Run `helm install` as [Install with Helm](existing-cluster.mdx#install-with-helm) shows, and sign in with a passkey as [Create the admin account](existing-cluster.mdx#create-the-admin-account) shows. The previous step already made the cluster trust sign-in, so skip "Let the cluster trust sign-in" there.
+Helm uses the K3s kubeconfig that the previous step set. In a new SSH session, run `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml` and set `DOMAIN` to the same value you used earlier. Run `helm install` as [Install with Helm](existing-cluster.mdx#install-with-helm) shows, and sign in with a passkey as [Create the admin account](existing-cluster.mdx#create-the-admin-account) shows. The previous step already made the cluster trust sign-in, so skip "Let the cluster trust sign-in" there.
 
 </Step>
 </Steps>

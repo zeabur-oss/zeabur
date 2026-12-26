@@ -20,6 +20,14 @@ describe("the standing", () => {
     expect(standingOf({ reading, blocking })).toBe("noDecisions")
   })
 
+  test("unparsed logs come before a blocking problem", () => {
+    const reading = { state: "notUnderstood", lines: 145, nodes: 1, answered: 1 } as const
+    const blocking = { state: "stopped" } as const
+    expect(standingOf(state({ reading }))).toBe("notUnderstood")
+    expect(standingOf(state({ reading, blocking }))).toBe("notUnderstood")
+    expect(standingOf({ reading, blocking })).toBe("noDecisions")
+  })
+
   test("a stopped step comes before one that is off or could not be read", () => {
     const unread = { state: "unknown", lines: 0, nodes: 1, answered: 1 } as const
     expect(standingOf(state({ reading: unread, blocking: { state: "off" } }))).toBe("recording")

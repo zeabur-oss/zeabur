@@ -3,12 +3,12 @@ title: Deploy from an application template
 description: Choose an application template from Zeabur Catalog, enter a domain and the required values, and deploy it to a project.
 ---
 
-When you finish this page, the project has a new application, such as Miniflux, with its services, databases, and public domain. Open the domain to start using it. Templates come from the [Zeabur Catalog](https://github.com/zeabur-oss/catalog) bundled with this version of Zeabur OSS. Zeabur OSS doesn't download templates from an external source during deployment.
+When you finish this page, the project has a new application, such as Miniflux, with its services, databases, and public domain. Open the domain to start using it. Zeabur OSS downloads the templates from the [Zeabur Catalog](https://github.com/zeabur-oss/catalog) and keeps a copy in the cluster. The chart's `catalog.url` sets the address.
 
 ## Before you start
 
 - You need an existing project and permission to create services. Zeabur OSS creates the template's contents with your own permissions. If one of them isn't yours to create, nothing is deployed and the form says which.
-- Install the components the template requires. For example, templates that use PostgreSQL need CloudNativePG. The **Create service** page shows **Needs …, which isn't installed yet** below each template that requires components.
+- Install the components the template requires. For example, templates that use PostgreSQL need CloudNativePG. The **Create service** page shows **Needs …, which isn't installed yet** below each template that needs a component the cluster is missing.
 - If the template needs a public domain, prepare a domain that points to the cluster's entry point. For templates that require HTTPS, a cluster administrator must set a certificate issuer first. See [Add public domains and HTTPS](../configure/domains.mdx).
 
 ## Deploy a template
@@ -27,7 +27,7 @@ Open **Create service** and find **Ready-made apps**. Each template describes wh
 
 ### Install missing components
 
-If a required component isn't installed, every missing component is named above the form with a **How to install** button. Click it to see the install commands for all of them at once. Follow the steps in [View and install cluster components](../cluster/components.mdx), then return to deploy the template. **Deploy** stays off while components are missing.
+If a required component isn't installed, the form lists the missing components at the top. Click **Install …** next to each one. Follow the steps in [View and install cluster components](../cluster/components.mdx), then return to deploy the template. **Deploy** stays off while components are missing.
 
 </Step>
 <Step>
@@ -40,7 +40,7 @@ If a required component isn't installed, every missing component is named above 
 
 **Will be created** beside the form lists the services, the databases and the domain, and how much CPU and memory they need.
 
-Below the **Deploy** button are three links. **Setup guide** says how to sign in, configure the app and fix problems after you deploy. **Good to know** has the notes of the template's author, such as who can create an admin account before the first startup, and the secret that will hold the generated passwords. Read it before you deploy. **View YAML** lists every object the template creates.
+Below the **Deploy** button are links. **Setup guide** says how to sign in, configure the app and fix problems after you deploy. **Good to know** has the notes of the template's author, such as who can create an admin account before the first startup, and the secret that will hold the generated passwords. Read it before you deploy. **View YAML** lists every object the template creates.
 
 Some templates call a service you already pay for, such as Hermes Agent with an OpenRouter API key. Paste the key, and it is kept as a secret in this project. If the project already has a secret with the key the template reads, you can choose it instead.
 
@@ -81,7 +81,7 @@ Wait for the service to be ready, then open the address and confirm that the app
 
 ## Upgrade a template
 
-A new version of Zeabur OSS can bring a newer revision of a template. To upgrade, open **Create service** in the project. The page marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**: an upgrade changes something that runs, so it is always reviewed first.
+A new release of the Zeabur Catalog can bring a newer revision of a template. You don't have to upgrade Zeabur OSS for it. To upgrade, open **Create service** in the project. The page marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**: an upgrade changes something that runs, so it is always reviewed first.
 
 The review lists **Fields that differ from the template**. These are usually fields that someone changed after the deploy, such as a service's CPU and memory. Each field keeps its current value. To use the template's value instead, click **Use the template's value** next to the field, and the review is made again. A field that the new revision no longer sets is removed, unless someone changed it.
 

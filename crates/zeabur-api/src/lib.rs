@@ -416,7 +416,19 @@ where
         .map(PathItemExt::to_method_filter)
         .reduce(axum::routing::MethodFilter::or);
     match filter {
-        Some(filter) => router.route(&P::path(), axum::routing::on(filter, handler)),
+        Some(filter) => {
+            let path = P::path();
+            let mut method = axum::routing::on(filter, handler);
+            // A 1 MiB file can appear in both the change and the reviewed patch, with JSON
+            // escaping.
+            if matches!(
+                path.as_str(),
+                "/api/v1/projects/{project}/plan" | "/api/v1/projects/{project}/apply"
+            ) {
+                method = method.layer(axum::extract::DefaultBodyLimit::max(20 << 20));
+            }
+            router.route(&path, method)
+        }
         None => router,
     }
 }
