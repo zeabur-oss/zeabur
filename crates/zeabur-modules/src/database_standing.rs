@@ -27,7 +27,8 @@ const LATE_AFTER: SignedDuration = SignedDuration::from_hours(1);
 pub enum BackupState {
     /// A schedule backs it up, and the newest finished backup succeeded.
     Ok,
-    /// Its log archive or its newest finished backup failed, or its schedule takes no backups.
+    /// Its log archive or its newest finished backup failed, or one of its schedules takes no
+    /// backups.
     Failing,
     /// A backup has run for so long that it keeps the next ones from starting.
     Stalled,
@@ -51,8 +52,8 @@ pub enum BackupState {
 pub struct Standing {
     /// Whether it is still being backed up.
     pub state: BackupState,
-    /// The newest time its data can be restored to; absent when it cannot be restored, or that is
-    /// not known.
+    /// The newest time its data can be restored to: the end of its log when any time can, else the
+    /// newest backup. Absent when it cannot be restored, or that is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restorable_to: Option<Timestamp>,
     /// Any time from this one to `restorable_to` can be restored; absent when only the times of
@@ -165,8 +166,11 @@ pub fn missed(
     (now.duration_since(second) > LATE_AFTER).then_some(first)
 }
 
-/// When every schedule in `times` stopped, from the newest of `runs`.
-fn all_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
+/// When the first of the schedules in `times` stopped, from the newest of `runs`.
+///
+/// A run does not say which schedule took it. After the newest one, a schedule that missed two of
+/// its times has stopped, whatever the others do.
+fn any_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp> {
     let newest = runs
         .iter()
         .filter(|r| r.error.is_none())
@@ -174,9 +178,7 @@ fn all_missed(runs: &[Run], times: &[Time], now: Timestamp) -> Option<Timestamp>
         .max()?;
     times
         .iter()
-        .map(|time| missed(newest, now, |after| time.next_after(after)))
-        .collect::<Option<Vec<_>>>()?
-        .into_iter()
+        .filter_map(|time| missed(newest, now, |after| time.next_after(after)))
         .min()
 }
 
@@ -239,10 +241,11 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         .iter()
         .filter(|s| !s.paused && s.error.is_none())
         .collect();
-    let times: Option<Vec<Time>> = active.iter().map(|s| Time::of_cron(&s.cron)).collect();
-    let missed = times
-        .as_deref()
-        .and_then(|times| all_missed(&backups.runs, times, now));
+    let times: Vec<Time> = active
+        .iter()
+        .filter_map(|s| Time::of_cron(&s.cron))
+        .collect();
+    let missed = any_missed(&backups.runs, &times, now);
     let in_use = backups.store.as_ref().is_some_and(|s| s.in_use);
     let archive = backups.archive_failure.as_ref().filter(|_| in_use);
     let broken = finished.filter(|r| failed(r));
@@ -275,7 +278,7 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     };
     Standing {
         state,
-        restorable_to: window.map(|(_, to)| to).max(newest),
+        restorable_to: window.map(|(_, to)| to).or(newest),
         any_time_from: window.map(|(from, _)| from),
         any_time_location_unknown,
         next_at: active
@@ -412,6 +415,29 @@ mod tests {
     }
 
     #[test]
+    fn a_daily_schedule_that_stopped_fails_while_a_weekly_one_still_runs() {
+        // 2026-10-26 is a Monday; the weekly one runs on Fridays.
+        let mut db = database(
+            MYSQL,
+            vec![run("weekly", Outcome::Succeeded, "2026-10-23T04:00:00Z")],
+        );
+        let daily = db.backups.schedules[0].clone();
+        db.backups.schedules.push(Schedule {
+            cron: "0 4 * * 5".to_owned(),
+            ..daily
+        });
+        let found = of(&db);
+        assert_eq!(found.state, BackupState::Failing);
+        assert_eq!(found.failing_since, Some(at("2026-10-24T03:00:00Z")));
+
+        // A daily backup has run since.
+        db.backups
+            .runs
+            .insert(0, run("daily", Outcome::Succeeded, "2026-10-26T03:00:00Z"));
+        assert_eq!(of(&db).state, BackupState::Ok);
+    }
+
+    #[test]
     fn an_archived_log_restores_to_now_and_to_the_failure_once_archiving_fails() {
         let mut db = database(
             POSTGRES,
@@ -438,6 +464,12 @@ mod tests {
         assert_eq!(failing.state, BackupState::Failing);
         assert_eq!(failing.restorable_to, Some(at("2026-10-26T01:53:00Z")));
         assert_eq!(failing.failing_since, Some(since));
+
+        // A later backup does not make the time between the log's end and it restorable.
+        db.backups
+            .runs
+            .insert(0, run("b", Outcome::Succeeded, "2026-10-26T03:00:00Z"));
+        assert_eq!(of(&db).restorable_to, Some(at("2026-10-26T01:53:00Z")));
     }
 
     #[test]
