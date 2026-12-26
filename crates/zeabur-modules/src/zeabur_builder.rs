@@ -349,6 +349,15 @@ pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
     ))
 }
 
+/// Whether an AI agent does the builder's work.
+#[must_use]
+pub fn is_agent(builder: &zeabur_kube::DynamicObject) -> bool {
+    builder
+        .data
+        .pointer("/spec/type")
+        .is_some_and(|kind| kind == "agent")
+}
+
 /// Read only the fields shared by Builder 0.3 and 0.4. The latter has no planner image.
 ///
 /// # Errors

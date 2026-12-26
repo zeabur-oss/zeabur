@@ -13,7 +13,7 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_SERVICE, never_a_project};
@@ -132,6 +132,7 @@ pub enum MissingCredential {
     ServiceAccount,
 }
 
+#[expect(clippy::large_enum_variant, reason = "one per project for one request")]
 enum ProjectCredential {
     ZeaburSecret(Result<Option<ObjectMeta>, ()>),
     External(AiState),
@@ -202,16 +203,18 @@ async fn read(cluster: &dyn Cluster) -> Result<Current, ApiError> {
     let managed_by = builder.as_ref().and_then(|o| detect_tool(&o.metadata));
     let agent = builder
         .as_ref()
-        .filter(|o| o.data["spec"]["type"] == AGENT)
+        .filter(|o| zeabur_builder::is_agent(o))
         .map(zeabur_builder::read_agent)
         .transpose()
         .map_err(|e| read_problem(e, "AI builder", CLUSTER_BUILDERS.resource().listed_in(None)))?;
     let model = builder
         .as_ref()
         .and_then(|o| o.data.pointer("/spec/agent/model"));
-    let base_url = model.and_then(|m| m["baseUrl"].as_str()).map(str::to_owned);
+    let base_url = model
+        .and_then(|m| m.get("baseUrl")?.as_str())
+        .map(str::to_owned);
     let sign_in = model
-        .and_then(|m| m["auth"]["type"].as_str())
+        .and_then(|m| m.pointer("/auth/type")?.as_str())
         .map(str::to_owned);
     let editable = installed == Some(true)
         && error.is_none()
@@ -262,7 +265,7 @@ async fn one(
         .map_err(|_error| ())
 }
 
-fn presence(object: &Result<Option<ObjectMeta>, ()>) -> AiState {
+const fn presence(object: &Result<Option<ObjectMeta>, ()>) -> AiState {
     match object {
         Ok(Some(_)) => AiState::On,
         Ok(None) => AiState::Off,
@@ -367,7 +370,7 @@ pub(crate) async fn project(
                 )
                 .await
             }
-            _ => false,
+            ProjectCredential::ZeaburSecret(_) | ProjectCredential::External(_) => false,
         };
     Ok(Json(ProjectAiBuilder {
         state,
@@ -542,7 +545,7 @@ impl AiIssue {
     }
 }
 
-fn localized(lang: Lang, [en, tw, cn]: [&'static str; 3]) -> &'static str {
+const fn localized(lang: Lang, [en, tw, cn]: [&'static str; 3]) -> &'static str {
     match lang {
         Lang::En => en,
         Lang::ZhTw => tw,
@@ -650,9 +653,16 @@ fn builder_write(
             ],
         ));
     }
-    let old = existing.map(|o| &o.data["spec"]["agent"]["model"]);
+    let before = existing.map(|o| {
+        let model = o.data.pointer("/spec/agent/model");
+        model
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default()
+    });
+    let text = |field: &str| before.as_ref()?.get(field)?.as_str();
     let changed =
-        old.is_some_and(|m| m["provider"] != *provider || m["baseUrl"].as_str() != address);
+        before.is_some() && (text("provider") != Some(provider) || text("baseUrl") != address);
     let external = current.settings.external().is_some();
     let keep = external && !use_api_key;
     let adding = projects.iter().any(|name| {
@@ -695,12 +705,10 @@ fn builder_write(
     // A failed rotation must never send a previous provider's key to the new address.
     let slot = if !changed
         && !external
-        && let Some(old) = old
+        && let Some(before) = &before
     {
-        old["auth"]["apiKey"]["key"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned()
+        let auth = before.get("auth").and_then(|a| a.pointer("/apiKey/key"));
+        auth.and_then(Value::as_str).unwrap_or_default().to_owned()
     } else {
         format!(
             "api-{}",
@@ -710,36 +718,39 @@ fn builder_write(
             )))
         )
     };
-    let mut desired = json!({"provider":provider, "model":model});
+    let mut desired = Map::from_iter([
+        ("provider".to_owned(), json!(provider)),
+        ("model".to_owned(), json!(model)),
+    ]);
     if let Some(url) = address {
-        desired["baseUrl"] = json!(url);
+        desired.insert("baseUrl".to_owned(), json!(url));
     }
     if !keep {
-        desired["auth"] = json!({"type":"apiKey","apiKey":{"name":SECRET,"key":slot}});
+        let auth = json!({"type":"apiKey","apiKey":{"name":SECRET,"key":slot}});
+        desired.insert("auth".to_owned(), auth);
     }
-    let write = if let Some(o) = existing {
-        let before = &o.data["spec"]["agent"]["model"];
+    let write = if let (Some(o), Some(mut shown)) = (existing, before) {
         let mut ops = Vec::new();
         for field in ["provider", "model", "baseUrl", "auth"] {
-            if field == "auth" && keep || before[field] == desired[field] {
+            let value = desired.get(field);
+            if field == "auth" && keep || shown.get(field) == value {
                 continue;
             }
             let path = format!("/spec/agent/model/{field}");
-            ops.push(if desired[field].is_null() {
-                json!({"op":"remove","path":path})
-            } else {
-                json!({"op":"add","path":path,"value":desired[field]})
-            });
+            ops.push(value.map_or_else(
+                || json!({"op":"remove","path":path}),
+                |value| json!({"op":"add","path":path,"value":value}),
+            ));
         }
-        let mut shown = json!({"provider":before["provider"], "model":before["model"],"auth":{"type":before["auth"]["type"]}});
-        if !before["baseUrl"].is_null() {
-            shown["baseUrl"] = before["baseUrl"].clone();
+        shown.retain(|field, _| ["provider", "model", "baseUrl", "auth"].contains(&field.as_str()));
+        // Another way to sign in is shown by its type only.
+        if external && let Some(auth) = shown.get_mut("auth") {
+            *auth = json!({"type":auth.get("type")});
         }
-        if keep {
-            desired["auth"] = shown["auth"].clone();
-        } else if !external {
-            shown["auth"] = before["auth"].clone();
+        if keep && let Some(auth) = shown.get("auth") {
+            desired.insert("auth".to_owned(), auth.clone());
         }
+        let (shown, desired) = (Value::Object(shown), Value::Object(desired));
         (!ops.is_empty()).then(|| {
             ClusterWrite::new(
                 target,
@@ -797,7 +808,7 @@ async fn affected(
     let mut images = BTreeSet::new();
     for build in builds
         .iter()
-        .filter(|b| b.data["spec"]["builderRef"] == AGENT)
+        .filter(|b| b.data.pointer("/spec/builderRef").and_then(Value::as_str) == Some(AGENT))
     {
         if let Some(name) = build
             .metadata
@@ -884,7 +895,7 @@ async fn review(
         AiBuilderRequest::Set {
             use_api_key: false, ..
         } => settings.external(),
-        _ => None,
+        AiBuilderRequest::Set { .. } | AiBuilderRequest::Remove => None,
     };
     let credentials = projects(cluster, external).await?;
     let wanted = match request {
@@ -1071,7 +1082,12 @@ async fn send(
                         .find(|op| op["op"] == "add" && op["path"] == "/stringData")
                 })
                 .and_then(|op| op.get_mut("value")),
-            _ => None,
+            WriteBody::CreateAs { .. }
+            | WriteBody::MergePatch(_)
+            | WriteBody::Apply(_)
+            | WriteBody::ApplyAs { .. }
+            | WriteBody::EphemeralContainers(_)
+            | WriteBody::Delete(_) => None,
         }
         .ok_or(AiIssue::WriteFailed)?;
         *data = json!({slot:key});
@@ -1117,7 +1133,7 @@ async fn save_project(
     let verb = match row.change {
         AiChange::Enable => "create",
         AiChange::Disable => "delete",
-        _ => "patch",
+        AiChange::Replace | AiChange::KeepOn | AiChange::KeepOff | AiChange::Unknown => "patch",
     };
     let right = Denied::new(
         verb,
@@ -1177,7 +1193,7 @@ pub(crate) async fn apply(
     let mut builder_problem = None;
     let credential = match &input.request {
         AiBuilderRequest::Set { key: Some(key), .. } => slot.as_deref().map(|s| (s, key.as_str())),
-        _ => None,
+        AiBuilderRequest::Set { .. } | AiBuilderRequest::Remove => None,
     };
     let mut writes: BTreeMap<_, _> = plan
         .writes

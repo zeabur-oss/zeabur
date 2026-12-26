@@ -500,7 +500,7 @@ async fn read(
                 .iter()
                 .find(|o| {
                     o.metadata.name.as_deref() == Some(zeabur_builder::AGENT)
-                        && o.data["spec"]["type"] == "agent"
+                        && zeabur_builder::is_agent(o)
                 })
                 .map(zeabur_builder::read_agent)
                 .transpose()?,
