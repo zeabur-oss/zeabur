@@ -545,7 +545,7 @@ mod tests {
         let named = Input {
             reads: &Reads {
                 namespace: Some(&after),
-                ..input.reads
+                ..*input.reads
             },
             ..input
         };
@@ -568,7 +568,7 @@ mod tests {
         let theirs = Input {
             reads: &Reads {
                 namespace: Some(&zeaburs),
-                ..input.reads
+                ..*input.reads
             },
             ..input
         };
