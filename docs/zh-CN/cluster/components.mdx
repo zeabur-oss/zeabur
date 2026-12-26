@@ -187,8 +187,6 @@ spec:
 
 如果有访客打不开你的网站，可能是被 CrowdSec 封禁了。请到**集群** → **安全**，**拦截攻击**会列出封禁中的地址、封禁原因和解除时间，封禁功能不正常时也会说明。
 
-如果 CrowdSec 无法解析访问日志，请将 Traefik chart 的 `accessLog.format` 设为 `json`。
-
 点击地址旁的“解除封禁”，再选择多久之内不要再封禁它。访客一分钟内就能连上。
 
 Zeabur OSS 会用你的账号，在 CrowdSec 的 Pod 里运行它的 `cscli` 命令来读取和修改名单，所以你需要在 CrowdSec 的命名空间 `create` `pods/exec` 的权限。
@@ -231,6 +229,10 @@ Zeabur 开源版从 `https://oss-catalog.zeabur.com/v3/` 下载 Zeabur Catalog�
 ## 常见失败
 
 - 组件页显示权限不足：将页面列出的缺失权限交给集群管理员。
+
+### 让 CrowdSec 能解析访问日志
+
+CrowdSec 从 Traefik 的访问日志中发现攻击，日志必须是 JSON 格式。请把 Traefik chart 的 `accessLog.format` 设为 `json`。如果 Traefik 是用 Zeabur OSS 安装的，请看[修改组件的设置值](#修改组件的设置值)；如果是 K3s 或 RKE2 内置的，请看[修改内置组件的设置](#修改内置组件的设置)。
 
 ### 排查安装问题
 

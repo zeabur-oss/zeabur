@@ -187,8 +187,6 @@ To undo this setting, remove its lines from `valuesContent` in the file and save
 
 If a visitor can't open your site, CrowdSec may have blocked them. Open **Cluster** → **Security**. **Block attacks** lists the blocked addresses with the reason and when each block ends, and says so when blocking doesn't work.
 
-If CrowdSec can't understand the access log, set `accessLog.format` to `json` in Traefik's chart values.
-
 Click **Unblock** beside the address, and choose how long CrowdSec should leave it alone. The visitor gets through within a minute.
 
 Zeabur OSS reads and changes the list by running CrowdSec's own `cscli` in its Pods with your account. You need the right to `create` `pods/exec` in CrowdSec's namespace.
@@ -231,6 +229,10 @@ The URL must start with `https://`. The catalog only says which charts and image
 ## Common failures
 
 - The components page reports insufficient permissions: Give the cluster administrator the list of missing permissions shown on the page.
+
+### Make the access log readable for CrowdSec
+
+CrowdSec finds attacks in Traefik's access log and can only read it as JSON. Set `accessLog.format` to `json` in the values of Traefik's chart. If Zeabur OSS installed Traefik, follow [Change a component's values](#change-a-components-values). If K3s or RKE2 installed it, follow [Change settings of built-in components](#change-settings-of-built-in-components).
 
 ### Troubleshoot an installation
 

@@ -187,8 +187,6 @@ spec:
 
 如果有訪客打不開你的網站，可能是被 CrowdSec 封鎖了。請到**叢集** → **安全**，**阻擋攻擊**會列出封鎖中的位址、封鎖原因和解除時間，封鎖功能不正常時也會說明。
 
-如果 CrowdSec 無法解析存取日誌，請將 Traefik chart 的 `accessLog.format` 設為 `json`。
-
 點位址旁的「解除封鎖」，再選擇多久之內不要再封鎖它。訪客一分鐘內就能連上。
 
 Zeabur OSS 會用你的帳號，在 CrowdSec 的 Pod 裡執行它的 `cscli` 指令來讀取和修改名單，所以你需要在 CrowdSec 的命名空間 `create` `pods/exec` 的權限。
@@ -231,6 +229,10 @@ Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面�
 ## 常見失敗
 
 - 元件頁顯示權限不足：把畫面列出的缺少權限交給叢集管理員。
+
+### 讓 CrowdSec 能解析存取日誌
+
+CrowdSec 從 Traefik 的存取日誌找出攻擊，日誌必須是 JSON 格式。請把 Traefik chart 的 `accessLog.format` 設為 `json`。Traefik 如果是用 Zeabur 開源版安裝的，請看[修改元件的設定值](#修改元件的設定值)；如果是 K3s 或 RKE2 內建的，請看[修改內建元件的設定](#修改內建元件的設定)。
 
 ### 排查安裝問題
 

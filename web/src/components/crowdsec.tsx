@@ -8,6 +8,7 @@ import { isStatus, isUnread, type Schemas } from "@/api/client"
 import { crowdSecQuery, queryClient } from "@/api/queries"
 import { allowAddress } from "@/api/zeabur"
 import { useOpenComponent } from "@/components/component-installs"
+import { DocsLink } from "@/components/docs-link"
 import { EmptyLine, NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -106,7 +107,7 @@ function StandingRow({
       health={health}
       title={t(`crowdsec.${standing}`)}
       action={
-        waiting.includes(standing) ? null : (
+        waiting.includes(standing) || standing === "notUnderstood" ? null : (
           <Button variant="outline" size="sm" onClick={() => open("crowdsec")}>
             {t("crowdsec.open")}
           </Button>
@@ -114,6 +115,11 @@ function StandingRow({
       }
     >
       <p className="text-pretty text-secondary">{why}</p>
+      {standing === "notUnderstood" ? (
+        <DocsLink page="cluster/components" anchor={t("crowdsec.notUnderstood.docsAnchor")}>
+          {t("crowdsec.notUnderstood.docs")}
+        </DocsLink>
+      ) : null}
     </Entry>
   )
 }

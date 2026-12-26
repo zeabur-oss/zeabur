@@ -1890,6 +1890,8 @@ export const zhTW: Messages = {
   "crowdsec.notUnderstood": "CrowdSec 無法解析 Traefik 的存取日誌",
   "crowdsec.notUnderstood.why": (n) =>
     `CrowdSec 讀了 ${n} 行，但都無法解析，所以不會發現新的攻擊。將 Traefik 存取日誌的格式改為 JSON。`,
+  "crowdsec.notUnderstood.docs": "如何修改日誌格式",
+  "crowdsec.notUnderstood.docsAnchor": "讓-crowdsec-能解析存取日誌",
   "crowdsec.notBlocking": "新的封鎖不會生效",
   "crowdsec.notBlocking.why": "Traefik 沒有設定要向 CrowdSec 取得封鎖名單。",
   "crowdsec.notBlocking.since": (ago) =>
