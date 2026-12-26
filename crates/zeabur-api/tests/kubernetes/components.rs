@@ -66,6 +66,23 @@ async fn call(app: &Router, verb: &str, request: &Value) -> (StatusCode, Value) 
     .await
 }
 
+/// The version of each release's settings that the plan shows.
+fn settings_versions(plan: &Value) -> Value {
+    plan["releases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let component = r["component"].as_str().unwrap();
+            let release = r["release"].as_str().unwrap();
+            (
+                format!("{component}/{release}"),
+                r["settingsVersion"].clone(),
+            )
+        })
+        .collect()
+}
+
 /// Applies the plan until it is done; any failed step fails the test.
 async fn apply_all(app: &Router, action: &str) -> Value {
     let request = json!({"action": action});
@@ -86,6 +103,7 @@ async fn apply_all(app: &Router, action: &str) -> Value {
                 "action": action,
                 "catalogVersion": plan["catalogVersion"],
                 "step": {"id": next["id"], "writes": next["writes"]},
+                "settingsVersions": settings_versions(&plan),
             });
             let (status, applied) = call(app, "apply", &apply).await;
             assert_eq!(status, StatusCode::OK, "{applied}");

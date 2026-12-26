@@ -93,3 +93,16 @@ function placed(node: unknown, path: string[], value: unknown): unknown {
   const { [key]: _, ...others } = map
   return Object.keys(others).length > 0 ? others : undefined
 }
+
+/** Lists are one Helm value. Deleting a map only clears the keys the editor saw. */
+export function differences(before: unknown, after: unknown, path: string[] = []): string[][] {
+  if (before === after) return []
+  if ((before === undefined || isLayer(before)) && (after === undefined || isLayer(after))) {
+    const keys = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])
+    if (keys.size)
+      return [...keys].flatMap((key) =>
+        differences(childOf(before, key), childOf(after, key), [...path, key]),
+      )
+  }
+  return JSON.stringify(before) === JSON.stringify(after) ? [] : [path]
+}

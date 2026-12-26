@@ -2064,6 +2064,9 @@ export const en = {
     `Changed by ${manager}, in ${object}`,
   "components.conflictOptional":
     "Updating applies the Zeabur OSS settings. The component keeps working without the update.",
+  "components.keepChanges": "Review with my changes",
+  "components.notSaved": "Nothing was saved. Your changes are still here.",
+  "components.yourValue": "Your value",
   "components.conflictNow": "Now",
   "components.conflictZeabur": "After",
   "components.conflictController": (managers: string) =>
@@ -5921,6 +5924,8 @@ export const en = {
     p.name
       ? `The request about ${p.name} conflicts with how things are now.`
       : "This conflicts with how things are now.",
+  "sentence.problem.summary.componentSettingsChanged": () =>
+    "The settings changed while you were editing.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.replaced": (p: P) =>

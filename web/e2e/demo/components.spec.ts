@@ -322,3 +322,71 @@ test("a chart's own setting has a field, and the field and the YAML edit one val
   await drawer.getByRole("button", { name: "Apply", exact: true }).click()
   await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled()
 })
+
+test("a stale drawer shows both copy counts and keeps the typed one for review", async ({
+  page,
+}) => {
+  const path = "/api/v1/cluster/components/longhorn"
+  await page.goto("/cluster/components?component=longhorn")
+  const drawer = page.getByRole("dialog", { name: "Longhorn" })
+  const copies = drawer.getByRole("textbox", { name: "Copies of each volume" })
+  await expect(copies).toHaveValue("1")
+  await copies.fill("2")
+
+  const first = await installPlan(page, "longhorn")
+  const other = {
+    action: "install",
+    values: {
+      longhorn: {
+        releases: {
+          longhorn: {
+            defaultSettings: { defaultReplicaCount: 3 },
+            persistence: { defaultClass: true },
+          },
+        },
+      },
+    },
+    settingsVersions: Object.fromEntries(
+      first.releases.map((r) => [`${r.component}/${r.release}`, r.settingsVersion]),
+    ),
+  }
+  const reviewed = await page.request.post(`${path}/plan`, { data: other })
+  expect(reviewed.ok()).toBe(true)
+  const plan = (await reviewed.json()) as Plan
+  const saved = await page.request.post(`${path}/apply`, {
+    data: {
+      ...other,
+      catalogVersion: plan.catalogVersion,
+      step: plan.steps.find((s) => s.id === plan.next),
+    },
+  })
+  expect(saved.ok()).toBe(true)
+  await drawer.getByRole("button", { name: "Install", exact: true }).click()
+  await expect(drawer).toContainText("The settings changed while you were editing.")
+  await expect(drawer).toContainText("Nothing was saved. Your changes are still here.")
+  await expect(copies).toHaveValue("2")
+  // The default class changed too, but not in this drawer.
+  await expect(drawer.getByRole("term").filter({ hasText: /^(Now|Your value)$/ })).toHaveText([
+    "Now",
+    "Your value",
+    "Now",
+  ])
+  for (const [i, value] of ["3", "2", "On"].entries())
+    await expect(drawer.getByRole("definition").nth(i)).toHaveText(value)
+  const review = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`${path}/plan`) && response.request().postDataJSON().values,
+  )
+  await drawer.getByRole("button", { name: "Review with my changes" }).click()
+  const checked = await review
+  expect(checked.ok()).toBe(true)
+  expect(checked.request().postDataJSON().values.longhorn.releases.longhorn).toEqual({
+    defaultSettings: { defaultReplicaCount: 2 },
+    persistence: { defaultClass: true },
+  })
+  await expect(copies).toHaveValue("2")
+  const latest = await installPlan(page, "longhorn")
+  expect(latest.releases.find((r) => r.release === "longhorn")?.layer).toMatchObject({
+    defaultSettings: { defaultReplicaCount: 3 },
+  })
+})

@@ -157,6 +157,7 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
         let request = ComponentRequest {
             action: ComponentAction::Install,
             values: BTreeMap::new(),
+            settings_versions: BTreeMap::new(),
             take_over: Vec::new(),
         };
         let plan: ComponentPlan = api.post(&plan_path, &request).await.map_err(describe)?;
@@ -173,8 +174,16 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
             Progress::Waiting(_) => {}
         }
         if let Some(step) = plan.reviewed_next() {
+            let settings_versions = plan
+                .releases
+                .into_iter()
+                .map(|r| (format!("{}/{}", r.component, r.release), r.settings_version))
+                .collect();
             let request = ComponentStepRequest {
-                request,
+                request: ComponentRequest {
+                    settings_versions,
+                    ..request
+                },
                 catalog_version: plan.catalog_version,
                 step,
             };

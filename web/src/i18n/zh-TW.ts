@@ -1886,6 +1886,9 @@ export const zhTW: Messages = {
   "components.conflicts": (n) => `有 ${n} 項設定曾用其他工具修改`,
   "components.conflictOwner": (manager, object) => `由 ${manager} 變更，在 ${object}`,
   "components.conflictOptional": "更新會套用 Zeabur 開源版的設定。不更新也能繼續使用。",
+  "components.keepChanges": "保留我的修改並重新檢查",
+  "components.notSaved": "還沒儲存，你的修改都還在。",
+  "components.yourValue": "你改的值",
   "components.conflictNow": "目前的值",
   "components.conflictZeabur": "變更後的值",
   "components.conflictController": (managers) => `${managers} 會再改回原本的值`,
@@ -5353,6 +5356,7 @@ export const zhTW: Messages = {
   "sentence.problem.summary.log-unavailable": () => "無法讀取這份日誌。",
   "sentence.problem.summary.conflict": (p) =>
     p.name ? `這項要求和 ${p.name} 目前的狀態衝突。` : "這項要求和目前的狀態衝突。",
+  "sentence.problem.summary.componentSettingsChanged": () => "編輯時有人改了設定。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你檢查之後又有變更。` : "這個物件在你檢查之後又有變更。",
   "sentence.problem.summary.replaced": (p) =>

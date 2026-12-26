@@ -6736,6 +6736,20 @@ export type ValuesSchema = {
 }
 
 /**
+ * The object holding a release's settings, as read by the engine.
+ */
+export type SettingsVersion = {
+  /** Only the settings, independent of status and other metadata. */
+  digest: string
+  /** The precondition for the write. */
+  resourceVersion: string
+  /** Identifies this object even if another takes its name. */
+  uid: string
+}
+
+export type ReleaseVersion = SettingsVersion | null
+
+/**
  * The catalog's values, which the layer goes over.
  */
 export type ComponentReleaseCatalog = { [key: string]: unknown }
@@ -6777,6 +6791,8 @@ export type ComponentRelease = {
    * inline release one property per input.
    */
   schema: ValuesSchema
+  /** The object holding the current settings, or null if it does not exist. */
+  settingsVersion: ReleaseVersion
   /** The plan writes the layer. */
   write: boolean
 }
@@ -7052,6 +7068,12 @@ export type ComponentHealthList = {
 }
 
 /**
+ * By `component/release`, null when absent. Required for each layer sent to plan and
+ * every release reviewed for an install step.
+ */
+export type ComponentRequestSettingsVersions = { [key: string]: ReleaseVersion }
+
+/**
  * The person's layer of each release, by release name: for a chart release, Helm values
  * that helm-controller merges over the catalog's; for an inline release, the value of each
  * input by name. A release given here replaces the layer on the cluster; a release left out
@@ -7092,6 +7114,11 @@ export type ComponentRequestValues = { [key: string]: Settings }
 export type ComponentRequest = {
   /** Install or remove. */
   action: ComponentAction
+  /**
+   * By `component/release`, null when absent. Required for each layer sent to plan and
+   * every release reviewed for an install step.
+   */
+  settingsVersions?: ComponentRequestSettingsVersions
   /**
    * The fields Zeabur takes over from other field managers, by object: a write whose
    * `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
@@ -17519,7 +17546,7 @@ export const getApplyComponentUrl = (id: string) => {
 /**
  * @summary Writes the step the request names, dry run first, and answers with each object written and the
 plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
-read another catalog release than the plan's, or the step has a write the review did not list;
+read another catalog release, settings changed, or the step has a write the review did not list;
 `422` while a required Secret key has no value or a release's values fail its schema.
  */
 export const applyComponent = async (
@@ -17540,10 +17567,10 @@ export const getPlanComponentUrl = (id: string) => {
 /**
  * @summary What installing or removing component `id` writes, and how far each step has come; writes
 nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
-read the catalog; `409` when the component was installed by someone else, or another
-component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
-without a value is `missing` in the plan, and values that fail a release's schema are its
-`problems`.
+read the catalog; `409` when settings changed, the component was installed by someone else, or
+another component needs it; `422` when Zeabur cannot install it on this cluster. A required
+Secret key without a value is `missing` in the plan, and values that fail a release's schema are
+its `problems`.
  */
 export const planComponent = async (
   id: string,
