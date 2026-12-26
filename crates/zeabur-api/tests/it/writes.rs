@@ -187,13 +187,13 @@ mod tests {
                     .spec
                     .as_ref()
                     .unwrap();
-                assert!(spec.volumes.as_deref().unwrap_or_default().is_empty());
-                assert!(
+                assert_eq!(spec.volumes.as_deref().unwrap_or_default(), []);
+                assert_eq!(
                     spec.containers[0]
                         .volume_mounts
                         .as_deref()
-                        .unwrap_or_default()
-                        .is_empty()
+                        .unwrap_or_default(),
+                    []
                 );
             })
             .unwrap();
@@ -221,7 +221,7 @@ mod tests {
                     json!({"metadata":{"name":name,"namespace":"shop"},"data":{"file":"mine"}}),
                 )
                 .unwrap(),
-            )
+            );
         });
         let (status, answer) = post(app, uri, &body).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
