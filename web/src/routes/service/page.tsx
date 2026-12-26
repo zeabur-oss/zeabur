@@ -333,7 +333,15 @@ function ServiceView({
         />
       </div>
     ),
-    files: () => <FilesTab project={project} service={service} at={at} onGo={openFiles} />,
+    files: () => (
+      <FilesTab
+        project={project}
+        service={service}
+        refused={refusedAmong(unreadable, ["pods"])}
+        at={at}
+        onGo={openFiles}
+      />
+    ),
     settings: () => (
       <SettingsTab
         project={project}

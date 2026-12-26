@@ -12,7 +12,7 @@ use super::crd::{
 };
 use crate::backups::Location;
 use crate::database_backups::{Names, Target};
-use crate::database_restore::Start;
+use crate::database_restore::{Start, StoredBackup};
 use crate::databases::Database;
 use crate::merge_patch::{Json, Object, SizeEdit, set};
 
@@ -318,7 +318,7 @@ pub fn restore(
                 .unwrap_or_else(|| "app".to_owned()),
             owner: app.map_or_else(|| "app".to_owned(), |a| a.username.clone()),
             target: match start {
-                Start::Backup(id) => RecoveryTarget::Backup {
+                Start::Backup(StoredBackup { from: id, .. }) => RecoveryTarget::Backup {
                     backup_id: id.clone(),
                     target_immediate: true,
                 },

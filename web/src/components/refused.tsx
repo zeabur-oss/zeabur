@@ -241,6 +241,9 @@ export function refusedElsewhere(
   return refusals(errors).filter((e) => !placed.includes(resourceOf(e)))
 }
 
+export const resourceName = (error: Schemas.Status) =>
+  resourceNames[resourceOf(error)] ?? resourceOf(error)
+
 export function RefusedKinds({
   errors,
   line,
@@ -251,7 +254,7 @@ export function RefusedKinds({
   const t = useT()
   const refused = refusals(errors)
   if (refused.length === 0) return null
-  const names = refused.map((e) => resourceNames[resourceOf(e)] ?? resourceOf(e))
+  const names = refused.map(resourceName)
   return (
     <Refused
       refusal="unreadable"
