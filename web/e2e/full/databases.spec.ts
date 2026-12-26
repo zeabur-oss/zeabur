@@ -4,7 +4,7 @@ import { promisify } from "node:util"
 import type { Page } from "@playwright/test"
 
 import type { ObjectList, ProjectDatabases, ProjectDocument } from "../../src/api/zeabur.ts"
-import { expect, pageBar, test } from "../fixtures.ts"
+import { expect, openMore, pageBar, test } from "../fixtures.ts"
 import { deployForm, invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 
 // Databases by role: a Developer creates a database, backs it up to S3 and restores the backup into
@@ -335,11 +335,11 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     })
 
     await test.step(`the Developer reads ${db.name} as YAML and has a terminal`, async () => {
-      await developer.locator("main header").first().getByRole("button", { name: "More" }).click()
-      await expect(developer.getByRole("menuitem", { name: "Terminal", exact: true })).toBeEnabled()
-      await developer.keyboard.press("Escape")
       await developer.getByRole("tab", { name: "Logs" }).click()
-      await expect(developer.getByRole("tabpanel", { name: "Logs" })).toBeVisible()
+      const logs = developer.getByRole("tabpanel", { name: "Logs" })
+      await logs.getByRole("button", { name: "Log options" }).click()
+      await expect(developer.getByRole("menuitem", { name: "Open terminal" })).toBeEnabled()
+      await developer.keyboard.press("Escape")
       await developer.getByRole("tab", { name: "Settings" }).click()
       await expect(developer.locator("main")).toContainText("kubectl exec")
       await developer.getByRole("link", { name: "Open YAML" }).click()
@@ -436,11 +436,9 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(viewer.getByRole("tabpanel", { name: "Connection" })).toContainText(
         "Only the Developer role and above can see it.",
       )
-      await viewer.locator("main header").first().getByRole("button", { name: "More" }).click()
-      // A closed item has the reason in its name.
-      await expect(
-        viewer.getByRole("menuitem", { name: /^Terminal.*don't have permission/ }),
-      ).toBeDisabled()
+      await openMore(viewer)
+      await expect(viewer.getByRole("menuitem", { name: "YAML" })).toBeVisible()
+      await expect(viewer.getByRole("menuitem", { name: /Terminal|Delete|Rename/ })).toHaveCount(0)
       await viewer.keyboard.press("Escape")
       await viewer.getByRole("tab", { name: "Backups" }).click()
       const backups = viewer.getByRole("region", { name: "Backups" })
