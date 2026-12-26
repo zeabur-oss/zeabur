@@ -262,6 +262,14 @@ test("someone who may only view the project sees why it is closed", async ({ pag
   await page.goto(create)
   await expect(page.getByRole("main")).toContainText("You can't add services to shop")
   await expect(search(page)).toHaveCount(0)
+  await page.goto("/projects/shop/objects")
+  const add = main(page).getByRole("link", { name: "Create", exact: true })
+  const kinds = main(page).getByRole("link", { name: "See all objects by kind" })
+  await expect(kinds).toBeVisible()
+  await expect(add).toBeHidden()
+  await kinds.click()
+  await expect(main(page).getByRole("heading", { name: "All objects" })).toBeVisible()
+  await expect(add).toBeHidden()
 })
 
 test("a new database is used by the services picked, and opens its own page", async ({ page }) => {

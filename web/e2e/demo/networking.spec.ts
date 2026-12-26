@@ -20,6 +20,7 @@ async function answer(page: Page, dns: () => Partial<Schemas.DomainCheck>) {
 }
 
 test("a domain without a record is finished from its block", async ({ page }) => {
+  await page.setViewportSize({ width: 860, height: 900 })
   let dns: Partial<Schemas.DomainCheck> = {}
   await answer(page, () => dns)
   await page.goto(url)
@@ -29,6 +30,17 @@ test("a domain without a record is finished from its block", async ({ page }) =>
   await expect(block).toContainText("Add this record at your DNS provider")
   for (const name of ["Copy name", "Copy value"])
     await expect(block.getByRole("button", { name })).toBeVisible()
+
+  const name = block.getByText(host, { exact: true })
+  await expect(name).toBeVisible()
+  expect(
+    await name.evaluate((node) => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      const rect = range.getBoundingClientRect()
+      return rect.height <= parseFloat(getComputedStyle(node).lineHeight)
+    }),
+  ).toBe(true)
 
   dns = { dns: "elsewhere", setup: "elsewhere", resolved: ["198.51.100.7"] }
   await block.getByRole("button", { name: "Check again" }).click()
@@ -149,4 +161,21 @@ test("a chosen Gateway stays when the new domain does not fit", async ({ page })
   await page.getByRole("option", { name: /Ingress/ }).click()
   await dialog.getByRole("button", { name: "Add to changes" }).click()
   await expect(dialog).toBeHidden()
+})
+
+test("a failed domain check can be retried and a missing result is inconclusive", async ({
+  page,
+}) => {
+  let failed = true
+  await page.route("**/services/deployment/web/trace", async (route) => {
+    if (failed) return route.fulfill({ status: 500, json: {} })
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), routes: [] } })
+  })
+  await page.goto(`${url}&domain=shop.example.com`)
+  const state = page.getByRole("region", { name: "Status" })
+  await expect(state).toContainText("Couldn't read the connection check", { timeout: 15000 })
+  failed = false
+  await state.getByRole("button", { name: "Check again" }).click()
+  await expect(state).toContainText("Not confirmed")
 })

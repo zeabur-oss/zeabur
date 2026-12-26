@@ -35,11 +35,10 @@ function missingOf<T>(
   read: Reading<T>,
   name: string,
   errors: (data: T) => (Schemas.Status | null | undefined)[],
+  nameOf: (error: Schemas.Status) => string = () => name,
 ): string[] {
   if (read.state !== "known") return read.state === "failed" ? [name] : []
-  return errors(read.data).flatMap((e) =>
-    e && !isNotInstalled(e) ? [resourceName(e) || name] : [],
-  )
+  return errors(read.data).flatMap((e) => (e && !isNotInstalled(e) ? [nameOf(e)] : []))
 }
 
 /** Pause also names what keeps running. A database's backup permissions do not affect that list. */
@@ -51,8 +50,11 @@ function usePause(project: string) {
   const scaling = useQuery(scalingQuery(project))
   const rules = reading(scaling)
   const missing = [
-    ...missingOf(workloads, t("projectSettings.unreadServices"), (d) =>
-      refusedAmong(d.errors, pauseKinds),
+    ...missingOf(
+      workloads,
+      t("projectSettings.unreadServices"),
+      (d) => refusedAmong(d.errors, pauseKinds),
+      (e) => resourceName(t, e),
     ),
     ...missingOf(databases, t("projectSettings.unreadDatabases"), (d) =>
       d.operators.map((o) => o.error),
@@ -70,7 +72,7 @@ function usePause(project: string) {
       ? { ...pausingOf(view.services, read.data), stores, domains: view.routes.length > 0 }
       : undefined
   return {
-    missing,
+    missing: [...new Set(missing)],
     pausing: missing.length === 0 ? pausing(rules) : undefined,
     /** A rule made since would start the services again. */
     refresh: async () => pausing(reading(await scaling.refetch())),

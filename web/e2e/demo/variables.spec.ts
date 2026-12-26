@@ -162,3 +162,23 @@ test("Disconnect keeps a password the draft reads", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Disconnect" }).click()
   expect((await plan).postDataJSON().changes[0].changes).toEqual([{ op: "remove", name: "PG_URL" }])
 })
+
+test("an unrevealed import distinguishes unknown keys from an empty secret", async ({ page }) => {
+  await page.route("**/api/v1/projects/shop", async (route) => {
+    const response = await route.fetch()
+    const project = await response.json()
+    const api = project.services.find((s: { name: string }) => s.name === "api")
+    api.containers[0].importedEnv = ["unread-values", "empty-values"].map((name, i) => ({
+      source: { kind: "Secret", name },
+      origin: { kind: "Deployment", name: "api", fieldPath: `envFrom[${i}]` },
+      readOnly: false,
+      keyCount: i === 0 ? undefined : 0,
+    }))
+    await route.fulfill({ response, json: project })
+  })
+  const panel = await open(page, "api")
+  await expect(panel.locator("#vars-secret-unread-values")).toContainText(
+    "Couldn't read the number of keys",
+  )
+  await expect(panel.locator("#vars-secret-empty-values")).toContainText("0 keys")
+})

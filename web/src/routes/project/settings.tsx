@@ -7,6 +7,7 @@ import { namespaceQuery, projectQuery } from "@/api/queries"
 import { membersQuery } from "@/api/members"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
 import { CopyButton } from "@/components/bits"
+import { useGate } from "@/components/gate"
 import { Notifications } from "@/components/notifications"
 import { useAnchor } from "@/components/part-nav"
 import { LoadingRows } from "@/components/page"
@@ -17,7 +18,7 @@ import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"
 import { isRefused, listItems, unreadError } from "@/lib/status"
 import { memberName, projectPeople } from "@/model/members"
-import { buildNumber, mayChange } from "@/model/project"
+import { buildNumber, mayAdopt, mayChange } from "@/model/project"
 import { reachOf } from "@/model/project-reach"
 import { BuildDrawer } from "@/routes/project/build-limits"
 import { ProjectDetails } from "@/routes/project/details"
@@ -72,6 +73,7 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
         <EditRow
           title={t("projectSettings.build")}
           sub={buildText(t, namespace)}
+          editable={mayAdopt(namespace)}
           asked={asked === "builds"}
         >
           {(close) => <BuildDrawer namespace={namespace} onClose={close} />}
@@ -160,9 +162,15 @@ function MembersCard({ project, data }: { project: string; data?: Schemas.Member
 function ConnectionsRow({ project, asked }: { project: string; asked: boolean }) {
   const t = useT()
   const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy
+  const gate = useGate(project, "changeNetworkPolicies")
   if (!reach) return null
   return (
-    <EditRow title={t("projectSettings.reach")} sub={reachText(t, reachOf(reach))} asked={asked}>
+    <EditRow
+      title={t("projectSettings.reach")}
+      sub={reachText(t, reachOf(reach))}
+      editable={gate.open}
+      asked={asked}
+    >
       {(close) => <ReachDrawer project={project} reach={reach} onClose={close} />}
     </EditRow>
   )
@@ -184,6 +192,7 @@ function buildText(t: Translate, { buildMemory, buildCpu }: Schemas.ProjectNames
 function EditRow({
   title,
   sub,
+  editable,
   asked = false,
   children,
 }: {
@@ -191,10 +200,12 @@ function EditRow({
   sub: string
   /** Whether the address asks for this row's drawer. */
   asked?: boolean
+  editable: boolean
   children: (close: () => void) => ReactNode
 }) {
   const t = useT()
-  const [open, setOpen] = useState(asked)
+  const [open, setOpen] = useState(asked && editable)
+  if (!editable) return <GroupRow title={title} sub={sub} />
   return (
     <GroupRow title={title} sub={sub}>
       <Button

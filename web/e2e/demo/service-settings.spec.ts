@@ -475,3 +475,33 @@ test("patch updates follow the edited version", async ({ page }) => {
   await page.getByRole("option", { name: "Patch releases only" }).click()
   await expect(settings).toContainText("2.4.x")
 })
+
+test("a manual deployment keeps its repository visible in Settings and above both build actions on a phone", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+  const service = "/projects/lab/services/Deployment/storefront"
+  const repository = "github.com/example/storefront.git"
+  await page.setViewportSize({ width: 860, height: 900 })
+  await page.goto(`${service}?tab=settings`)
+  const main = page.getByRole("main")
+  await expect(main.getByText(repository, { exact: true })).toHaveAttribute(
+    "title",
+    `https://${repository}`,
+  )
+  await expect(main).toContainText("Zeabur Builder builds this repository.")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${service}?tab=deployments`)
+  const source = main.getByText(repository, { exact: true })
+  await expect(source).toBeVisible()
+  const bottom = await source.evaluate((node) => node.getBoundingClientRect().bottom)
+  for (const name of ["Build settings", "Build again"]) {
+    const action = main.getByRole("button", { name, exact: true })
+    await expect(action).toBeVisible()
+    expect(
+      await action.evaluate((node) => node.getBoundingClientRect().top),
+    ).toBeGreaterThanOrEqual(bottom)
+  }
+})
