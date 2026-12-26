@@ -1,3 +1,4 @@
+import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import type { Page } from "@playwright/test"
 import { parse } from "yaml"
 
@@ -94,6 +95,7 @@ test("YAML opens from its row and comes back", async ({ page }) => {
   await settings.getByRole("link", { name: "Open YAML" }).click()
   await expect(page).toHaveURL(/of=apps(%2F|\/)Deployment(%2F|\/)web/)
   await expect(page.getByRole("heading", { level: 1, name: "Kubernetes objects" })).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "YAML of Deployment/web" })).toBeVisible()
   await page.goBack()
   await expect(settings.getByRole("textbox", { name: "Replicas" })).toBeVisible()
 })
@@ -124,6 +126,28 @@ test("a link to one setting opens the page there", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#security")
   await expect(page.locator("#security")).toBeInViewport()
+})
+
+test("stopping a build says whether another source can still update the service", async ({
+  page,
+}) => {
+  const path = "/api/v1/projects/blog"
+  const project = (await (await page.request.get(path)).json()) as ProjectDocument
+  const sources = project.services.find((s) => s.name === "docs")?.buildSources ?? {}
+  await page.route("**" + path, (route) => route.fulfill({ json: project }))
+  // The demo's build secret has no version to review for deletion.
+  await page.route("**" + path + "/plan", async (route) => {
+    const restart = { op: "restart", workload: { kind: "Deployment", name: "docs" } }
+    await route.fulfill({ response: await route.fetch({ postData: { changes: [restart] } }) })
+  })
+  const review = async () => {
+    await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
+    await page.getByRole("button", { name: "Stop building", exact: true }).click()
+    return page.getByRole("dialog")
+  }
+  await expect(await review()).toContainText("stops updating when you push")
+  for (const source of Object.values(sources)) source.candidates.push("nightly")
+  await expect(await review()).toContainText("Other sources push to the same image repository")
 })
 
 test("the drawer that connects a source stays open when the service gets its first Build", async ({

@@ -17,6 +17,7 @@ use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
     ConfigMap, Namespace, PersistentVolumeClaim, Pod, Secret, Service, ServiceAccount,
 };
+use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status as MetaStatus};
@@ -973,6 +974,16 @@ impl Cluster for UserClient {
             names::optional_namespace(namespace)?;
             objects::list_labelled(self.kube(), resource, namespace, &format!("{key}={value}"))
                 .await
+        })
+    }
+
+    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>> {
+        bounded(self.deadline, async move {
+            names::namespace(namespace)?;
+            let events = Api::<Event>::namespaced(self.kube().clone(), namespace)
+                .list(&ListParams::default().fields(fields))
+                .await?;
+            Ok(events.items)
         })
     }
 

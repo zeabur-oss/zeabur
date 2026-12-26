@@ -23,6 +23,25 @@ mod tests {
     use crate::common::send;
     use crate::support::TestApi;
 
+    #[tokio::test]
+    async fn both_logs_refuse_more_than_a_week_before_reading() {
+        for log in ["history", "requests"] {
+            let rec = zeabur_kube::recording::Recording::new(cluster());
+            let api = TestApi::new(&rec).router();
+            let path = format!(
+                "/api/v1/projects/shop/services/deployment/web/logs/{log}?from=2026-12-18T08:00:00Z&to=2026-12-25T08:00:00"
+            );
+            let (status, _) = send(&api, "GET", &format!("{path}Z"), None).await;
+            assert_eq!(status, StatusCode::OK);
+            let before = rec.calls();
+            assert!(before.iter().any(|call| call.starts_with("proxy_get ")));
+            let (status, problem) = send(&api, "GET", &format!("{path}.000000001Z"), None).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(problem["why"]["key"], "problem.why.log-range");
+            assert_eq!(rec.calls(), before);
+        }
+    }
+
     const TOKEN: &str = "eyJhbGciOi.token-of-dana.sig";
     const STORE: &str = "observability/vlsingle-victoria-logs:9428";
     const PATH: &str = "/api/v1/projects/shop/services/deployment/web/logs/requests";

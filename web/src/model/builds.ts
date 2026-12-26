@@ -24,13 +24,6 @@ export function registryPath(image: string) {
   return { registry: "docker.io", path: name }
 }
 
-/** A Build and its containers compare repositories with Docker Hub's defaults spelt out. */
-export function repositoryOf(image: string): string {
-  const { registry, path } = registryPath(image)
-  const prefix = registry === "docker.io" && !path.includes("/") ? "library/" : ""
-  return `${registry}/${prefix}${path.toLowerCase()}`
-}
-
 export const digestOf = (image: string) => image.match(/@(sha256:[0-9a-f]{64})$/)?.[1]
 export const tagOf = (image: string) => {
   const name = image.split("@")[0] ?? image
@@ -42,21 +35,37 @@ export const tagOf = (image: string) => {
 /** A container and the Build whose repository its image is in. */
 export interface Built {
   container: string
+  init?: boolean
   image: string
   build: Build
 }
 
-/** The service's containers that run a Build's image, by repository; init containers too. */
+/** The server resolves each container, including init containers. */
 export function builtContainers(service: Service, builds: readonly Build[]): Built[] {
   const out: Built[] = []
   for (const container of service.containers) {
     if (!container.image) continue
-    const repository = repositoryOf(container.image)
-    const build = builds.find((b) => b.repository && repositoryOf(b.repository) === repository)
-    if (build) out.push({ container: container.name, image: container.image, build })
+    const name = service.buildSources?.[container.name]?.build
+    const build = builds.find((b) => b.name === name)
+    if (build)
+      out.push({ container: container.name, init: container.init, image: container.image, build })
   }
   return out
 }
+
+/** Only the server decides which Builds can be chosen. */
+export function buildChoices(service: Service) {
+  return service.containers.flatMap(({ name }) => {
+    const source = service.buildSources?.[name]
+    return source && source.candidates.length > 1 ? [{ container: name, ...source }] : []
+  })
+}
+
+/** Whether a Build makes one of the service's images, known or still to choose. */
+export const isBuilt = (service: Service, builds: readonly Build[]) =>
+  builds.length > 0 || buildChoices(service).length > 0
+
+export type BuildChoice = ReturnType<typeof buildChoices>[number]
 
 /** The regular container a source change builds for: the one that runs the Build's image, or the
  * first when there is no Build yet. None when only init containers run the Build's image. */
@@ -92,7 +101,7 @@ const FINISHED = new Set(["Succeeded", "Failed", "Cancelled"])
 /** The branch the Build builds: what its default branch resolved to, or the ref it names. */
 export function branchOf(build: Build): string | undefined {
   const named = build.gitRef && build.gitRef !== "HEAD" ? build.gitRef : undefined
-  const name = (build.resolvedRef ?? named)?.replace(/^refs\/(heads|tags)\//, "")
+  const name = (named ?? build.resolvedRef)?.replace(/^refs\/(heads|tags)\//, "")
   return name === "HEAD" ? undefined : name
 }
 

@@ -12,7 +12,6 @@ import {
   sourceTrouble,
   phaseWeights,
   reasonKey,
-  repositoryOf,
   runsLatest,
   shortSha,
   stepKind,
@@ -46,32 +45,19 @@ const service = (images: string[]) =>
     containers: images.map((image, i) => container({ name: `c${i}`, image })),
   })
 
-describe("repositoryOf", () => {
-  test("drops the tag and digest but keeps a registry's port", () => {
-    expect(repositoryOf(`zot.zot.svc:5000/shop/web:main-1@${digest("a")}`)).toBe(
-      "zot.zot.svc:5000/shop/web",
-    )
-    expect(repositoryOf("localhost:5000/web")).toBe("localhost:5000/web")
-  })
-
-  test("spells out Docker Hub", () => {
-    expect(repositoryOf("nginx:1.27")).toBe("docker.io/library/nginx")
-    expect(repositoryOf("acme/web")).toBe("docker.io/acme/web")
-    expect(repositoryOf("index.docker.io/acme/web:1")).toBe("docker.io/acme/web")
-    expect(repositoryOf("docker.io/nginx:1")).toBe("docker.io/library/nginx")
-    expect(repositoryOf("index.docker.io/nginx:1")).toBe("docker.io/library/nginx")
-    expect(repositoryOf("registry-1.docker.io/nginx:1")).toBe("registry-1.docker.io/nginx")
-    expect(repositoryOf("Docker.io/library/nginx")).toBe("docker.io/library/nginx")
-  })
-})
-
 describe("builtContainers", () => {
-  test("matches containers whose image is in a Build's repository, whatever the tag", () => {
-    const found = builtContainers(
-      service(["zot.zot.svc:5000/shop/web:main-1-aaaaaaa", "redis:7"]),
-      [build()],
-    )
-    expect(found.map((b) => b.container)).toEqual(["c0"])
+  test("only a resolved container gets options and runs", () => {
+    const web = service(["acme/web:1", "acme/web:1"])
+    const candidates = ["main", "dev"]
+    web.buildSources = {
+      c0: { candidates, build: "dev", reason: "choice" },
+      c1: { candidates, build: null, reason: null },
+    }
+    const builds = candidates.map((name) => build({ name, repository: "acme/web" }))
+    expect(builtContainers(web, builds).map((b) => [b.container, b.build.name])).toEqual([
+      ["c0", "dev"],
+    ])
+    expect(builtContainers(web, builds.slice(0, 1))).toEqual([])
   })
 
   test("a Build with no repository yet matches nothing", () => {

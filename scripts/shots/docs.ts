@@ -723,7 +723,8 @@ test("terminal-no-shell", async ({ page, shot }) => {
 // YAML objects (docs/zh-TW/configure/objects-yaml.mdx).
 test("objects-map", async ({ page, shot }) => {
   await page.goto("/projects/shop/objects?of=apps/Deployment/api", { waitUntil: "networkidle" })
-  await expect(page.locator("main svg path").first()).toBeAttached()
+  await expect(page.locator(".cm-content")).toBeVisible()
+  await expect(page.locator("main footer")).toContainText("spec.")
   await shot({ clip: "main" })
 })
 test("objects-edit", async ({ page, shot }) => {
@@ -736,7 +737,7 @@ test("objects-edit", async ({ page, shot }) => {
   await page.keyboard.press("Enter")
   await page.keyboard.type("minReadySecond: 5")
   await page.keyboard.press("Escape")
-  await expect(page.locator(".cm-mark-fail").first()).toBeVisible()
+  await expect(page.locator("main footer")).toContainText("minReadySeconds")
   await shot({ clip: "main" })
 })
 test("objects-create", async ({ page, shot }) => {

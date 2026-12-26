@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use k8s_openapi::api::core::v1::{Namespace, Pod};
+use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
     clippy::disallowed_types,
@@ -356,6 +357,11 @@ impl<C: Cluster> Cluster for Recording<C> {
     ) -> Answer<'a, Vec<ObjectMeta>> {
         self.note(scoped("list_labelled", resource, namespace));
         self.inner.list_labelled(resource, namespace, key, value)
+    }
+
+    fn list_events<'a>(&'a self, namespace: &'a str, fields: &'a str) -> Answer<'a, Vec<Event>> {
+        self.note(format!("list_events {namespace} {fields}"));
+        self.inner.list_events(namespace, fields)
     }
 
     /// Edge: passes the port's answer on, of any kind.
