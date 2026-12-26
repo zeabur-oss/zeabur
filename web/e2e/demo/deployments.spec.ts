@@ -1,5 +1,11 @@
-import type { WorkloadReleaseList } from "../../src/api/zeabur.ts"
-import { expect, test } from "../fixtures"
+import type { Page } from "@playwright/test"
+import type {
+  ProjectBuilds,
+  ProjectDocument,
+  Service,
+  WorkloadReleaseList,
+} from "../../src/api/zeabur.ts"
+import { expect, openMore, test } from "../fixtures"
 
 test("a deployment is named by its change, and Compare lists the settings that differ", async ({
   page,
@@ -37,8 +43,125 @@ test("nothing is compared while no release is known to run", async ({ page }) =>
   await expect(rows.getByRole("button", { name: "Compare" })).toHaveCount(0)
 })
 
+const url = "/projects/analytics/services/Deployment/geoip"
+
+async function geoip(page: Page, edit: (service: Service, builds: ProjectBuilds) => void) {
+  const path = "/api/v1/projects/analytics"
+  const project = (await (await page.request.get(path)).json()) as ProjectDocument
+  const builds = (await (await page.request.get(path + "/builds")).json()) as ProjectBuilds
+  const service = project.services.find((s) => s.name === "geoip")
+  if (!service) throw new Error("Missing geoip")
+  edit(service, builds)
+  await page.route("**" + path, (route) => route.fulfill({ json: project }))
+  await page.route("**" + path + "/builds", (route) => route.fulfill({ json: builds }))
+}
+
+test("a source can be chosen before the first run", async ({ page }) => {
+  await geoip(page, (_, builds) => {
+    builds.runs = { items: [] }
+  })
+  await page.goto(url + "?tab=deployments")
+  await page.getByRole("button", { name: "Choose source", exact: true }).click()
+  await expect(page.getByRole("dialog")).toContainText("Not built yet")
+})
+
+test("unread runs are missing from the choice and recent activity", async ({ page }) => {
+  await geoip(page, (_, builds) => {
+    builds.runs = {
+      error: {
+        code: 403,
+        reason: "Forbidden",
+        message: "Forbidden",
+        details: { group: "builder.zeabur.com", kind: "buildruns" },
+      },
+    }
+  })
+  await page.goto(url)
+  await expect(page.locator("#recent")).toContainText("Build history is incomplete")
+  await (await openMore(page)).getByRole("menuitem", { name: "Build again" }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog).toContainText("Build history is incomplete")
+  await expect(dialog).not.toContainText("Not built yet")
+})
+
+test("a release keeps its commit when the source changes", async ({ page }) => {
+  const repository = "ghcr.io/example/analytics-geoip"
+  const digest = "sha256:" + "a".repeat(64)
+  const image = repository + ":city@" + digest
+  await geoip(page, (service, data) => {
+    if (!service.buildSources?.geoip || !("items" in data.runs)) throw new Error("Missing builds")
+    service.buildSources.geoip.build = "geoip-country"
+    const city = data.runs.items.find((r) => r.build === "geoip-city")
+    if (!city) throw new Error("Missing city run")
+    city.digest = digest
+    city.revision = "abcdef0123456789"
+  })
+  await page.route("**/services/deployment/geoip/releases", (route) =>
+    route.fulfill({
+      json: {
+        repositories: { [image]: repository },
+        items: [
+          {
+            name: "old",
+            revision: 1,
+            current: true,
+            createdAt: "2026-10-26T08:00:00Z",
+            images: [image],
+            changed: [{ key: "release.changed.first" }],
+            pods: { ready: 1, total: 1 },
+            template: {},
+            templateYaml: "",
+          },
+        ],
+      } satisfies WorkloadReleaseList,
+    }),
+  )
+  await page.goto(url)
+  await expect(page.locator("#recent")).toContainText("Deployed abcdef0")
+  await page.goto(url + "?tab=deployments")
+  await expect(page.getByRole("region", { name: "Deployments" })).toContainText("abcdef0")
+})
+
+test("a long choice keeps the review buttons on screen", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await geoip(page, (service, data) => {
+    const first = data.builds.find((b) => b.name === "geoip-city")
+    if (!first) throw new Error("Missing city build")
+    for (let i = 0; i < 12; i++) {
+      const name = "city-" + i
+      data.builds.splice(1, 0, { ...first, name })
+      service.buildSources?.geoip?.candidates.push(name)
+    }
+  })
+  await page.goto(url + "?tab=settings")
+  await page.getByRole("button", { name: "Choose source", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  const save = dialog.getByRole("button", { name: "Use this source" })
+  await expect(save).toBeInViewport({ ratio: 1 })
+  await dialog.getByRole("radio").first().press("ArrowUp")
+  await expect(dialog.getByRole("radio").last()).toBeChecked()
+  await expect(save).toBeEnabled()
+  await dialog.getByRole("button", { name: "YAML" }).click()
+  await expect(save).toBeInViewport({ ratio: 1 })
+})
+
+test("an init container can switch sources but cannot deploy an image", async ({ page }) => {
+  await geoip(page, (service) => {
+    const container = service.containers.find((c) => c.name === "geoip")
+    if (!container || !service.buildSources?.geoip) throw new Error("Missing geoip source")
+    service.containers.unshift({ ...container, name: "app", image: "nginx" })
+    container.init = true
+    service.buildSources.geoip.build = "geoip-city"
+  })
+  await page.goto(url + "?tab=settings")
+  await page.getByRole("button", { name: "Choose another source" }).click()
+  await expect(page.getByRole("dialog")).toContainText("geoip-country")
+  await page.goto(url + "?tab=deployments")
+  await expect(page.getByText("Branch main", { exact: false }).first()).toBeVisible()
+  await expect(page.getByRole("button", { name: "Deploy latest image" })).toBeHidden()
+})
+
 test("choose a source from Build again and switch it in Settings", async ({ page }) => {
-  const url = "/projects/analytics/services/Deployment/geoip"
   const project = async () => (await page.request.get("/api/v1/projects/analytics")).json()
   const source = async () =>
     (await project()).services.find((s: { name: string }) => s.name === "geoip").buildSources.geoip
@@ -56,7 +179,8 @@ test("choose a source from Build again and switch it in Settings", async ({ page
   await expect(review.getByText("Pushes to the same image repository").first()).toBeVisible()
   await page.keyboard.press("Escape")
   await page.goto(url)
-  await page.getByRole("button", { name: "Build again" }).click()
+  await (await openMore(page)).getByRole("menuitem", { name: "Build again" }).click()
+  await expect(dialog).toBeVisible()
   const use = dialog.getByRole("button", { name: "Build from this source" })
   await expect(use).toBeDisabled()
   await dialog
@@ -81,6 +205,6 @@ test("choose a source from Build again and switch it in Settings", async ({ page
   await dialog.getByRole("button", { name: "Use this source" }).click()
   await expect.poll(source).toBe("geoip-city")
   await page.goto(url)
-  await page.getByRole("button", { name: "Build again" }).click()
+  await (await openMore(page)).getByRole("menuitem", { name: "Build again" }).click()
   await expect(page.getByRole("dialog")).toContainText("geoip-city")
 })

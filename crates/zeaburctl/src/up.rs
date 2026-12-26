@@ -432,6 +432,47 @@ async fn create_service(
     plan_and_apply(api, project, vec![Change::CreateBuiltService(change)]).await
 }
 
+fn upload_build<'a>(
+    document: &ProjectDocument,
+    builds: &'a ProjectBuilds,
+    service: &str,
+) -> Result<Option<&'a ProjectBuild>, Failure> {
+    if let Some(list) = document.errors.iter().map(Status::resource).find(|r| {
+        matches!(
+            r.as_str(),
+            "deployments.apps"
+                | "statefulsets.apps"
+                | "daemonsets.apps"
+                | "jobs.batch"
+                | "cronjobs.batch"
+        )
+    }) {
+        return Err(Failure::failed(format!(
+            "Couldn't list {list} to check the service name {service}."
+        )));
+    }
+    let mut services = document
+        .project
+        .services
+        .iter()
+        .filter(|s| s.workload.name == service);
+    let Some(found) = services.next() else {
+        return Ok(None);
+    };
+    let mut sources = found.build_sources.values();
+    let first = sources.next().and_then(|s| s.build.as_deref());
+    if services.next().is_some() || first.is_none() || sources.any(|s| s.build.as_deref() != first)
+    {
+        return Err(Failure::failed(format!(
+            "Can't tell which source to use for {service}. Check Source in Settings."
+        )));
+    }
+    first
+        .and_then(|name| named(builds, name))
+        .map(Some)
+        .ok_or_else(|| Failure::failed(format!("Couldn't read the source of {service}.")))
+}
+
 /// Chooses the project and the service, makes the service when it is missing, then pushes the
 /// folder, names its digest and waits for the run that builds it.
 async fn deploy(
@@ -453,29 +494,7 @@ async fn deploy(
     let service = choose_service(target, &mut ask)?;
     let service = service.as_str();
     let document: ProjectDocument = api.get(&format!("/api/v1/projects/{project}")).await?;
-    let mut services = document
-        .project
-        .services
-        .iter()
-        .filter(|s| s.workload.name == service);
-    let existing =
-        if let Some(found) = services.next() {
-            let mut sources = found.build_sources.values();
-            let first = sources.next().and_then(|s| s.build.as_deref());
-            if services.next().is_some()
-                || first.is_none()
-                || sources.any(|s| s.build.as_deref() != first)
-            {
-                return Err(Failure::failed(format!(
-                    "Can't tell which source to use for {service}. Check Source in Settings."
-                )));
-            }
-            Some(first.and_then(|name| named(&builds, name)).ok_or_else(|| {
-                Failure::failed(format!("Couldn't read the source of {service}."))
-            })?)
-        } else {
-            None
-        };
+    let existing = upload_build(&document, &builds, service)?;
     let build_name = existing.map_or(service, |b| b.build.name.as_str());
     match existing {
         Some(build) if !build.build.archive => {
@@ -944,6 +963,7 @@ mod tests {
         let cluster = cluster(&address);
         with_build(&cluster, &json!({"type": "archive", "archive": {}}));
         cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods".into());
             s.objects.get_mut("shop").unwrap().deployments[0]
                 .metadata
                 .name = Some("worker".into());
@@ -971,6 +991,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_unread_workload_list_stops_creation_and_upload() {
+        for existing in [false, true] {
+            let cluster = cluster("127.0.0.1:1");
+            if existing {
+                with_build(&cluster, &json!({"type":"archive","archive":{}}));
+            }
+            cluster.update(|s| {
+                s.forbidden_in_namespaces.insert("statefulsets.apps".into());
+            });
+            let mut yes = target(Some("shop"), Some("site"));
+            yes.yes = true;
+            let failure = deploy(&local(&cluster), &yes, vec![7; 100], "up-1", QUICK, None)
+                .await
+                .unwrap_err();
+            assert!(failure.detail.contains("statefulsets.apps"), "{failure:?}");
+            assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
+        }
+    }
+
+    #[tokio::test]
     async fn an_ambiguous_upload_writes_nothing() {
         let cluster = cluster("127.0.0.1:1");
         with_build(&cluster, &json!({"type":"archive","archive":{}}));
@@ -978,6 +1018,19 @@ mod tests {
             let mut other = s.dynamic[0].clone();
             other.metadata.name = Some("other".into());
             s.dynamic.push(other);
+            s.dynamic[0]
+                .data
+                .pointer_mut("/status")
+                .unwrap()
+                .as_object_mut()
+                .unwrap()
+                .insert("latestImage".into(), json!("example/site:v1@sha256:abc"));
+            let deployment = &mut s.objects.get_mut("shop").unwrap().deployments[0];
+            let template = &mut deployment.spec.as_mut().unwrap().template;
+            template.spec.as_mut().unwrap().containers[0].image =
+                Some("example/site:v1@sha256:abc".into());
+            s.forbidden_in_namespaces
+                .insert("buildruns.builder.zeabur.com".into());
         });
         let api = local(&cluster);
         let failure = deploy(

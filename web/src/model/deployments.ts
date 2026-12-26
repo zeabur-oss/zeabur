@@ -41,13 +41,13 @@ export const madeBy = (
     .flatMap((build) => runsOf(runs, build).map((run) => ({ build, run })))
     .find((made) => pushed(made, image, repositories[image]))
 
-/** One history of `releases` and of the runs of `builds`. A build shows with the first release
- * that runs its image; later releases of the same image changed something else. */
+/** Match each candidate's run to its first release. Only chosen sources show unmatched runs. */
 export function historyOf(
   releases: readonly ReleaseRow[],
   builds: readonly Build[],
   runs: readonly BuildRun[],
   repositories: Record<string, string>,
+  chosen: readonly string[],
 ): History {
   const all = builds.flatMap((build) => runsOf(runs, build).map((run) => ({ build, run })))
   const oldestFirst = releases.toSorted((a, b) => a.release.revision - b.release.revision)
@@ -67,7 +67,7 @@ export function historyOf(
       builds: all.filter(({ run }) => releaseOf.get(run.name) === row.release.name),
     })),
     ...all
-      .filter(({ run }) => releaseOf.get(run.name) === undefined)
+      .filter(({ run }) => releaseOf.get(run.name) === undefined && chosen.includes(run.build))
       .map((made) => ({
         kind: "build" as const,
         at: made.run.startedAt ?? made.run.createdAt ?? undefined,

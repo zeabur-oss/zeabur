@@ -113,7 +113,12 @@ function StopBuilding({ project, service }: { project: string; service: Service 
                 workload: { kind: service.kind, name: service.name },
               },
             ],
-            notes: [t("stopBuilding.note", service.name)],
+            notes: [
+              t(
+                buildChoices(service).length ? "stopBuilding.noteOthers" : "stopBuilding.note",
+                service.name,
+              ),
+            ],
           })
         }
       >

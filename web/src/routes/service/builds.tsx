@@ -45,10 +45,14 @@ export function useServiceBuilds(project: string, service: Service) {
   const query = useQuery(buildsQuery(project))
   const data = shownData(query)
   const built = data ? builtContainers(service, data.builds) : []
+  const names = new Set(
+    Object.values(service.buildSources ?? {}).flatMap((source) => source.candidates),
+  )
+  const candidates = data?.builds.filter((build) => names.has(build.name)) ?? []
   const errors = buildErrors(data)
   const runs = listItems(data?.runs) ?? []
   const incomplete = isUnread(query) || incompleteBuilds(errors)
-  return { builds: { data, runs, error: unreadWhy(query), errors, incomplete }, built }
+  return { builds: { data, runs, candidates, error: unreadWhy(query), errors, incomplete }, built }
 }
 
 /** Where one of the service's images is built from, and the actions on that build. */
@@ -197,7 +201,7 @@ function Newest({
       }
       facts={[t("builds.image")]}
       actions={
-        managed ? (
+        built.init ? null : managed ? (
           <Tooltip content={t("builds.managedDeploy", managed)}>
             <span>{button}</span>
           </Tooltip>

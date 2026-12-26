@@ -5478,6 +5478,8 @@ export const zhTW: Messages = {
   "stopBuilding.action": "停止從原始程式碼建置",
   "stopBuilding.note": (service) =>
     `${service} 會繼續執行目前的映像檔，推送後不再自動更新。映像檔倉庫中已有的映像檔會保留。`,
+  "stopBuilding.noteOthers": (service) =>
+    `${service} 會繼續執行目前的映像檔。其他來源也會推送到同一個映像檔倉庫，之後仍可能更新這個服務。`,
   "buildOptions.hint": "Zeabur Builder 從儲存庫的哪個位置建置，以及只在建置時能讀取的變數。",
   "buildOptions.none": "還沒有建置變數，可在下方加入 KEY=value。",
   "buildOptions.fromSecret": (secret) => `值在機密變數 ${secret}`,

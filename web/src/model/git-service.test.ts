@@ -421,6 +421,7 @@ describe("the Builds tab", () => {
     expect(branchOf(build({ gitRef: null }))).toBeUndefined()
     expect(branchOf(build({ gitRef: "release/1.2" }))).toBe("release/1.2")
     expect(branchOf(build({ gitRef: "main", resolvedRef: "refs/heads/main" }))).toBe("main")
+    expect(branchOf(build({ gitRef: "develop", resolvedRef: "refs/heads/main" }))).toBe("develop")
   })
 
   test("a source problem counts unless a run is under way", () => {

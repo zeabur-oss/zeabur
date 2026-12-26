@@ -38,7 +38,7 @@ use zeabur_builder_api::build::{
 use zeabur_builder_api::common::{SecretKeyRef, SecretRef};
 use zeabur_builder_api::{annotations, labels};
 use zeabur_graph::Workload;
-use zeabur_graph::builds::{CHOICES, repository};
+use zeabur_graph::builds::{CHOICES, PENDING_TAG, repository};
 use zeabur_model::adapters::{images, label};
 use zeabur_model::{
     ImageUpdates, PodSecurityLevel, StartCommand, UpdateSetting, WorkloadKind, WorkloadRef,
@@ -57,8 +57,6 @@ use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, 
 use crate::project::set_key;
 use crate::rules::{EnvEdit, EnvValueFrom, LABEL_SERVICE};
 
-/// The tag the Deployment names until the first build.
-const PENDING_TAG: &str = "pending";
 /// The webhook Keel is told of a new image at.
 pub const KEEL_WEBHOOK: &str = "http://keel.keel.svc.cluster.local:9300/v1/webhooks/native";
 /// The ref Zeabur Builder takes for the repository's default branch.
@@ -443,18 +441,20 @@ fn sources(
     workload: Workload<'_>,
     snapshot: &zeabur_graph::Snapshot,
     builds: &[(String, BuildRead)],
-    runs: &[zeabur_builder_api::build_run::BuildRun],
+    runs: Option<&[zeabur_builder_api::build_run::BuildRun]>,
 ) -> BTreeMap<String, zeabur_model::BuildSourceMatch> {
     zeabur_graph::builds::Sources::new(
         snapshot,
         builds
             .iter()
             .filter_map(|(name, b)| Some((name.as_str(), b.repository()?, b.latest()))),
-        runs.iter().filter_map(|r| {
-            Some((
-                r.spec.build_ref.as_str(),
-                r.status.as_ref()?.image_digest.as_deref()?,
-            ))
+        runs.map(|runs| {
+            runs.iter().filter_map(|r| {
+                Some((
+                    r.spec.build_ref.as_str(),
+                    r.status.as_ref()?.image_digest.as_deref()?,
+                ))
+            })
         }),
     )
     .resolve(workload)
@@ -847,7 +847,7 @@ impl<'a> Planner<'a> {
         build: &str,
     ) -> Result<(), PlanError> {
         let workload = self.editable_workload(reference)?;
-        let matches = sources(workload, self.input.snapshot, &self.builds_read()?, &[]);
+        let matches = sources(workload, self.input.snapshot, &self.builds_read()?, None);
         if !matches
             .get(container)
             .is_some_and(|m| m.candidates.len() > 1 && m.candidates.iter().any(|b| b == build))
@@ -1215,15 +1215,13 @@ impl<'a> Planner<'a> {
         let is_this = |w: &Workload<'_>| w.kind() == workload.kind && w.name() == workload.name;
         let this = self.workload(workload)?;
         let builds_read = self.builds_read()?;
-        let runs: Vec<_> = self
-            .input
-            .reads
-            .objects
-            .iter()
-            .filter(|f| f.resource.group == builds().group && f.resource.resource == "buildruns")
-            .filter_map(|f| serde_json::from_value(f.object.clone()).ok())
-            .collect();
-        let matches = sources(this, self.input.snapshot, &builds_read, &runs);
+        let runs = self.input.reads.build_runs.and_then(|objects| {
+            objects
+                .iter()
+                .map(|f| serde_json::from_value(f.object.clone()).ok())
+                .collect::<Option<Vec<_>>>()
+        });
+        let matches = sources(this, self.input.snapshot, &builds_read, runs.as_deref());
         for (name, build) in builds_read {
             let made_for = label(build.0.metadata.labels.as_ref(), LABEL_SERVICE);
             let made = made_for == Some(workload.name.as_str());

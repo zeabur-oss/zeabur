@@ -19,6 +19,7 @@ export const tagOf = (image: string) => {
 /** A container and the Build whose repository its image is in. */
 export interface Built {
   container: string
+  init?: boolean
   image: string
   build: Build
 }
@@ -30,7 +31,8 @@ export function builtContainers(service: Service, builds: readonly Build[]): Bui
     if (!container.image) continue
     const name = service.buildSources?.[container.name]?.build
     const build = builds.find((b) => b.name === name)
-    if (build) out.push({ container: container.name, image: container.image, build })
+    if (build)
+      out.push({ container: container.name, init: container.init, image: container.image, build })
   }
   return out
 }
@@ -83,7 +85,7 @@ const FINISHED = new Set(["Succeeded", "Failed", "Cancelled"])
 /** The branch the Build builds: what its default branch resolved to, or the ref it names. */
 export function branchOf(build: Build): string | undefined {
   const named = build.gitRef && build.gitRef !== "HEAD" ? build.gitRef : undefined
-  const name = (build.resolvedRef ?? named)?.replace(/^refs\/(heads|tags)\//, "")
+  const name = (named ?? build.resolvedRef)?.replace(/^refs\/(heads|tags)\//, "")
   return name === "HEAD" ? undefined : name
 }
 

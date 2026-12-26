@@ -321,8 +321,10 @@ pub(crate) async fn apply_build_status(
                 b.latest_image.as_deref(),
             ))
         }),
-        runs.iter()
-            .filter_map(|r| Some((r.build.as_str(), r.digest.as_deref()?))),
+        objects.is_ok().then(|| {
+            runs.iter()
+                .filter_map(|r| Some((r.build.as_str(), r.digest.as_deref()?)))
+        }),
     );
     let workloads: std::collections::BTreeMap<_, _> = zeabur_graph::workloads(snapshot)
         .into_iter()

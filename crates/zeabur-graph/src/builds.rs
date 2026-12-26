@@ -11,6 +11,9 @@ use crate::{Snapshot, Workload};
 /// Container name to Build name, on the workload itself.
 pub const CHOICES: &str = "zeabur.com/builds";
 
+/// The tag a service uses until its first build.
+pub const PENDING_TAG: &str = "pending";
+
 /// Decode the single workload annotation.
 #[must_use]
 pub fn choices(value: Option<&str>) -> BTreeMap<String, String> {
@@ -50,6 +53,7 @@ fn digest(image: &str) -> Option<&str> {
 pub struct Sources<'a> {
     pods: WorkloadPods<'a>,
     builds: BTreeMap<String, BTreeSet<&'a str>>,
+    runs_read: bool,
     digests: BTreeSet<(&'a str, &'a str)>,
 }
 
@@ -58,12 +62,13 @@ impl<'a> Sources<'a> {
     pub fn new(
         snapshot: &'a Snapshot,
         builds: impl IntoIterator<Item = (&'a str, &'a str, Option<&'a str>)>,
-        runs: impl IntoIterator<Item = (&'a str, &'a str)>,
+        runs: Option<impl IntoIterator<Item = (&'a str, &'a str)>>,
     ) -> Self {
         let mut sources = Self {
             pods: WorkloadPods::new(snapshot),
             builds: BTreeMap::new(),
-            digests: runs.into_iter().collect(),
+            runs_read: runs.is_some(),
+            digests: runs.into_iter().flatten().collect(),
         };
         for (name, repo, latest) in builds {
             sources
@@ -111,6 +116,9 @@ impl<'a> Sources<'a> {
             let selected = choice
                 .map(|name| (*name, BuildMatchReason::Choice))
                 .or_else(|| {
+                    if !self.runs_read && candidates.len() > 1 {
+                        return None;
+                    }
                     let d =
                         digest(image).or_else(|| self.running_digest(workload, &c.name, &repo))?;
                     let mut producers = candidates
@@ -204,12 +212,16 @@ mod tests {
     fn a_kubectl_deployment_needs_no_label() {
         let snapshot = deployment(None);
         let workload = Workload::Deployment(&snapshot.deployments[0]);
-        let one = Sources::new(&snapshot, [("stable", "docker.io/nginx", None)], []);
+        let one = Sources::new(&snapshot, [("stable", "docker.io/nginx", None)], Some([]));
         assert_eq!(
             one.resolve(workload)["web"].reason,
             Some(BuildMatchReason::Repository)
         );
-        let none = Sources::new(&snapshot, [("other", "localhost:5000/nginx", None)], []);
+        let none = Sources::new(
+            &snapshot,
+            [("other", "localhost:5000/nginx", None)],
+            Some([]),
+        );
         assert!(none.resolve(workload).is_empty());
     }
 
@@ -221,12 +233,12 @@ mod tests {
             ("stable", "nginx", Some("nginx:prod@sha256:a")),
             ("other", "nginx", None),
         ];
-        let one = Sources::new(&snapshot, builds, []).resolve(workload);
+        let one = Sources::new(&snapshot, builds, Some([])).resolve(workload);
         assert_eq!(one["web"].reason, Some(BuildMatchReason::Digest));
         assert_eq!(one["web"].build.as_deref(), Some("stable"));
         assert_eq!(one["seed"].candidates, ["other", "stable"]);
         assert_eq!(one["seed"].build, None);
-        let both = Sources::new(&snapshot, builds, [("other", "sha256:a")]).resolve(workload);
+        let both = Sources::new(&snapshot, builds, Some([("other", "sha256:a")])).resolve(workload);
         assert_eq!(both["web"].build, None);
     }
 
@@ -247,7 +259,7 @@ mod tests {
             Sources::new(
                 snapshot,
                 [("a", "nginx", None), ("b", "nginx", None)],
-                [("a", "sha256:a")],
+                Some([("a", "sha256:a")]),
             )
             .resolve(Workload::Deployment(&snapshot.deployments[0]))
         };
@@ -274,7 +286,7 @@ mod tests {
                     ("other", "docker.io/library/nginx", None),
                     ("moved", "acme/web", None),
                 ],
-                [("stable", "sha256:a")],
+                Some([("stable", "sha256:a")]),
             )
             .resolve(Workload::Deployment(&snapshot.deployments[0]));
             assert_eq!(matches["web"].build.as_deref(), Some(expected));

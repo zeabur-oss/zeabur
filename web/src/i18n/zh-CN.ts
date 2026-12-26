@@ -5463,6 +5463,8 @@ export const zhCN: Messages = {
   "stopBuilding.action": "停止从源代码构建",
   "stopBuilding.note": (service) =>
     `${service} 会继续运行当前的镜像，推送后不再自动更新。镜像仓库里已有的镜像会保留。`,
+  "stopBuilding.noteOthers": (service) =>
+    `${service} 会继续运行当前的镜像。其他来源也会推送到同一个镜像仓库，之后仍可能更新这个服务。`,
   "buildOptions.hint": "Zeabur Builder 从仓库的哪个位置构建，以及只在构建时能读取的变量。",
   "buildOptions.none": "还没有构建变量，可在下方加入 KEY=value。",
   "buildOptions.fromSecret": (secret) => `值在机密变量 ${secret}`,

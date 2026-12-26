@@ -102,31 +102,38 @@ function Sources({
   const data = shownData(query)
   const error = unreadWhy(query)
   if (!data) return error ? <Problem error={error} /> : null
-  const runs = listItems(data.runs) ?? []
+  const runs = listItems(data.runs)
   const builds = data.builds.filter((b) => candidates.includes(b.name))
   return (
-    <RadioGroup {...group}>
-      {builds.map((build) => {
-        const text = label(t, build)
-        const duplicate = builds.some((b) => b !== build && label(t, b) === text)
-        return (
-          <RadioOption
-            key={build.name}
-            value={build.name}
-            label={<span className="wrap-anywhere">{duplicate ? build.name : text}</span>}
-            description={
-              <span className="wrap-anywhere">
-                {(duplicate ? [text, build.contextDir] : [build.contextDir, build.name])
-                  .filter(Boolean)
-                  .join(t("common.sep"))}
-                <br />
-                <LastRun run={runsOf(runs, build)[0]} />
-              </span>
-            }
-          />
-        )
-      })}
-    </RadioGroup>
+    <>
+      {!runs ? <p className="text-sm text-secondary">{t("builds.incomplete")}</p> : null}
+      <RadioGroup {...group}>
+        {builds.map((build) => {
+          const text = label(t, build)
+          const duplicate = builds.some((b) => b !== build && label(t, b) === text)
+          return (
+            <RadioOption
+              key={build.name}
+              value={build.name}
+              label={<span className="wrap-anywhere">{duplicate ? build.name : text}</span>}
+              description={
+                <span className="wrap-anywhere">
+                  {(duplicate ? [text, build.contextDir] : [build.contextDir, build.name])
+                    .filter(Boolean)
+                    .join(t("common.sep"))}
+                  {runs ? (
+                    <>
+                      <br />
+                      <LastRun run={runsOf(runs, build)[0]} />
+                    </>
+                  ) : null}
+                </span>
+              }
+            />
+          )
+        })}
+      </RadioGroup>
+    </>
   )
 }
 
@@ -168,7 +175,7 @@ export function SourceDialog(props: DialogProps) {
   )
   return (
     <Dialog open onOpenChange={(next) => !next && !save.isPending && close()}>
-      <DialogContent>
+      <DialogContent variant="compact">
         <DialogHeader closeLabel={t("common.close")}>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{t("builds.chooseHint", choice.candidates.length)}</DialogDescription>
@@ -192,7 +199,7 @@ export function SourceDialog(props: DialogProps) {
           {error ? <Problem error={error} /> : null}
           {save.error ? <Problem problem={save.error} /> : null}
         </DialogBody>
-        <DialogFooter>
+        <DialogFooter className="flex-wrap">
           {plan.data ? (
             <Button variant="ghost" size="sm" className="mr-auto" onClick={() => showYaml(!yaml)}>
               {t(yaml ? "describe.describe" : "tab.yaml")}

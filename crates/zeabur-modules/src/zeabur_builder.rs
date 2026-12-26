@@ -622,17 +622,16 @@ pub const BUILD_FAILED: &str = "BuildFailed";
 /// `Build` is not ready or has a lasting [`ZeaburBuilderProblem`]. A `Build` that waits for its
 /// folder to be uploaded has not failed.
 ///
-/// Before the first image the service is building, or has failed with [`BUILD_FAILED`], and its
-/// diagnoses go, as the build causes them. After it, a failed build is told of an otherwise well
-/// service with [`BUILD_FAILED`] too: a warning while the earlier image still serves.
+/// Only a service waiting on the pending image with no ready replicas takes the build's status
+/// and drops its diagnoses. A failed build warns while the earlier image still serves.
 pub fn built_image<'a>(
     service: &mut zeabur_model::Service,
     builds: &'a [ZeaburBuilderBuild],
     runs: &[ZeaburBuilderRun],
 ) -> Option<&'a ZeaburBuilderBuild> {
-    let build = service.containers.iter().find_map(|c| {
+    let (container, build) = service.containers.iter().find_map(|c| {
         let name = service.build_sources.get(&c.name)?.build.as_deref()?;
-        builds.iter().find(|b| b.name == name)
+        Some((c, builds.iter().find(|b| b.name == name)?))
     })?;
     let newest = runs.iter().find(|run| run.build == build.name);
     let running = newest.is_some_and(|run| {
@@ -655,9 +654,14 @@ pub fn built_image<'a>(
         reason: Some(BUILD_FAILED.to_owned()),
         cause: Some(zeabur_model::PodCause::BuildFailed),
     };
-    if build.latest_image.is_some() {
+    let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
+    let pending = container.image.as_deref().is_some_and(|image| {
+        !image.contains('@')
+            && tag(image) == Some(zeabur_graph::builds::PENDING_TAG)
+            && build.repository.as_deref() == Some(zeabur_graph::builds::repository(image).as_str())
+    });
+    if build.latest_image.is_some() || serving || !pending {
         if failed && service.status.health != Health::Fail {
-            let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
             let health = if serving { Health::Warn } else { Health::Fail };
             service.status = build_failed(health, zeabur_model::StatusWord::RolloutStuck);
         }
