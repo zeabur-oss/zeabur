@@ -10,8 +10,9 @@
 //! - it names as its owner an object an earlier step makes, whose `uid` only the answer has.
 //!
 //! Only the real MongoDB restore waits for the operator to see the new database. Its controllers
-//! share a cache, and [updateStatus] writes `observedGeneration` after the first reconciliation.
-//! [updateStatus]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.24.0/pkg/controller/perconaservermongodb/status.go#L309
+//! share a cache, and [`updateStatus`] writes `observedGeneration` after the first reconciliation.
+//!
+//! [`updateStatus`]: https://github.com/percona/percona-server-mongodb-operator/blob/v1.24.0/pkg/controller/perconaservermongodb/status.go#L309
 //!
 //! The second write of one object in a group, such as a binding deleted and made again, is not
 //! tried.

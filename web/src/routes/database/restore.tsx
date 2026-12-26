@@ -271,6 +271,17 @@ function useReaders(project: string, database: Database) {
   }
 }
 
+/** What a finished copy says first. A restore nobody can confirm says so. */
+function finished(t: Translate, copy: Database) {
+  if (copy.restored?.stage !== "unknown")
+    return { tone: "ok", title: t("restore.db.done", copy.name) } as const
+  return {
+    tone: "warn",
+    title: t("restore.db.unknown", copy.name),
+    hint: t("restore.db.unknownHint"),
+  } as const
+}
+
 /** The copy is there: the services move over, and can move back. */
 function FinishedCopy(props: CopyProps) {
   const t = useT()
@@ -280,10 +291,7 @@ function FinishedCopy(props: CopyProps) {
   const over = pointServices(database, copy, targets)
   const back = pointServices(copy, database, targets)
   const readers = useReaders(project, database)
-  const unknown = copy.restored?.stage === "unknown"
-  const tone = unknown ? "warn" : "ok"
-  const title = t(unknown ? "restore.db.unknown" : "restore.db.done", copy.name)
-  const hint = unknown && t("restore.db.unknownHint")
+  const { tone, title, hint } = finished(t, copy)
   if (readers.names.length > 0)
     return (
       <RestoreRow
@@ -299,40 +307,50 @@ function FinishedCopy(props: CopyProps) {
             to={copy}
             changes={over}
             label={t("restore.move", servicesOf(over))}
-            primary={!unknown}
+            primary={!hint}
           />
         ) : null}
         <HideButton onHide={onHide} />
       </RestoreRow>
     )
   if (back.length > 0 && readers.state !== "loading")
-    return (
-      <RestoreRow
-        tone={tone}
-        title={t("restore.moved", t("common.list", servicesOf(back)), copy.name)}
-        sub={[
-          unknown && title,
-          hint,
-          readers.state === "unknown"
-            ? t("db.restored.readersUnknown", database.name)
-            : t("restore.originalKept", database.name),
-        ]}
-      >
-        {unknown ? <OpenDatabase {...props} /> : null}
-        <HideButton onHide={onHide} />
-        <MoveServices
-          project={project}
-          from={copy}
-          to={database}
-          changes={back}
-          label={t("restore.moveBack")}
-        />
-      </RestoreRow>
-    )
+    return <MovedCopy {...props} back={back} readersKnown={readers.state === "known"} />
   return (
     <RestoreRow tone={tone} title={title} sub={[hint, from]}>
       <HideButton onHide={onHide} />
       <OpenDatabase {...props} />
+    </RestoreRow>
+  )
+}
+
+/** The services read the copy now. */
+function MovedCopy({
+  back,
+  readersKnown,
+  ...props
+}: CopyProps & { back: ReturnType<typeof pointServices>; readersKnown: boolean }) {
+  const t = useT()
+  const { project, database, copy, onHide } = props
+  const { tone, title, hint } = finished(t, copy)
+  return (
+    <RestoreRow
+      tone={tone}
+      title={t("restore.moved", t("common.list", servicesOf(back)), copy.name)}
+      sub={[
+        hint && title,
+        hint,
+        t(readersKnown ? "restore.originalKept" : "db.restored.readersUnknown", database.name),
+      ]}
+    >
+      {hint ? <OpenDatabase {...props} /> : null}
+      <HideButton onHide={onHide} />
+      <MoveServices
+        project={project}
+        from={copy}
+        to={database}
+        changes={back}
+        label={t("restore.moveBack")}
+      />
     </RestoreRow>
   )
 }
@@ -381,15 +399,14 @@ function MoveServices({
   )
 }
 
-/** On a restored database's own page: where it came from, and what is left to do, in order: point
- * the services, check them, delete the original. */
+/** On a restored database's own page: where it came from and how the restore went. */
 export function Restored({ project, database }: { project: string; database: Database }) {
-  const { t, locale } = useI18n()
+  const t = useT()
   const all = useQuery(databasesQuery(project)).data?.items ?? []
   const { source } = restoreKin(database, all)
   if (!database.restored) return null
-  const { from, takenAt, stage, failure } = database.restored
-  if (stage === "restoring")
+  const props = { project, database, restored: database.restored, source }
+  if (database.restored.stage === "restoring")
     return (
       <Alert variant="info" role="note">
         <ArrowCounterClockwiseIcon aria-hidden="true" />
@@ -397,31 +414,49 @@ export function Restored({ project, database }: { project: string; database: Dat
         <AlertDescription>{t("restore.mayLeave")}</AlertDescription>
       </Alert>
     )
-  if (stage === "failed") {
-    const reason = restoreFailure(t, database)
-    return (
-      <Alert variant="destructive" role="note">
-        <ArrowCounterClockwiseIcon aria-hidden="true" />
-        <AlertTitle>{t("restore.db.failed", database.name)}</AlertTitle>
-        <AlertDescription>
-          <p>
-            {t("db.restored.incomplete")}
-            {source ? (
-              <>
-                {" "}
-                <Link {...databaseLink(project, source)} className="underline">
-                  {t("db.restored.open", from)}
-                </Link>
-              </>
-            ) : null}
-          </p>
-          {reason ? <p className="wrap-anywhere">{reason}</p> : null}
-          {failure ? <TryAgain project={project} copy={database} primary /> : null}
-        </AlertDescription>
-      </Alert>
-    )
-  }
-  const unknown = stage === "unknown"
+  if (database.restored.stage === "failed") return <RestoredFailed {...props} />
+  return <RestoredSteps {...props} />
+}
+
+interface RestoredProps {
+  project: string
+  database: Database
+  restored: NonNullable<Database["restored"]>
+  /** The original, when it is still there. */
+  source?: Database
+}
+
+function RestoredFailed({ project, database, restored, source }: RestoredProps) {
+  const t = useT()
+  const reason = restoreFailure(t, database)
+  return (
+    <Alert variant="destructive" role="note">
+      <ArrowCounterClockwiseIcon aria-hidden="true" />
+      <AlertTitle>{t("restore.db.failed", database.name)}</AlertTitle>
+      <AlertDescription>
+        <p>
+          {t("db.restored.incomplete")}
+          {source ? (
+            <>
+              {" "}
+              <Link {...databaseLink(project, source)} className="underline">
+                {t("db.restored.open", restored.from)}
+              </Link>
+            </>
+          ) : null}
+        </p>
+        {reason ? <p className="wrap-anywhere">{reason}</p> : null}
+        {restored.failure ? <TryAgain project={project} copy={database} primary /> : null}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+/** What is left to do, in order: point the services, check them, delete the original. */
+function RestoredSteps({ project, database, restored, source }: RestoredProps) {
+  const { t, locale } = useI18n()
+  const { from, takenAt } = restored
+  const unknown = restored.stage === "unknown"
   return (
     <Alert variant={unknown ? "warn" : "info"} role="note">
       <ArrowCounterClockwiseIcon aria-hidden="true" />

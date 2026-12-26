@@ -899,6 +899,33 @@ const fn outcome(phase: Option<&BackupPhase>) -> Outcome {
     }
 }
 
+/// A backup that does not read, for the cluster it names.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
+)]
+fn unreadable_run(namespace: &str, object: &DynamicObject, error: &crate::NotReadable) -> Run {
+    let name = object.metadata.name.clone().unwrap_or_default();
+    Run {
+        object: Some(BACKUPS.object(namespace, &name)),
+        name,
+        provider: MODULE.id.to_owned(),
+        targets: cluster_of(object)
+            .and_then(target_named)
+            .into_iter()
+            .collect(),
+        outcome: Outcome::Unknown,
+        started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        finished_at: None,
+        message: None,
+        restore_from: None,
+        location: None,
+        location_unknown: false,
+        recorded: None,
+        error: Some(error.status()),
+    }
+}
+
 /// Every schedule and run, of `only` cluster when given; the runs unsorted. An object that does
 /// not read stays, marked unreadable, for the cluster it names, or for each when it names none.
 ///
@@ -963,24 +990,7 @@ fn all_findings(
         let backup = match try_parsed::<Backup>(object) {
             Ok(backup) => backup,
             Err(error) => {
-                out.runs.push(Run {
-                    name: object_name,
-                    provider: MODULE.id.to_owned(),
-                    targets: cluster_of(object)
-                        .and_then(target_named)
-                        .into_iter()
-                        .collect(),
-                    outcome: Outcome::Unknown,
-                    started_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
-                    finished_at: None,
-                    message: None,
-                    restore_from: None,
-                    location: None,
-                    location_unknown: false,
-                    recorded: None,
-                    object: link,
-                    error: Some(error.status()),
-                });
+                out.runs.push(unreadable_run(namespace, object, &error));
                 continue;
             }
         };

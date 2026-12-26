@@ -195,11 +195,11 @@ fn store_of(backup: &Backup, s3: &S3) -> Store {
             .and_then(|r| filled(r.name.as_ref())),
         region: filled(s3.region.as_ref()),
         retention: filled(backup.spec.max_retention.as_ref()),
-        in_use: !backup
+        in_use: backup
             .spec
             .schedule
             .as_ref()
-            .is_some_and(|schedule| schedule.suspend == Some(true)),
+            .is_none_or(|schedule| schedule.suspend != Some(true)),
     }
 }
 
