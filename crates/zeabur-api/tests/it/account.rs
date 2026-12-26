@@ -76,7 +76,7 @@ mod tests {
             let api = TestApi::new(&rec).router();
             let (status, _) = send(&api, "GET", "/api/v1/session", None).await;
             assert_eq!(status, StatusCode::OK);
-            assert!(rec.calls().is_empty());
+            assert_eq!(rec.calls(), [] as [String; 0]);
             let (status, review) = send(&api, "GET", "/api/v1/account/cluster-admin", None).await;
             assert_eq!(status, StatusCode::OK);
             assert_eq!(review["allowed"], admin);

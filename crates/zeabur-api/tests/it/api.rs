@@ -307,7 +307,7 @@ mod tests {
                 .any(|call| call.starts_with("namespace_workloads ")
                     || call.starts_with("namespace_objects "))
         );
-        cluster.update(|s| s.granted_reads = Some(Default::default()));
+        cluster.update(|s| s.granted_reads = Some(std::collections::BTreeSet::new()));
         assert_eq!(
             crate::common::send(&api, "GET", path, None).await.0,
             StatusCode::FORBIDDEN
