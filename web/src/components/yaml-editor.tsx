@@ -342,8 +342,7 @@ export function YamlEditor({
   const [mount] = useState(() => (host: HTMLDivElement | null) => {
     if (!host) return
     // CodeMirror adds its styles in a <style> element in <head>, which the page's Content
-    // Security Policy allows (`style-src 'unsafe-inline'`; web/DESIGN.md, "Content Security
-    // Policy").
+    // Security Policy allows (`style-src 'unsafe-inline'`; web/DESIGN.md#content-security-policy).
     const made = new EditorView({
       parent: host,
       state: EditorState.create({

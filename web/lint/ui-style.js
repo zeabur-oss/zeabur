@@ -1,4 +1,4 @@
-// The styles and copy patterns the web interface has given up (web/DESIGN.md): all-caps labels,
+// See web/DESIGN.md#banned-styles and web/DESIGN.md#copy for the rules on all-caps labels,
 // wide letter-spacing, gradients, glass, Phosphor's `duotone` weight, focus rings and second
 // focus outlines; a Kubernetes kind after a heading (`kube=`); a middle dot that joins facts.
 
@@ -104,7 +104,10 @@ const noBannedClass = {
       node.callee.type === "Identifier" && CLASS_HELPERS.has(node.callee.name)
     const isClassName = (node) => attributeName(node) === "className"
     const duotone = (node) =>
-      context.report({ node, message: "Phosphor's `duotone` weight is banned (web/DESIGN.md)." })
+      context.report({
+        node,
+        message: "Phosphor's `duotone` weight is banned (web/DESIGN.md#banned-styles).",
+      })
 
     // A class string declared apart (`const triggerClass = "..."`) is checked where a class
     // position names it.
@@ -115,7 +118,10 @@ const noBannedClass = {
       if (reported.has(node)) return
       reported.add(node)
       for (const token of bannedTokens(textOf(node))) {
-        context.report({ node, message: `\`${token}\` is a banned style (web/DESIGN.md).` })
+        context.report({
+          node,
+          message: `\`${token}\` is a banned style (web/DESIGN.md#banned-styles).`,
+        })
       }
     }
 
