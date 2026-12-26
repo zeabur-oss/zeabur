@@ -149,7 +149,7 @@ async fn project_builds(
 ) -> Result<Vec<Fetched>, ApiError> {
     let mut resource = zeabur_plan::builds::builds();
     if kind == "BuildRun" {
-        resource.resource = "buildruns".to_owned();
+        "buildruns".clone_into(&mut resource.resource);
     }
     let reference =
         zeabur_kube::ResourceRef::new(&resource.group, &resource.version, &resource.resource, kind);
