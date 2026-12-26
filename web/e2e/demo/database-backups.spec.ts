@@ -13,8 +13,9 @@ test("a restore over a volume waits until its service has stopped, then for the 
   await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings")
   await page.getByRole("button", { name: "Restore", exact: true }).click()
   const form = page.getByRole("dialog", { name: "Restore redis" })
-  // A StatefulSet cannot switch to a new volume, so only the current one is left to choose.
-  await expect(form.getByRole("radio", { name: /A new disk/ })).toBeDisabled()
+  await expect(form.getByRole("radio", { name: /A new disk/ })).toBeChecked()
+  await expect(form).toContainText("redis can't switch to this disk")
+  await form.getByRole("radio", { name: /The current disk/ }).click()
   const start = form.getByRole("button", { name: "Clear and restore" })
   await expect(form).toContainText("redis uses this disk. Stop it before you restore.")
   await expect(form.getByRole("checkbox")).toHaveCount(0)

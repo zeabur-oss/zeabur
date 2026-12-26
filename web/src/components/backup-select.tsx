@@ -9,13 +9,7 @@ import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import type { Moment, MomentPlace } from "@/model/restore-form"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuLabel,
-  MenuTrigger,
-} from "@zeabur-oss/design-system/components/menu"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 interface BackupSelectProps {
@@ -104,12 +98,12 @@ function PlacedBackups({ label, moments, place, earlier, value, onValue }: Backu
 function PlaceLabel({ label, place, note }: { label: string; place: string; note?: string }) {
   const t = useT()
   return (
-    <MenuLabel className="wrap-anywhere">
+    <div className="px-2.5 pt-2 pb-1 type-meta wrap-anywhere text-secondary">
       {label}{" "}
       <span className="type-mono" translate="no">
         {place}
       </span>
       {note ? `${t("common.sep")}${note}` : null}
-    </MenuLabel>
+    </div>
   )
 }

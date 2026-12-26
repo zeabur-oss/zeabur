@@ -138,6 +138,47 @@ function stepsOf(t: Translate, claim: string, service: string | undefined, own: 
   }
 }
 
+/** The choice of a service that only uses its `own` disk: a new one, or that one once it is free. */
+function usePlaces(project: string, claim: string, own: Service | undefined) {
+  const t = useT()
+  const { held, users, dialog } = useDiskInUse(project, claim, !!own)
+  const places = own && {
+    newHint: t("restore.volume.newHint", own.name),
+    currentHint:
+      users.length > 0
+        ? t("restore.volume.currentRunning", t("common.list", users))
+        : t("restore.volume.currentHint"),
+    understood: t("restore.understood", own.name),
+    held,
+  }
+  return { places, dialog }
+}
+
+function usePlan(project: string, claim: string, replicas: number | undefined) {
+  const t = useT()
+  return async ({ backup, into }: RestoreChoice) => {
+    const target: Schemas.RestoreTarget =
+      into.type === "new" ? { type: "newClaim", name: into.name } : { type: "claim", replicas }
+    const { changes } = await zeabur.planVolumeRestore(project, claim, {
+      snapshot: backup?.id ?? "",
+      into: target,
+    })
+    return {
+      title: t(
+        into.type === "new" ? "volumeRestore.newTitle" : "volumeRestore.inPlaceTitle",
+        claim,
+      ),
+      changes,
+      notes: [t("volumeRestore.asUser"), t("volumeRestore.warnRepo")],
+    }
+  }
+}
+
+const sizeHint = (t: Translate, mount: Schemas.Mount | undefined) =>
+  mount?.size && mount.storageClass
+    ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
+    : undefined
+
 function VolumeRestore({
   project,
   service,
@@ -159,26 +200,10 @@ function VolumeRestore({
   const { restorable, earlier } = storedBackups(read)
   // Over its own disk only when the page knows which service to stop and start again.
   const own = read.overClaim ? service : undefined
-  const { held, users, dialog } = useDiskInUse(project, claim, !!own)
+  const { places, dialog } = usePlaces(project, claim, own)
   // Stopping the service here must not lose how many replicas it had.
   const [replicas] = useState(service?.replicas?.desired)
-  const plan = async ({ backup, into: place }: RestoreChoice) => {
-    const target: Schemas.RestoreTarget =
-      place.type === "new" ? { type: "newClaim", name: place.name } : { type: "claim", replicas }
-    const { changes } = await zeabur.planVolumeRestore(project, claim, {
-      snapshot: backup?.id ?? "",
-      into: target,
-    })
-    return {
-      title: t(
-        place.type === "new" ? "volumeRestore.newTitle" : "volumeRestore.inPlaceTitle",
-        claim,
-      ),
-      changes,
-      notes: [t("volumeRestore.asUser"), t("volumeRestore.warnRepo")],
-    }
-  }
-  const clears = t("restore.volume.currentHint")
+  const plan = usePlan(project, claim, replicas)
   return (
     <>
       <RestoreForm
@@ -192,25 +217,12 @@ function VolumeRestore({
         }))}
         start={start}
         into={into}
-        places={
-          own && {
-            newHint: t("restore.volume.newHint", own.name),
-            currentHint:
-              users.length > 0
-                ? t("restore.volume.currentRunning", t("common.list", users))
-                : clears,
-            understood: t("restore.understood", own.name),
-            held,
-          }
-        }
+        places={places}
         source={read.schedule ? undefined : <StoppedSource read={read} />}
         newName={{
           label: t("volumeRestore.name"),
           initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
-          hint:
-            mount?.size && mount.storageClass
-              ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
-              : undefined,
+          hint: sizeHint(t, mount),
           problem: (name) =>
             fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
         }}

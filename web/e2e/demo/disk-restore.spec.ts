@@ -37,15 +37,6 @@ async function answer(page: Page, claim: string, says: Partial<Schemas.VolumeRes
   await page.route(path, (route) => route.fulfill({ json: read }))
 }
 
-async function usedBy(page: Page, claim: string, items: Schemas.ClaimUser[]) {
-  const path = `**/api/v1/projects/shop/volumes/${claim}/users`
-  await page.unroute(path)
-  await page.route(path, async (route) => {
-    const read = (await (await route.fetch()).json()) as Schemas.ClaimUsers
-    await route.fulfill({ json: { ...read, items, errors: [] } })
-  })
-}
-
 const main = (page: Page) => page.getByRole("main")
 const row = (page: Page, name: RegExp) => main(page).getByRole("table").getByRole("row", { name })
 
@@ -66,29 +57,6 @@ test("a disk no StatefulSet made is restored into a new disk, without a choice",
   await expect(form.getByRole("radio")).toHaveCount(0)
   await expect(form).toContainText("you decide whether redis switches to the new disk")
   await expect(form.getByRole("button", { name: "Start restore" })).toBeEnabled()
-})
-
-test("a StatefulSet's own disk is cleared only after its service stopped and a tick", async ({
-  page,
-}) => {
-  const redis = { kind: "StatefulSet", name: "redis", replicas: 1 }
-  await answer(page, "data-redis-0", { overClaim: true })
-  await usedBy(page, "data-redis-0", [redis])
-  const form = await openForm(page, "redis")
-  await expect(form.getByRole("radio", { name: "A new disk" })).toBeChecked()
-  await expect(form).toContainText("redis can't switch to this disk")
-
-  await form.getByRole("radio", { name: "The current disk" }).click()
-  const clear = form.getByRole("button", { name: "Clear and restore" })
-  await expect(form.getByRole("button", { name: "Stop redis" })).toBeVisible()
-  await expect(form.getByRole("checkbox")).toHaveCount(0)
-  await expect(clear).toBeDisabled()
-
-  await usedBy(page, "data-redis-0", [])
-  await expect(form.getByRole("checkbox")).toBeVisible({ timeout: 30_000 })
-  await expect(clear).toBeDisabled()
-  await form.getByRole("checkbox").check()
-  await expect(clear).toBeEnabled()
 })
 
 test("the backups in an earlier place are listed, and can't be chosen", async ({ page }) => {

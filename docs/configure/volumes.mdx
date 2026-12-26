@@ -136,10 +136,14 @@ Keep a separate copy of `RESTIC_PASSWORD` from the backup secret. This is the re
 
 ## Restore files from a backup
 
-In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**, then where the files go:
+In **Backups**, click **Restore** next to a disk with backups. Choose a backup under **Restore to when**. The files go to a new disk, and the original disk stays as it is. When the restore is done, click **Switch** in the same place to move the service to the new disk, then check the files. If something is wrong, click **Switch back to the original disk**.
 
-- **A new disk** restores the files to a new disk and leaves the original unchanged. Click **Switch** in the same place to move the service to the new disk, then check the files. If something is wrong, click **Switch back to the original data**. A StatefulSet always uses its own disks, so it can't choose this.
-- **The current disk** is only for a disk that a StatefulSet made for itself. It stops the service, clears the files there now, then puts the backup in their place. The cleared files can't be recovered, so **Clear and restore** opens only after you tick the confirmation. Check the files, then start the service.
+A StatefulSet can only use the disks it made for itself. For such a disk, choose where the files go:
+
+- **A new disk** keeps the current files, but the service can't switch to it.
+- **The current disk** clears the files there now, then puts the backup in their place. The cleared files can't be recovered. Stop the service first, tick the confirmation, then click **Clear and restore**. When the restore is done, start the service and check the files.
+
+You can still restore a disk after you stop its backups. Keep its backup secret, because the restore reads the backups with the keys in it. Backups in an earlier storage location are listed, but can't be restored yet.
 
 If you don't have permission to restore and need an administrator to do it, gather the following:
 

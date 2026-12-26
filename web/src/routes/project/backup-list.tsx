@@ -194,24 +194,30 @@ const hasUnrestorable = ({ stored, restorableTo }: DiskRow) =>
 
 function Note({ row, said }: OneProps) {
   const t = useT()
-  const notes = [
-    row.failing && !said.has(row.key) ? t("dataBackups.failing") : undefined,
-    row.kind === "disk" && row.standing === "none" && row.projectCopy
-      ? t("dataBackups.inProject")
-      : undefined,
-    row.kind === "disk" && row.stopped ? t("dataBackups.stopped") : undefined,
-  ].filter((note) => note !== undefined)
   return (
     <>
-      {notes.map((note) => (
-        <span key={note} className="type-meta text-secondary">
-          {note}
-        </span>
-      ))}
-      {row.kind === "disk" && hasUnrestorable(row) ? <NotRestorable stored={row.stored} /> : null}
+      {row.failing && !said.has(row.key) ? <NoteLine>{t("dataBackups.failing")}</NoteLine> : null}
+      {row.kind === "disk" ? <DiskNotes row={row} /> : null}
     </>
   )
 }
+
+function DiskNotes({ row }: { row: DiskRow }) {
+  const t = useT()
+  return (
+    <>
+      {row.standing === "none" && row.projectCopy ? (
+        <NoteLine>{t("dataBackups.inProject")}</NoteLine>
+      ) : null}
+      {row.stopped ? <NoteLine>{t("dataBackups.stopped")}</NoteLine> : null}
+      {hasUnrestorable(row) ? <NotRestorable stored={row.stored} /> : null}
+    </>
+  )
+}
+
+const NoteLine = ({ children }: { children: string }) => (
+  <span className="type-meta text-secondary">{children}</span>
+)
 
 function Schedules({ row }: { row: Row }) {
   const t = useT()

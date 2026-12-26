@@ -144,7 +144,6 @@ function ClaimRow({
   const claim = coverage.target.name
   const schedule = scheduleOf(data, claim)
   const from = data.keysFrom[`${claim}-backup`]
-  const read = useQuery(volumeRestoresQuery(project, claim)).data
   const planner = usePlanner(project)
   const [failure, setFailure] = useState<unknown>(undefined)
   const ask: Ask = (request, plan) => {
@@ -179,13 +178,20 @@ function ClaimRow({
     <>
       <CoverageRow coverage={coverage} detail={detail} action={action} />
       {failure ? <Problem error={failure} /> : null}
-      <div className="flex flex-col gap-1 pb-2 pl-3 empty:hidden">
-        <NotRestorable stored={read && storedBackups(read)} />
-      </div>
+      <StoredNotes project={project} claim={claim} />
       <PointList points={coverage.points.slice(0, POINTS_SHOWN)} />
       {schedule ? <ScheduleSettings schedule={schedule} from={from} /> : null}
       {planner.dialog}
     </>
+  )
+}
+
+function StoredNotes({ project, claim }: { project: string; claim: string }) {
+  const read = useQuery(volumeRestoresQuery(project, claim)).data
+  return (
+    <div className="flex flex-col gap-1 pb-2 pl-3 empty:hidden">
+      <NotRestorable stored={read && storedBackups(read)} />
+    </div>
   )
 }
 
