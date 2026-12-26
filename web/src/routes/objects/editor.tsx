@@ -111,7 +111,7 @@ export function ObjectEditor(asked: Asked) {
     <PageColumn gap="sm" className="my-3 min-h-0 flex-1 md:my-6">
       <Title project={project} known={known} />
       {placement ? <RefusedSome errors={placement.errors} /> : null}
-      <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-lg border bg-card has-[.cm-focused]:border-ring objects:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-lg border bg-card has-[.cm-focused]:border-ring sm:flex-row">
         {root && placement ? (
           <Beside
             project={project}

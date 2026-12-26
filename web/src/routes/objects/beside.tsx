@@ -84,12 +84,12 @@ function RowText({ row, edits }: { row: Row; edits: ObjectEdits }) {
   const wrong = state === "error"
   return (
     <span className={cn("flex min-w-0 flex-1 items-center gap-2 text-sm", child && "pl-4")}>
-      <span className="max-w-36 shrink-0 truncate objects:max-w-3/5" title={title}>
+      <span className="max-w-36 shrink-0 truncate sm:max-w-3/5" title={title}>
         {title}
       </span>
       <span
         className={cn(
-          "truncate text-xs font-normal objects:ml-auto",
+          "truncate text-xs font-normal sm:ml-auto",
           wrong
             ? "shrink-0 text-fail-strong"
             : missing
@@ -152,10 +152,10 @@ export function Beside(list: List) {
   return (
     <nav
       aria-label={name}
-      className="min-h-0 min-w-0 shrink-0 border-b p-2 objects:w-62 objects:overflow-y-auto objects:border-r objects:border-b-0"
+      className="min-h-0 min-w-0 shrink-0 border-b p-2 sm:w-62 sm:overflow-y-auto sm:border-r sm:border-b-0"
     >
       <Select
-        className="w-full objects:hidden"
+        className="w-full sm:hidden"
         aria-label={name}
         value={current}
         onValueChange={(object) => void navigate(objectLink(project, object, root))}
@@ -176,7 +176,7 @@ export function Beside(list: List) {
           ),
         )}
       />
-      <div className="hidden flex-col gap-3 objects:flex">
+      <div className="hidden flex-col gap-3 sm:flex">
         {views.map(({ section, rows }) => (
           <section key={section}>
             <h2 className="px-2.5 py-1.5 text-xs text-secondary">

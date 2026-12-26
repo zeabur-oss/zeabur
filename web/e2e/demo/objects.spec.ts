@@ -67,6 +67,7 @@ test("the old map link opens the workload and keeps its service", async ({ page 
 test("a viewer can read and copy YAML", async ({ page }) => {
   await change(page, "getProjectNamespace", ["shop"], (now) => ({ ...now, readOnly: true }))
   await page.goto("/projects/shop/objects?object=apps/v1/deployments/web")
+  await expect(page).toHaveURL((url) => url.searchParams.get("of") === "apps/Deployment/web")
   await expect(page.locator("main footer")).toContainText("Ask a project admin")
   await expect(editor(page, "Deployment/web")).toHaveAttribute("aria-readonly", "true")
   await page.locator("main").getByRole("button", { name: "More" }).click()

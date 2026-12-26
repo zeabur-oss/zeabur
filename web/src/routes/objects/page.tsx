@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, useBlocker } from "@tanstack/react-router"
+import { getRouteApi, Navigate, useBlocker } from "@tanstack/react-router"
 import CubeIcon from "~icons/ph/cube"
 
 import { isUnread } from "@/api/client"
@@ -9,6 +9,7 @@ import { Problem } from "@/components/problem"
 import { LeaveDialog } from "@/components/leave-dialog"
 import { useT } from "@/i18n"
 import { parseObjectKey, parseRefKey, type Ref } from "@/lib/objects"
+import { objectLink } from "@/lib/place"
 import { keyOf, type Placement } from "@/model/object-map"
 import { useObjectEdits } from "@/routes/objects/edits"
 import { ObjectEditor } from "@/routes/objects/editor"
@@ -38,14 +39,20 @@ export function ObjectsPage() {
     if (search.object && address) {
       const root = asked ?? belongsTo(placement.data, search.object, roots)
       return (
-        <ObjectEditor
-          project={project}
-          address={address}
-          placement={placement.data}
-          root={root}
-          roots={roots}
-          edits={edits}
-        />
+        <>
+          {/* The sidebar marks the service that the address names. */}
+          {root && !asked ? (
+            <Navigate {...objectLink(project, search.object, root)} replace />
+          ) : null}
+          <ObjectEditor
+            project={project}
+            address={address}
+            placement={placement.data}
+            root={root}
+            roots={roots}
+            edits={edits}
+          />
+        </>
       )
     }
     if (asked)
