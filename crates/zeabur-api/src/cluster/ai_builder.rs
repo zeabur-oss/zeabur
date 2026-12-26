@@ -259,7 +259,7 @@ async fn one(
         .named_metadata(resource, Some(project), name)
         .await
         .map(|items| items.into_iter().next())
-        .map_err(|_| ())
+        .map_err(|_error| ())
 }
 
 fn presence(object: &Result<Option<ObjectMeta>, ()>) -> AiState {
@@ -606,6 +606,7 @@ fn patch(meta: &ObjectMeta, mut operations: Vec<Value>) -> Write {
     Write::patch(meta.uid.as_deref(), operations)
 }
 
+#[expect(clippy::too_many_lines, reason = "one review, read top to bottom")]
 fn builder_write(
     current: &Current,
     credentials: &BTreeMap<String, ProjectCredential>,
@@ -790,7 +791,7 @@ async fn affected(
     let builds = cluster
         .list_objects(&BUILDS.resource(), Some(project))
         .await
-        .map_err(|_| ())?
+        .map_err(|_error| ())?
         .ok_or(())?;
     let mut services = BTreeSet::new();
     let mut images = BTreeSet::new();
@@ -818,7 +819,10 @@ async fn affected(
         }
     }
     if !images.is_empty() {
-        let objects = cluster.namespace_workloads(project).await.map_err(|_| ())?;
+        let objects = cluster
+            .namespace_workloads(project)
+            .await
+            .map_err(|_error| ())?;
         let (snapshot, _) = crate::projects::snapshot(objects, (state.clock)());
         for workload in zeabur_graph::workloads(&snapshot) {
             if workload.pod_spec().is_some_and(|pod| {
@@ -834,6 +838,7 @@ async fn affected(
     Ok(services)
 }
 
+#[expect(clippy::too_many_lines, reason = "one review, read top to bottom")]
 async fn review(
     state: &AppState,
     cluster: &dyn Cluster,
@@ -972,7 +977,7 @@ async fn review(
         .as_ref()
         .and_then(|b| b.metadata.resource_version.as_ref());
     let bytes = serde_json::to_vec(&(&plan, version))
-        .map_err(|_| Problem::new(Kind::Internal, AiIssue::WriteFailed.message(lang)))?;
+        .map_err(|_error| Problem::new(Kind::Internal, AiIssue::WriteFailed.message(lang)))?;
     plan.id = hex::encode(Sha256::digest(bytes));
     Ok((plan, slot))
 }
@@ -1003,7 +1008,7 @@ pub(crate) async fn plan(
     body: Result<Json<AiBuilderRequest>, ApiError>,
 ) -> Result<Json<AiBuilderPlan>, ApiError> {
     let lang = Lang::of(&headers);
-    let Json(request) = body.map_err(|_| bad_settings(lang))?;
+    let Json(request) = body.map_err(|_error| bad_settings(lang))?;
     let (plan, _) = review(&state, cluster.as_ref(), &request, lang).await?;
     Ok(Json(plan))
 }
@@ -1163,7 +1168,7 @@ pub(crate) async fn apply(
     body: Result<Json<AiBuilderApply>, ApiError>,
 ) -> Result<Json<AiBuilderApplied>, ApiError> {
     let lang = Lang::of(&headers);
-    let Json(input) = body.map_err(|_| bad_settings(lang))?;
+    let Json(input) = body.map_err(|_error| bad_settings(lang))?;
     let cluster = cluster.as_ref();
     let (plan, slot) = review(&state, cluster, &input.request, lang).await?;
     if plan.id != input.plan_id {

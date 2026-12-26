@@ -146,13 +146,13 @@ fn key(path: &Path, lang: Lang) -> Result<String, Failure> {
         std::io::stdin()
             .take(65539)
             .read_to_string(&mut value)
-            .map_err(|_| failed())?;
+            .map_err(|_error| failed())?;
     } else {
         std::fs::File::open(path)
-            .map_err(|_| failed())?
+            .map_err(|_error| failed())?
             .take(65539)
             .read_to_string(&mut value)
-            .map_err(|_| failed())?;
+            .map_err(|_error| failed())?;
     }
     if value.len() >= 65539 {
         return Err(failed());
@@ -185,8 +185,10 @@ impl Action {
                             "无法读取设置。请检查文件，用 --key-file 单独指定密钥。",
                         ))
                     };
-                    serde_saphyr::from_str(&std::fs::read_to_string(path).map_err(|_| invalid())?)
-                        .map_err(|_| invalid())?
+                    serde_saphyr::from_str(
+                        &std::fs::read_to_string(path).map_err(|_error| invalid())?,
+                    )
+                    .map_err(|_error| invalid())?
                 } else {
                     Settings {
                         provider: provider.unwrap_or_default(),

@@ -369,13 +369,13 @@ pub fn read_agent(
             .ok_or_else(invalid)?
             .clone(),
     )
-    .map_err(|_| invalid())?;
+    .map_err(|_error| invalid())?;
     let conditions: Vec<Condition> = builder
         .data
         .pointer("/status/conditions")
         .map(|c| serde_json::from_value(c.clone()))
         .transpose()
-        .map_err(|_| invalid())?
+        .map_err(|_error| invalid())?
         .unwrap_or_default();
     Ok(describe_agent(&builder.metadata, &model, &conditions))
 }
