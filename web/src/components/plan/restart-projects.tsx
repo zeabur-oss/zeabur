@@ -38,7 +38,7 @@ export function useRestart(node?: string) {
 }
 
 async function placed(node: string, services: MenuService[]) {
-  const data = await queryClient.fetchQuery({ ...nodeServicesQuery(node), staleTime: 0 })
+  const data = await queryClient.query({ ...nodeServicesQuery(node), staleTime: 0 })
   const remaining = new Set(services.map(serviceKey))
   return serverServices(data).flatMap(({ actions: service }) => {
     return service && remaining.has(serviceKey(service)) ? [service] : []
