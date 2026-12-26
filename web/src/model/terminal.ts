@@ -82,11 +82,13 @@ export function toolsTerminalUrl(
   location: Pick<Location, "protocol" | "host">,
   project: string | undefined,
   name: string,
+  /** Opens this server's own shell instead of the pod's. */
+  server?: string,
 ): string {
   const scheme = location.protocol === "https:" ? "wss:" : "ws:"
   const path =
     project === undefined
-      ? getOpenClusterToolsTerminalUrl(name)
+      ? getOpenClusterToolsTerminalUrl(name, { node: server })
       : getOpenToolsTerminalUrl(project, name)
   return `${scheme}//${location.host}${path}`
 }

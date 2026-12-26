@@ -15,6 +15,7 @@ import { CommandPalette } from "@/components/shell/command-palette"
 import { DockSlot } from "@/components/shell/dock-slot"
 import { Sidebar } from "@/components/shell/sidebar"
 import { ProjectUpdates } from "@/components/project-updates"
+import { TerminalCommandDialog } from "@/components/terminal-command"
 import { useT } from "@/i18n"
 import { usePlace } from "@/lib/place"
 import { usePageTitle } from "@/lib/title"
@@ -108,6 +109,7 @@ export function AppShell() {
         <CommandPalette />
         <PlanFallback />
         <CopyRefused />
+        <TerminalCommandDialog />
         <Suspense fallback={<div aria-live="polite" />}>
           <Toaster theme={theme} position="bottom-right" containerAriaLabel={t("toast.region")} />
         </Suspense>

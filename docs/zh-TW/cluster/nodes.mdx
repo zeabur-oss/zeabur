@@ -171,17 +171,13 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 
 ## 開啟伺服器終端機
 
-**伺服器終端機**會在主機上開啟 shell，讓你以 root 身分操作整台主機。用管理員帳號登入，點伺服器上的**終端機**，就會在下方的面板開啟。也可以從側邊欄打開面板，在**伺服器**裡選一台。
-
-第一次開啟時會建立 `zeabur-node-shell` 這個 Namespace。如果它已經存在，但不允許 privileged 副本，Zeabur 開源版會先列出要改的設定，確認後才會開啟終端機。
+**伺服器終端機**會在主機上開啟 shell，身分是 root。用管理員帳號登入，點伺服器上的**終端機**，就會在下方的面板開啟。也可以從側邊欄打開面板，在**伺服器**裡選一台。在自己的電腦上，[Zeabur Desktop](../install/desktop.mdx#終端機) 會用你的終端機 App 開啟，`zeaburctl ui` 則顯示指令，讓你在終端機執行。
 
 <Callout type="warn">
 伺服器終端機能動主機上所有的檔案、程序和網路介面。在裡面做的事不經過 Zeabur 開源版和 Kubernetes 的權限檢查，也無法復原。
 </Callout>
 
-節點會記下一筆事件，寫明是誰在什麼時候開啟的。
-
-關閉終端機時，Zeabur 開源版會移除終端機副本，副本最多保留 30 分鐘。如果副本留了下來，在伺服器上列出的終端機副本按**移除終端機副本**，檢查後確認。
+Zeabur 開源版用你自己的權限執行 `kubectl debug node/<node>`，在這台伺服器的 `kube-system` 裡啟動一個暫時的副本，關閉終端機時就會刪除。節點會記下一筆事件，寫明是誰在什麼時候開啟的。在頁面底部開啟的伺服器終端機預設 30 分鐘後結束，在自己電腦的終端機應用程式開啟的則是四小時。如果連線中斷而留下副本，下次開啟伺服器終端機時會刪除。
 
 ## 常見失敗
 
@@ -190,5 +186,5 @@ kubectl -n longhorn-system delete nodes.longhorn.io <node>
 - `drain` 一直停著：`drain` 在等 PodDisruptionBudget 放行，或停在不屬於任何控制器的副本上。用 `kubectl get pdb -A` 看哪個預算擋住了，處理後再執行一次。
 - 節點的磁碟空間快用完：刪除不需要的舊日誌或磁碟區，或加大磁碟。空間不足時，kubelet 會自動刪除沒用到的映像檔。要立刻刪除，在節點上執行 `sudo crictl rmi --prune`（K3s 用 `sudo k3s crictl rmi --prune`）。
 - 副本在新節點 `Pending`：副本用的是舊節點的 `local-path` 磁碟區，要等舊節點回來。
-- 終端機副本**無法啟動**：看該副本的事件，常見原因是映像檔下載失敗。
+- 伺服器終端機打不開：終端機裡會顯示副本為什麼沒有啟動，常見原因是映像檔下載失敗。
 - 伺服器節點換了位址或換了一批之後，日誌和用量的**歷史紀錄**讀不出來：Zeabur Proxy 只能連到安裝或上次升級 Zeabur 開源版時的 kube-apiserver 位址。照[升級](../upgrade/steps.mdx)用原本的設定值再執行一次 `helm upgrade`，或把新位址填進 `proxy.apiServer`。

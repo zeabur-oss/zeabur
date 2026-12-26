@@ -238,13 +238,20 @@ export function Command({ text }: { text: string }) {
   return (
     <div className="relative min-w-0 rounded-lg border bg-muted/30">
       <CopyButton value={text} className="absolute top-2 right-2" />
-      <pre
-        className="py-3 pr-12 pl-3 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap"
-        translate="no"
-      >
-        {text}
-      </pre>
+      <CommandText text={text} className="pr-12" />
     </div>
+  )
+}
+
+/** A shell command in full, where another control copies it. */
+export function CommandText({ text, className }: { text: string; className?: string }) {
+  return (
+    <pre
+      className={cn("p-3 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap", className)}
+      translate="no"
+    >
+      {text}
+    </pre>
   )
 }
 

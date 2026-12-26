@@ -5,6 +5,7 @@ export const zhCN: Messages = {
   // The standard menu items use the terms of the macOS 27 menus (Notes, Safari), found on applelocalization.com.
   "desktop.menu.about": "关于 Zeabur",
   "desktop.menu.checkUpdates": "检查更新…",
+  "desktop.menu.settings": "设置…",
   "desktop.menu.services": "服务",
   "desktop.menu.hide": "隐藏 Zeabur",
   "desktop.menu.hideOthers": "隐藏其他",
@@ -82,6 +83,13 @@ export const zhCN: Messages = {
   "desktop.update.whatsNew": (version: string) => `${version} 更新内容`,
   "desktop.update.close": "关闭",
   "desktop.language": "语言",
+  "desktop.settings.title": "设置",
+  "desktop.settings.terminal": "终端应用",
+  "desktop.settings.terminalBody": "服务和服务器的终端会在这个应用中打开。",
+  "desktop.settings.systemDefault": "系统默认",
+  "desktop.settings.missing": (app: string) =>
+    `这台电脑上已经没有 ${app}，终端会改用系统默认的应用打开。`,
+  "desktop.settings.failed": "无法保存这项设置，再试一次。",
   "desktop.shellFailed": (shell: string) =>
     `无法读取 ${shell} 的环境变量，可能找不到由 shell 配置文件加入 PATH 的程序`,
   "desktop.shellTimeout": (shell: string) =>

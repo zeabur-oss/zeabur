@@ -190,6 +190,8 @@ pub struct State {
     pub streams: Vec<(String, Vec<String>)>,
     /// Every terminal size a [`Cluster::exec`] session was given, in order.
     pub terminal_sizes: Vec<TerminalSize>,
+    /// The command of every [`Cluster::exec`] session that started, in order.
+    pub execs: Vec<Vec<String>>,
     /// Every command [`Cluster::run`] ran, in order, with what it was given on standard input.
     pub runs: Vec<Run>,
     /// The `ephemeralcontainers` subresource is not served (`404`), as on a cluster that has
@@ -1251,8 +1253,8 @@ impl Cluster for MemoryCluster {
     /// An echo shell: it echoes what is typed, as a TTY does, answers each line with the line
     /// (`ls` with a short listing), and exits on `exit [code]` or end of input. Any command but
     /// `/bin/sh` or `sh`, or any command in a container of a pod of [`State::without_shell`] that
-    /// is not an ephemeral container, is not found; `nsenter … sh …` is a root shell on the
-    /// pod's node, prompting `root@<node>:~# `.
+    /// is not an ephemeral container, is not found; `sh -c <script that enters /host> sh <node> …`
+    /// is a root shell on that node, prompting `root@<node>:~# `.
     fn exec<'a>(
         &'a self,
         namespace: &'a str,
@@ -1280,14 +1282,12 @@ impl Cluster for MemoryCluster {
                     .as_ref()
                     .and_then(|s| s.ephemeral_containers.as_ref())
                     .is_some_and(|list| list.iter().any(|c| c.name == request.container));
-                let host = found
-                    .spec
-                    .as_ref()
-                    .and_then(|s| s.node_name.clone())
-                    .filter(|_| {
-                        request.command.first().map(String::as_str) == Some("nsenter")
-                            && request.command.iter().any(|a| a == "sh")
-                    });
+                let host = request
+                    .command
+                    .iter()
+                    .any(|arg| arg.contains("chroot /host"))
+                    .then(|| request.command.get(4).cloned())
+                    .flatten();
                 let shell = (ephemeral || !state.without_shell.contains(&key))
                     && matches!(
                         request.command.first().map(String::as_str),
@@ -1299,6 +1299,7 @@ impl Cluster for MemoryCluster {
                     |node| Some(format!("root@{node}:~# ")),
                 )
             };
+            self.update(|state| state.execs.push(request.command.clone()));
             let (input, shell_input) = tokio::io::duplex(4096);
             let (mut shell_output, output) = tokio::io::duplex(4096);
             let (exited, exit) = tokio::sync::oneshot::channel();
@@ -1328,7 +1329,8 @@ impl Cluster for MemoryCluster {
         })
     }
 
-    /// Records the run ([`State::runs`]); refused as `exec` is, and `sh` is the only command found.
+    /// Records the run ([`State::runs`]); refused as `exec` is, and `sh` is the only command found,
+    /// but not in a pod of [`State::without_shell`].
     fn run<'a>(
         &'a self,
         namespace: &'a str,
@@ -1352,6 +1354,7 @@ impl Cluster for MemoryCluster {
             if !exists {
                 return Err(not_found(&key));
             }
+            let has_shell = !state.without_shell.contains(&key);
             state.runs.push(Run {
                 pod: key,
                 container: container.to_owned(),
@@ -1360,7 +1363,9 @@ impl Cluster for MemoryCluster {
             });
             drop(state);
             Ok(
-                if matches!(command.first().map(String::as_str), Some("/bin/sh" | "sh")) {
+                if has_shell
+                    && matches!(command.first().map(String::as_str), Some("/bin/sh" | "sh"))
+                {
                     ExitStatus::Exited(0)
                 } else {
                     ExitStatus::CommandNotFound

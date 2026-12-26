@@ -377,6 +377,7 @@ pub fn database(
         app,
         backups: backups_of(namespace, &name, state, &readable, &owners, &jobs, errors),
         backup_abilities: None,
+        shell: None,
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         per_thread_caches: None,
         object: databases::written(object),

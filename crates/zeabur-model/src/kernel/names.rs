@@ -75,10 +75,6 @@ pub const ANNOTATION_SKIPPED_SUGGESTIONS: &str = "zeabur.com/skipped-suggestions
 /// (`cluster-admin`) covers it.
 pub const MANAGE_VERB: &str = "zeabur-manage";
 
-/// The namespace of node shells: privileged pods in the host's namespaces, which only cluster
-/// administrators may run or enter. It is never a project, so no member role is bound in it.
-pub const NODE_SHELL_NAMESPACE: &str = "zeabur-node-shell";
-
 /// The namespace of API tokens, one ServiceAccount per token.
 ///
 /// Only cluster administrators may make or request tokens there. It is never a project: a member
@@ -90,12 +86,11 @@ pub const API_TOKENS_NAMESPACE: &str = "zeabur-api-tokens";
 /// It is never a project: a member with a role in it could read the keys of every destination.
 pub const S3_DESTINATIONS_NAMESPACE: &str = "zeabur-s3-destinations";
 
-/// What a namespace kept for cluster administrators holds, such as `"node shells"`; `None` for any
+/// What a namespace kept for cluster administrators holds, such as `"API tokens"`; `None` for any
 /// other namespace. Such a namespace is never a project.
 #[must_use]
 pub fn admin_only_namespace(namespace: &str) -> Option<&'static str> {
     match namespace {
-        NODE_SHELL_NAMESPACE => Some("node shells"),
         API_TOKENS_NAMESPACE => Some("API tokens"),
         S3_DESTINATIONS_NAMESPACE => Some("the keys of S3 destinations"),
         _ => None,

@@ -8,7 +8,6 @@ import ArrowLeftIcon from "~icons/ph/arrow-left"
 import { isUnread, type Schemas } from "@/api/client"
 import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ClusterProblem } from "@/components/cluster-problem"
-import { NodeShellPods } from "@/components/node-shell"
 import { LoadingRows } from "@/components/page"
 import { Entry, Fact, Facts, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
@@ -103,7 +102,6 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
           <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
         ) : null}
         <Notes data={data} />
-        <NodeShellPods node={node.name} />
       </div>
       <RunningServices server={node.name} />
       <ServerSettings node={node} servers={data.items} />

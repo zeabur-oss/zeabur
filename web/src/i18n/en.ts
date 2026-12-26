@@ -1563,7 +1563,7 @@ export const en = {
   "dock.connect": "Connect",
   "dock.inProject": (project: string) => `Project ${project}`,
   "dock.notRunning": "Not running",
-  "dock.gone": "This service is no longer in the project.",
+  "dock.gone": "This service is no longer in the project",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
     "A terminal opens inside a running replica. One can open once a replica starts.",
@@ -1588,6 +1588,7 @@ export const en = {
   "terminal.roleLabel": "Role and RoleBinding",
   "tools.about":
     "A terminal with kubectl and helm, acting as you in this project. It runs in a temporary container that Zeabur deletes once you're done.",
+  "tools.terminal": "kubectl terminal",
   "tools.localTitle": "Not available while Zeabur runs on your computer",
   "tools.yours": "Your kubectl terminals",
   "tools.starting": "Starting…",
@@ -1612,38 +1613,29 @@ export const en = {
   "nodeShell.terminal": "Terminal",
   "nodeShell.actionOn": (node: string) => `Server terminal on ${node}`,
   "nodeShell.tab": "Server",
-  "nodeShell.notice": (node: string, minutes: number) =>
-    `You are root on ${node}. This terminal stays open for ${minutes} minutes at most, and a cluster event records who opened it.`,
-  "nodeShell.noAnswer": (node: string) =>
-    `${node} is not responding. The terminal opens when it is back.`,
-  "nodeShell.what": "Opening a server terminal",
-  "nodeShell.pods": (node: string) => `Terminal replicas on ${node}`,
-  "nodeShell.byYou": "opened by you",
-  "nodeShell.by": (person: string) => `opened by ${person}`,
-  "nodeShell.word.starting": "Starting",
-  "nodeShell.word.stuck": "Not starting",
-  "nodeShell.word.running": "Running",
-  "nodeShell.word.deadline": "Ended at its time limit",
-  "nodeShell.word.ended": "Ended",
-  "nodeShell.openTitle": (node: string) => `Open a server terminal on ${node}`,
-  "nodeShell.removeTitle": "Remove terminal replica",
   "nodeShell.open": "Open terminal",
-  "nodeShell.remove": "Remove terminal replica",
-  "nodeShell.removeLine": (pod: string, node: string) =>
-    `Deletes ${pod} from ${node} right away. A terminal still open in it ends.`,
-  "nodeShell.openedBy": (person: string) => `${person} opened it.`,
-  "nodeShell.root": (node: string) =>
-    `This is full root on ${node}'s host: every file, process and network interface. What you do there bypasses Zeabur and Kubernetes permissions, and nothing undoes it.`,
-  "nodeShell.lasts": (minutes: number) =>
-    `The terminal replica is removed when you close the terminal, and after ${minutes} minutes at most.`,
-  "nodeShell.firstSession": (minutes: number) =>
-    `If no terminal connects within ${minutes} minutes, the replica ends on its own.`,
-  "nodeShell.recorded": "The server records an event with who opened it and when.",
-  "nodeShell.starting": (node: string) => `Starting the terminal replica on ${node}…`,
-  "nodeShell.ended": "The session ended.",
-  "nodeShell.left": "The session ended, but its terminal replica is still on the server.",
-  "nodeShell.gone": "The session ended and its terminal replica was removed.",
-
+  "nodeShell.notice": (server: string) =>
+    `You are root on ${server}. A cluster event records who opened this terminal.`,
+  "nodeShell.about": (server: string) => `A shell on ${server}, as root`,
+  "ownTerminal.title": (place: string) => `Open a terminal for ${place}`,
+  "ownTerminal.copy": "Copy the command",
+  "ownTerminal.leftPod": (server: string) =>
+    `The command opens a shell as root on ${server} and creates a Pod in kube-system. The Pod stays after you close the shell, so delete it when you are done. kubectl prints its name.`,
+  "ownTerminal.opening": (place: string) => `Opening a terminal for ${place}…`,
+  "ownTerminal.opened": (place: string) => `Opened a terminal for ${place}`,
+  "ownTerminal.why.browser": "Run this command in a terminal on this computer.",
+  "ownTerminal.why.noKubectl":
+    "kubectl isn't installed on this computer. Install it and try again, or run this command where kubectl is installed.",
+  "ownTerminal.why.noTerminal":
+    "Couldn't find a terminal app on this computer. Run this command in the one you use.",
+  "ownTerminal.missingApp": (app: string) =>
+    `Couldn't find ${app}, so the terminal opened in the system default. Choose another app in the settings of Zeabur Desktop.`,
+  "ownTerminal.debug":
+    "This container has no shell, so a debug container was added. It stays until the replica is replaced.",
+  "ownTerminal.openedServer": (server: string) => `Opened a terminal for ${server} as root`,
+  "ownTerminal.limit": (hours: number) => `It lasts up to ${hours} hours.`,
+  "ownTerminal.why.notStarted":
+    "The terminal app didn't start. Run this command in the terminal you use.",
   // Variables
   "vars.envGroup": "Environment variables",
   "vars.none": "No environment variables yet",

@@ -6,7 +6,7 @@ import { useState } from "react"
 import { isUnread, type Schemas } from "@/api/client"
 import { nodeManifestQuery } from "@/api/node-manifest"
 import { Frame } from "@/components/members/frame"
-import { NodeShells } from "@/components/node-shell"
+import { ServerTerminal } from "@/components/server-terminal"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { YamlBlock } from "@/components/yaml"
@@ -62,7 +62,7 @@ export function ServerActions({
   const close = () => setOpen(undefined)
   return (
     <div className={cn("relative flex shrink-0 items-center", onPage && "gap-2")}>
-      <NodeShells node={node.name} compact={compact} variant={onPage ? "outline" : "ghost"} />
+      <ServerTerminal server={node.name} compact={compact} variant={onPage ? "outline" : "ghost"} />
       {onPage ? <MaintainButton node={node} onOpen={setOpen} /> : null}
       <NodeMenu
         node={node}

@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use zeabur_local::telemetry::{Connection, Local};
 use zeabur_local::{Kubeconfig, Running, ServiceError, Settings};
@@ -55,7 +55,13 @@ impl Clusters {
 
     /// Starts the service for the window `label`, replacing one it already runs, and returns the
     /// link to load. Each call takes a new id, so an earlier call that finishes later is dropped.
-    pub(crate) async fn start(&self, label: &str, env: &ChildEnv) -> Result<String, String> {
+    /// `terminal` opens the window's terminals.
+    pub(crate) async fn start(
+        &self,
+        label: &str,
+        env: &ChildEnv,
+        terminal: Arc<dyn zeabur_local::App>,
+    ) -> Result<String, String> {
         let (id, target) = self
             .begin(label)
             .ok_or_else(|| "This window has no cluster to open.".to_owned())?;
@@ -66,8 +72,10 @@ impl Clusters {
         })?;
         let started = zeabur_local::start_from(
             kubeconfig,
+            target.file,
             &target.context,
             Settings::default(),
+            terminal,
             &self.telemetry,
         )
         .await;
@@ -166,11 +174,26 @@ fn read(target: &Target, vars: &[(String, String)]) -> Result<Kubeconfig, String
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
+    use zeabur_local::own_terminal::{AppError, Output};
     use zeabur_local::telemetry::{Client, Show, Switch};
 
     use super::*;
+
+    struct NoTerminal;
+
+    impl zeabur_local::App for NoTerminal {
+        fn kubectl(&self, _args: Vec<String>) -> Output<'_> {
+            Box::pin(std::future::ready(Err(AppError::NoKubectl)))
+        }
+
+        fn open(
+            &self,
+            _args: Vec<String>,
+            _beside: Option<Vec<String>>,
+        ) -> Result<Option<String>, AppError> {
+            Err(AppError::NoKubectl)
+        }
+    }
 
     #[test]
     fn a_startup_belongs_to_the_window_that_began_it() {
@@ -208,9 +231,11 @@ mod tests {
                 context: "c".to_owned(),
             },
         );
-        drop(tauri::async_runtime::block_on(
-            clusters.start("cluster-a", &ChildEnv::default()),
-        ));
+        drop(tauri::async_runtime::block_on(clusters.start(
+            "cluster-a",
+            &ChildEnv::default(),
+            Arc::new(NoTerminal),
+        )));
         let body = shown.lock().unwrap().remove(0);
         let body: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(body["batch"][0]["event"], "cluster_connected");
@@ -229,9 +254,11 @@ mod tests {
             },
         );
         let before = lookup(&clusters.targets.lock().unwrap(), "cluster-a").map(|(id, _)| id);
-        drop(tauri::async_runtime::block_on(
-            clusters.start("cluster-a", &ChildEnv::default()),
-        ));
+        drop(tauri::async_runtime::block_on(clusters.start(
+            "cluster-a",
+            &ChildEnv::default(),
+            Arc::new(NoTerminal),
+        )));
         let after = lookup(&clusters.targets.lock().unwrap(), "cluster-a").map(|(id, _)| id);
         assert_ne!(before, after);
     }

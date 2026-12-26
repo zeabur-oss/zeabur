@@ -193,6 +193,12 @@ impl TestApi {
         self
     }
 
+    /// The API runs on the person's computer, with this terminal.
+    pub(crate) fn with_own_terminal(mut self, own: zeabur_api::own_terminal::OwnTerminal) -> Self {
+        self.options.own_terminal = Some(own);
+        self
+    }
+
     pub(crate) fn router(self) -> Router {
         let access: Arc<dyn ClusterAccess> = match self.token {
             Some(token) => Arc::new(Signed {
@@ -269,6 +275,18 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
             Ok(zeabur_api::cluster::catalog::Fetched::Body { bytes, etag: None })
         })
     }
+}
+
+/// The Events that `cluster` holds as they were written.
+pub(crate) fn node_events(cluster: &MemoryCluster) -> Vec<Value> {
+    let objects = cluster.inspect(|s| serde_json::to_value(&s.dynamic).unwrap());
+    let Some(Value::Array(objects)) = objects else {
+        return Vec::new();
+    };
+    objects
+        .into_iter()
+        .filter(|object| object["kind"] == "Event")
+        .collect()
 }
 
 /// ReplicaSet `name` of Deployment `deployment`, by metadata: its uid is `{name}-uid`, and the

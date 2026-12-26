@@ -1,5 +1,4 @@
 import { expect, test } from "../fixtures"
-import { ownNodeShells } from "../node-shells"
 
 test("a server with several problems is one row that names them all", async ({ page }) => {
   await page.goto("/cluster")
@@ -13,36 +12,41 @@ test("a server with several problems is one row that names them all", async ({ p
   await expect(page.getByRole("heading", { level: 1, name: "vps-1" })).toBeVisible()
 })
 
-test("a server's page, terminal and menu are each reached with the keyboard", async ({ page }) => {
-  await ownNodeShells(page)
-  await page.goto("/cluster")
-  const card = page
-    .getByRole("list", { name: "Servers" })
-    .getByRole("listitem")
-    .filter({ hasText: "vps-3" })
-  const link = card.getByRole("link", { name: "vps-3" })
-  // The button shows once the page knows that the person is an administrator.
-  const shell = card.getByRole("button", { name: "Server terminal on vps-3" })
-  await expect(shell).toBeVisible()
-  await link.focus()
-  await page.keyboard.press("Tab")
-  await expect(shell).toBeFocused()
-  await page.keyboard.press("Enter")
-  await expect(page.getByRole("region", { name: "Terminal" })).toContainText("root on vps-3")
+test.describe("with the kubectl terminal", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_TOOLS: "1" } })
 
-  await card.getByRole("button", { name: "Server terminal on vps-3" }).focus()
-  await page.keyboard.press("Tab")
-  await expect(card.getByRole("button", { name: "Actions for vps-3" })).toBeFocused()
-  await page.keyboard.press("Enter")
-  await page.getByRole("menuitem", { name: "View YAML" }).click()
-  await expect(page.getByRole("dialog", { name: "YAML of vps-3" })).toContainText("kind: Node")
-  await page.keyboard.press("Escape")
-  await expect(page.getByRole("dialog")).toBeHidden()
-  await expect(page).toHaveURL(/\/cluster$/)
+  test("a server's page, terminal and menu are each reached with the keyboard", async ({
+    page,
+  }) => {
+    await page.goto("/cluster")
+    const card = page
+      .getByRole("list", { name: "Servers" })
+      .getByRole("listitem")
+      .filter({ hasText: "vps-3" })
+    const link = card.getByRole("link", { name: "vps-3" })
+    // The button shows once the page knows that the person is an administrator.
+    const shell = card.getByRole("button", { name: "Server terminal on vps-3" })
+    await expect(shell).toBeVisible()
+    await link.focus()
+    await page.keyboard.press("Tab")
+    await expect(shell).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("region", { name: "Terminal" })).toContainText("root@vps-3:~#")
 
-  await link.focus()
-  await page.keyboard.press("Enter")
-  await expect(page).toHaveURL(/\/cluster\/servers\/vps-3$/)
+    await card.getByRole("button", { name: "Server terminal on vps-3" }).focus()
+    await page.keyboard.press("Tab")
+    await expect(card.getByRole("button", { name: "Actions for vps-3" })).toBeFocused()
+    await page.keyboard.press("Enter")
+    await page.getByRole("menuitem", { name: "View YAML" }).click()
+    await expect(page.getByRole("dialog", { name: "YAML of vps-3" })).toContainText("kind: Node")
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await expect(page).toHaveURL(/\/cluster$/)
+
+    await link.focus()
+    await page.keyboard.press("Enter")
+    await expect(page).toHaveURL(/\/cluster\/servers\/vps-3$/)
+  })
 })
 
 test("the list of servers stays chosen after a reload", async ({ page }) => {

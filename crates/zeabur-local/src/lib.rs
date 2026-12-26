@@ -12,6 +12,7 @@ pub mod telemetry;
 
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,6 +26,9 @@ use tokio::task::JoinHandle;
 pub use zeabur_api::Settings;
 use zeabur_api::access::SingleCluster;
 use zeabur_api::local::{Access, guard};
+/// How a terminal app opens, for [`start_from`].
+pub use zeabur_api::own_terminal::{self, App};
+use zeabur_api::own_terminal::{Kubectl, OwnTerminal};
 use zeabur_core::crypto::RandomError;
 use zeabur_kube::{Cluster, ClusterError, ConnectError, UserClient};
 
@@ -98,6 +102,8 @@ impl Running {
 
 /// Starts the local service for the kubeconfig `context` (default: the current one).
 ///
+/// The page shows a command for a terminal that it cannot open itself.
+///
 /// Call it inside a Tokio runtime. The service runs on a task of that runtime.
 ///
 /// # Errors
@@ -109,12 +115,27 @@ pub async fn start(
     settings: Settings,
     telemetry: &Local,
 ) -> Result<Running, ServiceError> {
-    let cluster = UserClient::from_kubeconfig(context).await?;
-    start_with(Arc::new(cluster), settings, telemetry).await
+    // The current context by its name: it may be another one when the person runs the command.
+    let context = context.map(str::to_owned).or_else(|| {
+        let kubeconfig = Kubeconfig::read().ok()?;
+        kubeconfig.current_context
+    });
+    let cluster = UserClient::from_kubeconfig(context.as_deref()).await?;
+    let terminal = OwnTerminal {
+        kubectl: Kubectl {
+            kubeconfig: None,
+            context,
+            server: None,
+        },
+        app: None,
+    };
+    start_with(Arc::new(cluster), settings, Some(terminal), telemetry).await
 }
 
-/// Starts the local service for the context `context` of `kubeconfig`, a file the caller has
-/// read itself rather than the merged `KUBECONFIG`.
+/// Starts the local service for the context `context` of `kubeconfig`, which the caller has read
+/// from `file` itself rather than from the merged `KUBECONFIG`.
+///
+/// `app` opens the page's terminals in the person's terminal app.
 ///
 /// Call it inside a Tokio runtime. The service runs on a task of that runtime.
 ///
@@ -123,12 +144,31 @@ pub async fn start(
 /// As [`start`].
 pub async fn start_from(
     kubeconfig: Kubeconfig,
+    file: PathBuf,
     context: &str,
     settings: Settings,
+    app: Arc<dyn App>,
     telemetry: &Local,
 ) -> Result<Running, ServiceError> {
+    let server = server_of(&kubeconfig, context);
     let cluster = UserClient::from_kubeconfig_with(kubeconfig, context).await?;
-    start_with(Arc::new(cluster), settings, telemetry).await
+    let terminal = OwnTerminal {
+        kubectl: Kubectl {
+            kubeconfig: Some(file),
+            context: Some(context.to_owned()),
+            server,
+        },
+        app: Some(app),
+    };
+    start_with(Arc::new(cluster), settings, Some(terminal), telemetry).await
+}
+
+/// The address of the cluster of `context`.
+fn server_of(kubeconfig: &Kubeconfig, context: &str) -> Option<String> {
+    let named = kubeconfig.contexts.iter().find(|c| c.name == context)?;
+    let cluster = &named.context.as_ref()?.cluster;
+    let found = kubeconfig.clusters.iter().find(|c| &c.name == cluster)?;
+    found.cluster.as_ref()?.server.clone()
 }
 
 /// Starts the local service that acts as the person `cluster` signs in as.
@@ -141,6 +181,7 @@ pub async fn start_from(
 pub async fn start_with(
     cluster: Arc<dyn Cluster>,
     settings: Settings,
+    terminal: Option<OwnTerminal>,
     telemetry: &Local,
 ) -> Result<Running, ServiceError> {
     let identity = cluster.whoami().await.map_err(ServiceError::Identity)?;
@@ -151,7 +192,7 @@ pub async fn start_with(
     let port = listener.local_addr().map_err(ServiceError::Listen)?.port();
     let access = Access::new(port)?;
     let url = access.launch_url();
-    let app = app(cluster, settings, telemetry)
+    let app = app(cluster, settings, terminal, telemetry)
         .layer(axum::middleware::from_fn_with_state(access, guard));
 
     let (shutdown, stopped) = oneshot::channel::<()>();
@@ -169,7 +210,12 @@ pub async fn start_with(
 }
 
 /// The API, acting as the person `cluster` signs in as, and the web interface.
-fn app(cluster: Arc<dyn Cluster>, settings: Settings, telemetry: &Local) -> Router {
+fn app(
+    cluster: Arc<dyn Cluster>,
+    settings: Settings,
+    own_terminal: Option<OwnTerminal>,
+    telemetry: &Local,
+) -> Router {
     #[cfg(feature = "ui")]
     let origin = settings.github.web_origin();
     let router = zeabur_api::router_with(
@@ -178,6 +224,7 @@ fn app(cluster: Arc<dyn Cluster>, settings: Settings, telemetry: &Local) -> Rout
             settings,
             used: telemetry.used(),
             gateway_route: zeabur_api::cluster::s3::Route::PortForward,
+            own_terminal,
             ..zeabur_api::Options::default()
         },
     );
@@ -198,6 +245,22 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
 
     use super::*;
+
+    struct NoTerminal;
+
+    impl App for NoTerminal {
+        fn kubectl(&self, _args: Vec<String>) -> own_terminal::Output<'_> {
+            Box::pin(std::future::ready(Err(own_terminal::AppError::NoKubectl)))
+        }
+
+        fn open(
+            &self,
+            _args: Vec<String>,
+            _beside: Option<Vec<String>>,
+        ) -> Result<Option<String>, own_terminal::AppError> {
+            Err(own_terminal::AppError::NoKubectl)
+        }
+    }
 
     /// Sends `GET path` to `authority` on a new connection and returns the status and the
     /// whole answer.
@@ -238,9 +301,14 @@ mod tests {
             },
             ..State::default()
         });
-        let running = start_with(Arc::new(cluster), Settings::default(), &Local::default())
-            .await
-            .unwrap();
+        let running = start_with(
+            Arc::new(cluster),
+            Settings::default(),
+            None,
+            &Local::default(),
+        )
+        .await
+        .unwrap();
         assert_eq!(running.username(), "zeabur:alice");
         let (authority, launch) = running
             .url()
@@ -268,9 +336,14 @@ mod tests {
     #[tokio::test]
     async fn stop_ends_while_a_request_is_open() {
         let cluster = MemoryCluster::new(State::default());
-        let running = start_with(Arc::new(cluster), Settings::default(), &Local::default())
-            .await
-            .unwrap();
+        let running = start_with(
+            Arc::new(cluster),
+            Settings::default(),
+            None,
+            &Local::default(),
+        )
+        .await
+        .unwrap();
         let (authority, launch) = running
             .url()
             .strip_prefix("http://")
@@ -302,12 +375,25 @@ mod tests {
     #[tokio::test]
     async fn a_context_missing_from_the_file_is_a_kubeconfig_error() {
         let kubeconfig = Kubeconfig::from_yaml(
-            "apiVersion: v1\nkind: Config\ncontexts:\n- name: lab\n  context:\n    cluster: lab\n",
+            "apiVersion: v1\nkind: Config\ncontexts:\n- name: lab\n  context:\n    cluster: one\n\
+             clusters:\n- name: one\n  cluster:\n    server: https://192.0.2.1:6443\n",
         )
         .unwrap();
-        let error = start_from(kubeconfig, "prod", Settings::default(), &Local::default())
-            .await
-            .unwrap_err();
+        assert_eq!(
+            server_of(&kubeconfig, "lab").as_deref(),
+            Some("https://192.0.2.1:6443")
+        );
+        assert_eq!(server_of(&kubeconfig, "prod"), None);
+        let error = start_from(
+            kubeconfig,
+            PathBuf::from("config"),
+            "prod",
+            Settings::default(),
+            Arc::new(NoTerminal),
+            &Local::default(),
+        )
+        .await
+        .unwrap_err();
         assert!(matches!(error, ServiceError::Kubeconfig(_)), "{error}");
     }
 }

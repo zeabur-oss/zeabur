@@ -124,8 +124,7 @@ use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, 
 use zeabur_modules::try_parsed;
 
 use super::catalog::Catalog;
-use super::node_shells::require_admin;
-use super::store_disks;
+use super::{require_admin, store_disks};
 use crate::conflicts::conflicts;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};

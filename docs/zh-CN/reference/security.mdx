@@ -237,9 +237,9 @@ tools 副本默认最多运行 30 分钟。最后一个终端关闭时，Zeabur 
 
 ### 服务器终端
 
-**服务器终端**使用 privileged 副本、host PID／network／IPC 和 `nsenter` 进入主机，获得完整的 root 权限。在其中执行的操作不会经过**检查变更**。
+**服务器终端**使用 privileged 副本，以及 host PID／network／IPC 和主机的整个文件系统，因此拥有主机完整的 root 权限。在其中执行的操作不会经过**检查变更**。
 
-服务器终端仅供集群管理员使用，副本位于专用的 privileged Namespace。角色绑定允许在所有 Namespace 的副本中运行命令的账号（例如 CloudNativePG 的 operator）也能进入。Zeabur 开源版仍会打开终端：这类账号本来就能在集群中的每个副本运行命令，拒绝打开也起不了多少保护作用。每次打开都会在节点上记录一条事件，通过 `kubectl describe node` 可以看到谁在什么时间打开过。终端关闭时，Zeabur 开源版会删除副本。
+服务器终端仅供集群管理员使用，`kubectl debug` 会用管理员自己的权限在 `kube-system` 创建副本。角色绑定允许在所有 Namespace 的副本中运行命令的账号（例如 CloudNativePG 的 operator）也能进入。Zeabur 开源版仍会打开终端：这类账号本来就能在集群中的每个副本运行命令，拒绝打开也起不了多少保护作用。每次打开都会在节点上记录一条事件，通过 `kubectl describe node` 可以看到谁在什么时间打开过。终端关闭时会删除副本，副本最多运行四小时。如果你运行的是从 `zeaburctl ui` 或 Zeabur Desktop 复制的命令，用完后请自行删除副本，节点上也不会有这条事件。
 
 ## 指标与历史日志
 

@@ -1,45 +1,55 @@
 import type { Page } from "@playwright/test"
 
 import { expect, test } from "../fixtures"
-import { ownNodeShells } from "../node-shells"
+
+test.use({ demoEnv: { ZEABUR_DEMO_TOOLS: "1" } })
 
 const dock = (page: Page) => page.getByRole("region", { name: "Terminal" })
 const places = (page: Page) =>
   dock(page).getByRole("navigation", { name: "Where to open a terminal" })
 const openDock = (page: Page) => page.getByRole("button", { name: "Terminal", exact: true }).click()
+const prompt = (server: string) => `root@${server}:~#`
 
-const APPLY = "**/api/v1/cluster/node-shells/apply"
-
-/** Makes opening a terminal need a change to the namespace the terminals run in. */
-const withNamespaceChange = (page: Page) =>
-  ownNodeShells(page, (plan) => {
-    const [first] = plan.writes
-    if (!first) throw new Error("the plan has no writes")
-    const target = {
-      apiVersion: "v1",
-      kind: "Namespace",
-      plural: "namespaces",
-      namespace: "",
-      name: plan.namespace,
-    }
-    const namespace = {
-      ...first,
-      target,
-      write: { type: "patch" as const, uid: "uid", operations: [] },
-    }
-    return { ...plan, writes: [namespace, ...plan.writes] }
+/** As on the person's own computer: in Zeabur Desktop, or in a browser. */
+const onThisComputer = (page: Page, ownTerminal: "app" | "command") =>
+  page.route("**/api/v1/account", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), ownTerminal } })
   })
 
-test.beforeEach(({ page }) => ownNodeShells(page))
+/** Answers each terminal the page asks for, and keeps what it asked. */
+async function terminals(page: Page, answer: object) {
+  const asked: unknown[] = []
+  await page.route("**/api/v1/terminals", async (route) => {
+    asked.push(route.request().postDataJSON())
+    await route.fulfill({ json: answer })
+  })
+  return asked
+}
 
 test("one press opens a server's terminal, and the page behind it stays", async ({ page }) => {
   await page.goto("/cluster")
   await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
   await expect(dock(page).getByRole("tab", { name: "Server vps-3" })).toBeVisible()
-  await expect(dock(page)).toContainText("You are root on vps-3.")
-  await expect(dock(page)).toContainText("30 minutes")
+  await expect(dock(page)).toContainText(prompt("vps-3"))
+  await expect(dock(page)).toContainText(
+    "You are root on vps-3. A cluster event records who opened",
+  )
   await expect(page.getByRole("dialog")).toBeHidden()
   await expect(page).toHaveURL(/\/cluster$/)
+})
+
+test("each server has a terminal of its own", async ({ page }) => {
+  await page.goto("/cluster")
+  await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
+  await expect(dock(page)).toContainText(prompt("vps-3"))
+  await page.getByRole("button", { name: "Server terminal on vps-2" }).click()
+  await expect(dock(page).getByRole("tab", { name: "Server vps-2" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  )
+  await expect(dock(page)).toContainText(prompt("vps-2"))
+  await expect(dock(page).getByRole("tab", { name: "Server vps-3" })).toBeVisible()
 })
 
 test("on the cluster's pages, the picker lists the servers at once", async ({ page }) => {
@@ -54,7 +64,7 @@ test("on the cluster's pages, the picker lists the servers at once", async ({ pa
     .filter({ hasText: "vps-1" })
     .getByRole("button", { name: /Connect$/ })
     .click()
-  await expect(dock(page)).toContainText("You are root on vps-1.")
+  await expect(dock(page)).toContainText(prompt("vps-1"))
 })
 
 test("a server that does not answer is listed and cannot be connected to", async ({ page }) => {
@@ -87,128 +97,80 @@ test("a person who does not manage the cluster gets no server terminal", async (
   await expect(places(page).getByRole("button", { name: "Servers" })).toBeHidden()
 })
 
-test("a change to the namespace the terminals run in is reviewed first", async ({ page }) => {
-  await withNamespaceChange(page)
-  let applied = false
-  await page.route(APPLY, async (route) => {
-    applied = true
-    await route.abort()
-  })
+test("in Zeabur Desktop, each terminal opens outside the page", async ({ page }) => {
+  await onThisComputer(page, "app")
+  const asked = await terminals(page, { type: "opened", debug: false })
   await page.goto("/cluster")
   await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
-  const review = page.getByRole("dialog", { name: "Open a server terminal on vps-3" })
-  await expect(review.getByRole("button", { name: "Open terminal" })).toBeEnabled()
-  expect(applied).toBe(false)
-  await review.getByRole("button", { name: "Cancel" }).click()
-  await expect(dock(page).getByRole("tab", { name: "Server vps-3" })).toBeHidden()
+  await expect.poll(() => asked).toEqual([{ op: "server", node: "vps-3" }])
+  await expect(page.getByRole("button", { name: "Terminal", exact: true })).toBeHidden()
+  await page.keyboard.press("Control+Backquote")
+  await expect(dock(page)).toBeHidden()
+
+  await page.goto("/projects/shop/databases/postgresql/orders?tab=logs")
+  await page.getByRole("button", { name: "Log options" }).click()
+  await page.getByRole("menuitem", { name: /terminal/i }).click()
+  await expect
+    .poll(() => asked.at(-1))
+    .toMatchObject({ op: "database", project: "shop", name: "orders" })
 })
 
-test("the terminal opens once that change is approved", async ({ page }) => {
-  await withNamespaceChange(page)
-  // The demo has the namespace as it should be, so only the pod is written.
-  await page.route(APPLY, async (route) => {
-    const { writes } = route.request().postDataJSON()
-    await route.continue({ postData: { writes: writes.slice(1) } })
-  })
+test("Zeabur Desktop says what it did when it is not what the person chose", async ({ page }) => {
+  await onThisComputer(page, "app")
+  await terminals(page, { type: "opened", debug: false, limitHours: 4, missingApp: "Ghostty" })
   await page.goto("/cluster")
   await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
-  await page
-    .getByRole("dialog", { name: "Open a server terminal on vps-3" })
-    .getByRole("button", { name: "Open terminal" })
-    .click()
-  await expect(dock(page)).toContainText("You are root on vps-3.")
+  await expect(page.getByText("Couldn't find Ghostty")).toBeVisible()
+  await expect(page.getByText("as root")).toBeVisible()
 })
 
-test("a terminal that could not start says why and can be tried again", async ({ page }) => {
-  await page.route(APPLY, (route) => route.abort(), { times: 1 })
+test("a second press while a terminal opens does not open another", async ({ page }) => {
+  await onThisComputer(page, "app")
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  let asked = 0
+  await page.route("**/api/v1/terminals", async (route) => {
+    asked += 1
+    await answered
+    await route.fulfill({ json: { type: "opened", debug: false, limitHours: 4 } })
+  })
+  await page.goto("/cluster")
+  const button = page.getByRole("button", { name: "Server terminal on vps-3" })
+  await button.click()
+  await expect(button).toHaveAttribute("aria-busy", "true")
+  await button.click({ force: true })
+  answer()
+  await expect(page.getByText("Opened a terminal for vps-3 as root")).toBeVisible()
+  await expect(button).toBeEnabled()
+  expect(asked).toBe(1)
+})
+
+test("a terminal app that does not start leaves its reason and the command", async ({ page }) => {
+  await onThisComputer(page, "app")
+  const said = "The application cannot be opened."
+  await terminals(page, { type: "command", why: "notStarted", command: "kubectl version", said })
   await page.goto("/cluster")
   await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
-  await dock(page).getByRole("button", { name: "Try again" }).click()
-  await expect(dock(page)).toContainText("You are root on vps-3.")
+  const dialog = page.getByRole("dialog", { name: "Open a terminal for vps-3" })
+  await expect(dialog.getByText(said)).toBeVisible()
+  await expect(dialog.getByText("kubectl version")).toBeVisible()
 })
 
-test("a terminal in use stays when asking for it again fails", async ({ page }) => {
-  await page.goto("/cluster")
-  const ask = page.getByRole("button", { name: "Server terminal on vps-3" })
-  await ask.click()
-  await expect(dock(page)).toContainText("You are root on vps-3.")
-  await page.route("**/api/v1/cluster/node-shells", (route) => route.abort())
-  await ask.click()
-  await expect(dock(page).getByRole("button", { name: "Try again" })).toBeVisible()
-  await expect(dock(page)).toContainText("You are root on vps-3.")
-})
-
-test("asking again while a terminal starts does not start a second one", async ({ page }) => {
-  let applies = 0
-  let release = () => {}
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(APPLY, async (route) => {
-    applies += 1
-    await held
-    await route.fallback()
-  })
-  await page.goto("/cluster")
-  const ask = page.getByRole("button", { name: "Server terminal on vps-3" })
-  await ask.click()
-  await expect.poll(() => applies).toBe(1)
-  await ask.click()
-  release()
-  await expect(dock(page)).toContainText("You are root on vps-3.")
-  expect(applies).toBe(1)
-})
-
-test("pressing Reopen twice opens one terminal", async ({ page }) => {
-  let end = () => {}
-  await page.routeWebSocket(/\/node-shells\/[^/]+\/terminal/, (socket) => {
-    const server = socket.connectToServer()
-    end = () => {
-      void server.close()
-      void socket.close({ code: 1000 })
-    }
-  })
+test("without a way to open one, the command is there to copy", async ({ page }) => {
+  await onThisComputer(page, "command")
+  const command = "kubectl --context=home debug node/vps-3 -it"
+  await terminals(page, { type: "command", why: "browser", command })
   await page.goto("/cluster")
   await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
-  await expect(dock(page).getByText("Connected", { exact: true })).toBeVisible()
-
-  // The server removes the pod with the session; the demo's does not know that it ended.
-  await page.route("**/api/v1/cluster/node-shells", async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), shells: [] } })
-  })
-  end()
-  let applies = 0
-  let release = () => {}
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(APPLY, async (route) => {
-    applies += 1
-    await held
-    await route.fallback()
-  })
-  const reopen = dock(page).getByRole("button", { name: "Reopen" })
-  await reopen.click()
-  await expect.poll(() => applies).toBe(1)
-  await expect(reopen).toBeDisabled()
-  await reopen.dispatchEvent("click")
-  await page.unroute("**/api/v1/cluster/node-shells")
-  release()
-  await expect(dock(page).getByText("Connected", { exact: true })).toBeVisible()
-  expect(applies).toBe(1)
-})
-
-test("a terminal whose pod is gone before it ran can be opened again", async ({ page }) => {
-  await page.route("**/api/v1/cluster/node-shells", async (route) => {
-    const response = await route.fetch()
-    await route.fulfill({ response, json: { ...(await response.json()), shells: [] } })
-  })
-  await page.goto("/cluster")
-  await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
-  const reopen = dock(page).getByRole("button", { name: "Reopen" })
-  await expect(reopen).toBeVisible()
-  await page.unroute("**/api/v1/cluster/node-shells")
-  await reopen.click()
-  await expect(dock(page)).toContainText("You are root on vps-3.")
+  const dialog = page.getByRole("dialog", { name: "Open a terminal for vps-3" })
+  await expect(dialog.getByText(command)).toBeVisible()
+  await expect(dialog.getByText("shell as root on vps-3")).toBeVisible()
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+  await dialog.getByRole("button", { name: "Copy the command" }).click()
+  await expect(dialog.getByRole("button", { name: "Copied" })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command)
+  await dialog.getByRole("button", { name: "Close" }).last().click()
+  // The other terminals stay in the page.
+  await openDock(page)
+  await expect(places(page).getByRole("button", { name: "Servers" })).toBeVisible()
 })

@@ -39,7 +39,7 @@ export interface LogSource {
   /** The workload whose earlier logs the log store keeps, when it does. */
   history?: Pick<Service, "kind" | "name">
   /** Opens a terminal in the pod, where one can be. */
-  shell?: (pod: string) => void
+  shell?: (pod: string, container?: string) => void
 }
 
 const podName = (source: LogSource, pod: Pod) =>

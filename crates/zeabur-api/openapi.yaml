@@ -972,129 +972,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/node-shells:
-    get:
-      tags:
-      - cluster
-      summary: The node shell pods, oldest first; cluster administrators only.
-      operationId: getNodeShells
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NodeShells"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/node-shells/apply:
-    post:
-      tags:
-      - cluster
-      summary: |-
-        Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
-        makes, then sends them.
-      operationId: applyNodeShell
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/NodeShellApply"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NodeShellApplied"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "409":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  /api/v1/cluster/node-shells/plan:
-    post:
-      tags:
-      - cluster
-      summary: |-
-        Works out what opening a shell on a node, or removing a shell pod, writes; writes nothing.
-        Refused (`403`, `denied` naming `*` on `*`) unless the person may do everything everywhere.
-      operationId: planNodeShell
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/NodeShellPlanRequest"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NodeShellPlan"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/cluster/node-shells/{pod}/terminal":
-    get:
-      tags:
-      - cluster
-      summary: The shell in a node shell pod the person opened, over a WebSocket.
-      description: |-
-        The same protocol as `…/pods/{pod}/exec` (`ClientFrame`, `ServerFrame`, close code `4001`);
-        `ready` names the container `shell`. Failures arrive as an `error` frame: someone who may not do
-        everything everywhere, or may not `create` `pods/exec` in the namespace (`403`), a pod that is
-        not a node shell the person opened (`404`), one not running or already open in another terminal
-        (`409`): one terminal per shell. When the terminal closes, Zeabur deletes the pod at once.
-      operationId: openNodeShellTerminal
-      parameters:
-      - name: pod
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        "101":
-          description: Switched to the terminal's WebSocket
-        "401":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/nodes:
     get:
       tags:
@@ -2041,12 +1918,19 @@ paths:
         A terminal in a cluster tools pod of the person's, over a WebSocket: the project tools
         terminal's protocol and credential (see the `tools` module), with `kubectl` starting in
         namespace `default`. Failures arrive as an `error` frame, as there, and `403` for
-        anyone who may not do everything everywhere.
+        anyone who may not do everything everywhere. With `node`, it opens the server's own shell
+        instead, made by `kubectl debug` in this pod.
       operationId: openClusterToolsTerminal
       parameters:
       - name: name
         in: path
         required: true
+        schema:
+          type: string
+      - name: node
+        in: query
+        description: The server whose own shell opens, in place of the pod's.
+        required: false
         schema:
           type: string
       responses:
@@ -7791,6 +7675,46 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/terminals:
+    post:
+      tags:
+      - pods
+      summary: >-
+        Opens a terminal in the person's own terminal app, or answers the command to
+        run.
+      operationId: openTerminal
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenTerminal"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TerminalOpened"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/whoami:
     get:
       tags:
@@ -7881,6 +7805,13 @@ components:
           - string
           - "null"
           description: The issuer's page for your sign-in methods, when it names one.
+        ownTerminal:
+          oneOf:
+          - $ref: "#/components/schemas/OwnTerminalUse"
+            description: |-
+              How terminals open where Zeabur runs on your computer; absent in the cluster, where they
+              open in the page.
+          - type: "null"
         projects:
           type:
           - array
@@ -13998,6 +13929,11 @@ components:
           - $ref: "#/components/schemas/DatabaseRestored"
             description: The backup it was restored from, when Zeabur made it from one.
           - type: "null"
+        shell:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseShell"
+            description: Where a terminal opens in it, and what runs there.
+          - type: "null"
         status:
           $ref: "#/components/schemas/ServiceStatus"
           description: How it is, for its status dot and word.
@@ -14528,6 +14464,27 @@ components:
           description: >-
             Each member's storage, a quantity such as `10Gi`; it only grows. Dragonfly
             keeps its own.
+    DatabaseShell:
+      type: object
+      description: |-
+        A terminal in a database: the engine's own shell, signed in where the container holds a
+        password.
+      required:
+      - pod
+      - container
+      - command
+      properties:
+        command:
+          type: array
+          items:
+            type: string
+          description: The command, one argument each.
+        container:
+          type: string
+          description: The server's container.
+        pod:
+          type: string
+          description: The member that takes writes when it is known, else the first.
     DatabaseStart:
       type: object
       description: "A database object a plan creates: its operator starts its members."
@@ -20401,180 +20358,6 @@ components:
           - $ref: "#/components/schemas/Status"
             description: "Why nothing has `usage`: `404` when metrics-server is not installed."
           - type: "null"
-    NodeShellApplied:
-      type: object
-      description: What an apply did.
-      required:
-      - pod
-      - namespace
-      - node
-      properties:
-        namespace:
-          type: string
-          description: Its namespace.
-        node:
-          type: string
-          description: Its node.
-        pod:
-          type: string
-          description: The pod.
-    NodeShellApply:
-      type: object
-      description: The writes of a plan to apply.
-      required:
-      - writes
-      properties:
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes `plan` returned.
-    NodeShellPlan:
-      type: object
-      description: A plan that opens a shell on a node or removes a shell pod.
-      required:
-      - op
-      - node
-      - pod
-      - namespace
-      - image
-      - deadlineSeconds
-      - firstSessionSeconds
-      - writes
-      properties:
-        deadlineSeconds:
-          type: integer
-          format: int64
-          description: How long it runs at most, in seconds.
-        firstSessionSeconds:
-          type: integer
-          format: int32
-          description: How long it waits for its first session, in seconds.
-          minimum: 0
-        image:
-          type: string
-          description: The image it runs.
-        namespace:
-          type: string
-          description: Its namespace.
-        node:
-          type: string
-          description: The node.
-        op:
-          type: string
-          description: "`open` or `remove`."
-        person:
-          type:
-          - string
-          - "null"
-          description: Who opens it (opened it, for a removal).
-        pod:
-          type: string
-          description: The pod.
-        writes:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClusterWrite"
-          description: The writes, in order; `apply` takes them back unchanged.
-    NodeShellPlanRequest:
-      oneOf:
-      - type: object
-        description: Open a shell on `node`.
-        required:
-        - node
-        - op
-        properties:
-          node:
-            type: string
-            description: The node.
-          op:
-            type: string
-            enum:
-            - open
-      - type: object
-        description: Remove the shell pod `pod`.
-        required:
-        - pod
-        - op
-        properties:
-          op:
-            type: string
-            enum:
-            - remove
-          pod:
-            type: string
-            description: The pod.
-      description: What to plan.
-    NodeShellView:
-      type: object
-      description: A node shell pod.
-      required:
-      - name
-      - node
-      - mine
-      - phase
-      properties:
-        createdAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When it was created.
-        message:
-          type:
-          - string
-          - "null"
-          description: The kubelet's message while starting.
-        mine:
-          type: boolean
-          description: Whether the person asking opened it, so may enter it.
-        name:
-          type: string
-          description: The pod.
-        node:
-          type: string
-          description: The node it runs on.
-        person:
-          type:
-          - string
-          - "null"
-          description: Who opened it.
-        phase:
-          $ref: "#/components/schemas/ShellPhase"
-          description: How it is doing.
-        reason:
-          type:
-          - string
-          - "null"
-          description: |-
-            The kubelet's reason: `ErrImagePull` while starting, `DeadlineExceeded` or `Completed`
-            when ended.
-        stopsAt:
-          type:
-          - string
-          - "null"
-          format: date-time
-          description: When its deadline stops it.
-    NodeShells:
-      type: object
-      description: The node shell pods.
-      required:
-      - namespace
-      - deadlineSeconds
-      - shells
-      properties:
-        deadlineSeconds:
-          type: integer
-          format: int64
-          description: How long a shell runs at most, in seconds.
-        namespace:
-          type: string
-          description: The namespace the shells run in, never a project's.
-        shells:
-          type: array
-          items:
-            $ref: "#/components/schemas/NodeShellView"
-          description: Oldest first.
     NodeSkew:
       type: object
       description: A node whose kubelet minor differs from kube-apiserver's.
@@ -21467,6 +21250,77 @@ components:
           - string
           - "null"
           description: The object as it is written, YAML; absent for a deletion.
+    OpenTerminal:
+      oneOf:
+      - type: object
+        description: A shell in a container; a debug container beside it when its image has none.
+        required:
+        - project
+        - pod
+        - op
+        properties:
+          container:
+            type:
+            - string
+            - "null"
+            description: The container; the pod's default one when absent.
+          folder:
+            type:
+            - string
+            - "null"
+            description: |-
+              The folder it starts in, an absolute path. Not for a debug container, which has files
+              of its own.
+          op:
+            type: string
+            enum:
+            - container
+          pod:
+            type: string
+            description: The pod.
+          project:
+            type: string
+            description: The project's namespace.
+      - type: object
+        description: The engine's own shell in a database.
+        required:
+        - project
+        - provider
+        - name
+        - op
+        properties:
+          name:
+            type: string
+            description: The database.
+          op:
+            type: string
+            enum:
+            - database
+          pod:
+            type:
+            - string
+            - "null"
+            description: The member; the one that takes writes when absent.
+          project:
+            type: string
+            description: The project's namespace.
+          provider:
+            type: string
+            description: The provider, as the list of databases has it.
+      - type: object
+        description: The server's own shell, as root.
+        required:
+        - node
+        - op
+        properties:
+          node:
+            type: string
+            description: The node.
+          op:
+            type: string
+            enum:
+            - server
+      description: The terminal to open.
     OpenedPort:
       type: object
       description: The Service port that a public port opens.
@@ -21550,6 +21404,12 @@ components:
             enum:
             - timeout
       description: Why a check failed.
+    OwnTerminalUse:
+      type: string
+      description: How terminals open where Zeabur runs on the person's computer.
+      enum:
+      - app
+      - command
     Owner:
       type: object
       description: An object that controls other objects of the project, of any kind.
@@ -28469,13 +28329,6 @@ components:
           description: |-
             The address links open at; `None` when neither the server's configuration nor the
             Identity Deployment (where it can be read) names it.
-    ShellPhase:
-      type: string
-      description: How a node shell pod is doing.
-      enum:
-      - starting
-      - running
-      - ended
     SignIn:
       type: object
       description: |-
@@ -29439,6 +29292,56 @@ components:
         yaml:
           type: string
           description: A `Role` and its `RoleBinding` to the person, as YAML ready to apply.
+    TerminalOpened:
+      oneOf:
+      - type: object
+        description: It opened in the person's terminal app.
+        required:
+        - debug
+        - type
+        properties:
+          debug:
+            type: boolean
+            description: The image has no shell, so it is in a debug container.
+          limitHours:
+            type:
+            - integer
+            - "null"
+            format: int32
+            description: The hours it lasts at most, for a server's.
+            minimum: 0
+          missingApp:
+            type:
+            - string
+            - "null"
+            description: The app the person chose is not installed any more. Another one opened.
+          type:
+            type: string
+            enum:
+            - opened
+      - type: object
+        description: The person runs this command themself.
+        required:
+        - command
+        - why
+        - type
+        properties:
+          command:
+            type: string
+            description: The command, for a shell.
+          said:
+            type:
+            - string
+            - "null"
+            description: What the computer said, for `notStarted`.
+          type:
+            type: string
+            enum:
+            - command
+          why:
+            $ref: "#/components/schemas/WhyCommand"
+            description: Why it was not opened.
+      description: What became of it.
     Threshold:
       type: object
       description: The shares at which a fill turns amber and red.
@@ -31313,6 +31216,14 @@ components:
         username:
           type: string
           description: User name.
+    WhyCommand:
+      type: string
+      description: Why the person gets a command.
+      enum:
+      - browser
+      - noKubectl
+      - noTerminal
+      - notStarted
     WorkUse:
       type: object
       description: >-

@@ -101,7 +101,7 @@ Zeabur 开源版只会为 Namespace 添加项目标签 `zeabur.com/project: "tru
 | --- | --- |
 | **已经有同名的 Namespace，可以改用已有的 Namespace。** | 换一个名称，或在**集群里的其他服务**中将那个 Namespace 加入 Zeabur 开源版。 |
 | 加入或移除项目时，集群返回 **Only an admin can change the namespace's labels** | 只有管理员能修改 Namespace 的标签，请管理员操作。 |
-| **这是 Kubernetes 为自身组件保留的 Namespace，不能作为项目。** | 以 `kube-` 开头的 Namespace 不能作为项目。`zeabur-node-shell`、`zeabur-api-tokens` 和 `zeabur-s3-destinations` 只有管理员能使用，也不能作为项目。 |
+| **这是 Kubernetes 为自身组件保留的 Namespace，不能作为项目。** | 以 `kube-` 开头的 Namespace 不能作为项目。`zeabur-api-tokens` 和 `zeabur-s3-destinations` 只有管理员能使用，也不能作为项目。 |
 | 创建项目时，检查页面没有隔离这一项 | 集群中没有带 `zeabur.com/platform: "true"` 标签的 Namespace。Zeabur 开源版无法判断 Ingress controller 在哪里，所以不隔离，以免公开域名打不开。Ingress controller 是把域名的流量转给服务的组件。请管理员为 Ingress controller 所在的 Namespace 添加标签，再到**网络**点击**隔离**。 |
 | 隔离后公开域名无法打开 | Ingress controller 所在的 Namespace 没有 `zeabur.com/platform: "true"` 标签。为那个 Namespace 添加标签，或在 `zeabur-project` 中添加一条允许连入的规则。 |
 

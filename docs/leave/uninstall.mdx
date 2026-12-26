@@ -133,13 +133,19 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 Removing the chart deletes the `zeabur-terminals` namespace and the tools replicas in it. Server terminal replicas stay. After closing terminals, list the ones that remain:
 
 ```sh
-kubectl get pods --all-namespaces -l zeabur.com/node-shell=true
+kubectl get pods --namespace kube-system -l zeabur.com/server-terminal
 ```
 
 Once you've confirmed that no terminals are in use, delete the remaining replicas using their actual names and namespaces from the list:
 
 ```sh
 kubectl delete pod <pod-name> --namespace <namespace>
+```
+
+Up to version 0.3, server terminals ran in a namespace of their own. If the cluster still has it, delete it:
+
+```sh
+kubectl delete namespace zeabur-node-shell --ignore-not-found
 ```
 
 Server terminal replicas stop on their own when they reach their maximum runtime, but after Zeabur OSS is removed, nothing deletes their objects. Debug containers stay until the original replica is replaced. Restarting an application just to remove a debug container interrupts that replica. You can wait until the next deployment instead.
