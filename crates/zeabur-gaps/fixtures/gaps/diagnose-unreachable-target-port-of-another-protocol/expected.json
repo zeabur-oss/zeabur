@@ -1,0 +1,28 @@
+[
+  {
+    "kind": "unreachable",
+    "remedy": "setNetworking",
+    "container": null,
+    "cause": {
+      "key": "diagnosis.unreachable.cause.targetPort",
+      "params": {
+        "service": "api",
+        "endpoint": "api",
+        "targetPort": "http",
+        "ports": "http (8080/UDP)"
+      }
+    },
+    "why": {
+      "key": "diagnosis.unreachable.why.targetPort"
+    },
+    "fix": {
+      "key": "diagnosis.unreachable.fix.targetPort"
+    },
+    "evidence": [
+      {
+        "kind": "Service",
+        "name": "api"
+      }
+    ]
+  }
+]
