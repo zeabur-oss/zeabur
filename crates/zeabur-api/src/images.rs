@@ -362,22 +362,22 @@ pub(crate) async fn inspect(
     })?;
     may_deploy(cluster.as_ref(), &project).await?;
     let credential = match (&request.registry, &request.pull_secret) {
-        (Some(login), _) => {
-            (registry_name(&login.server) == reference.registry).then(|| Credential {
+        (Some(login), _) => reference
+            .credential_scope(&login.server)
+            .map(|_| Credential {
                 username: login.username.clone(),
                 password: SecretString::from(login.password.clone()),
-            })
-        }
+            }),
         (None, Some(secret)) => match cluster.reveal_secret(&project, secret).await {
-            Ok(values) => match from_pull_secret(&values, &reference.registry) {
+            Ok(values) => match from_pull_secret(&values, &reference) {
                 Some(credential) => Some(credential),
                 None => {
                     return Ok(Json(ImageInspection::unreadable(
                         image,
                         UnreadableReason::Credentials,
                         Some(format!(
-                            "the Secret {secret} has no entry for {}",
-                            reference.registry
+                            "the Secret {secret} has no entry for {}/{}",
+                            reference.registry, reference.repository
                         )),
                     )));
                 }
@@ -522,9 +522,12 @@ fn architectures(nodes: &[Node]) -> Vec<String> {
     sorted.into_iter().map(|(a, _)| a).collect()
 }
 
-/// The entry for `registry` in a `.dockerconfigjson` (`{"auths": {…}}`) or `.dockercfg` (the
-/// same map without `auths`).
-fn from_pull_secret(values: &BTreeMap<String, Vec<u8>>, registry: &str) -> Option<Credential> {
+/// The most specific entry for `reference` in a `.dockerconfigjson` (`{"auths": {…}}`) or
+/// `.dockercfg` (the same map without `auths`).
+fn from_pull_secret(
+    values: &BTreeMap<String, Vec<u8>>,
+    reference: &Reference,
+) -> Option<Credential> {
     use base64::Engine as _;
 
     #[derive(Deserialize)]
@@ -535,17 +538,18 @@ fn from_pull_secret(values: &BTreeMap<String, Vec<u8>>, registry: &str) -> Optio
     }
     #[derive(Deserialize)]
     struct Config {
-        auths: HashMap<String, Entry>,
+        auths: BTreeMap<String, Entry>,
     }
 
-    let entries: HashMap<String, Entry> = if let Some(json) = values.get(".dockerconfigjson") {
+    let entries: BTreeMap<String, Entry> = if let Some(json) = values.get(".dockerconfigjson") {
         serde_json::from_slice::<Config>(json).ok()?.auths
     } else {
         serde_json::from_slice(values.get(".dockercfg")?).ok()?
     };
     let entry = entries
         .into_iter()
-        .find(|(server, _)| registry_name(server) == registry)?
+        .filter_map(|(server, entry)| Some((reference.credential_scope(&server)?, entry)))
+        .max_by_key(|(scope, _)| *scope)?
         .1;
     let (username, password) = match (entry.username, entry.password) {
         (Some(username), Some(password)) if !username.is_empty() => (username, password),
@@ -578,21 +582,27 @@ mod tests {
             ".dockerconfigjson".to_owned(),
             serde_json::to_vec(&config).unwrap(),
         )]);
-        let hub = from_pull_secret(&values, "docker.io").unwrap();
+        let hub = from_pull_secret(&values, &Reference::parse("nginx").unwrap()).unwrap();
         assert_eq!(
             (hub.username.as_str(), hub.password.expose_secret()),
             ("hub", "pw")
         );
-        let ghcr = from_pull_secret(&values, "ghcr.io").unwrap();
+        let ghcr =
+            from_pull_secret(&values, &Reference::parse("ghcr.io/acme/api").unwrap()).unwrap();
         assert_eq!(ghcr.password.expose_secret(), "token");
-        assert!(from_pull_secret(&values, "quay.io").is_none());
+        assert!(from_pull_secret(&values, &Reference::parse("quay.io/org/app").unwrap()).is_none());
         let old = BTreeMap::from([(
             ".dockercfg".to_owned(),
             serde_json::json!({"quay.io": {"auth": "dTpw"}})
                 .to_string()
                 .into_bytes(),
         )]);
-        assert_eq!(from_pull_secret(&old, "quay.io").unwrap().username, "u");
+        assert_eq!(
+            from_pull_secret(&old, &Reference::parse("quay.io/org/app").unwrap())
+                .unwrap()
+                .username,
+            "u"
+        );
     }
 
     #[tokio::test]

@@ -204,6 +204,9 @@ pub struct ReviewedObject {
     /// Its namespace, as the plan showed it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
+    /// The `metadata.uid` of the object to delete, as the plan showed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
 }
 
 impl ReviewedObject {
@@ -213,6 +216,7 @@ impl ReviewedObject {
             kind: write.kind.clone(),
             name: write.name.clone(),
             namespace: write.namespace.clone(),
+            uid: write.uid.clone(),
         }
     }
 
@@ -267,6 +271,9 @@ pub struct ObjectWrite {
     /// Its namespace, for a namespaced object.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
+    /// The `metadata.uid` of the object to delete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
     /// The object as it is written, YAML; absent for a deletion.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub yaml: Option<String>,
@@ -823,15 +830,20 @@ pub(crate) async fn apply(
             written: Vec::new(),
         }));
     };
-    if let Some(write) = (step.writes.iter()).find(|w| !reviewed.writes.iter().any(|r| r.covers(w)))
-    {
-        return Err(ApiError::from(Problem::new(
-            Kind::Changed,
-            format!(
-                "The plan now writes {} {}, which it did not when it was reviewed.",
-                write.kind, write.name
-            ),
-        )));
+    for write in &step.writes {
+        let Some(review) = reviewed.writes.iter().find(|r| r.covers(write)) else {
+            return Err(ApiError::from(Problem::new(
+                Kind::Changed,
+                format!(
+                    "The plan now writes {} {}, which it did not when it was reviewed.",
+                    write.kind, write.name
+                ),
+            )));
+        };
+        if write.uid.is_some() && review.uid != write.uid {
+            let object = format!("{} {}", write.kind, write.name);
+            return Err(ApiError::from(zeabur_apply::refusals::replaced(&object)));
+        }
     }
     let installs = completes_install(&request, &view, step);
     let shared = Arc::clone(&cluster);
@@ -1598,7 +1610,10 @@ fn awaited(progress: &Progress) -> Option<Awaited> {
 )]
 fn write_view(write: &Write) -> ObjectWrite {
     let object = &write.object;
-    let deletes = matches!(write.op, Op::Delete(_));
+    let (deletes, uid) = match &write.op {
+        Op::Delete(preconditions) => (true, preconditions.as_ref().and_then(|p| p.uid.clone())),
+        Op::Apply { .. } | Op::ApplySettings => (false, None),
+    };
     let mut shown = object.clone();
     if kind(object) == Secret::KIND {
         shown.data.as_object_mut().map(|o| o.remove("data"));
@@ -1612,6 +1627,7 @@ fn write_view(write: &Write) -> ObjectWrite {
         kind: kind(object).to_owned(),
         name: object.metadata.name.clone().unwrap_or_default(),
         namespace: write.namespace.clone().filter(|n| !n.is_empty()),
+        uid,
         yaml: (!deletes)
             .then(|| serde_json::to_value(&shown).ok())
             .flatten()

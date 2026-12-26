@@ -336,6 +336,18 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.list_raw(resource, namespace)
     }
 
+    fn list_raw_labelled<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        key: &'a str,
+        value: &'a str,
+    ) -> Answer<'a, RawList> {
+        self.note(scoped("list_raw_labelled", resource, namespace));
+        self.inner
+            .list_raw_labelled(resource, namespace, key, value)
+    }
+
     fn list_labelled<'a>(
         &'a self,
         resource: &'a ResourceRef,

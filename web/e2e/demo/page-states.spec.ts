@@ -16,9 +16,18 @@ async function postgres(page: Page, change: (db: Schemas.Database) => Schemas.Da
 }
 
 test("a project that does not exist says so and leads to the projects", async ({ page }) => {
+  await page.goto("/projects/shop")
+  const sidebar = page.getByRole("navigation", { name: "Project sections" })
+  const pages = sidebar.getByRole("link", {
+    name: /^(Create service|Settings|Overview|Data|Changes)$/,
+  })
+  await expect(sidebar.getByRole("link", { name: "Create service" })).toBeVisible()
   await page.goto("/projects/nowhere")
   const main = page.getByRole("main")
   await expect(main).toContainText("There's no project named nowhere")
+  await expect(sidebar.getByRole("link", { name: "Projects", exact: true })).toBeVisible()
+  await expect(sidebar.getByRole("button", { name: "Switch project" })).toBeVisible()
+  await expect(pages).toBeHidden()
   await main.getByRole("link", { name: "Back to projects" }).click()
   await expect(page).toHaveURL(/\/projects$/)
 })

@@ -1130,6 +1130,17 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
+    async fn contract_apply_prunes_only_omitted_fields_owned_exclusively() {
+        let sandbox = Sandbox::new("zeabur-contract", rules()).await;
+        contract::apply_prunes_only_omitted_fields_owned_exclusively(
+            sandbox.user(),
+            sandbox.namespace(),
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
     async fn contract_an_apply_conflicts_on_a_field_another_manager_owns_until_it_is_forced() {
         let sandbox = Sandbox::new("zeabur-contract", rules()).await;
         contract::an_apply_conflicts_on_a_field_another_manager_owns_until_it_is_forced(

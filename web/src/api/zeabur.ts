@@ -2467,9 +2467,8 @@ export type Change =
       /**
        * For a workload: also delete what only the service uses, its Kubernetes Services,
        * routes, ConfigMaps, Secrets and claims, as `with` chooses (see the `owned` module).
-       * For any other object, such as a database: also delete what Zeabur made for it and
-       * nothing else names (see the `made` module). What stays is named in a warning with
-       * the reason.
+       * For a database or object store: also delete what Zeabur made for it and nothing
+       * else names. The plan says what stays and why. Other kinds must leave `owned` off.
        */
       owned?: boolean
       /** The object's resource. */
@@ -6886,6 +6885,11 @@ export type ObjectWrite = {
   /** The write is forced, so Zeabur takes over the fields of `conflicts`. */
   takeOver?: boolean
   /**
+   * The `metadata.uid` of the object to delete.
+   * @nullable
+   */
+  uid?: string | null
+  /**
    * What kube-apiserver warned about when the plan dry-ran the write, as the text of its
    * `Warning` headers. The plan dry-runs the change of a Namespace that exists, so Pod
    * Security admission names the Pods in it that break the `enforce` level the component
@@ -7113,6 +7117,11 @@ export type ReviewedObject = {
   namespace?: string | null
   /** What the write does. */
   op: WriteOp
+  /**
+   * The `metadata.uid` of the object to delete, as the plan showed it.
+   * @nullable
+   */
+  uid?: string | null
 }
 
 /**
@@ -9823,7 +9832,7 @@ export type FileEntry = {
   /** Its name. */
   name: string
   /**
-   * Its size in bytes; absent for a folder, and in a Secret's volume.
+   * Size in bytes for regular files outside Secret volumes. Links omit the size.
    * @minimum 0
    * @nullable
    */
@@ -14759,6 +14768,12 @@ export type ProjectUptime = {
 export type ProjectUsage = {
   /** `projects/{project}/usage`. */
   id: string
+  /**
+   * The smallest container memory maximum in bytes, omitted when unknown or unset.
+   * @minimum 0
+   * @nullable
+   */
+  maxMemoryLimitBytes?: number | null
   /**
    * Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
    * when metrics-server is not installed, a refusal, else that it did not answer.

@@ -1,0 +1,11 @@
+description: "Removing both hosts deletes the original route with its UID and version."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: removeDomain
+        route: {kind: HTTPRoute, name: web}
+        hostname: first.example.test
+      - op: removeDomain
+        route: {kind: HTTPRoute, name: web}
+        hostname: old.example.test

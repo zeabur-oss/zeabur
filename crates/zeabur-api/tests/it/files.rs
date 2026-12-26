@@ -330,6 +330,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn listings_and_search_omit_sizes_for_links_and_secret_mounts() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let pod = &mut s.objects.get_mut("shop").unwrap().pods[0];
+            let mounts = pod.spec.as_mut().unwrap().containers[0]
+                .volume_mounts
+                .as_mut()
+                .unwrap();
+            mounts.push(
+                serde_json::from_value(json!({
+                    "name": "db", "mountPath": "/data/password", "subPath": "password"
+                }))
+                .unwrap(),
+            );
+            s.files
+                .get_mut("shop/web-1")
+                .unwrap()
+                .file("/data/password", "secret");
+        });
+        let app = app(&cluster);
+        let (_, listing) = list(&app, "/data").await;
+        for name in ["password", "shortcut"] {
+            let item = listing["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["name"] == name)
+                .unwrap();
+            assert_eq!(item.get("size"), None);
+            let uri = format!("{BASE}/matches?{}&filter={name}", query("/data"));
+            let (_, found) = send(&app, "GET", &uri, None).await;
+            let entry = &found["items"][0]["entry"];
+            assert_eq!(entry["name"], name);
+            assert_eq!(entry.get("size"), None);
+        }
+    }
+
+    #[tokio::test]
     async fn a_large_folder_lists_its_first_thousand_and_counts_the_rest() {
         let cluster = cluster();
         cluster.update(|s| {
@@ -446,6 +484,22 @@ mod tests {
         assert_eq!(large["size"], 1_000_001);
         assert_eq!(large["tooLarge"], true);
         assert_eq!(large["text"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn upload_keeps_the_file_when_stat_is_denied() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.stream_error.insert(
+                "shop/web-1 stat -c %f %s %Y %n -- /data/report.csv".to_owned(),
+                b"stat: cannot stat '/data/report.csv': Permission denied".to_vec(),
+            );
+        });
+        let app = app(&cluster);
+        let (status, problem) = upload(&app, "/data/report.csv", "", b"new".to_vec()).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(problem["summary"]["key"], "files.permissionDenied");
+        assert_eq!(download(&app, "/data/report.csv").await.1, b"a,b\n1,2\n");
     }
 
     #[tokio::test]
@@ -1102,6 +1156,53 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_debug_container_checks_the_deepest_mount_even_through_links() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let pod = &mut s.objects.get_mut("shop").unwrap().pods[0];
+            let mounts = pod.spec.as_mut().unwrap().containers[0]
+                .volume_mounts
+                .as_mut()
+                .unwrap();
+            mounts.push(
+                serde_json::from_value(json!({
+                    "name": "scratch", "mountPath": "/data/uploads", "subPath": "incoming"
+                }))
+                .unwrap(),
+            );
+            s.files
+                .get_mut("shop/web-1")
+                .unwrap()
+                .file("/data/uploads/photo", "original")
+                .link("/data/link", "/data/uploads");
+        });
+        with_debug_container(&cluster, &json!([{"name":"data", "mountPath":"/data"}]));
+        let app = app(&cluster);
+        for folder in ["/data/uploads", "/data/link"] {
+            let photo = format!("{folder}/photo");
+            for (method, route, path) in [
+                ("GET", "entries", folder),
+                ("GET", "matches", folder),
+                ("GET", "content", photo.as_str()),
+                ("DELETE", "entries", photo.as_str()),
+            ] {
+                let uri = format!(
+                    "{BASE}/{route}?{}&via=zeabur-debug-abcdef&filter=photo",
+                    query(path)
+                );
+                let (status, problem) = send(&app, method, &uri, None).await;
+                assert_eq!(status, StatusCode::CONFLICT, "{uri}");
+                assert_eq!(problem["summary"]["key"], "files.imageUnreachable");
+            }
+        }
+        let uri = format!("{BASE}/matches?path=/data&via=zeabur-debug-abcdef&filter=photo");
+        let (status, found) = send(&app, "GET", &uri, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(found["items"], json!([]));
+        assert_eq!(download(&app, "/data/uploads/photo").await.1, b"original");
     }
 
     /// A debug container does not have the volumes mounted with `subPath`, so they do not count as

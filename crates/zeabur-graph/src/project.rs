@@ -13,7 +13,7 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::adapters::provenance::{detect_tool, managed_by};
 use zeabur_model::adapters::{Conventions, error_pages, label, traefik};
 use zeabur_model::http_route::{
-    HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType,
+    HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType, maintenance_backend,
 };
 use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
@@ -455,11 +455,20 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
 ///
 /// Each is named by the services whose Kubernetes Services it sends to. A route named as an Ingress
 /// is left out: the document names routes by name alone.
-pub fn with_http_routes(project: &mut Project, http_routes: &[HttpRoute]) {
-    let page = project.page_server.as_ref().map(|p| p.service.clone());
+pub fn with_http_routes(
+    project: &mut Project,
+    http_routes: &[HttpRoute],
+    services: &[KubeService],
+) {
+    let page = project.page_server.as_ref().and_then(|p| {
+        services
+            .iter()
+            .find(|s| name_of(&s.metadata) == p.service)
+            .and_then(error_pages::page_server)
+    });
     for route in http_routes
         .iter()
-        .filter_map(|r| http_route(r, page.as_deref()))
+        .filter_map(|r| http_route(r, page.as_ref()))
     {
         if project.route(&route.name).is_some() {
             continue;
@@ -483,29 +492,26 @@ pub fn with_http_routes(project: &mut Project, http_routes: &[HttpRoute]) {
 
 /// An `HTTPRoute` as a route. While it shows the maintenance page of page server `page`, its
 /// other `backendRefs` have weight 0 and still name the services it returns to.
-fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
+fn http_route(object: &HttpRoute, page: Option<&error_pages::PageServer>) -> Option<Route> {
     let meta = &object.metadata;
     let name = meta.name.clone()?;
     let hostnames = object.spec.hostnames.clone().unwrap_or_default();
     let rules = object.spec.rules.as_deref().unwrap_or_default();
-    let page_refs: Vec<&HttpRouteRulesBackendRefs> = rules
+    let maintenance =
+        |b: &HttpRouteRulesBackendRefs| maintenance_backend(b, meta.namespace.as_deref(), page);
+    let shown = rules
         .iter()
-        .flat_map(|rule| page_refs(rule.backend_refs.as_deref().unwrap_or_default(), page))
-        .collect();
+        .flat_map(|rule| rule.backend_refs.iter().flatten())
+        .any(maintenance);
     let route_rules = http_route_rules(&name, &hostnames, rules, &|b| {
-        page_refs.contains(&b)
-            || !zeabur_model::http_route::is_local_service(b, meta.namespace.as_deref())
+        maintenance(b) || !zeabur_model::http_route::is_local_service(b, meta.namespace.as_deref())
     });
     let mut backends: Vec<String> = route_rules.iter().map(|r| r.service.clone()).collect();
     backends.sort();
     backends.dedup();
     let redirects = http_route_redirects(&name, &hostnames, rules);
     Some(Route {
-        maintenance: if page_refs.is_empty() {
-            Vec::new()
-        } else {
-            hostnames.clone()
-        },
+        maintenance: if shown { hostnames.clone() } else { Vec::new() },
         hostnames,
         backends,
         class: None,
@@ -522,30 +528,6 @@ fn http_route(object: &HttpRoute, page: Option<&str>) -> Option<Route> {
         origin: ObjectReference::object("HTTPRoute", &name),
         name,
     })
-}
-
-/// The `backendRefs` among `refs` that send to page server `page`. When the page server is not
-/// known, it is the one of weight 1 next to others of weight 0, as maintenance leaves them.
-fn page_refs<'v>(
-    refs: &'v [HttpRouteRulesBackendRefs],
-    page: Option<&str>,
-) -> Vec<&'v HttpRouteRulesBackendRefs> {
-    let weight = |b: &HttpRouteRulesBackendRefs| b.weight.unwrap_or(1);
-    page.map_or_else(
-        || {
-            let shown: Vec<&HttpRouteRulesBackendRefs> =
-                refs.iter().filter(|b| weight(b) != 0).collect();
-            match shown.as_slice() {
-                [one] if refs.len() > 1 && weight(one) == 1 => vec![*one],
-                _ => Vec::new(),
-            }
-        },
-        |page| {
-            refs.iter()
-                .filter(|b| b.name.as_deref() == Some(page))
-                .collect()
-        },
-    )
 }
 
 /// The rules of `HTTPRoute` `name` that send to a Service of its namespace, for each hostname and

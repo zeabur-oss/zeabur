@@ -58,7 +58,9 @@ export function ClusterPage() {
             <Illustration kind="error" />
           </EmptyMedia>
           <EmptyTitle>{t("desktop.clusterFailed", name)}</EmptyTitle>
-          <EmptyDescription className="break-words select-text">{String(error)}</EmptyDescription>
+          <EmptyDescription className="break-words select-text">
+            {String(error) === "proxy-url" ? t("desktop.clusterProxy") : String(error)}
+          </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <div className="flex flex-wrap justify-center gap-2">

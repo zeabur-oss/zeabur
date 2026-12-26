@@ -11,6 +11,9 @@ export function FilterField({
   label,
   slash = false,
   wide = false,
+  className,
+  title,
+  maxLength,
 }: {
   value: string
   onChange: (value: string) => void
@@ -18,6 +21,9 @@ export function FilterField({
   slash?: boolean
   /** Fills its row instead of keeping to a short field. */
   wide?: boolean
+  className?: string
+  title?: string
+  maxLength?: number
 }) {
   const ref = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -41,6 +47,7 @@ export function FilterField({
       className={cn(
         "flex h-8 w-full items-center gap-2 rounded-lg border bg-background px-2.5 focus-within:border-ring",
         !wide && "sm:w-64",
+        className,
       )}
     >
       <MagnifyingGlassIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -56,9 +63,10 @@ export function FilterField({
           }
         }}
         aria-label={label}
-        placeholder={label}
+        title={title}
+        maxLength={maxLength}
         aria-keyshortcuts={slash ? "/" : undefined}
-        className="w-full min-w-0 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        className="w-full min-w-0 bg-transparent text-sm outline-none"
       />
       {slash && !value ? <Kbd keys="/" aria-hidden="true" className="max-md:hidden" /> : null}
     </label>

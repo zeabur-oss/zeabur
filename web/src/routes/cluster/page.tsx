@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { isUnread } from "@/api/client"
-import { clusterAlertsQuery, clusterGapsQuery } from "@/api/queries"
+import { isUnread, shownData } from "@/api/client"
+import { clusterAlertsQuery, clusterGapsQuery, clusterHealthQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Unusable } from "@/components/refused"
 import { hasNews } from "@/model/alerts"
@@ -11,7 +11,7 @@ import { useT } from "@/i18n"
 import { ClusterProblem } from "@/components/cluster-problem"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { AttentionEntry, useAttention } from "@/routes/cluster/attention"
-import { HealthSection } from "@/routes/cluster/health"
+import { HealthSection, troubled } from "@/routes/cluster/health"
 import { UsageSection } from "@/routes/cluster/usage"
 import { Section } from "@/routes/cluster/section"
 import { RemovedServer } from "@/routes/cluster/server-remove"
@@ -67,11 +67,15 @@ const ATTENTION_SHOWN = 5
 
 /** The cluster's own problems, then its maintenance. */
 function useRows() {
-  const { problems, items, checked, ...read } = useAttention()
+  const { problems, items, checked, pending, ...read } = useAttention()
   const gaps = useQuery(clusterGapsQuery)
+  const health = useQuery(clusterHealthQuery)
+  const data = shownData(health)
   return {
     ...read,
-    checked: checked && !isUnread(gaps),
+    pending: pending || health.isPending,
+    troubled: data && troubled(data),
+    checked: checked && health.isSuccess && !isUnread(gaps),
     rows: [
       ...problems.map((problem) => ({
         key: problem.id,
@@ -91,8 +95,8 @@ const quietWords = (checked: boolean, unreachable: boolean) => {
 
 function Attention() {
   const t = useT()
-  const { rows, pending, checked, unreachable } = useRows()
-  if (pending) return null
+  const { rows, pending, checked, unreachable, troubled } = useRows()
+  if (pending || (rows.length === 0 && troubled)) return null
   if (rows.length === 0)
     return (
       <PageState health={checked ? "ok" : "idle"} sentence={t(quietWords(checked, unreachable))} />

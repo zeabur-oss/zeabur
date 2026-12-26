@@ -269,3 +269,105 @@ test("a phone lists the objects, and an object is chosen from a menu", async ({ 
   )
   expect(overflow).toBe(0)
 })
+
+test("an unread service is not gone, and an unrelated column error leaves its map", async ({
+  page,
+}) => {
+  const main = page.getByRole("main")
+  const at = "/projects/shop/objects?of=apps/Deployment/web"
+  let failure: "list" | "discovery" | "columns" = "list"
+  await page.route("**/api/v1/projects/shop/placement", async (route) => {
+    const response = await route.fetch()
+    const placement = await response.json()
+    if (failure !== "columns") {
+      placement.objects = []
+      placement.relations = []
+      placement.errors =
+        failure === "discovery"
+          ? [{ code: 503, reason: "ServiceUnavailable", message: "Discovery failed" }]
+          : [
+              {
+                code: 403,
+                reason: "Forbidden",
+                message: "Cannot list workloads",
+                details: { group: "apps", kind: "deployments" },
+              },
+            ]
+    } else {
+      placement.errors = [
+        {
+          code: 503,
+          reason: "ServiceUnavailable",
+          message: "No columns",
+          details: { group: "example.org", kind: "widgets" },
+        },
+      ]
+    }
+    await route.fulfill({ response, json: placement })
+  })
+  await page.goto(at)
+  await expect(main.getByText("Details", { exact: true })).toBeVisible()
+  await expect(main).not.toContainText("no longer exists")
+  await page.goto("/projects/shop/objects")
+  await expect(main).toContainText("needs more permissions")
+  await expect(main).not.toContainText("This project has no services yet")
+  failure = "discovery"
+  await page.goto("/projects/shop/objects?of=postgresql.cnpg.io/Cluster/orders")
+  await expect(main).toContainText("Couldn't read some objects")
+  await expect(main).not.toContainText("no longer exists")
+  failure = "columns"
+  await page.goto(at)
+  await expect(editor(page, "Deployment/web")).toBeVisible()
+})
+
+test("objects with no service get a short service section unless the whole project is empty", async ({
+  page,
+}) => {
+  const main = page.getByRole("main")
+  const object = { group: "", kind: "ConfigMap", name: "notes" }
+  const placed = {
+    object,
+    apiVersion: "v1",
+    resource: "configmaps",
+    roots: [],
+    unplaced: { reason: { type: "notReferenced" }, tiedBy: [] },
+  }
+  let empty = false
+  await page.route("**/api/v1/projects/shop/placement", (route) =>
+    route.fulfill({
+      json: {
+        objects: empty ? [] : [placed],
+        other: [],
+        relations: [],
+        columns: [],
+        errors: [],
+      },
+    }),
+  )
+  await page.goto("/projects/shop/objects")
+  await expect(main.getByRole("link", { name: /notes/ })).toBeVisible()
+  const services = main.getByRole("region", { name: "Services", exact: true })
+  await expect(services).toContainText("This project has no services yet")
+  empty = true
+  await page.reload()
+  await expect(main).toContainText("This project has no services yet")
+  await expect(services).toBeHidden()
+})
+
+test("an undecided or unavailable review still lets the person open Create", async ({ page }) => {
+  const main = page.getByRole("main")
+  const create = main.getByRole("link", { name: "Create", exact: true })
+  let offline = false
+  await page.route("**/api/v1/projects/shop/creatable", (route) =>
+    route.fulfill(
+      offline
+        ? { status: 500, json: {} }
+        : { json: { items: [{ kind: "Deployment", group: "apps", access: { allowed: false } }] } },
+    ),
+  )
+  await page.goto("/projects/shop/objects")
+  await expect(create).toBeVisible()
+  offline = true
+  await page.goto("/projects/shop/objects?view=kinds")
+  await expect(create).toHaveAttribute("href", "/projects/shop/create/yaml")
+})

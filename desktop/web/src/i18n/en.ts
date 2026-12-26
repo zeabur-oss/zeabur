@@ -96,6 +96,7 @@ export const en = {
   "desktop.clusterOpening": (name: string) => `Opening ${name}…`,
   "desktop.clusterOpeningBody": "Connecting to the cluster with your kubeconfig.",
   "desktop.clusterFailed": (name: string) => `Couldn't open ${name}`,
+  "desktop.clusterProxy": "Zeabur can't use the proxy that this kubeconfig sets (proxy-url).",
   "desktop.clusterRetry": "Try again",
   "desktop.clusterBack": "Choose another cluster",
 }

@@ -277,6 +277,22 @@ fn container_references(
     }
 }
 
+/// Whether a container mounts a single path from a volume that names `object`.
+#[must_use]
+pub fn mounts_subpath(spec: &PodSpec, object: &LocalObjectRef) -> bool {
+    let mounts = containers(spec).flat_map(|c| c.volume_mounts).filter(|m| {
+        m.sub_path.as_deref().is_some_and(|p| !p.is_empty())
+            || m.sub_path_expr.as_deref().is_some_and(|p| !p.is_empty())
+    });
+    let mut references = Vec::new();
+    for mount in mounts {
+        if let Some(volume) = spec.volumes.iter().flatten().find(|v| v.name == mount.name) {
+            volume_references("", volume, &mut references);
+        }
+    }
+    references.iter().any(|(source, ..)| source == object)
+}
+
 /// The references of one pod volume at field path `path`, also as projected volume sources.
 fn volume_references(
     path: &str,
@@ -383,9 +399,16 @@ pub fn created_by_claim_template(claim: &str, template: &str, set: &str) -> bool
         .and_then(|rest| rest.strip_prefix('-'))
         .and_then(|rest| rest.strip_prefix(set))
         .and_then(|rest| rest.strip_prefix('-'))
-        .is_some_and(|ordinal| {
-            !ordinal.is_empty() && ordinal.bytes().all(|byte| byte.is_ascii_digit())
-        })
+        .is_some_and(is_ordinal)
+}
+
+/// Whether a StatefulSet can use this decimal spelling of a replica ordinal.
+#[must_use]
+pub fn is_ordinal(value: &str) -> bool {
+    value == "0"
+        || (!value.is_empty()
+            && !value.starts_with('0')
+            && value.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The workloads whose pod labels a Service's selector matches. A Service without a selector

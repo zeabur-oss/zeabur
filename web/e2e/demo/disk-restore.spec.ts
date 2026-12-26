@@ -86,7 +86,7 @@ test("a disk with backups only in an earlier place says where they are", async (
   await answer(page, "old-uploads", { snapshots: [stored("c", 18, true), stored("d", 17, true)] })
   await page.goto("/projects/shop/data?tab=backups")
   const disk = row(page, /old-uploads/)
-  await expect(disk).toContainText("No backup to restore")
+  await expect(disk).toContainText("No separate disk backup")
   await expect(disk).toContainText("2 backups in s3.example.com/old-bucket can't be restored yet")
   await expect(disk.getByRole("button", { name: /^Restore/ })).toHaveCount(0)
 })

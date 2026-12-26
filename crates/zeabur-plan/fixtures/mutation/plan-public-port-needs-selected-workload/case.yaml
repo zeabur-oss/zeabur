@@ -1,0 +1,10 @@
+description: "A public port needs a Service that selects the chosen workload."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: publicPort
+        workload: {kind: Deployment, name: web}
+        service: db
+        port: 5432
+        protocol: TCP

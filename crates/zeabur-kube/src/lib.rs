@@ -113,18 +113,6 @@ impl fmt::Debug for ClusterEndpoint {
 }
 
 impl ClusterEndpoint {
-    /// An endpoint at `url`, trusting `root_certs` (DER), or the system roots when `None`.
-    #[must_use]
-    pub fn new(url: http::Uri, root_certs: Option<Vec<Vec<u8>>>) -> Self {
-        Self {
-            url,
-            root_certs,
-            root_cert_file: None,
-            tls_server_name: None,
-            pool: Arc::default(),
-        }
-    }
-
     /// The cluster this pod runs in: the address from the environment and the service account's
     /// CA bundle (re-read when it rotates). The service account's token is not read.
     ///
@@ -147,12 +135,6 @@ impl ClusterEndpoint {
             tls_server_name: config.tls_server_name,
             pool: Arc::default(),
         }
-    }
-
-    /// The API server's URL.
-    #[must_use]
-    pub const fn url(&self) -> &http::Uri {
-        &self.url
     }
 
     fn config(&self) -> kube::Config {
@@ -225,10 +207,7 @@ impl fmt::Debug for UserToken {
     }
 }
 
-/// How long one [`Cluster`] call may take, all its requests together. kube-apiserver's own limit
-/// is 60 seconds, and kube-rs waits 295 seconds for the next byte of an answer. Calls that open a
-/// session or run a command (`exec`, `stream`, `run`, `follow_pod_logs`) are bound by their own
-/// lifetime instead.
+/// The time for one cluster call, including retries. For a stream only the opening is timed.
 const DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// A connection to kube-apiserver that acts as one person.
@@ -287,14 +266,9 @@ impl UserClient {
     ///
     /// When the kubeconfig cannot be read or names no usable context.
     pub async fn from_kubeconfig(context: Option<&str>) -> Result<Self, ConnectError> {
-        let options = kube::config::KubeConfigOptions {
-            context: context.map(str::to_owned),
-            ..kube::config::KubeConfigOptions::default()
-        };
-        let config = kube::Config::from_kubeconfig(&options)
-            .await
+        let kubeconfig = kube::config::Kubeconfig::read()
             .map_err(|e| ConnectError::Kubeconfig(e.to_string()))?;
-        Self::from_kube_config(config, kubeconfig_cluster(context))
+        Self::in_context(kubeconfig, context).await
     }
 
     /// Acts as the person at this machine, with the context `context` of `kubeconfig`, already
@@ -307,11 +281,30 @@ impl UserClient {
         kubeconfig: kube::config::Kubeconfig,
         context: &str,
     ) -> Result<Self, ConnectError> {
+        Self::in_context(kubeconfig, Some(context)).await
+    }
+
+    async fn in_context(
+        kubeconfig: kube::config::Kubeconfig,
+        context: Option<&str>,
+    ) -> Result<Self, ConnectError> {
         let options = kube::config::KubeConfigOptions {
-            context: Some(context.to_owned()),
+            context: context.map(str::to_owned),
             ..kube::config::KubeConfigOptions::default()
         };
-        let name = cluster_of(kubeconfig.clone(), Some(context));
+        let name = cluster_of(kubeconfig.clone(), context);
+        // kube-rs also takes HTTPS_PROXY, for every address: it leaves NO_PROXY out.
+        let proxied = kubeconfig.clusters.iter().any(|named| {
+            Some(&named.name) == name.as_ref()
+                && named
+                    .cluster
+                    .as_ref()
+                    .and_then(|cluster| cluster.proxy_url.as_deref())
+                    .is_some_and(|url| !url.is_empty())
+        });
+        if proxied {
+            return Err(ConnectError::Proxy);
+        }
         let config = kube::Config::from_custom_kubeconfig(kubeconfig, &options)
             .await
             .map_err(|e| ConnectError::Kubeconfig(e.to_string()))?;
@@ -341,10 +334,11 @@ impl UserClient {
             self.client.clone(),
             INFO_NAMESPACE,
         );
-        let map = maps
-            .get_opt(INFO_CONFIG_MAP)
-            .await
-            .map_err(|e| ConnectError::Read(e.to_string()))?;
+        let map = adapter::within(self.deadline, async {
+            Ok(maps.get_opt(INFO_CONFIG_MAP).await?)
+        })
+        .await
+        .map_err(|e| ConnectError::Read(e.to_string()))?;
         Ok(map.map_or_default(info_of))
     }
 
@@ -468,6 +462,39 @@ fn pool(config: &kube::Config, idle: std::time::Duration) -> Result<Pool, Connec
     })
 }
 
+#[derive(Clone)]
+struct ReadRetry(kube::client::retry::RetryPolicy);
+
+impl<B> tower::retry::Policy<http::Request<kube::client::Body>, http::Response<B>, tower::BoxError>
+    for ReadRetry
+{
+    type Future = tokio::time::Sleep;
+
+    fn retry(
+        &mut self,
+        request: &mut http::Request<kube::client::Body>,
+        result: &mut Result<http::Response<B>, tower::BoxError>,
+    ) -> Option<Self::Future> {
+        self.0.retry(request, result)
+    }
+
+    fn clone_request(
+        &mut self,
+        request: &http::Request<kube::client::Body>,
+    ) -> Option<http::Request<kube::client::Body>> {
+        // Exec and port forwarding open WebSockets with GET.
+        if request.method() != http::Method::GET
+            || request.headers().contains_key(http::header::UPGRADE)
+        {
+            return None;
+        }
+        tower::retry::Policy::<_, http::Response<B>, tower::BoxError>::clone_request(
+            &mut self.0,
+            request,
+        )
+    }
+}
+
 /// The layers of kube-rs's default client (retry, auth, extra headers, tracing) over `pool`.
 /// Each request carries `authorization` if it is set, else the credential of `config`.
 fn client(
@@ -483,7 +510,7 @@ fn client(
         .option_layer(
             config
                 .default_retry
-                .then(|| tower::retry::RetryLayer::new(RetryPolicy::server_retry())),
+                .then(|| tower::retry::RetryLayer::new(ReadRetry(RetryPolicy::server_retry()))),
         )
         .option_layer(config.auth_layer().map_err(|e| refused(&e))?)
         .option_layer(authorization.map(|value| {
@@ -557,11 +584,7 @@ fn client(
 }
 
 /// The kubeconfig's name for the cluster `context` (the current context when `None`) uses, as
-/// `kubectl config get-contexts` shows it; `None` when the kubeconfig cannot be read for it.
-fn kubeconfig_cluster(context: Option<&str>) -> Option<String> {
-    cluster_of(kube::config::Kubeconfig::read().ok()?, context)
-}
-
+/// `kubectl config get-contexts` shows it; `None` when it names no such context.
 fn cluster_of(kubeconfig: kube::config::Kubeconfig, context: Option<&str>) -> Option<String> {
     context_of(kubeconfig, context)
         .map(|c| c.cluster)
@@ -602,6 +625,9 @@ pub enum ConnectError {
     /// The kubeconfig could not be used.
     #[error("cannot use the kubeconfig: {0}")]
     Kubeconfig(String),
+    /// The local client requires a direct connection.
+    #[error("Zeabur can't use the proxy that this kubeconfig sets (proxy-url).")]
+    Proxy,
     /// The HTTP client could not be built.
     #[error("cannot build the Kubernetes client: {0}")]
     Client(String),
@@ -707,7 +733,9 @@ contexts:
 
     #[tokio::test]
     async fn in_the_cluster_the_api_servers_address_names_nothing() {
-        let endpoint = ClusterEndpoint::new(http::Uri::from_static("https://10.43.0.1:443"), None);
+        let endpoint = ClusterEndpoint::from_config(kube::Config::new(http::Uri::from_static(
+            "https://10.43.0.1:443",
+        )));
         let client = UserClient::with_token(&endpoint, &token("t")).unwrap();
         assert_eq!(Cluster::kubeconfig_name(&client), None);
     }
@@ -777,7 +805,7 @@ contexts:
                     .is_ok();
             (requests, another)
         });
-        let endpoint = ClusterEndpoint::new(url, None);
+        let endpoint = ClusterEndpoint::from_config(kube::Config::new(url));
         let alice = UserClient::with_token(&endpoint, &token("alice-token")).unwrap();
         let bob = UserClient::with_token(&endpoint.clone(), &token("bob-token")).unwrap();
         assert_eq!(version(&alice).await.unwrap(), "{}");
@@ -814,6 +842,53 @@ contexts:
             socket.write_all(reply.as_bytes()).await.unwrap();
         }
         seen
+    }
+
+    #[tokio::test]
+    async fn writes_and_upgrades_return_the_first_response() {
+        for request in [
+            http::Request::post("/api/v1/namespaces/shop/pods"),
+            http::Request::get("/api/v1/namespaces/shop/pods/web/exec")
+                .header(http::header::UPGRADE, "websocket"),
+        ] {
+            let (listener, url) = listen().await;
+            let server = tokio::spawn(busy_then_ok(listener));
+            let client = own_pool(kube::Config::new(url), POOL_IDLE);
+            let response = tokio::time::timeout(
+                PATIENCE,
+                client
+                    .kube()
+                    .send(request.body(kube::client::Body::empty()).unwrap()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(response.status(), http::StatusCode::TOO_MANY_REQUESTS);
+            server.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn local_connections_require_a_context_without_proxy_url() {
+        let config = kube::config::Kubeconfig::from_yaml(
+            "apiVersion: v1
+kind: Config
+contexts:
+- name: shop
+  context: {cluster: dev, user: ci}
+clusters:
+- name: dev
+  cluster: {server: 'https://dev.example', proxy-url: 'http://proxy.example:3128'}
+users:
+- name: ci
+  user: {token: test}
+",
+        )
+        .unwrap();
+        let error = UserClient::from_kubeconfig_with(config, "shop")
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("proxy-url"), "{error}");
     }
 
     #[tokio::test]
@@ -864,7 +939,7 @@ contexts:
         let (listener, url) = listen().await;
         let most = Arc::default();
         let server = tokio::spawn(crowd(listener, Arc::clone(&most)));
-        let endpoint = ClusterEndpoint::new(url, None);
+        let endpoint = ClusterEndpoint::from_config(kube::Config::new(url));
         let people =
             ["alice", "bob"].map(|name| UserClient::with_token(&endpoint, &token(name)).unwrap());
         let reads = people

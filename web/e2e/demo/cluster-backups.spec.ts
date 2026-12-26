@@ -152,3 +152,114 @@ test("a project back under its own name can bring its domains back", async ({ pa
   await page.getByRole("button", { name: "Bring domains back" }).click()
   await expect(page.getByRole("dialog", { name: "Bring domains back to blog" })).toBeVisible()
 })
+
+test("a restore time never hides unknown backup coverage on a phone", async ({ page }) => {
+  const at = "2026-10-26T01:00:00Z"
+  let point = true
+  let mixed = false
+  await change(page, "listClusterBackupProjects", [], (body) => ({
+    ...body,
+    items: body.items.map((row) =>
+      row.project === "shop"
+        ? {
+            ...row,
+            errors: [{ code: 503, reason: "Unavailable", message: "No coverage" }],
+            restorableTo: point ? at : undefined,
+            points: point ? [{ at, backup: "daily", partial: false, fsBackup: true }] : [],
+            data: mixed ? row.data : [],
+          }
+        : row,
+    ),
+  }))
+  await page.goto("/cluster/backups")
+  const projects = page.getByRole("region", { name: "Projects", exact: true })
+  await expect(projects.getByRole("row", { name: /shop/ })).toContainText("Couldn't read")
+  await page.setViewportSize({ width: 390, height: 844 })
+  const shop = projects
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: "shop", exact: true }) })
+  await expect(shop).toContainText("Can restore to")
+  await expect(shop).toContainText("Couldn't check which data is backed up.")
+  mixed = true
+  await page.reload()
+  await expect(shop).toContainText("Without sessions")
+  await expect(shop).toContainText("Couldn't check which data is backed up.")
+  mixed = false
+  point = false
+  await page.reload()
+  await expect(shop).toContainText("Couldn't read")
+  await expect(shop).not.toContainText(/Without|Couldn't check which data/)
+})
+
+test("denying new schedules and denying restores affect only those actions", async ({ page }) => {
+  let scheduleDenied = true
+  await change(page, "getClusterBackups", [], (body) => ({
+    ...body,
+    serverAvailable: true,
+    schedules: { items: [] },
+    verdict: { state: "noSchedule", health: "warn" } as const,
+    canChange: { allowed: false, denied: scheduleDenied },
+    canRestore: { allowed: false, denied: !scheduleDenied },
+  }))
+  await page.goto("/cluster/backups")
+  const main = page.getByRole("main")
+  const schedule = main.getByRole("button", { name: "Set a schedule" })
+  const restore = main.getByRole("button", { name: "Restore shop", exact: true })
+  await expect(main).toContainText("You don't have permission to change backups.")
+  await expect(schedule).toBeHidden()
+  await expect(restore).toBeEnabled()
+  scheduleDenied = false
+  await page.reload()
+  await expect(main).toContainText("You don't have permission to restore from backups.")
+  await expect(restore).toBeHidden()
+  await expect(schedule.first()).toBeEnabled()
+  const history = page.getByRole("region", { name: "History" })
+  await history.getByRole("button", { name: "Show older entries" }).click()
+  await history
+    .getByRole("button", { name: /^Actions for/ })
+    .last()
+    .click()
+  await expect(page.getByRole("menuitem", { name: "Download backup" })).toBeVisible()
+  await expect(page.getByRole("menuitem", { name: "Details" })).toBeVisible()
+  await expect(page.getByRole("menuitem", { name: "Restore from this backup" })).toBeHidden()
+})
+
+test("a saved location keeps its name, and a new one asks for a name", async ({ page }) => {
+  await page.goto("/cluster/backups")
+  const row = page.getByRole("listitem").filter({ hasText: "r2-backups" })
+  await row.getByRole("button", { name: "Edit", exact: true }).click()
+  const form = page.getByRole("dialog")
+  const name = form.getByRole("textbox", { name: "Name", exact: true })
+  await expect(form).toContainText("Edit storage location r2-backups")
+  await expect(name).toBeHidden()
+  await form.getByRole("button", { name: "Cancel" }).click()
+  await page.getByRole("button", { name: "Add storage location" }).click()
+  await expect(name).toBeEditable()
+})
+
+test("saved locations that fail to load leave manual entry available with or without cluster backups", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/s3-destinations", (route) =>
+    route.fulfill({ status: 500, json: {} }),
+  )
+  const failed = "Couldn't load saved storage locations."
+  await page.goto("/cluster/backups")
+  const settings = page.getByRole("region", { name: "Settings", exact: true })
+  await expect(settings).toContainText(failed)
+  await settings
+    .getByRole("listitem")
+    .filter({ hasText: "Where backups go" })
+    .getByRole("button", { name: "Edit" })
+    .click()
+  const form = page.getByRole("dialog")
+  await expect(form).toContainText(failed)
+  await expect(form.getByRole("textbox", { name: "Endpoint" })).toBeEditable()
+  await change(page, "getClusterBackups", [], (body) => ({
+    ...body,
+    error: { code: 404, reason: "NotFound", message: "Not installed" },
+  }))
+  await page.reload()
+  await expect(page.getByRole("region", { name: "Storage locations" })).toContainText(failed)
+  await expect(page.getByRole("region", { name: "Turn on backups" })).toContainText(failed)
+})

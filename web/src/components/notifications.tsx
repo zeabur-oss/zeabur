@@ -7,7 +7,7 @@ import DotsThreeIcon from "~icons/ph/dots-three"
 import PlusIcon from "~icons/ph/plus"
 import WarningIcon from "~icons/ph/warning"
 
-import { isStatus, type Schemas } from "@/api/client"
+import { shownData, isStatus, type Schemas } from "@/api/client"
 import {
   applyNotifications,
   notificationsQuery,
@@ -17,6 +17,7 @@ import {
 } from "@/api/queries"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { OpenComponentButton } from "@/components/component-installs"
+import { Fact, Facts } from "@/components/section"
 import { FormField } from "@/components/form-field"
 import { GatedMenuItem, gateOf, GateTip, type Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
@@ -63,7 +64,7 @@ const GROUP = "operator.victoriametrics.com"
 export function Notifications({ project, title }: { project?: string; title?: string }) {
   const t = useT()
   const query = useQuery(notificationsQuery(project))
-  const data = query.data
+  const data = shownData(query)
   if (data && !isRefused(data.error) && !isNotInstalled(data.error))
     return <Channels data={data} project={project} title={title} />
   return (
@@ -459,17 +460,22 @@ function ChannelDrawer({
       }
     >
       <ReviewForm onReview={submit}>
-        <FormField label={t("notify.sendTo")}>
-          <Select
-            className="w-full"
-            disabled={editing}
-            value={form.kind}
-            onValueChange={(kind) =>
-              setForm((f) => ({ ...f, kind: kind as ChannelKind, values: {} }))
-            }
-            items={KINDS.map((kind) => ({ value: kind, label: t(`notify.kind.${kind}`) }))}
-          />
-        </FormField>
+        {editing ? (
+          <Facts>
+            <Fact label={t("notify.sendTo")}>{t(`notify.kind.${form.kind}`)}</Fact>
+          </Facts>
+        ) : (
+          <FormField label={t("notify.sendTo")}>
+            <Select
+              className="w-full"
+              value={form.kind}
+              onValueChange={(kind) =>
+                setForm((f) => ({ ...f, kind: kind as ChannelKind, values: {} }))
+              }
+              items={KINDS.map((kind) => ({ value: kind, label: t(`notify.kind.${kind}`) }))}
+            />
+          </FormField>
+        )}
         {FIELDS[form.kind].map(([field, optional]) => (
           <ChannelField
             key={`${form.kind}-${field}`}
