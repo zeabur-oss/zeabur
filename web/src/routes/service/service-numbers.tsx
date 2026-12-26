@@ -473,19 +473,27 @@ function useAnswer() {
       short: t("numbers.answered", status),
     }
   }
-  return { measured, answered }
+  const notReached = (url: string): Omit<Figure, "id" | "label"> => ({
+    value: "–",
+    tone: "quiet",
+    note: t("numbers.notReached"),
+    hint: t("numbers.fromCluster", url),
+  })
+  return { measured, answered, notReached }
 }
 
 /** How fast the site answers without request data: from its regular check, else from one request
  * that was just sent. */
 function useSiteFigure({ check, site }: Facts): Figure {
   const t = useT()
-  const { answered } = useAnswer()
+  const { answered, notReached } = useAnswer()
   const checked = useCheckedFigure(check)
   const base = { id: "responseTime" as const, label: t("usage.latency") }
   if (checked) return { ...base, ...checked }
-  if (site.data?.status == null) return base
+  if (!site.data) return base
   const { status, seconds, url } = site.data
+  // An answer that was here keeps its place when the next request fails.
+  if (status == null) return { ...base, ...notReached(url) }
   return { ...base, ...answered({ status, seconds, url }, site.dataUpdatedAt), hint: url }
 }
 
@@ -495,7 +503,7 @@ function useCheckedFigure({
   history,
 }: Facts["check"]): Partial<Omit<Figure, "id">> | undefined {
   const t = useT()
-  const { measured, answered } = useAnswer()
+  const { measured, answered, notReached } = useAnswer()
   if (!found) return undefined
   const { url } = found
   const { duration: seconds, up } = found.measured ?? {}
@@ -517,13 +525,7 @@ function useCheckedFigure({
   }
   const status = downStatus(history.data)
   if (status) return { ...answered({ status, seconds, url }, at), chart }
-  return {
-    value: "–",
-    tone: "quiet",
-    note: t("numbers.notReached"),
-    hint: t("numbers.fromCluster", url),
-    chart,
-  }
+  return { ...notReached(url), chart }
 }
 
 /** The status the site answers its checks with while it is down. */

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test"
 
-import { expect, readOnly, test } from "../fixtures"
+import { expect, openMore, readOnly, test } from "../fixtures"
 
 const web = "/projects/shop/services/Deployment/web"
 const numbers = (page: Page) => page.getByRole("region", { name: "Key numbers" })
@@ -160,6 +160,23 @@ test.describe("without a metrics store, the site answers", () => {
     await expect(place(page, "Response time")).toContainText(
       /Measured just now.*\S+\.\S+ answered 200/,
     )
+  })
+
+  test("then no longer, and the number says so in its place", async ({ page }) => {
+    let down = false
+    await page.route(/\/response(\?|$)/, async (route) => {
+      const response = await route.fetch()
+      const { id, url } = await response.json()
+      await route.fulfill({
+        response,
+        json: down ? { id, url, failed: "timeout" } : { id, url, status: 200, seconds: 0.02 },
+      })
+    })
+    await page.goto(web)
+    await expect(place(page, "Response time")).toContainText("answered 200")
+    down = true
+    await (await openMore(page)).getByRole("menuitem", { name: /^Refresh/ }).click()
+    await expect(place(page, "Response time")).toContainText("Couldn't reach it from the cluster")
   })
 
   test("404, which is no fault", async ({ page }) => {
