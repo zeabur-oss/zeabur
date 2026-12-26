@@ -15,6 +15,8 @@ export interface Place {
   route: RouteId
   project?: string
   entry?: ProjectEntry
+  dataTab?: "backups"
+  problem?: string
   /** `Kind/name` of the service on the service page, or in the project's quick look. */
   service?: string
   /** The tab, or the tab's view, that a link to another service keeps. */
@@ -74,7 +76,9 @@ export function usePlace(): Place {
   return useMatches({
     select: (matches): Place => {
       const match = matches.at(-1)
-      if (!match) return { route: "__root__" }
+      if (!match || matches.some((m) => m._notFound)) return { route: "__root__" }
+      if (match.routeId === "/problems/$kind")
+        return { route: match.routeId, problem: match.params.kind }
       const thing = thingAt(match)
       if (thing) return thing
       const route = match.routeId
@@ -84,6 +88,7 @@ export function usePlace(): Place {
         route,
         project: match.params.project,
         entry,
+        dataTab: match.routeId === "/projects/$project/data" ? match.search.tab : undefined,
         service: match.routeId === "/projects/$project" ? match.search.service : undefined,
       }
     },

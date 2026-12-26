@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isUnread } from "@/api/client"
+import { isUnread, shownData } from "@/api/client"
 import { clusterUsageQuery, nodesQuery, projectQuery, usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
@@ -38,7 +38,7 @@ import {
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { SegmentedBar } from "@zeabur-oss/design-system/components/segmented-bar"
 import { podsOf } from "@/lib/amount"
-import { providerState, resourceOf } from "@/lib/status"
+import { providerState, resourceOf, unreadError } from "@/lib/status"
 
 const ROWS_SHOWN = 8
 const SERVICES_SHOWN = 5
@@ -363,9 +363,11 @@ function Services({ project, resource }: { project: string; resource: Resource }
     )
   if (isUnread(read))
     return <p className="pt-3 type-meta text-secondary">{t("clusterUsage.servicesUnreadable")}</p>
+  const metrics = shownData(usage)
+  const state = isUnread(usage) ? "failed" : providerState(unreadError(metrics?.pods))
   const rows = read.data.services
     .filter(hasUsage)
-    .map((service) => ({ service, used: serviceUsage(service, usage.data) }))
+    .map((service) => ({ service, used: serviceUsage(service, metrics) }))
     .toSorted(
       (a, b) =>
         (b.used?.[resource] ?? -1) - (a.used?.[resource] ?? -1) ||
@@ -376,6 +378,9 @@ function Services({ project, resource }: { project: string; resource: Resource }
   const shown = all ? rows : rows.slice(0, SERVICES_SHOWN)
   return (
     <div className="mt-3 flex flex-col gap-1">
+      {state !== "installed" ? (
+        <p className="type-meta text-secondary">{t(`usage.why.${state}`)}</p>
+      ) : null}
       <ul
         aria-label={t("project.services")}
         className="flex flex-col rounded-lg bg-plane px-4 py-1"
@@ -403,9 +408,9 @@ function Services({ project, resource }: { project: string; resource: Resource }
                 <span className="w-20 text-right">{amount("cpu", used.cpu ?? 0, true)}</span>
                 <span className="w-20 text-right">{amount("memory", used.memory ?? 0, true)}</span>
               </span>
-            ) : (
+            ) : state === "installed" ? (
               <span className="text-secondary">{t("usage.noSampleShort")}</span>
-            )}
+            ) : null}
           </li>
         ))}
       </ul>

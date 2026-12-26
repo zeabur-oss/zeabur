@@ -8,6 +8,7 @@ import { isUnread, type Schemas } from "@/api/client"
 import { accountQuery, membersQuery } from "@/api/members"
 import { whoamiQuery } from "@/api/queries"
 import { Fact, Facts, FoldedRows } from "@/components/section"
+import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { GroupRow } from "@/components/group"
 import { Problem } from "@/components/problem"
@@ -161,15 +162,15 @@ function Access({ account }: { account: Account }) {
           <FoldedRows items={shown} limit={20} keyOf={(project) => project.name}>
             {(project) => <AccessRow project={project} />}
           </FoldedRows>
+        ) : rows.length > 0 ? (
+          <NothingFound
+            framed
+            title={t("projects.noMatch", query.trim())}
+            onClear={() => setQuery("")}
+          />
         ) : (
           <p className="px-4 py-3 type-body text-secondary">
-            {t(
-              !account.projects
-                ? "account.unlisted"
-                : rows.length > 0
-                  ? "account.noMatch"
-                  : "account.noProjects",
-            )}
+            {t(account.projects ? "account.noProjects" : "account.unlisted")}
           </p>
         )}
       </SettingsGroup>

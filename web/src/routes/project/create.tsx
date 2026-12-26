@@ -8,7 +8,7 @@ import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import PlusIcon from "~icons/ph/plus"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, shownData, type Schemas } from "@/api/client"
 import { creatableQuery } from "@/api/queries"
 import { Hint } from "@/components/bits"
 import { usePlanner } from "@/components/plan/planner"
@@ -79,7 +79,8 @@ export function CreatePage() {
   useEffect(() => dropHandoff(project), [project])
   const [text, setText] = useState(() => handedOff(project) ?? templateOf(deployment))
   const docs = useMemo(() => documentsOf(text), [text])
-  const found = check(docs, creatable.data)
+  const kinds = shownData(creatable)
+  const found = check(docs, kinds)
 
   const editor = useRef<YamlEditorHandle | undefined>(undefined)
   const jump = (line: number) => editor.current?.jump(line)
@@ -123,7 +124,7 @@ export function CreatePage() {
       <PageColumn gap="sm" className="mb-20">
         <div className="flex flex-wrap items-center gap-2">
           <Templates
-            creatable={creatable.data}
+            creatable={kinds}
             onAdd={(kind) => {
               const next = appended(text, templateOf(kind))
               editor.current?.replace(next)
@@ -131,6 +132,9 @@ export function CreatePage() {
               window.setTimeout(() => jump(next.split("\n").length - 1), 0)
             }}
           />
+          {isUnread(creatable) ? (
+            <span className="type-meta text-secondary">{t("create.examplesUnread")}</span>
+          ) : null}
           <span className="ml-auto type-meta text-muted-foreground tabular-nums">
             {t("create.documents", docs.length)}
           </span>
@@ -197,7 +201,7 @@ function Templates({
   ].filter((s) => s.kinds.length > 0)
   return (
     <Menu>
-      <MenuTrigger render={<Button variant="outline" size="sm" disabled={sections.length === 0} />}>
+      <MenuTrigger disabled={sections.length === 0} render={<Button variant="outline" size="sm" />}>
         <PlusIcon aria-hidden="true" data-icon="inline-start" />
         {t("create.templateAdd")}
         <CaretDownIcon aria-hidden="true" data-icon="inline-end" />

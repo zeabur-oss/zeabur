@@ -33,6 +33,7 @@ interface Props {
   url?: string
   owner?: Schemas.Route
   state: DomainState
+  unread: boolean
   suffixes?: string[]
 }
 
@@ -70,7 +71,15 @@ export function DomainStatus(props: Props) {
     },
     address: {
       health,
-      word: said?.text ?? t("domain.checking"),
+      word:
+        said?.text ??
+        t(
+          state.loading
+            ? "domain.checking"
+            : props.unread
+              ? "domain.checkUnread"
+              : "domain.unknown",
+        ),
       since: <Since {...props} health={health} setup={setup} />,
       actions: setup ? null : <Action {...props} health={health} />,
     },
@@ -169,7 +178,7 @@ function Action({ project, service, host, state, health }: Props & { health: str
   if (route && problem && fixable(problem, route))
     return <NextFix d={problem} project={project} service={service} route={route} />
   // A certificate being issued ends by itself.
-  if (!route || !host || health === "progress") return null
+  if (state.loading || !host || health === "progress") return null
   return (
     <Button variant="secondary" disabled={checking} onClick={() => onCheck(host)}>
       {checking ? t("domain.checking") : t("domain.checkAgain")}

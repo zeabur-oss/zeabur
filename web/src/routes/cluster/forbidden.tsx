@@ -3,7 +3,7 @@ import CheckIcon from "~icons/ph/check"
 import CopyIcon from "~icons/ph/copy"
 import WarningIcon from "~icons/ph/warning"
 
-import { isStatus, isUnreachable, toProblem, type Schemas } from "@/api/client"
+import { shownData, isStatus, isUnreachable, toProblem, type Schemas } from "@/api/client"
 import { clusterRoleQuery } from "@/api/queries"
 import { Problem } from "@/components/problem"
 import { permission, Refused, RefusedPage } from "@/components/refused"
@@ -31,12 +31,24 @@ export function Forbidden({
   const t = useT()
   const ask = useQuery(clusterRoleQuery(role, t("cluster.roleReadsSecrets")))
   const { copied, copy } = useCopied()
-  const warning = ask.data?.readsSecrets ? t("cluster.roleReadsSecrets") : undefined
+  const data = shownData(ask)
+  const warning = data?.readsSecrets ? t("cluster.roleReadsSecrets") : undefined
   const refusal = error === undefined ? "unreadable" : toProblem(error)
-  const rules = (missing ?? ask.data?.rules ?? []).flatMap((rule) =>
+  const rules = (missing ?? data?.rules ?? []).flatMap((rule) =>
     rule.resources.map((r) => permission(rule.verbs.join("/"), r, rule.group)),
   )
-  const copyRole = (
+  const copyRole = !data ? (
+    ask.isFetching ? (
+      <p role="status">{t("common.loading")}</p>
+    ) : (
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="type-meta text-secondary">{t("cluster.roleUnread")}</p>
+        <Button variant="outline" size="sm" onClick={() => void ask.refetch()}>
+          {t("common.retry")}
+        </Button>
+      </div>
+    )
+  ) : (
     <>
       {warning ? (
         <p className="flex items-start gap-1.5 type-meta font-medium text-warn-strong">
@@ -45,12 +57,7 @@ export function Forbidden({
         </p>
       ) : null}
       <div>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!ask.data}
-          onClick={() => ask.data && void copy(ask.data.yaml)}
-        >
+        <Button variant="outline" size="sm" onClick={() => void copy(data.yaml)}>
           {copied ? (
             <CheckIcon aria-hidden="true" data-icon="inline-start" />
           ) : (

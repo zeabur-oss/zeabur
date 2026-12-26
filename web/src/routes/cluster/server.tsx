@@ -94,18 +94,22 @@ function State({ node }: { node: NodeView }) {
 
 function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
+  const stopped = node.conditions.some((c) => c.type === "Ready" && c.status === "Unknown")
   return (
     <>
       <Wrong node={node} data={data} />
       {node.cordoned ? <MaintenanceUnread node={node.name} /> : null}
       <div className="flex flex-col gap-3">
+        {stopped && (node.usage || node.disk) ? (
+          <p className="type-meta text-secondary">{t("server.lastReported")}</p>
+        ) : null}
         <Room node={node} />
         {memoryPressure(node) ? (
           <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
         ) : null}
         <Notes data={data} />
       </div>
-      <RunningServices server={node.name} />
+      <RunningServices server={node.name} stopped={stopped} />
       <ServerSettings node={node} servers={data.items} />
       <Section id="server-system" title={t("node.system")}>
         <SystemFacts node={node} />
@@ -163,7 +167,11 @@ function Room({ node }: { node: NodeView }) {
             key={room}
             label={t(`cluster.${room}`)}
             value={
-              fill ? <span className={fullTone(fill)}>{text.share(fill)}</span> : <NotMeasured />
+              fill ? (
+                <span className={fullTone(room, fill)}>{text.share(fill)}</span>
+              ) : (
+                <NotMeasured />
+              )
             }
             hint={fill ? text.amounts(room, fill) : undefined}
           />
@@ -198,7 +206,7 @@ function SystemFacts({ node }: { node: NodeView }) {
               <span
                 className={cn(
                   "block type-meta",
-                  skew.unsupported ? "text-fail-strong" : "text-warn-strong",
+                  skew.unsupported ? "text-fail-strong" : "text-secondary",
                 )}
               >
                 {skew.unsupported ? t("cluster.skewUnsupported") : t("cluster.skewMixed")}

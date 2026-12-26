@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, shownData, type Schemas } from "@/api/client"
 import { s3DestinationsQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { UnreadList } from "@/components/refused"
@@ -49,25 +49,36 @@ export function DestinationPicker({
   blank: boolean
   onPick: (destination: Destination | undefined) => void
 }) {
-  const found = useQuery(s3DestinationsQuery).data
+  const t = useT()
+  const query = useQuery(s3DestinationsQuery)
+  const found = shownData(query)
   const items = listItems(found?.destinations) ?? []
   const usable = found !== undefined && !found.canUseKeys.denied
   const started = useFirstPick(
     usable && blank && value === undefined ? items[0] : undefined,
     onPick,
   )
+  const unread = unreadError(found?.destinations)
+  const notice = isUnread(query) ? (
+    <p className="type-meta text-secondary">{t("s3d.unread")}</p>
+  ) : unread ? (
+    <UnreadList error={unread} what={t("s3d.what")} />
+  ) : null
   if (items.length === 0 && value === undefined)
-    return found ? <NothingToPick found={found} /> : null
+    return notice ?? (found?.canChange.allowed ? <NoDestinations /> : null)
   return (
-    <DestinationSelect
-      value={value}
-      found={found}
-      typed={typed}
-      onValueChange={(name) => {
-        started.current = true
-        onPick(items.find((d) => d.name === name))
-      }}
-    />
+    <>
+      {notice}
+      <DestinationSelect
+        value={value}
+        found={found}
+        typed={typed}
+        onValueChange={(name) => {
+          started.current = true
+          onPick(items.find((d) => d.name === name))
+        }}
+      />
+    </>
   )
 }
 
@@ -94,10 +105,11 @@ function DestinationSelect({
     >
       <Select
         size="sm"
-        disabled={!usable}
+        disabled={!usable && value === undefined}
         value={value ?? MANUAL}
         onValueChange={onValueChange}
         items={[
+          ...(value && !names.includes(value) ? [{ value, label: value }] : []),
           ...names.map((name) => ({ value: name, label: name })),
           { value: MANUAL, label: typed ?? t("s3d.manual") },
         ]}
@@ -118,12 +130,6 @@ function useFirstPick(
     onPick(first)
   }, [first, onPick])
   return started
-}
-
-function NothingToPick({ found }: { found: Schemas.S3Destinations }) {
-  const unread = unreadError(found.destinations)
-  if (unread) return <UnreadList error={unread} />
-  return found.canChange.allowed ? <NoDestinations /> : null
 }
 
 function NoDestinations() {

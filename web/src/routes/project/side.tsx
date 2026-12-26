@@ -7,8 +7,10 @@ import GlobeIcon from "~icons/ph/globe"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
-import type { Schemas } from "@/api/client"
+import { shownData, type Reading, type Schemas } from "@/api/client"
 import { projectTimelineQuery } from "@/api/queries"
+import { LoadingRows } from "@/components/page"
+import { Problem } from "@/components/problem"
 import { Ago } from "@/components/bits"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusDot } from "@/components/status"
@@ -66,11 +68,12 @@ export function Activity({
 }: {
   project: string
   services: Service[]
-  events: Event[]
+  events: Reading<Schemas.EventList>
   unreadable: Schemas.Status[]
 }) {
   const t = useT()
-  const items = useQuery(projectTimelineQuery(project)).data?.items
+  const timeline = useQuery(projectTimelineQuery(project))
+  const items = shownData(timeline)?.items
   return (
     <div className="flex flex-col gap-3">
       <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.events)} line />
@@ -81,11 +84,15 @@ export function Activity({
           entries={items.filter((entry) => !isTrouble(entry))}
           empty={t("timeline.empty")}
         />
+      ) : events.state === "loading" || (events.state === "failed" && timeline.isPending) ? (
+        <LoadingRows label={t("common.loading")} rows={3} />
+      ) : events.state === "failed" ? (
+        <Problem error={events.error} what={t("project.activity")} />
       ) : (
         <EventEntries
           project={project}
           services={services}
-          events={events.filter((event) => !isWarning(event))}
+          events={events.data.items.filter((event) => !isWarning(event))}
           empty={t("events.empty")}
         />
       )}

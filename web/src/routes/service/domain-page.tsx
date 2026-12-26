@@ -9,7 +9,7 @@ import ListMagnifyingGlassIcon from "~icons/ph/list-magnifying-glass"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import TrashIcon from "~icons/ph/trash"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { traceQuery } from "@/api/queries"
 import { DnsHint } from "@/components/domain-setup"
 import { useGate, useGateReason } from "@/components/gate"
@@ -57,7 +57,10 @@ export function DomainPage(props: Props) {
   const { project, service, network, entry, staged, suffixes } = props
   const t = useT()
   const planner = usePlanner(project)
-  const state = useDomainStates(project, service, [entry], props.shown).of(entry)
+  const domains = useDomainStates(project, service, [entry], props.shown)
+  const result = domains.of(entry)
+  const unread = isUnread(domains.trace)
+  const state = unread ? { ...result, route: undefined, waiting: undefined } : result
   const [range, setRange] = useState<UptimeRange>("7d")
   const owner = routesOf(network, service).find((r) => r.name === entry.ingress)
   const { host } = entry
@@ -107,6 +110,7 @@ export function DomainPage(props: Props) {
         </Group>
       ) : null}
       <DomainStatus
+        unread={unread}
         project={project}
         service={service}
         host={host}

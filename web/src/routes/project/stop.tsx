@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { reading, type Reading } from "@/api/client"
+import { isUnread, reading, shownData, type Reading } from "@/api/client"
 import { databasesQuery, objectStorageQuery, projectQuery } from "@/api/queries"
 import { AdoptButton } from "@/components/adopt"
 import { GateTip, useGates } from "@/components/gate"
@@ -42,7 +42,8 @@ function useStores(project: string): Reading<string[]> {
 
 function PauseRow({ project }: { project: string }) {
   const t = useT()
-  const view = useQuery(projectQuery(project)).data
+  const query = useQuery(projectQuery(project))
+  const view = shownData(query)
   const stores = useStores(project)
   const planner = usePlanner(project)
   const gate = useGates(project)("scale")
@@ -93,13 +94,15 @@ function PauseRow({ project }: { project: string }) {
     <GroupRow
       title={t("projectSettings.pauseAll")}
       sub={
-        view && pausable.length === 0
-          ? t("projectSettings.nothingToPause")
-          : t(
-              stores.state === "failed"
-                ? "projectSettings.pauseUnread"
-                : "projectSettings.pauseAllHint",
-            )
+        isUnread(query)
+          ? t("projectSettings.pauseProjectUnread")
+          : view && pausable.length === 0
+            ? t("projectSettings.nothingToPause")
+            : t(
+                stores.state === "failed"
+                  ? "projectSettings.pauseUnread"
+                  : "projectSettings.pauseAllHint",
+              )
       }
     >
       <GateTip gate={gate}>

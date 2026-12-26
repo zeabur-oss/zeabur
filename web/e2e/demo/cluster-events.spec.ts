@@ -67,13 +67,21 @@ test("without the right to list events, the tab names it and the other tabs stay
       json: { title: "Forbidden", status: 403 },
     }),
   )
+  let failed = true
+  await page.route("**/api/v1/cluster/roles/overview?*", (route) =>
+    failed ? route.fulfill({ status: 500, json: {} }) : route.fallback(),
+  )
   await page.goto("/cluster")
   await page.getByRole("tab", { name: "Events" }).click()
   // The overview has a "Details" button too.
   await expect(page.getByRole("main")).toContainText("You can't see the cluster's events")
   await page.getByRole("button", { name: "Details" }).click()
   await expect(page.getByRole("main")).toContainText("list events.events.k8s.io")
-  await expect(page.getByRole("button", { name: "Copy ClusterRole" })).toBeEnabled()
+  await expect(page.getByText("Couldn't load the permissions to copy.")).toBeVisible()
+  failed = false
+  await page.getByRole("button", { name: "Try again" }).click()
+  await page.getByRole("button", { name: "Copy ClusterRole" }).click()
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible()
   await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible()
 })
 
@@ -87,4 +95,24 @@ test("only Refresh reads the events again", async ({ page }) => {
   const before = reads
   await page.getByRole("button", { name: "Refresh", exact: true }).click()
   await expect.poll(() => reads).toBe(before + 1)
+})
+
+test("an empty warning check says how much was checked", async ({ page }) => {
+  let partial = false
+  await page.route("**/api/v1/cluster/events*", (route) =>
+    route.fulfill({
+      json: { items: [], partial, totalSize: 0, kinds: [], namespaces: [], reasons: [] },
+    }),
+  )
+  await page.goto("/cluster/events")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("No warnings in the last hour.")
+  partial = true
+  await page.reload()
+  await expect(main).toContainText("No warnings in the events we could read.")
+  await page.goto("/cluster/events?q=missing")
+  await main.getByRole("button", { name: "Clear filters" }).click()
+  await expect(main).toContainText("No warnings in the events we could read.")
+  await main.getByRole("button", { name: "All", exact: true }).click()
+  await expect(main).toContainText("No events in the last hour")
 })

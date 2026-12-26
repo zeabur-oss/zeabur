@@ -36,3 +36,21 @@ describe("the page title", () => {
     expect(titleParts({ route: "/cluster/backups" }, translate(zhTW))).toEqual(["備份", "叢集"])
   })
 })
+
+test("the tab names the selected data view, the destination of redirects and missing pages", () => {
+  const t = translate(en)
+  const data = { route: "/projects/$project/data", project: "shop" } as const
+  expect(titleParts(data, t)).toEqual(["Disks", "Data", "shop"])
+  expect(titleParts({ ...data, dataTab: "backups" }, t)).toEqual(["Backups", "Data", "shop"])
+  expect(titleParts({ route: "/cluster/disks" }, t)).toEqual(["Disks", "Cluster"])
+  expect(titleParts({ route: "/projects/$project/changes", project: "shop" }, t)).toEqual([
+    "Changes",
+    "shop",
+  ])
+  expect(titleParts({ route: "/projects/$project/suggestions", project: "shop" }, t)).toEqual([
+    "Suggestions",
+    "shop",
+  ])
+  expect(titleParts({ route: "/account" }, t)).toEqual(["Settings"])
+  expect(titleParts({ route: "__root__" }, t)).toEqual(["This page doesn't exist"])
+})

@@ -91,3 +91,15 @@ test("a link that was not copied is not lost by closing the drawer", async ({ pa
   await link.getByRole("button", { name: "Close anyway" }).click()
   await expect(link).toHaveCount(0)
 })
+
+test("members without Identity says who can enable invitations", async ({ page }) => {
+  await page.route("**/api/v1/members", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), installed: false } })
+  })
+  await page.goto("/members")
+  await expect(page.getByRole("main")).toContainText(
+    "A cluster administrator needs to install Zeabur Identity before you can invite people.",
+  )
+})

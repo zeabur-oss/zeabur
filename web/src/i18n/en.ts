@@ -173,6 +173,26 @@ export const en = {
   "refused.missing": "Missing permissions",
   "refused.see": (what: string) => `Viewing ${what}`,
   "refused.page": (what: string) => `You can't see ${what}`,
+  "refused.secrets": "secrets",
+  "refused.config": "config files",
+  "refused.disks": "disks",
+  "refused.addresses": "private addresses",
+  "refused.domains": "public domains",
+  "refused.connections": "connection rules",
+  "refused.services": "services",
+  "refused.jobs": "tasks",
+  "refused.scheduled": "scheduled tasks",
+  "refused.replicas": "replicas",
+  "refused.availability": "replica availability rules",
+  "refused.classes": "storage classes",
+  "refused.events": "events",
+  "refused.checks": "security reports",
+  "refused.backups": "backups",
+  "refused.schedules": "backup schedules",
+  "refused.restores": "restore history",
+  "refused.buckets": "buckets",
+  "refused.other": "other data",
+  "refused.membership": "which services belong to projects",
   "refused.some": "Some of this page",
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
@@ -262,6 +282,7 @@ export const en = {
   "clusterEvents.server": "Server",
   "clusterEvents.servers": "Servers",
   "clusterEvents.times": (n: number) => `${n} times`,
+  "clusterEvents.partialWarnings": "No warnings in the events we could read",
   "clusterEvents.noneRead": "None of the events that were read match",
   "clusterEvents.filter": "Search services and messages",
   "clusterEvents.noMatch": "No events match",
@@ -410,11 +431,13 @@ export const en = {
   "server.kept": "The running ones stay.",
   "server.leaving": (n: number) =>
     `${plural(n, "replica is", "replicas are")} still leaving this server.`,
+  "server.lastReported": "Usage shows the last measurements this server reported.",
+  "server.placed": "Services assigned to this server",
   "server.services": "Running services",
   "server.services.ownProjects": "Only services from projects you can open are shown.",
   "server.services.partial":
     "The cluster has more replicas than Zeabur OSS reads at once, so some services can be missing.",
-  "server.services.none": "No project services run here.",
+  "server.services.none": "No project services are assigned to this server.",
   "server.services.others": (n: number) =>
     n === 1 ? "1 service outside projects" : `${n} services outside projects`,
   "server.replicasOf": (here: number, total: number) => `${here} / ${total}`,
@@ -599,6 +622,7 @@ export const en = {
   "cluster.sourceOther": "—",
   "cluster.roleReadsSecrets":
     "This role can read every secret in the cluster: passwords, keys, and tokens. Grant it only to someone you would trust as a cluster administrator.",
+  "cluster.roleUnread": "Couldn't load the permissions to copy.",
   "cluster.copyRole": "Copy ClusterRole",
   "cluster.whatProjects": "the projects",
   "cluster.whatNodes": "the servers",
@@ -741,7 +765,7 @@ export const en = {
   "projects.partlyRead": "Couldn't read all",
   "projects.domainsNotRead": "Couldn't read its domains",
   "projects.filterOther": "Filter namespaces",
-  "projects.noOtherMatch": (query: string) => `No namespaces match “${query}”.`,
+  "projects.noOtherMatch": "No other services match",
   "projects.noneDenied":
     "Ask a cluster administrator to create a project or give you access to an existing one.",
   "projects.new": "Create project",
@@ -1388,6 +1412,7 @@ export const en = {
   "reach.anyIn": "Public domains and services in all projects",
   "reach.anyOut": "All services and the internet",
   "domain.checkAgain": "Check again",
+  "domain.checkUnread": "Couldn't read the connection check",
   "domain.checking": "Checking…",
   "pod.pods": "Replicas",
   "pod.named": (pod: string) => `Replica ${pod}`,
@@ -1635,6 +1660,7 @@ export const en = {
   "vars.view": "View",
   "vars.list": "List",
   "vars.allKeys": "All keys",
+  "vars.keysUnknown": "Couldn't read the number of keys",
   "vars.keys": (n: number) => plural(n, "key", "keys"),
 
   // Networking
@@ -2378,6 +2404,8 @@ export const en = {
   "projectSettings.buildInvalid": "Enter a number above 0.",
   "projectSettings.pauseAll": "Pause all services",
   "projectSettings.pauseAllHint": "Services stop until you resume them.",
+  "projectSettings.pauseProjectUnread":
+    "Couldn't read the project's services, so they can't be paused now.",
   "projectSettings.pauseUnread":
     "Couldn't read the databases or object storage, so the services can't be paused now.",
   "projectSettings.nothingToPause": "No service here can be paused now",
@@ -2583,6 +2611,7 @@ export const en = {
   "create.button": "Create",
   "create.title": (project: string) => `Create in ${project}`,
   "create.palette": (project: string) => `Create in ${project}…`,
+  "create.examplesUnread": "Couldn't load the examples. You can still write YAML.",
   "create.templateAdd": "Insert example",
   "create.common": "Common kinds",
   "create.custom": "Custom resources",
@@ -3613,7 +3642,8 @@ export const en = {
   "dataBackups.failing": "New backups are failing",
   "dataBackups.noRestorable": "No backup to restore",
   "dataBackups.stopped": "Automatic backups are stopped",
-  "dataBackups.inProject": "Copied by the whole-project backup",
+  "dataBackups.noSeparate": "No separate disk backup",
+  "dataBackups.inProject": "Included in the project backup",
   "dataBackups.disk": "Disk",
   "dataBackups.filter": "Filter databases and disks",
   "dataBackups.noMatch": "No databases or disks match",
@@ -3939,6 +3969,7 @@ export const en = {
   "clusterBackups.table.deleted": "Deleted",
   "clusterBackups.table.none": "No backup to restore",
   "clusterBackups.table.partial": (at: string) => `${at}, some items missing`,
+  "clusterBackups.table.coverageUnknown": "Couldn't check which data is backed up.",
   "clusterBackups.table.unread": "Couldn't read",
   "clusterBackups.table.failed": "The last backup failed",
   "clusterBackups.table.failing": (names: string) => `Backups of ${names} fail`,
@@ -4702,9 +4733,9 @@ export const en = {
   "s3.fullHint": "New files can't be uploaded. Existing files can still be downloaded.",
   "s3.buckets": "Buckets",
   "s3.newBucket": "New bucket",
+  "s3.bucketsUnread": "Couldn't read all buckets",
   "s3.noBuckets": "No buckets yet",
-  "s3.usage": (size: string, objects: number) =>
-    objects === 1 ? `${size}, 1 object` : `${size}, ${objects} objects`,
+  "s3.objects": (n: number) => plural(n, "object", "objects"),
   "s3.noUsage": "Not counted yet",
   "s3.planBucket": (bucket: string, store: string) => `Create bucket ${bucket} in ${store}`,
   "s3.deleteBucket": (bucket: string) => `Delete bucket ${bucket}`,
@@ -4987,6 +5018,8 @@ export const en = {
   "githubApp.return.body": (project: string) =>
     `When GitHub is set up, go back to ${project} and pick a repository in Deploy from Git.`,
   "githubApp.return.action": "Back to Deploy from Git",
+  "s3d.what": "storage locations",
+  "s3d.unread": "Couldn't load saved storage locations.",
   "s3d.title": "Storage locations",
   "s3d.save": "Save storage location",
   "s3d.plan.copy": (name: string, namespace: string) =>
@@ -5251,8 +5284,8 @@ export const en = {
 
   // The cluster's settings
   "clusterSettings.local":
-    "This runs on your computer and keeps no settings, so nothing can be changed here.",
-  "clusterSettings.readOnly": "Only a cluster administrator can change these settings.",
+    "Zeabur OSS runs on your computer here, so it can't save a name for the cluster.",
+  "clusterSettings.readOnly": "Only a cluster administrator can rename this cluster.",
   "clusterSettings.unread": "Couldn't read this setting. Try again later.",
   "clusterSettings.unreadRights":
     "You don't have permission to view this setting. Ask a cluster administrator.",
@@ -5403,7 +5436,6 @@ export const en = {
   "account.askAdmin": "To use another project or do more, ask a cluster administrator.",
   "account.allProjects": "All projects",
   "account.filter": "Filter projects",
-  "account.noMatch": "No projects match.",
   "account.role.admin": "Admin",
   "account.role.developer": "Developer",
   "account.role.viewer": "Viewer",
@@ -5526,7 +5558,7 @@ export const en = {
   "members.revoked": "Link revoked",
   "members.notInstalled": "Zeabur Identity isn't installed",
   "members.notInstalledBody":
-    "Members are the people who sign in to this cluster through Zeabur Identity.",
+    "A cluster administrator needs to install Zeabur Identity before you can invite people.",
   "members.noIssuer":
     "Can't make setup links without the Zeabur Identity address. Start Zeabur OSS with --issuer-url.",
   "members.notRedeemed":
@@ -5960,9 +5992,9 @@ export const en = {
   "buildSource.image":
     "The service runs an image now. Build it from Git or from a folder instead, and each new build goes live.",
   "buildSource.git":
-    "Zeabur Builder builds this repository, and each new build goes live. Change the repository or branch, or upload a folder instead.",
+    "Zeabur Builder builds this repository. Change the repository or branch, or upload a folder instead.",
   "buildSource.upload":
-    "Zeabur Builder builds the folder you upload, and each new build goes live. Upload a new version, or build from Git instead.",
+    "Zeabur Builder builds the folder you upload. Upload a new version, or build from Git instead.",
   "buildSource.changeGit": "Change repository",
   "buildSource.uploadBody": (service: string) =>
     `${service} then runs what Zeabur Builder builds from this folder, and each new build goes live.`,

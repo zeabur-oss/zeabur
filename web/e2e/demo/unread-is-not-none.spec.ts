@@ -237,3 +237,21 @@ test.describe("with the kubectl terminal", () => {
     await expect(drawer.getByRole("button", { name: "Move replicas" })).toBeDisabled()
   })
 })
+
+test("the app list reports a failed read and manual YAML still works without examples", async ({
+  page,
+}) => {
+  await fail(page, "cluster/templates", "projects/shop/creatable")
+  await open(page, "/projects/shop/create", (main) =>
+    expect(failed(main.getByRole("region", { name: "Ready-made apps" }))).toBeVisible(),
+  )
+  await page.goto("/projects/shop/create/yaml")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("Couldn't load the examples")
+  await expect(main.getByRole("button", { name: "Insert example" })).toBeDisabled()
+  const editor = main.getByRole("textbox", { name: "YAML to create" })
+  await editor.press("ControlOrMeta+Home")
+  await page.keyboard.insertText("# manual edit\n")
+  await expect(editor).toContainText("# manual edit")
+  await expect(main.getByRole("button", { name: "Review changes" })).toBeEnabled()
+})

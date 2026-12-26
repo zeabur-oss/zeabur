@@ -179,3 +179,208 @@ test("a page for administrators does not send one away when the check of the rig
   await untilCounted(page, () => expect(main).toContainText("HTTP 500", { timeout: 500 }))
   await expect(main).not.toContainText("administrators")
 })
+
+const denial = {
+  status: 403,
+  contentType: "application/problem+json",
+  json: {
+    type: "/problems/forbidden",
+    status: 403,
+    title: "Forbidden",
+    kind: "forbidden",
+    detail: "Read denied",
+    fix: "Ask a cluster administrator.",
+    summary: { key: "problem.summary.forbidden" },
+  },
+}
+
+test("Cluster waits for readiness and never says all clear alongside a failed check", async ({
+  page,
+}) => {
+  for (const path of ["problems", "nodes", "upgrades", "capabilities"]) {
+    await page.route("**/api/v1/cluster/" + path, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback()
+      const response = await route.fetch()
+      const json = await response.json()
+      Object.assign(json, {
+        attention: [],
+        errors: [],
+        skew: [],
+        usageError: null,
+        diskError: null,
+      })
+      if (path === "problems" || path === "capabilities") json.items = []
+      await route.fulfill({ response, json })
+    })
+  }
+  let release = () => {}
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const healthy = { checks: 3, failing: [], leaders: [] }
+  let health: object | undefined = healthy
+  await page.route("**/api/v1/cluster/health", async (route) => {
+    await pending
+    if (!health) return route.fulfill(denial)
+    await route.fulfill({ json: health })
+  })
+  await page.clock.install()
+  await page.goto("/cluster")
+  const clear = page.getByText("Nothing needs attention.", { exact: true })
+  await expect(page.getByRole("list", { name: "Servers" })).toBeVisible()
+  await expect(clear).toBeHidden()
+  release()
+  await expect(clear).toBeVisible()
+  health = { ...healthy, failing: [{ name: "etcd", reason: "check timed out" }] }
+  await page.clock.fastForward(31000)
+  await expect(page.getByText("check timed out")).toBeVisible()
+  await expect(clear).toBeHidden()
+  health = {
+    ...healthy,
+    leaders: [{ component: "kube-scheduler", current: false, renewedAt: "2026-10-26T01:00:00Z" }],
+  }
+  await page.clock.fastForward(31000)
+  await expect(page.getByText(/May have stopped, lease last renewed/)).toBeVisible()
+  await expect(clear).toBeHidden()
+  health = undefined
+  await page.clock.fastForward(31000)
+  await expect(page.getByRole("main")).toContainText(
+    "Checking the API server's readiness needs more permissions.",
+  )
+  await expect(clear).toBeHidden()
+})
+
+for (const [at, path, kept, refused] of [
+  [
+    "/cluster",
+    "cluster/health",
+    /Details.*Kubernetes API/,
+    "Checking the API server's readiness needs more permissions.",
+  ],
+  [
+    "/cluster/settings",
+    "cluster/notifications",
+    "Add channel",
+    "Viewing the notification channels needs more permissions.",
+  ],
+] as const) {
+  test(
+    path + " keeps a stale result through a failed refresh and drops it on a denial",
+    async ({ page }) => {
+      await page.clock.install()
+      let failure = 0
+      await page.route("**/api/v1/" + path, async (route) => {
+        if (route.request().method() !== "GET") return route.fallback()
+        if (!failure)
+          return path === "cluster/health"
+            ? route.fulfill({ json: { checks: 2, failing: [], leaders: [] } })
+            : route.fallback()
+        if (failure === 500) return route.fulfill({ status: 500, json: {} })
+        await route.fulfill(denial)
+      })
+      await page.goto(at)
+      const main = page.getByRole("main")
+      const action = main.getByRole("button", { name: kept })
+      await expect(action).toBeVisible()
+      if (at === "/cluster/settings")
+        await expect(main.getByText("admins", { exact: true })).toBeVisible()
+      failure = 500
+      await page.clock.fastForward(31000)
+      await untilCounted(page, () => expect(notice(page)).toBeVisible({ timeout: 500 }))
+      await expect(action).toBeVisible()
+      failure = 403
+      await notice(page).getByRole("button", { name: "Refresh" }).click()
+      await expect(main).toContainText(refused)
+      await expect(action).toBeHidden()
+      if (at === "/cluster/settings")
+        await expect(main.getByText("admins", { exact: true })).toBeHidden()
+      else await expect(main).not.toContainText("Nothing needs attention.")
+    },
+  )
+}
+
+for (const path of ["/cluster/backups", "/projects/lab/databases/postgresql/pg?tab=backups"]) {
+  test(path + " keeps the chosen location if the saved list can't refresh", async ({ page }) => {
+    await page.clock.install()
+    const locations = "**/api/v1/cluster/s3-destinations"
+    const loaded = page.waitForResponse(locations)
+    await page.goto(path)
+    await loaded
+    await page.clock.fastForward(11000)
+    let release = () => {}
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route(locations, async (route) => {
+      await pending
+      await route.fulfill({ status: 500, json: {} })
+    })
+    if (path === "/cluster/backups")
+      await page
+        .getByRole("region", { name: "Settings", exact: true })
+        .getByRole("listitem")
+        .filter({ hasText: "Where backups go" })
+        .getByRole("button", { name: "Edit" })
+        .click()
+    else await page.getByRole("button", { name: "Backup settings", exact: true }).click()
+    const picker = page.getByRole("dialog").getByRole("combobox", { name: "Storage location" })
+    await picker.click()
+    await page.getByRole("option", { name: "r2-backups" }).click()
+    release()
+    await untilCounted(page, () =>
+      expect(
+        page.getByRole("status", { includeHidden: true }).filter({ hasText: /^Couldn't refresh/ }),
+      ).toBeAttached({ timeout: 500 }),
+    )
+    await expect(picker).toContainText("r2-backups")
+  })
+}
+
+test("a failed project read keeps the project name, Data tabs and the reason Pause has to wait", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await fail(page, "projects/shop")
+  const main = page.getByRole("main")
+  await page.goto("/projects/shop")
+  await untilCounted(page, () => expect(main).toContainText("HTTP 500"))
+  await expect(main.getByRole("heading", { name: /shop/i })).toBeVisible()
+  const sidebar = page.getByRole("navigation", { name: "Project sections" })
+  await sidebar.getByRole("link", { name: "Data", exact: true }).click()
+  await untilCounted(page, () =>
+    expect(main.getByRole("heading", { name: "Data", exact: true })).toBeVisible(),
+  )
+  await expect(main.getByRole("tabpanel", { name: "Disks" })).toContainText("HTTP 500")
+  await main.getByRole("tab", { name: "Backups" }).click()
+  await expect(main.getByRole("tabpanel", { name: "Backups" })).toContainText("HTTP 500")
+  await sidebar.getByRole("link", { name: "Settings", exact: true }).click()
+  await untilCounted(page, () =>
+    expect(main).toContainText(
+      "Couldn't read the project's services, so they can't be paused now.",
+    ),
+  )
+  await expect(main.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
+})
+
+test("Activity distinguishes two failed reads from a successful empty fallback", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await fail(page, "projects/shop/timeline")
+  let empty = false
+  await page.route("**/api/v1/projects/shop/events", (route) =>
+    route.fulfill(empty ? { json: { items: [], totalSize: 0 } } : { status: 500, json: {} }),
+  )
+  const activity = page.getByRole("dialog", { name: "Activity" })
+  const open = async () => {
+    await page.goto("/projects/shop?view=list")
+    await page.getByRole("button", { name: "More actions for this project" }).click()
+    await page.getByRole("menuitem", { name: "Activity" }).click()
+  }
+  await open()
+  await untilCounted(page, () => expect(activity).toContainText("HTTP 500"))
+  await expect(activity).not.toContainText("No recent events")
+  empty = true
+  await open()
+  await expect(activity).toContainText("No recent events")
+})

@@ -177,6 +177,9 @@ test("each problem type has a page that explains its rule", async ({ page }) => 
   )
   await page.goto("/problems/no-such-kind")
   await expect(page.getByText("This page doesn't exist")).toBeVisible()
+  await expect(page).toHaveTitle("This page doesn't exist – Zeabur")
+  await page.goto("/no-such-page")
+  await expect(page).toHaveTitle("This page doesn't exist – Zeabur")
 })
 
 test("the project page shows its services while the suggestions are still being read", async ({
@@ -281,7 +284,5 @@ test("a store page names the list right it is missing", async ({ page }) => {
     errors: [refusal],
   })
   await page.goto(`${project}/object-storage/files?tab=files&bucket=uploads`)
-  await expect(
-    page.getByText("Viewing buckets.seaweed.seaweedfs.com needs more permissions."),
-  ).toBeVisible()
+  await expect(page.getByText("Viewing buckets needs more permissions.")).toBeVisible()
 })

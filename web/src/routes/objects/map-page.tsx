@@ -5,14 +5,14 @@ import { isUnread } from "@/api/client"
 import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RefusedSome } from "@/components/refused"
+import { RefusedSome, UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { refId, type Ref } from "@/lib/objects"
 import { mapOf, type Placement } from "@/model/object-map"
 import { Back } from "@/routes/objects/back"
 import { boxView } from "@/routes/objects/box-words"
 import { ObjectMapView } from "@/routes/objects/map"
-import type { Root, Roots } from "@/routes/objects/roots"
+import { rootUnread, type Root, type Roots } from "@/routes/objects/roots"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 
@@ -72,7 +72,14 @@ function MapOf({
   const viewOf = (box: Parameters<typeof boxView>[1]) =>
     boxView(t, box, { project, placement, ref: of, root })
   const boxes = [...map.path.flat(), ...map.uses]
-  if (boxes.length === 0) return <EmptyPage icon={CubeIcon} title={t("objects.gone", title)} />
+  if (boxes.length === 0) {
+    const errors = placement.errors.filter((error) => rootUnread(error, of, root))
+    return errors.length > 0 ? (
+      <UnreadKinds errors={errors} />
+    ) : (
+      <EmptyPage icon={CubeIcon} title={t("objects.gone", title)} />
+    )
+  }
   return (
     <div className="flex flex-col gap-3">
       <RefusedSome errors={placement.errors} />

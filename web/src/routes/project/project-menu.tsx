@@ -3,15 +3,15 @@ import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
 
-import type { Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
+import { reading, type Schemas } from "@/api/client"
+import { eventsQuery, projectQuery } from "@/api/queries"
 import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { refusedAmong } from "@/components/refused"
 import { useT } from "@/i18n"
 import { restartAll, restartable } from "@/routes/project/restart"
 import type { Project } from "@/model/service"
-import { refusedPlaces, useProjectEvents } from "@/routes/project/data"
+import { refusedPlaces } from "@/routes/project/data"
 import { Activity, Domains, hasDomains } from "@/routes/project/side"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
@@ -30,7 +30,7 @@ export function ProjectMenu({
 }) {
   const t = useT()
   const [open, setOpen] = useState<Part>()
-  const events = useProjectEvents(project)
+  const events = reading(useQuery(eventsQuery(project)))
   const routes = refusedAmong(unreadable, refusedPlaces.routes)
   // With the workloads of databases, which restart too.
   const services = useQuery(projectQuery(project)).data?.services.filter(restartable) ?? []

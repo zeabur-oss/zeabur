@@ -1,12 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
 import { useVirtualizer } from "@tanstack/react-virtual"
-import { getRouteApi, Link } from "@tanstack/react-router"
+import { getRouteApi } from "@tanstack/react-router"
 import { useRef, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import CubeIcon from "~icons/ph/cube"
-import PlusIcon from "~icons/ph/plus"
 import PushPinIcon from "~icons/ph/push-pin"
 import PushPinFillIcon from "~icons/ph/push-pin-fill"
 
@@ -18,12 +17,13 @@ import { UpdatedAt } from "@/components/freshness"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { permission, Refused, RefusedSome } from "@/components/refused"
-import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { pinnedKinds, togglePinnedKind } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { Back } from "@/routes/objects/back"
+import { CreateObject } from "@/routes/objects/services"
 import { OtherResources } from "@/routes/objects/other-resources"
 import { FilterBox } from "@/routes/project/filter-box"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
@@ -112,19 +112,7 @@ export function KindsPage() {
         <Back link={{ to: "/projects/$project/objects", params: { project } }}>
           {t("objects.back")}
         </Back>
-        <PageHeader
-          title={t("objects.all")}
-          actions={
-            <Link
-              to="/projects/$project/create/yaml"
-              params={{ project }}
-              className={buttonVariants({ size: "sm" })}
-            >
-              <PlusIcon aria-hidden="true" data-icon="inline-start" />
-              {t("create.button")}
-            </Link>
-          }
-        />
+        <PageHeader title={t("objects.all")} actions={<CreateObject project={project} />} />
       </PageColumn>
       <PageColumn gap="sm" className="mb-8 min-h-0 flex-1">
         {base.isPending ? (
