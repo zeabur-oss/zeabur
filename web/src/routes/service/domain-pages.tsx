@@ -22,7 +22,9 @@ import {
   type DomainDrawerProps,
 } from "@/routes/service/domain-drawer"
 import { pageWith, usePages } from "@/routes/service/domain-reads"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
@@ -198,26 +200,28 @@ function TextFields({
         <figcaption className="text-sm font-medium text-main">
           {t("domainPages.preview")}
         </figcaption>
-        <div className="flex min-h-44 flex-col items-center justify-center gap-2 rounded-lg border border-main px-6 py-8 text-center">
-          <p className="type-title wrap-anywhere text-main">{text.heading}</p>
-          <p className="text-sm wrap-anywhere text-secondary">{text.line}</p>
-        </div>
+        <Card>
+          <CardBody>
+            <div className="flex min-h-44 flex-col items-center justify-center gap-2 text-center">
+              <p className="type-title wrap-anywhere text-main">{text.heading}</p>
+              <p className="text-sm wrap-anywhere text-secondary">{text.line}</p>
+            </div>
+          </CardBody>
+        </Card>
       </figure>
       <FormField label={t("domainPages.heading")}>
         <Input
-          size="sm"
           value={text.heading}
           onChange={(event) => onChange({ ...text, heading: event.target.value })}
         />
       </FormField>
       <FormField label={t("domainPages.line")} hint={t("domainPages.pagesHint")}>
         <Input
-          size="sm"
           value={text.line}
           onChange={(event) => onChange({ ...text, line: event.target.value })}
         />
       </FormField>
-      <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={onHtml}>
+      <Button variant="ghost" className="-ms-3 self-start" onClick={onHtml}>
         {t("domainPages.asHtml")}
       </Button>
     </>
@@ -267,8 +271,7 @@ function HtmlFields({
       </FormField>
       <Button
         variant="ghost"
-        size="sm"
-        className="-ml-3 self-start"
+        className="-ms-3 self-start"
         data-testid="page-as-text"
         onClick={onSimple}
       >

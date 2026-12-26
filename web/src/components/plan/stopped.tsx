@@ -76,7 +76,6 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
           {created.length > 0 ? (
             <Button
               variant="ghost"
-              size="sm"
               onClick={() =>
                 open({ title: t("create.cleanupTitle", created.length), changes: created })
               }
@@ -85,7 +84,6 @@ export function StoppedDialog({ stopped, onClose }: { stopped: Stopped; onClose:
             </Button>
           ) : null}
           <Button
-            size="sm"
             onClick={() =>
               open({ ...ask, resume: resumeOf(plan, problem, ask.resume) }, plan, {
                 uncertain: problem.unknown ?? undefined,
@@ -166,7 +164,7 @@ export function RefusedAgain({
       <Said>{t("effects.now.exists", name)}</Said>
       {resume.some(({ done }) => !done) ? (
         <div>
-          <Button variant="outline" size="sm" onClick={() => reopen({ ...ask, resume })}>
+          <Button variant="secondary" onClick={() => reopen({ ...ask, resume })}>
             {t("effects.others")}
           </Button>
         </div>

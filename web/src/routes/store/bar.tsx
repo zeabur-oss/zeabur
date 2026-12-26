@@ -1,5 +1,6 @@
 // The bar at the top of a service, a database or an object store: what it is, how it stands and
 // where it is reached on two lines, then its buttons. Both lines are always there.
+import { IconBox } from "@zeabur-oss/design-system/components/icon-box"
 import type { ComponentProps, ReactNode } from "react"
 import ArrowUpRightIcon from "~icons/ph/arrow-up-right"
 
@@ -34,13 +35,11 @@ export function PageBar({
 }) {
   return (
     <div className="@container/bar flex items-center gap-3 pt-3.5 pb-1.5 md:pt-4 md:pb-2">
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-main bg-card">
-        {icon}
-      </span>
+      <IconBox>{icon}</IconBox>
       {edit.editing ? (
         <NameForm edit={edit} />
       ) : (
-        <div className="flex h-12 min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex h-7 min-w-0 items-center gap-2.5">
             <PageName renaming={edit.renaming} />
             <span className={cn("flex max-w-3/5 shrink-0", failing && "max-sm:hidden")}>
@@ -50,7 +49,7 @@ export function PageBar({
               {since}
             </span>
           </div>
-          <div className="flex h-5 min-w-0 items-center gap-2 text-sm text-main">
+          <div className="flex h-6 min-w-0 items-center gap-2 text-sm text-main">
             {failing ? <span className="flex min-w-0 sm:hidden">{state}</span> : null}
             <span className={cn("contents", failing && "max-sm:hidden")}>{address}</span>
           </div>
@@ -86,7 +85,7 @@ export function BarAddress({
 }) {
   const t = useT()
   const button = (
-    <span className={cn("-m-1 shrink-0", href && "hidden @lg/bar:block")}>
+    <span className={cn("-mx-2 -my-1 shrink-0", href && "hidden @lg/bar:block")}>
       <CopyButton value={copy} of={text} />
     </span>
   )
@@ -129,13 +128,7 @@ export function BarButton({ act }: { act: Act }) {
   return (
     <>
       <ActButton act={act} variant="secondary" className="hidden @3xl/bar:inline-flex" />
-      <ActButton
-        act={act}
-        variant="secondary"
-        size="icon"
-        iconOnly
-        className="max-sm:hidden @3xl/bar:hidden"
-      />
+      <ActButton act={act} variant="secondary" iconOnly className="max-sm:hidden @3xl/bar:hidden" />
     </>
   )
 }

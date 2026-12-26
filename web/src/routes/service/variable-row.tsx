@@ -13,6 +13,7 @@ import { CopyButton } from "@/components/bits"
 import { GatedMenuItem, GateTip } from "@/components/gate"
 import { useT } from "@/i18n"
 import { createdKey, entrance } from "@/lib/created"
+import { PHONE, useMedia } from "@/lib/media"
 import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { databaseOfEnv } from "@/model/connect"
@@ -22,8 +23,10 @@ import { FromDatabase } from "@/routes/service/variable-connections"
 import { useVariables } from "@/routes/service/variable-context"
 import { VariableForm } from "@/routes/service/variable-form"
 import { Masked, PendingMark, sourceWords } from "@/routes/service/variable-sources"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
+import { listRowVariants } from "@zeabur-oss/design-system/variants/list-row"
 
 /** One line of a group: a name, its value, and what can be done with it. */
 export function Line({
@@ -40,15 +43,16 @@ export function Line({
   return (
     <li
       className={cn(
-        "grid min-h-12 grid-cols-variable-phone items-center gap-x-4 gap-y-1 px-4 py-2 sm:grid-cols-variable",
+        listRowVariants(),
+        "grid grid-cols-variable-phone gap-y-0.5 sm:grid-cols-variable",
         className,
       )}
     >
-      <span className="flex min-w-0 flex-col max-sm:col-span-2">{name}</span>
-      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-secondary">
+      <span className="flex min-w-0 flex-col">{name}</span>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-secondary max-sm:row-start-2">
         {value}
       </span>
-      <span className="flex shrink-0 items-center justify-end">{actions}</span>
+      <span className="flex items-center gap-1.5 max-sm:row-span-2">{actions}</span>
     </li>
   )
 }
@@ -71,7 +75,7 @@ export function Value({ children, struck }: { children: string; struck?: boolean
   return (
     <span
       className={cn(
-        "max-w-full min-w-0 truncate type-mono",
+        "max-w-full min-w-0 type-mono max-sm:line-clamp-2 max-sm:break-all sm:truncate",
         struck && "text-tertiary line-through",
       )}
       translate="no"
@@ -104,7 +108,7 @@ function RemovedLine({
         </>
       }
       actions={
-        <Button variant="ghost" size="xs" onClick={() => editor.undo(container, name)}>
+        <Button variant="ghost" onClick={() => editor.undo(container, name)}>
           <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />
           {t("vars.undo")}
         </Button>
@@ -217,48 +221,52 @@ function RowValue({ row, known }: { row: EnvRow; known?: string }) {
       <ReadsKey row={row} />
       {database ? <FromDatabase project={project} database={database} /> : null}
       {targets.map((target) => (
-        <Button
+        <Link
           key={target.name}
-          variant="muted"
-          size="xs"
-          className="-mx-2 shrink-0"
-          render={<Link {...serviceLink(project, target)} />}
+          {...serviceLink(project, target)}
+          className="type-meta text-secondary hover:text-main hover:underline"
         >
           {t("vars.goTo", target.name)}
-        </Button>
+        </Link>
       ))}
     </>
   )
 }
 
-function RowActions({ row, known }: { row: EnvRow; known?: string }) {
+/** What changes a row: two buttons beside its menu, or on a phone the first and last item in it. */
+function useRowEdits(row: EnvRow) {
   const t = useT()
-  const { editor, change, openObject } = useVariables()
+  const { editor, openObject } = useVariables()
   const kept = row.moved ? undefined : row.from
-  const edit = () => (kept ? openObject(kept) : editor.open(row.id))
-  const editLabel = t("vars.editNamed", row.name)
-  const removeLabel = t("edit.remove", row.name)
+  return {
+    edit: () => (kept ? openObject(kept) : editor.open(row.id)),
+    editLabel: t("vars.editNamed", row.name),
+    editHint: kept ? t("vars.editThere") : undefined,
+    remove: () => editor.remove(row),
+    removeLabel: t("edit.remove", row.name),
+  }
+}
+
+function RowActions({ row, known }: { row: EnvRow; known?: string }) {
+  const { change } = useVariables()
+  const phone = useMedia(PHONE)
+  const { edit, editLabel, editHint, remove, removeLabel } = useRowEdits(row)
+  if (phone) return <RowMenu row={row} known={known} edits />
   return (
     <>
       <GateTip gate={change}>
         <Button
-          variant="muted"
-          size="icon-xs"
+          variant="ghost"
+          icon
           aria-label={editLabel}
-          title={kept ? t("vars.editThere") : editLabel}
+          title={editHint ?? editLabel}
           onClick={edit}
         >
           <PencilSimpleIcon aria-hidden="true" />
         </Button>
       </GateTip>
       <GateTip gate={change}>
-        <Button
-          variant="muted"
-          size="icon-xs"
-          aria-label={removeLabel}
-          title={removeLabel}
-          onClick={() => editor.remove(row)}
-        >
+        <Button variant="ghost" icon aria-label={removeLabel} title={removeLabel} onClick={remove}>
           <TrashIcon aria-hidden="true" />
         </Button>
       </GateTip>
@@ -267,11 +275,33 @@ function RowActions({ row, known }: { row: EnvRow; known?: string }) {
   )
 }
 
+function EditItem({ row }: { row: EnvRow }) {
+  const { change } = useVariables()
+  const { edit, editLabel, editHint } = useRowEdits(row)
+  return (
+    <GatedMenuItem gate={change} onClick={edit}>
+      <PencilSimpleIcon aria-hidden="true" />
+      {editHint ?? editLabel}
+    </GatedMenuItem>
+  )
+}
+
+function RemoveItem({ row }: { row: EnvRow }) {
+  const { change } = useVariables()
+  const { remove, removeLabel } = useRowEdits(row)
+  return (
+    <GatedMenuItem gate={change} tone="destructive" onClick={remove}>
+      <TrashIcon aria-hidden="true" />
+      {removeLabel}
+    </GatedMenuItem>
+  )
+}
+
 function MoreButton({ name }: { name: string }) {
   const t = useT()
   return (
     <MenuTrigger
-      render={<Button variant="muted" size="icon-xs" aria-label={t("connect.actionsFor", name)} />}
+      render={<Button variant="ghost" icon aria-label={t("connect.actionsFor", name)} />}
     >
       <DotsThreeIcon aria-hidden="true" />
     </MenuTrigger>
@@ -289,7 +319,7 @@ function DisconnectItem({ container, name }: { container: string; name: string }
   )
 }
 
-function RowMenu({ row, known }: { row: EnvRow; known?: string }) {
+function RowMenu({ row, known, edits }: { row: EnvRow; known?: string; edits?: boolean }) {
   const { service, databases } = useVariables()
   const env = useEnvOf(row)
   const siblings = service.containers.find((c) => c.name === row.container)?.env ?? []
@@ -297,10 +327,12 @@ function RowMenu({ row, known }: { row: EnvRow; known?: string }) {
     <Menu>
       <MoreButton name={row.name} />
       <MenuContent align="end">
+        {edits ? <EditItem row={row} /> : null}
         <MoveItem row={row} known={known} />
         {env && databaseOfEnv(env, siblings, databases) ? (
           <DisconnectItem container={row.container} name={env.name} />
         ) : null}
+        {edits ? <RemoveItem row={row} /> : null}
       </MenuContent>
     </Menu>
   )
@@ -317,12 +349,9 @@ function MoveItem({ row, known }: { row: EnvRow; known?: string }) {
   const label = t(row.from ? "vars.moveBack" : "vars.moveToSecret")
   if (why)
     return (
-      <MenuItem disabled>
+      <MenuItem disabled description={why}>
         <Icon aria-hidden="true" />
-        <span className="flex min-w-0 flex-col gap-0.5">
-          {label}
-          <span className="max-w-64 type-meta whitespace-normal">{why}</span>
-        </span>
+        {label}
       </MenuItem>
     )
   return (

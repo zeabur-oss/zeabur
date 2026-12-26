@@ -1,3 +1,5 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
 // What still uses a disk, before a restore over it: each service with a way to stop it.
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 
@@ -49,13 +51,13 @@ function InUse({
       </div>
     )
   return (
-    <ul className="flex flex-col divide-y divide-v2-border rounded-lg border border-v2-border">
-      {read.data.items.map((user) => (
-        <li key={`${user.kind}/${user.name}`} className="px-3 py-2.5">
-          <User project={project} user={user} onStop={onStop} />
-        </li>
-      ))}
-    </ul>
+    <Card>
+      <ul>
+        {read.data.items.map((user) => (
+          <User key={`${user.kind}/${user.name}`} project={project} user={user} onStop={onStop} />
+        ))}
+      </ul>
+    </Card>
   )
 }
 
@@ -74,21 +76,27 @@ function User({
   const scales = kind === "Deployment" || kind === "StatefulSet"
   if (!scales || !replicas)
     return (
-      <p role="status" className="type-body text-main">
-        {t(scales ? "restore.volume.stopping" : "restore.volume.inUseByOther", name)}
-      </p>
+      <ListRow
+        title={
+          <p role="status">
+            {t(scales ? "restore.volume.stopping" : "restore.volume.inUseByOther", name)}
+          </p>
+        }
+      />
     )
   const title = t("restore.volume.stopTitle", name)
   const stop = () =>
     onStop({ title, changes: [{ op: "scale", workload: { kind, name }, replicas: 0 }] })
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 type-body text-main">
-      <span className="min-w-0 flex-1 basis-52">{t("restore.volume.inUse", name)}</span>
-      <GateTip gate={gate}>
-        <Button variant="secondary" size="sm" onClick={stop}>
-          {title}
-        </Button>
-      </GateTip>
-    </div>
+    <ListRow
+      title={t("restore.volume.inUse", name)}
+      actions={
+        <GateTip gate={gate}>
+          <Button variant="secondary" onClick={stop}>
+            {title}
+          </Button>
+        </GateTip>
+      }
+    />
   )
 }

@@ -1,3 +1,13 @@
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableRow,
+  TableHead,
+  TableCell,
+} from "@zeabur-oss/design-system/components/table"
+import { Collapsible, CollapsibleTrigger } from "@zeabur-oss/design-system/components/collapsible"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -170,60 +180,55 @@ function Listing({
   const folded = foldedLength(rows)
   const shown = expanded ? rows : rows.slice(0, folded)
   return (
-    <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
-      <div className="relative max-h-frame overflow-auto">
-        <table className="w-full table-fixed text-sm" aria-label={t("project.services")}>
-          <thead className="sticky top-0 z-1 bg-card">
-            <tr>
-              <SortHead order={order} by="name" label={t("data.name")} className="pl-4" />
-              <SortHead order={order} by="status" label={t("table.status")} />
-              {columns.map((key) => (
-                <SortHead
-                  key={key}
-                  order={order}
-                  by={key}
-                  label={t(numberLabels[key])}
-                  className="w-28 text-right"
-                />
-              ))}
+    <Card>
+      <Table
+        className="table-fixed"
+        scrollClassName="md:max-h-(--height-frame)"
+        aria-label={t("project.services")}
+      >
+        <TableHeader sticky>
+          <TableRow>
+            <SortHead order={order} by="name" label={t("data.name")} />
+            <SortHead order={order} by="status" label={t("table.status")} />
+            {columns.map((key) => (
               <SortHead
+                key={key}
                 order={order}
-                by="domain"
-                label={t("table.domain")}
-                className="pr-4 max-sm:hidden"
+                by={key}
+                label={t(numberLabels[key])}
+                className="w-28 text-right"
               />
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {shown.map((row) =>
-              row.database ? (
-                <DatabaseLine key={rowKey(row)} project={project} database={row.database}>
-                  {cells(row)}
-                </DatabaseLine>
-              ) : (
-                <ServiceLine key={rowKey(row)} project={project} data={data} service={row.service}>
-                  {cells(row)}
-                </ServiceLine>
-              ),
-            )}
-          </tbody>
-        </table>
-      </div>
+            ))}
+            <SortHead
+              order={order}
+              by="domain"
+              label={t("table.domain")}
+              className="max-sm:hidden"
+            />
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {shown.map((row) =>
+            row.database ? (
+              <DatabaseLine key={rowKey(row)} project={project} database={row.database}>
+                {cells(row)}
+              </DatabaseLine>
+            ) : (
+              <ServiceLine key={rowKey(row)} project={project} data={data} service={row.service}>
+                {cells(row)}
+              </ServiceLine>
+            ),
+          )}
+        </TableBody>
+      </Table>
       {rows.length > folded ? (
-        // The padding leaves room for the focus outline inside the clipped card.
-        <div className="border-t p-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full"
-            aria-expanded={expanded}
-            onClick={() => setExpanded(!expanded)}
-          >
+        <Collapsible open={expanded} onOpenChange={setExpanded}>
+          <CollapsibleTrigger variant="row">
             {expanded ? t("services.showFewer") : t("services.showMore", rows.length - folded)}
-          </Button>
-        </div>
+          </CollapsibleTrigger>
+        </Collapsible>
       ) : null}
-    </div>
+    </Card>
   )
 }
 
@@ -336,7 +341,6 @@ function Tools({
       />
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
         <Select
-          size="sm"
           value={type ?? NONE}
           onValueChange={(next) => set({ type: next === NONE ? undefined : (next as RowType) })}
           aria-label={t("services.type")}
@@ -347,7 +351,6 @@ function Tools({
         />
         {wide ? null : (
           <Select
-            size="sm"
             value={isNumberSort(sort) ? sort : NONE}
             onValueChange={(next) =>
               set({ sort: next === NONE ? undefined : (next as NumberSort), desc: undefined })
@@ -386,22 +389,19 @@ function SortHead({
   const descending = isNumberSort(sort) !== reversed
   const SortIcon = active ? (descending ? CaretDownIcon : CaretUpIcon) : CaretUpDownIcon
   return (
-    <th
-      className={cn(
-        "px-3 py-2 text-left type-meta font-medium whitespace-nowrap text-muted-foreground shadow-rule",
-        className,
-      )}
+    <TableHead
+      className={className}
       aria-sort={active ? (descending ? "descending" : "ascending") : undefined}
     >
-      <button
-        type="button"
+      <Button
+        variant="ghost"
         onClick={() => set({ sort: by, desc: active && !reversed ? true : undefined })}
-        className="inline-flex items-center gap-1 rounded hover:text-foreground"
+        className="-mx-3"
       >
         {label}
-        <SortIcon className={cn("size-3", !active && "opacity-40")} aria-hidden="true" />
-      </button>
-    </th>
+        <SortIcon className={active ? undefined : "opacity-40"} aria-hidden="true" />
+      </Button>
+    </TableHead>
   )
 }
 
@@ -432,14 +432,14 @@ function Cells({
   const under = underState && text(underState)
   return (
     <>
-      <td className="px-3 py-3">
+      <TableCell>
         {row.database ? (
           <DatabaseState database={row.database} />
         ) : (
-          <ServiceStatus status={statusOf(row.service)} size="sm" />
+          <ServiceStatus status={statusOf(row.service)} />
         )}
         {underState && under !== null ? (
-          <span className="block type-meta text-muted-foreground tabular-nums">
+          <span className="block type-meta text-secondary tabular-nums">
             {underState === "restarts" ? (
               t("pod.restarts", rowRestarts(row))
             ) : (
@@ -449,32 +449,28 @@ function Cells({
             )}
           </span>
         ) : null}
-      </td>
+      </TableCell>
       {columns.map((key) => {
         const value = text(key)
         return (
-          <td
-            key={key}
-            className={cn(
-              "px-3 py-3 text-right tabular-nums",
-              value === "0" && "text-muted-foreground",
-            )}
-          >
-            {value === undefined ? <Unmeasured /> : value}
-          </td>
+          <TableCell key={key} className="text-right">
+            <span className={cn("tabular-nums", value === "0" && "text-secondary")}>
+              {value === undefined ? <Unmeasured /> : value}
+            </span>
+          </TableCell>
         )
       })}
     </>
   )
 }
 
-const dash = <span className="text-xs text-muted-foreground">—</span>
+const dash = <span className="text-xs text-secondary">—</span>
 
 /** A number that was not read, which is not zero. */
 function Unmeasured() {
   const t = useT()
   return (
-    <span className="text-xs text-muted-foreground" title={t("services.notMeasured")}>
+    <span className="text-xs text-secondary" title={t("services.notMeasured")}>
       <span aria-hidden="true">—</span>
       <span className="sr-only">{t("services.notMeasured")}</span>
     </span>
@@ -493,14 +489,14 @@ function NameCell({
   children: ReactNode
 }) {
   return (
-    <td className="py-3 pr-3 pl-4">
+    <TableCell>
       <Link {...link} className="flex min-w-0 items-center gap-2.5 rounded-md" title={title}>
         {icon}
         <span className="truncate font-medium hover:underline" translate="no">
           {children}
         </span>
       </Link>
-    </td>
+    </TableCell>
   )
 }
 
@@ -516,7 +512,7 @@ function ServiceLine({
   children: ReactNode
 }) {
   return (
-    <tr className="hover:bg-hover">
+    <TableRow>
       <NameCell
         link={serviceLink(project, service)}
         title={service.name}
@@ -526,7 +522,7 @@ function ServiceLine({
       </NameCell>
       {children}
       <DomainCell hosts={domainsOf(data, service).map((d) => d.host)} />
-    </tr>
+    </TableRow>
   )
 }
 
@@ -535,14 +531,14 @@ function DomainCell({ hosts }: { hosts: string[] }) {
   const t = useT()
   const [first, ...others] = hosts
   return (
-    <td className="py-3 pr-4 pl-3 max-sm:hidden">
+    <TableCell className="max-sm:hidden">
       {first ? (
         <span className="flex min-w-0 flex-col">
-          <span className="truncate type-mono text-muted-foreground" translate="no" title={first}>
+          <span className="truncate type-mono text-secondary" translate="no" title={first}>
             {first}
           </span>
           {others.length > 0 ? (
-            <span className="type-meta text-muted-foreground" title={others.join("\n")}>
+            <span className="type-meta text-secondary" title={others.join("\n")}>
               {t("services.moreDomains", others.length)}
             </span>
           ) : null}
@@ -550,7 +546,7 @@ function DomainCell({ hosts }: { hosts: string[] }) {
       ) : (
         dash
       )}
-    </td>
+    </TableCell>
   )
 }
 
@@ -565,18 +561,16 @@ function DatabaseLine({
   children: ReactNode
 }) {
   return (
-    <tr className="hover:bg-hover">
+    <TableRow>
       <NameCell
         link={databaseLink(project, database)}
         title={database.name}
-        icon={
-          <DatabaseIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-        }
+        icon={<DatabaseIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />}
       >
         {storeTitle(database)}
       </NameCell>
       {children}
       <DomainCell hosts={[]} />
-    </tr>
+    </TableRow>
   )
 }

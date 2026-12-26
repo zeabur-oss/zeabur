@@ -1,6 +1,11 @@
 import type { Page } from "@playwright/test"
 
-import type { DomainsSetting, PublicAddressesSetting, SignInSetting } from "../../src/api/zeabur.ts"
+import type {
+  ClusterNameSetting,
+  DomainsSetting,
+  PublicAddressesSetting,
+  SignInSetting,
+} from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
 
 const row = (page: Page, group: string) => page.getByRole("region", { name: group })
@@ -135,4 +140,50 @@ test("only the way to GitHub opens the form that connects it, not the way back",
   await expect(page.getByRole("dialog", { name: "Save the GitHub App" })).toBeVisible()
   await expect(page.getByText("Deploy from GitHub", { exact: true })).toBeAttached()
   await expect(form).toBeHidden()
+})
+
+test("a failed cluster name read is distinct from a name only admins can edit", async ({
+  page,
+}) => {
+  let code = 503
+  await shown<ClusterNameSetting>(page, "cluster-name", (now) => ({
+    errors:
+      code > 0
+        ? [{ code, reason: "Unavailable", message: "Cannot read", details: { kind: "configmaps" } }]
+        : [],
+    storedIn:
+      code === -1
+        ? null
+        : (now.storedIn ?? { kind: "ConfigMap", name: "settings", namespace: "zeabur" }),
+    canChange: { allowed: false, denied: true },
+  }))
+  await page.goto("/cluster/settings")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("Couldn't read this setting. Try again later.")
+  await expect(main).not.toContainText("Only a cluster administrator can rename")
+  code = 403
+  await page.reload()
+  await expect(main).toContainText("You don't have permission to view this setting.")
+  code = 0
+  await page.reload()
+  await expect(main).toContainText("Only a cluster administrator can rename this cluster.")
+  code = -1
+  await page.reload()
+  await expect(main).toContainText(
+    "Zeabur OSS is running on your computer, so it can't save a cluster name.",
+  )
+})
+
+test("the channel type is chosen on creation and shown as text when editing", async ({ page }) => {
+  await page.goto("/cluster/settings")
+  const section = row(page, "Notify when the cluster has a problem")
+  await section.getByRole("button", { name: "Add channel" }).click()
+  const form = page.getByRole("dialog")
+  const kind = form.getByRole("combobox", { name: "Send to" })
+  await expect(kind).toBeEnabled()
+  await page.keyboard.press("Escape")
+  await section.getByRole("button", { name: "More actions for admins" }).click()
+  await page.getByRole("menuitem", { name: "Edit" }).click()
+  await expect(form).toContainText("Telegram")
+  await expect(kind).toBeHidden()
 })

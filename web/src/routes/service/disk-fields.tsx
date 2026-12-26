@@ -36,7 +36,6 @@ export function DiskPathField({
       errors={errors}
     >
       <Input
-        size="sm"
         mono
         placeholder="/data"
         value={row.mountPath}

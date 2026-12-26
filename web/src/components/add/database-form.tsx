@@ -170,7 +170,6 @@ function VersionAndSize({
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
       <FormField label={t("db.field.version")}>
         <Select
-          size="sm"
           className="w-full"
           value={form.version}
           onValueChange={(version) => set({ version })}
@@ -209,7 +208,6 @@ function MoreFields({
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <FormField label={t("db.field.members")} hint={membersHint(form, servers, t)}>
           <Select
-            size="sm"
             className="w-full"
             value={String(form.members)}
             onValueChange={(members) => set({ members: Number(members) })}

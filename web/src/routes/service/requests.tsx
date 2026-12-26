@@ -17,9 +17,12 @@ import type { Range, ServiceMetrics } from "@/model/usage"
 import { ComponentAction } from "@/routes/service/component-action"
 import { useRequestFormat, useRequestTrends } from "@/routes/service/request-trends"
 import { Trend, TrendCard } from "@/routes/service/trend"
+
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Container } from "@zeabur-oss/design-system/components/container"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { EmptyLine } from "@zeabur-oss/design-system/components/empty"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 const COMPONENT = "request-metrics"
@@ -85,7 +88,7 @@ export function Requests({
         <Missing title={t("usage.noDomain")} text={t("usage.noDomainWhat")}>
           <Link
             {...serviceLink(project, service, { tab: "networking" })}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            className={buttonVariants({ variant: "secondary" })}
           >
             {t("usage.setDomain")}
           </Link>
@@ -205,15 +208,16 @@ function Missing({
 }) {
   const t = useT()
   return (
-    <Container title={t("usage.requests")} aria-label={t("usage.requests")}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-col gap-0.5">
-          <p className="type-body font-medium text-main">{title}</p>
-          {text ? <p className="type-body text-secondary">{text}</p> : null}
-        </div>
-        {children}
-      </div>
-    </Container>
+    <Section title={t("usage.requests")} aria-label={t("usage.requests")}>
+      <Card>
+        <EmptyLine action={children}>
+          <div className="flex flex-col gap-0.5">
+            <p className="type-body font-medium text-main">{title}</p>
+            {text ? <p className="type-body text-secondary">{text}</p> : null}
+          </div>
+        </EmptyLine>
+      </Card>
+    </Section>
   )
 }
 

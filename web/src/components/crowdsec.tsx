@@ -1,3 +1,9 @@
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { StatusDot } from "@/components/status"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
+import { Segmented } from "@/components/bits"
 // CrowdSec on the cluster's Security page: whether it protects, whom it blocks and why, and letting
 // an address through.
 import { useMutation, useQuery } from "@tanstack/react-query"
@@ -14,7 +20,7 @@ import { FilterField } from "@/components/filter-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { Entry, FoldedRows, Section } from "@/components/section"
+
 import { useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { attackReason, type Standing, standingOf } from "@/model/crowdsec"
@@ -29,7 +35,6 @@ import {
   DialogTitle,
 } from "@zeabur-oss/design-system/components/dialog"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 
 const FEW = 5
 const TIMES = ["always", "1", "30"] as const
@@ -46,17 +51,19 @@ export function BlockAttacks({ installed }: { installed: boolean | undefined }) 
   if (installed === false || (read.error && isStatus(read.error, 404))) return null
   return (
     <Section id="crowdsec" title={t("crowdsec.title")}>
-      {isUnread(read) ? (
-        <div className="px-5 py-4">
-          <Problem error={read.error} />
-        </div>
-      ) : read.data ? (
-        <State state={read.data} />
-      ) : (
-        <div className="px-5 py-4">
-          <LoadingRows label={t("common.loading")} rows={2} />
-        </div>
-      )}
+      <Card>
+        {isUnread(read) ? (
+          <CardBody>
+            <Problem error={read.error} />
+          </CardBody>
+        ) : read.data ? (
+          <State state={read.data} />
+        ) : (
+          <CardBody>
+            <LoadingRows label={t("common.loading")} rows={2} />
+          </CardBody>
+        )}
+      </Card>
     </Section>
   )
 }
@@ -71,9 +78,11 @@ function State({ state }: { state: Schemas.CrowdSec }) {
       {standing === "works" ? null : <StandingRow standing={standing} state={state} />}
       {state.decisions ? <Decisions {...state.decisions} canRead={canRead} /> : null}
       {canRead && lines > 0 ? (
-        <p className="px-5 py-3 type-meta text-secondary">
-          {t("crowdsec.visits", new Intl.NumberFormat(locale).format(lines))}
-        </p>
+        <CardBody>
+          <p className="type-meta text-secondary">
+            {t("crowdsec.visits", new Intl.NumberFormat(locale).format(lines))}
+          </p>
+        </CardBody>
       ) : null}
     </>
   )
@@ -103,24 +112,28 @@ function StandingRow({
             )
           : t(`crowdsec.${standing}.why`)
   return (
-    <Entry
-      health={health}
+    <ListRow
+      as="div"
+      leading={<StatusDot health={health} />}
       title={t(`crowdsec.${standing}`)}
-      action={
+      actions={
         waiting.includes(standing) || standing === "notUnderstood" ? null : (
-          <Button variant="outline" size="sm" onClick={() => open("crowdsec")}>
+          <Button variant="secondary" onClick={() => open("crowdsec")}>
             {t("crowdsec.open")}
           </Button>
         )
       }
-    >
-      <p className="text-pretty text-secondary">{why}</p>
-      {standing === "notUnderstood" ? (
-        <DocsLink page="cluster/components" anchor={t("crowdsec.notUnderstood.docsAnchor")}>
-          {t("crowdsec.notUnderstood.docs")}
-        </DocsLink>
-      ) : null}
-    </Entry>
+      description={
+        <>
+          <p className="text-pretty text-secondary">{why}</p>
+          {standing === "notUnderstood" ? (
+            <DocsLink page="cluster/components" anchor={t("crowdsec.notUnderstood.docsAnchor")}>
+              {t("crowdsec.notUnderstood.docs")}
+            </DocsLink>
+          ) : null}
+        </>
+      }
+    />
   )
 }
 
@@ -130,20 +143,22 @@ function Decisions({ blocked, attacks, more, canRead }: Schemas.Decisions & { ca
   const [latest, setLatest] = useState(false)
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-        <ToggleGroup
-          variant="segmented"
-          aria-label={t("crowdsec.title")}
-          value={[latest ? "latest" : "blocked"]}
-          onValueChange={([next]) => setLatest(next === "latest")}
-        >
-          <ToggleGroupItem value="blocked">{t("crowdsec.blocked", blocked.length)}</ToggleGroupItem>
-          <ToggleGroupItem value="latest">{t("crowdsec.attacks")}</ToggleGroupItem>
-        </ToggleGroup>
-        {!latest && (q || blocked.length > FEW) ? (
-          <FilterField value={q} onChange={setQ} label={t("crowdsec.search")} />
-        ) : null}
-      </div>
+      <CardBody>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Segmented
+            label={t("crowdsec.title")}
+            value={latest ? "latest" : "blocked"}
+            onChange={(next) => setLatest(next === "latest")}
+            options={[
+              { value: "blocked", label: t("crowdsec.blocked", blocked.length) },
+              { value: "latest", label: t("crowdsec.attacks") },
+            ]}
+          />
+          {!latest && (q || blocked.length > FEW) ? (
+            <FilterField value={q} onChange={setQ} label={t("crowdsec.search")} />
+          ) : null}
+        </div>
+      </CardBody>
       {latest ? (
         <Attacks attacks={attacks} canRead={canRead} />
       ) : (
@@ -186,7 +201,7 @@ function Blocked({
   return (
     <>
       {blocked.length === 0 ? (
-        <EmptyLine className="px-5">{t("crowdsec.none")}</EmptyLine>
+        <EmptyLine>{t("crowdsec.none")}</EmptyLine>
       ) : shown.length === 0 ? (
         // As tall as its content: it would fill the sheet and push the last row out.
         <div>
@@ -200,34 +215,41 @@ function Blocked({
       ) : (
         <FoldedRows items={shown} limit={FEW} keyOf={({ address }) => address}>
           {({ address, scenarios, until, country: code }) => (
-            <div className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <ListRow
+              title={
                 <span className="flex flex-wrap items-baseline gap-x-2">
                   <span className="type-mono break-all text-main" translate="no">
                     {address}
                   </span>
                   {code ? <span className="type-meta text-secondary">{country(code)}</span> : null}
                 </span>
-                <span className="type-meta break-words text-secondary">
-                  {t("common.list", scenarios.map(reasonText))}
-                </span>
-                <span className="type-meta text-secondary">
-                  {t("crowdsec.until", formatAgo(until, locale))}
-                </span>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                aria-label={t("crowdsec.allowTitle", address)}
-                onClick={() => setAllowing(address)}
-              >
-                {t("crowdsec.unblock")}
-              </Button>
-            </div>
+              }
+              description={
+                <div className="flex flex-col gap-0.5">
+                  <span>{t("common.list", scenarios.map(reasonText))}</span>
+                  <span className="type-meta text-secondary">
+                    {t("crowdsec.until", formatAgo(until, locale))}
+                  </span>
+                </div>
+              }
+              actions={
+                <Button
+                  variant="secondary"
+                  aria-label={t("crowdsec.allowTitle", address)}
+                  onClick={() => setAllowing(address)}
+                >
+                  {t("crowdsec.unblock")}
+                </Button>
+              }
+            />
           )}
         </FoldedRows>
       )}
-      {more ? <p className="px-5 py-3 type-meta text-secondary">{t("crowdsec.more")}</p> : null}
+      {more ? (
+        <CardBody>
+          <p className="type-meta text-secondary">{t("crowdsec.more")}</p>
+        </CardBody>
+      ) : null}
       {allowing ? <Allow address={allowing} onClose={() => setAllowing(undefined)} /> : null}
     </>
   )
@@ -271,7 +293,6 @@ function Allow({ address, onClose }: { address: string; onClose: () => void }) {
           <div className="flex flex-col gap-5">
             <FormField label={t("crowdsec.allowFor")}>
               <Select
-                size="sm"
                 className="w-full"
                 value={time}
                 onValueChange={setTime}
@@ -280,7 +301,6 @@ function Allow({ address, onClose }: { address: string; onClose: () => void }) {
             </FormField>
             <FormField label={t("crowdsec.comment")} hint={t("crowdsec.commentHint")}>
               <TrimmedInput
-                size="sm"
                 value={comment}
                 maxLength={60}
                 autoComplete="off"
@@ -291,10 +311,10 @@ function Allow({ address, onClose }: { address: string; onClose: () => void }) {
           </div>
         </DialogBody>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
-          <Button size="sm" loading={allow.isPending} onClick={() => allow.mutate()}>
+          <Button loading={allow.isPending} onClick={() => allow.mutate()}>
             {t("crowdsec.unblock")}
           </Button>
         </DialogFooter>
@@ -308,26 +328,29 @@ function Attacks({ attacks, canRead }: { attacks: Schemas.SeenAttack[]; canRead:
   const reasonText = useReason()
   if (attacks.length === 0) {
     const none = canRead ? "crowdsec.noAttacks" : "crowdsec.notReading"
-    return <EmptyLine className="px-5">{t(none)}</EmptyLine>
+    return <EmptyLine>{t(none)}</EmptyLine>
   }
   return (
-    <ul className="divide-y divide-v2-border">
+    <ul className="divide-y divide-rule">
       {attacks.map(({ address, scenario, at }, index) => (
         // CrowdSec reports the same address and scenario more than once.
         // oxlint-disable-next-line react/no-array-index-key -- the list only changes whole
-        <li key={index} className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <ListRow
+          key={index}
+          title={
             <span className="type-mono break-all text-main" translate="no">
               {address}
             </span>
-            <span className="type-meta break-words text-secondary">{reasonText(scenario)}</span>
-          </div>
-          {at ? (
-            <time dateTime={at} className="shrink-0 type-meta text-secondary">
-              {formatAgo(at, locale)}
-            </time>
-          ) : null}
-        </li>
+          }
+          description={reasonText(scenario)}
+          meta={
+            at ? (
+              <time dateTime={at} className="shrink-0 type-meta text-secondary">
+                {formatAgo(at, locale)}
+              </time>
+            ) : null
+          }
+        />
       ))}
     </ul>
   )

@@ -1,4 +1,5 @@
 // Removing a server: what goes with it, and then the step that is left on the machine.
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
@@ -86,7 +87,6 @@ export function RemoveDialog({
       action={t("maint.remove")}
       destructive
       ready={(data) => data !== undefined && (confirmed || !needsConfirmation(data))}
-      wide={false}
       other={podsLeft ? <MoveFirst node={node} onMove={onMove} /> : null}
       onClose={onClose}
     >
@@ -106,7 +106,7 @@ function MoveFirst({ node, onMove }: { node: string; onMove: () => void }) {
   const { pending, reason } = useMoveBlocker(node)
   if (pending || reason !== undefined) return null
   return (
-    <Button variant="outline" size="sm" onClick={onMove}>
+    <Button variant="secondary" onClick={onMove}>
       {t("maint.move.first")}
     </Button>
   )
@@ -159,26 +159,30 @@ export function RemovedServer() {
     <Frame
       title={t("maint.removed")}
       onClose={close}
-      footer={
-        <Button size="sm" onClick={close}>
-          {t("maint.removed.done")}
-        </Button>
-      }
+      footer={<Button onClick={close}>{t("maint.removed.done")}</Button>}
     >
       <p className="text-pretty">
         {leave.length > 0 ? t("maint.removed.lead", node) : t("maint.removed.unknown", node)}
       </p>
-      {leave.map(({ by, command, deletesVolumes }) => (
-        <div key={command} className="flex flex-col gap-2">
-          {leave.length > 1 ? (
-            <h3 className="text-sm font-medium">{t(`maint.removed.${by}`)}</h3>
-          ) : null}
-          <Command text={command} />
-          <p className={cn("type-meta", deletesVolumes ? "text-warn-strong" : "text-secondary")}>
-            {deletesVolumes ? t("maint.removed.deletes") : t("maint.removed.keeps", node)}
-          </p>
-        </div>
-      ))}
+      {leave.map(({ by, command, deletesVolumes }) => {
+        const step = (
+          <>
+            <Command text={command} />
+            <p className={cn("type-meta", deletesVolumes ? "text-warn-strong" : "text-secondary")}>
+              {deletesVolumes ? t("maint.removed.deletes") : t("maint.removed.keeps", node)}
+            </p>
+          </>
+        )
+        return leave.length > 1 ? (
+          <Section level={3} key={command} title={t(`maint.removed.${by}`)}>
+            {step}
+          </Section>
+        ) : (
+          <div key={command} className="flex flex-col gap-2">
+            {step}
+          </div>
+        )
+      })}
     </Frame>
   )
 }

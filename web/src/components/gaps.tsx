@@ -1,3 +1,4 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -24,7 +25,7 @@ import { Card } from "@zeabur-oss/design-system/components/card"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
-const outline = buttonVariants({ variant: "outline", size: "sm" })
+const outline = buttonVariants({ variant: "secondary" })
 
 type Rule = Schemas.GapRule
 type Unexplained = Extract<Rule, "no-network-policy" | "project-without-network-policy">
@@ -118,10 +119,7 @@ function RowButton(props: ButtonProps) {
 function FormLink({ form, primary = false }: { form: FixForm; primary?: boolean }) {
   const t = useT()
   return (
-    <Link
-      {...form.link}
-      className={buttonVariants({ variant: primary ? "default" : "outline", size: "sm" })}
-    >
+    <Link {...form.link} className={buttonVariants({ variant: primary ? "default" : "secondary" })}>
       {t(form.label)}
     </Link>
   )
@@ -133,8 +131,7 @@ function WarnButton({ project }: { project: string }) {
   return (
     <>
       <Button
-        variant="outline"
-        size="sm"
+        variant="secondary"
         onClick={() =>
           planner.plan({
             title: t("fix.warnRestricted", project),
@@ -155,7 +152,7 @@ function LookButton({ row, ...props }: ButtonProps & { readOnly?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
         {t("gap.look")}
       </Button>
       {open ? <LookDrawer {...props} gaps={row.gaps} onClose={() => setOpen(false)} /> : null}
@@ -171,7 +168,7 @@ function SkipMenu({ row, title, skip }: { row: SuggestionRow; title: string; ski
         render={
           <Button
             variant="ghost"
-            size="icon-sm"
+            icon
             disabled={skip.busy}
             aria-label={t("gap.actionsFor", title)}
           />
@@ -213,19 +210,20 @@ export function SkippedRow({
   const t = useT()
   const { title } = useRowText()(row)
   return (
-    <li className="flex items-center gap-x-4 px-4 py-3">
-      <span className="min-w-0 flex-1 wrap-anywhere text-secondary">{title}</span>
-      {editable ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={skip.busy}
-          onClick={() => skip.change(row, t("gap.restoreTitle", title), false)}
-        >
-          {t("gap.restore")}
-        </Button>
-      ) : null}
-    </li>
+    <ListRow
+      title={title}
+      actions={
+        editable ? (
+          <Button
+            variant="ghost"
+            disabled={skip.busy}
+            onClick={() => skip.change(row, t("gap.restoreTitle", title), false)}
+          >
+            {t("gap.restore")}
+          </Button>
+        ) : null
+      }
+    />
   )
 }
 
@@ -254,7 +252,7 @@ function LookDrawer({
       onClose={onClose}
       footer={
         <div className="flex items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("common.close")}
           </Button>
           {alone && !readOnly ? <Ways gap={first} project={project} primary /> : null}
@@ -264,16 +262,14 @@ function LookDrawer({
       {alone ? (
         <Finding gap={first} />
       ) : (
-        <Card variant="list">
+        <Card>
           {gaps.map((gap) => (
-            <div key={gapKey(gap)} className="flex flex-col items-start gap-3 px-4 py-3">
-              <Finding gap={gap} />
-              {readOnly ? null : (
-                <div className="flex flex-wrap gap-2">
-                  <Ways gap={gap} project={project} />
-                </div>
-              )}
-            </div>
+            <ListRow
+              as="div"
+              key={gapKey(gap)}
+              title={<Finding gap={gap} />}
+              actions={readOnly ? null : <Ways gap={gap} project={project} />}
+            />
           ))}
         </Card>
       )}
@@ -323,7 +319,7 @@ function Ways({
 /** The cluster's suggestions, which an administrator acts on. */
 export function ClusterGaps({ gaps }: { gaps: Schemas.ListedGap[] }) {
   return (
-    <ul className="divide-y divide-v2-border">
+    <ul className="divide-y divide-rule">
       {rowsOf(gaps).map((row) => (
         <ClusterGapRow key={row.rule} row={row} />
       ))}
@@ -338,14 +334,14 @@ function ClusterGapRow({ row }: { row: SuggestionRow }) {
   const close = () => setOpen(undefined)
   const [{ fix }] = row.gaps as [Schemas.ListedGap]
   let button: ReactNode = (
-    <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+    <Button variant="secondary" onClick={() => setOpen(true)}>
       {t("gap.look")}
     </Button>
   )
   // A store's policy plans through its own endpoint, one store at a time.
   if (fix.type === "fenceStore" && row.gaps.length === 1)
     button = (
-      <Button variant="outline" size="sm" onClick={() => setOpen(fix.store)}>
+      <Button variant="secondary" onClick={() => setOpen(fix.store)}>
         {t("gap.limitConnections")}
       </Button>
     )
@@ -384,26 +380,30 @@ function ClusterLook({
       onClose={onClose}
       footer={
         <div className="flex justify-end">
-          <Button variant="outline" size="sm" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose}>
             {t("common.close")}
           </Button>
         </div>
       }
     >
-      <Card variant="list">
+      <Card>
         {gaps.map((gap) => {
           const { fix } = gap
           return (
-            <div key={gapKey(gap)} className="flex flex-col items-start gap-3 px-4 py-3">
-              <Finding gap={gap} />
-              {fix.type === "fenceStore" ? (
-                <Button variant="outline" size="sm" onClick={() => onFence(fix.store)}>
-                  {t("gap.limitConnections")}
-                </Button>
-              ) : gap.subject.kind === "Namespace" ? (
-                <FormLink form={connectionsForm(gap.subject.name)} />
-              ) : null}
-            </div>
+            <ListRow
+              as="div"
+              key={gapKey(gap)}
+              title={<Finding gap={gap} />}
+              actions={
+                fix.type === "fenceStore" ? (
+                  <Button variant="secondary" onClick={() => onFence(fix.store)}>
+                    {t("gap.limitConnections")}
+                  </Button>
+                ) : gap.subject.kind === "Namespace" ? (
+                  <FormLink form={connectionsForm(gap.subject.name)} />
+                ) : null
+              }
+            />
           )
         })}
       </Card>
@@ -433,9 +433,13 @@ export function NodeWarnings({
         params={{ project }}
         search={{ service: `${object.kind}/${object.name}` }}
         aria-label={label}
-        className="absolute -top-2 -right-2 z-2 flex size-6 items-center justify-center rounded-full border border-warn/40 bg-card text-warn shadow-xs hover:bg-warn-soft"
+        className={buttonVariants({
+          variant: "secondary",
+          icon: true,
+          className: "absolute -top-2 -right-2 z-2",
+        })}
       >
-        <WarningIcon aria-hidden="true" className="size-3.5" />
+        <WarningIcon aria-hidden="true" className="text-warn" />
       </Link>
     </Tooltip>
   )

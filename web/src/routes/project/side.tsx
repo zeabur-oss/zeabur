@@ -1,3 +1,7 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { EmptyLine } from "@/components/empty-page"
 // What the project's menu opens: activity and domains; and its object storage.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
@@ -9,12 +13,12 @@ import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
 import { shownData, type Reading, type Schemas } from "@/api/client"
 import { projectTimelineQuery } from "@/api/queries"
-import { Ago } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { Ago } from "@/components/bits"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusDot } from "@/components/status"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import {
@@ -72,7 +76,8 @@ export function Activity({
   unreadable: Schemas.Status[]
 }) {
   const t = useT()
-  const items = shownData(useQuery(projectTimelineQuery(project)))?.items
+  const timeline = useQuery(projectTimelineQuery(project))
+  const items = shownData(timeline)?.items
   return (
     <div className="flex flex-col gap-3">
       <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.events)} line />
@@ -83,10 +88,10 @@ export function Activity({
           entries={items.filter((entry) => !isTrouble(entry))}
           empty={t("timeline.empty")}
         />
+      ) : events.state === "loading" || (events.state === "failed" && timeline.isPending) ? (
+        <LoadingRows label={t("common.loading")} rows={3} />
       ) : events.state === "failed" ? (
         <Problem error={events.error} what={t("project.activity")} />
-      ) : events.state === "loading" ? (
-        <LoadingRows label={t("common.loading")} rows={3} />
       ) : (
         <EventEntries
           project={project}
@@ -119,7 +124,7 @@ function TimelineEntries({
 }) {
   if (entries.length === 0)
     return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <p className="flex items-center gap-2 text-sm text-secondary">
         <StatusDot health="ok" />
         {empty}
       </p>
@@ -153,7 +158,7 @@ function ReplicaName({
   return (
     <Link
       {...podEventsLink(project, service, replica.name)}
-      className="hover:text-foreground hover:underline"
+      className="hover:text-main hover:underline"
       translate="no"
     >
       {replica.name}
@@ -180,7 +185,7 @@ function RowMeta({
       {names(entry) ? null : service ? (
         <Link
           {...serviceLink(project, service)}
-          className="hover:text-foreground hover:underline"
+          className="hover:text-main hover:underline"
           translate="no"
         >
           {entry.workload.name}
@@ -230,7 +235,7 @@ function TimelineRow({
       title={
         <span className="wrap-anywhere">
           {write(entry.message)}
-          {timesOf(entry) ? <span className="text-muted-foreground"> ×{entry.count}</span> : null}
+          {timesOf(entry) ? <span className="text-secondary"> ×{entry.count}</span> : null}
         </span>
       }
       meta={
@@ -240,7 +245,7 @@ function TimelineRow({
       }
     >
       {note ? (
-        <p className="type-meta break-words text-muted-foreground" translate="no">
+        <p className="type-meta break-words text-secondary" translate="no">
           {note}
         </p>
       ) : undefined}
@@ -277,7 +282,7 @@ function EventEntries({
     const link = (
       <Link
         {...serviceLink(project, service, { tab: "events" })}
-        className="hover:text-foreground hover:underline"
+        className="hover:text-main hover:underline"
         translate="no"
       >
         {serviceTitle(service)}
@@ -291,7 +296,7 @@ function EventEntries({
           {t("events.forPod")}{" "}
           <Link
             {...podEventsLink(project, service, regarding.name)}
-            className="hover:text-foreground hover:underline"
+            className="hover:text-main hover:underline"
             translate="no"
           >
             {regarding.name}
@@ -302,7 +307,7 @@ function EventEntries({
   }
   if (events.length === 0)
     return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <p className="flex items-center gap-2 text-sm text-secondary">
         <StatusDot health="ok" />
         {empty}
       </p>
@@ -325,15 +330,13 @@ function EventEntries({
                 <span className="font-medium" translate="no">
                   {event.reason}
                 </span>
-                {event.count > 1 ? (
-                  <span className="text-muted-foreground"> ×{event.count}</span>
-                ) : null}
+                {event.count > 1 ? <span className="text-secondary"> ×{event.count}</span> : null}
               </span>
             }
             meta={objectLink(event, service)}
           >
             {event.note ? (
-              <span className="line-clamp-2 text-muted-foreground">{event.note}</span>
+              <span className="line-clamp-2 text-secondary">{event.note}</span>
             ) : undefined}
           </TimelineItem>
         )
@@ -341,8 +344,6 @@ function EventEntries({
     </Timeline>
   )
 }
-
-const sideRow = "flex items-center gap-2.5 border-t border-rule py-2.75"
 
 const domainRank = (d: Domain) =>
   (d.https === false ? 0 : 10) + healthRank[statusOf(d.service).health]
@@ -356,42 +357,49 @@ function DomainRow({ project, domain }: { project: string; domain: Domain }) {
   const Lock =
     domain.https === undefined ? GlobeIcon : domain.https ? LockSimpleIcon : LockSimpleOpenIcon
   return (
-    <li className={sideRow}>
-      <Tooltip
-        content={
-          domain.https === undefined
-            ? t("domains.gatewayHttps")
-            : domain.https
-              ? t("domains.https")
-              : "HTTP"
-        }
-      >
-        <Lock aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      </Tooltip>
-      <div className="flex min-w-0 flex-1 flex-col">
-        {domain.https ? <span className="sr-only">{t("domains.https")}</span> : null}
-        <a
-          href={hostUrl(domain)}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="truncate type-mono hover:underline"
-          translate="no"
+    <ListRow
+      leading={
+        <Tooltip
+          content={
+            domain.https === undefined
+              ? t("domains.gatewayHttps")
+              : domain.https
+                ? t("domains.https")
+                : "HTTP"
+          }
         >
-          {domain.host}
-          <span className="sr-only"> {t("common.newTab")}</span>
-        </a>
-        <span className="flex min-w-0 items-center gap-1.5 type-meta text-muted-foreground">
+          <Lock aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
+        </Tooltip>
+      }
+      title={
+        <>
+          {domain.https ? <span className="sr-only">{t("domains.https")}</span> : null}
+          <a
+            href={hostUrl(domain)}
+            target="_blank"
+            rel="noreferrer noopener"
+            data-slot="row-link"
+            className={listRowLinkVariants({ className: "type-mono hover:underline" })}
+            translate="no"
+          >
+            {domain.host}
+            <span className="sr-only"> {t("common.newTab")}</span>
+          </a>
+        </>
+      }
+      description={
+        <span className="flex min-w-0 items-center gap-1.5">
           <ArrowRightIcon className="size-3 shrink-0" aria-hidden="true" />
           <Link
             {...serviceLink(project, domain.service, { tab: "networking", domain: domain.host })}
-            className="truncate hover:text-foreground hover:underline"
+            className="truncate hover:text-main hover:underline"
             translate="no"
           >
             {serviceTitle(domain.service)}
           </Link>
         </span>
-      </div>
-    </li>
+      }
+    />
   )
 }
 
@@ -411,14 +419,15 @@ function DomainList({
       !needle ||
       `${d.host} ${d.service.name} ${serviceTitle(d.service)}`.toLowerCase().includes(needle),
   )
-  if (rows.length === 0)
-    return <p className="type-meta text-muted-foreground">{t("domains.noMatch")}</p>
+  if (rows.length === 0) return <p className="type-meta text-secondary">{t("domains.noMatch")}</p>
   return (
-    <ul className="flex flex-col">
-      {rows.map((domain) => (
-        <DomainRow key={domain.host} project={project} domain={domain} />
-      ))}
-    </ul>
+    <Card>
+      <ul>
+        {rows.map((domain) => (
+          <DomainRow key={domain.host} project={project} domain={domain} />
+        ))}
+      </ul>
+    </Card>
   )
 }
 
@@ -428,7 +437,7 @@ function UnreadRoutes({ routes }: { routes: Schemas.Route[] }) {
   return routes.map((route) => (
     <p
       key={route.name}
-      className="type-meta text-muted-foreground"
+      className="type-meta text-secondary"
       title={(route.errors ?? []).map(reasonOf).join("\n")}
     >
       {t(
@@ -473,26 +482,25 @@ export function ObjectStorageSection({ project }: { project: string }) {
   if (!data) return null
   if (data.items.length === 0 && data.error && !isRefused(data.error)) return null
   return (
-    <section aria-labelledby="project-object-storage" className="flex flex-col gap-1">
-      <SectionHeader
-        id="project-object-storage"
-        title={t("s3.title")}
-        count={data.items.length || undefined}
-        action={<NewObjectStorageButton project={project} data={data} />}
-      />
-      {data.items.length === 0 && !data.error ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("s3.empty")}
-        </p>
-      ) : (
-        <ul className="flex flex-col">
-          {data.items.map((store) => (
-            <ObjectStorageRow key={store.name} project={project} store={store} />
-          ))}
-        </ul>
-      )}
+    <Section
+      id="project-object-storage"
+      title={t("s3.title")}
+      count={data.items.length || undefined}
+      action={<NewObjectStorageButton project={project} data={data} />}
+    >
+      <Card>
+        {data.items.length === 0 && !data.error ? (
+          <EmptyLine>{t("s3.empty")}</EmptyLine>
+        ) : (
+          <ul>
+            {data.items.map((store) => (
+              <ObjectStorageRow key={store.name} project={project} store={store} />
+            ))}
+          </ul>
+        )}
+      </Card>
       <ObjectStorageNotes data={data} />
-    </section>
+    </Section>
   )
 }
 

@@ -1,3 +1,4 @@
+import { PHONE, useMedia } from "@/lib/media"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
@@ -32,11 +33,13 @@ export function UpdatedAt({ at }: { at: number }) {
   )
 }
 
-/** When the page last heard from the cluster, and a button that asks again. */
+/** When the page last heard from the cluster, and a button that asks again. On a phone, the page's ⋯
+ * menu has it (`RefreshItem`). */
 export function Freshness({ project, updatedAt }: { project: string; updatedAt: number }) {
-  if (!updatedAt) return null
+  const phone = useMedia(PHONE)
+  if (phone || !updatedAt) return null
   return (
-    <span className="flex items-center gap-1 type-meta text-muted-foreground">
+    <span className="flex items-center gap-1 type-meta text-secondary">
       <UpdatedAt at={updatedAt} />
       <RefreshButton refresh={() => refreshProject(project, { logs: false })} />
     </span>
@@ -56,7 +59,7 @@ export function StaleNotice() {
   return (
     <div role="status">
       {shown ? (
-        <div className="flex flex-wrap items-center gap-x-2 border-b border-main px-4 py-1.5 type-meta text-secondary md:px-6">
+        <div className="flex flex-wrap items-center gap-x-2 border-b border-rule px-4 py-1.5 type-meta text-secondary md:px-6">
           <StatusDot health="warn" />
           <span className="text-main">{t("freshness.failed")}</span>
           <UpdatedAt at={since} />
@@ -85,7 +88,7 @@ function RefreshButton({ refresh: ask }: { refresh: () => Promise<void> }) {
     <Tooltip content={t("freshness.refresh")}>
       <Button
         variant="ghost"
-        size="icon-xs"
+        icon
         onClick={() => void refresh()}
         disabled={refreshing}
         aria-busy={refreshing}

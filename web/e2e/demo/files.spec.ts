@@ -258,9 +258,9 @@ test("a move can be taken back, and a copy keeps what is put in it", async ({ pa
 test("the search reads the folders below", async ({ page }) => {
   await page.goto(`${web}?tab=files`)
   await panel(page).getByRole("button", { name: "Search files" }).click()
-  await page.getByRole("textbox", { name: "Search this folder" }).fill("handler")
+  await page.getByRole("searchbox", { name: "Search this folder" }).fill("handler")
   await expect(row(page, "handler.js")).toContainText("/app/src")
-  await page.getByRole("textbox", { name: "Search this folder" }).fill("nothing-like-this")
+  await page.getByRole("searchbox", { name: "Search this folder" }).fill("nothing-like-this")
   await expect(panel(page).getByText("Nothing matches “nothing-like-this”")).toBeVisible()
 })
 
@@ -579,4 +579,62 @@ test("a replica or a bucket in the address that is gone is not replaced by anoth
   await page.goto(`${store}?tab=files&bucket=gone`)
   await expect(panel(page)).toContainText("The bucket gone is gone")
   await expect(list(page)).toBeHidden()
+})
+
+test("an unread bucket list does not mean there are no buckets or that the requested one is gone", async ({
+  page,
+}) => {
+  let partial = false
+  let kind = "Bucket"
+  await page.route("**/api/v1/projects/lab/object-storage", async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const files = body.items.find((item: { name: string }) => item.name === "files")
+    files.errors = [
+      { code: 422, reason: "Invalid", message: "Could not decode", details: { kind } },
+    ]
+    files.buckets = partial
+      ? files.buckets.filter((b: { s3Name: string }) => b.s3Name === "uploads")
+      : []
+    await route.fulfill({ response, json: body })
+  })
+  const unread = "Couldn't read some buckets"
+  await page.goto(store)
+  await expect(page.getByRole("region", { name: "Buckets", exact: true })).toContainText(unread)
+  await page.goto(`${store}?tab=files`)
+  await expect(panel(page)).toContainText(unread)
+  partial = true
+  await page.goto(`${store}?tab=files&bucket=products`)
+  await expect(panel(page)).toContainText(unread)
+  await expect(panel(page)).not.toContainText("is gone")
+  kind = "S3Credentials"
+  await page.goto(`${store}?tab=files&bucket=uploads`)
+  await expect(list(page)).toBeVisible()
+})
+
+test("a bucket can report its size and its objects independently", async ({ page }) => {
+  await page.route("**/api/v1/projects/lab/object-storage", async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const files = body.items.find((item: { name: string }) => item.name === "files")
+    const bucket = files.buckets[0]
+    files.buckets = [{ usedBytes: 1048576 }, { objects: 1 }, { usedBytes: 0, objects: 0 }, {}].map(
+      (usage, i) => ({
+        ...bucket,
+        name: `bucket-${i}`,
+        s3Name: `bucket-${i}`,
+        usedBytes: null,
+        objects: null,
+        ...usage,
+      }),
+    )
+    await route.fulfill({ response, json: body })
+  })
+  await page.goto(store)
+  const buckets = page.getByRole("region", { name: "Buckets", exact: true })
+  const row = (name: string) => buckets.getByRole("listitem").filter({ hasText: name })
+  await expect(row("bucket-0").getByText("1 MiB", { exact: true })).toBeVisible()
+  await expect(row("bucket-1")).toContainText("1 object")
+  await expect(row("bucket-2")).toContainText("0 MiB, 0 objects")
+  await expect(row("bucket-3")).toContainText("Not counted yet")
 })

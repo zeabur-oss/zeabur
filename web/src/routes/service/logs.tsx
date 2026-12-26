@@ -10,6 +10,7 @@ import { toProblem, type Schemas, isUnread } from "@/api/client"
 import { followUrl, logHistoryQuery, logsQuery, type LogOptions } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EmptyPage } from "@/components/empty-page"
+import { FilterField } from "@/components/filter-field"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
@@ -33,8 +34,9 @@ import {
   type Run,
 } from "@/routes/service/log-toolbar"
 import { LogView, type Level, type LogLook } from "@/routes/service/log-view"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Input } from "@zeabur-oss/design-system/components/input"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Spinner } from "@zeabur-oss/design-system/components/spinner"
 
@@ -108,10 +110,10 @@ export function LogsTab(props: LogsProps) {
 function NoPods({ picker }: { picker?: ReactNode }) {
   const t = useT()
   return (
-    <Frame>
-      {picker ? <div className="border-b border-main p-3">{picker}</div> : null}
+    <Card className="flex min-h-105 flex-1 flex-col">
+      {picker ? <div className="p-3">{picker}</div> : null}
       <EmptyPage icon={ArticleIcon} title={t("logs.noPods")} text={t("logs.noPodsBody")} framed />
-    </Frame>
+    </Card>
   )
 }
 
@@ -171,7 +173,7 @@ function useToolbar(
       asked: containers.length > 1 ? container : undefined,
       follow,
       row: ({ whose, time, canFollow, file }) => (
-        <div className="flex flex-wrap items-center gap-2 border-b border-main p-3">
+        <div className="flex flex-wrap items-center gap-2 p-3">
           {picker}
           {whose}
           <ContainerPicker names={containers} chosen={container} onChange={setContainer} />
@@ -196,14 +198,6 @@ function useToolbar(
 interface FrameProps extends Toolbar {
   project: string
   onRun: (run: Run) => void
-}
-
-function Frame({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex min-h-105 flex-1 flex-col overflow-hidden rounded-xl border border-v2-border bg-card">
-      {children}
-    </div>
-  )
 }
 
 /** The log of one replica's run, once or as it is written. */
@@ -234,7 +228,7 @@ function ReplicaLogs({
   }
   const url = followUrl(project, pod.name, options)
   return (
-    <Frame>
+    <Card className="flex min-h-105 flex-1 flex-col">
       {toolbar.row({
         whose: <PodPicker source={source} pod={pod} onPodChange={onPodChange} />,
         time: <RunPicker run={run} runs={runs} onChange={onRun} />,
@@ -253,7 +247,7 @@ function ReplicaLogs({
           {...look}
         />
       )}
-    </Frame>
+    </Card>
   )
 }
 
@@ -276,7 +270,7 @@ function SavedLogs({
   const runs = useRuns(true)
   const file = [service.name, toolbar.container ?? "", request ? "request" : range]
   return (
-    <Frame>
+    <Card className="flex min-h-105 flex-1 flex-col">
       {toolbar.row({
         whose: (
           <span className="px-2 text-sm text-secondary" title={t("logs.historyHint")}>
@@ -300,20 +294,18 @@ function SavedLogs({
         container={toolbar.asked}
         {...look}
       />
-    </Frame>
+    </Card>
   )
 }
 
 function LogFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const t = useT()
   return (
-    <Input
-      type="search"
-      size="sm"
+    <FilterField
+      wide
       value={value}
-      onChange={(event) => onChange(event.target.value)}
-      aria-label={t("logs.filter")}
-      placeholder={t("logs.filter")}
+      onChange={onChange}
+      label={t("logs.filter")}
       title={t("logs.filterHint")}
       className="min-w-40 flex-1"
     />
@@ -325,7 +317,7 @@ function Replaced({ asked, pod }: { asked?: string; pod: Pod }) {
   const t = useT()
   if (!asked || asked === pod.name) return null
   return (
-    <p role="status" className="border-b border-main px-3 py-2 text-sm text-secondary">
+    <p role="status" className="px-3 py-2 text-sm text-secondary">
       {t("logs.replaced", asked, pod.name)}
     </p>
   )
@@ -361,19 +353,14 @@ function Snapshot({
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center text-sm">
         <p className="font-medium">{t(`logs.unavailable.${reason}`)}</p>
-        <p className="text-muted-foreground">{t(`logs.unavailableFix.${reason}`)}</p>
+        <p className="text-secondary">{t(`logs.unavailableFix.${reason}`)}</p>
         <div className="flex gap-2">
           {options.previous ? (
-            <Button variant="outline" size="sm" onClick={onCurrentRun}>
+            <Button variant="secondary" onClick={onCurrentRun}>
               {t("logs.currentRun")}
             </Button>
           ) : null}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void logs.refetch()}
-            disabled={logs.isFetching}
-          >
+          <Button variant="ghost" onClick={() => void logs.refetch()} disabled={logs.isFetching}>
             <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
             {t("logs.refresh")}
           </Button>
@@ -386,12 +373,7 @@ function Snapshot({
       lines={logs.data.lines}
       {...props}
       status={
-        <Button
-          variant="ghost"
-          size="xs"
-          onClick={() => void logs.refetch()}
-          disabled={logs.isFetching}
-        >
+        <Button variant="ghost" onClick={() => void logs.refetch()} disabled={logs.isFetching}>
           <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
           {t("logs.refresh")}
         </Button>
@@ -421,7 +403,7 @@ function HistoryRefused({ error, via }: { error: Schemas.Status; via: Schemas.Hi
         what={t("logs.whatHistory")}
         missing={[`get ${resourceOf(error)}`]}
       >
-        <p className="type-meta text-muted-foreground">{t(HISTORY_HINTS[via])}</p>
+        <p className="type-meta text-secondary">{t(HISTORY_HINTS[via])}</p>
       </Refused>
     </div>
   )
@@ -452,12 +434,7 @@ function History({
   if (isUnread(history)) return <Failed problem={toProblem(history.error)} />
   const data = history.data
   const refresh = (
-    <Button
-      variant="ghost"
-      size="xs"
-      onClick={() => void history.refetch()}
-      disabled={history.isFetching}
-    >
+    <Button variant="ghost" onClick={() => void history.refetch()} disabled={history.isFetching}>
       <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
       {t("logs.refresh")}
     </Button>
@@ -502,7 +479,7 @@ function History({
       {...props}
       during={during}
       status={
-        <output className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+        <output className="inline-flex items-center gap-1.5 text-xs text-secondary">
           {data.truncated ? t("logs.historyLatest", data.limit) : null}
           {refresh}
         </output>
@@ -541,7 +518,7 @@ function Stream({
   return (
     <>
       {stream.problem ? (
-        <div className="border-b border-main p-3">
+        <div className="p-3">
           <Problem problem={stream.problem} />
         </div>
       ) : null}
@@ -549,13 +526,13 @@ function Stream({
         lines={stream.lines}
         {...props}
         status={
-          <output className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+          <output className="inline-flex items-center gap-1.5 text-xs text-secondary">
             {stream.ended ? (
               <>
                 <StatusDot health="idle" />
                 {t("logs.ended")}
                 {stream.endedAt ? <Ago iso={stream.endedAt} /> : null}
-                <Button variant="ghost" size="xs" onClick={onResume}>
+                <Button variant="ghost" onClick={onResume}>
                   <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
                   {t("logs.resume")}
                 </Button>

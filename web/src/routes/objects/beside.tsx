@@ -111,7 +111,7 @@ function Entry({ row, list }: { row: Row; list: List }) {
   const { current, edits, project, root } = list
   const active = row.object === current
   const content = <RowText row={row} edits={edits} />
-  const style = "flex h-8 items-center rounded-md px-2.5"
+  const style = "flex h-control items-center rounded-md px-2.5"
   const link = row.object
     ? objectLink(project, row.object, root)
     : row.runs
@@ -152,7 +152,7 @@ export function Beside(list: List) {
   return (
     <nav
       aria-label={name}
-      className="min-h-0 min-w-0 shrink-0 border-b p-2 sm:w-62 sm:overflow-y-auto sm:border-r sm:border-b-0"
+      className="min-h-0 min-w-0 shrink-0 p-2 sm:w-62 sm:overflow-y-auto sm:border-r sm:border-b-0"
     >
       <Select
         className="w-full sm:hidden"

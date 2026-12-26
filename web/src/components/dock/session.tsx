@@ -191,8 +191,8 @@ function Reconnect({ state, onReconnect }: { state: TerminalState; onReconnect: 
   return (
     <Tooltip content={t("terminal.reconnect")}>
       <Button
-        variant="muted"
-        size="icon-xs"
+        variant="ghost"
+        icon
         aria-label={t("terminal.reconnect")}
         onClick={onReconnect}
         disabled={state.phase === "connecting"}
@@ -310,7 +310,7 @@ function Failed({
 /** The line under a screen whose shell is over: why, and what to do. */
 function EndedBar({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex min-h-control-lg shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-main bg-muted px-4 py-1.5">
+    <div className="flex min-h-control shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t border-rule bg-muted px-4 py-1.5">
       <p className="min-w-0 flex-1 text-sm">{children}</p>
       {action}
     </div>
@@ -331,7 +331,7 @@ function Over({
   return (
     <EndedBar
       action={
-        <Button size="sm" variant="outline" onClick={onReconnect}>
+        <Button variant="secondary" onClick={onReconnect}>
           {t("tools.reopen")}
         </Button>
       }

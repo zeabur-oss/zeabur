@@ -1,3 +1,4 @@
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
 // What a catalog component asks for before Zeabur installs it: the settings that people choose, and
 // apart from them the rare ones and the chart's values as YAML.
 import { type ComponentProps, lazy, Suspense } from "react"
@@ -5,7 +6,7 @@ import { type ComponentProps, lazy, Suspense } from "react"
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
 import { InputRow } from "@/components/input-field"
-import { Sheet } from "@/components/section"
+
 import { StorageClassField, useStorage } from "@/components/storage-class"
 import { useI18n, useT, type Translate, writeSentence } from "@/i18n"
 import {
@@ -59,33 +60,29 @@ export function MainInputs({ fields, values, checked, onChange }: InputsProps) {
   const releases = fields.releases.filter(hasMainFields)
   const components = [...new Set([...releases, ...required].map((f) => f.component))]
   return components.map((component) => (
-    <section key={component} className="flex flex-col gap-2">
-      {components.length > 1 ? (
-        <h3 className="type-body font-medium text-main" translate="no">
-          {component}
-        </h3>
-      ) : null}
-      <Sheet>
-        <SecretRows
-          secrets={required.filter((s) => s.component === component)}
-          values={values}
-          checked={checked}
-          onChange={onChange}
-        />
-        {releases
-          .filter((r) => r.component === component)
-          .map((release) => (
-            <ReleaseFields
-              key={release.release}
-              release={release}
-              rows={mainRows(release)}
-              values={values}
-              checked={checked}
-              onChange={onChange}
-            />
-          ))}
-      </Sheet>
-    </section>
+    <Card
+      key={component}
+      title={components.length > 1 ? <h3 translate="no">{component}</h3> : undefined}
+    >
+      <SecretRows
+        secrets={required.filter((s) => s.component === component)}
+        values={values}
+        checked={checked}
+        onChange={onChange}
+      />
+      {releases
+        .filter((r) => r.component === component)
+        .map((release) => (
+          <ReleaseFields
+            key={release.release}
+            release={release}
+            rows={mainRows(release)}
+            values={values}
+            checked={checked}
+            onChange={onChange}
+          />
+        ))}
+    </Card>
   ))
 }
 
@@ -97,7 +94,7 @@ export function OtherInputs({ fields, values, checked, onChange }: InputsProps) 
   return (
     <>
       {optional.length > 0 || releases.length > 0 ? (
-        <Sheet>
+        <Card>
           {releases.map((release) => (
             <ReleaseFields
               key={`${release.component}/${release.release}`}
@@ -109,7 +106,7 @@ export function OtherInputs({ fields, values, checked, onChange }: InputsProps) 
             />
           ))}
           <SecretRows secrets={optional} values={values} checked={checked} onChange={onChange} />
-        </Sheet>
+        </Card>
       ) : null}
       {fields.releases.map((release) => (
         <FormField
@@ -130,7 +127,7 @@ export function OtherInputs({ fields, values, checked, onChange }: InputsProps) 
               : []
           }
         >
-          <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
+          <Suspense fallback={<Skeleton className="h-24 w-full" />}>
             <MapInput
               label={release.release}
               value={givenLayer(values, release) ?? release.layer}
@@ -189,7 +186,7 @@ function SecretRow({
   const { locale } = useI18n()
   const words = secretWords(secret, locale)
   return (
-    <div className="px-5 py-4">
+    <CardBody>
       <FormField
         label={
           <>
@@ -199,9 +196,7 @@ function SecretRow({
               </span>
             )}
             {secret.required ? (
-              <span className="ml-2 type-meta text-muted-foreground">
-                {t("components.required")}
-              </span>
+              <span className="ml-2 type-meta text-secondary">{t("components.required")}</span>
             ) : null}
           </>
         }
@@ -217,7 +212,7 @@ function SecretRow({
           onChange={(event) => onChange(event.target.value)}
         />
       </FormField>
-    </div>
+    </CardBody>
   )
 }
 
@@ -271,9 +266,9 @@ function StorageClassRow(props: ComponentProps<typeof InputRow>) {
   const held = props.value || props.fallback
   if (!classNamed(storage, held)) return <InputRow {...props} />
   return (
-    <div className="px-5 py-4">
+    <CardBody>
       <StorageClassField storage={storage} value={held || undefined} onChange={props.onChange} />
-    </div>
+    </CardBody>
   )
 }
 

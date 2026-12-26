@@ -232,15 +232,11 @@ export function CreateServiceButton({ project }: { project: string }) {
   if (choices?.none)
     return (
       <GateTip gate={choices.gates.image}>
-        <Button size="sm">{face}</Button>
+        <Button>{face}</Button>
       </GateTip>
     )
   return (
-    <Link
-      to="/projects/$project/create"
-      params={{ project }}
-      className={buttonVariants({ size: "sm" })}
-    >
+    <Link to="/projects/$project/create" params={{ project }} className={buttonVariants()}>
       {face}
     </Link>
   )

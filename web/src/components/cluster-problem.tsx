@@ -1,12 +1,12 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { Ago } from "@/components/bits"
 import { DocsLink } from "@/components/docs-link"
 import { fixLead } from "@/components/origin"
-import { Entry } from "@/components/section"
+
 import { StatusDot } from "@/components/status"
 import { useSentence, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
@@ -36,47 +36,56 @@ export function ClusterProblem({ problem, on }: { problem: ListedProblem; on: On
   const lead = on === "cluster" || on === "server" ? undefined : fixLead(t, diagnosis.fault.fixer)
   const fix = `${lead ?? ""}${write(diagnosis.fix) ?? ""}`
   return (
-    <Entry
-      health={diagnosis.severity}
+    <ListRow
+      as="div"
+      leading={<StatusDot health={diagnosis.severity} />}
       title={write(diagnosis.cause)}
-      action={
-        <span className="flex items-center gap-3 type-meta text-secondary">
-          {since ? <Ago iso={since} /> : null}
-          <Place problem={problem} on={on} />
-        </span>
+      meta={since ? <Ago iso={since} /> : undefined}
+      actions={<Place problem={problem} on={on} />}
+      description={
+        <div className="flex flex-col gap-0.5">
+          <p className="text-pretty text-secondary">
+            {/* What follows from it shows in the services it reaches, when there are any. */}
+            {problem.services.length === 0
+              ? t("common.sentences", [write(diagnosis.why), fix])
+              : fix}
+          </p>
+          {also.length > 0 ? (
+            <p className="text-pretty text-secondary">{t("node.also", also.map(write))}</p>
+          ) : null}
+          {on !== "home" && DISK.has(diagnosis.kind) ? (
+            <span className="flex">
+              <DocsLink page="cluster/nodes" anchor={t("node.diskDocsAnchor")}>
+                {t("node.diskDocs")}
+              </DocsLink>
+            </span>
+          ) : null}
+          {nodes.length > 1 && on !== "server" ? (
+            <Members
+              label={t("cluster.showMembers", nodes.length)}
+              items={nodes.map((node) => ({
+                key: node.name,
+                node: <span translate="no">{node.name}</span>,
+                note:
+                  node.percent != null ? (
+                    percent(node.percent / 100)
+                  ) : node.since ? (
+                    <Ago iso={node.since} />
+                  ) : null,
+              }))}
+            />
+          ) : null}
+          <Reach problem={problem} showProject={on !== "project"} />
+        </div>
       }
-    >
-      <p className="text-pretty text-secondary">
-        {/* What follows from it shows in the services it reaches, when there are any. */}
-        {problem.services.length === 0 ? t("common.sentences", [write(diagnosis.why), fix]) : fix}
-      </p>
-      {also.length > 0 ? (
-        <p className="text-pretty text-secondary">{t("node.also", also.map(write))}</p>
-      ) : null}
-      {nodes.length > 1 && on !== "server" ? (
-        <Members
-          label={t("cluster.showMembers", nodes.length)}
-          items={nodes.map((node) => ({
-            key: node.name,
-            node: <span translate="no">{node.name}</span>,
-            note:
-              node.percent != null ? (
-                percent(node.percent / 100)
-              ) : node.since ? (
-                <Ago iso={node.since} />
-              ) : null,
-          }))}
-        />
-      ) : null}
-      <Reach problem={problem} showProject={on !== "project"} />
-    </Entry>
+    />
   )
 }
 
-/** Freeing a disk takes steps on the node, which the docs have. */
+/** Freeing a disk takes steps on the node, which the docs have. Home leaves them to the server's page. */
 const DISK = new Set<Schemas.DiagnosisKind>(["nodeDiskFull", "nodeDiskPressure"])
 
-/** Where it is fixed. Home has one button for each problem, so the docs are a step further. */
+/** Where it is fixed. */
 function Place({
   problem: { diagnosis, nodes = [], also = [] },
   on,
@@ -91,19 +100,12 @@ function Place({
   const servers = on !== "server" && !(disks && also.length === 0)
   if (diagnosis.remedy === "seeComponents")
     return (
-      <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
+      <Link to="/cluster/components" className={buttonVariants({ variant: "secondary" })}>
         {t("settings.components")}
       </Link>
     )
   return (
     <>
-      {on !== "home" && DISK.has(diagnosis.kind) ? (
-        <span className="flex">
-          <DocsLink page="cluster/nodes" anchor={t("node.diskDocsAnchor")}>
-            {t("node.diskDocs")}
-          </DocsLink>
-        </span>
-      ) : null}
       {disks ? <DisksLink names={names} /> : null}
       {servers ? <ServersLink names={names} /> : null}
     </>
@@ -119,7 +121,7 @@ function DisksLink({ names }: { names: readonly string[] }) {
     <Link
       to="/cluster/disks"
       search={{ server }}
-      className={buttonVariants({ variant: "outline", size: "sm" })}
+      className={buttonVariants({ variant: "secondary" })}
     >
       {server === undefined ? t("data.disks") : t("disk.cluster.view", server)}
     </Link>
@@ -130,7 +132,7 @@ function DisksLink({ names }: { names: readonly string[] }) {
 export function ServersLink({ names }: { names: readonly string[] }) {
   const t = useT()
   const [name] = names
-  const className = buttonVariants({ variant: "outline", size: "sm" })
+  const className = buttonVariants({ variant: "secondary" })
   return name !== undefined && names.length === 1 ? (
     <Link to="/cluster/servers/$server" params={{ server: name }} className={className}>
       {t("node.view", name)}
@@ -154,7 +156,7 @@ export function Reach({
   if (services.length === 0) return null
   const reached = domains.length > 0 ? t("problems.domains", domains.length) : undefined
   const link = (s: Schemas.AffectedService) => (
-    <Link {...serviceLink(s.project, s)} className="text-foreground hover:underline" translate="no">
+    <Link {...serviceLink(s.project, s)} className="text-main hover:underline" translate="no">
       {showProject ? `${s.project}/${s.name}` : s.name}
     </Link>
   )
@@ -170,7 +172,7 @@ export function Reach({
     )
   }
   return (
-    <span className="type-meta text-muted-foreground">
+    <span className="type-meta text-secondary">
       {t("home.affects")}
       {t("common.colon")}
       {services.map((s, i) => (
@@ -193,18 +195,13 @@ function Members({
 }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {label}
-      </CollapsibleTrigger>
+      <CollapsibleTrigger variant="disclosure">{label}</CollapsibleTrigger>
       <CollapsibleContent>
         <ul className="mt-1 flex max-h-60 flex-col overflow-y-auto type-meta">
           {items.map((item) => (
             <li key={item.key} className="flex min-w-0 items-baseline gap-2 py-0.5">
               <span className="min-w-0 truncate">{item.node}</span>
-              {item.note ? (
-                <span className="shrink-0 text-muted-foreground">{item.note}</span>
-              ) : null}
+              {item.note ? <span className="shrink-0 text-secondary">{item.note}</span> : null}
             </li>
           ))}
         </ul>

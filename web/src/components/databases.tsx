@@ -13,7 +13,7 @@ export function DatabaseState({ database }: { database: Database }) {
   const t = useT()
   const word = t(dbWord(database.status))
   return (
-    <StatusPill health={database.status.health} size="sm">
+    <StatusPill health={database.status.health}>
       {database.status.word === "ready" || database.members <= 1
         ? word
         : `${word}${t("common.sep")}${t("db.membersReady", database.ready, database.members)}`}

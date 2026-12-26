@@ -1,3 +1,9 @@
+import { EmptyLine } from "@zeabur-oss/design-system/components/empty"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { StatusDot } from "@/components/status"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { PageState } from "@/components/page-state"
 // The page of a project whose Namespace is Terminating: how the deletion is going and what still
 // cleans up. When it stalls, Force delete, a plan that removes the finalizers.
 import { useQuery } from "@tanstack/react-query"
@@ -10,7 +16,7 @@ import { namespaceQuery, projectsQuery } from "@/api/queries"
 import { DocsLink } from "@/components/docs-link"
 import { EmptyPage } from "@/components/empty-page"
 import { usePlanner } from "@/components/plan/planner"
-import { Entry, PageState, Section } from "@/components/section"
+
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
@@ -42,7 +48,7 @@ export function ProjectDeleting({ project }: { project: string }) {
   const gone =
     isStatus(namespace.error, 404) || (list && !list.items.some((p) => p.name === project))
   return (
-    <PageColumn width="content" gap="xl" className="mt-6 mb-20 md:mt-8">
+    <PageColumn width="content" className="mt-6 mb-20 md:mt-8">
       {gone ? (
         <Gone title={title} />
       ) : (
@@ -56,7 +62,7 @@ function Gone({ title }: { title: string }) {
   const t = useT()
   return (
     <EmptyPage icon={TrashIcon} title={t("deleting.gone", title)} role="status">
-      <Link to="/projects" className={buttonVariants({ variant: "outline" })}>
+      <Link to="/projects" className={buttonVariants({ variant: "secondary" })}>
         {t("deleting.toProjects")}
       </Link>
     </EmptyPage>
@@ -89,7 +95,9 @@ function Progress({
         <Held project={project} held={state.held} stalled={stalled} />
       ) : stalled ? (
         <Section id="deleting-held" title={t("deleting.held")} action={<Why />}>
-          <p className="px-5 py-4 type-body text-secondary">{t("deleting.heldUnread")}</p>
+          <Card>
+            <EmptyLine>{t("deleting.heldUnread")}</EmptyLine>
+          </Card>
         </Section>
       ) : null}
     </>
@@ -130,19 +138,23 @@ function Held({
       id="deleting-held"
       title={t("deleting.held")}
       count={held.length}
-      description={t("deleting.wait")}
+      note={t("deleting.wait")}
       action={stalled ? <Why /> : undefined}
     >
-      <ul className="divide-y divide-v2-border">
-        {held.map((h) => (
-          <li key={`${h.resource}.${h.group}/${h.name}`} translate="no">
-            <Entry health={stalled ? "warn" : "progress"} title={h.name}>
-              <p className="text-secondary">{heldKind(h)}</p>
-            </Entry>
-          </li>
-        ))}
-      </ul>
-      {stalled ? <ForceDelete project={project} /> : null}
+      <Card>
+        <ul className="divide-y divide-rule">
+          {held.map((h) => (
+            <ListRow
+              key={`${h.resource}.${h.group}/${h.name}`}
+              translate="no"
+              leading={<StatusDot health={stalled ? "warn" : "progress"} />}
+              title={h.name}
+              description={heldKind(h)}
+            />
+          ))}
+        </ul>
+        {stalled ? <ForceDelete project={project} /> : null}
+      </Card>
     </Section>
   )
 }
@@ -151,25 +163,26 @@ function ForceDelete({ project }: { project: string }) {
   const t = useT()
   const planner = usePlanner(project, undefined, true)
   return (
-    <div className="flex flex-col gap-x-6 gap-y-3 px-5 py-4 sm:flex-row sm:items-center">
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5 type-body">
-        <p className="font-medium text-main">{t("deleting.stuck")}</p>
-        <p className="text-secondary">{t("deleting.forceHint")}</p>
-      </div>
-      <Button
-        variant="outline"
-        size="sm"
-        className="self-start sm:self-center"
-        onClick={() =>
-          planner.plan({
-            title: t("title.forceDeleteProject", project),
-            changes: [{ op: "forceDeleteProject" }],
-          })
-        }
-      >
-        {t("deleting.force")}
-      </Button>
-      {planner.dialog}
-    </div>
+    <ListRow
+      as="div"
+      title={t("deleting.stuck")}
+      description={t("deleting.forceHint")}
+      actions={
+        <>
+          <Button
+            variant="secondary-destructive"
+            onClick={() =>
+              planner.plan({
+                title: t("title.forceDeleteProject", project),
+                changes: [{ op: "forceDeleteProject" }],
+              })
+            }
+          >
+            {t("deleting.force")}
+          </Button>
+          {planner.dialog}
+        </>
+      }
+    />
   )
 }

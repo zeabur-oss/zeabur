@@ -11,7 +11,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 
 function StatusLine({ children, count }: { children: ReactNode; count?: ReactNode }) {
   return (
-    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-main px-4 py-2 text-xs text-secondary">
+    <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-rule px-4 py-2 text-xs text-secondary">
       <span className="min-w-0 flex-1 basis-40">{children}</span>
       <output className="shrink-0 tabular-nums">{count}</output>
     </div>
@@ -29,7 +29,6 @@ function Unread({ read, shown }: { read: Read; shown: number }) {
       {t(read.searching ? "files.searchedLoaded" : "files.moreHere")}
       <Button
         variant="ghost"
-        size="xs"
         disabled={list.isFetchingNextPage}
         onClick={() => void list.fetchNextPage()}
       >

@@ -38,6 +38,18 @@ export function homeRows<Item extends { key: string; health: Health }>(
 export const failedReads = (errors: readonly Schemas.Status[] = []): boolean =>
   errors.some((error) => error.code !== 403)
 
+export function uncheckedProjects(
+  projects: readonly Schemas.ProjectSummary[],
+  unchecked: readonly string[] = [],
+) {
+  const names = new Set(unchecked)
+  for (const { name, workloads } of projects) {
+    if (workloads && failedReads("error" in workloads ? [workloads.error] : workloads.errors))
+      names.add(name)
+  }
+  return names.size
+}
+
 export interface HomeFacts {
   /** How many problems stop a service. */
   stopping: number

@@ -73,7 +73,6 @@ export function MoveDialog({
             <div className="flex flex-col gap-1 text-xs">
               <span aria-hidden="true">{t("vars.moveSecret")}</span>
               <Select
-                size="sm"
                 aria-label={t("vars.moveSecret")}
                 value={choice}
                 onValueChange={setChoice}
@@ -101,10 +100,10 @@ export function MoveDialog({
           </form>
         </DialogBody>
         <DialogFooter>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("edit.cancel")}
           </Button>
-          <Button size="sm" type="submit" form="move-to-secret" disabled={held.note !== undefined}>
+          <Button type="submit" form="move-to-secret" disabled={held.note !== undefined}>
             {t("vars.moveConfirm")}
           </Button>
         </DialogFooter>
@@ -128,7 +127,6 @@ function Field({
     <label className="flex flex-col gap-1 text-xs">
       {label}
       <Input
-        size="sm"
         mono
         value={value}
         aria-invalid={error !== undefined}

@@ -36,7 +36,7 @@ function Missing({ title, back }: { title: string; back: ReactNode }) {
   )
 }
 
-const back = buttonVariants({ variant: "outline" })
+const back = buttonVariants({ variant: "secondary" })
 
 export function MissingProject({ project }: { project: string }) {
   const t = useT()

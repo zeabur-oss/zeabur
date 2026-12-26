@@ -51,10 +51,10 @@ test.describe("with the kubectl terminal", () => {
 
 test("the list of servers stays chosen after a reload", async ({ page }) => {
   await page.goto("/cluster")
-  await page.getByRole("tab", { name: "List" }).click()
+  await page.getByRole("button", { name: "List" }).click()
   await page.reload()
-  await expect(page.getByRole("tab", { name: "List" })).toHaveAttribute("aria-selected", "true")
-  const servers = page.getByRole("list", { name: "Servers" })
+  await expect(page.getByRole("button", { name: "List" })).toHaveAttribute("aria-pressed", "true")
+  const servers = page.getByRole("table", { name: "Servers" })
   await expect(servers.getByRole("button", { name: "Server terminal on vps-1" })).toBeVisible()
 })
 
@@ -83,4 +83,29 @@ test("a project's bar is its share of the whole cluster", async ({ page }) => {
 test("a server that is not in the cluster says so", async ({ page }) => {
   await page.goto("/cluster/servers/gone")
   await expect(page.getByText("The cluster has no server named gone.")).toBeVisible()
+})
+
+test("project usage tells a failed read from an empty sample", async ({ page }) => {
+  let code = 500
+  await page.route("**/api/v1/projects/analytics/usage", async (route) => {
+    if (code === 500) return route.fulfill({ status: 500, json: {} })
+    const pods = code
+      ? { error: { code, reason: "Unavailable", message: "No metrics" } }
+      : { items: [] }
+    await route.fulfill({ json: { pods } })
+  })
+  for (const [status, text] of [
+    [500, "Couldn't read usage"],
+    [403, "You don't have permission to view usage"],
+    [404, "Metrics Server isn't installed"],
+    [503, "Couldn't read usage"],
+    [0, "No sample"],
+  ] as const) {
+    code = status
+    await page.goto("/cluster")
+    const usage = page.getByRole("region", { name: "Project usage" })
+    await usage.getByRole("button", { name: "Services of analytics" }).click()
+    await expect(usage).toContainText(text)
+    if (status) await expect(usage).not.toContainText("No sample")
+  }
 })

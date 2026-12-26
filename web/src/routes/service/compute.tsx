@@ -151,7 +151,6 @@ function ReplicasRow({
       value={replicas}
     >
       <Input
-        size="sm"
         mono
         inputMode="numeric"
         aria-label={t("form.replicas")}
@@ -457,13 +456,13 @@ function UsageAdvice({
             suggested.memory && amount(suggested.memory, "bytes"),
           )}
         >
-          <Button type="button" size="sm" variant="outline" onClick={() => onUse(suggested.next)}>
+          <Button type="button" variant="secondary" onClick={() => onUse(suggested.next)}>
             {t("form.useSuggestion")}
           </Button>
         </Advice>
       ) : null}
       {measured?.containers.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("form.measuring")}</p>
+        <p className="type-meta text-secondary">{t("form.measuring")}</p>
       ) : null}
       {unmeasured ? (
         <Advice text={t("form.notMeasured")}>
@@ -481,7 +480,7 @@ function UsageAdvice({
 function Advice({ text, children }: { text: string; children: ReactNode }) {
   return (
     <div className="flex flex-col items-start gap-2 rounded-lg bg-muted p-3 sm:flex-row sm:items-center sm:justify-between">
-      <p className="type-meta text-muted-foreground">{text}</p>
+      <p className="type-meta text-secondary">{text}</p>
       {children}
     </div>
   )
@@ -505,8 +504,7 @@ function StartMeasuring({
       <GateTip gate={gate}>
         <Button
           type="button"
-          size="sm"
-          variant="outline"
+          variant="secondary"
           onClick={() =>
             planner.plan({
               title: t("title.measure", workload.name),
@@ -534,7 +532,7 @@ function LargestNode() {
   )
   if (!largest) return null
   return (
-    <p className="type-meta text-muted-foreground">
+    <p className="type-meta text-secondary">
       {t("form.largestNode", cores(millicoresOf(largest) ?? 0), memory(memoryOf(largest) ?? 0))}
     </p>
   )

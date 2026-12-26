@@ -18,7 +18,10 @@ import {
   type Build,
   type BuildRun,
 } from "@/model/builds"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 
 const words = {
@@ -122,7 +125,7 @@ function Said({ run }: { run: BuildRun }) {
   if (!run.message || run.phases.some((p) => p.state === "failed")) return null
   return (
     <pre
-      className="max-h-96 overflow-auto rounded-lg border border-main bg-muted p-3 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-main"
+      className="max-h-96 overflow-auto bg-muted p-3 font-mono text-xs leading-5 wrap-anywhere whitespace-pre-wrap text-main"
       lang="en"
       translate="no"
     >
@@ -181,20 +184,18 @@ function AgentPlan({ report }: { report: PlanReport }) {
   const t = useT()
   const { locale } = useI18n()
   return (
-    <section aria-label={t("builds.agent.title")} className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{t("builds.agent.title")}</h3>
+    <Section level={3} title={t("builds.agent.title")}>
       <PlanOutcome report={report} />
-      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm empty:hidden">
+      <Facts>
         {planFacts(t, locale, report).map(([label, value]) => (
-          <div key={label} className="flex min-w-0 items-baseline gap-2">
-            <dt className="shrink-0 text-secondary">{label}</dt>
-            <dd className="min-w-0 font-mono text-xs wrap-anywhere" translate="no">
+          <Fact key={label} label={label}>
+            <span className="font-mono" translate="no">
               {value}
-            </dd>
-          </div>
+            </span>
+          </Fact>
         ))}
-      </dl>
-    </section>
+      </Facts>
+    </Section>
   )
 }
 
@@ -211,7 +212,7 @@ function RawLog({
   const [raw, setRaw] = useState(false)
   return (
     <>
-      <Button variant="ghost" size="xs" className="-ml-2 self-start" onClick={() => setRaw(!raw)}>
+      <Button variant="ghost" className="-ms-3 self-start" onClick={() => setRaw(!raw)}>
         {t(raw ? "builds.hideRawLog" : "builds.rawLog")}
       </Button>
       {raw ? <PodLogs project={project} pod={pod} containers={containers} /> : null}
@@ -246,7 +247,7 @@ function PodLogs({
         />
       ) : null}
       {logs.isPending ? (
-        <Skeleton variant="card" className="h-40 w-full" />
+        <Skeleton className="h-40 w-full" />
       ) : isUnread(logs) ? (
         toProblem(logs.error).unavailableLog ? (
           <p className="text-sm text-secondary">{t("builds.noLogsYet")}</p>
@@ -255,7 +256,7 @@ function PodLogs({
         )
       ) : (
         <pre
-          className="max-h-96 overflow-auto rounded-lg border border-main bg-muted p-3 font-mono text-xs leading-5 text-main"
+          className="max-h-96 overflow-auto bg-muted p-3 font-mono text-xs leading-5 text-main"
           translate="no"
         >
           {logs.data.lines.join("\n") || t("builds.emptyLog")}

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { secretKeysQuery } from "@/api/queries"
 import { clusterQuery } from "@/api/queries"
@@ -153,10 +152,7 @@ export function MoreSettings({
   const refused = shown !== undefined && optionalRefused(template, fresh, shown)
   return (
     <Collapsible open={open || refused} onOpenChange={setOpen}>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("add.more")}
-      </CollapsibleTrigger>
+      <CollapsibleTrigger variant="disclosure">{t("add.more")}</CollapsibleTrigger>
       <CollapsibleContent>
         <div className="flex flex-col gap-6 pt-4">
           {optional.map((block) => (
@@ -237,7 +233,6 @@ function DisplayNameField({ inputs: { template, name, setName } }: { inputs: Tem
   return (
     <FormField label={t("deploy.name")}>
       <Input
-        size="sm"
         defaultValue={name}
         placeholder={template.main?.name}
         maxLength={rules["TemplateChange.displayName"].maxLength}
@@ -266,7 +261,6 @@ function DomainField({
       errors={problem ? [t(`add.problem.host.${problem}`)] : []}
     >
       <TrimmedInput
-        size="sm"
         mono
         inputMode="url"
         value={host}

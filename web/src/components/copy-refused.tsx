@@ -23,7 +23,7 @@ export function CopyRefused() {
   if (!refused) return null
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : refusedCopy.set(null))}>
-      <DialogContent variant="compact" initialFocus={field}>
+      <DialogContent initialFocus={field}>
         <DialogHeader closeLabel={t("common.close")}>
           <DialogTitle>{t("copy.refused")}</DialogTitle>
           <DialogDescription>{t("copy.selected")}</DialogDescription>
@@ -41,7 +41,7 @@ export function CopyRefused() {
           />
         </DialogBody>
         <DialogFooter>
-          <DialogClose render={<Button size="sm" />}>{t("common.close")}</DialogClose>
+          <DialogClose render={<Button />}>{t("common.close")}</DialogClose>
         </DialogFooter>
       </DialogContent>
     </Dialog>

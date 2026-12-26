@@ -167,7 +167,6 @@ function ProbeFields({
     <>
       <FormField label={t("form.probeCheck")}>
         <Select<ProbeValues["handler"]>
-          size="sm"
           value={value.handler}
           onValueChange={(handler) => set({ handler })}
           items={[
@@ -182,8 +181,7 @@ function ProbeFields({
       {preset && value.handler === "none" ? (
         <Button
           type="button"
-          variant="outline"
-          size="sm"
+          variant="secondary"
           className="self-start"
           onClick={() => set({ handler: "HTTPGet", path: "/", port: preset })}
         >
@@ -209,7 +207,6 @@ function CommandField({ value, set, tried }: FieldsProps) {
       errors={tried && problem ? [t(`form.probeCommand.${problem}`)] : []}
     >
       <Textarea
-        size="sm"
         mono
         rows={1}
         value={value.command}
@@ -227,7 +224,6 @@ function AddressFields({ value, set, tried, preset }: FieldsProps) {
       {value.handler === "HTTPGet" ? (
         <FormField label={t("form.probePath")}>
           <Input
-            size="sm"
             mono
             value={value.path}
             placeholder="/healthz"
@@ -240,7 +236,6 @@ function AddressFields({ value, set, tried, preset }: FieldsProps) {
         errors={tried && probeProblems(value).port ? [t("form.badNumber")] : []}
       >
         <Input
-          size="sm"
           mono
           inputMode="numeric"
           value={value.port}
@@ -265,7 +260,6 @@ function TimingFields({ value, set }: FieldsProps) {
       {timing.map(([key, label]) => (
         <FormField key={key} label={t(label)} errors={problems[key] ? [t("form.badNumber")] : []}>
           <Input
-            size="sm"
             mono
             inputMode="numeric"
             value={value[key]}

@@ -1,3 +1,8 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
+import { Fact, Facts } from "@zeabur-oss/design-system/components/facts"
 // What Falco saw, in full: one alert, or every alert of a pod that has no service and so no page.
 import { useQuery } from "@tanstack/react-query"
 
@@ -7,7 +12,7 @@ import { EmptyLine } from "@/components/empty-page"
 import { Behavior } from "@/components/findings"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { Fact, Facts, FoldedRows, Section, Sheet } from "@/components/section"
+
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { alertsOfPod, type Alert } from "@/model/alerts"
@@ -22,16 +27,19 @@ export function AlertDrawer({ alert, onClose }: { alert: Alert; onClose: () => v
     <Drawer
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
-      size="md"
       title={<Behavior rule={alert.rule} />}
       closeLabel={t("common.close")}
     >
       <div className="flex flex-col gap-6">
-        <Sheet>
+        <Card>
           <AlertFacts alert={alert} />
-        </Sheet>
+        </Card>
         <Section id="alert-output" title={t("alerts.output")}>
-          <Output text={alert.output} />
+          <Card>
+            <CardBody>
+              <Output text={alert.output} />
+            </CardBody>
+          </Card>
         </Section>
       </div>
     </Drawer>
@@ -55,31 +63,34 @@ export function PodAlertsDrawer({
     <Drawer
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
-      size="md"
       title={t("findings.suspicious")}
       closeLabel={t("common.close")}
     >
       {failed ? (
         <Problem error={failed} />
       ) : data ? (
-        <Sheet>
-          {alerts.length === 0 ? (
-            <EmptyLine className="px-5">{t("findings.none")}</EmptyLine>
-          ) : null}
+        <Card>
+          {alerts.length === 0 ? <EmptyLine>{t("findings.none")}</EmptyLine> : null}
           <FoldedRows items={alerts} limit={5} keyOf={alertKey}>
             {(alert) => (
-              <>
-                <h3 className="flex items-center gap-2 px-5 pt-4 pb-2 text-sm font-medium text-main">
-                  <StatusDot health={behaviorHealth(alert.severity)} />
-                  <Behavior rule={alert.rule} />
-                </h3>
-                <AlertFacts alert={alert} />
-                <p className="px-5 pt-3.5 type-body text-secondary">{t("alerts.output")}</p>
-                <Output text={alert.output} className="pt-1" />
-              </>
+              <ListRow
+                leading={<StatusDot health={behaviorHealth(alert.severity)} />}
+                title={
+                  <h3>
+                    <Behavior rule={alert.rule} />
+                  </h3>
+                }
+                description={
+                  <>
+                    <AlertFacts alert={alert} />
+                    <p className="mt-3 type-body text-secondary">{t("alerts.output")}</p>
+                    <Output text={alert.output} />
+                  </>
+                }
+              />
             )}
           </FoldedRows>
-        </Sheet>
+        </Card>
       ) : (
         <LoadingRows label={t("common.loading")} rows={4} />
       )}
@@ -116,8 +127,9 @@ function AlertFacts({ alert }: { alert: Alert }) {
   )
 }
 
-const Output = ({ text, className = "pt-4" }: { text: string; className?: string }) => (
-  <p className={`px-5 pb-4 type-mono break-words ${className}`} lang="en" translate="no">
+const Output = ({ text }: { text: string }) => (
+  <p className="type-mono break-words" lang="en" translate="no">
+    {" "}
     {text}
   </p>
 )

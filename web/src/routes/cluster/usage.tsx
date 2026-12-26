@@ -1,14 +1,17 @@
+import { EmptyLine } from "@/components/empty-page"
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { FoldedRows } from "@/components/folded"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
-import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isUnread } from "@/api/client"
+import { isUnread, shownData } from "@/api/client"
 import { clusterUsageQuery, nodesQuery, projectQuery, usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
-import { FoldedRows, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
@@ -25,11 +28,9 @@ import {
   type NamespaceUsage,
   type Resource,
 } from "@/model/cluster-usage"
-import { serviceId } from "@/model/service"
+import { serviceId, type Service } from "@/model/service"
 import { hasUsage, serviceUsage } from "@/model/usage"
 import { Forbidden, NotListed } from "@/routes/cluster/forbidden"
-import { Section } from "@/routes/cluster/section"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Collapsible,
   CollapsibleContent,
@@ -38,7 +39,7 @@ import {
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { SegmentedBar } from "@zeabur-oss/design-system/components/segmented-bar"
 import { podsOf } from "@/lib/amount"
-import { providerState, resourceOf } from "@/lib/status"
+import { providerState, resourceOf, unreadError } from "@/lib/status"
 
 const ROWS_SHOWN = 8
 const SERVICES_SHOWN = 5
@@ -68,32 +69,34 @@ export function UsageSection() {
   const [resource, setResource] = useState<Resource>("memory")
   const data = usage.data
   return (
-    <Section
-      id="cluster-usage"
-      title={t("clusterUsage.title")}
-      count={data && data.items.length > 0 ? t("clusterUsage.share") : undefined}
-      action={
-        data && data.items.length > 0 ? (
-          <Segmented
-            label={t("clusterUsage.resource")}
-            value={resource}
-            onChange={setResource}
-            options={[
-              { value: "memory", label: t("cluster.memory") },
-              { value: "cpu", label: t("cluster.cpu") },
-            ]}
-          />
-        ) : null
-      }
-    >
-      {usage.isPending ? (
-        <LoadingRows label={t("common.loading")} rows={2} />
-      ) : isUnread(usage) ? (
-        <NotListed error={usage.error} what={t("clusterUsage.whatPods")} resource="pods" />
-      ) : (
-        <Usage data={usage.data} resource={resource} />
-      )}
-    </Section>
+    <div id="cluster-usage" className="scroll-mt-6">
+      <Section
+        id="cluster-usage-title"
+        title={t("clusterUsage.title")}
+        count={data && data.items.length > 0 ? t("clusterUsage.share") : undefined}
+        action={
+          data && data.items.length > 0 ? (
+            <Segmented
+              label={t("clusterUsage.resource")}
+              value={resource}
+              onChange={setResource}
+              options={[
+                { value: "memory", label: t("cluster.memory") },
+                { value: "cpu", label: t("cluster.cpu") },
+              ]}
+            />
+          ) : null
+        }
+      >
+        {usage.isPending ? (
+          <LoadingRows label={t("common.loading")} rows={2} />
+        ) : isUnread(usage) ? (
+          <NotListed error={usage.error} what={t("clusterUsage.whatPods")} resource="pods" />
+        ) : (
+          <Usage data={usage.data} resource={resource} />
+        )}
+      </Section>
+    </div>
   )
 }
 
@@ -109,10 +112,14 @@ function Usage({ data, resource }: { data: ClusterUsage; resource: Resource }) {
   const known = data.items.some((i) => i.adopted !== undefined)
   return (
     <div className="@container flex flex-col gap-3">
-      <Sheet>
+      <Card>
         {parts.projects.length > 0 ? (
           <FoldedRows items={parts.projects} limit={ROWS_SHOWN} keyOf={(item) => item.namespace}>
-            {(item) => <ProjectRow item={item} scale={scale} />}
+            {(item) => (
+              <li>
+                <ProjectRow item={item} scale={scale} />
+              </li>
+            )}
           </FoldedRows>
         ) : null}
         {parts.others.length > 0 ? (
@@ -139,7 +146,7 @@ function Usage({ data, resource }: { data: ClusterUsage; resource: Resource }) {
             quiet
           />
         )}
-      </Sheet>
+      </Card>
       <Notes data={data} />
     </div>
   )
@@ -208,7 +215,7 @@ function Row({
       <SegmentedBar value={share} warning={2} severe={2} label={details} />
     )
   return (
-    <div className="grid grid-cols-usage-phone items-center gap-x-3 gap-y-2 px-5 py-3 @2xl:grid-cols-usage">
+    <div className="grid grid-cols-usage-phone items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4 @2xl:grid-cols-usage">
       <div className="flex min-w-0 flex-col">
         {name}
         {note ? <span className="type-meta text-secondary">{note}</span> : null}
@@ -228,7 +235,7 @@ function Row({
       <span className="text-right type-meta text-secondary tabular-nums">
         {share === undefined ? null : format.share(share)}
       </span>
-      <span className="flex justify-end">{trigger}</span>
+      <span className="-my-1.5 flex justify-end">{trigger}</span>
     </div>
   )
 }
@@ -236,8 +243,7 @@ function Row({
 /** Opens what a row is made of; named after the row. */
 function More({ label }: { label: string }) {
   return (
-    <CollapsibleTrigger variant="disclosure" className="hit-area">
-      <CaretRightIcon aria-hidden="true" />
+    <CollapsibleTrigger variant="disclosure">
       <span className="sr-only">{label}</span>
     </CollapsibleTrigger>
   )
@@ -265,9 +271,7 @@ function ProjectRow({ item, scale }: { item: NamespaceUsage; scale: Scale }) {
         trigger={<More label={t("clusterUsage.servicesOf", shownName(item))} />}
       />
       <CollapsibleContent>
-        <div className="px-5 pb-3">
-          <Services project={item.namespace} resource={scale.resource} />
-        </div>
+        <Services project={item.namespace} resource={scale.resource} />
       </CollapsibleContent>
     </Collapsible>
   )
@@ -299,20 +303,22 @@ function NamespacesRow({
         }
       />
       <CollapsibleContent>
-        <ul aria-label={name} className="mx-5 mb-3 flex flex-col rounded-lg bg-plane px-4 py-1">
+        <ul aria-label={name} className="divide-y divide-rule bg-plane">
           {items.map((item) => (
-            <li
+            <ListRow
               key={item.namespace}
-              className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-rule py-2 type-meta first:border-t-0"
-            >
-              <span className="min-w-0 truncate font-medium" translate="no">
-                {item.namespace}
-              </span>
-              <span className="flex-1 text-secondary">{replicas(item)}</span>
-              <span className="tabular-nums">
-                {say(scale.resource, lead(item, scale.resource), scale.measured)}
-              </span>
-            </li>
+              title={
+                <span className="min-w-0 truncate font-medium" translate="no">
+                  {item.namespace}
+                </span>
+              }
+              description={replicas(item)}
+              meta={
+                <span className="tabular-nums">
+                  {say(scale.resource, lead(item, scale.resource), scale.measured)}
+                </span>
+              }
+            />
           ))}
         </ul>
       </CollapsibleContent>
@@ -348,11 +354,110 @@ function useDetails() {
   }
 }
 
+function UsedRow({
+  project,
+  service,
+  used,
+  measured,
+}: {
+  project: string
+  service: Service
+  used: ReturnType<typeof serviceUsage>
+  measured: boolean
+}) {
+  const t = useT()
+  const amount = useAmount()
+  return (
+    <ListRow
+      title={
+        <Link
+          {...serviceLink(project, service)}
+          data-slot="row-link"
+          className={listRowLinkVariants()}
+          translate="no"
+        >
+          {service.name}
+        </Link>
+      }
+      meta={
+        <div className="flex flex-wrap gap-4">
+          {used?.outOfMemory ? (
+            <span className="flex items-center gap-1.5 text-fail-strong">
+              <StatusDot health="fail" />
+              {t("usage.note.oom")}
+            </span>
+          ) : null}
+          {used ? (
+            <span className="flex gap-4 tabular-nums">
+              <span className="w-20 text-right">{amount("cpu", used.cpu ?? 0, true)}</span>
+              <span className="w-20 text-right">{amount("memory", used.memory ?? 0, true)}</span>
+            </span>
+          ) : measured ? (
+            <span className="text-secondary">{t("usage.noSampleShort")}</span>
+          ) : null}
+        </div>
+      }
+    />
+  )
+}
+
+/** The services with what each uses now, the largest amount of `resource` first. */
+const usedMost = (
+  services: readonly Service[],
+  metrics: Parameters<typeof serviceUsage>[1],
+  resource: Resource,
+) =>
+  services
+    .filter(hasUsage)
+    .map((service) => ({ service, used: serviceUsage(service, metrics) }))
+    .toSorted(
+      (a, b) =>
+        (b.used?.[resource] ?? -1) - (a.used?.[resource] ?? -1) ||
+        a.service.name.localeCompare(b.service.name),
+    )
+
+function UsedList({
+  project,
+  rows,
+  state,
+}: {
+  project: string
+  rows: ReturnType<typeof usedMost>
+  state: ReturnType<typeof providerState> | "failed"
+}) {
+  const t = useT()
+  const [all, setAll] = useState(false)
+  const shown = all ? rows : rows.slice(0, SERVICES_SHOWN)
+  return (
+    <div className="mt-3 flex flex-col gap-1">
+      {state !== "installed" ? (
+        <p className="type-meta text-secondary">{t(`usage.why.${state}`)}</p>
+      ) : null}
+      <ul aria-label={t("project.services")} className="divide-y divide-rule bg-plane">
+        {shown.map(({ service, used }) => (
+          <UsedRow
+            key={serviceId(service)}
+            project={project}
+            service={service}
+            used={used}
+            measured={state === "installed"}
+          />
+        ))}
+      </ul>
+      {rows.length > SERVICES_SHOWN ? (
+        <Collapsible open={all} onOpenChange={setAll}>
+          <CollapsibleTrigger variant="row">
+            {all ? t("cluster.fewer") : t("cluster.more", rows.length - SERVICES_SHOWN)}
+          </CollapsibleTrigger>
+        </Collapsible>
+      ) : null}
+    </div>
+  )
+}
+
 /** A project's services with what each uses now, from the project's own usage read. */
 function Services({ project, resource }: { project: string; resource: Resource }) {
   const t = useT()
-  const amount = useAmount()
-  const [all, setAll] = useState(false)
   const read = useQuery(projectQuery(project))
   const usage = useQuery(usageQuery(project))
   if (read.isPending || usage.isPending)
@@ -361,62 +466,10 @@ function Services({ project, resource }: { project: string; resource: Resource }
         <LoadingRows label={t("common.loading")} rows={2} />
       </div>
     )
-  if (isUnread(read))
-    return <p className="pt-3 type-meta text-secondary">{t("clusterUsage.servicesUnreadable")}</p>
-  const rows = read.data.services
-    .filter(hasUsage)
-    .map((service) => ({ service, used: serviceUsage(service, usage.data) }))
-    .toSorted(
-      (a, b) =>
-        (b.used?.[resource] ?? -1) - (a.used?.[resource] ?? -1) ||
-        a.service.name.localeCompare(b.service.name),
-    )
-  if (rows.length === 0)
-    return <p className="pt-3 type-meta text-secondary">{t("clusterUsage.noServices")}</p>
-  const shown = all ? rows : rows.slice(0, SERVICES_SHOWN)
-  return (
-    <div className="mt-3 flex flex-col gap-1">
-      <ul
-        aria-label={t("project.services")}
-        className="flex flex-col rounded-lg bg-plane px-4 py-1"
-      >
-        {shown.map(({ service, used }) => (
-          <li
-            key={serviceId(service)}
-            className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-rule py-2 type-meta first:border-t-0"
-          >
-            <Link
-              {...serviceLink(project, service)}
-              className="min-w-0 flex-1 truncate font-medium hover:underline"
-              translate="no"
-            >
-              {service.name}
-            </Link>
-            {used?.outOfMemory ? (
-              <span className="flex items-center gap-1.5 text-fail-strong">
-                <StatusDot health="fail" />
-                {t("usage.note.oom")}
-              </span>
-            ) : null}
-            {used ? (
-              <span className="flex gap-4 tabular-nums">
-                <span className="w-20 text-right">{amount("cpu", used.cpu ?? 0, true)}</span>
-                <span className="w-20 text-right">{amount("memory", used.memory ?? 0, true)}</span>
-              </span>
-            ) : (
-              <span className="text-secondary">{t("usage.noSampleShort")}</span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {rows.length > SERVICES_SHOWN ? (
-        <div>
-          <Button variant="ghost" size="sm" onClick={() => setAll(!all)} aria-expanded={all}>
-            <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
-            {all ? t("cluster.fewer") : t("cluster.more", rows.length - SERVICES_SHOWN)}
-          </Button>
-        </div>
-      ) : null}
-    </div>
-  )
+  if (isUnread(read)) return <EmptyLine>{t("clusterUsage.servicesUnreadable")}</EmptyLine>
+  const metrics = shownData(usage)
+  const state = isUnread(usage) ? "failed" : providerState(unreadError(metrics?.pods))
+  const rows = usedMost(read.data.services, metrics, resource)
+  if (rows.length === 0) return <EmptyLine>{t("clusterUsage.noServices")}</EmptyLine>
+  return <UsedList project={project} rows={rows} state={state} />
 }

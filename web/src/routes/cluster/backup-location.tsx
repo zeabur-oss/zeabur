@@ -1,4 +1,11 @@
 // Where Velero's backups go: what the location is, and the form that sets it.
+import {
+  CollapsibleTrigger,
+  CollapsibleContent,
+  Collapsible,
+} from "@zeabur-oss/design-system/components/collapsible"
+import { Fact, Facts } from "@zeabur-oss/design-system/components/facts"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import WarningIcon from "~icons/ph/warning"
 import type { ReactNode } from "react"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -8,7 +15,6 @@ import { Ago } from "@/components/bits"
 import { FormField } from "@/components/form-field"
 import type { Gate } from "@/components/gate"
 import { DestinationPicker } from "@/components/s3-fields"
-import { Fact, Facts, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import {
@@ -21,7 +27,7 @@ import {
 } from "@/model/cluster-backups"
 import { formBox, useCheckedForm } from "@/routes/cluster/backup-form"
 import { CaField } from "@/routes/cluster/s3-destinations"
-import { FormButtons } from "@/routes/cluster/section"
+import { FormButtons } from "@/routes/cluster/form-parts"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 
 type Request = Schemas.BackupsPlanRequest
@@ -36,7 +42,7 @@ export function LocationView({
   const t = useT()
   return (
     <>
-      <Sheet>
+      <Card>
         <Facts>
           <Fact label={t("clusterBackups.bucket")}>
             <span className="min-w-0 truncate type-mono" translate="no">
@@ -48,7 +54,7 @@ export function LocationView({
               {location.endpoint ?? t("clusterBackups.awsS3")}
             </span>
             {location.region ? (
-              <span className="type-meta text-muted-foreground" translate="no">
+              <span className="type-meta text-secondary" translate="no">
                 {location.region}
               </span>
             ) : null}
@@ -56,7 +62,7 @@ export function LocationView({
           <Fact label={t("clusterBackups.status")}>
             <LocationState location={location} />
             {location.lastValidatedAt ? (
-              <span className="type-meta text-muted-foreground">
+              <span className="type-meta text-secondary">
                 {t("clusterBackups.checked")} <Ago iso={location.lastValidatedAt} />
               </span>
             ) : null}
@@ -64,7 +70,7 @@ export function LocationView({
           <CaFrom name={location.caCertRef} />
           <KeysFrom name={keysFrom} />
         </Facts>
-      </Sheet>
+      </Card>
       <LocationNotes location={location} />
     </>
   )
@@ -73,11 +79,7 @@ export function LocationView({
 export function LocationState({ location }: { location: Schemas.VeleroLocation }) {
   const t = useT()
   const badge = locationBadge(t, location)
-  return (
-    <StatusPill health={badge.health} size="sm">
-      {badge.label}
-    </StatusPill>
-  )
+  return <StatusPill health={badge.health}>{badge.label}</StatusPill>
 }
 
 function CaFrom({ name }: { name?: string | null }) {
@@ -96,7 +98,7 @@ export function LocationProblem({ location }: { location: Schemas.VeleroLocation
   const t = useT()
   if (location.phase !== "Unavailable" || !location.problem) return null
   return (
-    <p className="type-meta text-muted-foreground">
+    <p className="type-meta text-secondary">
       {t(`clusterBackups.locationProblem.${location.problem}`)}
     </p>
   )
@@ -117,7 +119,7 @@ function KeysFrom({ name }: { name?: string | null }) {
   if (!name) return null
   return (
     <Fact label={t("clusterBackups.kube.keys")}>
-      <span className="type-meta text-muted-foreground">{t("s3d.from", name)}</span>
+      <span className="type-meta text-secondary">{t("s3d.from", name)}</span>
     </Fact>
   )
 }
@@ -145,7 +147,6 @@ function LocationKeys({
 }) {
   const t = useT()
   const key = (field: "accessKeyId" | "secretAccessKey") => ({
-    size: "sm" as const,
     mono: true,
     value: form[field],
     onChange: (event: { target: { value: string } }) => set({ [field]: event.target.value }),
@@ -182,7 +183,6 @@ export function LocationEditor({
     locationProblems(f, editing),
   )
   const text = (field: keyof LocationForm, placeholder?: string) => ({
-    size: "sm" as const,
     mono: true,
     value: form[field],
     placeholder,
@@ -225,32 +225,32 @@ export function LocationEditor({
           />
         </div>
       ) : null}
-      <details className="group">
-        <summary className="cursor-pointer type-meta font-medium text-secondary hover:text-main">
-          {t("clusterBackups.advanced")}
-        </summary>
-        <div className="mt-3 flex flex-col gap-4">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <FormField
-              label={t("clusterBackups.folder")}
-              hint={t("clusterBackups.folderHint")}
-              errors={error("prefix")}
-            >
-              <Input {...text("prefix", "zeabur")} />
-            </FormField>
-            <FormField label={t("clusterBackups.region")} hint={t("clusterBackups.regionHint")}>
-              <Input {...text("region", "us-east-1")} />
-            </FormField>
+      <Collapsible>
+        <CollapsibleTrigger>{t("clusterBackups.advanced")}</CollapsibleTrigger>
+        <CollapsibleContent keepMounted>
+          <div className="mt-3 flex flex-col gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <FormField
+                label={t("clusterBackups.folder")}
+                hint={t("clusterBackups.folderHint")}
+                errors={error("prefix")}
+              >
+                <Input {...text("prefix", "zeabur")} />
+              </FormField>
+              <FormField label={t("clusterBackups.region")} hint={t("clusterBackups.regionHint")}>
+                <Input {...text("region", "us-east-1")} />
+              </FormField>
+            </div>
+            {form.destination === undefined ? (
+              <CaField
+                value={form.caCert}
+                hint={editing ? t("clusterBackups.keepCa") : undefined}
+                onChange={(caCert) => set({ caCert })}
+              />
+            ) : null}
           </div>
-          {form.destination === undefined ? (
-            <CaField
-              value={form.caCert}
-              hint={editing ? t("clusterBackups.keepCa") : undefined}
-              onChange={(caCert) => set({ caCert })}
-            />
-          ) : null}
-        </div>
-      </details>
+        </CollapsibleContent>
+      </Collapsible>
       {footer ?? <FormButtons gate={gate} onCancel={onCancel} />}
     </form>
   )

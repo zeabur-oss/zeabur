@@ -1,3 +1,9 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { useId } from "react"
+import { StatusDot } from "@/components/status"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { FoldedRows } from "@/components/folded"
 // Which servers a service or a database may use: the line in its settings, and the drawer.
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
@@ -6,7 +12,7 @@ import { isUnread, isStatus, type Schemas } from "@/api/client"
 import { serviceServersQuery, type PlacedResource } from "@/api/service-servers"
 import { PlannedYaml } from "@/components/plan/planned-objects"
 import { FormField } from "@/components/form-field"
-import { Entry, FoldedRows, Sheet } from "@/components/section"
+
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -135,11 +141,10 @@ function ServersFields({
       ) : (
         <Concluded now={now} form={form} />
       )}
-      <section aria-label={title} className="flex min-w-0 flex-col gap-3">
-        <h3 className="text-sm font-medium text-main">{title}</h3>
+      <Section level={3} title={title}>
         {byLabel ? <Labels labels={labelsOf(now.servers)} form={form} onChange={onChange} /> : null}
         <ServerRows now={now} form={form} onChange={onChange} />
-      </section>
+      </Section>
       {namesSome(now, form) ? <Otherwise form={form} onChange={onChange} /> : null}
       <More placed={placed} now={now} form={form} onChange={onChange} />
     </>
@@ -162,7 +167,6 @@ function Otherwise({ form, onChange }: Omit<FieldsProps, "now">) {
   return (
     <FormField label={t("runsOn.otherwise")}>
       <Select
-        size="sm"
         className="w-fit"
         value={form.otherwise}
         onValueChange={(value) =>
@@ -185,25 +189,18 @@ function More({ placed, now, form, onChange }: FieldsProps & { placed: Placed })
   const next = changedChoice(now, form)
   return (
     <>
-      <div className="flex flex-wrap gap-2 empty:hidden">
+      <div className="-ms-3 flex flex-wrap gap-2 empty:hidden">
         {canUseLabels(now, form) ? (
           <Button
             type="button"
             variant="ghost"
-            size="sm"
             onClick={() => onChange({ ...form, by: byLabel ? "servers" : "labels" })}
           >
             {t(byLabel ? "runsOn.byServer" : "runsOn.byLabel")}
           </Button>
         ) : null}
         {next ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={yaml}
-            onClick={() => setYaml(!yaml)}
-          >
+          <Button type="button" variant="ghost" aria-expanded={yaml} onClick={() => setYaml(!yaml)}>
             {t(yaml ? "runsOn.yaml.hide" : "runsOn.yaml")}
           </Button>
         ) : null}
@@ -262,12 +259,19 @@ function Concluded({ now, form }: Omit<FieldsProps, "onChange">) {
     (type === "only" && names.length === 1)
   return (
     <div aria-live="polite">
-      <Sheet>
-        <Entry health={risky ? "warn" : "ok"} title={title}>
-          <p className="text-pretty text-secondary">{why}</p>
-          {unknown ? <p className="text-secondary">{t("runsOn.data.unknown")}</p> : null}
-        </Entry>
-      </Sheet>
+      <Card>
+        <ListRow
+          as="div"
+          leading={<StatusDot health={risky ? "warn" : "ok"} />}
+          title={title}
+          description={
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <p className="text-pretty text-secondary">{why}</p>
+              {unknown ? <p className="text-secondary">{t("runsOn.data.unknown")}</p> : null}
+            </div>
+          }
+        />
+      </Card>
     </div>
   )
 }
@@ -290,8 +294,7 @@ function Labels({
           <Button
             key={text}
             type="button"
-            size="xs"
-            variant={on ? "default" : "outline"}
+            variant={on ? "default" : "secondary"}
             aria-pressed={on}
             onClick={() => onChange(toggleLabel(form, key, value))}
           >
@@ -319,7 +322,7 @@ function ServerRows({ now, form, onChange }: FieldsProps) {
     return everywhere && form.all && server.reserved
   }
   return (
-    <Sheet>
+    <Card>
       {byLabel || dataOn ? null : (
         <ServerRow
           name={t("runsOn.all")}
@@ -331,6 +334,7 @@ function ServerRows({ now, form, onChange }: FieldsProps) {
       <FoldedRows items={servers} limit={ROWS_SHOWN} keyOf={(server) => server.name}>
         {(server) => (
           <ServerRow
+            as="li"
             name={<span translate="no">{server.name}</span>}
             about={words(server)}
             checked={isTaken(server, form) && (!dataOn || server.name === dataOn)}
@@ -348,7 +352,7 @@ function ServerRows({ now, form, onChange }: FieldsProps) {
           onTick={() => onChange(tickServer(form, servers, name, false))}
         />
       ))}
-    </Sheet>
+    </Card>
   )
 }
 
@@ -384,31 +388,35 @@ function useServerWords({ dataOn, everywhere }: Servers, form: ServersForm) {
 }
 
 function ServerRow({
+  as = "div",
   name,
   about,
   checked,
   disabled,
   onTick,
 }: {
+  as?: "div" | "li"
   name: ReactNode
   about: string
   checked: boolean
   disabled?: boolean
   onTick: (on: boolean) => void
 }) {
+  const id = useId()
   return (
-    <label className="flex items-start gap-3 px-5 py-3 type-body">
-      <span className="flex h-5 items-center">
+    <ListRow
+      as={as}
+      leading={
         <Checkbox
+          aria-labelledby={`${id} ${id}-hint`}
+          className="static after:inset-0"
           checked={checked}
           disabled={disabled}
           onCheckedChange={(on) => onTick(on === true)}
         />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="font-medium break-words text-main">{name}</span>
-        <span className="text-pretty text-secondary">{about}</span>
-      </span>
-    </label>
+      }
+      title={<span id={id}>{name}</span>}
+      description={<span id={id + "-hint"}>{about}</span>}
+    />
   )
 }

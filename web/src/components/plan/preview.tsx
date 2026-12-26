@@ -153,7 +153,7 @@ export function PlanPreview({
       ).map(([heading, list, more]) =>
         list.length + more.length > 0 ? (
           <section key={heading} aria-label={t(heading)} className="flex flex-col gap-1.5">
-            <h3 className="type-meta font-medium text-muted-foreground">{t(heading)}</h3>
+            <h3 className="type-meta font-medium text-secondary">{t(heading)}</h3>
             <ul className="flex flex-col gap-1.5">
               {list.map((rollout) => (
                 <Line
@@ -186,11 +186,11 @@ export function PlanPreview({
           {removals.map((r) => (
             <Line key={`${r.target.kind}/${r.target.name}/${r.path}`} health="warn">
               {t("preview.removal", r.path, r.target.name)}{" "}
-              <span className="font-mono text-xs text-muted-foreground" translate="no">
+              <span className="font-mono text-xs text-secondary" translate="no">
                 {r.before}
               </span>
               {r.leftOutOfEdit ? (
-                <span className="text-muted-foreground"> {t("preview.leftOut")}</span>
+                <span className="text-secondary"> {t("preview.leftOut")}</span>
               ) : null}
             </Line>
           ))}

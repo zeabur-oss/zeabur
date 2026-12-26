@@ -1,10 +1,11 @@
 // The first thing the page says: one cause, since when, whom it affects, whether anyone is told,
 // and one next step.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { StatusDot } from "@/components/status"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { GateTip, type Gate } from "@/components/gate"
-import { ListRow } from "@/components/list-row"
+import type { Gate } from "@/components/gate"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { nextStep, type Cause, type NextStep } from "@/model/cluster-backup-page"
@@ -68,6 +69,9 @@ function useDetail(cause: Cause, data: Schemas.ClusterBackups): string {
   ])
 }
 
+/** The steps that change nothing. */
+const READS: ReadonlySet<NextStep> = new Set(["openVelero", "details", "openProject"])
+
 export function CauseCard({
   cause,
   data,
@@ -86,23 +90,25 @@ export function CauseCard({
   const title = useTitle(cause)
   const detail = useDetail(cause, data)
   const step = nextStep(data, cause)
-  const writes = step === "backupNow" || step === "resume"
-  const button = step ? (
-    <Button
-      size="sm"
-      variant={cause.tone === "ok" || cause.tone === "progress" ? "secondary" : "default"}
-      onClick={() => onStep(step)}
-    >
-      {t(`clusterBackups.step.${step}`)}
-    </Button>
-  ) : null
+  const button =
+    step && (gate.open || READS.has(step)) ? (
+      <Button
+        variant={cause.tone === "ok" || cause.tone === "progress" ? "secondary" : "default"}
+        onClick={() => onStep(step)}
+      >
+        {t(`clusterBackups.step.${step}`)}
+      </Button>
+    ) : null
   return (
     <div className="flex flex-col gap-2">
-      <Card variant="list" role="status">
+      <Card role="status">
         <ul>
-          <ListRow tone={cause.tone} title={title} sub={detail || undefined}>
-            {button && writes ? <GateTip gate={gate}>{button}</GateTip> : button}
-          </ListRow>
+          <ListRow
+            leading={<StatusDot health={cause.tone} />}
+            title={title}
+            description={detail || undefined}
+            actions={button}
+          />
         </ul>
       </Card>
       {children}

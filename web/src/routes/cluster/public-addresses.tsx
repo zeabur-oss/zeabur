@@ -12,7 +12,7 @@ import { FormField } from "@/components/form-field"
 import { useT, type Translate } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
 import { recordType } from "@/model/domains"
-import { RemoveRowButton } from "@/routes/cluster/section"
+import { RemoveRowButton } from "@/routes/cluster/form-parts"
 import { mayChange, SaveDrawer, SettingLine, useUnread } from "@/routes/cluster/setting-row"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -200,7 +200,6 @@ function Addresses({
       <div>
         <Button
           type="button"
-          size="sm"
           variant="ghost"
           onClick={() => setRows((list) => [...list, newRow()])}
         >

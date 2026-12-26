@@ -12,7 +12,7 @@ export function NotFound() {
   return (
     <Column>
       <EmptyPage icon={MagnifyingGlassIcon} title={t("common.notFound")}>
-        <Link to="/projects" className={cn(buttonVariants({ variant: "outline" }))}>
+        <Link to="/projects" className={cn(buttonVariants({ variant: "secondary" }))}>
           {t("common.backToProjects")}
         </Link>
       </EmptyPage>

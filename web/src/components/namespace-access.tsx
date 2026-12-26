@@ -31,7 +31,7 @@ export function NamespaceAccess({
         {t("access.orThey")}
       </p>
       {guarded && !manage ? (
-        <p className="text-muted-foreground">{t("access.detailsOnly")}</p>
+        <p className="text-secondary">{t("access.detailsOnly")}</p>
       ) : (
         <Alert variant="warn" role="note">
           <WarningFillIcon aria-hidden="true" />
@@ -41,7 +41,7 @@ export function NamespaceAccess({
       {isUnread(request) ? <Problem error={request.error} /> : null}
       {request.data ? (
         <>
-          <p className="text-muted-foreground">{t("access.role")}</p>
+          <p className="text-secondary">{t("access.role")}</p>
           <YamlBlock yaml={request.data.role} label={t("access.roleLabel")} />
         </>
       ) : null}

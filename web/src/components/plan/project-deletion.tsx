@@ -1,3 +1,5 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 // What deleting a project takes and what stays, shown in its plan. "Back up first" swaps the plan
 // for a backup's; the person comes back to delete once it has run.
 import { useQuery } from "@tanstack/react-query"
@@ -14,7 +16,7 @@ import { DocsLink } from "@/components/docs-link"
 import { bounded } from "@/components/plan/groups"
 import type { PlanAsk } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { SettingsGroup } from "@/components/setting-rows"
+
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -30,7 +32,6 @@ import {
   volumeFates,
 } from "@/model/project-deletion"
 import { scheduleOf } from "@/model/volume-backups"
-import { GroupRow } from "@/components/group"
 
 type DeletesProject = Extract<Schemas.PlanWarning, { type: "deletesProject" }>
 type Target = Schemas.BackupTarget
@@ -102,26 +103,30 @@ function RestoreRow({ project, backups }: { project: string; backups: Schemas.Ba
     case "project": {
       const at = lastClusterBackup(data)
       return (
-        <GroupRow
+        <ListRow
+          as="div"
           title={t("deletion.clusterBackup")}
-          sub={
+          description={
             at ? t("deletion.lastAndWhere", formatDayTime(at, locale)) : t("deletion.restoreWhere")
           }
-        >
-          <Link
-            to="/cluster/backups"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            {t("deletion.openBackups")}
-          </Link>
-        </GroupRow>
+          actions={
+            <Link to="/cluster/backups" className={buttonVariants({ variant: "secondary" })}>
+              {t("deletion.openBackups")}
+            </Link>
+          }
+        />
       )
     }
     case "s3":
       return (
-        <GroupRow title={t("deletion.s3Stays")} sub={t("deletion.restoreFromS3")}>
-          <DocsLink page="configure/delete-project">{t("deletion.restoreSteps")}</DocsLink>
-        </GroupRow>
+        <ListRow
+          as="div"
+          title={t("deletion.s3Stays")}
+          description={t("deletion.restoreFromS3")}
+          actions={
+            <DocsLink page="configure/delete-project">{t("deletion.restoreSteps")}</DocsLink>
+          }
+        />
       )
     case undefined:
       return null
@@ -132,7 +137,7 @@ function StayingBackups({ staying }: { staying: Schemas.BackupDeletion[] }) {
   const t = useT()
   if (staying.length === 0) return null
   return (
-    <p className="type-meta text-muted-foreground">
+    <p className="type-meta text-secondary">
       {t("deletion.staysBackups", backupNames(t, staying))}
       {staying.some((b) => b.kind === "volume")
         ? t("common.gap") + t("deletion.resticPassword")
@@ -160,7 +165,7 @@ export function ProjectDeletion({
   const { staying } = backupFates(deletion.backups)
   const [failure, setFailure] = useState<unknown>(undefined)
   const backUpButton = (onClick: () => void) => (
-    <Button variant="outline" size="xs" onClick={onClick}>
+    <Button variant="secondary" onClick={onClick}>
       <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
       {t("deletion.backUpFirst")}
     </Button>
@@ -220,40 +225,59 @@ export function ProjectDeletion({
   const services = [...deletion.services, ...deletion.databases].map((s) => s.name)
   return (
     <div className="flex flex-col gap-4">
-      <Card variant="list">
+      <Card>
         {services.length > 0 ? (
-          <GroupRow
+          <ListRow
+            as="div"
             title={t("deletion.services", services.length)}
-            sub={<span translate="no">{bounded(t, services).text}</span>}
+            description={<span translate="no">{bounded(t, services).text}</span>}
           />
         ) : null}
         {deletion.volumes.length > 0 ? (
-          <GroupRow
+          <ListRow
+            as="div"
             title={t("deletion.volumes", deletion.volumes.length)}
-            sub={volumesText(t, deletion.volumes)}
+            description={volumesText(t, deletion.volumes)}
           />
         ) : null}
-        <GroupRow title={t("deletion.config")} sub={t("deletion.configHint")} />
+        <ListRow as="div" title={t("deletion.config")} description={t("deletion.configHint")} />
         {deletion.toolsPods.length > 0 ? (
-          <GroupRow title={t("deletion.toolsPods")} sub={t("deletion.toolsPodsHint")} />
+          <ListRow
+            as="div"
+            title={t("deletion.toolsPods")}
+            description={t("deletion.toolsPodsHint")}
+          />
         ) : null}
         <RestoreRow project={project} backups={deletion.backups} />
       </Card>
       {unread ? <Problem error={unread.error} /> : null}
       {backups && stores.length > 0 ? (
-        <SettingsGroup title={t("deletion.notBackedUp")}>
-          {stores.map(({ key, name, coverage, action }) => (
-            <GroupRow key={key} title={name} mono>
-              <CoverageState coverage={coverage} />
-              {action}
-            </GroupRow>
-          ))}
-        </SettingsGroup>
+        <Section title={t("deletion.notBackedUp")}>
+          <Card>
+            {stores.map(({ key, name, coverage, action }) => (
+              <ListRow
+                as="div"
+                key={key}
+                title={
+                  <span translate="no" className="type-mono">
+                    {name}
+                  </span>
+                }
+                actions={
+                  <>
+                    <CoverageState coverage={coverage} />
+                    {action}
+                  </>
+                }
+              />
+            ))}
+          </Card>
+        </Section>
       ) : null}
       {failure ? <Problem error={failure} /> : null}
       <BackupAlerts deletion={deletion} />
       <StayingBackups staying={staying} />
-      <p className="type-meta text-muted-foreground">{t("deletion.addedLater")}</p>
+      <p className="type-meta text-secondary">{t("deletion.addedLater")}</p>
     </div>
   )
 }

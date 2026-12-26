@@ -39,7 +39,7 @@ export function StatusSheet({
   const controls = useControls(project, object.id)
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
-      <DialogContent variant="panel">
+      <DialogContent>
         <div className="flex items-center gap-2 border-b px-6 py-3">
           <div className="min-w-0 flex-1 truncate">
             <DialogTitle>
@@ -50,12 +50,7 @@ export function StatusSheet({
           </div>
           <DialogClose
             render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="-mr-1"
-                aria-label={t("common.close")}
-              />
+              <Button variant="ghost" icon className="-mr-1" aria-label={t("common.close")} />
             }
           >
             <XIcon aria-hidden="true" />

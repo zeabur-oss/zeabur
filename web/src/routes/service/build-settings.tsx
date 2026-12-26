@@ -17,8 +17,12 @@ import { imageOptions, envVariables, rightsOf } from "@/model/image-service"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
 import { BuildSwitches } from "@/routes/service/build-switches"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
 /** The source of the service's own Build, Git or a folder; the options and switches of each
@@ -79,8 +83,7 @@ function StopBuilding({ project, service }: { project: string; service: Service 
     <SettingRow label={t("stopBuilding.action")} hint={t("stopBuilding.hint")}>
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="secondary-destructive"
         onClick={() =>
           planner.plan({
             title: t("title.stopBuilding", service.name),
@@ -185,7 +188,6 @@ function BuildOptionsDrawer({
       errors={shown(problems[key], t(`add.problem.${key}`))}
     >
       <Input
-        size="sm"
         mono
         value={options[key]}
         placeholder={placeholder}
@@ -253,37 +255,39 @@ function BuildVariables({
   const toggle = (name: string) =>
     onRemoved(removed.includes(name) ? removed.filter((n) => n !== name) : [...removed, name])
   return (
-    <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{t("add.buildVariables")}</h3>
+    <Section level={3} title={t("add.buildVariables")}>
       {build.env.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("buildOptions.none")}</p>
+        <p className="type-meta text-secondary">{t("buildOptions.none")}</p>
       ) : (
-        <ul className="flex flex-col divide-y divide-v2-border rounded-lg border border-v2-border">
-          {build.env.map(({ name, secretName }) => (
-            <li key={name} className="flex min-w-0 items-center gap-3 px-3 py-2">
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span
-                  className={cn(
-                    "truncate font-mono text-sm",
-                    removed.includes(name) && "text-muted-foreground line-through",
-                  )}
-                  translate="no"
-                >
-                  {name}
-                </span>
-                <span className="truncate type-meta text-muted-foreground">
-                  {secretName
-                    ? t("buildOptions.fromSecret", secretName)
-                    : t("buildOptions.literal")}
-                </span>
-              </div>
-              <Button type="button" variant="ghost" size="xs" onClick={() => toggle(name)}>
-                {removed.includes(name) ? t("vars.undo") : t("buildOptions.remove")}
-              </Button>
-            </li>
-          ))}
-        </ul>
+        <Card>
+          <ul>
+            {build.env.map(({ name, secretName }) => (
+              <ListRow
+                key={name}
+                title={
+                  <span
+                    className={cn(
+                      "truncate font-mono text-sm",
+                      removed.includes(name) && "text-secondary line-through",
+                    )}
+                    translate="no"
+                  >
+                    {name}
+                  </span>
+                }
+                description={
+                  secretName ? t("buildOptions.fromSecret", secretName) : t("buildOptions.literal")
+                }
+                actions={
+                  <Button type="button" variant="ghost" onClick={() => toggle(name)}>
+                    {removed.includes(name) ? t("vars.undo") : t("buildOptions.remove")}
+                  </Button>
+                }
+              />
+            ))}
+          </ul>
+        </Card>
       )}
-    </div>
+    </Section>
   )
 }

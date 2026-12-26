@@ -1,5 +1,7 @@
 // A database's settings on one page: its version, its replicas and what each gets, its disk, the way
 // to its YAML, its name and deletion. The edits wait in one bar and are reviewed together.
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
@@ -20,7 +22,6 @@ import {
   SettingDrawer,
   SettingRow,
   SettingRows,
-  SettingsGroup,
   SettingSwitch,
   useReadOnly,
 } from "@/components/setting-rows"
@@ -148,10 +149,12 @@ export function DatabaseSettings({
             <Disk project={project} database={database} values={value} onChange={change} />
           </ReadOnlySettings>
         )}
-        <SettingsGroup title={t("settings.group.advanced")}>
-          <YamlRow project={project} root={databaseRef(database)} />
-          {unread ? null : <Commands project={project} database={database} />}
-        </SettingsGroup>
+        <Section title={t("settings.group.advanced")}>
+          <Card>
+            <YamlRow project={project} root={databaseRef(database)} />
+            {unread ? null : <Commands project={project} database={database} />}
+          </Card>
+        </Section>
         <NameAndDeletion
           renaming={renaming}
           createdAt={database.createdAt}
@@ -261,16 +264,18 @@ function ManagedByOperator({ project, database }: { project: string; database: D
   const t = useT()
   const operator = operatorName({ module: database.provider, engine: database.engine })
   return (
-    <SettingsGroup title={t("db.managed")}>
-      <SettingRow label={t("db.managedBy", operator)} hint={t("db.managedHint")}>
-        <Link
-          {...objectLink(project, objectKey(databaseAddress(database)), databaseRef(database))}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          {t("db.editYaml")}
-        </Link>
-      </SettingRow>
-    </SettingsGroup>
+    <Section title={t("db.managed")}>
+      <Card>
+        <SettingRow label={t("db.managedBy", operator)} hint={t("db.managedHint")}>
+          <Link
+            {...objectLink(project, objectKey(databaseAddress(database)), databaseRef(database))}
+            className={buttonVariants({ variant: "secondary" })}
+          >
+            {t("db.editYaml")}
+          </Link>
+        </SettingRow>
+      </Card>
+    </Section>
   )
 }
 
@@ -299,29 +304,31 @@ function Version({ project, database }: { project: string; database: Database })
       },
     })
   return (
-    <SettingsGroup title={t("db.field.version")}>
-      <SettingRows id="version">
-        {version ? (
-          <SettingRow
-            label={`${engineName(engine)} ${version}`}
-            hint={patchVersion ? restarts : undefined}
-          >
-            {patchVersion ? (
-              <SettingButton onClick={() => update(patchVersion)}>{label}</SettingButton>
-            ) : null}
-          </SettingRow>
-        ) : null}
-        {automaticUpdates == null ? null : (
-          <SettingSwitch
-            label={automatic}
-            hint={hint}
-            checked={automaticUpdates}
-            onChange={setAutomatic}
-          />
-        )}
-      </SettingRows>
-      {planner.dialog}
-    </SettingsGroup>
+    <Section title={t("db.field.version")}>
+      <Card>
+        <SettingRows id="version">
+          {version ? (
+            <SettingRow
+              label={`${engineName(engine)} ${version}`}
+              hint={patchVersion ? restarts : undefined}
+            >
+              {patchVersion ? (
+                <SettingButton onClick={() => update(patchVersion)}>{label}</SettingButton>
+              ) : null}
+            </SettingRow>
+          ) : null}
+          {automaticUpdates == null ? null : (
+            <SettingSwitch
+              label={automatic}
+              hint={hint}
+              checked={automaticUpdates}
+              onChange={setAutomatic}
+            />
+          )}
+        </SettingRows>
+        {planner.dialog}
+      </Card>
+    </Section>
   )
 }
 
@@ -395,61 +402,62 @@ function Compute({
     : [...offered, database.members].toSorted((a, b) => a - b)
   const single = values.members === 1
   return (
-    <SettingsGroup title={t("settings.group.compute")}>
-      <SettingRows id="compute">
-        <SettingRow
-          label={t("form.replicas")}
-          hint={single ? t("db.singleReplica") : undefined}
-          value={values.members}
-        >
-          <Select
-            size="sm"
-            aria-label={t("form.replicas")}
-            className="w-full sm:w-28"
-            value={String(values.members)}
-            onValueChange={(next) => onChange({ members: Number(next) })}
-            items={choices.map((n) => ({ value: String(n), label: String(n) }))}
+    <Section title={t("settings.group.compute")}>
+      <Card>
+        <SettingRows id="compute">
+          <SettingRow
+            label={t("form.replicas")}
+            hint={single ? t("db.singleReplica") : undefined}
+            value={values.members}
+          >
+            <Select
+              aria-label={t("form.replicas")}
+              className="w-full sm:w-28"
+              value={String(values.members)}
+              onValueChange={(next) => onChange({ members: Number(next) })}
+              items={choices.map((n) => ({ value: String(n), label: String(n) }))}
+            />
+          </SettingRow>
+          <LimitRow
+            limit="memoryLimit"
+            value={values.memoryLimit}
+            hint={t("common.sentences", [
+              t("form.memoryLimitHint"),
+              use && t("db.usesNow", memory(use.memory)),
+            ])}
+            error={problems.memoryLimit}
+            onChange={onChange}
           />
-        </SettingRow>
-        <LimitRow
-          limit="memoryLimit"
-          value={values.memoryLimit}
-          hint={t("common.sentences", [
-            t("form.memoryLimitHint"),
-            use && t("db.usesNow", memory(use.memory)),
-          ])}
-          error={problems.memoryLimit}
-          onChange={onChange}
-        />
-        <LimitRow
-          limit="cpuLimit"
-          value={values.cpuLimit}
-          hint={t("common.sentences", [
-            t("form.cpuLimitHint"),
-            use && t("db.usesNow", millicores(use.cpu * 1000)),
-          ])}
-          error={problems.cpuLimit}
-          onChange={onChange}
-        />
-        <ReservedRow values={values} problems={problems} onChange={onChange} />
-        {/* The Percona Operator takes node affinity only in place of the rule that keeps the
+          <LimitRow
+            limit="cpuLimit"
+            value={values.cpuLimit}
+            hint={t("common.sentences", [
+              t("form.cpuLimitHint"),
+              use && t("db.usesNow", millicores(use.cpu * 1000)),
+            ])}
+            error={problems.cpuLimit}
+            onChange={onChange}
+          />
+          <ReservedRow values={values} problems={problems} onChange={onChange} />
+          {/* The Percona Operator takes node affinity only in place of the rule that keeps the
             members apart. */}
-        {database.engine === "mongodb" ? null : (
-          <ServersRow
-            placed={{ project, resource: databaseAddress(database), name: database.name }}
-            chosen={values.servers?.choice}
-            onChoose={(servers, choice) =>
-              onChange({
-                servers: choice && {
-                  change: serversChange(servers, database.name, choice),
-                  choice,
-                },
-              })
-            }
-          />
-        )}
-      </SettingRows>
-    </SettingsGroup>
+          {database.engine === "mongodb" ? null : (
+            <ServersRow
+              placed={{ project, resource: databaseAddress(database), name: database.name }}
+              chosen={values.servers?.choice}
+              onChoose={(servers, choice) =>
+                onChange({
+                  servers: choice && {
+                    change: serversChange(servers, database.name, choice),
+                    choice,
+                  },
+                })
+              }
+            />
+          )}
+        </SettingRows>
+      </Card>
+    </Section>
   )
 }
 

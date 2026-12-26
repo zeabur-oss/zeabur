@@ -1,3 +1,4 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
 // One API token in one drawer: when it ends and its renewal, its access, and deleting it.
 import { useState } from "react"
 import { toast } from "sonner"
@@ -154,10 +155,9 @@ function Access({
       />
     )
   return (
-    <section className="flex flex-col gap-3 text-sm">
-      <h3 className="font-medium">{t("roles.legend")}</h3>
+    <Section level={3} title={t("roles.legend")}>
       {projects.length > 0 ? <ProjectRoles projects={projects} /> : <p>{t("roles.none")}</p>}
-    </section>
+    </Section>
   )
 }
 
@@ -185,7 +185,7 @@ function Renewal({
       <div className="flex items-center justify-between gap-3">
         <p className="text-pretty text-secondary">{t(renewAbout(token))}</p>
         <GateTip gate={manage}>
-          <Button size="sm" variant={late ? "default" : "outline"} onClick={onRenew}>
+          <Button variant={late ? "default" : "secondary"} onClick={onRenew}>
             {t("apiTokens.renew")}
           </Button>
         </GateTip>
@@ -206,10 +206,10 @@ function Delete({
   const t = useT()
   const [asking, setAsking] = useState(false)
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-v2-border pt-4 text-sm">
+    <div className="flex items-center justify-between gap-3 border-t border-rule pt-4 text-sm">
       <p className="text-pretty text-secondary">{t("apiTokens.plan.revokes")}</p>
       <GateTip gate={manage}>
-        <Button size="sm" variant="secondary-destructive" onClick={() => setAsking(true)}>
+        <Button variant="secondary-destructive" onClick={() => setAsking(true)}>
           {t("apiTokens.delete")}
         </Button>
       </GateTip>

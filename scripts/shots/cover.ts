@@ -22,7 +22,7 @@ test("cover", async ({ page, shot }, info) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=deployments", {
     waitUntil: "networkidle",
   })
-  const list = page.locator("section[aria-labelledby=deployments-title]")
+  const list = page.locator("section[aria-labelledby=deployments]")
   await expect(list).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   const image = (await list.screenshot({ animations: "disabled" })).toString("base64")

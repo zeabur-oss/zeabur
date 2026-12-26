@@ -8,9 +8,9 @@ import type { Service } from "@/model/service"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 /** How loud a fix is: among a cause's other actions, or the one next step of a page. */
-export type ButtonLook = Pick<ComponentProps<typeof Button>, "variant" | "size">
-export const quiet = { variant: "outline", size: "sm" } as const satisfies ButtonLook
-export const nextStep = { variant: "default", size: "default" } as const satisfies ButtonLook
+export type ButtonLook = Pick<ComponentProps<typeof Button>, "variant">
+export const quiet = { variant: "secondary" } as const satisfies ButtonLook
+export const nextStep = { variant: "default" } as const satisfies ButtonLook
 
 /** The change that moves the service to the port its image declares. */
 export const portAsk = (t: Translate, service: Service, fix: Schemas.PortFix): PlanAsk => ({

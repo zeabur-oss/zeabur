@@ -26,7 +26,7 @@ export function ZoneField({
         value={value}
         onValueChange={(zone: string | null) => (zone ? onChange(zone) : undefined)}
       >
-        <ComboboxInput size="sm" translate="no" />
+        <ComboboxInput translate="no" />
         <ComboboxContent>
           <ComboboxEmpty>{t("tasks.noZone")}</ComboboxEmpty>
           <ComboboxList>

@@ -10,19 +10,13 @@ import ShieldCheckIcon from "~icons/ph/shield-check"
 import { toProblem, type Schemas } from "@/api/client"
 import { projectAlertsQuery, serviceVulnerabilitiesQuery } from "@/api/queries"
 import { AlertDrawer, alertKey } from "@/components/alert-details"
-import { Ago } from "@/components/bits"
+import { Ago, Segmented } from "@/components/bits"
 import { EmptyPage } from "@/components/empty-page"
 import { Behavior } from "@/components/findings"
-import {
-  FactValue,
-  OverviewCard,
-  OverviewFact,
-  OverviewFacts,
-  OverviewState,
-} from "@/components/overview-card"
+import { FoldedRows } from "@/components/folded"
 import { LoadingRows } from "@/components/page"
 import { UnreadKinds } from "@/components/refused"
-import { Entry, FoldedRows, Section } from "@/components/section"
+import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { alertsOf, type Alert } from "@/model/alerts"
 import { behaviorHealth, findingsOf, firstOf, healthOf, sourceState } from "@/model/findings"
@@ -31,8 +25,20 @@ import type { Service } from "@/model/service"
 import { missedIn, severityHealth, severityIn } from "@/model/vulnerabilities"
 import type { ServicePlace } from "@/routes/search"
 import { LogsButton, NewVersion } from "@/routes/service/status-card"
+
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import {
+  SummaryCard,
+  SummaryCardMain,
+  SummaryCardStatus,
+  SummaryCardWord,
+  SummaryCardSince,
+  SummaryCardActions,
+} from "@zeabur-oss/design-system/components/summary-card"
 
 type OnTab = (place: ServicePlace) => void
 
@@ -75,35 +81,30 @@ export function FindingsView({
   return (
     <div className="@container flex flex-col gap-6">
       <div className="flex flex-col items-start gap-3">
-        <button
-          type="button"
-          onClick={() => onTab("overview")}
-          className="flex items-center gap-1.5 rounded text-xs font-medium text-secondary hover:text-main"
-        >
-          <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
+        <Button variant="ghost" className="-ms-3" onClick={() => onTab("overview")}>
+          <ArrowLeftIcon aria-hidden="true" />
           {t("tab.overview")}
-        </button>
-        <h2 className="text-lg font-semibold text-main">{t("findings.title")}</h2>
+        </Button>
+        <h2 className="type-heading text-main">{t("findings.title")}</h2>
       </div>
       {stateOf(scan) === "absent" && stateOf(runtime) === "absent" ? (
         <NoChecks />
       ) : (
-        <OverviewCard>
-          <State
-            first={firstOf(findings, vulnerabilities.filter((v) => v.fixedVersion).length)}
-            scan={scan}
-            runtime={runtime}
-            health={healthOf(findings)}
-            actions={{
-              behavior: <LogsButton project={project} onTab={onTab} />,
-              image: <NewVersion project={project} service={service} onTab={onTab} />,
-            }}
-          />
-          <OverviewFacts>
+        <State
+          first={firstOf(findings, vulnerabilities.filter((v) => v.fixedVersion).length)}
+          scan={scan}
+          runtime={runtime}
+          health={healthOf(findings) ?? "idle"}
+          actions={{
+            behavior: <LogsButton project={project} onTab={onTab} />,
+            image: <NewVersion project={project} service={service} onTab={onTab} />,
+          }}
+        >
+          <Facts>
             <Unchecked label={t("findings.images")} source={scan} pending={unscanned} />
             <Unchecked label={t("findings.behavior")} source={runtime} />
-          </OverviewFacts>
-        </OverviewCard>
+          </Facts>
+        </State>
       )}
       {alerts.length > 0 ? <Behaviors alerts={alerts} full={runtime.data?.full} /> : null}
       {secrets.length > 0 ? <Secrets secrets={secrets} several={several} /> : null}
@@ -118,7 +119,7 @@ function NoChecks() {
   const t = useT()
   return (
     <EmptyPage icon={ShieldCheckIcon} title={t("findings.absent")}>
-      <Link to="/cluster/security" className={buttonVariants({ variant: "outline", size: "sm" })}>
+      <Link to="/cluster/security" className={buttonVariants({ variant: "secondary" })}>
         {t("findings.install")}
       </Link>
     </EmptyPage>
@@ -134,42 +135,38 @@ function silence(scan: Scan, runtime: Runtime) {
   return "none"
 }
 
+function stepOf(
+  first: ReturnType<typeof firstOf>,
+  { behavior, image }: { behavior: ReactNode; image: ReactNode },
+) {
+  if (!first || first === "noFix") return null
+  return first === "behavior" ? behavior : image
+}
+
 function State({
   first,
   scan,
   runtime,
-  health = "idle",
+  health,
   actions,
+  children,
 }: {
+  children: ReactNode
   first: ReturnType<typeof firstOf>
   scan: Scan
   runtime: Runtime
-  health: ReturnType<typeof healthOf>
+  health: NonNullable<ReturnType<typeof healthOf>>
   actions: { behavior: ReactNode; image: ReactNode }
 }) {
   const t = useT()
-  if (first)
-    return (
-      <OverviewState
-        health={health}
-        word={t(`findings.first.${first}`)}
-        since={t(`findings.first.${first}.next`)}
-        actions={first === "behavior" ? actions.behavior : first === "noFix" ? null : actions.image}
-      />
-    )
-  return <NoFindings why={silence(scan, runtime)} scannedAt={scan.data?.scannedAt} />
-}
-
-const silenceHealth = { none: "ok", unread: "warn", waiting: "idle", someWaiting: "idle" } as const
-
-function NoFindings({
-  why,
-  scannedAt,
-}: {
-  why: ReturnType<typeof silence>
-  scannedAt?: string | null
-}) {
-  const t = useT()
+  const why = silence(scan, runtime)
+  const scannedAt = scan.data?.scannedAt
+  const silenceHealth = {
+    none: "ok",
+    unread: "warn",
+    waiting: "idle",
+    someWaiting: "idle",
+  } as const
   const about = {
     none: scannedAt ? (
       <>
@@ -181,8 +178,21 @@ function NoFindings({
     someWaiting: t("findings.waiting.why"),
     unread: undefined,
   }
+  const since = first ? t(`findings.first.${first}.next`) : about[why]
+  const action = stepOf(first, actions)
   return (
-    <OverviewState health={silenceHealth[why]} word={t(`findings.${why}`)} since={about[why]} />
+    <SummaryCard aria-label={t("overview.status")} aria-live="polite">
+      <SummaryCardMain>
+        <SummaryCardStatus tone={first ? health : silenceHealth[why]}>
+          <SummaryCardWord>
+            {first ? t(`findings.first.${first}`) : t(`findings.${why}`)}
+          </SummaryCardWord>
+        </SummaryCardStatus>
+        {since ? <SummaryCardSince>{since}</SummaryCardSince> : null}
+        {action ? <SummaryCardActions>{action}</SummaryCardActions> : null}
+      </SummaryCardMain>
+      {children}
+    </SummaryCard>
   )
 }
 
@@ -202,19 +212,17 @@ function Unchecked({
   if (state === "read" && !pending) return null
   const { error, errors = [] } = source.data ?? {}
   return (
-    <OverviewFact label={label}>
-      <FactValue>
-        {state === "absent" ? (
-          t("findings.notInstalled")
-        ) : state === "read" ? (
-          pending
-        ) : source.data ? (
-          <UnreadKinds errors={error ? [error, ...errors] : errors} />
-        ) : (
-          problemText(t, locale, toProblem(source.error)).headline
-        )}
-      </FactValue>
-    </OverviewFact>
+    <Fact label={label}>
+      {state === "absent" ? (
+        t("findings.notInstalled")
+      ) : state === "read" ? (
+        pending
+      ) : source.data ? (
+        <UnreadKinds errors={error ? [error, ...errors] : errors} />
+      ) : (
+        problemText(t, locale, toProblem(source.error)).headline
+      )}
+    </Fact>
   )
 }
 
@@ -223,37 +231,44 @@ function Behaviors({ alerts, full }: { alerts: Alert[]; full?: boolean }) {
   const [opened, setOpened] = useState<Alert>()
   return (
     <Section id="suspicious-behavior" title={t("findings.suspicious")}>
-      <FoldedRows items={alerts} limit={5} keyOf={alertKey}>
-        {(alert) => (
-          <Entry
-            health={behaviorHealth(alert.severity)}
-            title={<Behavior rule={alert.rule} />}
-            action={
-              <Button variant="outline" size="sm" onClick={() => setOpened(alert)}>
-                {t("components.view")}
-              </Button>
-            }
-          >
-            {alert.command ? (
-              <code className="type-mono break-all text-secondary" translate="no">
-                {alert.command}
-              </code>
-            ) : null}
-            <p className="type-meta text-secondary">
-              <Ago iso={alert.happenedAt} />
-              {alert.count > 1 ? t("findings.times", alert.count) : null}
-            </p>
-          </Entry>
-        )}
-      </FoldedRows>
-      {full ? <Note>{t("findings.full")}</Note> : null}
-      {opened ? <AlertDrawer alert={opened} onClose={() => setOpened(undefined)} /> : null}
+      <Card>
+        <FoldedRows items={alerts} limit={5} keyOf={alertKey}>
+          {(alert) => (
+            <ListRow
+              leading={<StatusDot health={behaviorHealth(alert.severity)} />}
+              title={<Behavior rule={alert.rule} />}
+              actions={
+                <Button variant="secondary" onClick={() => setOpened(alert)}>
+                  {t("components.view")}
+                </Button>
+              }
+              description={
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  {alert.command ? (
+                    <code className="type-mono break-all text-secondary" translate="no">
+                      {alert.command}
+                    </code>
+                  ) : null}
+                  <p className="type-meta text-secondary">
+                    <Ago iso={alert.happenedAt} />
+                    {alert.count > 1 ? t("findings.times", alert.count) : null}
+                  </p>
+                </div>
+              }
+            />
+          )}
+        </FoldedRows>
+        {full ? <Note>{t("findings.full")}</Note> : null}
+        {opened ? <AlertDrawer alert={opened} onClose={() => setOpened(undefined)} /> : null}
+      </Card>
     </Section>
   )
 }
 
 const Note = ({ children }: { children: ReactNode }) => (
-  <p className="px-5 py-3 type-meta text-secondary">{children}</p>
+  <CardBody>
+    <div className="type-meta text-secondary">{children}</div>
+  </CardBody>
 )
 
 /** `several`: more than one container of the service has a finding, so each row names its own. */
@@ -261,24 +276,29 @@ function Secrets({ secrets, several }: { secrets: Schemas.TrivySecret[]; several
   const t = useT()
   return (
     <Section id="exposed-secrets" title={t("vuln.secrets")}>
-      <FoldedRows items={secrets} limit={5} keyOf={(s) => `${s.container}/${s.file}/${s.title}`}>
-        {(secret) => (
-          <Entry
-            health={severityHealth[severityIn(secret)]}
-            title={
-              <span lang="en" translate="no">
-                {secret.title}
-              </span>
-            }
-          >
-            <p className="type-mono break-all text-secondary" translate="no">
-              {secret.file}
-            </p>
-            {several ? <Container name={secret.container} /> : null}
-          </Entry>
-        )}
-      </FoldedRows>
-      <Note>{t("findings.secretsRead")}</Note>
+      <Card>
+        <FoldedRows items={secrets} limit={5} keyOf={(s) => `${s.container}/${s.file}/${s.title}`}>
+          {(secret) => (
+            <ListRow
+              leading={<StatusDot health={severityHealth[severityIn(secret)]} />}
+              title={
+                <span lang="en" translate="no">
+                  {secret.title}
+                </span>
+              }
+              description={
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <p className="type-mono break-all text-secondary" translate="no">
+                    {secret.file}
+                  </p>
+                  {several ? <ContainerName name={secret.container} /> : null}
+                </div>
+              }
+            />
+          )}
+        </FoldedRows>
+        <Note>{t("findings.secretsRead")}</Note>
+      </Card>
     </Section>
   )
 }
@@ -298,34 +318,34 @@ function Vulnerabilities({
   const choice = fixable.length > 0 && fixable.length < found.length
   return (
     <Section id="vulnerabilities" title={t("vuln.label")}>
-      {choice ? (
-        <div className="px-5 py-3">
-          <ToggleGroup
-            variant="segmented"
-            aria-label={t("vuln.label")}
-            value={[all ? "all" : "fixable"]}
-            onValueChange={([next]) => setAll(next === "all")}
-          >
-            <ToggleGroupItem value="fixable">
-              {t("findings.fixable", fixable.length)}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="all">{t("findings.all", found.length)}</ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-      ) : null}
-      <FoldedRows
-        items={choice && !all ? fixable : found}
-        limit={20}
-        keyOf={(v) => `${v.container}/${v.id}/${v.package}/${v.installedVersion}`}
-      >
-        {(vulnerability) => <Vulnerability found={vulnerability} several={several} />}
-      </FoldedRows>
-      {scannedAt ? (
-        <Note>
-          {t("vuln.scanned")}
-          <Ago iso={scannedAt} />
-        </Note>
-      ) : null}
+      <Card>
+        {choice ? (
+          <CardBody>
+            <Segmented
+              label={t("vuln.label")}
+              value={all ? "all" : "fixable"}
+              onChange={(next) => setAll(next === "all")}
+              options={[
+                { value: "fixable", label: t("findings.fixable", fixable.length) },
+                { value: "all", label: t("findings.all", found.length) },
+              ]}
+            />
+          </CardBody>
+        ) : null}
+        <FoldedRows
+          items={choice && !all ? fixable : found}
+          limit={20}
+          keyOf={(v) => `${v.container}/${v.id}/${v.package}/${v.installedVersion}`}
+        >
+          {(vulnerability) => <Vulnerability found={vulnerability} several={several} />}
+        </FoldedRows>
+        {scannedAt ? (
+          <Note>
+            {t("vuln.scanned")}
+            <Ago iso={scannedAt} />
+          </Note>
+        ) : null}
+      </Card>
     </Section>
   )
 }
@@ -340,8 +360,8 @@ function Vulnerability({
   const t = useT()
   const severity = severityIn(found)
   return (
-    <Entry
-      health={severityHealth[severity]}
+    <ListRow
+      leading={<StatusDot health={severityHealth[severity]} />}
       title={
         <>
           <span translate="no">{found.package}</span>{" "}
@@ -350,25 +370,28 @@ function Vulnerability({
           </span>
         </>
       }
-      action={<Advisory found={found} />}
-    >
-      <p className="text-secondary">
-        {found.fixedVersion ? (
-          <span className="type-mono break-all" translate="no">
-            <span className="sr-only">
-              {t("vuln.fixed", found.installedVersion, found.fixedVersion)}
-            </span>
-            <span aria-hidden="true">{`${found.installedVersion} → ${found.fixedVersion}`}</span>
-          </span>
-        ) : (
-          t("vuln.unfixed", found.installedVersion)
-        )}
-      </p>
-      <p className="break-words text-secondary" lang="en" translate="no">
-        {found.title}
-      </p>
-      {several ? <Container name={found.container} /> : null}
-    </Entry>
+      actions={<Advisory found={found} />}
+      description={
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-secondary">
+            {found.fixedVersion ? (
+              <span className="type-mono break-all" translate="no">
+                <span className="sr-only">
+                  {t("vuln.fixed", found.installedVersion, found.fixedVersion)}
+                </span>
+                <span aria-hidden="true">{`${found.installedVersion} → ${found.fixedVersion}`}</span>
+              </span>
+            ) : (
+              t("vuln.unfixed", found.installedVersion)
+            )}
+          </p>
+          <p className="break-words text-secondary" lang="en" translate="no">
+            {found.title}
+          </p>
+          {several ? <ContainerName name={found.container} /> : null}
+        </div>
+      }
+    />
   )
 }
 
@@ -385,17 +408,17 @@ function Advisory({ found: { id, link } }: { found: Schemas.TrivyVulnerability }
       href={link}
       target="_blank"
       rel="noreferrer noopener"
-      className="flex items-center gap-1 rounded type-meta text-secondary hover:text-main"
+      className={buttonVariants({ variant: "ghost" })}
       translate="no"
     >
       {id}
-      <ArrowUpRightIcon aria-hidden="true" className="size-3.5" />
+      <ArrowUpRightIcon aria-hidden="true" />
       <span className="sr-only">{t("settings.opensInNewTab")}</span>
     </a>
   )
 }
 
-function Container({ name }: { name: string }) {
+function ContainerName({ name }: { name: string }) {
   const t = useT()
   return <p className="type-meta text-secondary">{t("vuln.container", name)}</p>
 }

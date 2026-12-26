@@ -3,11 +3,11 @@ import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import CaretUpDownIcon from "~icons/ph/caret-up-down"
 import CheckIcon from "~icons/ph/check"
-import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 
 import type { Schemas } from "@/api/client"
 import { projectsQuery } from "@/api/queries"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
+import { SearchInput } from "@/components/search-input"
 import { StatusDot } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -21,10 +21,8 @@ import { loadedValue } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { projectTitle, readable, standing } from "@/model/project"
 
-const triggerClass = "inline-flex shrink-0 items-center justify-center"
-
 const optionClass =
-  "flex w-full items-center gap-2 rounded-lg px-2 text-left outline-none hover:bg-muted focus-visible:bg-muted"
+  "flex w-full items-center gap-2 rounded-lg px-2 text-left outline-none hover:bg-hover focus-visible:bg-hover"
 
 /** A project's worst health; none while it has no services or not all of it was read. */
 function ProjectDot({ project }: { project: Schemas.ProjectSummary }) {
@@ -54,20 +52,23 @@ export function ProjectSwitcher({ current }: { current: string }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        variant="ghost"
-        className={cn(triggerClass, "size-7")}
+        render={<Button icon variant="ghost" />}
         aria-label={t("shell.switchProject")}
         title={t("shell.switchProject")}
       >
-        <CaretUpDownIcon className="size-3.5" aria-hidden="true" />
+        <CaretUpDownIcon aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent className="w-64">
-        <PickerInput value={filter} onChange={setFilter} label={t("shell.findProject")} />
+        <SearchInput
+          value={filter}
+          onChange={(event) => setFilter(event.target.value)}
+          aria-label={t("shell.findProject")}
+        />
         {projects.isPending ? <LoadingProjects /> : null}
         {projects.isLoadingError ? (
           <p role="alert" className="flex items-center gap-2 px-2 pt-2 pb-1">
             <span className="flex-1 text-secondary">{t("shell.projectsUnread")}</span>
-            <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>
+            <Button variant="secondary" onClick={() => void projects.refetch()}>
               {t("common.retry")}
             </Button>
           </p>
@@ -79,7 +80,7 @@ export function ProjectSwitcher({ current }: { current: string }) {
                 to="/projects/$project"
                 params={{ project: p.name }}
                 onClick={() => setOpen(false)}
-                className={cn(optionClass, "h-8")}
+                className={cn(optionClass, "h-control")}
               >
                 <ProjectGlyph icon={p.icon} className="size-3.5" />
                 <span className="truncate" translate="no">
@@ -88,7 +89,7 @@ export function ProjectSwitcher({ current }: { current: string }) {
                 {p.adopted ? (
                   <ProjectDot project={p} />
                 ) : p.system ? null : (
-                  <span className="type-meta text-muted-foreground">{t("projects.notAdded")}</span>
+                  <span className="type-meta text-secondary">{t("projects.notAdded")}</span>
                 )}
                 {p.name === current ? (
                   <CheckIcon className="ml-auto size-3.5" aria-hidden="true" />
@@ -109,32 +110,10 @@ function LoadingProjects() {
     <output className="flex flex-col py-1" aria-live="polite">
       <span className="sr-only">{t("common.loading")}</span>
       {Array.from({ length: 4 }, (_, i) => (
-        <span key={i} className="flex h-8 items-center px-2">
+        <span key={i} className="flex h-control items-center px-2">
           <Skeleton className="h-3 w-28" />
         </span>
       ))}
     </output>
-  )
-}
-
-function PickerInput({
-  value,
-  onChange,
-  label,
-}: {
-  value: string
-  onChange: (value: string) => void
-  label: string
-}) {
-  return (
-    <div className="flex items-center gap-2 border-b px-2 pb-1">
-      <MagnifyingGlassIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-      <input
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-label={label}
-        className="h-8 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-      />
-    </div>
   )
 }

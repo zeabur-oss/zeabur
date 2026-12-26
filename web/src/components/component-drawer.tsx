@@ -1,10 +1,11 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
 // One component in one drawer: what it does and how it is, its settings, and the button that
 // installs, updates or changes it.
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, type Schemas } from "@/api/client"
 import { componentPlanQuery } from "@/api/queries"
@@ -24,7 +25,7 @@ import { ComponentUsers } from "@/components/component-users"
 import { DocsLink } from "@/components/docs-link"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { Entry, Sheet } from "@/components/section"
+
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { dismissInstall, type Install, installOf, installs, startInstall } from "@/lib/installs"
@@ -74,11 +75,16 @@ function Unread({ error, loading }: { error: Error | null; loading: boolean }) {
   if (error) return <Problem error={error} />
   if (loading) return <LoadingRows label={t("common.loading")} rows={3} />
   return (
-    <Sheet>
-      <Entry health="warn" title={t("components.catalogUnreachable")}>
-        <p className="text-pretty text-secondary">{t("components.catalogUnaffected")}</p>
-      </Entry>
-    </Sheet>
+    <Card>
+      <ListRow
+        as="div"
+        leading={<StatusDot health="warn" />}
+        title={t("components.catalogUnreachable")}
+        description={
+          <p className="text-pretty text-secondary">{t("components.catalogUnaffected")}</p>
+        }
+      />
+    </Card>
   )
 }
 
@@ -98,7 +104,6 @@ function Frame({
     <Drawer
       open
       onOpenChange={(open) => (open ? undefined : onClose())}
-      size="md"
       title={title}
       closeLabel={t("common.close")}
       footer={footer}
@@ -269,14 +274,14 @@ function Body({
           href={component.homepage}
           target="_blank"
           rel="noreferrer noopener"
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
+          className={buttonVariants({ variant: "ghost", className: "-ms-3" })}
         >
           {t("components.detail.homepage")}
           <ArrowSquareOutIcon aria-hidden="true" />
           <span className="sr-only">{t("settings.opensInNewTab")}</span>
         </a>
         {install.plan && !install.job?.running ? (
-          <Button variant="ghost" size="sm" onClick={onOther}>
+          <Button variant="ghost" onClick={onOther}>
             {t("components.other")}
           </Button>
         ) : null}
@@ -290,18 +295,21 @@ function InUse({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT()
   if (!securityComponents.includes(id)) return <ComponentUsers id={id} />
   return (
-    <Sheet>
-      <div className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
-        <span className="min-w-0 flex-1 text-main">{t("findings.inTab")}</span>
-        <Link
-          to="/cluster/security"
-          onClick={onClose}
-          className={buttonVariants({ variant: "ghost", size: "sm" })}
-        >
-          {t("components.view")}
-        </Link>
-      </div>
-    </Sheet>
+    <Card>
+      <ListRow
+        as="div"
+        title={t("findings.inTab")}
+        actions={
+          <Link
+            to="/cluster/security"
+            onClick={onClose}
+            className={buttonVariants({ variant: "ghost", className: "-me-3" })}
+          >
+            {t("components.view")}
+          </Link>
+        }
+      />
+    </Card>
   )
 }
 
@@ -409,19 +417,21 @@ function Progress({ job, checked }: { job: Install | undefined; checked: Plan | 
 function Down({ workload }: { workload: Schemas.ObjectReference | undefined }) {
   const t = useT()
   return (
-    <Sheet>
-      <Entry
-        health="fail"
+    <Card>
+      <ListRow
+        as="div"
+        leading={<StatusDot health="fail" />}
         title={t("components.word.down")}
-        action={workload ? <LogsLink workload={workload} /> : null}
-      >
-        {workload ? (
-          <p className="text-secondary">
-            <NotReady workload={workload} />
-          </p>
-        ) : null}
-      </Entry>
-    </Sheet>
+        actions={workload ? <LogsLink workload={workload} /> : null}
+        description={
+          workload ? (
+            <p className="text-secondary">
+              <NotReady workload={workload} />
+            </p>
+          ) : null
+        }
+      />
+    </Card>
   )
 }
 
@@ -452,10 +462,7 @@ function OtherSettings({
     <Frame title={title} onClose={onClose} footer={<OtherFooter onBack={onBack} onApply={apply} />}>
       <OtherInputs fields={plan} values={values} checked={tried || refused} onChange={setValues} />
       <Collapsible>
-        <CollapsibleTrigger variant="disclosure">
-          <CaretRightIcon aria-hidden="true" />
-          {t("components.installSteps")}
-        </CollapsibleTrigger>
+        <CollapsibleTrigger variant="disclosure">{t("components.installSteps")}</CollapsibleTrigger>
         <CollapsibleContent>
           <div className="pt-3">
             <ComponentSteps plan={plan} />
@@ -473,12 +480,10 @@ function OtherFooter({ onBack, onApply }: { onBack: () => void; onApply: () => v
   const t = useT()
   return (
     <>
-      <Button variant="ghost" size="sm" className="mr-auto" onClick={onBack}>
+      <Button variant="ghost" className="mr-auto" onClick={onBack}>
         {t("components.back")}
       </Button>
-      <Button size="sm" onClick={onApply}>
-        {t("components.useSettings")}
-      </Button>
+      <Button onClick={onApply}>{t("components.useSettings")}</Button>
     </>
   )
 }
@@ -527,7 +532,7 @@ function NextStep({ entry, install: { plan, next, submit, checking } }: FooterPr
   const installation = entry.installed?.installation
   const update = installation && updateOf(installation)
   return (
-    <Button size="sm" loading={checking} disabled={checking} onClick={() => submit(plan)}>
+    <Button loading={checking} disabled={checking} onClick={() => submit(plan)}>
       {next === "update" ? t("components.updateTo", update ?? "") : t(labels[next])}
     </Button>
   )
@@ -539,7 +544,7 @@ function RemoveOrNote({ entry, install: { plan }, calm, onRemove }: FooterProps)
   const written = plan?.steps.some((s) => s.state !== "pending")
   if (entry.installed?.installation || written)
     return (
-      <Button variant="secondary-destructive" size="sm" className="mr-auto" onClick={onRemove}>
+      <Button variant="secondary-destructive" className="mr-auto" onClick={onRemove}>
         {t("settings.removeCommand")}
       </Button>
     )

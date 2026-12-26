@@ -49,8 +49,8 @@ export function DownloadTool({ href, name }: { href: string; name: string }) {
   return (
     <Tooltip content={t("files.downloadFile")}>
       <Button
-        variant="muted"
-        size="icon-sm"
+        variant="ghost"
+        icon
         render={<a href={href} download={name} aria-label={t("files.downloadFile")} />}
       >
         <DownloadIcon aria-hidden="true" />
@@ -97,11 +97,11 @@ export function DocumentShell({
         ? createPortal(
             typed ? (
               <>
-                <Button variant="ghost" size="sm" disabled={save.busy} onClick={draft.drop}>
+                <Button variant="ghost" disabled={save.busy} onClick={draft.drop}>
                   {t("plan.cancel")}
                 </Button>
                 {save.button ?? (
-                  <Button size="sm" disabled={save.busy} onClick={() => save.run(original, text)}>
+                  <Button disabled={save.busy} onClick={() => save.run(original, text)}>
                     {save.label}
                   </Button>
                 )}
@@ -112,7 +112,7 @@ export function DocumentShell({
             tools,
           )
         : null}
-      {notice ? <div className="border-b border-main px-4 py-3">{notice}</div> : null}
+      {notice ? <div className="border-b border-rule px-4 py-3">{notice}</div> : null}
       <div className="min-h-0 flex-1 overflow-auto">{children}</div>
       {leaving.status === "blocked" ? (
         <LeaveDialog
@@ -250,7 +250,6 @@ export function PlainDocument({
           href ? (
             <Button
               variant="secondary"
-              size="sm"
               render={<a href={href} download={name} aria-label={t("files.downloadFile")} />}
             >
               <DownloadIcon aria-hidden="true" />

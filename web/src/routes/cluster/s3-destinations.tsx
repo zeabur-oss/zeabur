@@ -1,9 +1,11 @@
+import { EmptyLine } from "@/components/empty-page"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 import WarningIcon from "~icons/ph/warning"
 
-import { type Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import {
   refresh as refreshQuery,
@@ -12,7 +14,7 @@ import {
 } from "@/api/queries"
 import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { FormField } from "@/components/form-field"
-import { GateTip, gateOf } from "@/components/gate"
+import { GateTip, gateOf, useGateReason } from "@/components/gate"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { UnreadList } from "@/components/refused"
 import { useT } from "@/i18n"
@@ -28,8 +30,7 @@ import {
 } from "@/model/s3-destinations"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import { CardBody, CardRow, Card } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
@@ -45,11 +46,18 @@ const refresh = () => {
  * project, so no backup reads them here. New keys go to the copies in the same plan. */
 export function S3DestinationRows() {
   const t = useT()
-  const data = useQuery(s3DestinationsQuery).data
-  const gate = gateOf("changeS3Destinations", data?.canChange, "cluster")
+  const query = useQuery(s3DestinationsQuery)
+  const gate = gateOf("changeS3Destinations", query.data?.canChange, "cluster")
   const [editing, setEditing] = useState<Destination | "new">()
   const [plan, setPlan] = useState<Planned>()
-  if (!data) return null
+  const reason = useGateReason()(gate)
+  if (query.isPending || isUnread(query))
+    return (
+      <li>
+        <EmptyLine>{t(query.isPending ? "common.loading" : "s3d.unread")}</EmptyLine>
+      </li>
+    )
+  const data = query.data
   const unread = unreadError(data.destinations)
   const items = listItems(data.destinations) ?? []
   const review = (planned: Planned) => {
@@ -59,8 +67,10 @@ export function S3DestinationRows() {
   return (
     <>
       {unread ? (
-        <li className="px-4 py-2.5">
-          <UnreadList error={unread} />
+        <li>
+          <CardBody>
+            <UnreadList error={unread} what={t("s3d.what")} />
+          </CardBody>
         </li>
       ) : null}
       {items.map((d) => (
@@ -78,24 +88,57 @@ export function S3DestinationRows() {
           }
         />
       ))}
-      <li id="s3-destinations" className="px-2 py-1.5">
-        <GateTip gate={gate}>
-          <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>
-            <PlusIcon aria-hidden="true" data-icon="inline-start" />
-            {t("s3d.add")}
-          </Button>
-        </GateTip>
-        {editing ? (
-          <DestinationEditor
-            editing={editing === "new" ? undefined : editing}
-            taken={items.map((d) => d.name)}
-            onCancel={() => setEditing(undefined)}
-            onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
-          />
-        ) : null}
-        {plan ? <DestinationsPlan planned={plan} onClose={() => setPlan(undefined)} /> : null}
-      </li>
+      {!unread && reason ? (
+        <li>
+          <EmptyLine>{reason}</EmptyLine>
+        </li>
+      ) : null}
+      {gate.open ? (
+        <DestinationActions
+          editing={editing}
+          setEditing={setEditing}
+          items={items}
+          review={review}
+          plan={plan}
+          onClose={() => setPlan(undefined)}
+        />
+      ) : null}
     </>
+  )
+}
+
+function DestinationActions({
+  editing,
+  setEditing,
+  items,
+  review,
+  plan,
+  onClose,
+}: {
+  editing?: Destination | "new"
+  setEditing: (value: Destination | "new" | undefined) => void
+  items: Destination[]
+  review: (planned: Planned) => void
+  plan?: Planned
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
+    <li id="s3-destinations" className="scroll-mt-6">
+      <Button variant="ghost" onClick={() => setEditing("new")}>
+        <PlusIcon aria-hidden="true" data-icon="inline-start" />
+        {t("s3d.add")}
+      </Button>
+      {editing ? (
+        <DestinationEditor
+          editing={editing === "new" ? undefined : editing}
+          taken={items.map((d) => d.name)}
+          onCancel={() => setEditing(undefined)}
+          onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
+        />
+      ) : null}
+      {plan ? <DestinationsPlan planned={plan} onClose={onClose} /> : null}
+    </li>
   )
 }
 
@@ -103,14 +146,13 @@ export function S3DestinationRows() {
 export function S3Destinations() {
   const t = useT()
   return (
-    <section aria-label={t("s3d.title")} className="flex flex-col gap-3">
-      <SectionHeader title={t("s3d.title")} />
-      <Card variant="list">
-        <ul className="flex flex-col divide-y divide-main">
+    <Section title={t("s3d.title")}>
+      <Card>
+        <ul>
           <S3DestinationRows />
         </ul>
       </Card>
-    </section>
+    </Section>
   )
 }
 
@@ -128,36 +170,32 @@ function DestinationRow({
   const t = useT()
   const where = [destination.bucket, destination.prefix].filter(Boolean).join("/")
   return (
-    <li className="flex min-h-14 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5">
-      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-        <span className="truncate type-body font-medium text-main" translate="no">
-          {destination.name}
-        </span>
-        <span className="type-meta wrap-anywhere text-secondary">
-          {[
-            t("s3d.pick"),
-            where,
-            destination.endpoint,
-            destination.region,
-            destination.caCert ? t("s3d.ownCa") : "",
-          ]
-            .filter(Boolean)
-            .join(t("common.sep"))}
-        </span>
-      </div>
+    <CardRow
+      as="li"
+      label={<span translate="no">{destination.name}</span>}
+      description={[
+        t("s3d.pick"),
+        where,
+        destination.endpoint,
+        destination.region,
+        destination.caCert ? t("s3d.ownCa") : "",
+      ]
+        .filter(Boolean)
+        .join(t("common.sep"))}
+    >
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <GateTip gate={gate}>
-          <Button size="sm" variant="ghost" onClick={onRemove}>
+          <Button variant="secondary-destructive" onClick={onRemove}>
             {t("projectSettings.removeAction")}
           </Button>
         </GateTip>
         <GateTip gate={gate}>
-          <Button size="sm" variant="secondary" onClick={onEdit}>
+          <Button variant="secondary" onClick={onEdit}>
             {t("clusterBackups.edit")}
           </Button>
         </GateTip>
       </div>
-    </li>
+    </CardRow>
   )
 }
 
@@ -215,14 +253,12 @@ function DestinationEditor({
       .map((p) => t(problemText(p)))
   const input = (key: keyof DestinationForm, placeholder?: string) => (
     <Input
-      size="sm"
       mono
       autoFocus={key === (editing ? "endpoint" : "name")}
       value={form[key]}
       placeholder={placeholder}
       autoComplete="off"
       spellCheck={false}
-      disabled={key === "name" && editing !== undefined}
       onChange={(event) => setForm((f) => ({ ...f, [key]: event.target.value }))}
     />
   )
@@ -237,9 +273,11 @@ function DestinationEditor({
       footer={<ReviewFooter onCancel={onCancel} onReview={review} />}
     >
       <ReviewForm onReview={review}>
-        <FormField label={t("vars.name")} errors={errors("name", "taken")}>
-          {input("name", "r2-backups")}
-        </FormField>
+        {editing ? null : (
+          <FormField label={t("vars.name")} errors={errors("name", "taken")}>
+            {input("name", "r2-backups")}
+          </FormField>
+        )}
         {fields.map((f) => (
           <FormField key={f.key} label={t(f.label)} errors={errors(f.problem)}>
             {input(f.key, f.placeholder)}
@@ -250,7 +288,6 @@ function DestinationEditor({
           hint={editing ? t("clusterBackups.keepKeys") : undefined}
         >
           <Input
-            size="sm"
             mono
             type="password"
             value={form.secretAccessKey}
@@ -282,7 +319,6 @@ export function CaField({
     <FormField label={t("s3d.caCert")} hint={hint ?? t("s3d.caCertHint")}>
       <Textarea
         rows={3}
-        size="sm"
         mono
         value={value}
         placeholder="-----BEGIN CERTIFICATE-----"
@@ -340,7 +376,7 @@ function DestinationsPlan({ planned, onClose }: { planned: Planned; onClose: () 
             ))}
           </ul>
           <KeptCopies plan={data} />
-          <p className="type-meta text-muted-foreground">{t("clusterBackups.plan.keysHidden")}</p>
+          <p className="type-meta text-secondary">{t("clusterBackups.plan.keysHidden")}</p>
           <PlanDiffs writes={data.writes} />
         </>
       )}

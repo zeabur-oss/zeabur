@@ -38,14 +38,12 @@ function Computer({
   return (
     <FromComputer project={project} forward={forward}>
       <Step n={2} title={t("connection.fillS3")}>
-        <div className="rounded-lg border border-main">
-          <Credentials
-            project={project}
-            connection={connection}
-            accessKey={accessKey}
-            endpoint={`http://127.0.0.1:${localPort}`}
-          />
-        </div>
+        <Credentials
+          project={project}
+          connection={connection}
+          accessKey={accessKey}
+          endpoint={`http://127.0.0.1:${localPort}`}
+        />
       </Step>
     </FromComputer>
   )

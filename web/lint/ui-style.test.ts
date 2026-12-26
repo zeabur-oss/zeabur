@@ -15,6 +15,8 @@ writeFileSync(
       "ui/no-banned-class": "error",
       "ui/no-kube-heading": "error",
       "ui/no-middle-dot": "error",
+      "ui/no-own-control-height": "error",
+      "ui/no-own-frame": "error",
       "ui/no-translation-key-suffix": "error",
     },
   }),
@@ -134,4 +136,26 @@ describe("ui/no-translation-key-suffix", () => {
     ]`)
     expect(out).not.toContain("translation key")
   })
+})
+
+test.each([
+  ['<button className="flex h-8 px-2" />', true],
+  ['<Link className={cn("flex", tall && "sm:h-10")} />', true],
+  ['(() => { const row = "h-9"; return <a className={row} /> })()', true],
+  ['<button className="h-control" />', false],
+  ['<button className="min-h-9" />', false],
+  ['<div className="h-8" />', false],
+])("ui/no-own-control-height: %s", async (source, refused) => {
+  expect((await lint(`export const x = (${source})`)).includes("no-own-control-height")).toBe(
+    refused,
+  )
+})
+
+test.each([
+  ['<div className="rounded-lg border bg-card p-4" />', true],
+  ['<section className={cn("rounded-lg border border-border", on && "bg-card")} />', true],
+  ['<div className="rounded-lg border border-dashed p-4" />', false],
+  ['<Card className="mt-4" />', false],
+])("ui/no-own-frame: %s", async (source, refused) => {
+  expect((await lint(`export const x = (${source})`)).includes("no-own-frame")).toBe(refused)
 })

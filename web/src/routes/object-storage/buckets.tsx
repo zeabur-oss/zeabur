@@ -1,4 +1,7 @@
 // The buckets of an object store: how much each holds, its files, adding one and deleting one.
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { useState } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import PlusIcon from "~icons/ph/plus"
@@ -7,16 +10,23 @@ import * as zeabur from "@/api/zeabur"
 import { EmptyLine } from "@/components/empty-page"
 import { NameField } from "@/components/form-field"
 import { useGate } from "@/components/gate"
-import { Group, GroupAction, GroupRow } from "@/components/group"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { useDraftPlanner, usePlanStep } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
+import { unreadAsWhole } from "@/lib/status"
 import { useQuantityFormat } from "@/lib/quantity"
 import { bucketProblem, type Bucket, type ObjectStorage } from "@/model/object-storage"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
+
+export const bucketsUnread = (errors: ObjectStorage["errors"]) =>
+  errors?.some(
+    (error) =>
+      error.details?.kind === "Bucket" ||
+      (error.details?.kind === "Seaweed" && unreadAsWhole([error])),
+  )
 
 export function Buckets({
   project,
@@ -40,38 +50,41 @@ export function Buckets({
           : [t(bucket.deletesContents ? "s3.deletesFiles" : "s3.keepsFiles", bucket.s3Name)],
     })
   return (
-    <Group
+    <Section
       id="s3-buckets"
       title={t("s3.buckets")}
       action={
         open ? (
-          <GroupAction onClick={() => setAdding(true)}>
-            <PlusIcon aria-hidden="true" className="size-3.5" />
+          <Button variant="secondary" onClick={() => setAdding(true)}>
+            <PlusIcon aria-hidden="true" />
             {t("s3.newBucket")}
-          </GroupAction>
+          </Button>
         ) : null
       }
     >
-      {store.buckets.length === 0 ? (
-        <EmptyLine>{t("s3.noBuckets")}</EmptyLine>
-      ) : (
-        <ul className="divide-y divide-main">
-          {store.buckets.map((bucket) => (
-            <li key={bucket.name}>
+      <Card>
+        {store.buckets.length === 0 ? (
+          <EmptyLine>
+            {t(bucketsUnread(store.errors) ? "s3.bucketsUnread" : "s3.noBuckets")}
+          </EmptyLine>
+        ) : (
+          <ul>
+            {store.buckets.map((bucket) => (
               <BucketRow
+                key={bucket.name}
                 bucket={bucket}
                 onFiles={() => onFiles(bucket.s3Name)}
                 onDelete={open ? () => remove(bucket) : undefined}
               />
-            </li>
-          ))}
-        </ul>
-      )}
+            ))}
+          </ul>
+        )}
+      </Card>
       {adding ? (
         <NewBucketDrawer project={project} store={store} onClose={() => setAdding(false)} />
       ) : null}
       {planner.dialog}
-    </Group>
+    </Section>
   )
 }
 
@@ -87,42 +100,49 @@ function BucketRow({
 }) {
   const t = useT()
   const { memory } = useQuantityFormat()
-  const { s3Name: name } = bucket
+  const { s3Name: name, usedBytes, objects } = bucket
+  const usage = [
+    usedBytes == null ? undefined : memory(usedBytes),
+    objects == null ? undefined : t("s3.objects", objects),
+  ].filter(Boolean)
   return (
-    <GroupRow
+    <ListRow
       title={<span translate="no">{name}</span>}
-      sub={
-        <>
-          {bucket.usedBytes != null
-            ? t("s3.usage", memory(bucket.usedBytes), bucket.objects ?? 0)
-            : t("s3.noUsage")}
+      description={
+        <div className="flex min-w-0 flex-col gap-0.5">
+          {usage.join(t("common.sep")) || t("s3.noUsage")}
           {bucket.message ? <span className="block wrap-anywhere">{bucket.message}</span> : null}
+        </div>
+      }
+      actions={
+        <>
+          {" "}
+          {bucket.phase && bucket.health !== "ok" ? (
+            <StatusPill health={bucket.health}>{bucket.phase}</StatusPill>
+          ) : null}
+          <Button
+            variant="ghost"
+            className={onDelete ? undefined : "-me-3"}
+            aria-label={`${t("s3.browse")} ${name}`}
+            onClick={onFiles}
+          >
+            {t("s3.browse")}
+          </Button>
+          {onDelete ? (
+            <Menu>
+              <MenuTrigger
+                render={<Button variant="ghost" icon aria-label={t("connect.actionsFor", name)} />}
+              >
+                <DotsThreeIcon aria-hidden="true" />
+              </MenuTrigger>
+              <MenuContent align="end">
+                <MenuItem onClick={onDelete}>{t("s3.deleteBucket", name)}</MenuItem>
+              </MenuContent>
+            </Menu>
+          ) : null}
         </>
       }
-    >
-      {bucket.phase && bucket.health !== "ok" ? (
-        <StatusPill health={bucket.health} size="sm">
-          {bucket.phase}
-        </StatusPill>
-      ) : null}
-      <Button variant="ghost" size="sm" aria-label={`${t("s3.browse")} ${name}`} onClick={onFiles}>
-        {t("s3.browse")}
-      </Button>
-      {onDelete ? (
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button variant="ghost" size="icon-sm" aria-label={t("connect.actionsFor", name)} />
-            }
-          >
-            <DotsThreeIcon aria-hidden="true" />
-          </MenuTrigger>
-          <MenuContent align="end">
-            <MenuItem onClick={onDelete}>{t("s3.deleteBucket", name)}</MenuItem>
-          </MenuContent>
-        </Menu>
-      ) : null}
-    </GroupRow>
+    />
   )
 }
 

@@ -478,10 +478,10 @@ function PendingChanges({
         blocked={draft.blocked}
         actions={
           <>
-            <Button variant="ghost" size="sm" onClick={draft.discard}>
+            <Button variant="ghost" onClick={draft.discard}>
               {t("draft.discard")}
             </Button>
-            <Button size="sm" onClick={onReview} disabled={draft.blocked !== undefined}>
+            <Button onClick={onReview} disabled={draft.blocked !== undefined}>
               {t("draft.review")}
             </Button>
           </>

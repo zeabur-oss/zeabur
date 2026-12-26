@@ -34,7 +34,9 @@ import {
   type Scaling,
 } from "@/model/scaling"
 import type { Service } from "@/model/service"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -300,8 +302,7 @@ function ScalingDrawer({
             ))}
             <Button
               type="button"
-              variant="outline"
-              size="sm"
+              variant="secondary"
               className="self-start"
               onClick={() => set({ hours: [...all, all.at(-1) ?? newHours(value.otherwise)] })}
             >
@@ -323,7 +324,6 @@ function ScalingDrawer({
                 }
               >
                 <Input
-                  size="sm"
                   mono
                   inputMode="numeric"
                   value={value.maximum}
@@ -361,7 +361,6 @@ function HoursFields({
   const problems = hoursProblems(hours)
   const time = (key: "from" | "to") => (
     <Input
-      size="sm"
       type="time"
       required
       value={clock(hours[key])}
@@ -372,38 +371,43 @@ function HoursFields({
     />
   )
   return (
-    <fieldset className="flex flex-col gap-4 rounded-lg border border-v2-border p-4">
-      <div className="flex items-end gap-2">
-        <FormField label={t("scaling.days")} className="flex-1">
-          <Select
-            size="sm"
-            value={hours.days}
-            onValueChange={(days) => onChange({ days })}
-            items={dayChoices.map((value) => ({ value, label: t(`scaling.days.${value}`) }))}
-          />
-        </FormField>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={t("scaling.removeHours", hoursWords(t, hours, ownZone))}
-          onClick={onRemove}
-        >
-          <TrashIcon aria-hidden="true" />
-        </Button>
-      </div>
-      <div className="grid grid-cols-2 items-start gap-4">
-        <FormField label={t("scaling.from")}>{time("from")}</FormField>
-        <FormField
-          label={t(overnight(hours) && !problems.to ? "scaling.toNextDay" : "scaling.to")}
-          errors={problems.to ? [t("scaling.sameTime")] : []}
-        >
-          {time("to")}
-        </FormField>
-      </div>
-      <HoursReplicas hours={hours} most={most} otherwise={otherwise} onChange={onChange} />
-      {ownZone ? <ZoneField value={hours.zone} onChange={(zone) => onChange({ zone })} /> : null}
-    </fieldset>
+    <Card>
+      <CardBody>
+        <fieldset className="flex flex-col gap-4">
+          <div className="flex items-end gap-2">
+            <FormField label={t("scaling.days")} className="flex-1">
+              <Select
+                value={hours.days}
+                onValueChange={(days) => onChange({ days })}
+                items={dayChoices.map((value) => ({ value, label: t(`scaling.days.${value}`) }))}
+              />
+            </FormField>
+            <Button
+              type="button"
+              variant="ghost"
+              icon
+              aria-label={t("scaling.removeHours", hoursWords(t, hours, ownZone))}
+              onClick={onRemove}
+            >
+              <TrashIcon aria-hidden="true" />
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 items-start gap-4">
+            <FormField label={t("scaling.from")}>{time("from")}</FormField>
+            <FormField
+              label={t(overnight(hours) && !problems.to ? "scaling.toNextDay" : "scaling.to")}
+              errors={problems.to ? [t("scaling.sameTime")] : []}
+            >
+              {time("to")}
+            </FormField>
+          </div>
+          <HoursReplicas hours={hours} most={most} otherwise={otherwise} onChange={onChange} />
+          {ownZone ? (
+            <ZoneField value={hours.zone} onChange={(zone) => onChange({ zone })} />
+          ) : null}
+        </fieldset>
+      </CardBody>
+    </Card>
   )
 }
 
@@ -431,7 +435,6 @@ function HoursReplicas({
       errors={problems.replicas ? [t("scaling.badReplicas")] : []}
     >
       <Input
-        size="sm"
         mono
         inputMode="numeric"
         value={hours.replicas}

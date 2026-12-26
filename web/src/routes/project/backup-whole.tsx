@@ -1,10 +1,10 @@
 // What the whole project can come back to, what that does not hold, and who restores it.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 
 import { reading, isStatus, type Schemas } from "@/api/client"
 import { clusterBackupsQuery } from "@/api/queries"
-import { GroupRow } from "@/components/group"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
@@ -12,7 +12,7 @@ import type { DatabaseRow, DiskRow } from "@/model/project-backups"
 import type { Health } from "@/model/service"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import { Section } from "@zeabur-oss/design-system/components/section"
 
 type Data = Schemas.ProjectBackups
 
@@ -28,14 +28,17 @@ export function WholeProject({
   const t = useT()
   const { title, health, sub } = useWhole(project, data, rows)
   return (
-    <section className="flex flex-col gap-3">
-      <SectionHeader title={t("dataBackups.whole")} />
-      <Card variant="list">
-        <GroupRow lead={<StatusDot health={health} className="shrink-0" />} title={title} sub={sub}>
-          <WholeAction cluster={data?.cluster} />
-        </GroupRow>
+    <Section title={t("dataBackups.whole")}>
+      <Card>
+        <ListRow
+          as="div"
+          leading={<StatusDot health={health} className="shrink-0" />}
+          title={title}
+          description={sub}
+          actions={<WholeAction cluster={data?.cluster} />}
+        />
       </Card>
-    </section>
+    </Section>
   )
 }
 
@@ -96,7 +99,7 @@ function WholeAction({ cluster }: { cluster: Data["cluster"] }) {
   if (!may)
     return <span className="max-w-64 type-meta text-secondary">{t("dataBackups.askAdmin")}</span>
   return (
-    <Link to="/cluster/backups" className={buttonVariants({ variant: "outline", size: "sm" })}>
+    <Link to="/cluster/backups" className={buttonVariants({ variant: "secondary" })}>
       {t(restorable ? "dataBackups.restoreProject" : "clusterBackups.project.open")}
     </Link>
   )

@@ -1,4 +1,6 @@
 // A Velero schedule: what it does, and the form that sets it.
+import { Fact, Facts } from "@zeabur-oss/design-system/components/facts"
+import { CardRow, Card } from "@zeabur-oss/design-system/components/card"
 import { useQuery } from "@tanstack/react-query"
 import { useId } from "react"
 
@@ -11,7 +13,6 @@ import type { Gate } from "@/components/gate"
 import { BackupTimeField } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
-import { Fact, Facts, Sheet } from "@/components/section"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { type BackupTime, backupTimeOf, newTime } from "@/lib/backup-time"
@@ -23,7 +24,7 @@ import {
 } from "@/model/cluster-backups"
 import { formBox, useCheckedForm } from "@/routes/cluster/backup-form"
 import { LocationState, LocationProblem } from "@/routes/cluster/backup-location"
-import { FormButtons } from "@/routes/cluster/section"
+import { FormButtons } from "@/routes/cluster/form-parts"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
@@ -52,12 +53,12 @@ export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas
   const t = useT()
   const scope = useScope()
   return (
-    <Sheet>
+    <Card>
       <Facts>
         <Fact label={t("clusterBackups.runs")}>
           <Schedule cron={schedule.cron} />
           {schedule.paused ? (
-            <StatusPill health="idle" size="sm" dot={false}>
+            <StatusPill health="idle" dot={false}>
               {t("backups.paused")}
             </StatusPill>
           ) : null}
@@ -86,7 +87,7 @@ export function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas
           {t(schedule.fsBackup ? "clusterBackups.fsOn" : "clusterBackups.fsOff")}
         </Fact>
       </Facts>
-    </Sheet>
+    </Card>
   )
 }
 
@@ -130,7 +131,7 @@ export function ScheduleEditor({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <ScheduleTime custom={custom} time={form.time} onChange={(time) => set({ time })} />
         <FormField label={t("clusterBackups.keep")} errors={error("keep")}>
-          <NumberInput size="sm" value={form.keepDays} onValue={(keepDays) => set({ keepDays })} />
+          <NumberInput value={form.keepDays} onValue={(keepDays) => set({ keepDays })} />
         </FormField>
       </div>
       <fieldset className="flex flex-col gap-2">
@@ -155,22 +156,30 @@ export function ScheduleEditor({
         {form.scope === "projects" ? (
           <>
             {isUnread(projects) ? <Problem error={projects.error} /> : null}
-            <ul className="max-h-56 divide-y divide-main overflow-y-auto rounded-lg border border-main">
-              {choices.map((name) => (
-                <li key={name} className="flex h-10 min-w-0 items-center gap-2.5 px-3">
-                  <Checkbox
-                    id={`${id}-${name}`}
-                    checked={form.namespaces.includes(name)}
-                    onCheckedChange={(on) => toggle(name, on)}
-                  />
-                  <Label htmlFor={`${id}-${name}`} className="min-w-0 flex-1">
-                    <span className="truncate type-mono" translate="no">
-                      {name}
-                    </span>
-                  </Label>
-                </li>
-              ))}
-            </ul>
+            <Card>
+              <ul className="max-h-56 overflow-y-auto">
+                {choices.map((name) => (
+                  <CardRow
+                    key={name}
+                    as="li"
+                    className="flex-row items-center"
+                    label={
+                      <Label htmlFor={`${id}-${name}`} className="min-w-0 flex-1">
+                        <span className="truncate type-mono" translate="no">
+                          {name}
+                        </span>
+                      </Label>
+                    }
+                  >
+                    <Checkbox
+                      id={`${id}-${name}`}
+                      checked={form.namespaces.includes(name)}
+                      onCheckedChange={(on) => toggle(name, on)}
+                    />
+                  </CardRow>
+                ))}
+              </ul>
+            </Card>
             {error("projects").map((message) => (
               <p key={message} className="type-meta text-destructive">
                 {message}
@@ -200,7 +209,6 @@ function ScheduleTime({
       {custom ? (
         <FormField label={t("clusterBackups.time")}>
           <Select
-            size="sm"
             className="w-full"
             value={time ? "pick" : "custom"}
             onValueChange={(value) => onChange(value === "pick" ? newTime() : undefined)}
@@ -232,14 +240,12 @@ export function ScheduleDestination({
   const t = useT()
   const location = scheduleLocation(data, schedule)
   if (!location && schedule.locationErrors?.length)
-    return (
-      <span className="type-meta text-muted-foreground">{t("clusterBackups.locationUnread")}</span>
-    )
+    return <span className="type-meta text-secondary">{t("clusterBackups.locationUnread")}</span>
   if (!schedule.location)
     return <span className="type-meta text-fail-strong">{t("clusterBackups.noDefault")}</span>
   return (
     <>
-      <span className="type-mono text-foreground" translate="no">
+      <span className="type-mono text-main" translate="no">
         {schedule.location}
       </span>
       {location ? (

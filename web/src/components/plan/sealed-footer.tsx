@@ -26,18 +26,12 @@ export function SealedFooter({
     <div className="flex w-full flex-wrap items-center gap-2">
       {back}
       {ready && left !== undefined && left < COUNTDOWN_FROM_SECONDS ? (
-        <span className="type-meta text-muted-foreground tabular-nums">
+        <span className="type-meta text-secondary tabular-nums">
           {expired ? t("plan.expired") : t("plan.expiresIn", clock(left))}
         </span>
       ) : null}
       <span className="ml-auto">
-        {expired ? (
-          <Button size="sm" onClick={onReplan}>
-            {t("plan.replan")}
-          </Button>
-        ) : (
-          children
-        )}
+        {expired ? <Button onClick={onReplan}>{t("plan.replan")}</Button> : children}
       </span>
     </div>
   )

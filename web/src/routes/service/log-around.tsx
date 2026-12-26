@@ -12,7 +12,7 @@ export function AroundNote({ request }: { request: AroundRequest }) {
   const t = useT()
   const time = useRequestTimes()
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-main px-3 py-2 text-sm">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-rule px-3 py-2 text-sm">
       <div className="min-w-0 flex-1 basis-64 text-secondary">
         <p className="flex gap-2 font-mono text-xs break-all" translate="no">
           <RequestStatus status={request.status} />
@@ -31,7 +31,7 @@ export function AroundNote({ request }: { request: AroundRequest }) {
         from="/projects/$project/services/$kind/$name"
         to="."
         search={(search) => ({ ...search, source: "requests", request: undefined })}
-        className={buttonVariants({ variant: "outline", size: "sm" })}
+        className={buttonVariants({ variant: "secondary" })}
       >
         {t("logs.backToRequests")}
       </Link>
@@ -53,7 +53,6 @@ export function AroundPicker<Run extends string>({
   const time = useRequestTimes()
   return (
     <Select<Run | "around">
-      size="sm"
       value="around"
       onValueChange={(value) => {
         if (value !== "around") onLeave(value)

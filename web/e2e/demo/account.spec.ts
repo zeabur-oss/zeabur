@@ -65,3 +65,30 @@ test("a person with one way to sign in is told so, with the step to add another"
     manageSignInUrl,
   )
 })
+
+test("clearing a search brings back the projects a member can use", async ({ page }) => {
+  await account(page, {
+    clusterAdmin: false,
+    projects: Array.from({ length: 11 }, (_, i) => ({ name: "shop-" + i, role: "viewer" })),
+  })
+  await page.goto("/account")
+  await expect(page).toHaveTitle("Settings – Zeabur")
+  const access = page.getByRole("region", { name: "Projects you can use" })
+  await access.getByRole("searchbox").fill("books")
+  await expect(access).toContainText("No projects match")
+  await access.getByRole("button", { name: "Clear search" }).click()
+  await expect(access.getByText("shop-0", { exact: true })).toBeVisible()
+  for (const [projects, message] of [
+    [undefined, "Couldn't list the projects"],
+    [[], "You can't use any project yet."],
+  ] as const) {
+    await account(page, { clusterAdmin: false, projects: projects && [...projects] })
+    await page.reload()
+    await expect(access).toContainText(message)
+    await expect(access.getByRole("button", { name: "Clear search" })).toBeHidden()
+  }
+  await account(page, { clusterAdmin: true })
+  await page.reload()
+  await expect(access).toContainText("All projects")
+  await expect(access.getByRole("searchbox")).toBeHidden()
+})

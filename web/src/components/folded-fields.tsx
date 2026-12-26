@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -27,10 +26,7 @@ export function FoldedFields({
   if (refused && !open) setOpen(true)
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {label ?? t("add.more")}
-      </CollapsibleTrigger>
+      <CollapsibleTrigger variant="disclosure">{label ?? t("add.more")}</CollapsibleTrigger>
       <CollapsibleContent>
         <div className={cn("flex flex-col", className)}>{children}</div>
       </CollapsibleContent>

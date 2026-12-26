@@ -2,31 +2,34 @@ import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
 import { unreadWhy, type Schemas, shownData } from "@/api/client"
-import { EmptyLine } from "@/components/empty-page"
+import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
-import { LoadingRows } from "@/components/page"
+import { EmptyLine } from "@/components/empty-page"
+import { Explain } from "@/components/explain"
+import { FoldedRows } from "@/components/folded"
 import { GateTip, useHereGate } from "@/components/gate"
+import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { RefusedSome, Unusable } from "@/components/refused"
-import { Explain, FoldedRows } from "@/components/section"
-import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
-import { mergeErrors } from "@/lib/status"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
+import { mergeErrors } from "@/lib/status"
 import { buildsOf, runsOf, type BuildRun } from "@/model/builds"
 import { releasesOf } from "@/model/changes"
 import { historyOf, type BuildOf, type HistoryRow } from "@/model/deployments"
+import { imageParts, isTask, type Health, type Service } from "@/model/service"
 import { writerOf } from "@/routes/project/side"
 import type { ServicePlace } from "@/routes/search"
 import { phaseWord, RunRecord, RunRevision, useRunFacts } from "@/routes/service/build-run"
-import { Row } from "@/routes/service/deployment-row"
-import { useReleaseWords } from "@/routes/service/release-words"
-import { Group } from "@/components/group"
-import { Comparison } from "@/routes/service/release-comparison"
 import { SourceSection, useServiceBuilds } from "@/routes/service/builds"
-import { imageParts, isTask, type Health, type Service } from "@/model/service"
+import { Row } from "@/routes/service/deployment-row"
+import { Comparison } from "@/routes/service/release-comparison"
+import { useReleaseWords } from "@/routes/service/release-words"
+
+import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type Release = Schemas.WorkloadRelease
 type ReleaseEntry = Extract<HistoryRow, { kind: "release" }>
@@ -79,31 +82,35 @@ export function DeploymentsTab({
           onTab={onTab}
         />
       ))}
-      <Group id="deployments" title={t("deployments.title")}>
-        {timeline.data?.truncated ? (
-          <p className="px-4 py-3 text-xs text-secondary">{t("timeline.truncated")}</p>
-        ) : null}
-        <NoReleases
-          error={unreadWhy(releases)}
-          empty={!builds.incomplete && rows.length === 0}
-          kind={service.kind}
-        />
-        <FoldedRows items={rows} limit={SHOWN} keyOf={rowKey}>
-          {(entry) =>
-            entry.kind === "build" ? (
-              <BuildRow project={project} made={entry} newest={isNewest(runs, entry)} />
-            ) : (
-              <ReleaseItem
-                project={project}
-                entry={entry}
-                current={current}
-                managed={service.provenance.tool}
-                onRollback={rollBack}
-              />
-            )
-          }
-        </FoldedRows>
-      </Group>
+      <Section id="deployments" title={t("deployments.title")}>
+        <Card>
+          {timeline.data?.truncated ? (
+            <CardBody>
+              <p className="type-meta text-secondary">{t("timeline.truncated")}</p>
+            </CardBody>
+          ) : null}
+          <NoReleases
+            error={unreadWhy(releases)}
+            empty={!builds.incomplete && rows.length === 0}
+            kind={service.kind}
+          />
+          <FoldedRows items={rows} limit={SHOWN} keyOf={rowKey}>
+            {(entry) =>
+              entry.kind === "build" ? (
+                <BuildRow project={project} made={entry} newest={isNewest(runs, entry)} />
+              ) : (
+                <ReleaseItem
+                  project={project}
+                  entry={entry}
+                  current={current}
+                  managed={service.provenance.tool}
+                  onRollback={rollBack}
+                />
+              )
+            }
+          </FoldedRows>
+        </Card>
+      </Section>
       <UnreadHistory
         error={builds.error ?? unreadWhy(timeline)}
         errors={mergeErrors(builds.errors, historyErrors(timeline.data?.errors))}
@@ -139,9 +146,9 @@ function NoReleases({
   const t = useT()
   if (error)
     return (
-      <div className="px-4 py-3">
+      <CardBody>
         <Problem error={error} />
-      </div>
+      </CardBody>
     )
   if (!empty) return null
   return <EmptyLine>{t(isTask(kind) ? "releases.noneTask" : "releases.none")}</EmptyLine>
@@ -160,6 +167,7 @@ function BuildRow({ project, made, newest }: { project: string; made: BuildOf; n
   const at = run.startedAt ?? run.createdAt
   return (
     <Row
+      listItem
       health={run.health}
       title={
         <>
@@ -193,6 +201,7 @@ function ReleaseItem({
   const { release } = entry.row
   return (
     <Row
+      listItem
       health={release.current ? podsHealth(release) : "idle"}
       title={<ReleaseTitle release={release} />}
       facts={useReleaseFacts(entry)}
@@ -203,7 +212,6 @@ function ReleaseItem({
             {current ? (
               <Button
                 variant="ghost"
-                size="sm"
                 aria-expanded={compared}
                 onClick={() => setCompared(!compared)}
               >
@@ -296,7 +304,7 @@ function RollbackButton({ managed, onClick }: { managed?: string | null; onClick
   const button = (
     <Button
       variant="ghost"
-      size="sm"
+      className="-me-3"
       disabled={!!managed}
       aria-label={t("deployments.rollbackTo")}
       onClick={onClick}

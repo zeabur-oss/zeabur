@@ -49,7 +49,7 @@ export function FolderView({
     if (!takes) return <EmptyPage framed icon={FolderOpenIcon} title={t("files.empty")} />
     return (
       <EmptyPage framed icon={UploadIcon} title={t("files.empty")} text={t("files.dropHere")}>
-        <Button variant="outline" size="sm" onClick={onChooseFiles}>
+        <Button variant="secondary" onClick={onChooseFiles}>
           {t("files.choose")}
         </Button>
       </EmptyPage>

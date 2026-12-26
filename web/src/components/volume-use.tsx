@@ -29,7 +29,7 @@ export function useVolumeFills(
 export function VolumeUseMissing({ reason }: { reason?: MissingReason }) {
   const t = useT()
   if (!reason) return null
-  return <p className="type-meta text-muted-foreground">{t(`volume.state.${reason}`)}</p>
+  return <p className="type-meta text-secondary">{t(`volume.state.${reason}`)}</p>
 }
 
 export function VolumeUse({ fill, className }: { fill: VolumeFill; className?: string }) {
@@ -51,7 +51,6 @@ export function VolumeUse({ fill, className }: { fill: VolumeFill; className?: s
         {fill.replicas > 1 ? t("volume.fullestOf", used, fill.replicas) : used}
       </span>
       <Meter
-        size="sm"
         value={fill.share}
         tone={tone[fill.health]}
         label={`${used}, ${percent(fill.share)}`}

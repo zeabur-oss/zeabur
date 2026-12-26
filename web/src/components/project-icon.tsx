@@ -50,7 +50,5 @@ export function ProjectIcon({
   className?: string
 }) {
   const Glyph = projectGlyphs[icon ?? "folder"]
-  return (
-    <Glyph aria-hidden="true" className={cn("size-4 shrink-0 text-muted-foreground", className)} />
-  )
+  return <Glyph aria-hidden="true" className={cn("size-4 shrink-0 text-secondary", className)} />
 }

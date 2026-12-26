@@ -1,3 +1,4 @@
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
@@ -30,7 +31,7 @@ function PodList({
   const t = useT()
   const logs = useLogsReadable(project)
   if (pods.length === 0)
-    return <p className="px-2 py-1.5 text-xs text-muted-foreground">{t("pod.none")}</p>
+    return <p className="px-2 py-1.5 text-xs text-secondary">{t("pod.none")}</p>
   return (
     <ul className="flex max-h-80 flex-col overflow-y-auto">
       {pods.map((pod) => {
@@ -44,28 +45,29 @@ function PodList({
                 {pod.name}
               </span>
               {pod.name === primary ? (
-                <span className="shrink-0 type-meta text-muted-foreground">{t("pod.primary")}</span>
+                <span className="shrink-0 type-meta text-secondary">{t("pod.primary")}</span>
               ) : null}
               {logs ? (
-                <button
+                <Button
+                  variant="ghost"
                   type="button"
                   onClick={() => onLogs(pod.name)}
-                  className="shrink-0 rounded px-1 text-muted-foreground hit-area hover:bg-muted hover:text-foreground"
+
                   aria-label={t("pod.logsOf", pod.name)}
                 >
                   {t("tab.logs")}
-                </button>
+                </Button>
               ) : null}
               <Link
                 {...podObjectLink(project, pod.name)}
-                className="shrink-0 rounded px-1 text-muted-foreground hit-area hover:bg-muted hover:text-foreground"
+                className={buttonVariants({ variant: "ghost", className: "-me-3" })}
                 aria-label={t("yaml.label", pod.name)}
               >
                 {t("pod.yaml")}
               </Link>
             </span>
-            <span className="flex flex-wrap gap-x-2 pl-3.5 type-meta text-muted-foreground">
-              <span className={health === "ok" ? undefined : "text-foreground"}>{reason}</span>
+            <span className="flex flex-wrap gap-x-2 pl-3.5 type-meta text-secondary">
+              <span className={health === "ok" ? undefined : "text-main"}>{reason}</span>
               {pod.node ? (
                 <span className="font-mono" translate="no">
                   {pod.node}
@@ -106,7 +108,7 @@ export function ReplicaCount({
   return (
     <Popover>
       <PopoverTrigger>
-        <span className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-main transition-colors hover:bg-v2-surface-hover">
+        <span className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-main transition-colors hover:bg-hover">
           <StatusDot health={health} />
           {t("overview.replicasReady", ready, desired)}
           <CaretDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />
@@ -115,7 +117,7 @@ export function ReplicaCount({
       <PopoverContent>
         <PodList project={project} pods={pods} primary={primary} onLogs={onLogs} />
         {children ? (
-          <div className="mt-1 border-t border-v2-border px-2 pt-2 pb-1">{children}</div>
+          <div className="mt-1 border-t border-rule px-2 pt-2 pb-1">{children}</div>
         ) : null}
       </PopoverContent>
     </Popover>

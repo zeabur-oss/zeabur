@@ -209,7 +209,6 @@ function GroupField({
       errors={errors}
     >
       <Select
-        size="sm"
         translate="no"
         value={value}
         onValueChange={onChange}
@@ -247,7 +246,6 @@ function OneKeyFields({ one, errors }: { one: ReturnType<typeof useOneKey>; erro
     <div className="grid gap-4 sm:grid-cols-2">
       <FormField label={t("useShared.key")}>
         <Select
-          size="sm"
           translate="no"
           value={one.key ?? ""}
           onValueChange={one.setKey}
@@ -256,7 +254,6 @@ function OneKeyFields({ one, errors }: { one: ReturnType<typeof useOneKey>; erro
       </FormField>
       <FormField label={t("useShared.variable")} errors={errors}>
         <Input
-          size="sm"
           mono
           value={one.variable}
           autoComplete="off"

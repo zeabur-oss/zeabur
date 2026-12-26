@@ -5,12 +5,15 @@ import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import type { Health } from "@/model/service"
 
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+
 export function Row({
   health,
   title,
   facts,
   aside,
   actions,
+  listItem,
   children,
 }: {
   health?: Health
@@ -20,20 +23,22 @@ export function Row({
   /** After the facts, apart from them. */
   aside?: ReactNode
   actions?: ReactNode
+  listItem?: boolean
   children?: ReactNode
 }) {
   const t = useT()
   const said = facts?.filter(Boolean) ?? []
+  const Item = listItem ? "li" : "div"
   return (
-    <div className="flex min-w-0 flex-col">
-      <div className="flex min-h-14 min-w-0 items-center gap-3 px-4 py-2.5">
-        {health ? <StatusDot health={health} /> : null}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-sm font-medium wrap-anywhere text-main">
-            {title}
-          </span>
-          {said.length > 0 || aside ? (
-            <span className="text-xs wrap-anywhere text-secondary">
+    <Item className="min-w-0">
+      <ListRow
+        as="div"
+        leading={health ? <StatusDot health={health} /> : undefined}
+        title={<span className="flex min-w-0 flex-wrap items-center gap-x-2">{title}</span>}
+        actions={actions}
+        description={
+          said.length > 0 || aside ? (
+            <>
               {said.map((fact, i) => (
                 // oxlint-disable-next-line react/no-array-index-key -- The facts of a row keep their order.
                 <Fragment key={i}>
@@ -42,14 +47,13 @@ export function Row({
                 </Fragment>
               ))}
               {aside}
-            </span>
-          ) : null}
-        </div>
-        {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
-      </div>
+            </>
+          ) : undefined
+        }
+      />
       {children ? (
         <div className="flex min-w-0 flex-col gap-2 px-4 pb-4 empty:hidden sm:pl-9">{children}</div>
       ) : null}
-    </div>
+    </Item>
   )
 }

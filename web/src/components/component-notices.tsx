@@ -1,10 +1,14 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { StatusDot } from "@/components/status"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
 // What a person must know or decide about a component's plan before it goes on.
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { DocsLink } from "@/components/docs-link"
-import { Entry, Sheet } from "@/components/section"
+
 import { YamlBlock } from "@/components/yaml"
 import { useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
@@ -17,7 +21,7 @@ export function LogsLink({ workload }: { workload: Schemas.ObjectReference }) {
   return (
     <Link
       {...serviceLink(workload.namespace ?? "default", workload, { tab: "logs" })}
-      className={buttonVariants({ variant: "outline", size: "sm" })}
+      className={buttonVariants({ variant: "secondary" })}
     >
       {t("components.logs")}
     </Link>
@@ -37,25 +41,29 @@ export function Failures({ plan }: { plan: Schemas.ComponentPlan }) {
   if (steps.length + checks.length === 0) return null
   return (
     <div className="flex flex-col gap-2">
-      <Sheet>
+      <Card>
         {steps.map((step) => (
           <StepFailure key={`${step.component}/${step.release}`} step={step} />
         ))}
         {checks.map((check) => (
-          <Entry
+          <ListRow
+            as="div"
             key={`${check.component}/${check.name}`}
-            health="fail"
+            leading={<StatusDot health="fail" />}
             title={t("components.checkFailed", check.component)}
-          >
-            {check.message ? (
-              <p className="break-words text-secondary" translate="no">
-                {check.message}
-              </p>
-            ) : null}
-            <p className="text-pretty text-secondary">{check.advice}</p>
-          </Entry>
+            description={
+              <div className="flex min-w-0 flex-col gap-0.5">
+                {check.message ? (
+                  <p className="break-words text-secondary" translate="no">
+                    {check.message}
+                  </p>
+                ) : null}
+                <p className="text-pretty text-secondary">{check.advice}</p>
+              </div>
+            }
+          />
         ))}
-      </Sheet>
+      </Card>
       <DocsLink page="cluster/components" anchor={t("components.chart.anchor")}>
         {t("components.chart.help")}
       </DocsLink>
@@ -73,15 +81,25 @@ function StepFailure({ step }: { step: Schemas.ComponentStep }) {
     ) : null
   if (chart?.deployedOutside)
     return (
-      <Entry health="warn" title={t("components.chart.outside")} action={log}>
-        <p className="text-pretty text-secondary">{t("components.chart.outsideNext")}</p>
-      </Entry>
+      <ListRow
+        as="div"
+        leading={<StatusDot health="warn" />}
+        title={t("components.chart.outside")}
+        actions={log}
+        description={
+          <p className="text-pretty text-secondary">{t("components.chart.outsideNext")}</p>
+        }
+      />
     )
   const { title, body } = causeOf(t, step)
   return (
-    <Entry health="fail" title={title} action={log}>
-      {body ? <p className="text-pretty break-words text-secondary">{body}</p> : null}
-    </Entry>
+    <ListRow
+      as="div"
+      leading={<StatusDot health="fail" />}
+      title={title}
+      actions={log}
+      description={body ? <p className="text-pretty break-words text-secondary">{body}</p> : null}
+    />
   )
 }
 
@@ -114,45 +132,49 @@ export function Conflicts({
     conflicts.filter((c) => c.conflict.controller).map((c) => c.conflict.manager),
   )
   return (
-    <section aria-labelledby="component-conflicts" className="flex flex-col gap-2">
-      <h3 id="component-conflicts" className="type-body font-medium text-main">
-        {t("components.conflicts", conflicts.length)}
-      </h3>
-      <Sheet>
+    <Section level={3} id="component-conflicts" title={t("components.conflicts", conflicts.length)}>
+      <Card>
         {conflicts.map(({ write, conflict }) => (
-          <div
+          <ListRow
+            as="div"
             key={`${write.namespace ?? ""}/${write.kind}/${write.name}/${conflict.field}`}
-            className="flex flex-col gap-2 px-5 py-4 type-body"
-          >
-            <p className="type-mono break-all text-main" translate="no">
-              {conflict.field}
-            </p>
-            <p className="type-meta text-secondary">
-              {t("components.conflictOwner", conflict.manager, `${write.kind}/${write.name}`)}
-            </p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {conflict.now ? (
-                <ConflictValue label={t("components.conflictNow")} yaml={conflict.now} />
-              ) : null}
-              {conflict.zeabur ? (
-                <ConflictValue label={t("components.conflictZeabur")} yaml={conflict.zeabur} />
-              ) : null}
-            </div>
-          </div>
+            title={
+              <p className="type-mono break-all text-main" translate="no">
+                {conflict.field}
+              </p>
+            }
+            description={
+              <>
+                <p>
+                  {t("components.conflictOwner", conflict.manager, `${write.kind}/${write.name}`)}
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {conflict.now ? (
+                    <ConflictValue label={t("components.conflictNow")} yaml={conflict.now} />
+                  ) : null}
+                  {conflict.zeabur ? (
+                    <ConflictValue label={t("components.conflictZeabur")} yaml={conflict.zeabur} />
+                  ) : null}
+                </div>
+              </>
+            }
+          />
         ))}
         {controllers.size > 0 ? (
-          <Entry
-            health="warn"
+          <ListRow
+            as="div"
+            leading={<StatusDot health="warn" />}
             title={t("components.conflictController", t("common.list", [...controllers]))}
-          >
-            <p className="text-pretty text-secondary">{t("components.conflictControllerNext")}</p>
-          </Entry>
+            description={
+              <p className="text-pretty text-secondary">{t("components.conflictControllerNext")}</p>
+            }
+          />
         ) : null}
-      </Sheet>
+      </Card>
       {optional ? (
         <p className="type-meta text-secondary">{t("components.conflictOptional")}</p>
       ) : null}
-    </section>
+    </Section>
   )
 }
 
@@ -217,15 +239,19 @@ export function Warnings({
   const t = useT()
   if (warnings.length === 0) return null
   return (
-    <Sheet>
+    <Card>
       {warnings.map((warning) => {
         const { title, body } = warningWords(t, warning, nameOf(warning.component))
         return (
-          <Entry key={`${warning.type}/${warning.component}`} health="warn" title={title}>
-            {body ? <div className="text-pretty text-secondary">{body}</div> : null}
-          </Entry>
+          <ListRow
+            as="div"
+            key={`${warning.type}/${warning.component}`}
+            leading={<StatusDot health="warn" />}
+            title={title}
+            description={body ? <div className="text-pretty text-secondary">{body}</div> : null}
+          />
         )
       })}
-    </Sheet>
+    </Card>
   )
 }

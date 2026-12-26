@@ -1,9 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, type ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, shownData, type Schemas } from "@/api/client"
 import { s3DestinationsQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { UnreadList } from "@/components/refused"
@@ -20,7 +19,13 @@ import {
 import { listItems, unreadError } from "@/lib/status"
 import type { TargetProblem } from "@/model/databases"
 import { dayName } from "@/model/image-updates"
-import { type Destination, fromDestination, manual, type S3Target } from "@/model/s3-destinations"
+import {
+  type Destination,
+  destinationNames,
+  fromDestination,
+  manual,
+  type S3Target,
+} from "@/model/s3-destinations"
 import {
   Collapsible,
   CollapsibleContent,
@@ -49,43 +54,59 @@ export function DestinationPicker({
   blank: boolean
   onPick: (destination: Destination | undefined) => void
 }) {
-  const found = useQuery(s3DestinationsQuery).data
+  const t = useT()
+  const query = useQuery(s3DestinationsQuery)
+  const found = shownData(query)
   const items = listItems(found?.destinations) ?? []
   const usable = found !== undefined && !found.canUseKeys.denied
   const started = useFirstPick(
     usable && blank && value === undefined ? items[0] : undefined,
     onPick,
   )
+  const unread = unreadError(found?.destinations)
+  const notice = isUnread(query) ? (
+    <p className="type-meta text-secondary">{t("s3d.unread")}</p>
+  ) : unread ? (
+    <UnreadList error={unread} what={t("s3d.what")} />
+  ) : null
   if (items.length === 0 && value === undefined)
-    return found ? <NothingToPick found={found} /> : null
+    return notice ?? (found?.canChange.allowed ? <NoDestinations /> : null)
   return (
-    <DestinationSelect
-      value={value}
-      found={found}
-      typed={typed}
-      onValueChange={(name) => {
-        started.current = true
-        onPick(items.find((d) => d.name === name))
-      }}
-    />
+    <>
+      {notice}
+      <DestinationSelect
+        usable={usable}
+        items={items}
+        value={value}
+        found={found}
+        typed={typed}
+        onValueChange={(name) => {
+          started.current = true
+          onPick(items.find((d) => d.name === name))
+        }}
+      />
+    </>
   )
 }
 
 /** The choice itself; a person who may not use the destinations' keys sees why it is closed. */
 function DestinationSelect({
+  usable,
+  items,
   value,
   found,
   typed,
   onValueChange,
 }: {
+  usable: boolean
+  items: Destination[]
   value?: string
   found: Schemas.S3Destinations | undefined
   typed?: string
   onValueChange: (name: string) => void
 }) {
   const t = useT()
-  const usable = found !== undefined && !found.canUseKeys.denied
-  const names = usable ? (listItems(found.destinations) ?? []).map((d) => d.name) : []
+  const names = destinationNames(usable ? items : [], value)
   const copied = value === undefined ? undefined : t("s3d.copied", value)
   return (
     <FormField
@@ -93,8 +114,7 @@ function DestinationSelect({
       hint={found?.canUseKeys.denied ? t("s3d.denied", found.namespace) : copied}
     >
       <Select
-        size="sm"
-        disabled={!usable}
+        disabled={!usable && value === undefined}
         value={value ?? MANUAL}
         onValueChange={onValueChange}
         items={[
@@ -120,23 +140,13 @@ function useFirstPick(
   return started
 }
 
-function NothingToPick({ found }: { found: Schemas.S3Destinations }) {
-  const unread = unreadError(found.destinations)
-  if (unread) return <UnreadList error={unread} />
-  return found.canChange.allowed ? <NoDestinations /> : null
-}
-
 function NoDestinations() {
   const t = useT()
   return (
-    <p className="type-meta text-muted-foreground">
+    <p className="type-meta text-secondary">
       {t("s3d.none")}
       {t("common.gap")}
-      <Link
-        to="/cluster/backups"
-        hash="s3-destinations"
-        className="text-foreground hover:underline"
-      >
+      <Link to="/cluster/backups" hash="s3-destinations" className="text-main hover:underline">
         {t("s3d.add")}
       </Link>
     </p>
@@ -173,10 +183,7 @@ export function S3Fields(props: S3FieldsProps) {
       />
       {known ? (
         <Collapsible>
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("s3d.details")}
-          </CollapsibleTrigger>
+          <CollapsibleTrigger variant="disclosure">{t("s3d.details")}</CollapsibleTrigger>
           <CollapsibleContent>
             <div className="flex flex-col gap-4 pt-3">
               <LocationFields {...props} />
@@ -202,7 +209,6 @@ function LocationFields({
   const t = useT()
   const text = (key: Field, value: string) => (
     <Input
-      size="sm"
       mono
       value={target[key]}
       placeholder={value}
@@ -257,7 +263,6 @@ function KeyFields({
       </FormField>
       <FormField label={t("db.backup.secretKey")}>
         <Input
-          size="sm"
           mono
           type="password"
           value={target.secretKey}
@@ -286,7 +291,6 @@ export function BackupTimeField({
     <>
       <FormField label={t("db.backup.frequency")}>
         <Select
-          size="sm"
           value={value.weekly ? "weekly" : "daily"}
           onValueChange={(often) => set({ weekly: often === "weekly" })}
           items={[
@@ -298,7 +302,6 @@ export function BackupTimeField({
       {value.weekly ? (
         <FormField label={t("imageUpdates.day")}>
           <Select
-            size="sm"
             value={String(local.day)}
             onValueChange={(day) => set({ day: Number(day) })}
             items={[0, 1, 2, 3, 4, 5, 6].map((d) => ({
@@ -313,7 +316,6 @@ export function BackupTimeField({
         hint={t("backupTime.hint", zone, utcWords(t, value), clocksChange())}
       >
         <Input
-          size="sm"
           type="time"
           required
           value={clock(local.minute)}

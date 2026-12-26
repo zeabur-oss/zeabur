@@ -11,9 +11,10 @@ import TerminalWindowIcon from "~icons/ph/terminal-window"
 import type { Schemas } from "@/api/client"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
-import { cn } from "@/lib/utils"
 import { podHealth, podReason, shortPodName, type Pod, type Service } from "@/model/service"
 import { ranges } from "@/model/usage"
+
+import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Menu,
@@ -24,8 +25,8 @@ import {
 } from "@zeabur-oss/design-system/components/menu"
 import {
   Popover,
-  PopoverContent,
   PopoverTrigger,
+  PopoverContent,
 } from "@zeabur-oss/design-system/components/popover"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Toggle } from "@zeabur-oss/design-system/components/toggle"
@@ -60,44 +61,42 @@ export function PodPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        render={<Button variant="outline" size="sm" className="max-w-full justify-start" />}
+        render={<Button variant="secondary" className="max-w-full" />}
         aria-label={t("logs.podOf", pod.name)}
       >
         <StatusDot health={podHealth(pod)} />
         <span className="truncate" translate="no">
           {podName(source, pod)}
         </span>
-        <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
+        <CaretDownIcon aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent className="w-80">
-        <ul className="flex flex-col">
-          {source.pods.map((p) => (
-            <li key={p.name}>
-              <button
-                type="button"
-                onClick={() => {
-                  onPodChange(p.name)
-                  setOpen(false)
-                }}
-                className="flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-xs hover:bg-muted"
-              >
-                <StatusDot health={podHealth(p)} />
-                <span className="truncate font-mono">{p.name}</span>
-                <span
-                  className={cn(
-                    "rounded px-1 type-nano font-medium",
-                    p.ready ? "bg-ok/12 text-ok" : "bg-fail/10 text-fail",
-                  )}
+        <ul>
+          {source.pods.map((p) => {
+            const readiness = p.ready ? t("pod.ready") : (podReason(p) ?? t("pod.notReady"))
+            return (
+              <li key={p.name}>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-start"
+                  onClick={() => {
+                    onPodChange(p.name)
+                    setOpen(false)
+                  }}
                 >
-                  {p.ready ? t("pod.ready") : (podReason(p) ?? t("pod.notReady"))}
-                </span>
-                <span className="ml-auto text-muted-foreground tabular-nums">
-                  {t("pod.restarts", p.restarts)}
-                </span>
-                {p.name === pod.name ? <CheckIcon className="size-3.5" aria-hidden="true" /> : null}
-              </button>
-            </li>
-          ))}
+                  <StatusDot health={podHealth(p)} />
+                  <span className="truncate font-mono" translate="no" title={p.name}>
+                    {p.name}
+                  </span>
+                  <Badge variant={p.ready ? "ok" : "fail"} className="max-w-1/2" title={readiness}>
+                    <span className="truncate">{readiness}</span>
+                  </Badge>
+                  <span className="ml-auto tabular-nums">{t("pod.restarts", p.restarts)}</span>
+                  {p.name === pod.name ? <CheckIcon aria-hidden="true" /> : null}
+                </Button>
+              </li>
+            )
+          })}
         </ul>
       </PopoverContent>
     </Popover>
@@ -118,7 +117,6 @@ export function ContainerPicker({
   if (names.length < 2 || !chosen) return null
   return (
     <Select
-      size="sm"
       value={chosen}
       onValueChange={onChange}
       aria-label={t("logs.container")}
@@ -131,7 +129,7 @@ export function ContainerPicker({
 export function FollowToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   const t = useT()
   return (
-    <Toggle variant="outline" size="sm" pressed={on} onPressedChange={onChange}>
+    <Toggle pressed={on} onPressedChange={onChange}>
       {on ? <BroadcastFillIcon aria-hidden="true" /> : <BroadcastIcon aria-hidden="true" />}
       {t("logs.follow")}
     </Toggle>
@@ -171,15 +169,7 @@ export function RunPicker({
   onChange: (run: Run) => void
 }) {
   const t = useT()
-  return (
-    <Select
-      size="sm"
-      value={run}
-      onValueChange={onChange}
-      aria-label={t("logs.run")}
-      items={runs}
-    />
-  )
+  return <Select value={run} onValueChange={onChange} aria-label={t("logs.run")} items={runs} />
 }
 
 export function LogOptionsMenu({
@@ -209,10 +199,7 @@ export function LogOptionsMenu({
         if (open) setSavable(hasLines())
       }}
     >
-      <MenuTrigger
-        render={<Button variant="outline" size="icon-sm" />}
-        aria-label={t("logs.options")}
-      >
+      <MenuTrigger render={<Button variant="secondary" icon />} aria-label={t("logs.options")}>
         <DotsThreeIcon aria-hidden="true" />
       </MenuTrigger>
       <MenuContent>

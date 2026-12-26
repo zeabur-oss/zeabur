@@ -8,7 +8,7 @@ import { parseAmount, toKube, type Dimension } from "@/lib/amount"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 
-type InputProps = Omit<ComponentProps<typeof Input>, "value" | "onChange" | "size">
+type InputProps = Omit<ComponentProps<typeof Input>, "value" | "onChange">
 
 export function AmountInput({
   value,
@@ -30,7 +30,6 @@ export function AmountInput({
   }, [value, dimension, exact])
   return (
     <Input
-      size="sm"
       mono
       autoComplete="off"
       spellCheck={false}

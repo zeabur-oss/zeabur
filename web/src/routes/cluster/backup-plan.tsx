@@ -78,7 +78,7 @@ function Planned({ writes }: { writes: Schemas.ClusterWrite[] }) {
         line={(w) => t(`clusterBackups.plan.${writeAction(w)}`, writeThing(t, w))}
       />
       {writes.some((w) => w.target.kind === "Secret") ? (
-        <p className="type-meta text-muted-foreground">{t("clusterBackups.plan.keysHidden")}</p>
+        <p className="type-meta text-secondary">{t("clusterBackups.plan.keysHidden")}</p>
       ) : null}
       {writes.length > 0 ? <PlanDiffs writes={writes} /> : null}
     </>

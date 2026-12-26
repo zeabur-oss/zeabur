@@ -1,5 +1,11 @@
 // Backups and restores as one history, newest first. A backup's row holds its contents, its
 // download and a restore from it.
+import { CollapsibleTrigger, Collapsible } from "@zeabur-oss/design-system/components/collapsible"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Fact, Facts } from "@zeabur-oss/design-system/components/facts"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { StatusDot } from "@/components/status"
 import { useState } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
 
@@ -7,10 +13,8 @@ import type { Schemas } from "@/api/client"
 import { EmptyLine } from "@/components/empty-page"
 import { ObjectName } from "@/components/backups"
 import type { Gate } from "@/components/gate"
-import { ListRow } from "@/components/list-row"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { UnreadList } from "@/components/refused"
-import { Fact, Facts, Sheet } from "@/components/section"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDate, formatDayTime, capitalized } from "@/lib/format"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -18,7 +22,6 @@ import { reasonOf, unreadError } from "@/lib/status"
 import { historyOf, type HistoryEntry } from "@/model/cluster-backup-page"
 import { backupDownloadUrl, outcomeHealth } from "@/model/cluster-backups"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Container } from "@zeabur-oss/design-system/components/container"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import type { Tone } from "@zeabur-oss/design-system/variants/tone"
 
@@ -82,20 +85,20 @@ export function History({
   const entries = historyOf(data)
   const unread = [unreadError(data.backups), unreadError(data.restores)].filter((e) => !!e)
   return (
-    <section aria-label={t("clusterBackups.history.title")} className="flex flex-col gap-2">
+    <Section title={t("clusterBackups.history.title")}>
       {unread.map((error) => (
         <UnreadList key={error.message} error={error} />
       ))}
       {entries.length === 0 && unread.length > 0 ? null : (
-        <Container title={t("clusterBackups.history.title")} variant="list">
-          <ul className="flex flex-col divide-y divide-main">
+        <Card>
+          <ul>
             {entries.length === 0 ? (
               <li>
                 <EmptyLine>{t("clusterBackups.none")}</EmptyLine>
               </li>
             ) : null}
             {(all ? entries : entries.slice(0, SHOWN)).map((entry) => (
-              <Entry
+              <HistoryRow
                 key={keyOf(entry)}
                 entry={entry}
                 source={
@@ -108,17 +111,17 @@ export function History({
             ))}
           </ul>
           {all || entries.length <= SHOWN ? null : (
-            <div className="border-t border-main px-2 py-1.5">
-              <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
+            <Collapsible onOpenChange={setAll}>
+              <CollapsibleTrigger variant="row">
                 {t("clusterBackups.history.more")}
-              </Button>
-            </div>
+              </CollapsibleTrigger>
+            </Collapsible>
           )}
-        </Container>
+        </Card>
       )}
       {all ? <Older entries={entries} total={data.totalBackups ?? 0} /> : null}
       {opened ? <Details entry={opened} onClose={() => setOpened(undefined)} /> : null}
-    </section>
+    </Section>
   )
 }
 
@@ -145,7 +148,7 @@ function toneOf(entry: HistoryEntry): Tone {
   return entry.restore.outcome === "failed" ? "fail" : "idle"
 }
 
-function Entry({
+function HistoryRow({
   entry,
   gate,
   onOpen,
@@ -168,18 +171,21 @@ function Entry({
     entry.type === "restore" ? (source ? formatDayTime(source, locale) : entry.restore.backup) : ""
   return (
     <ListRow
-      tone={toneOf(entry)}
+      leading={<StatusDot health={toneOf(entry)} />}
       title={title}
-      sub={entry.type === "backup" ? words(entry.backup) : restoreWords(t, entry.restore, from)}
-    >
-      <EntryMenu
-        title={title}
-        backup={stored ? name : undefined}
-        gate={gate}
-        onOpen={onOpen}
-        onRestore={onRestore}
-      />
-    </ListRow>
+      description={
+        entry.type === "backup" ? words(entry.backup) : restoreWords(t, entry.restore, from)
+      }
+      actions={
+        <EntryMenu
+          title={title}
+          backup={stored ? name : undefined}
+          gate={gate}
+          onOpen={onOpen}
+          onRestore={onRestore}
+        />
+      }
+    />
   )
 }
 
@@ -202,11 +208,7 @@ function EntryMenu({
     <Menu>
       <MenuTrigger
         render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={t("clusterBackups.history.menu", title)}
-          />
+          <Button variant="ghost" icon aria-label={t("clusterBackups.history.menu", title)} />
         }
       >
         <DotsThreeIcon aria-hidden="true" />
@@ -218,9 +220,11 @@ function EntryMenu({
             <MenuItem render={<a href={backupDownloadUrl(backup)} download />}>
               {t("clusterBackups.download")}
             </MenuItem>
-            <MenuItem disabled={!gate.open} onClick={() => onRestore(backup)}>
-              {t("clusterBackups.history.restore")}
-            </MenuItem>
+            {gate.open ? (
+              <MenuItem onClick={() => onRestore(backup)}>
+                {t("clusterBackups.history.restore")}
+              </MenuItem>
+            ) : null}
           </>
         ) : null}
       </MenuContent>
@@ -236,7 +240,7 @@ function Details({ entry, onClose }: { entry: HistoryEntry; onClose: () => void 
   return (
     <FormDrawer onClose={onClose} title={t("clusterBackups.history.details")} footer={undefined}>
       <div className="flex flex-col gap-3">
-        <Sheet>
+        <Card>
           <Facts>
             <Fact label={t("clusterBackups.table.name")}>
               <span className="min-w-0 truncate type-mono" translate="no">
@@ -249,7 +253,7 @@ function Details({ entry, onClose }: { entry: HistoryEntry; onClose: () => void 
               <RestoreFacts restore={entry.restore} />
             )}
           </Facts>
-        </Sheet>
+        </Card>
         <Original entry={entry} />
       </div>
     </FormDrawer>

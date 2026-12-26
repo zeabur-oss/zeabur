@@ -76,7 +76,7 @@ export function LogView({
 
   return (
     <>
-      <div className="flex flex-col gap-2 border-b border-main px-3 py-2">
+      <div className="flex flex-col gap-2 px-3 py-2">
         <Levels lines={matching} level={level} onLevel={onLevel} />
         <Chart lines={lines} matching={matching} />
       </div>
@@ -92,12 +92,12 @@ export function LogView({
           during={during}
         />
       )}
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 border-t border-main px-3 py-1 text-xs text-secondary tabular-nums">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 px-3 py-1 text-xs text-secondary tabular-nums">
         <span>{t("logs.count", shown.length)}</span>
         {filter.trim() ? <span>{t("logs.of", lines.length)}</span> : null}
         <span className="ml-auto flex items-center gap-1">
           {stick || shown.length === 0 ? null : (
-            <Button variant="outline" size="xs" onClick={() => setStick(true)}>
+            <Button variant="secondary" onClick={() => setStick(true)}>
               <ArrowDownIcon aria-hidden="true" data-icon="inline-start" />
               {t("logs.jump")}
             </Button>
@@ -259,7 +259,7 @@ function Lines({
               className={cn(
                 "absolute top-0 left-0 flex min-w-full translate-y-(--start) gap-3 pr-4 hover:bg-hover",
                 wrap ? "w-full whitespace-pre-wrap break-all" : "w-max whitespace-pre",
-                during && (marked(line) ? "bg-muted" : "text-muted-foreground"),
+                during && (marked(line) ? "bg-muted" : "text-secondary"),
                 line.severity === "error" && "bg-fail/[0.04]",
               )}
               style={{ "--start": `${item.start}px` }}
@@ -281,12 +281,10 @@ function LineText({ line, clock }: { line: Line; clock?: Intl.DateTimeFormat }) 
         aria-hidden="true"
       />
       {clock && line.time !== undefined ? (
-        <span className="shrink-0 text-muted-foreground select-none">
-          {clock.format(line.time)}
-        </span>
+        <span className="shrink-0 text-secondary select-none">{clock.format(line.time)}</span>
       ) : null}
       {line.source ? (
-        <span className="shrink-0 text-muted-foreground select-none" translate="no">
+        <span className="shrink-0 text-secondary select-none" translate="no">
           {line.source}
         </span>
       ) : null}

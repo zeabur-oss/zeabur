@@ -15,9 +15,9 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 
 const row =
-  "flex h-8 w-full min-w-0 items-center gap-2 rounded-md text-left text-sm transition-colors"
-const chosen = "bg-v2-surface-hover font-medium text-main"
-const quiet = "text-secondary hover:bg-v2-surface-hover hover:text-main"
+  "flex h-control w-full min-w-0 items-center gap-2 rounded-md text-left text-sm transition-colors"
+const chosen = "bg-muted font-medium text-main"
+const quiet = "text-secondary hover:bg-hover hover:text-main"
 const heading = "px-2 pt-1 pb-1.5 text-xs font-medium text-tertiary"
 
 export function Sidebar({
@@ -38,7 +38,7 @@ export function Sidebar({
   return (
     <nav
       aria-label={title}
-      className="hidden w-56 shrink-0 flex-col gap-3 overflow-y-auto border-r border-main bg-muted/30 p-2 @2xl:flex"
+      className="hidden w-56 shrink-0 flex-col gap-3 overflow-y-auto border-r border-rule bg-muted/30 p-2 @2xl:flex"
     >
       {picker}
       <div>
@@ -97,7 +97,7 @@ export function PlacesMenu({
         render={
           <Button
             variant="ghost"
-            size={named ? "sm" : "icon-sm"}
+            icon={!named}
             aria-label={named && current ? `${title} ${current.name}` : title}
           />
         }
@@ -168,18 +168,20 @@ function Branches({ folder, depth, ...props }: TreeProps & { folder: string; dep
 function Caret({ name, open, onClick }: { name: string; open: boolean; onClick: () => void }) {
   const t = useT()
   return (
-    <button
+    <Button
+      variant="ghost"
+      icon
       type="button"
       aria-label={t(open ? "files.collapse" : "files.expand", name)}
       aria-expanded={open}
       onClick={onClick}
-      className="-mr-2 flex size-6 shrink-0 items-center justify-center text-tertiary hover:text-main"
+      className="-mr-2"
     >
       <CaretRightIcon
         aria-hidden="true"
-        className={cn("size-3 motion-safe:transition-transform", open && "rotate-90")}
+        className={cn("motion-safe:transition-transform", open && "rotate-90")}
       />
-    </button>
+    </Button>
   )
 }
 

@@ -1,3 +1,4 @@
+import { IconBox } from "@zeabur-oss/design-system/components/icon-box"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -11,7 +12,7 @@ import { FormField } from "@/components/form-field"
 import { useT } from "@/i18n"
 import { Anchor, mayChange, SaveDrawer, useUnread } from "@/routes/cluster/setting-row"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
+import { CardRow, Card } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
 
 /** The name everyone sees, and the drawer that changes it. */
@@ -24,36 +25,37 @@ export function ClusterName() {
   const setting = query.data
   if (!cluster) return null
   const editable = setting && !unread && mayChange(setting)
+  const hint =
+    setting &&
+    (!setting.storedIn
+      ? t("clusterSettings.local")
+      : t(editable ? "clusterSettings.name.seen" : "clusterSettings.readOnly"))
   return (
     <Anchor id="settings-cluster-name">
-      <Card variant="list">
-        <div className="flex items-center gap-4 p-4">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-main">
-            <StackIcon aria-hidden="true" className="size-5 text-secondary" />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-base font-semibold wrap-anywhere text-main" translate="no">
-              {cluster.name}
+      <Card>
+        <CardRow
+          label={
+            <span className="flex items-center gap-3">
+              <IconBox>
+                <StackIcon />
+              </IconBox>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span translate="no">{cluster.name}</span>
+                <span className="font-normal text-secondary">{unread ?? hint}</span>
+              </span>
             </span>
-            <span className="text-xs text-secondary">
-              {editable
-                ? t("clusterSettings.name.seen")
-                : setting && !setting.storedIn
-                  ? t("clusterSettings.local")
-                  : t("clusterSettings.readOnly")}
-            </span>
-          </div>
+          }
+        >
           {editable ? (
             <Button
-              variant="outline"
-              size="sm"
+              variant="secondary"
               aria-label={t("projectSettings.editOf", t("settings.clusterName"))}
               onClick={() => setOpen(true)}
             >
               {t("projectSettings.edit")}
             </Button>
           ) : null}
-        </div>
+        </CardRow>
         {open && setting ? (
           <NameDrawer setting={setting} name={cluster.name} onClose={() => setOpen(false)} />
         ) : null}

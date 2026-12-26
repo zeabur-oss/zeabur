@@ -40,7 +40,7 @@ import { Switch } from "@zeabur-oss/design-system/components/switch"
 export type BuiltForm = BuiltService & Pick<GitService, "directory" | "dockerfile">
 
 export const Note = ({ children }: { children: ReactNode }) => (
-  <p className="type-meta text-muted-foreground">{children}</p>
+  <p className="type-meta text-secondary">{children}</p>
 )
 
 export type Shown = (problem: unknown, text: () => string) => string[]
@@ -219,7 +219,6 @@ export function ServiceNameField({ built, problems, check }: FieldsProps) {
       errors={check.shown(problems.name, () => t(`add.problem.name.${problems.name ?? "empty"}`))}
     >
       <TrimmedInput
-        size="sm"
         mono
         value={built.name}
         autoComplete="off"
@@ -252,7 +251,6 @@ function MethodField({ built, source }: { built: BuiltFormState; source: "git" |
       }
     >
       <Select
-        size="sm"
         className="w-full"
         value={automatic ? "auto" : method}
         onValueChange={(next) => built.chooseMethod(next as BuildMethod | "auto")}
@@ -286,7 +284,6 @@ export function PortField({
     <FormField label={t("add.field.port")} hint={hint} errors={error}>
       <Input
         ref={field}
-        size="sm"
         mono
         inputMode="numeric"
         value={value}
@@ -313,7 +310,7 @@ export function Toggle({
   const id = useId()
   return (
     <div className="flex items-center gap-2">
-      <Switch id={id} size="sm" checked={checked} onCheckedChange={onChange} />
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
       <Label htmlFor={id}>{label}</Label>
     </div>
   )
@@ -534,7 +531,6 @@ export function PathFields({
         )}
       >
         <Input
-          size="sm"
           mono
           value={form.directory}
           placeholder="apps/web"
@@ -552,7 +548,6 @@ export function PathFields({
           )}
         >
           <Input
-            size="sm"
             mono
             value={form.dockerfile}
             placeholder="Dockerfile"

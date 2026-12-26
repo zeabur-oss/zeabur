@@ -1,3 +1,6 @@
+import { tableHeadVariants, tableHeaderVariants } from "@zeabur-oss/design-system/variants/table"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { FoldedRows } from "@/components/folded"
 import { useState } from "react"
 import KeyIcon from "~icons/ph/key"
 
@@ -10,7 +13,6 @@ import { CreateTokenDrawer } from "@/components/members/token-create"
 import { TokenDrawer } from "@/components/members/token-drawer"
 import { TokenRow } from "@/components/members/token-row"
 import { UnreadList } from "@/components/refused"
-import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { listItems, unreadError } from "@/lib/status"
 import { sortTokens, type ApiToken } from "@/model/api-tokens"
@@ -29,7 +31,7 @@ export function ApiTokensPage() {
       action={(data) =>
         data.projectRoles ? (
           <GateTip gate={gateOf("changeApiTokens", data.canManageTokens, "cluster")}>
-            <Button size="sm" onClick={() => setOpen("new")}>
+            <Button onClick={() => setOpen("new")}>
               <KeyIcon aria-hidden="true" data-icon="inline-start" />
               {t("apiTokens.create")}
             </Button>
@@ -93,23 +95,31 @@ function TokenList({
       ) : tokens.length === 0 ? (
         <EmptyPage icon={KeyIcon} title={t("apiTokens.none")} />
       ) : (
-        <Sheet>
-          <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
+        <Card>
+          <div
+            className={tableHeaderVariants({
+              className: tableHeadVariants({
+                className: "hidden items-center gap-x-4 md:grid md:grid-cols-person",
+              }),
+            })}
+          >
             <span>{t("apiTokens.name")}</span>
             <span>{t("members.column.rights")}</span>
             <span>{t("apiTokens.column.expiry")}</span>
-          </ColumnNames>
+          </div>
           <FoldedRows items={tokens} limit={TOKENS_SHOWN} keyOf={(token) => token.name}>
             {(token) => (
-              <TokenRow
-                token={token}
-                rights={rights({ role: "member", projects: token.projects })}
-                manage={manage}
-                onOpen={() => onOpen(token)}
-              />
+              <li>
+                <TokenRow
+                  token={token}
+                  rights={rights({ role: "member", projects: token.projects })}
+                  manage={manage}
+                  onOpen={() => onOpen(token)}
+                />
+              </li>
             )}
           </FoldedRows>
-        </Sheet>
+        </Card>
       )}
     </section>
   )

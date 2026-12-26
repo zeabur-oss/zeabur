@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { isUnread, type Schemas } from "@/api/client"
 import { placementQuery } from "@/api/queries"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
@@ -28,12 +29,7 @@ export function OtherResources({
   const query = useQuery(placementQuery(project))
   const placement = query.data
   const retry = (
-    <Button
-      size="sm"
-      variant="outline"
-      disabled={query.isFetching}
-      onClick={() => void query.refetch()}
-    >
+    <Button variant="secondary" disabled={query.isFetching} onClick={() => void query.refetch()}>
       {t("common.retry")}
     </Button>
   )
@@ -70,7 +66,7 @@ export function OtherResources({
         <h2 id="other-resources" className="text-sm font-medium">
           {t("objects.other.title")}
         </h2>
-        <p className="type-meta text-muted-foreground">{t("objects.other.description")}</p>
+        <p className="type-meta text-secondary">{t("objects.other.description")}</p>
       </div>
       {warning}
       <div className="flex flex-col gap-3">
@@ -127,18 +123,18 @@ function KindTable({
   const version = group.apiVersion.split("/").at(-1) ?? group.apiVersion
   const headings = columns?.map((c) => c.name) ?? ["Name"]
   return (
-    <div className="overflow-x-auto rounded-xl border border-v2-border bg-card">
+    <Card className="overflow-x-auto">
       <table className="w-full text-sm">
         <caption className="border-b bg-muted/30 px-4 py-2 text-left font-medium">
           <span translate={plain === group.kind ? "no" : undefined}>{plain}</span>
           {plain === group.kind ? null : (
-            <span className="ml-2 type-meta text-muted-foreground" translate="no">
+            <span className="ml-2 type-meta text-secondary" translate="no">
               {group.kind}
             </span>
           )}
         </caption>
         <thead>
-          <tr className="border-b text-left type-meta text-muted-foreground">
+          <tr className="border-b text-left type-meta text-secondary">
             <th scope="col" className="w-6 py-1.5 pl-4">
               <span className="sr-only">{t("objects.other.state")}</span>
             </th>
@@ -183,7 +179,7 @@ function KindTable({
                     className={
                       index === 0
                         ? "max-w-64 truncate px-3 py-2 font-mono text-xs"
-                        : "px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
+                        : "px-3 py-2 whitespace-nowrap text-secondary tabular-nums"
                     }
                     translate="no"
                   >
@@ -208,6 +204,6 @@ function KindTable({
           })}
         </tbody>
       </table>
-    </div>
+    </Card>
   )
 }

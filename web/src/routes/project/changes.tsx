@@ -1,3 +1,5 @@
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, type LinkProps } from "@tanstack/react-router"
 import { useMemo } from "react"
@@ -72,12 +74,11 @@ export function ChangesPage() {
       .toSorted((a, b) => a.label.localeCompare(b.label)),
   ]
   return (
-    <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+    <PageColumn width="content" className="my-6 md:my-8">
       <PageHeader
         title={t("project.entry.changes")}
         actions={
           <Select
-            size="sm"
             aria-label={t("projectChanges.service")}
             value={service ?? ""}
             onValueChange={choose}
@@ -154,10 +155,9 @@ function Days({
     }).format(new Date(day))
   }
   return daysOf(entries, Date.now(), timeZone).map(({ day, ago, items }) => (
-    <section key={day} aria-label={nameOf(day, ago)} className="flex flex-col gap-3">
-      <h2 className="type-body font-medium text-main">{nameOf(day, ago)}</h2>
-      <Card variant="list">
-        <ul className="divide-y divide-v2-border">
+    <Section key={day} title={nameOf(day, ago)}>
+      <Card>
+        <ul>
           {items.map((entry, i) => (
             // oxlint-disable-next-line react/no-array-index-key -- Two writes can have one time.
             <li key={`${entry.at}/${workloadKey(entry.workload)}/${i}`}>
@@ -174,7 +174,7 @@ function Days({
           ))}
         </ul>
       </Card>
-    </section>
+    </Section>
   ))
 }
 
@@ -183,7 +183,8 @@ function Change({ entry, changed }: { entry: Entry; changed: Changed }) {
   const write = useSentence()
   const { locale } = useI18n()
   const time = new Intl.DateTimeFormat(locale, {
-    hour: "numeric",
+    hour: "2-digit",
+    hourCycle: "h23",
     minute: "2-digit",
     timeZone: shownZone(),
   }).format(new Date(entry.at))
@@ -209,11 +210,11 @@ function Change({ entry, changed }: { entry: Entry; changed: Changed }) {
       actions={
         <Link
           {...changed.link}
-          className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
           aria-label={t("projectChanges.viewOf", changed.title)}
+          className={buttonVariants({ variant: "ghost", className: "-me-3" })}
         >
           {t("projectChanges.view")}
-          <CaretRightIcon className="size-3.5" aria-hidden="true" />
+          <CaretRightIcon aria-hidden="true" />
         </Link>
       }
     />

@@ -1,3 +1,5 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { CardBody, CardRow } from "@zeabur-oss/design-system/components/card"
 // The field of an input, shared by the forms of templates and components: a switch for a boolean,
 // a select for a value with choices, a picker of projects for a list of namespaces, a number
 // field for an integer, a text area for another list, and a text field.
@@ -9,7 +11,6 @@ import { projectsQuery } from "@/api/queries"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { Problem } from "@/components/problem"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
-import { cn } from "@/lib/utils"
 import type { newSecretProblem } from "@/model/app-templates"
 import {
   badItem,
@@ -94,7 +95,7 @@ export function InputField({
         <span className="flex items-center gap-2">
           <span>{words.label}</span>
           {input.required ? null : (
-            <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
+            <span className="font-normal text-secondary">{t("add.templateOptional")}</span>
           )}
         </span>
       }
@@ -103,7 +104,6 @@ export function InputField({
     >
       {choices ? (
         <Select
-          size="sm"
           className="w-full"
           value={value || fallback}
           onValueChange={onChange}
@@ -111,7 +111,6 @@ export function InputField({
         />
       ) : (
         <TrimmedInput
-          size="sm"
           mono
           value={value}
           inputMode={type === "integer" ? "numeric" : undefined}
@@ -159,7 +158,7 @@ export function InputRow({
   const errors = refused ? [refused] : inputErrors(input, value || fallback, problem, t)
   if (input.schema.items?.format === "namespace")
     return (
-      <div className="px-5 py-4">
+      <CardBody>
         <NamespacesField
           label={label}
           description={words.description}
@@ -167,11 +166,11 @@ export function InputRow({
           errors={errors}
           onChange={(names) => onChange(JSON.stringify(names))}
         />
-      </div>
+      </CardBody>
     )
   if (isLines(input.schema))
     return (
-      <div className="px-5 py-4">
+      <CardBody>
         <LinesField
           label={label}
           description={words.description}
@@ -180,7 +179,7 @@ export function InputRow({
           errors={errors}
           onChange={onChange}
         />
-      </div>
+      </CardBody>
     )
   return (
     <Row
@@ -220,26 +219,25 @@ function Row({
   const t = useT()
   return (
     <Field invalid={errors.length > 0}>
-      <div
-        className={cn(
-          "flex items-start justify-between gap-x-6 gap-y-3 px-5 py-4",
-          wide && "max-sm:flex-col max-sm:items-stretch",
-        )}
+      <CardRow
+        className={wide ? "max-sm:items-stretch sm:items-start" : "max-sm:flex-row sm:items-start"}
+        label={<FieldLabel>{label}</FieldLabel>}
+        description={
+          <div className="flex flex-col gap-1">
+            {description ? <FieldDescription>{description}</FieldDescription> : null}
+            <FieldError match={errors.length > 0}>{errors[0]}</FieldError>
+            {onReset ? (
+              <div>
+                <Button variant="ghost" className="-ms-3" onClick={onReset}>
+                  {t("components.useDefault")}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        }
       >
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <FieldLabel>{label}</FieldLabel>
-          {description ? <FieldDescription>{description}</FieldDescription> : null}
-          <FieldError match={errors.length > 0}>{errors[0]}</FieldError>
-          {onReset ? (
-            <div>
-              <Button variant="link" size="sm" onClick={onReset}>
-                {t("components.useDefault")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 justify-end max-sm:justify-start">{children}</div>
-      </div>
+        {children}
+      </CardRow>
     </Field>
   )
 }
@@ -262,17 +260,14 @@ function RowControl({
   const [typed, setTyped] = useState<string>()
   const held = value || fallback
   if (input.schema.type === "boolean")
-    return (
-      <Switch size="sm" checked={held === "true"} onCheckedChange={(on) => onChange(String(on))} />
-    )
+    return <Switch checked={held === "true"} onCheckedChange={(on) => onChange(String(on))} />
   const choices =
     offered?.map((value) => ({ value, label: amountWords(value, t) })) ??
     inputChoices(input, fallback, t)
-  if (choices) return <Select size="sm" value={held} onValueChange={onChange} items={choices} />
+  if (choices) return <Select value={held} onValueChange={onChange} items={choices} />
   const integer = input.schema.type === "integer"
   return (
     <Input
-      size="sm"
       className={integer ? "w-20" : "w-52 max-sm:w-full"}
       inputMode={integer ? "numeric" : undefined}
       placeholder={t("components.notSet")}
@@ -320,12 +315,10 @@ export function SwitchField({
   const id = useId()
   return (
     <div className="flex items-start gap-2.5">
-      <Switch id={id} size="sm" checked={checked} onCheckedChange={onChange} className="mt-0.5" />
+      <Switch id={id} checked={checked} onCheckedChange={onChange} className="mt-0.5" />
       <div className="flex min-w-0 flex-col gap-0.5">
         <Label htmlFor={id}>{label}</Label>
-        {description ? (
-          <p className="text-pretty type-meta text-muted-foreground">{description}</p>
-        ) : null}
+        {description ? <p className="text-pretty type-meta text-secondary">{description}</p> : null}
         <Errors errors={errors} />
       </div>
     </div>
@@ -398,25 +391,28 @@ function NamespacesField({
   return (
     <fieldset className="flex min-w-0 flex-col gap-1.5">
       <legend className="mb-1 text-sm font-medium">{label}</legend>
-      {description ? (
-        <p className="text-pretty type-meta text-muted-foreground">{description}</p>
-      ) : null}
+      {description ? <p className="text-pretty type-meta text-secondary">{description}</p> : null}
       {projects.state === "failed" ? <Problem error={projects.error} /> : null}
-      <ul className="max-h-64 divide-y divide-main overflow-y-auto rounded-lg border border-main empty:hidden">
+      <ul className="max-h-64 divide-y divide-rule overflow-y-auto empty:hidden">
         {shown.length === 0 && projects.state === "known" ? (
-          <li className="px-3 py-2 text-muted-foreground">{t("components.noNamespaces")}</li>
+          <li className="px-3 py-2 text-secondary">{t("components.noNamespaces")}</li>
         ) : null}
         {shown.map((name) => (
-          <li key={name} className="flex h-10 min-w-0 items-center gap-2.5 px-3">
-            <Checkbox
-              id={`${id}-${name}`}
-              checked={names.includes(name)}
-              onCheckedChange={(on) => toggle(name, on === true)}
-            />
-            <Label htmlFor={`${id}-${name}`} className="min-w-0 flex-1" translate="no">
-              <span className="truncate type-mono">{name}</span>
-            </Label>
-          </li>
+          <ListRow
+            key={name}
+            leading={
+              <Checkbox
+                id={`${id}-${name}`}
+                checked={names.includes(name)}
+                onCheckedChange={(on) => toggle(name, on === true)}
+              />
+            }
+            title={
+              <Label htmlFor={`${id}-${name}`} className="min-w-0 flex-1" translate="no">
+                <span className="truncate type-mono">{name}</span>
+              </Label>
+            }
+          />
         ))}
       </ul>
       <Errors errors={errors} />

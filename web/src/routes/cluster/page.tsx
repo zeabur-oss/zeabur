@@ -1,19 +1,21 @@
+import { CardBody, Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
+import { PageState } from "@/components/page-state"
 import { useQuery } from "@tanstack/react-query"
 
-import { isUnread } from "@/api/client"
-import { clusterAlertsQuery, clusterGapsQuery } from "@/api/queries"
+import { isUnread, shownData } from "@/api/client"
+import { clusterAlertsQuery, clusterGapsQuery, clusterHealthQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Unusable } from "@/components/refused"
 import { hasNews } from "@/model/alerts"
 import { ClusterGaps } from "@/components/gaps"
-import { FoldedRows, PageState, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { ClusterProblem } from "@/components/cluster-problem"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { AttentionEntry, useAttention } from "@/routes/cluster/attention"
-import { HealthSection } from "@/routes/cluster/health"
+import { HealthSection, troubled } from "@/routes/cluster/health"
 import { UsageSection } from "@/routes/cluster/usage"
-import { Section } from "@/routes/cluster/section"
 import { RemovedServer } from "@/routes/cluster/server-remove"
 import { ServersSection } from "@/routes/cluster/servers"
 
@@ -39,13 +41,17 @@ function NodeAlerts() {
   const data = useQuery(clusterAlertsQuery).data
   if (!data || data.error || !hasNews(data)) return null
   return (
-    <Section id="cluster-alerts" title={t("alerts.nodes")} count={data.items.length}>
-      <div className="flex flex-col gap-2">
-        <AlertList alerts={data.items} limit={ALERTS_SHOWN} />
-        <RecentNote />
-        <Unusable errors={data.errors} />
-      </div>
-    </Section>
+    <div id="cluster-alerts" className="scroll-mt-6">
+      <Section id="cluster-alerts-title" title={t("alerts.nodes")} count={data.items.length}>
+        <div className="flex flex-col gap-2">
+          <Card>
+            <AlertList alerts={data.items} limit={ALERTS_SHOWN} />
+          </Card>
+          <RecentNote />
+          <Unusable errors={data.errors} />
+        </div>
+      </Section>
+    </div>
   )
 }
 
@@ -55,11 +61,13 @@ function Suggestions() {
   const items = gaps.data?.items ?? []
   if (items.length === 0) return null
   return (
-    <Section id="cluster-gaps" title={t("suggestions.title")}>
-      <Sheet>
-        <ClusterGaps gaps={items} />
-      </Sheet>
-    </Section>
+    <div id="cluster-gaps" className="scroll-mt-6">
+      <Section id="cluster-gaps-title" title={t("suggestions.title")}>
+        <Card>
+          <ClusterGaps gaps={items} />
+        </Card>
+      </Section>
+    </div>
   )
 }
 
@@ -67,11 +75,15 @@ const ATTENTION_SHOWN = 5
 
 /** The cluster's own problems, then its maintenance. */
 function useRows() {
-  const { problems, items, checked, ...read } = useAttention()
+  const { problems, items, checked, pending, ...read } = useAttention()
   const gaps = useQuery(clusterGapsQuery)
+  const health = useQuery(clusterHealthQuery)
+  const data = shownData(health)
   return {
     ...read,
-    checked: checked && !isUnread(gaps),
+    pending: pending || health.isPending,
+    troubled: data && troubled(data),
+    checked: checked && health.isSuccess && !isUnread(gaps),
     rows: [
       ...problems.map((problem) => ({
         key: problem.id,
@@ -91,28 +103,34 @@ const quietWords = (checked: boolean, unreachable: boolean) => {
 
 function Attention() {
   const t = useT()
-  const { rows, pending, checked, unreachable } = useRows()
-  if (pending) return null
+  const { rows, pending, checked, unreachable, troubled } = useRows()
+  if (pending || (rows.length === 0 && troubled)) return null
   if (rows.length === 0)
     return (
       <PageState health={checked ? "ok" : "idle"} sentence={t(quietWords(checked, unreachable))} />
     )
   return (
-    <Section id="cluster-attention" title={t("attention.title")} count={rows.length}>
-      <Sheet>
-        <FoldedRows items={rows} limit={ATTENTION_SHOWN} keyOf={(row) => row.key}>
-          {(row) =>
-            "item" in row ? (
-              <AttentionEntry item={row.item} />
-            ) : (
-              <ClusterProblem problem={row.problem} on="cluster" />
-            )
-          }
-        </FoldedRows>
-        {checked ? null : (
-          <p className="px-5 py-3 type-meta text-secondary">{t("cluster.partlyChecked")}</p>
-        )}
-      </Sheet>
-    </Section>
+    <div id="cluster-attention" className="scroll-mt-6">
+      <Section id="cluster-attention-title" title={t("attention.title")} count={rows.length}>
+        <Card>
+          <FoldedRows items={rows} limit={ATTENTION_SHOWN} keyOf={(row) => row.key}>
+            {(row) =>
+              "item" in row ? (
+                <AttentionEntry item={row.item} />
+              ) : (
+                <li>
+                  <ClusterProblem problem={row.problem} on="cluster" />
+                </li>
+              )
+            }
+          </FoldedRows>
+          {checked ? null : (
+            <CardBody>
+              <p className="type-meta text-secondary">{t("cluster.partlyChecked")}</p>
+            </CardBody>
+          )}
+        </Card>
+      </Section>
+    </div>
   )
 }

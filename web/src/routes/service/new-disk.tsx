@@ -208,7 +208,6 @@ function Details({
         errors={errors("badClaimName")}
       >
         <Input
-          size="sm"
           mono
           value={claimNameOf(workload, row)}
           onChange={(event) => set({ claimName: event.target.value })}
@@ -219,16 +218,10 @@ function Details({
         hint={t("disk.volumeNameHint")}
         errors={errors("badName", "nameTaken")}
       >
-        <Input
-          size="sm"
-          mono
-          value={nameOf(row)}
-          onChange={(event) => set({ name: event.target.value })}
-        />
+        <Input mono value={nameOf(row)} onChange={(event) => set({ name: event.target.value })} />
       </FormField>
       <FormField label={t("form.accessMode")} hint={t("form.accessModeHint")}>
         <Select
-          size="sm"
           value={row.accessMode}
           onValueChange={(accessMode) => set({ accessMode })}
           translate="no"

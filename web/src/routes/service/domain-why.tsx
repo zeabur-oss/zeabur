@@ -6,6 +6,8 @@ import { DiagnosisDrawer } from "@/components/diagnoses"
 import { Hops } from "@/components/route-trace"
 import { useT } from "@/i18n"
 import type { Service } from "@/model/service"
+
+import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 
 export interface DomainWhyProps {
@@ -25,15 +27,15 @@ export function DomainWhy({ project, service, route, problem, unreached }: Domai
   const close = () => setOpen(false)
   return (
     <>
-      <button
-        type="button"
-        className="inline-flex items-center gap-0.5 rounded-sm font-medium text-main hover:underline"
+      <Button
+        variant="ghost"
+
         onClick={() => setOpen(true)}
       >
         {t("overview.why")}
         <span className="sr-only"> {route.address}</span>
-        <CaretRightIcon aria-hidden="true" className="size-3.5 text-secondary" />
-      </button>
+        <CaretRightIcon aria-hidden="true" />
+      </Button>
       {open && problem ? (
         <DiagnosisDrawer
           d={problem}
@@ -48,7 +50,7 @@ export function DomainWhy({ project, service, route, problem, unreached }: Domai
         <Drawer
           open
           onOpenChange={(next) => (next ? undefined : close())}
-          size="md"
+
           title={t("trace.title")}
           closeLabel={t("common.close")}
         >

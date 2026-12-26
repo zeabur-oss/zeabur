@@ -9,11 +9,10 @@ import ListMagnifyingGlassIcon from "~icons/ph/list-magnifying-glass"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import TrashIcon from "~icons/ph/trash"
 
-import type { Schemas } from "@/api/client"
+import { isUnread, type Schemas } from "@/api/client"
 import { traceQuery } from "@/api/queries"
 import { DnsHint } from "@/components/domain-setup"
 import { useGate, useGateReason } from "@/components/gate"
-import { Group } from "@/components/group"
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { copyText } from "@/lib/copy"
@@ -29,7 +28,9 @@ import { PendingDomain, Targets } from "@/routes/service/domain-row"
 import { DomainSettings } from "@/routes/service/domain-settings"
 import { useDomainStates, type DomainState } from "@/routes/service/domain-states"
 import { DomainStatus } from "@/routes/service/domain-status"
+
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import {
   Menu,
   MenuContent,
@@ -38,6 +39,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@zeabur-oss/design-system/components/menu"
+import { Section } from "@zeabur-oss/design-system/components/section"
 
 const page = getRouteApi("/projects/$project/services/$kind/$name")
 
@@ -57,7 +59,10 @@ export function DomainPage(props: Props) {
   const { project, service, network, entry, staged, suffixes } = props
   const t = useT()
   const planner = usePlanner(project)
-  const state = useDomainStates(project, service, [entry], props.shown).of(entry)
+  const domains = useDomainStates(project, service, [entry], props.shown)
+  const result = domains.of(entry)
+  const unread = isUnread(domains.trace)
+  const state = unread ? { ...result, route: undefined, waiting: undefined } : result
   const [range, setRange] = useState<UptimeRange>("7d")
   const owner = routesOf(network, service).find((r) => r.name === entry.ingress)
   const { host } = entry
@@ -67,27 +72,20 @@ export function DomainPage(props: Props) {
     <div className="flex min-w-0 flex-col gap-5">
       <Link
         {...serviceLink(project, service, { tab: "networking" })}
-        className={buttonVariants({ variant: "ghost", size: "sm", className: "-ml-3 self-start" })}
+        className={buttonVariants({ variant: "ghost", className: "-ms-3 self-start" })}
       >
         <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
         {t("tab.networking")}
       </Link>
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="type-title wrap-anywhere text-main" translate={host ? "no" : undefined}>
-            {host ?? t("net.anyHost")}
-          </h2>
-          <p className="flex flex-wrap gap-x-3 text-xs text-secondary empty:hidden">
-            <Targets entry={entry} endpoints={endpointsOf(network, service)} />
-          </p>
-        </div>
+        <DomainTitle entry={entry} network={network} service={service} />
         <div className="flex shrink-0 items-center gap-2">
           {url ? (
             <a
               href={url}
               target="_blank"
               rel="noreferrer noopener"
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={buttonVariants({ variant: "secondary" })}
             >
               {t("domainPage.open")}
               <ArrowUpRightIcon aria-hidden="true" data-icon="inline-end" />
@@ -100,13 +98,16 @@ export function DomainPage(props: Props) {
         </div>
       </header>
       {edit ? (
-        <Group id="domain-staged" title={t("domainPage.staged")}>
-          <ul>
-            <PendingDomain edit={edit} />
-          </ul>
-        </Group>
+        <Section id="domain-staged" title={t("domainPage.staged")}>
+          <Card>
+            <ul>
+              <PendingDomain edit={edit} />
+            </ul>
+          </Card>
+        </Section>
       ) : null}
       <DomainStatus
+        unread={unread}
         project={project}
         service={service}
         host={host}
@@ -140,6 +141,21 @@ export function DomainPage(props: Props) {
   )
 }
 
+function DomainTitle({ entry, network, service }: Pick<Props, "entry" | "network" | "service">) {
+  const t = useT()
+  const { host } = entry
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <h2 className="type-title wrap-anywhere text-main" translate={host ? "no" : undefined}>
+        {host ?? t("net.anyHost")}
+      </h2>
+      <p className="flex flex-wrap gap-x-3 text-xs text-secondary empty:hidden">
+        <Targets entry={entry} endpoints={endpointsOf(network, service)} />
+      </p>
+    </div>
+  )
+}
+
 type MenuProps = Props & {
   host: string
   owner?: Schemas.Route
@@ -162,8 +178,8 @@ function PageMenu(props: MenuProps) {
         <MenuTrigger
           render={
             <Button
-              variant="outline"
-              size="icon-sm"
+              variant="secondary"
+              icon
               aria-label={t("net.actionsFor", host)}
               data-testid="domain-menu"
             />
@@ -244,7 +260,7 @@ function EditItems({
         <PencilSimpleIcon aria-hidden="true" />
         {t("net.menu.edit")}
       </MenuItem>
-      <MenuItem disabled={disabled} onClick={onRemove}>
+      <MenuItem tone="destructive" disabled={disabled} onClick={onRemove}>
         <TrashIcon aria-hidden="true" />
         {owner && last ? t("net.menu.removeWithRoute", owner.name) : t("net.menu.remove")}
       </MenuItem>

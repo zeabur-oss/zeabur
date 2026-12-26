@@ -1,13 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
+import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { unreadWhy, isUnread, type Schemas } from "@/api/client"
 import { notificationsQuery, uptimeHistoryQuery, uptimeQuery } from "@/api/queries"
-import { More, Segmented } from "@/components/bits"
+import { Segmented } from "@/components/bits"
 import { gateOf, GateTip, useClusterAdmin, useGate } from "@/components/gate"
-import { Group, GroupAction, GroupRow } from "@/components/group"
 import { InstallAlert } from "@/components/install-alert"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
@@ -16,9 +16,18 @@ import { useI18n, useT } from "@/i18n"
 import { checkEvents, uptimeState, type CheckEvent, type UptimeRange } from "@/model/uptime"
 import { eventWords, reasonWords, useCheckTrend } from "@/routes/service/check-words"
 import { Trend } from "@/routes/service/trend"
+
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Button } from "@zeabur-oss/design-system/components/button"
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card, CardBody, CardRow } from "@zeabur-oss/design-system/components/card"
+import { EmptyLine } from "@zeabur-oss/design-system/components/empty"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
+import {
+  collapsibleTriggerVariants,
+  collapsibleCaretVariants,
+} from "@zeabur-oss/design-system/variants/collapsible"
 
 interface Props {
   project: string
@@ -43,31 +52,27 @@ export function DomainCheck(props: Props) {
   const domain = uptime.data?.domains[0]
   const read = uptime.data && domain ? { uptime: uptime.data, domain } : undefined
   return (
-    <Group
+    <Section
       id="domain-check"
       title={t("check.title")}
       action={read?.domain.check ? <StopCheck {...props} {...read} /> : undefined}
     >
-      {uptime.isPending ? <Skeleton className="m-4 h-14" /> : null}
-      {isUnread(uptime) ? (
-        <Padded>
-          <Problem error={uptime.error} />
-        </Padded>
-      ) : null}
-      {read?.domain.check ? <Running {...props} {...read} /> : null}
-      {read && !read.domain.check ? <Off {...props} {...read} /> : null}
-    </Group>
+      <Card>
+        {uptime.isPending ? <Skeleton className="m-4 h-14" /> : null}
+        {isUnread(uptime) ? (
+          <CardBody>
+            <Problem error={uptime.error} />
+          </CardBody>
+        ) : null}
+        {read?.domain.check ? <Running {...props} {...read} /> : null}
+        {read && !read.domain.check ? <Off {...props} {...read} /> : null}
+      </Card>
+    </Section>
   )
 }
 
-const Padded = ({ children }: { children: ReactNode }) => (
-  <div className="flex flex-col gap-3 px-4 py-3">{children}</div>
-)
-
 /** Words in place of a control. */
-const Note = ({ children }: { children: ReactNode }) => (
-  <GroupRow title={<span className="font-normal text-secondary">{children}</span>} />
-)
+const Note = ({ children }: { children: ReactNode }) => <EmptyLine>{children}</EmptyLine>
 
 /** The component that checks is not in the cluster. */
 const isMissing = ({ component, error, health }: Schemas.ProjectUptime) =>
@@ -83,18 +88,17 @@ function Off({ asksPassword, project, host, uptime, domain }: Props & Read) {
   if (isMissing(uptime)) return <Missing uptime={uptime} />
   if (uptime.error)
     return (
-      <Padded>
+      <CardBody>
         <Problem error={uptime.error} />
-      </Padded>
+      </CardBody>
     )
   return (
     <>
-      <GroupRow title={t("check.offer")} sub={t("check.offerBody")}>
+      <CardRow label={t("check.offer")} description={t("check.offerBody")}>
         {create ? (
           <GateTip gate={gate}>
             <Button
               variant="secondary"
-              size="sm"
               onClick={() =>
                 planner.plan({
                   title: t("title.uptimeOn", host),
@@ -106,7 +110,7 @@ function Off({ asksPassword, project, host, uptime, domain }: Props & Read) {
             </Button>
           </GateTip>
         ) : null}
-      </GroupRow>
+      </CardRow>
       {planner.dialog}
     </>
   )
@@ -118,9 +122,9 @@ function Missing({ uptime: { component } }: Pick<Read, "uptime">) {
   if (!component) return null
   if (!admin) return <Note>{t("check.askAdmin", component.name)}</Note>
   return (
-    <Padded>
+    <CardBody>
       <InstallAlert variant="info" text={t("uptime.missing")} components={[component]} />
-    </Padded>
+    </CardBody>
   )
 }
 
@@ -134,7 +138,8 @@ function StopCheck({ project, host, domain }: Props & Read) {
   return (
     <>
       <GateTip gate={gate}>
-        <GroupAction
+        <Button
+          variant="secondary-destructive"
           onClick={() =>
             planner.plan({
               title: t("title.uptimeOff", host),
@@ -153,7 +158,7 @@ function StopCheck({ project, host, domain }: Props & Read) {
           }
         >
           {t("uptime.turnOff")}
-        </GroupAction>
+        </Button>
       </GateTip>
       {planner.dialog}
     </>
@@ -184,9 +189,9 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
   const t = useT()
   if (uptime.error)
     return (
-      <Padded>
+      <CardBody>
         <Problem error={uptime.error} />
-      </Padded>
+      </CardBody>
     )
   const refused = domain.check?.refused
   const words = () => {
@@ -196,11 +201,11 @@ function Trouble({ asksPassword, uptime, domain }: Props & Read) {
   }
   const said = words()
   return said ? (
-    <Padded>
+    <CardBody>
       <Alert variant="warn">
         <AlertDescription>{said}</AlertDescription>
       </Alert>
-    </Padded>
+    </CardBody>
   ) : null
 }
 
@@ -210,27 +215,35 @@ function History({ project, url, range, onRange }: Props) {
   const error = unreadWhy(history) ?? history.data?.metricsError
   if (error)
     return (
-      <Padded>
+      <CardBody>
         <Problem error={error} />
-      </Padded>
+      </CardBody>
     )
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-3 px-4 py-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h4 className="text-sm text-secondary">{t("uptime.duration")}</h4>
-          <Segmented
-            label={t("check.range")}
-            value={range}
-            options={[
-              { value: "24h", label: t("check.range.24h") },
-              { value: "7d", label: t("check.range.7d") },
-            ]}
-            onChange={onRange}
-          />
-        </div>
-        {history.data ? <Responses history={history.data} /> : <Skeleton className="h-44 w-full" />}
-      </div>
+      <CardBody>
+        <Section
+          level={4}
+          title={t("uptime.duration")}
+          action={
+            <Segmented
+              label={t("check.range")}
+              value={range}
+              options={[
+                { value: "24h", label: t("check.range.24h") },
+                { value: "7d", label: t("check.range.7d") },
+              ]}
+              onChange={onRange}
+            />
+          }
+        >
+          {history.data ? (
+            <Responses history={history.data} />
+          ) : (
+            <Skeleton className="h-44 w-full" />
+          )}
+        </Section>
+      </CardBody>
       {history.data ? <Events history={history.data} /> : null}
     </>
   )
@@ -257,15 +270,20 @@ function Events({ history }: { history: Schemas.UptimeHistory }) {
   if (events.length === 0) return <Note>{t("check.noOutage")}</Note>
   return (
     <>
-      <ul className="divide-y divide-main" aria-label={t("check.outages")}>
+      <ul className="divide-y divide-rule" aria-label={t("check.outages")}>
         {shown.map((event) => (
           <EventRow key={`${event.kind}/${event.start ?? ""}`} event={event} />
         ))}
       </ul>
       {more > 0 ? (
-        <div className="px-4 py-2">
-          <More onClick={() => setAll(true)}>{t("common.more", more)}</More>
-        </div>
+        <button
+          type="button"
+          className={collapsibleTriggerVariants({ variant: "row" })}
+          onClick={() => setAll(true)}
+        >
+          <CaretDownIcon aria-hidden="true" className={collapsibleCaretVariants()} />
+          {t("common.more", more)}
+        </button>
       ) : null}
     </>
   )
@@ -275,13 +293,11 @@ function EventRow({ event }: { event: CheckEvent }) {
   const { t, locale } = useI18n()
   const { kind, end } = event
   return (
-    <li>
-      <GroupRow
-        lead={<StatusDot health={kind === "down" && !end ? "fail" : "idle"} />}
-        title={eventWords(t, locale, event)}
-        sub={kind === "down" ? reasonWords(t, event.reason) : undefined}
-      />
-    </li>
+    <ListRow
+      leading={<StatusDot health={kind === "down" && !end ? "fail" : "idle"} />}
+      title={eventWords(t, locale, event)}
+      description={kind === "down" ? reasonWords(t, event.reason) : undefined}
+    />
   )
 }
 
@@ -291,23 +307,24 @@ function Told({ project }: { project: string }) {
   const channels = useQuery(notificationsQuery(project)).data?.channels
   const told = channels?.filter((c) => c.events.includes("domain-down")).map((c) => c.name)
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 bg-muted px-4 py-2.5 text-xs text-secondary">
-      <p>
-        {told === undefined
-          ? t("uptime.alerts")
-          : told.length > 0
-            ? t("check.tells", t("common.list", told))
-            : t("check.tellsNobody")}
-      </p>
-      <Link
-        to="/projects/$project/settings"
-        params={{ project }}
-        hash="project-notifications"
-        className="flex shrink-0 items-center gap-1 rounded-sm font-medium hover:text-main"
-      >
-        {t("check.setNotifications")}
-        <CaretRightIcon aria-hidden="true" className="size-3.5" />
-      </Link>
-    </div>
+    <EmptyLine
+      action={
+        <Link
+          to="/projects/$project/settings"
+          params={{ project }}
+          hash="project-notifications"
+          className={buttonVariants({ variant: "ghost", className: "-me-3" })}
+        >
+          {t("check.setNotifications")}
+          <CaretRightIcon aria-hidden="true" />
+        </Link>
+      }
+    >
+      {told === undefined
+        ? t("uptime.alerts")
+        : told.length > 0
+          ? t("check.tells", t("common.list", told))
+          : t("check.tellsNobody")}
+    </EmptyLine>
   )
 }
