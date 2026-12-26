@@ -17,6 +17,7 @@
   pages:
     steps: 升级 Zeabur 开源版
     notes: 升级须知
+    catalog-v4: 改用 Catalog v4
 - group: deploy
   label: 部署服务
   pages:

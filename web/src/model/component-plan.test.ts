@@ -110,15 +110,14 @@ test("a value is a change only when the cluster holds another one", () => {
     component: "keel",
     release: "keel",
     inline: false,
-    schema: {},
+    patches: {},
     catalog: {},
     layer: { poll: true },
-    inputs: [],
     generated: [],
     write: false,
     problems: [],
   }
-  const fields = { releases: [release], secrets: [] }
+  const fields = { forms: {}, releases: [release], secrets: [] }
   const values = (layer: Record<string, unknown>) => ({ keel: { releases: { keel: layer } } })
   expect(isChanged(fields, {})).toBe(false)
   expect(isChanged(fields, values({ poll: true }))).toBe(false)

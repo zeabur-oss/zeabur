@@ -7,7 +7,7 @@ export type TemplateInput = Schemas.TemplateInput
 type InputSchema = Schemas.InputSchema
 
 /** The input's label and description in `locale`, else in English. */
-export function inputWords(input: TemplateInput, locale: string) {
+export function inputWords(input: TemplateInput | Schemas.TemplateGroup, locale: string) {
   const local = input.locales?.[locale]
   return {
     label: local?.label ?? input.label ?? input.name,
@@ -119,4 +119,14 @@ export function choicesOf({ name, schema }: TemplateInput, held: string): string
   const offered = schema.type === "string" ? common[name] : undefined
   if (!offered) return undefined
   return held === "" || offered.includes(held) ? offered : [held, ...offered]
+}
+
+/** Ungrouped fields first, then the groups in catalog order. */
+export function inputBlocks(inputs: TemplateInput[], groups: Schemas.TemplateGroup[] = []) {
+  return [undefined, ...groups]
+    .map((group) => ({
+      group,
+      inputs: inputs.filter((i) => (i.group ?? undefined) === group?.name),
+    }))
+    .filter((block) => block.inputs.length > 0)
 }

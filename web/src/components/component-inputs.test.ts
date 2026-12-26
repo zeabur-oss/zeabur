@@ -7,46 +7,53 @@ import { renderToStaticMarkup } from "react-dom/server"
 import type { Schemas } from "@/api/client"
 import { isOtherRefused, MainInputs, OtherInputs } from "@/components/component-inputs"
 
-const input = (
-  name: string,
-  path: string[],
-  schema: Schemas.InputSchema,
-  required = false,
-): Schemas.ReleaseInput => ({
-  paths: [path],
-  input: { name, label: `Label of ${name}`, description: `About ${name}.`, required, schema },
+const input = (name: string, schema: Schemas.InputSchema): Schemas.TemplateInput => ({
+  name,
+  label: "Label of " + name,
+  description: "About " + name + ".",
+  required: false,
+  schema,
 })
 
 const release = (patch: Partial<Schemas.ComponentRelease>): Schemas.ComponentRelease => ({
   component: "longhorn",
   release: "longhorn",
   inline: false,
-  schema: {},
   catalog: { persistence: { defaultClass: false }, csi: { replicas: 1 } },
   layer: {},
-  inputs: [
-    input("defaultClass", ["persistence", "defaultClass"], { type: "boolean", default: false }),
-    input("replicas", ["csi", "replicas"], { type: "integer", minimum: 1, default: 1 }),
-  ],
+  patches: {
+    defaultClass: [{ path: ["persistence", "defaultClass"], value: "$value" }],
+    replicas: [{ path: ["csi", "replicas"], value: "$value" }],
+  },
   generated: [],
   write: false,
   problems: [],
   ...patch,
 })
+const fields = (shown: Schemas.ComponentRelease, secrets: Schemas.ComponentSecret[] = []) => ({
+  forms: {
+    [shown.component]: {
+      inputs: [
+        input("defaultClass", { type: "boolean", default: false }),
+        input("replicas", { type: "integer", minimum: 1, default: 1 }),
+        input("proxies", { type: "array", items: { type: "string", pattern: "^[0-9.]+$" } }),
+        input("watchNamespaces", { type: "array", items: { type: "string", format: "namespace" } }),
+        ...secrets.map((s) => ({
+          ...input(s.input, { type: "string" }),
+          secret: { name: "auth", key: s.input },
+          required: true,
+        })),
+      ],
+      groups: [],
+    },
+  },
+  releases: [shown],
+  secrets,
+})
 
 const refusal = (at: string, what: string): Schemas.ReleaseProblem => ({
   at,
   detail: `${at}: ${what}`,
-})
-
-const secret = (key: string, required: boolean): Schemas.ComponentSecret => ({
-  component: "longhorn",
-  key: `keys/${key}`,
-  description: `About ${key}.`,
-  locales: {},
-  required,
-  generated: false,
-  state: required ? "missing" : "empty",
 })
 
 const draw = (
@@ -61,7 +68,7 @@ const draw = (
       QueryClientProvider,
       { client: new QueryClient() },
       createElement(form, {
-        fields: { releases: [shown], secrets },
+        fields: fields(shown, secrets),
         values,
         checked,
         onChange: () => undefined,
@@ -78,24 +85,8 @@ describe("The form of a release with inputs", () => {
     const html = render(release({ layer: { persistence: { defaultClass: true } } }))
     expect(html).toContain("Label of defaultClass")
     expect(html).toContain('aria-checked="true"')
-    expect(html).toContain('value="1"')
+    expect(html).toContain('placeholder="1"')
     expect(render(release({}))).toContain('aria-checked="false"')
-  })
-
-  test("draws the chart's own settings with the others, each value once", () => {
-    const schema = {
-      properties: {
-        csi: { properties: { replicas: { type: "integer", description: "The same value." } } },
-        speed: { type: "integer", minimum: 1, description: "A setting." },
-      },
-    }
-    const shown = release({ schema, catalog: { speed: 7 }, layer: { speed: 0 } })
-    expect(render(shown)).not.toContain("A setting.")
-    const other = renderOther(shown, true)
-    expect(other).toContain("A setting.")
-    expect(other).not.toContain("The same value.")
-    expect(other).toContain("Enter a whole number")
-    expect(renderOther(release({ schema, inline: true }))).not.toContain("A setting.")
   })
 
   test("says a refused value once, at its field, and the other problems at the editor", () => {
@@ -114,12 +105,12 @@ describe("The form of a release with inputs", () => {
 
   test("knows a problem that only the other settings show", () => {
     const other = release({ problems: [refusal("other", "is refused")] })
-    expect(isOtherRefused({ releases: [other], secrets: [] }, {})).toBe(true)
+    expect(isOtherRefused(fields(other), {})).toBe(true)
     const atField = release({
       layer: { csi: { replicas: 0 } },
       problems: [refusal("csi.replicas", "it is below the minimum")],
     })
-    expect(isOtherRefused({ releases: [atField], secrets: [] }, {})).toBe(false)
+    expect(isOtherRefused(fields(atField), {})).toBe(false)
   })
 
   test("says at its field why the server refuses a value that fits, until the value changes", () => {
@@ -155,53 +146,80 @@ describe("The form of a release with inputs", () => {
     expect(render(release({ layer: { csi: { replicas: 3 } } }))).toContain("Use the default")
   })
 
-  test("keeps the memory limit, the optional keys and the YAML with the other settings", () => {
-    const shown = release({
-      inputs: [
-        input("retention", ["retention"], { type: "string", default: "14d" }),
-        input("memoryLimit", ["memory"], { type: "string", default: "768Mi" }),
-      ],
-      catalog: { retention: "14d", memory: "768Mi" },
-    })
-    const secrets = [secret("token", true), secret("ca.crt", false)]
-    const main = render(shown, false, secrets)
-    expect(main).toContain("Label of retention")
-    expect(main).toContain("About token.")
-    expect(main).not.toMatch(/Label of memoryLimit|About ca\.crt|\(YAML\)/)
-    const other = renderOther(shown, false, secrets)
-    expect(other).toContain("Label of memoryLimit")
-    expect(other).toContain("About ca.crt.")
-    expect(other).toContain("(YAML)")
-    expect(other).not.toMatch(/Label of retention|About token/)
+  test("asks only for missing Secret keys and masks them", () => {
+    const token: Schemas.ComponentSecret = {
+      component: "longhorn",
+      key: "ns/auth/token",
+      input: "token",
+      state: "missing",
+    }
+    const html = render(release({}), false, [token])
+    expect(html).toContain("Label of token")
+    expect(html).toContain('type="password"')
+    expect(render(release({}), false, [{ ...token, state: "kept" }])).not.toContain(
+      "Label of token",
+    )
   })
 
-  test("names a secret by its label, else by its key", () => {
-    const token = secret("token", true)
-    expect(render(release({}), false, [token])).toContain(">token<")
-    const named = render(release({}), false, [{ ...token, label: "OAuth client secret" }])
-    expect(named).toContain("OAuth client secret")
-    expect(named).not.toContain(">token<")
+  test("shows SeaweedFS watching only its own namespace without broadening access", () => {
+    const held = release({
+      component: "seaweedfs-operator",
+      release: "seaweedfs-operator",
+      patches: { watchNamespaces: [{ path: ["watchNamespaces"], value: "$value" }] },
+      layer: { rbac: { clusterWide: false }, watchNamespaces: [] },
+    })
+    expect(render(held)).toContain(">seaweedfs-operator<")
+    expect(render({ ...held, layer: { rbac: { clusterWide: false } } })).toContain(
+      ">seaweedfs-operator<",
+    )
+    expect(render({ ...held, layer: { rbac: { clusterWide: true } } })).not.toContain(
+      ">seaweedfs-operator<",
+    )
+    expect(
+      render({ ...held, layer: { rbac: { clusterWide: false }, watchNamespaces: ["shop"] } }),
+    ).toContain(">shop<")
+  })
+
+  test("shows the Velero upgrade warning before editing, even without a field", () => {
+    const held = release({
+      component: "velero",
+      release: "velero",
+      patches: {},
+      problems: [
+        {
+          ...refusal("configuration.backupStorageLocation", "fallback"),
+          summary: { key: "problem.summary.veleroLocation", params: {} },
+        },
+      ],
+    })
+    expect(render(held)).toContain("this update would stop your backups")
+    expect(render(held)).toContain("catalog-v4#velero")
+    expect(isOtherRefused(fields(held), {})).toBe(false)
+  })
+
+  test("shows a generated address as text", () => {
+    const html = render(
+      release({
+        component: "zeabur-builder",
+        release: "zot",
+        patches: {},
+        layer: { service: { clusterIP: "10.43.0.7" } },
+        generated: ["service.clusterIP"],
+      }),
+    )
+    expect(html).toContain(">10.43.0.7</code>")
+    expect(html).not.toContain("<input")
   })
 
   test("shows a list as lines, from the first place that has a value, and names a bad line", () => {
-    const schema: Schemas.InputSchema = {
-      type: "array",
-      items: { type: "string", pattern: "^[0-9.]+$" },
-      default: [],
-    }
-    const proxies = {
-      ...input("proxies", [], schema),
-      paths: [
-        ["web", "proxies"],
-        ["websecure", "proxies"],
-      ],
-    }
     const shown = (items: string[]) =>
       render(
         release({
           catalog: { web: { proxies: [] }, websecure: { proxies: [] } },
           layer: { websecure: { proxies: items } },
-          inputs: [proxies],
+          patches: {
+            proxies: ["web", "websecure"].map((k) => ({ path: [k, "proxies"], value: "$value" })),
+          },
         }),
         true,
       )

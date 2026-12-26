@@ -1848,13 +1848,9 @@ export const zhTW: Messages = {
   "components.memoryLoad": (total, idle) => `有負載時約用 ${total} 記憶體，閒置時約 ${idle}。`,
   "components.memoryWork": (total, idle) => `工作時約用 ${total} 記憶體，閒置時約 ${idle}。`,
   "components.packagedAnchor": "修改內建元件的設定",
-  "components.required": "必填",
-  "components.needsValue": "填寫這一項。",
-  "components.keptSecret": "上次安裝時已設定。貼上新的值就會取代。",
-  "components.generatedSecret": "留空就會產生隨機值。",
+  "components.registryAddress": "映像檔倉庫位址",
   "components.yaml": "其他設定（YAML）",
   "components.useDefault": "恢復預設值",
-  "components.notSet": "使用預設值",
   "components.onePerLine": "每行一個。",
   "components.badItem": (item) => `「${item}」的格式不對。`,
   "components.noNamespaces": "沒有可以選擇的 Namespace。",
@@ -5193,6 +5189,10 @@ export const zhTW: Messages = {
     p.name ? `${p.name} 在你檢查之後又有變更。` : "這個物件在你檢查之後又有變更。",
   "sentence.problem.summary.replaced": (p) =>
     `${p.name} 是另一個同名的物件，你檢查的那個已經不在了。`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero 的設定裡還有備份位置，直接更新會讓備份停止。請先把備份位置移出設定，再更新。步驟請看 https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero",
+  "sentence.problem.summary.builderAgent": () =>
+    "請先保留 AI 建置器，再更新 Zeabur Builder。步驟請看 https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/",
   "sentence.problem.summary.diskShrinks": (p) =>
     `磁碟已經是 ${readableSize(p.size)}，不能縮小。填這個大小或更大的值。`,
   "sentence.problem.summary.diskFixed": (p) =>

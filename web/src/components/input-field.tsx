@@ -1,7 +1,7 @@
 // The field of an input, shared by the forms of templates and components: a switch for a boolean,
 // a select for a value with choices, a picker of projects for a list of namespaces, a number
 // field for an integer, a text area for another list, and a text field.
-import { reading } from "@/api/client"
+import { reading, type Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 
@@ -9,7 +9,6 @@ import { projectsQuery } from "@/api/queries"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { Problem } from "@/components/problem"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
-import { cn } from "@/lib/utils"
 import type { newSecretProblem } from "@/model/app-templates"
 import {
   badItem,
@@ -20,15 +19,8 @@ import {
   textOfLines,
   type TemplateInput,
 } from "@/model/inputs"
-import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
-import {
-  Field,
-  FieldDescription,
-  FieldError,
-  FieldLabel,
-} from "@zeabur-oss/design-system/components/field"
-import { Input } from "@zeabur-oss/design-system/components/input"
+import { Field, FieldError } from "@zeabur-oss/design-system/components/field"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
@@ -42,12 +34,16 @@ export function InputField({
   input,
   value,
   fallback = textOf(input.schema.default),
+  offered,
+  refused,
   problem,
   onChange,
 }: {
   input: TemplateInput
   value: string
   fallback?: string
+  offered?: string[]
+  refused?: string
   problem?: InputProblem
   onChange: (value: string) => void
 }) {
@@ -55,7 +51,7 @@ export function InputField({
   const { locale } = useI18n()
   const words = inputWords(input, locale)
   const { type, items } = input.schema
-  const errors = inputErrors(input, value, problem, t)
+  const errors = refused ? [refused] : inputErrors(input, value || fallback, problem, t)
   if (type === "boolean")
     return (
       <SwitchField
@@ -87,7 +83,9 @@ export function InputField({
         onChange={onChange}
       />
     )
-  const choices = inputChoices(input, fallback, t)
+  const choices =
+    offered?.map((value) => ({ value, label: amountWords(value, t) })) ??
+    inputChoices(input, fallback, t)
   return (
     <FormField
       label={
@@ -114,6 +112,7 @@ export function InputField({
           size="sm"
           mono
           value={value}
+          type={input.secret ? "password" : "text"}
           inputMode={type === "integer" ? "numeric" : undefined}
           placeholder={fallback}
           autoComplete="off"
@@ -125,166 +124,26 @@ export function InputField({
   )
 }
 
-/** An input as a row of a settings sheet: its words, and a control that shows the value that holds.
- * A changed one offers the default again. */
-export function InputRow({
-  input,
-  value,
-  fallback,
-  choices,
-  problem,
-  refused,
-  onChange,
-}: {
-  input: TemplateInput
-  value: string
-  fallback: string
-  /** The values to choose from, for an input that takes any value. */
-  choices?: string[]
-  problem?: InputProblem
-  /** Why the server refuses a value that fits the input. */
-  refused?: string
-  onChange: (value: string) => void
-}) {
-  const t = useT()
-  const { locale } = useI18n()
-  const words = inputWords(input, locale)
-  const label = input.label ? (
-    words.label
-  ) : (
-    <span className="type-mono break-all" translate="no">
-      {input.name}
-    </span>
-  )
-  const errors = refused ? [refused] : inputErrors(input, value || fallback, problem, t)
-  if (input.schema.items?.format === "namespace")
-    return (
-      <div className="px-5 py-4">
-        <NamespacesField
-          label={label}
-          description={words.description}
-          names={itemsOf(value || fallback) ?? []}
-          errors={errors}
-          onChange={(names) => onChange(JSON.stringify(names))}
-        />
-      </div>
-    )
-  if (isLines(input.schema))
-    return (
-      <div className="px-5 py-4">
-        <LinesField
-          label={label}
-          description={words.description}
-          value={value}
-          fallback={fallback}
-          errors={errors}
-          onChange={onChange}
-        />
-      </div>
-    )
-  return (
-    <Row
-      label={label}
-      description={words.description}
-      errors={errors}
-      wide={input.schema.type === "string" && !choices}
-      onReset={value !== "" && value !== fallback ? () => onChange("") : undefined}
-    >
-      <RowControl
-        input={input}
-        value={value}
-        fallback={fallback}
-        offered={choices}
-        onChange={onChange}
-      />
-    </Row>
-  )
-}
-
-function Row({
-  label,
-  description,
-  errors = [],
-  wide,
-  onReset,
+/** A group of inputs, under its label and description. */
+export function InputGroup({
+  group,
   children,
 }: {
-  label: ReactNode
-  description?: string
-  /** The control is wide: on a phone it goes under the words. */
-  wide?: boolean
-  errors?: string[]
-  onReset?: () => void
+  group?: Schemas.TemplateGroup
   children: ReactNode
 }) {
-  const t = useT()
+  const { locale } = useI18n()
+  const id = useId()
+  if (!group) return children
+  const words = inputWords(group, locale)
   return (
-    <Field invalid={errors.length > 0}>
-      <div
-        className={cn(
-          "flex items-start justify-between gap-x-6 gap-y-3 px-5 py-4",
-          wide && "max-sm:flex-col max-sm:items-stretch",
-        )}
-      >
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <FieldLabel>{label}</FieldLabel>
-          {description ? <FieldDescription>{description}</FieldDescription> : null}
-          <FieldError match={errors.length > 0}>{errors[0]}</FieldError>
-          {onReset ? (
-            <div>
-              <Button variant="link" size="sm" onClick={onReset}>
-                {t("components.useDefault")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
-        <div className="flex shrink-0 justify-end max-sm:justify-start">{children}</div>
-      </div>
-    </Field>
-  )
-}
-
-function RowControl({
-  input,
-  value,
-  fallback,
-  offered,
-  onChange,
-}: {
-  input: TemplateInput
-  value: string
-  fallback: string
-  offered?: string[]
-  onChange: (value: string) => void
-}) {
-  const t = useT()
-  // The text while the field has the focus, so that a cleared field stays empty.
-  const [typed, setTyped] = useState<string>()
-  const held = value || fallback
-  if (input.schema.type === "boolean")
-    return (
-      <Switch size="sm" checked={held === "true"} onCheckedChange={(on) => onChange(String(on))} />
-    )
-  const choices =
-    offered?.map((value) => ({ value, label: amountWords(value, t) })) ??
-    inputChoices(input, fallback, t)
-  if (choices) return <Select size="sm" value={held} onValueChange={onChange} items={choices} />
-  const integer = input.schema.type === "integer"
-  return (
-    <Input
-      size="sm"
-      className={integer ? "w-20" : "w-52 max-sm:w-full"}
-      inputMode={integer ? "numeric" : undefined}
-      placeholder={t("components.notSet")}
-      autoComplete="off"
-      spellCheck={false}
-      value={typed ?? held}
-      onChange={(event) => {
-        setTyped(event.target.value)
-        onChange(event.target.value.trim())
-      }}
-      onBlur={() => setTyped(undefined)}
-    />
+    <fieldset aria-describedby={id} className="flex min-w-0 flex-col gap-5">
+      <legend className="mb-1 text-sm font-medium text-main">{words.label}</legend>
+      <p id={id} className="-mb-1 type-body text-secondary">
+        {words.description}
+      </p>
+      {children}
+    </fieldset>
   )
 }
 

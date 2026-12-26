@@ -2029,13 +2029,9 @@ export const en = {
   "components.memoryWork": (total: string, idle: string) =>
     `Uses about ${total} of memory while it works, ${idle} when idle.`,
   "components.packagedAnchor": "change-settings-of-built-in-components",
-  "components.required": "Required",
-  "components.needsValue": "Fill this in.",
-  "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
-  "components.generatedSecret": "If you leave it blank, a random value is generated.",
+  "components.registryAddress": "Registry address",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
-  "components.notSet": "Default",
   "components.onePerLine": "One per line.",
   "components.badItem": (item: string) => `“${item}” isn't in the right format.`,
   "components.noNamespaces": "No namespaces to choose from.",
@@ -5745,6 +5741,10 @@ export const en = {
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.replaced": (p: P) =>
     `${p.name} is another object with the same name. The one you reviewed is gone.`,
+  "sentence.problem.summary.veleroLocation": () =>
+    "Velero's settings still hold a backup location, and this update would stop your backups. First move the location out of the settings, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero",
+  "sentence.problem.summary.builderAgent": () =>
+    "Keep the AI builder before updating Zeabur Builder. Follow https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/",
   "sentence.problem.summary.diskShrinks": (p: P) =>
     `The disk is ${readableSize(p.size)} and can't shrink. Choose that size or a larger one.`,
   "sentence.problem.summary.diskFixed": (p: P) =>

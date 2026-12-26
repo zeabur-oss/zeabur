@@ -46,13 +46,12 @@
 //! set, the person's value replaces it. kube-apiserver tracks each key of `spec.values`, so a key
 //! that the person removes from the layer goes, and the other keys of its map stay. A key that
 //! `kubectl` also set stays. The layer is written only when the plan changes it: a given layer, a
-//! generated value, or the move of the old `catalog.zeabur.com/inputs` annotation
-//! ([`zeabur_catalog::migrate`]). Secret keys go into Secrets written before the release. A later
-//! plan reads both back, so an upgrade keeps them, and a generated value is never made again. A
-//! removal deletes the layer's `HelmChartConfig` and leaves the Secrets. A `HelmChart`,
-//! `HelmChartConfig` or Secret that holds other content than the plan's is written again. Zeabur
-//! refuses to write the layer when the cluster's `HelmChartConfig` has no `spec.values`:
-//! helm-controller has it from v0.16.27.
+//! generated value or an update of the failure policy. Secret keys go into Secrets written before
+//! the release. A later plan reads both back, so an upgrade keeps them, and a generated value is
+//! never made again. A removal deletes the layer's `HelmChartConfig` and leaves the Secrets. A
+//! `HelmChart`, `HelmChartConfig` or Secret that holds other content than the plan's is written
+//! again. Zeabur refuses to write the layer when the cluster's `HelmChartConfig` has no
+//! `spec.values`: helm-controller has it from v0.16.27.
 //!
 //! A component's namespaces get the Pod Security `enforce` level it declares, stricter or looser
 //! than the one they have. The plan dry-runs the new label first: when Pod Security admission
@@ -81,17 +80,18 @@ use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{PersonCluster, request, resource_ref, target, to_zeabur};
-use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{InlineRelease, Release};
-use zeabur_catalog::templates::{InputLocale, TemplateInput};
-use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
+use zeabur_catalog::format::input::Operation;
+use zeabur_catalog::install::{BUILDER_AGENT, VELERO_LOCATION};
+use zeabur_catalog::templates::{TemplateGroup, TemplateInput};
+use zeabur_catalog::{InstallSource, Installation, zeabur};
 use zeabur_catalog_engine as engine;
 use zeabur_catalog_engine::apply::{ApplyError, ObjectWritten as EngineWritten, apply_next};
 use zeabur_catalog_engine::cluster::{
     Cluster as EngineCluster, ClusterError as EngineClusterError,
 };
 use zeabur_catalog_engine::facts::Facts;
-use zeabur_catalog_engine::inputs::{InputState, ReleaseSettings, SecretValue, Values, secret_key};
+use zeabur_catalog_engine::inputs::{InputState, ReleaseSettings, Values, secret_key};
 use zeabur_catalog_engine::install::{Refusal, Warning};
 use zeabur_catalog_engine::job_failure::{self, Cause};
 use zeabur_catalog_engine::objects::ServedResource as EngineServedResource;
@@ -554,13 +554,8 @@ pub struct ComponentRelease {
     pub component: String,
     /// The release, the key in `values.<component>.releases`.
     pub release: String,
-    /// The JSON Schema of the values a person may set: the catalog's `settings`, or for an
-    /// inline release one property per input.
-    #[schema(value_type = ValuesSchema)]
-    pub schema: Map<String, ChartValue>,
-    /// The values a form shows a field for. A release without inputs has none, and its `schema`
-    /// says what a form can show.
-    pub inputs: Vec<ReleaseInput>,
+    /// Assignments by input name. Inline releases store each value under its name.
+    pub patches: BTreeMap<String, Vec<ComponentPatch>>,
     /// An inline release: its values are its inputs', which patch its objects, not Helm values.
     pub inline: bool,
     /// The catalog's values, which the layer goes over.
@@ -570,7 +565,7 @@ pub struct ComponentRelease {
     /// generates.
     #[schema(value_type = Object)]
     pub layer: Map<String, ChartValue>,
-    /// The dotted paths of the values this plan generates.
+    /// Paths of generated values, including those already held.
     pub generated: Vec<String>,
     /// What is wrong with the values. `apply` refuses while one is here.
     pub problems: Vec<ReleaseProblem>,
@@ -591,16 +586,23 @@ pub struct ReleaseProblem {
     pub summary: Option<Message>,
 }
 
-/// An input of a release, and where a form reads and writes its value.
+/// One assignment in a release's values. A literal accompanies the input until it is cleared.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ReleaseInput {
-    /// The input.
-    pub input: TemplateInput,
-    /// The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
-    /// form sets to the same value. A key indexes a list where the value there is one.
-    #[schema(min_items = 1)]
-    pub paths: Vec<Vec<String>>,
+pub struct ComponentPatch {
+    /// The keys and list indices of the value.
+    pub path: Vec<String>,
+    /// The literal, or `$value` for the value of the input.
+    #[schema(value_type = Value)]
+    pub value: ChartValue,
+}
+
+/// What a component asks for, in catalog order.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ComponentForm {
+    /// Fields a person supplies.
+    pub inputs: Vec<TemplateInput>,
+    /// Headings for the fields.
+    pub groups: Vec<TemplateGroup>,
 }
 
 /// A Secret key of a component in the plan. Its value stays on the server.
@@ -611,18 +613,8 @@ pub struct ComponentSecret {
     pub component: String,
     /// The key, `namespace/name/key`, the key in `values.<component>.secrets`.
     pub key: String,
-    /// What it is, in English, from the catalog.
-    pub description: String,
-    /// A short name for the field, in English. A catalog before v0.7.20 has none.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    /// The label and description in other languages.
-    #[serde(default)]
-    pub locales: BTreeMap<String, InputLocale>,
-    /// An install needs a value.
-    pub required: bool,
-    /// Zeabur makes a random value when none is given or kept.
-    pub generated: bool,
+    /// The input that supplies this key.
+    pub input: String,
     /// Where the plan's value comes from.
     #[schema(value_type = InputStateSchema)]
     pub state: InputState,
@@ -644,6 +636,8 @@ pub struct ComponentPlan {
     pub checks: Vec<ComponentCheck>,
     /// What to know.
     pub warnings: Vec<ComponentWarning>,
+    /// Forms by component id.
+    pub forms: BTreeMap<String, ComponentForm>,
     /// The chart releases of the components it installs, in order; none for a removal.
     pub releases: Vec<ComponentRelease>,
     /// The Secret keys of the components it installs, in order; none for a removal. `apply`
@@ -696,20 +690,6 @@ struct SettingsSchema {
     secrets: BTreeMap<String, String>,
 }
 
-/// The JSON Schema of a release's values: its `properties`, and its other keywords as the catalog
-/// wrote them.
-#[derive(ToSchema)]
-#[expect(dead_code, reason = "only its schema is used")]
-struct ValuesSchema {
-    /// The schema of each value, by name.
-    #[serde(default)]
-    #[schema(value_type = BTreeMap<String, Object>)]
-    properties: (),
-    /// Its other keywords.
-    #[serde(flatten)]
-    keywords: BTreeMap<String, ChartValue>,
-}
-
 /// Where the value of a Secret key comes from.
 #[derive(ToSchema)]
 #[schema(as = InputState)]
@@ -738,7 +718,7 @@ struct Planned {
 /// nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
 /// read the catalog; `409` when the component was installed by someone else, or another
 /// component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
-/// without a value is `missing` in the plan, and values that fail a release's schema are its
+/// without a value is `missing` in the plan, and values that fail an input's checks are its
 /// `problems`.
 #[utoipa::path(post, path = "/api/v1/cluster/components/{id}/plan", tag = "cluster",
     operation_id = "planComponent", request_body = ComponentRequest,
@@ -776,7 +756,7 @@ pub(crate) async fn plan(
 /// Writes the step the request names, dry run first, and answers with each object written and the
 /// plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
 /// read another catalog release than the plan's, or the step has a write the review did not list;
-/// `422` while a required Secret key has no value or a release's values fail its schema.
+/// `422` while a required Secret key has no value or a release's values fail its inputs.
 #[utoipa::path(post, path = "/api/v1/cluster/components/{id}/apply", tag = "cluster",
     operation_id = "applyComponent", request_body = ComponentStepRequest,
     params(("id" = String, Path)),
@@ -922,13 +902,6 @@ pub(crate) async fn inline_unstarted(
     facts: &Facts,
 ) -> Result<Vec<String>, ApiError> {
     let releases = inline_releases(file)
-        .filter(|r| {
-            r.skip_if_present.is_empty()
-                || !r
-                    .skip_if_present
-                    .iter()
-                    .all(|crd| facts.cluster.crds.contains(crd))
-        })
         .map(|r| objects_of(r).map(|objects| (r, objects)))
         .collect::<Result<Vec<_>, _>>()?;
     if releases.is_empty() {
@@ -1109,7 +1082,7 @@ impl World {
             &self.facts,
             &self.labels,
             &self.extra,
-            &moved,
+            &|_, _, _, _| None,
             self.now,
         );
         let action = match request.action {
@@ -1150,11 +1123,10 @@ impl World {
             .cloned()
             .map(ComponentWarning::from)
             .collect();
-        if action == Action::Install {
-            warnings.extend(restarts(cluster, &plan).await?);
-        }
         let mut releases: Vec<_> = plan.settings.iter().map(release_view).collect();
         if action == Action::Install {
+            warnings.extend(restarts(cluster, &plan).await?);
+            check_upgrade(cluster, &mut releases, &request.values).await?;
             for (component, release, problem) in store_disks::refused(cluster, &plan).await? {
                 if let Some(shown) =
                     (releases.iter_mut()).find(|r| r.component == component && r.release == release)
@@ -1176,7 +1148,8 @@ impl World {
             checks: plan.checks.iter().map(check_view).collect(),
             warnings,
             releases,
-            secrets: plan.secrets.iter().map(secret_view).collect(),
+            forms: forms(&plan, &self.snapshot),
+            secrets: secrets(&plan, &self.snapshot),
             leftovers: plan.leftovers.clone(),
             done: plan.done,
             next: None,
@@ -1197,17 +1170,61 @@ impl World {
     }
 }
 
-/// Moves the values an earlier Zeabur kept in the `catalog.zeabur.com/inputs` annotation of a
-/// `HelmChart` into the person's layer ([`migrate`]).
-#[expect(clippy::disallowed_types, reason = "chart values of any chart's shape")]
-fn moved(
-    file: &ComponentFile,
-    release: &str,
-    chart: &ObjectMeta,
-    layer: &Map<String, Value>,
-) -> Option<Map<String, Value>> {
-    let annotation = chart.annotations.as_ref()?.get(migrate::INPUTS)?;
-    Some(migrate::layer(file, release, annotation, layer.clone()))
+/// A submitted layer can omit a setting while the installed release still depends on it.
+async fn check_upgrade(
+    cluster: &dyn Cluster,
+    releases: &mut [ComponentRelease],
+    given: &Values,
+) -> Result<(), ApiError> {
+    for release in releases {
+        let (at, detail, key) = match (release.component.as_str(), release.release.as_str()) {
+            ("velero", "velero") if super::backups::location_in_settings(cluster).await? => (
+                "configuration.backupStorageLocation",
+                VELERO_LOCATION,
+                "problem.summary.veleroLocation",
+            ),
+            ("zeabur-builder", "builder") if uses_agent(cluster, release, given).await? => (
+                "agent.enabled",
+                BUILDER_AGENT,
+                "problem.summary.builderAgent",
+            ),
+            _ => continue,
+        };
+        release.problems.push(ReleaseProblem {
+            at: at.to_owned(),
+            detail: detail.to_owned(),
+            summary: Some(Message::new(key)),
+        });
+    }
+    Ok(())
+}
+
+async fn uses_agent(
+    cluster: &dyn Cluster,
+    release: &ComponentRelease,
+    given: &Values,
+) -> Result<bool, ApiError> {
+    if engine::inputs::lookup(&release.layer, "agent.enabled").and_then(ChartValue::as_bool)
+        == Some(true)
+    {
+        return Ok(true);
+    }
+    if !given
+        .get(&release.component)
+        .is_some_and(|settings| settings.releases.contains_key(&release.release))
+    {
+        return Ok(false);
+    }
+    let config = cluster
+        .find::<HelmChartConfig>(Some(engine::objects::CHART_NAMESPACE), "builder")
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("HelmChartConfig builder")))?;
+    Ok(config
+        .as_ref()
+        .and_then(|c| c.spec.values.as_ref()?.as_object())
+        .and_then(|values| engine::inputs::lookup(values, "agent.enabled"))
+        .and_then(ChartValue::as_bool)
+        == Some(true))
 }
 
 /// The fields other managers own with other values at the places that the pending steps of
@@ -1637,22 +1654,66 @@ fn check_view(check: &Check) -> ComponentCheck {
     }
 }
 
+fn forms(plan: &Plan, snapshot: &Snapshot) -> BTreeMap<String, ComponentForm> {
+    plan.components
+        .iter()
+        .filter_map(|id| {
+            let file = &snapshot.components.get(id)?.declaration;
+            let inputs: Vec<_> = file
+                .inputs
+                .iter()
+                .filter(|i| i.generate.is_none())
+                .cloned()
+                .map(Into::into)
+                .collect();
+            (!inputs.is_empty()).then(|| {
+                (
+                    id.clone(),
+                    ComponentForm {
+                        inputs,
+                        groups: file.groups.iter().cloned().map(Into::into).collect(),
+                    },
+                )
+            })
+        })
+        .collect()
+}
+
 /// A chart release as the plan shows it.
 fn release_view(r: &ReleaseSettings) -> ComponentRelease {
     ComponentRelease {
         component: r.component.clone(),
         release: r.release.clone(),
-        schema: r.schema.clone(),
-        inputs: (r.inputs.iter())
-            .map(|i| ReleaseInput {
-                input: i.input.clone().into(),
-                paths: i.paths.clone(),
+        patches: r
+            .inputs
+            .iter()
+            .filter(|i| i.generate.is_none())
+            .map(|i| {
+                let patches = if r.inline {
+                    vec![ComponentPatch {
+                        path: vec![i.name.clone()],
+                        value: ChartValue::String("$value".into()),
+                    }]
+                } else {
+                    i.patches
+                        .iter()
+                        .flat_map(|p| &p.patch)
+                        .filter_map(assignment)
+                        .collect()
+                };
+                (i.name.clone(), patches)
             })
             .collect(),
         inline: r.inline,
         catalog: r.catalog.clone(),
         layer: r.layer.clone(),
-        generated: r.generated.clone(),
+        generated: r
+            .inputs
+            .iter()
+            .filter(|i| i.generate.is_some())
+            .flat_map(|i| i.values_paths().unwrap_or_default())
+            .map(|p| p.join("."))
+            .collect(),
         problems: (r.problems.iter())
             .map(|p| ReleaseProblem {
                 at: p.at.clone(),
@@ -1664,20 +1725,40 @@ fn release_view(r: &ReleaseSettings) -> ComponentRelease {
     }
 }
 
-/// A Secret key as the plan shows it, without its value.
-fn secret_view(s: &SecretValue) -> ComponentSecret {
-    ComponentSecret {
-        component: s.component.clone(),
-        key: secret_key(&s.secret),
-        description: s.secret.description.trim().to_owned(),
-        label: s.secret.label.clone(),
-        locales: (s.secret.locales.iter())
-            .map(|(locale, words)| (locale.clone(), words.clone().into()))
-            .collect(),
-        required: s.secret.required,
-        generated: matches!(s.secret.generate, Some(Generate::Random { .. })),
-        state: s.state,
+fn assignment(op: &Operation) -> Option<ComponentPatch> {
+    match op {
+        Operation::Add { path, value } | Operation::Replace { path, value } => {
+            Some(ComponentPatch {
+                path: path
+                    .strip_prefix('/')?
+                    .split('/')
+                    .map(|key| key.replace("~1", "/").replace("~0", "~"))
+                    .collect(),
+                value: value.clone(),
+            })
+        }
+        Operation::Remove { .. }
+        | Operation::Move { .. }
+        | Operation::Copy { .. }
+        | Operation::Test { .. } => None,
     }
+}
+
+/// The keys the plan needs, without their values.
+fn secrets(plan: &Plan, snapshot: &Snapshot) -> Vec<ComponentSecret> {
+    plan.secrets
+        .iter()
+        .filter_map(|s| {
+            let file = &snapshot.components.get(&s.component)?.declaration;
+            let (input, _) = file.secrets().find(|(_, at)| **at == s.secret)?;
+            Some(ComponentSecret {
+                component: s.component.clone(),
+                key: secret_key(&s.secret),
+                input: input.name.clone(),
+                state: s.state,
+            })
+        })
+        .collect()
 }
 
 #[expect(
@@ -1940,7 +2021,7 @@ fn correct_values(release: &str) -> (String, Message) {
     )
 }
 
-/// The `422` for a value that Zeabur refuses though the release's schema takes it.
+/// The `422` for a value that Zeabur refuses though the input accepts it.
 fn refused_value(release: &str, refused: &ReleaseProblem) -> ApiError {
     let mut problem = Problem::new(Kind::Invalid, refused.detail.clone());
     if let Some(summary) = &refused.summary {

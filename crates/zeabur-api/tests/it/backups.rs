@@ -431,15 +431,6 @@ mod tests {
     async fn a_component_location_must_be_handed_off_before_backups_edits_it() {
         let request = json!({"op": "location", "bucket": "other", "endpoint": "https://s3.example.com",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
-        let legacy =
-            r#"{"bucket":"backups","s3Url":"https://s3.example.com","region":"us-east-1"}"#;
-        let file = zeabur_catalog::api::fixture().unwrap();
-        let migrated = zeabur_catalog::migrate::layer(
-            &file.components["velero"],
-            "velero",
-            legacy,
-            serde_json::Map::new(),
-        );
         let config = |values: Value| {
             object(json!({
                 "apiVersion":"helm.cattle.io/v1", "kind":"HelmChartConfig",
@@ -450,10 +441,7 @@ mod tests {
         let explicit = json!({"configuration":{"backupStorageLocation":[{"name":"default","bucket":"backups"}]}});
         for owner in [
             config(explicit),
-            config(Value::Object(migrated)),
-            object(json!({"apiVersion":"helm.cattle.io/v1","kind":"HelmChart",
-                "metadata":{"name":"velero","namespace":"kube-system","annotations":{"catalog.zeabur.com/inputs":legacy}},
-                "spec":{"targetNamespace":"velero"}})),
+            config(json!({"configuration":{"backupStorageLocation":[{"bucket":"backups"}]}})),
         ] {
             let cluster = velero(vec![location(), schedule()]);
             let app = app(&cluster);

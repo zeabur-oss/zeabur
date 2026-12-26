@@ -4050,6 +4050,11 @@ export const Unsupported = {
 } as const
 
 /**
+ * What the component can access, by language tag.
+ */
+export type ComponentSecurity = { [key: string]: string }
+
+/**
  * What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
  * `en` is always there.
  */
@@ -4072,6 +4077,8 @@ export type Component = {
   /** Its licence (SPDX). */
   license: string
   memory?: ComponentMemory | null
+  /** What the component can access, by language tag. */
+  security: ComponentSecurity
   /**
    * What it gives the cluster, in one sentence, by language tag (`en`, `zh-TW`, `zh-CN`);
    * `en` is always there.
@@ -6333,6 +6340,35 @@ export type ComponentCheck = {
 }
 
 /**
+ * An input's words in one language.
+ */
+export type InputLocale = {
+  /** What to give. */
+  description: string
+  /** A short name for the field. */
+  label: string
+}
+
+/**
+ * The label and description in other languages (`zh-TW`, `zh-CN`).
+ */
+export type TemplateGroupLocales = { [key: string]: InputLocale }
+
+/**
+ * A block of a template's deploy form: the inputs whose `group` names it.
+ */
+export type TemplateGroup = {
+  /** What its inputs set, in English. */
+  description: string
+  /** The block's title, in English. */
+  label: string
+  /** The label and description in other languages (`zh-TW`, `zh-CN`). */
+  locales?: TemplateGroupLocales
+  /** Its name (`email`). */
+  name: string
+}
+
+/**
  * The encoding of a generated value.
  */
 export type Encoding = (typeof Encoding)[keyof typeof Encoding]
@@ -6353,16 +6389,6 @@ export type Generated = {
   bytes: number
   /** How to encode them. */
   encoding: Encoding
-}
-
-/**
- * An input's words in one language.
- */
-export type InputLocale = {
-  /** What to give. */
-  description: string
-  /** A short name for the field. */
-  label: string
 }
 
 /**
@@ -6512,17 +6538,23 @@ export type TemplateInput = {
 }
 
 /**
- * An input of a release, and where a form reads and writes its value.
+ * What a component asks for, in catalog order.
  */
-export type ReleaseInput = {
-  /** The input. */
-  input: TemplateInput
-  /**
-   * The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
-   * form sets to the same value. A key indexes a list where the value there is one.
-   * @minItems 1
-   */
-  paths: string[][]
+export type ComponentForm = {
+  /** Headings for the fields. */
+  groups: TemplateGroup[]
+  /** Fields a person supplies. */
+  inputs: TemplateInput[]
+}
+
+/**
+ * One assignment in a release's values. A literal accompanies the input until it is cleared.
+ */
+export type ComponentPatch = {
+  /** The keys and list indices of the value. */
+  path: string[]
+  /** The literal, or `$value` for the value of the input. */
+  value: unknown
 }
 
 /**
@@ -6537,21 +6569,6 @@ export type ReleaseProblem = {
 }
 
 /**
- * The schema of each value, by name.
- */
-export type ValuesSchemaProperties = { [key: string]: { [key: string]: unknown } }
-
-/**
- * The JSON Schema of a release's values: its `properties`, and its other keywords as the catalog
- * wrote them.
- */
-export type ValuesSchema = {
-  /** The schema of each value, by name. */
-  properties?: ValuesSchemaProperties
-  [key: string]: unknown
-}
-
-/**
  * The catalog's values, which the layer goes over.
  */
 export type ComponentReleaseCatalog = { [key: string]: unknown }
@@ -6563,6 +6580,11 @@ export type ComponentReleaseCatalog = { [key: string]: unknown }
 export type ComponentReleaseLayer = { [key: string]: unknown }
 
 /**
+ * Assignments by input name. Inline releases store each value under its name.
+ */
+export type ComponentReleasePatches = { [key: string]: ComponentPatch[] }
+
+/**
  * A chart release of a component in the plan, with the person's layer the plan writes.
  */
 export type ComponentRelease = {
@@ -6570,29 +6592,21 @@ export type ComponentRelease = {
   catalog: ComponentReleaseCatalog
   /** The component. */
   component: string
-  /** The dotted paths of the values this plan generates. */
+  /** Paths of generated values, including those already held. */
   generated: string[]
   /** An inline release: its values are its inputs', which patch its objects, not Helm values. */
   inline: boolean
-  /**
-   * The values a form shows a field for. A release without inputs has none, and its `schema`
-   * says what a form can show.
-   */
-  inputs: ReleaseInput[]
   /**
    * The person's layer: the given one, else the one on the cluster, with the values Zeabur
    * generates.
    */
   layer: ComponentReleaseLayer
+  /** Assignments by input name. Inline releases store each value under its name. */
+  patches: ComponentReleasePatches
   /** What is wrong with the values. `apply` refuses while one is here. */
   problems: ReleaseProblem[]
   /** The release, the key in `values.<component>.releases`. */
   release: string
-  /**
-   * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
-   * inline release one property per input.
-   */
-  schema: ValuesSchema
   /** The plan writes the layer. */
   write: boolean
 }
@@ -6611,31 +6625,15 @@ export const InputState = {
 } as const
 
 /**
- * The label and description in other languages.
- */
-export type ComponentSecretLocales = { [key: string]: InputLocale }
-
-/**
  * A Secret key of a component in the plan. Its value stays on the server.
  */
 export type ComponentSecret = {
   /** The component. */
   component: string
-  /** What it is, in English, from the catalog. */
-  description: string
-  /** Zeabur makes a random value when none is given or kept. */
-  generated: boolean
+  /** The input that supplies this key. */
+  input: string
   /** The key, `namespace/name/key`, the key in `values.<component>.secrets`. */
   key: string
-  /**
-   * A short name for the field, in English. A catalog before v0.7.20 has none.
-   * @nullable
-   */
-  label?: string | null
-  /** The label and description in other languages. */
-  locales?: ComponentSecretLocales
-  /** An install needs a value. */
-  required: boolean
   /** Where the plan's value comes from. */
   state: InputState
 }
@@ -6798,6 +6796,11 @@ export type ComponentWarning =
     }
 
 /**
+ * Forms by component id.
+ */
+export type ComponentPlanForms = { [key: string]: ComponentForm }
+
+/**
  * What installing or removing a component writes, and how far it has come.
  */
 export type ComponentPlan = {
@@ -6811,6 +6814,8 @@ export type ComponentPlan = {
   components: string[]
   /** Every step and check is ready. */
   done: boolean
+  /** Forms by component id. */
+  forms: ComponentPlanForms
   /**
    * What a removal leaves, as the catalog lists it (`customresourcedefinitions`,
    * `secrets/<name>`).
@@ -15690,25 +15695,6 @@ export type TaskRuns = {
 }
 
 /**
- * The label and description in other languages (`zh-TW`, `zh-CN`).
- */
-export type TemplateGroupLocales = { [key: string]: InputLocale }
-
-/**
- * A block of a template's deploy form: the inputs whose `group` names it.
- */
-export type TemplateGroup = {
-  /** What its inputs set, in English. */
-  description: string
-  /** The block's title, in English. */
-  label: string
-  /** The label and description in other languages (`zh-TW`, `zh-CN`). */
-  locales?: TemplateGroupLocales
-  /** Its name (`email`). */
-  name: string
-}
-
-/**
  * The risk and its mitigation in other languages (`zh-TW`, `zh-CN`).
  */
 export type TemplateRiskLocales = { [key: string]: RiskLocale }
@@ -15764,12 +15750,8 @@ export type TemplateViewTaglineLocales = { [key: string]: string }
  * A template of Zeabur Catalog.
  */
 export type TemplateView = {
-  /**
-   * The template's documentation, from the `org.opencontainers.image.documentation`
-   * annotation of its objects, when that is an https URL.
-   * @nullable
-   */
-  documentation?: string | null
+  /** The documentation from the template's metadata. */
+  documentation: string
   /** The blocks of the deploy form, in order, after the inputs without a group. */
   groups?: TemplateGroup[]
   /** The application's home page. */
@@ -16220,8 +16202,6 @@ export type UptimeHistory = {
   /** The URL. */
   url: string
 }
-
-export type Value = unknown
 
 /**
  * A schedule of backups of one claim, to an S3 bucket.
@@ -17277,7 +17257,7 @@ export const getApplyComponentUrl = (id: string) => {
  * @summary Writes the step the request names, dry run first, and answers with each object written and the
 plan after it. It writes nothing when that step is not the plan's `next`. `409` when Zeabur has
 read another catalog release than the plan's, or the step has a write the review did not list;
-`422` while a required Secret key has no value or a release's values fail its schema.
+`422` while a required Secret key has no value or a release's values fail its inputs.
  */
 export const applyComponent = async (
   id: string,
@@ -17299,7 +17279,7 @@ export const getPlanComponentUrl = (id: string) => {
 nothing. `403` unless the person may do everything everywhere; `503` while Zeabur has never
 read the catalog; `409` when the component was installed by someone else, or another
 component needs it; `422` when Zeabur cannot install it on this cluster. A required Secret key
-without a value is `missing` in the plan, and values that fail a release's schema are its
+without a value is `missing` in the plan, and values that fail an input's checks are its
 `problems`.
  */
 export const planComponent = async (

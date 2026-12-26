@@ -57,14 +57,21 @@ use zeabur_catalog_engine::pod_security::Level;
 use zeabur_catalog_engine::steps::ChartRelease;
 use zeabur_catalog_engine::{self as engine};
 use zeabur_catalog_format::common::{Distribution, Encoding, Generate, Reference};
-use zeabur_catalog_format::component::{self, Component, Secret as CatalogSecret};
-use zeabur_catalog_format::values::set_path;
+use zeabur_catalog_format::component::{self, Component};
+use zeabur_catalog_format::input::{Input, InputValue, Scalar};
+use zeabur_catalog_format::values::set_input;
 use zeabur_kube::k8s_openapi::Resource;
 use zeabur_model::kernel::isolation::PLATFORM_LABEL;
 use zeabur_model::kernel::names::is_system_namespace;
 
 use crate::api::ComponentFile;
 use crate::zeabur;
+
+/// An export has no cluster to check. Include the same warning as the install plan.
+pub const VELERO_LOCATION: &str = "Velero's settings still hold a backup location, and this update would stop your backups. First move the location out of the settings, then update. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero";
+
+/// The new chart leaves the AI builder to its owner.
+pub const BUILDER_AGENT: &str = "Keep the AI builder before updating Zeabur Builder. Follow https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder/";
 
 /// One way to install a component.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -155,7 +162,7 @@ pub enum InstallError {
 }
 
 /// The shell command that makes a random value like the one Zeabur generates.
-fn random(secret: &CatalogSecret) -> Option<String> {
+fn random(secret: &Input) -> Option<String> {
     let Some(Generate::Random { bytes, encoding }) = &secret.generate else {
         return None;
     };
@@ -201,9 +208,7 @@ struct Release<'a> {
     skip_if_present: &'a [String],
     source: Source<'a>,
     values: Option<&'a Map<String, Value>>,
-    settings: Option<&'a Map<String, Value>>,
-    /// The values Zeabur generates on install, which a person sets in a guide.
-    generated: &'a [component::Generated],
+    inputs: Vec<Input>,
 }
 
 /// What one release installs.
@@ -228,13 +233,13 @@ enum Source<'a> {
 }
 
 impl<'a> Release<'a> {
-    fn new(release: &'a component::Release) -> Result<Self, String> {
+    fn new(file: &Component, release: &'a component::Release) -> Result<Self, String> {
         Ok(match release {
             component::Release::Helm(r) => Self {
                 name: &r.name,
                 namespace: &r.namespace,
                 helm_name: r.helm_name(),
-                skip_if_present: &r.skip_if_present,
+                skip_if_present: release.skip_if_present(),
                 source: match &r.repo {
                     None if r.chart.starts_with("oci://") => Source::Oci {
                         url: &r.chart,
@@ -249,28 +254,25 @@ impl<'a> Release<'a> {
                     None => return Err(format!("release {}: chart has no repository", r.name)),
                 },
                 values: Some(&r.values),
-                settings: Some(&r.settings),
-                generated: &r.generated,
+                inputs: file.release_inputs(&r.name),
             },
             component::Release::Manifest(r) => Self {
                 name: &r.name,
                 namespace: &r.namespace,
                 helm_name: &r.name,
-                skip_if_present: &r.skip_if_present,
+                skip_if_present: release.skip_if_present(),
                 source: Source::Urls(r.resolved_urls()),
                 values: None,
-                settings: None,
-                generated: &[],
+                inputs: Vec::new(),
             },
             component::Release::Inline(r) => Self {
                 name: &r.name,
                 namespace: &r.namespace,
                 helm_name: &r.name,
-                skip_if_present: &r.skip_if_present,
+                skip_if_present: release.skip_if_present(),
                 source: Source::Manifests(&r.manifests),
                 values: None,
-                settings: None,
-                generated: &[],
+                inputs: Vec::new(),
             },
             component::Release::Unknown => return Err("a release type it does not know".to_owned()),
         })
@@ -310,6 +312,13 @@ pub fn guide(file: &ComponentFile) -> Result<InstallGuide, InstallError> {
     }
     let rendered = Rendered::new(component, file).map_err(catalogue)?;
     let zeaburs = zeabur::yaml(component).map_err(catalogue)?;
+    let warning = match component {
+        "velero" => {
+            format!("# If upgrading Velero with a location in its settings:\n# {VELERO_LOCATION}\n")
+        }
+        "zeabur-builder" => format!("# If agent.enabled is true: {BUILDER_AGENT}\n"),
+        _ => String::new(),
+    };
     Ok(InstallGuide {
         component: component.to_owned(),
         requires: file
@@ -324,10 +333,9 @@ pub fn guide(file: &ComponentFile) -> Result<InstallGuide, InstallError> {
                 .map_or_else(String::new, |level| level.as_str().to_owned()),
         },
         inputs: file
-            .secrets
-            .iter()
-            .map(|s| InstallInput {
-                name: engine::inputs::secret_key(s),
+            .secrets()
+            .map(|(s, at)| InstallInput {
+                name: engine::inputs::secret_key(at),
                 description: s.description.trim().to_owned(),
                 required: s.required,
                 generated: random(s).is_some(),
@@ -353,7 +361,9 @@ pub fn guide(file: &ComponentFile) -> Result<InstallGuide, InstallError> {
         .into_iter()
         .map(|format| InstallText {
             format,
-            text: rendered.text(format) + &zeaburs_text(component, format, &zeaburs),
+            text: warning.clone()
+                + &rendered.text(format)
+                + &zeaburs_text(component, format, &zeaburs),
         })
         .collect(),
     })
@@ -375,7 +385,7 @@ fn zeaburs_text(component: &str, format: InstallFormat, yaml: &str) -> String {
 }
 
 /// A Secret of the component: `(namespace, name)`, and each of its keys.
-type SecretInputs<'a> = ((&'a str, &'a str), Vec<(&'a CatalogSecret, &'a str)>);
+type SecretInputs<'a> = ((&'a str, &'a str), Vec<(&'a Input, &'a str)>);
 
 /// The releases of a file, with their values.
 struct Rendered<'a> {
@@ -399,7 +409,7 @@ impl<'a> Rendered<'a> {
         let releases = file
             .releases
             .iter()
-            .map(Release::new)
+            .map(|r| Release::new(file, r))
             .collect::<Result<Vec<_>, _>>()?;
         let mut namespaces = String::new();
         let mut flux_namespaces = String::new();
@@ -425,14 +435,11 @@ impl<'a> Rendered<'a> {
         let mut charts = Vec::new();
         for release in &releases {
             let mut values = release.values.cloned().unwrap_or_default();
-            for generated in release.generated {
-                if engine::inputs::lookup(&values, &generated.path)
-                    .is_none_or(|v| v.is_null() || v.as_str() == Some(""))
-                {
-                    let placeholder = format!("<{}>", what_is_generated(generated.generate));
-                    set_path(&mut values, &generated.path, Value::String(placeholder))
-                        .map_err(|e| format!("{}: {e}", generated.path))?;
-                }
+            for input in &release.inputs {
+                let Some(how) = input.generate else { continue };
+                let value =
+                    InputValue::from(Scalar::String(format!("<{}>", what_is_generated(how))));
+                set_input(&mut values, &Map::new(), input, Some(&value))?;
             }
             let values = Value::Object(values);
             charts.push(Self::chart(id, release, &values)?);
@@ -494,23 +501,26 @@ impl<'a> Rendered<'a> {
             .collect()
     }
 
-    /// What `release` needs a person to set before install: the problems of its values with its
-    /// `settings`, and each value Zeabur generates, which the guide holds as a placeholder.
+    /// Problems with the defaults, and the placeholders the person must replace.
     fn to_set(release: &Release<'_>) -> Vec<String> {
-        let mut lines = match (release.settings, release.values) {
-            (Some(schema), Some(values)) => engine::settings::problems(schema, values)
-                .iter()
-                .map(ToString::to_string)
-                .collect(),
-            _ => Vec::new(),
+        let Some(values) = release.values else {
+            return Vec::new();
         };
-        lines.extend(release.generated.iter().map(|g| {
-            format!(
-                "{}: {}, which Zeabur picks on install",
-                g.path,
-                what_is_generated(g.generate)
-            )
-        }));
+        let mut lines: Vec<_> = engine::inputs::values_problems(&release.inputs, values)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        for input in &release.inputs {
+            if let Some(how) = input.generate {
+                for path in input.values_paths().unwrap_or_default() {
+                    lines.push(format!(
+                        "{}: {}, which Zeabur picks on install",
+                        path.join("."),
+                        what_is_generated(how)
+                    ));
+                }
+            }
+        }
         lines
     }
 
@@ -518,8 +528,7 @@ impl<'a> Rendered<'a> {
     /// Secret is written once with every key.
     fn secrets(&self) -> Vec<SecretInputs<'_>> {
         let mut secrets: Vec<SecretInputs<'_>> = Vec::new();
-        for input in &self.file.secrets {
-            let secret = &input.secret_ref;
+        for (input, secret) in self.file.secrets() {
             let id = (
                 secret.namespace.as_deref().unwrap_or_default(),
                 secret.name.as_str(),
@@ -756,7 +765,6 @@ impl<'a> Rendered<'a> {
         out
     }
 
-    /// Secret objects for inputs stored in Secrets, for the YAML forms.
     /// The namespaces of its releases with the Pod Security level they need when it is not
     /// `restricted`; in release order.
     fn exempt_namespaces(&self) -> Vec<(&str, &'static str)> {
@@ -1137,26 +1145,6 @@ mod tests {
         }
     }
 
-    /// A value that the release's whole `settings` refuses, here a `not`, is a problem to set.
-    #[test]
-    fn values_that_the_settings_refuse_are_a_problem() {
-        let file = file("seaweedfs-operator");
-        let mut release = file.releases[0].clone();
-        let component::Release::Helm(helm) = &mut release else {
-            unreachable!()
-        };
-        let Value::Object(chosen) =
-            json!({"watchNamespaces": ["apps"], "rbac": {"clusterWide": true}})
-        else {
-            unreachable!()
-        };
-        zeabur_catalog_format::values::merge(&mut helm.values, chosen);
-        let release = Release::new(&release).unwrap();
-        assert_ne!(Rendered::to_set(&release), Vec::<String>::new());
-    }
-
-    /// The `HelmChart` and Namespace objects of the k3s form are the ones Zeabur's installer
-    /// writes, without the annotations of the catalog release it installs from.
     #[test]
     fn a_generated_value_is_a_placeholder_and_a_setting_in_every_form() {
         let guide = guide("zeabur-builder").unwrap();
@@ -1187,13 +1175,12 @@ mod tests {
         let key = |o: &Value| format!("{}/{}", o["kind"], o["metadata"]["name"]);
         for component in snapshot().components.into_values() {
             // A guide holds a placeholder where Zeabur makes a value; the test below checks it.
-            let generates = component
+            if component
                 .declaration
-                .releases
+                .inputs
                 .iter()
-                .filter_map(component::Release::helm)
-                .any(|r| !r.generated.is_empty());
-            if !component.declaration.secrets.is_empty() || generates {
+                .any(|i| i.generate.is_some() || i.secret_ref.is_some())
+            {
                 continue;
             }
             let id = component.id.clone();
@@ -1323,10 +1310,14 @@ mod tests {
     /// with `kubectl create`, which leaves one that exists.
     #[test]
     fn an_export_never_writes_a_secret_that_exists() {
-        let mut checked = 0;
-        for (id, file) in files().into_iter().filter(|(_, f)| !f.secrets.is_empty()) {
+        assert!(
+            file("velero")
+                .secrets()
+                .any(|(_, at)| at.name == "velero-backup-key")
+        );
+        for (id, file) in files() {
             for form in guide(&id).unwrap().formats {
-                for name in file.secrets.iter().map(|s| &s.secret_ref.name) {
+                for name in file.secrets().map(|(_, at)| &at.name) {
                     let command = format!("create secret generic {name} ");
                     let line = form.text.lines().find(|l| l.contains(&command));
                     assert!(
@@ -1334,7 +1325,6 @@ mod tests {
                         "{id} {:?} {name}",
                         form.format
                     );
-                    checked += 1;
                     if form.format == InstallFormat::Helm {
                         continue;
                     }
@@ -1348,7 +1338,6 @@ mod tests {
                 }
             }
         }
-        assert!(checked > 0, "no component has a Secret");
     }
 
     #[test]

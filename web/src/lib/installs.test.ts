@@ -57,7 +57,7 @@ const job = {
   id: "velero",
   name: "Velero",
   action: "install" as const,
-  values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
+  values: { velero: { secrets: { "velero/velero-backup-key/key": "x" } } },
   takeOver: [
     { kind: "HelmChart", name: "velero", namespace: "kube-system", fields: [".spec.version"] },
   ],
@@ -80,7 +80,7 @@ describe("installs", () => {
         action: "install",
         catalogVersion: "v1",
         step: { id: "velero/velero", writes: [chart] },
-        values: { velero: { secrets: { "velero/velero-credentials/cloud": "x" } } },
+        values: { velero: { secrets: { "velero/velero-backup-key/key": "x" } } },
         takeOver: job.takeOver,
       },
     ])

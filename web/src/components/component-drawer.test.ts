@@ -28,6 +28,7 @@ const component: Schemas.Component = {
   displayName: "Velero",
   capability: "volume-backup",
   summary: { en: "Backs up projects." },
+  security: { en: "Reads project Secrets." },
   license: "Apache-2.0",
   homepage: "https://velero.io",
   distributions: ["k3s"],
@@ -118,6 +119,10 @@ function failedInstall(deployedOutside: boolean) {
 }
 
 describe("The drawer", () => {
+  test("shows what the component can access before install", () => {
+    expect(render()).toContain("Reads project Secrets.")
+  })
+
   test("says why an install failed, what to check, and offers the log, another try and removal", () => {
     const markup = failedInstall(false)
     expect(markup).toContain("The installer couldn&#x27;t pull its image")

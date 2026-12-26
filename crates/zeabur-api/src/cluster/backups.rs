@@ -35,7 +35,6 @@ use utoipa::ToSchema;
 use zeabur_catalog_engine::objects::CHART_NAMESPACE;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
-use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -1953,14 +1952,7 @@ async fn compute(
     Ok(computed)
 }
 
-/// The catalog's Velero component can render just one location, named default. Both
-/// explicit settings and migrated inputs live in the same layer. An empty list hands
-/// the retained location to Backups. Recheck on apply before writing even the keys.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "the component layer holds arbitrary Helm values"
-)]
+/// An empty list hands the retained location to Backups.
 async fn check_location_owner(
     cluster: &dyn Cluster,
     writes: &[ClusterWrite],
@@ -1973,6 +1965,20 @@ async fn check_location_owner(
     if !writes.iter().any(|w| w.target == location) {
         return Ok(());
     }
+    if location_in_settings(cluster).await? {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            "Velero manages the backup location. Set configuration.backupStorageLocation to [] in its settings, wait for Helm to finish, then try again in Backups.",
+        )));
+    }
+    Ok(())
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "Helm chart values have the chart's own schema"
+)]
+pub(super) async fn location_in_settings(cluster: &dyn Cluster) -> Result<bool, ApiError> {
     let namespace = Some(CHART_NAMESPACE);
     let name = velero::server::DEFAULT;
     let config = cluster
@@ -1985,38 +1991,15 @@ async fn check_location_owner(
                 get_read("helm.cattle.io", "helmchartconfigs", namespace, name),
             )
         })?;
-    let configured = config
+    Ok(config
         .as_ref()
         .and_then(|c| c.spec.values.as_ref())
-        .and_then(|values| values.pointer("/configuration/backupStorageLocation"))
+        .and_then(Value::as_object)
+        .and_then(|values| {
+            zeabur_catalog_engine::inputs::lookup(values, "configuration.backupStorageLocation")
+        })
         .and_then(Value::as_array)
-        .is_some_and(|locations| {
-            locations.iter().any(|l| {
-                l.get("name").and_then(Value::as_str).unwrap_or(v::LOCATION) == v::LOCATION
-            })
-        });
-    let chart = cluster
-        .find::<HelmChart>(namespace, name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                "HelmChart velero",
-                get_read("helm.cattle.io", "helmcharts", namespace, name),
-            )
-        })?;
-    let legacy = chart
-        .as_ref()
-        .and_then(|c| c.metadata.annotations.as_ref())
-        .and_then(|a| a.get(zeabur_catalog::migrate::INPUTS))
-        .is_some_and(|inputs| zeabur_catalog::migrate::has_velero_location(inputs));
-    if configured || legacy {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            "The Velero component manages the default backup location. Change the destination in its settings, or set configuration.backupStorageLocation to [] there, wait for Helm to finish, then try again in Backups.",
-        )));
-    }
-    Ok(())
+        .is_some_and(|locations| !locations.is_empty()))
 }
 
 /// Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,

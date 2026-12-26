@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useId, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { secretKeysQuery } from "@/api/queries"
@@ -9,20 +9,18 @@ import type { DeployedTemplate } from "@/api/zeabur"
 import { useCheck } from "@/components/add/check"
 import { SecretField, SecretNameField } from "@/components/add/secret-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
-import { InputField } from "@/components/input-field"
-import { useI18n, useT } from "@/i18n"
+import { InputField, InputGroup } from "@/components/input-field"
+import { useT } from "@/i18n"
 import {
   deployedValues,
   deployProblems,
   formInputs,
-  groupWords,
   optionalRefused,
   startSecrets,
   startValues,
   type AppTemplate,
   type NewSecrets,
   type ProjectSecret,
-  type TemplateGroup,
 } from "@/model/app-templates"
 import { suggestedHost } from "@/model/image-service"
 import type { TemplateInput } from "@/model/inputs"
@@ -179,23 +177,6 @@ export function MoreSettings({
         </div>
       </CollapsibleContent>
     </Collapsible>
-  )
-}
-
-/** A group of the template's inputs, under its label and description. */
-function InputGroup({ group, children }: { group?: TemplateGroup; children: ReactNode }) {
-  const { locale } = useI18n()
-  const id = useId()
-  if (!group) return children
-  const words = groupWords(group, locale)
-  return (
-    <fieldset aria-describedby={id} className="flex min-w-0 flex-col gap-5">
-      <legend className="mb-1 text-sm font-medium text-main">{words.label}</legend>
-      <p id={id} className="-mb-1 type-body text-secondary">
-        {words.description}
-      </p>
-      {children}
-    </fieldset>
   )
 }
 

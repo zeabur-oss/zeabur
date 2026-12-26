@@ -11,12 +11,7 @@ import { componentPlanQuery } from "@/api/queries"
 import { planComponent } from "@/api/zeabur"
 import { useComponentEntries, useSummaryOf } from "@/components/component-entries"
 import { ComponentFacts, ManagedElsewhere } from "@/components/component-facts"
-import {
-  isFieldRefused,
-  isOtherRefused,
-  MainInputs,
-  OtherInputs,
-} from "@/components/component-inputs"
+import { isOtherRefused, MainInputs, OtherInputs } from "@/components/component-inputs"
 import { Conflicts, Failures, LogsLink, NotReady, Warnings } from "@/components/component-notices"
 import { Leftovers, RemovalDialog } from "@/components/component-removal"
 import { ComponentSteps } from "@/components/component-steps"
@@ -26,7 +21,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { Entry, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
 import { dismissInstall, type Install, installOf, installs, startInstall } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
 import { type ComponentEntry, notHere, securityComponents } from "@/model/component-list"
@@ -341,10 +336,12 @@ function Standing({
 function Purpose({ component }: { component: Schemas.Component }) {
   const t = useT()
   const summary = useSummaryOf()(component)
+  const { locale } = useI18n()
   const { unsupported } = component
   return (
     <div className="flex flex-col gap-2 type-body text-pretty">
       <p className="text-main">{summary}</p>
+      <p className="text-secondary">{component.security[locale] ?? component.security.en}</p>
       {unsupported ? (
         <p className="text-secondary">{t(`components.unsupported.${unsupported}`)}</p>
       ) : null}
@@ -425,8 +422,7 @@ function Down({ workload }: { workload: Schemas.ObjectReference | undefined }) {
   )
 }
 
-/** The rare settings, the values as YAML, and the steps that an install takes. "Apply" gives the
- * values to the drawer, unless a field refuses its value. */
+/** The values as YAML and the steps an install takes. */
 function OtherSettings({
   title,
   plan,
@@ -446,11 +442,10 @@ function OtherSettings({
 }) {
   const t = useT()
   const [values, setValues] = useState(draft)
-  const [refused, setRefused] = useState(false)
-  const apply = () => (isFieldRefused(plan, values) ? setRefused(true) : onApply(values))
+  const apply = () => onApply(values)
   return (
     <Frame title={title} onClose={onClose} footer={<OtherFooter onBack={onBack} onApply={apply} />}>
-      <OtherInputs fields={plan} values={values} checked={tried || refused} onChange={setValues} />
+      <OtherInputs fields={plan} values={values} checked={tried} onChange={setValues} />
       <Collapsible>
         <CollapsibleTrigger variant="disclosure">
           <CaretRightIcon aria-hidden="true" />
