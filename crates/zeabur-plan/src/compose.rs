@@ -132,7 +132,7 @@ pub struct ComposeService {
     pub volumes: Vec<ComposeVolume>,
     /// The services it starts after, by Kubernetes name.
     pub depends_on: Vec<String>,
-    /// How many replicas (`deploy.replicas` or `scale`), from 1 to 20.
+    /// How many replicas (`deploy.replicas` or `scale`), up to 20. Zero blocks the import.
     pub replicas: u32,
     /// What is left out, and why.
     pub findings: Vec<Finding>,
@@ -562,7 +562,7 @@ struct Spec {
     expose: Field<Vec<Field<Scalar>>>,
     depends_on: Field<Dependencies>,
     deploy: Field<Deploy>,
-    scale: Field<u64>,
+    scale: Field<Scalar>,
     env_file: Field<EnvFiles>,
     environment: Field<Environment>,
     volumes: Field<Vec<Field<Volume>>>,
@@ -629,7 +629,7 @@ enum Dependencies {
 #[derive(Deserialize)]
 struct Deploy {
     #[serde(default)]
-    replicas: Field<u64>,
+    replicas: Field<Scalar>,
 }
 
 #[derive(Deserialize)]
@@ -929,20 +929,13 @@ fn depends_on(spec: &Spec) -> Vec<String> {
 }
 
 fn replicas(spec: &Spec) -> u32 {
-    let requested = spec
-        .deploy
-        .read()
-        .map(|d| &d.replicas)
-        .filter(|r| r.present())
-        .unwrap_or(&spec.scale);
-    u32::try_from(
-        requested
-            .read()
-            .copied()
-            .unwrap_or(1)
-            .clamp(1, MAX_REPLICAS),
-    )
-    .unwrap_or(1)
+    let count = |field: &Field<Scalar>| field.read()?.text().trim().parse::<u64>().ok();
+    let deployed = spec.deploy.read().and_then(|d| count(&d.replicas));
+    let scale = count(&spec.scale);
+    if scale == Some(0) || deployed == Some(0) {
+        return 0;
+    }
+    u32::try_from(deployed.or(scale).unwrap_or(1).min(MAX_REPLICAS)).unwrap_or(1)
 }
 
 /// `env_file` first, then `environment` over it.
@@ -1249,6 +1242,7 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
         })
         .collect();
     for service in out.iter_mut() {
+        let mut connections = BTreeMap::<String, BTreeSet<String>>::new();
         for variable in &mut service.variables {
             variable.refers = databases
                 .iter()
@@ -1259,6 +1253,47 @@ fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
                         part,
                     })
                 });
+            let name = variable.name.to_ascii_uppercase();
+            if let Some(prefix) = ["HOST", "URL", "URI", "ENDPOINT", "ACCESS_KEY_ID"]
+                .iter()
+                .find_map(|suffix| name.strip_suffix(suffix))
+            {
+                let linked = connections.entry(prefix.to_owned()).or_default();
+                if let Some(reference) = &variable.refers
+                    && matches!(reference.part, Part::Host | Part::Url | Part::User)
+                {
+                    linked.insert(reference.service.clone());
+                }
+            }
+        }
+        // Match the credential to its connection before comparing the value.
+        for variable in &mut service.variables {
+            let name = variable.name.to_ascii_uppercase();
+            let Some(prefix) = ["PASSWORD", "PASS", "SECRET_ACCESS_KEY", "SECRET_KEY"]
+                .iter()
+                .find_map(|suffix| name.strip_suffix(suffix))
+            else {
+                continue;
+            };
+            let mut targets = databases.iter().filter(|(db, ..)| {
+                if let Some(linked) = connections.get(prefix) {
+                    return linked.contains(db);
+                }
+                service.depends_on.contains(db)
+                    && (matches!(prefix, "DB_" | "DATABASE_")
+                        || prefix.trim_end_matches('_').eq_ignore_ascii_case(db))
+            });
+            if let Some((db, _, creds)) = targets.next()
+                && targets.next().is_none()
+                && *db != service.name
+                && creds.password.as_ref() == Some(&variable.value)
+                && (creds.http || !name.ends_with("_KEY"))
+            {
+                variable.refers = Some(Refers {
+                    service: db.clone(),
+                    part: Part::Password,
+                });
+            }
         }
     }
 }
@@ -1301,10 +1336,8 @@ fn part_of(variable: &ComposeVariable, hosts: &[String], creds: &Credentials) ->
     {
         return Some(Part::User);
     }
-    if same(&creds.password) {
-        return Some(Part::Password);
-    }
     if same(&creds.database)
+        && !secret
         && (upper.contains("DB") || upper.contains("DATABASE") || upper.contains("NAME"))
     {
         return Some(Part::Database);
@@ -1521,6 +1554,49 @@ services:
             refers(app, "S3_SECRET_ACCESS_KEY"),
             Some(("minio".into(), Part::Password))
         );
+    }
+
+    #[test]
+    fn database_credentials_follow_the_connection() {
+        let c = convert_yaml(
+            r"
+services:
+  web:
+    image: web
+    environment: {DB_HOST: second, DB_PASSWORD: local, MODE: local, ADMIN_PASSWORD: local}
+  worker:
+    image: worker
+    environment: {DB_PASSWORD: local}
+  batch:
+    image: worker
+    depends_on: [first]
+    environment: {DB_PASSWORD: local}
+  report:
+    image: worker
+    depends_on: [first, second]
+    environment: {DB_PASSWORD: local}
+  first:
+    image: postgres
+    environment: {POSTGRES_PASSWORD: local}
+  second:
+    image: postgres
+    environment: {POSTGRES_PASSWORD: local}
+",
+            &[],
+        );
+        let web = find(&c, "web");
+        assert_eq!(
+            refers(web, "DB_PASSWORD"),
+            Some(("second".into(), Part::Password))
+        );
+        assert_eq!(refers(web, "MODE"), None);
+        assert_eq!(refers(web, "ADMIN_PASSWORD"), None);
+        assert_eq!(refers(find(&c, "worker"), "DB_PASSWORD"), None);
+        assert_eq!(
+            refers(find(&c, "batch"), "DB_PASSWORD"),
+            Some(("first".into(), Part::Password))
+        );
+        assert_eq!(refers(find(&c, "report"), "DB_PASSWORD"), None);
     }
 
     #[test]

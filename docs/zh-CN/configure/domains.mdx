@@ -41,6 +41,8 @@ description: 将域名连接到服务，配置 HTTPS 证书、重定向与访客
 
 集群管理员也可能设置了 Gateway，也就是集群共用的流量入口。Gateway 接受这个项目的域名时，表单会多一个**路由**选项。默认是 **Ingress（默认）**，也就是集群原本的入口，也可以选择某个 Gateway 的 listener，让域名从那个入口进来。选择 Gateway 后，表单不再显示签发者，HTTPS 证书由 Gateway 提供。只有能读取集群 Gateway 的账号才能看到这个选项，看不到时请集群管理员协助。
 
+选 **Ingress（默认）** 就会使用 Ingress，即使其他域名已经接入了 Gateway。修改 Gateway 上的域名时，和添加域名一样，会检查监听器是否支持新域名。
+
 </Step>
 <Step>
 

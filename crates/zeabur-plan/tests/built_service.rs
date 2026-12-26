@@ -428,6 +428,26 @@ mod tests {
         assert!(created(&plan, "Ingress").is_none());
     }
 
+    #[test]
+    fn the_runtime_port_matches_the_service() {
+        let mut change = service();
+        change.variables.push(NameValue {
+            name: "PORT".into(),
+            value: "3000".into(),
+        });
+        planned(change.clone(), Some("zot:5000"), None).unwrap();
+        change.port = Some(3000);
+        planned(change.clone(), Some("zot:5000"), None).unwrap();
+        change.port = Some(8080);
+        let error = planned(change, Some("zot:5000"), None).unwrap_err();
+        assert_eq!(error.code, "port_mismatch");
+        assert!(
+            error.detail.contains("PORT")
+                && error.detail.contains("8080")
+                && error.detail.contains("3000")
+        );
+    }
+
     /// A port gets a Service and `PORT`; a host gets an Ingress that asks for HTTPS where the
     /// cluster has an issuer.
     #[test]

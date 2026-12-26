@@ -2,7 +2,6 @@ import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import type { Schemas } from "@/api/client"
 import { clusterIssuersQuery, projectGatewaysQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { ReviewWord, useDraft } from "@/components/plan/draft"
@@ -10,7 +9,7 @@ import { Unusable } from "@/components/refused"
 import { useT } from "@/i18n"
 import { listItems, unreadError } from "@/lib/status"
 import { canIssue } from "@/model/cluster-issuers"
-import { offered, parentOf } from "@/model/gateways"
+import { offered, routeChoice } from "@/model/gateways"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Dialog,
@@ -32,7 +31,7 @@ const isHost = (text: string) => {
   return host.length > 0 && host.length <= 253 && hostname.test(host)
 }
 
-export type Choice = Pick<Schemas.AddDomainChange, "certificate" | "parent">
+export type Choice = ReturnType<typeof routeChoice>
 
 /** Asks for a domain: a new one with `choices`, or another name for the one in `value`. */
 export function HostDialog({
@@ -65,8 +64,8 @@ export function HostDialog({
     onSubmit: ({ value: { host } }) => {
       if (!isHost(host)) return
       const name = host.trim().toLowerCase()
-      const parent = offered(gateways, name).includes(gateway) ? parentOf(gateway) : undefined
-      onReview(name, parent ? { parent } : issuerChoice(issuer))
+      const chosen = offered(gateways, name).includes(gateway) ? gateway : ""
+      onReview(name, routeChoice(chosen, issuer))
     },
   })
   return (
@@ -151,9 +150,6 @@ export function HostDialog({
     </Dialog>
   )
 }
-
-const issuerChoice = (issuer: string): Pick<Choice, "certificate"> =>
-  issuer ? { certificate: { type: "issuer", name: issuer } } : {}
 
 /** Ingress, or one of `listeners`. Shown only when there is one. */
 function GatewayChoice({

@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 
 import { reading, type Reading } from "@/api/client"
-import { databasesQuery, objectStorageQuery, projectQuery } from "@/api/queries"
+import { databasesQuery, objectStorageQuery, projectQuery, scalingQuery } from "@/api/queries"
 import { AdoptButton } from "@/components/adopt"
 import { GateTip, useGates } from "@/components/gate"
 import { bounded } from "@/components/plan/groups"
 import { usePlanner } from "@/components/plan/planner"
 import { SettingsGroup } from "@/components/setting-rows"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
+import { rulesUnread } from "@/model/scaling"
 import { pausingOf } from "@/model/project"
 import { GroupRow } from "@/components/group"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -40,15 +41,64 @@ function useStores(project: string): Reading<string[]> {
   }
 }
 
-function PauseRow({ project }: { project: string }) {
-  const t = useT()
+/** What pausing every service does, once its services, databases and scaling rules are read. */
+function usePausing(project: string) {
   const view = useQuery(projectQuery(project)).data
   const stores = useStores(project)
+  const rules = reading(useQuery(scalingQuery(project)))
+  const unread = rulesUnread(rules)
+  const { others, ...rest } = pausingOf(
+    view?.services ?? [],
+    rules.state === "known" ? rules.data : undefined,
+  )
+  return {
+    ...rest,
+    running: [...others, ...(stores.state === "known" ? stores.data : [])],
+    domains: !!view?.routes.length,
+    none: !!view && rest.pausable.length === 0,
+    storesFailed: stores.state === "failed",
+    rulesUnread: unread,
+    ready:
+      stores.state === "known" && rules.state === "known" && !unread && rest.pausable.length > 0,
+  }
+}
+type Pausing = ReturnType<typeof usePausing>
+
+const pauseHint = (t: Translate, pausing: Pausing) => {
+  if (pausing.rulesUnread) return t("pauseAll.rulesUnread")
+  if (pausing.none)
+    return pausing.scaled.length > 0
+      ? t("pauseAll.scaled", bounded(t, pausing.scaled).text)
+      : t("projectSettings.nothingToPause")
+  return t(pausing.storesFailed ? "projectSettings.pauseUnread" : "projectSettings.pauseAllHint")
+}
+
+/** The services that a pause doesn't stop, and why. */
+function leftRunning(t: Translate, { scheduled, scaled, managed, running }: Pausing) {
+  const names = (list: string[]) => bounded(t, list).text
+  const row = (list: string[], title: string, hint: string) =>
+    list.length > 0 ? [{ title, hint }] : []
+  return [
+    ...row(
+      scheduled,
+      t("pauseAll.scheduled", names(scheduled), scheduled.length),
+      t("pauseAll.scheduledHint"),
+    ),
+    ...row(scaled, t("pauseAll.managed", names(scaled)), t("scaling.automatic")),
+    ...managed.map(({ tool, names: list }) => ({
+      title: t("pauseAll.managed", names(list)),
+      hint: t("pauseAll.managedHint", tool),
+    })),
+    ...row(running, t("pauseAll.others", names(running), running.length), t("pauseAll.othersHint")),
+  ]
+}
+
+function PauseRow({ project }: { project: string }) {
+  const t = useT()
+  const pausing = usePausing(project)
   const planner = usePlanner(project)
   const gate = useGates(project)("scale")
-  const { pausable, scheduled, managed, others } = pausingOf(view?.services ?? [])
-  const running = [...others, ...(stores.state === "known" ? stores.data : [])]
-  const names = (list: string[]) => bounded(t, list).text
+  const { pausable, domains } = pausing
   const pause = () =>
     planner.plan({
       title: t("projectSettings.pauseAll"),
@@ -58,57 +108,20 @@ function PauseRow({ project }: { project: string }) {
         replicas: 0,
       })),
       summary: {
-        lines: [
-          t(view?.routes.length ? "pauseAll.stopsDomains" : "pauseAll.stops", pausable.length),
-        ],
+        lines: [t(domains ? "pauseAll.stopsDomains" : "pauseAll.stops", pausable.length)],
         action: t("projectSettings.pauseAll"),
         rows: ({ dataLoss }) => [
           ...(dataLoss.length === 0
             ? [{ title: t("pauseAll.keeps"), hint: t("pauseAll.keepsHint") }]
             : []),
-          ...(scheduled.length > 0
-            ? [
-                {
-                  title: t("pauseAll.scheduled", names(scheduled), scheduled.length),
-                  hint: t("pauseAll.scheduledHint"),
-                },
-              ]
-            : []),
-          ...managed.map(({ tool, names: list }) => ({
-            title: t("pauseAll.managed", names(list)),
-            hint: t("pauseAll.managedHint", tool),
-          })),
-          ...(running.length > 0
-            ? [
-                {
-                  title: t("pauseAll.others", names(running), running.length),
-                  hint: t("pauseAll.othersHint"),
-                },
-              ]
-            : []),
+          ...leftRunning(t, pausing),
         ],
       },
     })
   return (
-    <GroupRow
-      title={t("projectSettings.pauseAll")}
-      sub={
-        view && pausable.length === 0
-          ? t("projectSettings.nothingToPause")
-          : t(
-              stores.state === "failed"
-                ? "projectSettings.pauseUnread"
-                : "projectSettings.pauseAllHint",
-            )
-      }
-    >
+    <GroupRow title={t("projectSettings.pauseAll")} sub={pauseHint(t, pausing)}>
       <GateTip gate={gate}>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={stores.state !== "known" || pausable.length === 0}
-          onClick={pause}
-        >
+        <Button variant="outline" size="sm" disabled={!pausing.ready} onClick={pause}>
           {t("projectSettings.pause")}
         </Button>
       </GateTip>

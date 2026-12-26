@@ -306,6 +306,39 @@ impl Planner<'_> {
         Ok(())
     }
 
+    /// Check the images after all changes to the workload.
+    pub(crate) fn check_image_policy(
+        &self,
+        reference: &WorkloadRef,
+        policy: ImagePolicy,
+    ) -> Result<(), PlanError> {
+        let target = workload_target(self.workload(reference)?);
+        let Some(working) = self
+            .objects
+            .iter()
+            .find(|o| o.target == target && !o.deleted)
+        else {
+            return Ok(());
+        };
+        let containers = crate::json::list_at::<k8s_openapi::api::core::v1::Container>(
+            &working.current,
+            "/spec/template/spec/containers",
+        )?;
+        let images = containers.iter().filter_map(|c| c.image.as_deref());
+        if !ImagePolicy::allowed(images).contains(&policy) {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "policy_not_allowed",
+                format!(
+                    "The image tags of {} {} do not allow this update policy.",
+                    reference.kind.as_str(),
+                    reference.name
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     /// Writes the Keel annotations `update` asks for on the workload; returns whether any
     /// changed. A `Build`'s notify target is the caller's.
     #[expect(
@@ -330,30 +363,16 @@ impl Planner<'_> {
             ));
         }
         Self::refuse_managed(found.meta(), reference.kind.as_str(), &reference.name)?;
-        if let Update::Image { policy, window } = update {
-            if window.is_some_and(|w| w.hour > 23) {
-                return Err(error(
-                    ErrorKind::BadRequest,
-                    "invalid_window",
-                    "The hour of the update window must be 0 to 23.",
-                ));
-            }
-            let images = found
-                .pod_spec()
-                .into_iter()
-                .flat_map(|spec| &spec.containers)
-                .filter_map(|c| c.image.as_deref());
-            if !ImagePolicy::allowed(images).contains(policy) {
-                return Err(error(
-                    ErrorKind::BadRequest,
-                    "policy_not_allowed",
-                    format!(
-                        "The image tags of {} {} do not allow this update policy.",
-                        reference.kind.as_str(),
-                        reference.name
-                    ),
-                ));
-            }
+        if let Update::Image {
+            window: Some(w), ..
+        } = update
+            && w.hour > 23
+        {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "invalid_window",
+                "The hour of the update window must be 0 to 23.",
+            ));
         }
         let index = self.working(workload_target(found), workload_json(found)?);
         let wanted = keel_annotations(update);

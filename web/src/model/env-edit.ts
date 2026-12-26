@@ -179,7 +179,11 @@ export function keyEditsOf(
     if (!from || !row.moved || !live(row)) continue
     const id = `${from.kind}/${from.name}`
     const entry = byObject.get(id) ?? { kind: from.kind, name: from.name, changes: [] }
-    entry.changes.push({ key: from.key, op: "set", value: row.value })
+    entry.changes.push({
+      key: from.key,
+      op: from.kind === "Secret" ? "add" : "set",
+      value: row.value,
+    })
     byObject.set(id, entry)
   }
   return [...byObject.values()]

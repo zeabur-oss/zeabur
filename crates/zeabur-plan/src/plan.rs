@@ -72,8 +72,7 @@ pub struct Input<'a> {
 pub struct Reads<'a> {
     /// The objects the request edits as YAML or deletes, as read.
     pub objects: &'a [Fetched],
-    /// The values of the Secrets the request edits as YAML, by name, where the person could read
-    /// them.
+    /// Secrets read for YAML edits or to check that a new key is free, by name.
     pub secret_values: &'a BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     /// The releases of the workloads the request rolls back.
     pub releases: &'a BTreeMap<WorkloadRef, Vec<Release>>,
@@ -621,6 +620,7 @@ fn plan_of(
         fills: BTreeMap::new(),
     };
     let mut gone = Vec::new();
+    let mut updates = BTreeMap::new();
     for index in crate::create::order(&request.changes) {
         let Some(change) = request.changes.get(index) else {
             continue;
@@ -636,6 +636,19 @@ fn plan_of(
             change: Some(index),
             ..e
         })?;
+        if let Change::AutoUpdate { workload, update } = change {
+            updates.insert(workload, (index, update));
+        }
+    }
+    for (workload, (index, update)) in updates {
+        if let crate::change::Update::Image { policy, .. } = update {
+            planner
+                .check_image_policy(workload, *policy)
+                .map_err(|e| PlanError {
+                    change: Some(index),
+                    ..e
+                })?;
+        }
     }
     if !gone.is_empty() || !made.is_empty() {
         planner.delete_left(&gone)?;
@@ -1087,7 +1100,7 @@ impl<'a> Planner<'a> {
                 }
             } else if let Some(keys) = keys {
                 let mut operations = keys.operations();
-                operations.splice(0..0, precondition(working.original.as_ref()));
+                operations.splice(0..0, precondition(working.original.as_ref(), &[]));
                 Write::patch(uid.as_deref(), operations)
             } else if working.original.is_none() {
                 Write::Create {
@@ -1095,7 +1108,7 @@ impl<'a> Planner<'a> {
                 }
             } else {
                 let mut operations = Vec::with_capacity(working.operations.len() + 1);
-                operations.extend(precondition(working.original.as_ref()));
+                operations.extend(precondition(working.original.as_ref(), &working.operations));
                 operations.extend(working.operations);
                 Write::patch(uid.as_deref(), operations)
             };
@@ -1139,7 +1152,8 @@ impl<'a> Planner<'a> {
 /// An object with `metadata.generation` is pinned by it, as the server raises it only when the spec
 /// changes [k8s-conventions-metadata], so a controller writing status [k8s-status-subresource] does
 /// not make the plan stale. Every value the patch replaces or removes is tested as well. An object
-/// without a generation is pinned by its `resourceVersion` [k8s-resource-version].
+/// without a generation, or a patch adding missing metadata, uses `resourceVersion`
+/// [k8s-resource-version].
 ///
 /// [k8s-conventions-metadata]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#metadata
 /// [k8s-status-subresource]: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#status-subresource
@@ -1149,18 +1163,26 @@ impl<'a> Planner<'a> {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub(crate) fn precondition(original: Option<&Value>) -> Option<Value> {
+pub(crate) fn precondition(original: Option<&Value>, operations: &[Value]) -> Option<Value> {
     let original = original?;
-    if let Some(generation) = original
-        .pointer("/metadata/generation")
-        .filter(|g| g.is_i64() || g.is_u64())
+    // Generation can stay the same when metadata changes. JSON Patch can't test absence.
+    let adds_metadata = operations.iter().any(|op| {
+        op.get("op").and_then(Value::as_str) == Some("add")
+            && op.get("path").and_then(Value::as_str).is_some_and(|path| {
+                path.starts_with("/metadata/") && original.pointer(path).is_none()
+            })
+    });
+    let version = original
+        .pointer("/metadata/resourceVersion")
+        .filter(|v| v.is_string());
+    if (!adds_metadata || version.is_none())
+        && let Some(generation) = original
+            .pointer("/metadata/generation")
+            .filter(|g| g.is_i64() || g.is_u64())
     {
         return Some(test("/metadata/generation", generation.clone()));
     }
-    original
-        .pointer("/metadata/resourceVersion")
-        .filter(|v| v.is_string())
-        .map(|version| test("/metadata/resourceVersion", version.clone()))
+    version.map(|v| test("/metadata/resourceVersion", v.clone()))
 }
 
 /// `object` as a person may see it: the YAML view's trimming and hiding
@@ -1324,7 +1346,7 @@ mod class_tests {
     use zeabur_model::{WorkloadKind, WorkloadRef};
 
     use super::class_of;
-    use crate::change::{AddDomainChange, Change, ChangeReads, PlanClass};
+    use crate::change::{AddDomainChange, Change, ChangeReads, PlanClass, RouteKind, RouteRef};
     use crate::checks::ResourceRef;
 
     fn restart() -> Change {
@@ -1396,7 +1418,7 @@ mod class_tests {
     }
 
     #[test]
-    fn only_a_request_that_adds_a_domain_reads_the_gateways() {
+    fn domain_changes_read_the_gateways() {
         let add = Change::AddDomain(AddDomainChange {
             workload: WorkloadRef {
                 kind: WorkloadKind::Deployment,
@@ -1404,9 +1426,19 @@ mod class_tests {
             },
             hostname: "shop.example.com".to_owned(),
             certificate: None,
+            ingress: false,
             parent: None,
         });
+        let rename = Change::RenameDomain {
+            route: RouteRef {
+                kind: RouteKind::HttpRoute,
+                name: "web".into(),
+            },
+            from: "shop.example.com".into(),
+            to: "store.example.com".into(),
+        };
         assert!(ChangeReads::of(&[restart(), add]).gateways);
+        assert!(ChangeReads::of(&[rename]).gateways);
         assert!(!ChangeReads::of(&[restart()]).gateways);
     }
 

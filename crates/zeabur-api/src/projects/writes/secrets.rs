@@ -1,6 +1,4 @@
-//! What a plan reads before it edits a Secret: the values of one edited as YAML, read as the
-//! person, and whether the Secrets could be listed. And the values an apply copies from one
-//! Secret into another.
+//! Secret reads for YAML edits, new keys and copies between Secrets.
 
 use std::collections::BTreeMap;
 
@@ -10,8 +8,7 @@ use zeabur_plan::{Change, DataKind, PlanRequest, SecretValues};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
-/// The values of the Secrets `request` edits as YAML. A key edit reads none: it adds the keys
-/// set as `stringData`, and the plan shows the dry run's answer.
+/// The Secrets edited as YAML or checked for a new key. Ordinary sets and removals need no read.
 ///
 /// # Errors
 ///
@@ -42,11 +39,20 @@ pub(super) async fn secret_values(
     }
     let mut secret_values = BTreeMap::new();
     for change in &request.changes {
-        if let Change::Edit { resource, name, .. } = change
-            && resource.group.is_empty()
-            && resource.resource == "secrets"
-            && !secret_values.contains_key(name)
-        {
+        let name = match change {
+            Change::Edit { resource, name, .. }
+                if resource.group.is_empty() && resource.resource == "secrets" =>
+            {
+                name
+            }
+            Change::Data {
+                kind: DataKind::Secret,
+                name,
+                changes,
+            } if changes.iter().any(|edit| edit.op == "add") => name,
+            _ => continue,
+        };
+        if !secret_values.contains_key(name) {
             match cluster.reveal_secret(project, name).await {
                 Ok(values) => {
                     secret_values.insert(name.clone(), values);

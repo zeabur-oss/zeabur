@@ -85,7 +85,7 @@ Job 和排程工作沒有**重新啟動**。要再執行一次排程工作，用
 
 ## 暫停或重新啟動整個專案
 
-- **暫停所有服務**：到專案**設定**的**批次操作**，按**暫停**，把專案裡正在執行的 Deployment 和 StatefulSet 的副本數都調成 0。服務、設定和磁碟區上的資料都會保留。Helm、Argo CD 或 Flux 管理的服務會略過，檢查畫面會列出略過哪些，因為那些工具下次同步時會改回去。
+- **暫停所有服務**：到專案**設定**的**批次操作**，按**暫停**。會把執行中的 Deployment 和 StatefulSet 調成 0 個副本，保留設定和資料。檢查畫面會列出略過的服務，包括由 Helm、Argo CD 或 Flux 管理，以及依規則自動擴縮的服務。規則仍可能讓服務再啟動。無法讀取所有規則時，畫面會說明原因，暫時不能一起暫停。
 - **重新啟動所有服務**：在專案頁打開 **⋯** 選單，選**重新啟動所有服務**，專案裡每個 Deployment、StatefulSet 和 DaemonSet 都會換成新副本。對話框會列出可能短暫中斷的服務。
 
 套用暫停後，通知裡有**復原**，按下去就把每個服務調回原本的副本數。錯過通知時，要到每個服務的**設定** → **副本與資源**把**副本數**改回去，Zeabur 開源版不會另外記住原本的數字。
@@ -98,7 +98,7 @@ Job 和排程工作沒有**重新啟動**。要再執行一次排程工作，用
 | --- | --- |
 | **重新啟動** | `kubectl -n demo rollout restart deployment/web` |
 | **回滾**到 `#1` | `kubectl -n demo rollout undo deployment/web --to-revision=1` |
-| **暫停所有服務** | `kubectl -n demo scale deployment,statefulset --all --replicas=0` |
+| **暫停所有服務** | 只對檢查畫面列為要暫停的服務逐一執行，例如 `kubectl -n demo scale deployment/web --replicas=0`。 |
 | **重新啟動所有服務** | `kubectl -n demo rollout restart deployment,statefulset,daemonset` |
 | 開啟**新建置完成後自動部署** | `kubectl -n demo annotate deployment web keel.sh/policy=force` |
 

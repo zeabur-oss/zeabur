@@ -878,6 +878,7 @@ impl Change {
 
     /// The cluster reads the change needs besides the project's objects.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one arm per change kind")]
     pub fn reads(&self) -> ChangeReads {
         let none = ChangeReads::default();
         match self {
@@ -887,6 +888,10 @@ impl Change {
             },
             Self::AddDomain(_) => ChangeReads {
                 gateways: true,
+                ..none
+            },
+            Self::RenameDomain { route, .. } => ChangeReads {
+                gateways: route.kind == RouteKind::HttpRoute,
                 ..none
             },
             Self::Data { .. } => ChangeReads {
@@ -921,7 +926,6 @@ impl Change {
                 ..none
             },
             Self::Env { .. }
-            | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }
             | Self::Redirect(_)
             | Self::BasicAuth(_)
@@ -1439,11 +1443,11 @@ pub enum DataKind {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DataEdit {
-    /// `set` or `remove`.
+    /// `set`, `remove`, or `add` for a new Secret key.
     pub op: String,
     /// The key.
     pub key: String,
-    /// The value, for `set`; for a Secret, the plain text (Zeabur encodes it).
+    /// The value for `set` or `add`; for a Secret, the plain text (Zeabur encodes it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<String>,
 }
@@ -1462,9 +1466,11 @@ pub struct AddDomainChange {
     /// module).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub certificate: Option<CertificateSource>,
-    /// The Gateway the hostname attaches to through an `HTTPRoute`. Absent: the hostname joins
-    /// the workload's route, else a new Ingress. Not together with `certificate`: the Gateway's
-    /// listener holds the certificate.
+    /// Use Ingress even if an existing HTTPRoute could serve the hostname.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ingress: bool,
+    /// The Gateway for an `HTTPRoute`. Incompatible with `ingress` or `certificate`.
+    /// Omit all three to join a compatible route or create an Ingress.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<GatewayParent>,
 }

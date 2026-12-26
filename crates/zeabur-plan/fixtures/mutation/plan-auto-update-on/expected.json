@@ -85,8 +85,8 @@
         "operations": [
           {
             "op": "test",
-            "path": "/metadata/generation",
-            "value": 3
+            "path": "/metadata/resourceVersion",
+            "value": "41"
           },
           {
             "op": "add",

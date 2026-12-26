@@ -2197,6 +2197,9 @@ export const zhTW: Messages = {
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍會照排程執行`,
   "pauseAll.scheduledHint": "要停止服務，到服務的「設定」暫停排程。",
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不會暫停`,
+  "pauseAll.scaled": (names) =>
+    `${names}${latinEnd(names)}的副本數由自動擴縮規則決定，無法在這裡暫停。`,
+  "pauseAll.rulesUnread": "無法讀取所有自動擴縮規則，暫時不能一起暫停服務。",
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暫停後會自動恢復。`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}會繼續執行`,
   "pauseAll.othersHint": "這類服務無法從這裡暫停。",
@@ -2943,7 +2946,7 @@ export const zhTW: Messages = {
   "vars.moveToSecret": "移到機密變數",
   "vars.moveBack": "移回服務",
   "vars.moveLead":
-    "值會存進機密變數，服務再從那裡讀取，只有能讀取機密變數的人看得到。變數的位置不變，所以服務整份讀取的設定檔或機密變數裡有同名的鍵時，仍然以這個變數為準。",
+    "服務會改從機密變數讀取這個值，仍會優先使用這個變數。舊版服務會保留原本的值。如果是密碼，移動後請換成新密碼。",
   "vars.moveSecret": "機密變數",
   "vars.moveNew": "新的機密變數",
   "vars.moveNewName": "新機密變數的名稱",
@@ -3797,6 +3800,9 @@ export const zhTW: Messages = {
   "add.problem.name.long": "最多 40 個字元。",
   "add.problem.name.taken": "這個專案已有物件使用這個名稱。",
   "add.problem.port.missing": "填入程式監聽的連接埠，或關閉「公開到網際網路」。",
+  "add.problem.port.mismatch": "PORT 和服務的連接埠不同，請把兩邊設成相同的數字。",
+  "add.problem.zeroReplicas":
+    "無法匯入副本數為 0 的服務。請先從檔案移除這個服務，或把副本數改成 1，匯入後再暫停。",
   "add.problem.port.invalid": "1 到 65535 之間的連接埠。",
   "add.problem.host.empty": "填入網域。",
   "add.problem.host.invalid": "網域名稱，例如 web.example.com。",
@@ -5523,6 +5529,7 @@ export const zhTW: Messages = {
     `${service}${latinEnd(service)}會優先在${latinStart(servers)}${servers}${latinEnd(servers)}執行。`,
   "confirm.servers.labels": (labels) =>
     `有${latinStart(labels)}${labels}${latinEnd(labels)}標籤的伺服器`,
+  "scaling.automatic": "自動擴縮規則會決定副本數，服務可能會再啟動。",
   "scaling.unread": "無法讀取自動擴縮規則，目前不能修改副本數。",
   "scaling.title": "依時段調整",
   "scaling.none": "例如上班時間多開幾個副本",

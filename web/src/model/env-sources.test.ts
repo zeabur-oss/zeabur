@@ -60,7 +60,7 @@ describe("moving a variable into a Secret", () => {
 
   test("writes the value into the key", () => {
     expect(keyEditsOf([moved])).toEqual([
-      { kind: "Secret", name: "web-env", changes: [{ key: "TOKEN", op: "set", value: "t" }] },
+      { kind: "Secret", name: "web-env", changes: [{ key: "TOKEN", op: "add", value: "t" }] },
     ])
   })
 
@@ -83,7 +83,7 @@ describe("moving a variable into a Secret", () => {
         op: "data",
         kind: "Secret",
         name: "web-env",
-        changes: [{ key: "TOKEN", op: "set", value: "t" }],
+        changes: [{ key: "TOKEN", op: "add", value: "t" }],
       },
     ])
   })

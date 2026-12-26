@@ -2191,6 +2191,8 @@ export const zhCN: Messages = {
   "pauseAll.scheduled": (s) => `${s}${latinEnd(s)}仍会定时运行`,
   "pauseAll.scheduledHint": "要停止服务，在服务的“设置”中暂停定时。",
   "pauseAll.managed": (s) => `${s}${latinEnd(s)}不会暂停`,
+  "pauseAll.scaled": (names) => `${names}${latinEnd(names)}已启用自动扩缩，无法在这里暂停。`,
+  "pauseAll.rulesUnread": "部分自动扩缩规则读取失败，暂时无法批量暂停服务。",
   "pauseAll.managedHint": (s) => `由 ${s} 管理，暂停后会自动恢复。`,
   "pauseAll.others": (s) => `${s}${latinEnd(s)}会继续运行`,
   "pauseAll.othersHint": "这类服务无法从这里暂停。",
@@ -2935,7 +2937,7 @@ export const zhCN: Messages = {
   "vars.moveToSecret": "移到机密变量",
   "vars.moveBack": "移回服务",
   "vars.moveLead":
-    "值会存入机密变量，服务再从那里读取，只有能读取机密变量的人看得到。变量的位置不变，所以服务整份读取的配置文件或机密变量里有同名的键时，仍然以这个变量为准。",
+    "服务会从机密变量中读取这个值，同名变量仍以这个变量为准。旧版服务里还保留着原来的值。如果是密码，移入后请换用新密码。",
   "vars.moveSecret": "机密变量",
   "vars.moveNew": "新的机密变量",
   "vars.moveNewName": "新机密变量的名称",
@@ -3789,6 +3791,9 @@ export const zhCN: Messages = {
   "add.problem.name.long": "最多 40 个字符。",
   "add.problem.name.taken": "这个项目中已有对象使用这个名称。",
   "add.problem.port.missing": "填写程序监听的端口，或关闭“公开到互联网”。",
+  "add.problem.port.mismatch": "PORT 和服务端口不一致，请把两处的端口号改成一样。",
+  "add.problem.zeroReplicas":
+    "副本数为 0 的服务无法导入。请从文件中去掉这个服务，或把副本数设为 1，导入后再暂停。",
   "add.problem.port.invalid": "1 到 65535 之间的端口。",
   "add.problem.host.empty": "填写域名。",
   "add.problem.host.invalid": "域名，例如 web.example.com。",
@@ -5508,6 +5513,7 @@ export const zhCN: Messages = {
     `${service}${latinEnd(service)}会优先在${latinStart(servers)}${servers}${latinEnd(servers)}运行。`,
   "confirm.servers.labels": (labels) =>
     `有${latinStart(labels)}${labels}${latinEnd(labels)}标签的服务器`,
+  "scaling.automatic": "副本数由自动扩缩规则控制，服务可能会重新启动。",
   "scaling.unread": "无法读取自动扩缩规则，目前不能修改副本数。",
   "scaling.title": "按时段调整",
   "scaling.none": "例如上班时间多开几个副本",

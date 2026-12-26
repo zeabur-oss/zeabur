@@ -44,8 +44,7 @@ pub(crate) fn report(text: &str) {
 pub(crate) fn ask(question: &str) -> Option<String> {
     eprint!("{question}");
     let mut line = String::new();
-    match std::io::stdin().read_line(&mut line) {
-        Ok(0) | Err(_) => None,
-        Ok(_) => Some(line.trim_end().to_owned()),
-    }
+    std::io::stdin().read_line(&mut line).ok()?;
+    line.strip_suffix('\n')
+        .map(|answer| answer.trim_end().to_owned())
 }

@@ -25,6 +25,8 @@ import {
   mostDuring,
   overnight,
   sameHours,
+  rulesUnread,
+  scalingFor,
   scalingChanges,
   scalingOf,
   scalingProblems,
@@ -48,15 +50,14 @@ export function useScaling(project: string, service: Service) {
   const data = read.state === "known" ? read.data : undefined
   const items = data?.items ?? []
   return {
-    rule: items.find((r) => r.workload.kind === service.kind && r.workload.name === service.name),
+    ...scalingFor(data, service),
     names: items.map((r) => r.name),
     missing: isNotInstalled(data?.error),
-    refused: !!data?.error && !isNotInstalled(data.error),
     canCreate: !!data?.canCreate.allowed,
     known: read.state === "known",
     loading: scales(service) && read.state === "loading",
     /** Whether a rule sets the replicas is not known, as the rules could not be read. */
-    unread: read.state === "failed",
+    unread: rulesUnread(read),
   }
 }
 type Rule = ReturnType<typeof useScaling>
@@ -101,10 +102,10 @@ export function ScalingRow({
   const readOnly = useReadOnly()
   const scaling = useScaling(project, service)
   const mayInstall = usePages(["components"]).open
-  if (!scales(service) || !scaling.known) return null
+  if (!scales(service) || !scaling.known || scaling.unread) return null
   const setting = <ScalingSetting {...{ service, scaling, replicas, onApplied }} />
   if (scaling.rule) return setting
-  if (readOnly || scaling.refused) return null
+  if (readOnly || scaling.horizontal) return null
   if (scaling.missing && !mayInstall)
     return <SettingRow label={t("scaling.title")} hint={t("scaling.askInstall")} />
   if (!scaling.canCreate)

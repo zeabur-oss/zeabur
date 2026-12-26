@@ -182,7 +182,7 @@ The command acts with your kubeconfig through the Kubernetes API, the same way `
 
 If you omit `--project`, the command uses the namespace of the kubeconfig context and prints which project that is. An API token's kubeconfig sets one when the token has a role in only one project. When the context sets none, the command prompts you to choose a project from a list in a terminal. If you omit `--service`, it asks for a service name, defaulting to the folder name.
 
-If the service doesn't exist, the command asks for confirmation before creating it. Add `--yes` to skip this confirmation.
+If the service doesn't exist, the command asks for confirmation before creating it. Add `--yes` to skip this confirmation. Press Enter on an empty line to accept a suggestion. Ending input with Ctrl+D at any prompt cancels the command with exit code `2` before it creates a service or uploads the folder.
 
 In scripts or CI, the command doesn't prompt. You must name the service with `--service`, and the project with `--project` unless the context sets a namespace. If the service doesn't exist, add `--yes` to create it; without it, the command exits with `4` and creates nothing.
 

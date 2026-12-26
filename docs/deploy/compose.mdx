@@ -51,7 +51,7 @@ When this option is on, the differences between the new service and the Compose 
 
 To keep using the original image, turn this option off. When two or more services can be replaced, **Replace all N with operator-managed services** at the top turns the option on or off for all of them. If the operator is missing, its installation can't be verified, or you don't have enough permissions, the service runs the original image, and the interface explains why.
 
-When you choose an operator-managed service, Zeabur OSS rewrites recognizable connection strings, hosts, usernames, passwords, and database names in other services to use the new service's connection settings. References that can't be rewritten keep their original values, with a prompt to check them after import.
+When you choose an operator-managed service, Zeabur OSS rewrites recognizable connection strings, hosts, usernames, passwords, and database names in other services to use the new service's connection settings. References that can't be rewritten keep their original values, with a prompt to check them after import. Only password variables that can be matched to a specific database use its new password. Check each service's connection settings after import.
 
 </Step>
 <Step>
@@ -78,6 +78,8 @@ Imported services use **Compatible** security because most Compose images run as
 
 | Original setting | Behavior after import and affected scenarios |
 | --- | --- |
+| `scale`, `deploy.replicas` | Can't import a service with 0 replicas. Leave it out of the file or set the count to 1 and pause the service after import. |
+| `PORT` | If the service has a port, use its first TCP port for `PORT`. Use the number inside the container. |
 | `entrypoint`, `command` | Regular image-based services keep the container command and arguments. For operator-managed services, the operator controls startup. For example, Redis's `redis-server --appendonly yes` isn't carried over to Dragonfly. |
 | Data service `ports` | After replacement with an operator-managed service, connections use the new service's private network. MinIO's port `9000` and management interface port `9001` aren't carried over. Applications connect to the SeaweedFS S3 endpoint instead. |
 | Named volumes | Each mount in each service gets its own 1 GiB volume. Existing data isn't migrated. Services that shared a volume with the same name get separate volumes. Whether you can expand capacity later depends on the storage class. |

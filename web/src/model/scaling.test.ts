@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import {
+  rulesUnread,
+  scalingFor,
   hoursOf,
   mostDuring,
   scalingChanges,
@@ -36,6 +38,24 @@ const rule = (more: Partial<Schemas.ScalingRule> = {}): Schemas.ScalingRule => (
 })
 const specOf = (change?: Schemas.Change) =>
   change?.op === "edit" ? JSON.parse(change.yaml).spec : undefined
+
+test("missing KEDA and unreadable rules are different", () => {
+  const data: Schemas.ProjectScaling = {
+    id: "shop",
+    canCreate: { allowed: false },
+    items: [],
+    horizontal: [workload],
+    errors: [],
+  }
+  const read = { state: "known" as const, stale: false, data }
+  const missing = { code: 404, reason: "NotFound", message: "" }
+  expect(rulesUnread({ ...read, data: { ...data, error: missing } })).toBe(false)
+  expect(rulesUnread({ ...read, data: { ...data, error: { ...missing, code: 403 } } })).toBe(true)
+  expect(rulesUnread({ ...read, data: { ...data, errors: [missing] } })).toBe(true)
+  expect(rulesUnread({ state: "failed", error: new Error() })).toBe(true)
+  expect(scalingFor(data, workload).horizontal).toBe(true)
+  expect(scalingFor(data, { ...workload, kind: "StatefulSet" }).horizontal).toBe(false)
+})
 
 describe("hours", () => {
   test("are cron times in their zone", () => {

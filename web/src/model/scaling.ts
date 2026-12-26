@@ -1,6 +1,21 @@
 // How KEDA scales a service, as a form edits it: the hours when it has more replicas, and the
 // changes that save them.
-import type { Schemas } from "@/api/client"
+import type { Reading, Schemas } from "@/api/client"
+import { isNotInstalled } from "@/lib/status"
+
+export function rulesUnread(read: Reading<Schemas.ProjectScaling>) {
+  if (read.state !== "known") return read.state === "failed"
+  const { error, errors } = read.data
+  return read.stale || errors.length > 0 || (!!error && !isNotInstalled(error))
+}
+
+export function scalingFor(data: Schemas.ProjectScaling | undefined, service: Schemas.WorkloadRef) {
+  const matches = (w: Schemas.WorkloadRef) => w.kind === service.kind && w.name === service.name
+  return {
+    rule: data?.items.find((r) => matches(r.workload)),
+    horizontal: data?.horizontal.some(matches) ?? false,
+  }
+}
 
 type Rule = Schemas.ScalingRule
 type Trigger = Schemas.ScaleTrigger

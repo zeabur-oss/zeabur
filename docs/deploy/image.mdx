@@ -47,7 +47,7 @@ To serve an HTTP website, keep **Open to the internet** on. If an administrator 
 
 | Setting | What to enter and what it does |
 | --- | --- |
-| **Environment variables** | Enter one `KEY=value` per line. If the app uses `PORT` to decide where to listen, add `PORT` here. |
+| **Environment variables** | Enter one `KEY=value` per line. If the app reads `PORT`, add it here. When you fill in **Port**, use the same number in both places. |
 | **Store values in a secret** `<name>-env` | On by default. Stores variable values in this secret. If you don't have permission to create secrets, variables are written directly into the Deployment, and you can't use a private registry. Don't enter passwords here in that case. |
 | **Disk** | Turn this on and enter a **Mount path**, such as `/data`, and a **Disk size**, such as `5Gi`. This creates a new, empty disk. |
 | **Replicas** | Choose from 1 to 20. Fixed at 1 when a volume is mounted. |

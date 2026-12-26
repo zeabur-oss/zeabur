@@ -85,7 +85,7 @@ Job 和定时任务没有**重启**操作。要再次运行定时任务，使用
 
 ## 暂停或重启整个项目
 
-- **暂停所有服务**：到项目**设置**的**批量操作**，点击**暂停**，将项目中正在运行的 Deployment 和 StatefulSet 的副本数全部调整为 0。服务、配置和卷上的数据都会保留。Helm、Argo CD 或 Flux 管理的服务会跳过，检查页面会列出跳过的服务，因为这些工具下次同步时会将副本数改回去。
+- **暂停所有服务**：到项目**设置**的**批量操作**，点击**暂停**。正在运行的 Deployment 和 StatefulSet 会调到 0 个副本，配置和数据都会保留。检查页面会列出跳过的服务，包括由 Helm、Argo CD 或 Flux 管理的服务，以及自动扩缩的服务。自动扩缩规则仍然可以启动服务。如果无法读取全部规则，页面会说明原因，暂时无法批量暂停。
 - **重启所有服务**：在项目页打开 **⋯** 菜单，选择**重启所有服务**，项目中的每个 Deployment、StatefulSet 和 DaemonSet 都会替换为新副本。对话框会列出可能短暂中断的服务。
 
 应用暂停操作后，通知中会提供**撤销**，点击即可将每个服务恢复到原来的副本数。错过通知时，需要到每个服务的**设置** → **副本与资源**，将**副本数**改回去，Zeabur 开源版不会另行记录原来的数值。
@@ -98,7 +98,7 @@ Job 和定时任务没有**重启**操作。要再次运行定时任务，使用
 | --- | --- |
 | **重启** | `kubectl -n demo rollout restart deployment/web` |
 | **回滚**到 `#1` | `kubectl -n demo rollout undo deployment/web --to-revision=1` |
-| **暂停所有服务** | `kubectl -n demo scale deployment,statefulset --all --replicas=0` |
+| **暂停所有服务** | 仅对检查页面中将要暂停的服务逐个执行，例如 `kubectl -n demo scale deployment/web --replicas=0`。 |
 | **重启所有服务** | `kubectl -n demo rollout restart deployment,statefulset,daemonset` |
 | 开启**新构建完成后自动部署** | `kubectl -n demo annotate deployment web keel.sh/policy=force` |
 

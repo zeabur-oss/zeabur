@@ -2412,6 +2412,10 @@ export const en = {
     `${s} still ${n === 1 ? "runs" : "run"} on schedule`,
   "pauseAll.scheduledHint": "To stop it, pause its schedule in the service's settings.",
   "pauseAll.managed": (s: string) => `${s} won't be paused`,
+  "pauseAll.scaled": (names: string) =>
+    `Can't pause ${names} here because scaling rules control the replica count.`,
+  "pauseAll.rulesUnread":
+    "Couldn't read all the scaling rules. Can't pause services together right now.",
   "pauseAll.managedHint": (s: string) => `${s} manages it and would start it again.`,
   "pauseAll.others": (s: string, n: number) => `${s} ${n === 1 ? "keeps" : "keep"} running`,
   "pauseAll.othersHint": "This kind of service can't be paused from here.",
@@ -3251,7 +3255,7 @@ export const en = {
   "vars.moveToSecret": "Move to a secret",
   "vars.moveBack": "Move back to the service",
   "vars.moveLead":
-    "The value is stored in the secret, and the service reads it from there. Only people who can read secrets see it. The variable keeps its place, so it still wins over the same name in config files and secrets the service reads in whole.",
+    "The service will read the value from the secret. This variable still takes priority over imported values. Earlier versions of the service keep the old value. If it's a password, set a new password after the move.",
   "vars.moveSecret": "Secret",
   "vars.moveNew": "New secret",
   "vars.moveNewName": "Name of the new secret",
@@ -4185,6 +4189,9 @@ export const en = {
   "add.problem.name.taken": "Something in this project already has this name.",
   "add.problem.port.missing":
     "Enter the port the app listens on, or turn off access from the internet.",
+  "add.problem.port.mismatch": "PORT and the service port differ. Use the same number for both.",
+  "add.problem.zeroReplicas":
+    "Can't import a service with 0 replicas. Leave it out of the file, or set it to 1 and pause it after import.",
   "add.problem.port.invalid": "A port from 1 to 65535.",
   "add.problem.host.empty": "Enter the domain.",
   "add.problem.host.invalid": "A domain name, like web.example.com.",
@@ -6100,6 +6107,7 @@ export const en = {
   "confirm.servers.useAnother": (service: string, servers: string) =>
     `${service} will run on ${servers} when possible.`,
   "confirm.servers.labels": (labels: string) => `servers labeled ${labels}`,
+  "scaling.automatic": "Scaling rules control the replica count and can start the service again.",
   "scaling.unread":
     "Couldn't read the scaling rules, so the number of replicas can't be changed now.",
   "scaling.title": "By time of day",

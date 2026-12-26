@@ -178,3 +178,18 @@ test("a service on the internet needs a port", () => {
   expect(servedPortProblem("", false)).toBeUndefined()
   expect(servedPortProblem("70000", true)).toBe("invalid")
 })
+
+test("the service port and runtime PORT agree", () => {
+  const variables = [{ name: "PORT", value: "3000" }]
+  expect(servedPortProblem("8080", false, variables)).toBe("mismatch")
+  expect(servedPortProblem("3000", false, variables)).toBeUndefined()
+  expect(servedPortProblem("", false, variables)).toBeUndefined()
+  expect(
+    servedPortProblem("8080", false, [
+      { name: "PORT", valueFrom: { secretName: "env", key: "port" } },
+    ]),
+  ).toBeUndefined()
+  expect(
+    servedPortProblem("8080", false, [{ name: "PORT", value: "$(HTTP_PORT)", expands: true }]),
+  ).toBeUndefined()
+})

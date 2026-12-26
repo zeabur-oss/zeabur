@@ -56,7 +56,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   const { amount } = useQuantityFormat()
-  const { rule, loading, unread } = useScaling(project, service)
+  const { rule, horizontal, loading, unread } = useScaling(project, service)
   const now = computeOf(service)
   // Two edits, so that a change of an amount does not hold the number of replicas.
   const replicas = useEdit(rule ? String(lowest(rule)) : now.replicas)
@@ -64,7 +64,8 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const before = { replicas: replicas.before, containers: containers.before }
   const values = { replicas: replicas.value, containers: containers.value }
   // With hours, the number is part of the rule that keeps them.
-  const fixed = (compute: ComputeValues) => (rule ? { ...compute, replicas: undefined } : compute)
+  const fixed = (compute: ComputeValues) =>
+    rule || horizontal || unread || loading ? { ...compute, replicas: undefined } : compute
   const changes = readOnly ? [] : computeChanges(workload, fixed(before), fixed(values))
   useHold(
     "compute",
@@ -89,6 +90,7 @@ export function ComputeRows({ project, service }: { project: string; service: Se
         <>
           <ReplicasRow
             rule={rule}
+            horizontal={horizontal && !rule}
             loading={loading}
             unread={unread}
             replicas={values.replicas}
@@ -120,12 +122,14 @@ export function ComputeRows({ project, service }: { project: string; service: Se
 }
 
 function ReplicasRow({
+  horizontal,
   rule,
   loading,
   unread,
   replicas,
   onChange,
 }: {
+  horizontal: boolean
   rule?: Schemas.ScalingRule
   /** Whether a rule sets the replicas is not known yet, so neither is what an edit changes. */
   loading: boolean
@@ -142,6 +146,8 @@ function ReplicasRow({
       hint={
         unread ? (
           t("scaling.unread")
+        ) : horizontal ? (
+          t("scaling.automatic")
         ) : rule ? (
           <OtherwiseHint rule={rule} replicas={replicas} />
         ) : undefined
@@ -154,7 +160,7 @@ function ReplicasRow({
         mono
         inputMode="numeric"
         aria-label={t("form.replicas")}
-        disabled={loading || unread}
+        disabled={loading || unread || horizontal}
         aria-invalid={problem !== undefined}
         className="w-full sm:w-28"
         value={replicas}

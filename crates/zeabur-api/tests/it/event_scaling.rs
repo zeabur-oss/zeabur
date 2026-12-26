@@ -61,6 +61,34 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn horizontal_scaling_names_its_target_without_keda() {
+        let cluster = cluster(vec![json!({
+            "apiVersion": "autoscaling/v2", "kind": "HorizontalPodAutoscaler",
+            "metadata": {"name": "queue-size", "namespace": "shop"},
+            "spec": {"maxReplicas": 5, "scaleTargetRef": {
+                "apiVersion": "apps/v1", "kind": "StatefulSet", "name": "queue"
+            }}
+        })]);
+        cluster.update(|s| s.served.clear());
+        let body = scaling(&cluster).await;
+        assert_eq!(
+            body["horizontal"],
+            json!([{"kind":"StatefulSet","name":"queue"}])
+        );
+    }
+
+    #[tokio::test]
+    async fn unreadable_horizontal_rules_are_reported() {
+        let cluster = cluster(Vec::new());
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("horizontalpodautoscalers.autoscaling".to_owned());
+        });
+        let body = scaling(&cluster).await;
+        assert_eq!(body["errors"][0]["code"], 403);
+    }
+
     /// Zeabur made the first one for `web`; Helm manages the other.
     #[tokio::test]
     async fn a_deleted_service_takes_the_rule_zeabur_made_along() {

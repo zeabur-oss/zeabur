@@ -85,7 +85,7 @@ A service that runs an image from a registry, such as PostgreSQL or Redis, can m
 
 ## Pause or restart an entire project
 
-- **Pause all services**: Go to **Settings** → **Batch actions** and click **Pause** to set the replica count to 0 for all running Deployments and StatefulSets in the project. Services, configuration, and data on volumes are preserved. Services managed by Helm, Argo CD, or Flux are skipped because those tools would revert the change on their next sync. The review screen lists the services that will be skipped.
+- **Pause all services** — In the project's **Settings**, click **Pause** under **Batch actions**. This sets running Deployments and StatefulSets to 0 replicas and keeps their settings and data. The review lists services it skips, including those managed by Helm, Argo CD, or Flux and those with scaling rules. The rules can start services again. If Zeabur OSS can't read all the rules, it tells you and disables **Pause**.
 - **Restart all services**: On the project page, open the **⋯** menu and choose **Restart all services** to replace the replicas of every Deployment, StatefulSet, and DaemonSet in the project. The dialog names the services that may be down for a short time.
 
 After you apply the pause, click **Undo** in the notification to restore each service's original replica count. If you miss the notification, open **Settings** → **Replicas and resources** for each service and restore its **Replicas** value. Zeabur OSS doesn't otherwise save the original counts.
@@ -98,7 +98,7 @@ These actions write to the same fields as kubectl's built-in commands. They don'
 | --- | --- |
 | **Restart** | `kubectl -n demo rollout restart deployment/web` |
 | **Roll back** to `#1` | `kubectl -n demo rollout undo deployment/web --to-revision=1` |
-| **Pause all services** | `kubectl -n demo scale deployment,statefulset --all --replicas=0` |
+| **Pause all services** | Run `kubectl -n demo scale deployment/web --replicas=0` for each service the review says will stop, using its kind and name. |
 | **Restart all services** | `kubectl -n demo rollout restart deployment,statefulset,daemonset` |
 | Turn on **Auto-deploy new builds** | `kubectl -n demo annotate deployment web keel.sh/policy=force` |
 

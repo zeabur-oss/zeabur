@@ -44,6 +44,7 @@ import {
 } from "@/model/databases"
 import {
   hostProblem,
+  servedPortProblem,
   imageOptions,
   rightsOf,
   serviceNameProblem,
@@ -168,7 +169,7 @@ export function ComposeForm({ project }: { project: string }) {
   )
   const diffs = differencesOf(conversion, offers)
   const made = (conversion?.services ?? []).filter((s) => s.image)
-  const problems = problemsOf(t, made, choices.published, context.taken)
+  const problems = problemsOf(t, conversion?.services, choices, context.taken)
   const check = useCheck(reading || !!error || made.length === 0 || problems.size > 0)
   const place = { to: "/projects/$project", params: { project } } as const
   const deployment = useDeploy(project, () => void navigate(place))
@@ -303,22 +304,36 @@ const withHost = (hosts: ReadonlyMap<string, string>, name: string, host?: strin
   return next
 }
 
-/** Per service that would be made: why its name or domain can't be used. */
+function problemOf(
+  t: Translate,
+  service: ComposeService,
+  { published, managed }: ComposeChoices,
+  taken: string[],
+): string | undefined {
+  if (service.replicas === 0) return t("add.problem.zeroReplicas")
+  if (!service.image) return undefined
+  const port = managed.has(service.name) ? "" : (service.ports[0]?.toString() ?? "")
+  if (servedPortProblem(port, false, service.variables) === "mismatch")
+    return t("add.problem.port.mismatch")
+  const name = serviceNameProblem(service.name, taken)
+  if (name) return t(`add.problem.name.${name}`)
+  const host = published.get(service.name)
+  const wrong = host === undefined ? undefined : hostProblem(host)
+  return wrong && t(`add.problem.host.${wrong}`)
+}
+
 function problemsOf(
   t: Translate,
-  made: ComposeService[],
-  published: ReadonlyMap<string, string>,
+  services: ComposeService[] = [],
+  choices: ComposeChoices,
   taken: string[],
 ): Map<string, string> {
-  const problems = new Map<string, string>()
-  for (const service of made) {
-    const name = serviceNameProblem(service.name, taken)
-    const host = published.get(service.name)
-    const hostWrong = host === undefined ? undefined : hostProblem(host)
-    if (name) problems.set(service.name, t(`add.problem.name.${name}`))
-    else if (hostWrong) problems.set(service.name, t(`add.problem.host.${hostWrong}`))
-  }
-  return problems
+  return new Map(
+    services.flatMap((service) => {
+      const problem = problemOf(t, service, choices, taken)
+      return problem ? [[service.name, problem]] : []
+    }),
+  )
 }
 
 const Note = ({ children }: { children: ReactNode }) => (
