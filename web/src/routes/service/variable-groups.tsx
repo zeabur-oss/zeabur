@@ -64,7 +64,7 @@ function ByContainer<T extends { container: string }>({
     if (mine.length === 0) return null
     return (
       <section key={name} aria-label={name}>
-        <h4 className="px-4 pt-3 type-mono text-xs text-tertiary" translate="no">
+        <h4 className="px-4 pt-3 type-mono text-xs text-secondary" translate="no">
           {name}
         </h4>
         <Rows>{mine.map(children)}</Rows>
@@ -256,7 +256,7 @@ function StopMenu({
           <GatedMenuItem key={container} gate={change} onClick={() => stop(container)}>
             <ProhibitIcon aria-hidden="true" />
             {t("useShared.stop", name)}
-            {multi ? <span className="text-tertiary">{container}</span> : null}
+            {multi ? <span className="text-secondary">{container}</span> : null}
           </GatedMenuItem>
         ))}
       </MenuContent>
@@ -332,8 +332,8 @@ function ImportedRow({
       value={
         <>
           {value !== undefined ? <Value>{value}</Value> : binary ? null : <Masked />}
-          {binary ? <span className="text-xs text-tertiary">{t("data.binary")}</span> : null}
-          {unused ? <span className="text-xs text-tertiary">{unused}</span> : null}
+          {binary ? <span className="text-xs text-secondary">{t("data.binary")}</span> : null}
+          {unused ? <span className="text-xs text-secondary">{unused}</span> : null}
         </>
       }
       actions={

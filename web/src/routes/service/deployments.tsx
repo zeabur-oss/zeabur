@@ -281,7 +281,7 @@ function Versions({ release }: { release: Release }) {
     const { repository, tag, digest } = imageParts(image)
     const version = tag || digest?.slice(0, 12)
     return (
-      <span key={image} title={image} className="ml-3 type-mono text-tertiary" translate="no">
+      <span key={image} title={image} className="ml-3 type-mono text-secondary" translate="no">
         {several || !version
           ? [repository.split("/").at(-1), version].filter(Boolean).join(":")
           : version}

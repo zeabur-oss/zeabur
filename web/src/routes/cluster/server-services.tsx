@@ -6,10 +6,11 @@ import CaretDownIcon from "~icons/ph/caret-down"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { nodeServicesQuery } from "@/api/node-services"
+import { Group } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
+import { ColumnNames, FoldedRows } from "@/components/section"
 import { useT } from "@/i18n"
 import type { Translate } from "@/i18n"
 import { memoryOf } from "@/lib/amount"
@@ -17,7 +18,6 @@ import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { resourceOf, unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
-import { Section } from "@/routes/cluster/section"
 import { NotMeasured } from "@/routes/cluster/server-parts"
 
 type NodeService = Schemas.NodeService
@@ -37,7 +37,7 @@ export function RunningServices({ server, stopped }: { server: string; stopped: 
   const read = useQuery(nodeServicesQuery(server))
   const unknown = read.data?.errors.some((e) => resourceOf(e) === "namespaces") ?? false
   return (
-    <Section
+    <Group
       id="server-services"
       title={t(stopped ? "server.placed" : "server.services")}
       description={!unknown && read.data ? scanNote(t, read.data.podScan) : undefined}
@@ -49,38 +49,37 @@ export function RunningServices({ server, stopped }: { server: string; stopped: 
       ) : (
         <Services data={read.data} unknown={unknown} />
       )}
-    </Section>
+    </Group>
   )
 }
 
 function Services({ data, unknown }: { data: Schemas.NodeServices; unknown: boolean }) {
   const t = useT()
-  if (unknown && !data.items.length) return <UnreadKinds errors={data.errors} />
   const visible = unknown ? data.items : data.items.filter((item) => item.project)
   const others = unknown ? [] : data.items.filter((item) => !item.project)
   return (
-    <div className="@container flex flex-col gap-3">
-      <Sheet>
-        {visible.length > 0 ? (
-          <>
-            <ColumnNames className={cn("hidden @lg:grid", COLUMNS)}>
-              <span>{t("projectChanges.service")}</span>
-              <span>{t(unknown ? "clusterUsage.namespaces" : "projects.adopted")}</span>
-              <span>{t("cluster.pods")}</span>
-              <span className="text-right">{t("resources.memory")}</span>
-            </ColumnNames>
-            <FoldedRows items={visible} limit={ROWS_SHOWN} keyOf={keyOf}>
-              {(item) => <ServiceRow item={item} />}
-            </FoldedRows>
-          </>
-        ) : (
-          <p className="px-5 py-4 type-body text-secondary">
-            {t(unusable(data.errors).length > 0 ? "projects.partlyRead" : "server.services.none")}
-          </p>
-        )}
-        <OtherServices items={others} />
-      </Sheet>
-      <UnreadKinds errors={data.errors} />
+    <div className="@container divide-y divide-v2-border">
+      {visible.length > 0 ? (
+        <>
+          <ColumnNames className={cn("hidden @lg:grid", COLUMNS)}>
+            <span>{t("projectChanges.service")}</span>
+            <span>{t(unknown ? "clusterUsage.namespaces" : "projects.adopted")}</span>
+            <span>{t("cluster.pods")}</span>
+            <span className="text-right">{t("resources.memory")}</span>
+          </ColumnNames>
+          <FoldedRows items={visible} limit={ROWS_SHOWN} keyOf={keyOf}>
+            {(item) => <ServiceRow item={item} />}
+          </FoldedRows>
+        </>
+      ) : unknown ? null : (
+        <p className="px-5 py-4 type-body text-secondary">
+          {t(unusable(data.errors).length > 0 ? "projects.partlyRead" : "server.services.none")}
+        </p>
+      )}
+      <OtherServices items={others} />
+      <div className="px-5 py-3 empty:hidden">
+        <UnreadKinds errors={data.errors} />
+      </div>
     </div>
   )
 }

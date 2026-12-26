@@ -14,10 +14,11 @@ import { useOpenComponent } from "@/components/component-installs"
 import { BlockAttacks } from "@/components/crowdsec"
 import { EmptyLine } from "@/components/empty-page"
 import { FindingsLine } from "@/components/findings"
+import { Group } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { Entry, FoldedRows, Section } from "@/components/section"
+import { Entry, FoldedRows } from "@/components/section"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { type ComponentEntry, installableOf, securityComponents } from "@/model/component-list"
@@ -88,7 +89,7 @@ function Services({
   )
   const waiting = states[0] === "read" && !scans.scannedAt
   return (
-    <Section id="security-services" title={t("project.services")}>
+    <Group id="security-services" title={t("project.services")}>
       {stopped.map((id) => (
         <Entry
           key={id}
@@ -124,7 +125,7 @@ function Services({
           <Ago iso={scans.scannedAt} />
         </p>
       ) : null}
-    </Section>
+    </Group>
   )
 }
 
@@ -171,7 +172,7 @@ function Installable({ entries }: { entries: ComponentEntry[] }) {
   const summaryOf = useSummaryOf()
   const open = useOpenComponent()
   return (
-    <Section id="security-installable" title={t("components.can")}>
+    <Group id="security-installable" title={t("components.can")}>
       <ul className="divide-y divide-v2-border">
         {entries.map(({ component }) => (
           <li key={component.id} className="flex min-h-14 items-center gap-3 px-5 py-2.5 type-body">
@@ -187,6 +188,6 @@ function Installable({ entries }: { entries: ComponentEntry[] }) {
           </li>
         ))}
       </ul>
-    </Section>
+    </Group>
   )
 }

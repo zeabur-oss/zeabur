@@ -18,6 +18,7 @@ export function Forbidden({
   role,
   error,
   page,
+  framed,
 }: {
   /** None for a part the answer marked `unreadable`. */
   error?: unknown
@@ -27,6 +28,7 @@ export function Forbidden({
   role: Schemas.ClusterRole
   /** Nothing else is on the page. */
   page?: boolean
+  framed?: boolean
 }) {
   const t = useT()
   const ask = useQuery(clusterRoleQuery(role, t("cluster.roleReadsSecrets")))
@@ -73,9 +75,11 @@ export function Forbidden({
       {copyRole}
     </RefusedPage>
   ) : (
-    <Refused refusal={refusal} what={t("refused.see", what)} missing={rules}>
-      {copyRole}
-    </Refused>
+    <div className={framed ? "px-5 py-3" : undefined}>
+      <Refused line={framed} refusal={refusal} what={t("refused.see", what)} missing={rules}>
+        {copyRole}
+      </Refused>
+    </div>
   )
 }
 
@@ -84,15 +88,18 @@ export function NotListed({
   error,
   what,
   resource,
+  framed,
 }: {
   error: Error
   what: string
+  framed?: boolean
   resource: "nodes" | "pods"
 }) {
   if (isUnreachable(error)) return <NotRead />
   if (!isStatus(error, 403)) return <Problem error={error} />
   return (
     <Forbidden
+      framed={framed}
       error={error}
       what={what}
       missing={[{ group: "", resources: [resource], verbs: ["list"] }]}

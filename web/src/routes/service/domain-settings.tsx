@@ -2,7 +2,8 @@ import { lazy, Suspense, useState, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { GateTip, useGate } from "@/components/gate"
-import { Group, GroupRow } from "@/components/group"
+import { GroupRow } from "@/components/group"
+import { SettingsGroup } from "@/components/setting-rows"
 import { useDraft } from "@/components/plan/draft"
 import type { PlanAsk } from "@/components/plan/planner"
 import { ManagedNote } from "@/components/rename"
@@ -57,20 +58,20 @@ export function DomainSettings(props: Props) {
     <>
       <ManagedNote tool={service.provenance.tool} />
       {host ? (
-        <Group id="domain-address" title={t("domainPage.address")}>
+        <SettingsGroup id="domain-address" title={t("domainPage.address")}>
           <Certificate {...row} host={host} />
           <Redirect {...row} host={host} />
-        </Group>
+        </SettingsGroup>
       ) : null}
-      <Group id="domain-access" title={t("domainPage.access")}>
+      <SettingsGroup id="domain-access" title={t("domainPage.access")}>
         <Password {...row} />
         <AllowedIps {...row} />
-      </Group>
+      </SettingsGroup>
       {host ? (
-        <Group id="domain-pages" title={t("domainPage.pages")}>
+        <SettingsGroup id="domain-pages" title={t("domainPage.pages")}>
           <ErrorPage {...row} />
           <Maintenance {...row} host={host} />
-        </Group>
+        </SettingsGroup>
       ) : null}
       {Drawer ? (
         <Suspense fallback={null}>

@@ -156,7 +156,7 @@ function useHeldKeys(project: string, name: string | undefined) {
 function HeldNote({ note }: { note: ReturnType<typeof useHeldKeys>["note"] }) {
   const t = useT()
   if (!note) return null
-  return <span className={note.failed ? "text-fail-strong" : "text-tertiary"}>{t(note.text)}</span>
+  return <span className={note.failed ? "text-fail-strong" : "text-secondary"}>{t(note.text)}</span>
 }
 
 type Shown = ReturnType<typeof moveTarget> | undefined

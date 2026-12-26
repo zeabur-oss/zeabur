@@ -216,7 +216,7 @@ function AddressLines({ row, protocol }: { row: AddressRow; protocol?: string })
   const who = (
     <>
       {t(`addr.${row.kind}`)}
-      {protocol ? <span className="ml-3 text-tertiary">{protocol}</span> : null}
+      {protocol ? <span className="ml-3 text-secondary">{protocol}</span> : null}
     </>
   )
   if (row.pending)

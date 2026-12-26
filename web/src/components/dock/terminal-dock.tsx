@@ -257,7 +257,7 @@ function TabLabel({ tab }: { tab: Tab }) {
       {detail ? (
         <>
           {" "}
-          <span className="truncate text-tertiary">{detail}</span>
+          <span className="truncate text-secondary">{detail}</span>
         </>
       ) : null}
     </span>

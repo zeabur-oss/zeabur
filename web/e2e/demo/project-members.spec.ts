@@ -22,6 +22,25 @@ test("settings open the project's members, with its API tokens", async ({ page }
   await expect(page.getByRole("dialog", { name: "Bob Chen" })).toContainText("Access")
 })
 
+test("a refusal for API tokens leaves the project's members visible", async ({ page }) => {
+  await page.route("**/api/v1/members", async (route) => {
+    const response = await route.fetch()
+    const members = await response.json()
+    members.apiTokens = {
+      error: { code: 403, reason: "Forbidden", details: { kind: "serviceaccounts" } },
+    }
+    await route.fulfill({ response, json: members })
+  })
+  await page.goto(address)
+  const tokens = page.getByRole("region", { name: "API tokens that can use this project" })
+  await expect(tokens).toContainText("Viewing API tokens needs more permissions.")
+  await expect(
+    page
+      .getByRole("region", { name: "Members", exact: true })
+      .getByRole("button", { name: "Bob Chen" }),
+  ).toBeVisible()
+})
+
 test("a member is added to the project and their other projects stay as they are now", async ({
   page,
 }) => {

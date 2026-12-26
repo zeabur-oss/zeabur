@@ -9,16 +9,17 @@ import { nodesQuery, upgradesQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
+import { Group } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { useT, type Translate } from "@/i18n"
 import { memoryOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import { providerState } from "@/lib/status"
 import { remembered } from "@/lib/stores"
+import { cn } from "@/lib/utils"
 import { diskShare, memoryUsed } from "@/model/node-health"
 import { Forbidden, NotListed } from "@/routes/cluster/forbidden"
 import { ApiServerRow } from "@/routes/cluster/health"
-import { Section } from "@/routes/cluster/section"
 import { AddServer } from "@/routes/cluster/server-add"
 import { ServerCards, ServerList } from "@/routes/cluster/server-card"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -37,7 +38,8 @@ export function ServersSection() {
   const nodes = useQuery(nodesQuery)
   const several = nodes.data && nodes.data.items.length > 1 ? nodes.data : undefined
   return (
-    <Section
+    <Group
+      wrap
       id="cluster-nodes"
       title={t("cluster.nodes")}
       count={several && <Together data={several} />}
@@ -53,11 +55,11 @@ export function ServersSection() {
       {nodes.isPending ? (
         <LoadingRows label={t("common.loading")} rows={2} />
       ) : isUnread(nodes) ? (
-        <NotListed error={nodes.error} what={t("cluster.whatNodes")} resource="nodes" />
+        <NotListed framed error={nodes.error} what={t("cluster.whatNodes")} resource="nodes" />
       ) : (
         <Servers data={nodes.data} />
       )}
-    </Section>
+    </Group>
   )
 }
 
@@ -106,12 +108,12 @@ function Servers({ data }: { data: Schemas.NodeList }) {
   const t = useT()
   const nodes = data.items
   return (
-    <div className="flex flex-col gap-3">
+    <div className="divide-y divide-v2-border">
       {nodes.length > LIST_AT ? <ManyServers data={data} /> : <Shown nodes={nodes} />}
       {nodes.length === 1 ? (
-        <p className="type-meta text-secondary">{t("cluster.oneServer")}</p>
+        <p className="px-5 py-3 type-meta text-secondary">{t("cluster.oneServer")}</p>
       ) : null}
-      <Notes data={data} />
+      <Notes data={data} framed />
       <ApiServerRow />
     </div>
   )
@@ -137,12 +139,16 @@ function ManyServers({ data }: { data: Schemas.NodeList }) {
     <>
       <NodeFilters query={query} onQuery={setQuery} sort={sort} onSort={setSort} />
       {found.length === 0 ? (
-        <NothingFound title={t("cluster.noNodeMatch", query.trim())} onClear={() => setQuery("")} />
+        <NothingFound
+          framed
+          title={t("cluster.noNodeMatch", query.trim())}
+          onClear={() => setQuery("")}
+        />
       ) : (
         <Shown nodes={all ? found : found.slice(0, ROWS_SHOWN)} />
       )}
       {found.length > ROWS_SHOWN ? (
-        <div>
+        <div className="px-3 py-1">
           <Button variant="ghost" size="sm" onClick={() => setAll(!all)} aria-expanded={all}>
             <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
             {all ? t("cluster.fewer") : t("cluster.more", found.length - ROWS_SHOWN)}
@@ -166,7 +172,7 @@ function NodeFilters({
 }) {
   const t = useT()
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 px-5 py-3">
       <Segmented
         label={t("cluster.sortNodes")}
         value={sort}
@@ -191,7 +197,7 @@ function diskNote(t: Translate, data: Schemas.NodeList) {
 }
 
 /** Why some figures do not show. */
-export function Notes({ data }: { data: Schemas.NodeList }) {
+export function Notes({ data, framed }: { data: Schemas.NodeList; framed?: boolean }) {
   const t = useT()
   const usage = providerState(data.usageError)
   const lines = [
@@ -205,7 +211,7 @@ export function Notes({ data }: { data: Schemas.NodeList }) {
   return (
     <>
       {lines.length > 0 ? (
-        <ul className="flex flex-col gap-1 type-meta text-secondary">
+        <ul className={cn("flex flex-col gap-1 type-meta text-secondary", framed && "px-5 py-3")}>
           {lines.map((line) => (
             <li key={line}>{line}</li>
           ))}
@@ -213,6 +219,7 @@ export function Notes({ data }: { data: Schemas.NodeList }) {
       ) : null}
       {podsRefused || metricsRefused ? (
         <Forbidden
+          framed={framed}
           what={podsRefused ? t("cluster.whatRequests") : t("cluster.whatUsage")}
           missing={[
             ...(podsRefused ? [{ group: "", resources: ["pods"], verbs: ["list"] }] : []),

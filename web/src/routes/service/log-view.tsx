@@ -128,7 +128,7 @@ function Levels({
       <>
         {dot ? <span className={cn("size-1.5 rounded-xs", dot)} aria-hidden="true" /> : null}
         {label}
-        <span className="font-normal text-tertiary tabular-nums">{count}</span>
+        <span className="font-normal text-secondary tabular-nums">{count}</span>
       </>
     ),
   })

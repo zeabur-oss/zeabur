@@ -6,14 +6,14 @@ import { AlertList, RecentNote } from "@/components/alerts"
 import { Unusable } from "@/components/refused"
 import { hasNews } from "@/model/alerts"
 import { ClusterGaps } from "@/components/gaps"
-import { FoldedRows, PageState, Sheet } from "@/components/section"
+import { FoldedRows, PageState } from "@/components/section"
 import { useT } from "@/i18n"
 import { ClusterProblem } from "@/components/cluster-problem"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { AttentionEntry, useAttention } from "@/routes/cluster/attention"
 import { HealthSection, troubled } from "@/routes/cluster/health"
 import { UsageSection } from "@/routes/cluster/usage"
-import { Section } from "@/routes/cluster/section"
+import { Group } from "@/components/group"
 import { RemovedServer } from "@/routes/cluster/server-remove"
 import { ServersSection } from "@/routes/cluster/servers"
 
@@ -39,13 +39,13 @@ function NodeAlerts() {
   const data = useQuery(clusterAlertsQuery).data
   if (!data || data.error || !hasNews(data)) return null
   return (
-    <Section id="cluster-alerts" title={t("alerts.nodes")} count={data.items.length}>
-      <div className="flex flex-col gap-2">
+    <Group id="cluster-alerts" title={t("alerts.nodes")} count={data.items.length}>
+      <div className="flex flex-col gap-2 px-5 pb-3">
         <AlertList alerts={data.items} limit={ALERTS_SHOWN} />
         <RecentNote />
         <Unusable errors={data.errors} />
       </div>
-    </Section>
+    </Group>
   )
 }
 
@@ -55,11 +55,9 @@ function Suggestions() {
   const items = gaps.data?.items ?? []
   if (items.length === 0) return null
   return (
-    <Section id="cluster-gaps" title={t("suggestions.title")}>
-      <Sheet>
-        <ClusterGaps gaps={items} />
-      </Sheet>
-    </Section>
+    <Group id="cluster-gaps" title={t("suggestions.title")}>
+      <ClusterGaps gaps={items} />
+    </Group>
   )
 }
 
@@ -102,21 +100,19 @@ function Attention() {
       <PageState health={checked ? "ok" : "idle"} sentence={t(quietWords(checked, unreachable))} />
     )
   return (
-    <Section id="cluster-attention" title={t("attention.title")} count={rows.length}>
-      <Sheet>
-        <FoldedRows items={rows} limit={ATTENTION_SHOWN} keyOf={(row) => row.key}>
-          {(row) =>
-            "item" in row ? (
-              <AttentionEntry item={row.item} />
-            ) : (
-              <ClusterProblem problem={row.problem} on="cluster" />
-            )
-          }
-        </FoldedRows>
-        {checked ? null : (
-          <p className="px-5 py-3 type-meta text-secondary">{t("cluster.partlyChecked")}</p>
-        )}
-      </Sheet>
-    </Section>
+    <Group id="cluster-attention" title={t("attention.title")} count={rows.length}>
+      <FoldedRows items={rows} limit={ATTENTION_SHOWN} keyOf={(row) => row.key}>
+        {(row) =>
+          "item" in row ? (
+            <AttentionEntry item={row.item} />
+          ) : (
+            <ClusterProblem problem={row.problem} on="cluster" />
+          )
+        }
+      </FoldedRows>
+      {checked ? null : (
+        <p className="px-5 py-3 type-meta text-secondary">{t("cluster.partlyChecked")}</p>
+      )}
+    </Group>
   )
 }

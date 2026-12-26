@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react"
 import HardDriveIcon from "~icons/ph/hard-drive"
 
 import type { Schemas } from "@/api/client"
-import { EmptyPage, NothingFound } from "@/components/empty-page"
+import { EmptyLine, EmptyPage, NothingFound } from "@/components/empty-page"
 import { useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -127,6 +127,7 @@ function Unread({ read }: { read: ReturnType<typeof useProjectDisks> }) {
 
 /** The list, or why there is none: no disk at all, or none that matches. */
 export function DiskResults({
+  framed,
   total,
   found,
   complete,
@@ -135,6 +136,7 @@ export function DiskResults({
   onClear,
   children,
 }: {
+  framed?: boolean
   total: number
   found: number
   /** A list that misses some is not said to be empty. */
@@ -147,7 +149,17 @@ export function DiskResults({
   children: ReactNode
 }) {
   const t = useT()
-  if (total === 0) return complete ? <EmptyPage icon={HardDriveIcon} {...none} /> : null
-  if (found === 0) return <NothingFound title={t("data.noMatch")} query={query} onClear={onClear} />
+  if (total === 0) {
+    if (!complete) return null
+    return framed ? (
+      <EmptyLine>{none.title}</EmptyLine>
+    ) : (
+      <EmptyPage icon={HardDriveIcon} {...none} />
+    )
+  }
+  if (found === 0)
+    return (
+      <NothingFound framed={framed} title={t("data.noMatch")} query={query} onClear={onClear} />
+    )
   return children
 }

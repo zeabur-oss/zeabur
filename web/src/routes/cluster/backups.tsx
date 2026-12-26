@@ -306,7 +306,7 @@ function DeletedNote({ deleted }: { deleted: Projects["deleted"] }) {
       : undefined,
   ].filter((note) => note !== undefined)
   return notes.map((note) => (
-    <p key={note} className="type-meta text-secondary">
+    <p key={note} className="px-5 py-3 type-meta text-secondary">
       {note}
     </p>
   ))

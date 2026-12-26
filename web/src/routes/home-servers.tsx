@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
-import { FoldedRows, Section } from "@/components/section"
+import { Group } from "@/components/group"
+import { FoldedRows } from "@/components/section"
 import { ServerState } from "@/components/server-state"
 import { useT } from "@/i18n"
 import { barLimits, nodeFill } from "@/model/node-health"
@@ -24,7 +25,7 @@ export function HomeServers({ nodes }: { nodes: readonly NodeView[] }) {
   const t = useT()
   if (nodes.length === 0) return null
   return (
-    <Section
+    <Group
       id="home-servers"
       title={t("cluster.nodes")}
       action={
@@ -38,7 +39,7 @@ export function HomeServers({ nodes }: { nodes: readonly NodeView[] }) {
           {(node) => <ServerRow node={node} />}
         </FoldedRows>
       </div>
-    </Section>
+    </Group>
   )
 }
 

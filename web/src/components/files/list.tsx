@@ -290,7 +290,7 @@ function ListRow({ props, entry, index }: { props: RowsProps; entry: Listed; ind
           <span className="shrink-0 text-xs text-secondary">{t(`files.mark.${mark}`)}</span>
         ) : null}
         {parent === props.folder ? null : (
-          <span className="truncate type-mono text-tertiary" translate="no">
+          <span className="truncate type-mono text-secondary" translate="no">
             {parent}
           </span>
         )}

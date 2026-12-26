@@ -8,6 +8,7 @@ import { isUnread, reading } from "@/api/client"
 import { creatableQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { EmptyLine, EmptyPage, NothingFound } from "@/components/empty-page"
+import { Group } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedSome, Unusable } from "@/components/refused"
@@ -174,7 +175,7 @@ function Services({
     <>
       <Unusable errors={unread} />
       {services.length === 0 && unread.length > 0 ? null : (
-        <Rows id="objects-services" title={t("objects.services")}>
+        <Group id="objects-services" title={t("objects.services")}>
           {services.length === 0 ? <EmptyLine>{t("objects.noObjects")}</EmptyLine> : null}
           {services.map(({ object, title, icon, kinds, count }) => (
             <Row
@@ -188,10 +189,10 @@ function Services({
               end={t("objects.count", count)}
             />
           ))}
-        </Rows>
+        </Group>
       )}
       {unplaced.length === 0 ? null : (
-        <Rows id="objects-unplaced" title={t("objects.unplaced")}>
+        <Group id="objects-unplaced" title={t("objects.unplaced")}>
           {unplaced.map((placed) => (
             <ObjectRow
               key={refId(placed.object)}
@@ -200,7 +201,7 @@ function Services({
               sub={t("objects.unplacedRow", placed.object.kind, unplacedWords(t, placed.unplaced))}
             />
           ))}
-        </Rows>
+        </Group>
       )}
     </>
   )
@@ -225,7 +226,7 @@ function Found({
   if (found.length === 0)
     return <NothingFound title={t("objects.noMatch", query)} onClear={onClear} />
   return (
-    <Rows id="objects-found" title={t("objects.found")}>
+    <Group id="objects-found" title={t("objects.found")}>
       {found.map((placed) => {
         const root = placed.roots.find(({ kind }) => kind !== "volume")?.object
         const title = root && (roots.get(refId(root))?.title ?? root.name)
@@ -239,7 +240,7 @@ function Found({
           />
         )
       })}
-    </Rows>
+    </Group>
   )
 }
 
@@ -262,19 +263,6 @@ function ObjectRow({
       sub={sub}
       end={placed.createdAt ? <Ago iso={placed.createdAt} /> : null}
     />
-  )
-}
-
-function Rows({ id, title, children }: { id: string; title: string; children: ReactNode }) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-2">
-      <h2 id={id} className="text-sm font-medium text-main">
-        {title}
-      </h2>
-      <div className="flex flex-col divide-y divide-v2-border overflow-hidden rounded-lg border border-v2-border bg-card">
-        {children}
-      </div>
-    </section>
   )
 }
 

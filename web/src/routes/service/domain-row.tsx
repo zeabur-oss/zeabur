@@ -182,7 +182,7 @@ function Marks({ entry, service, network, uptime }: RowProps) {
     <>
       {changed ? <span className="text-warn-strong">{t("vars.state.changed")}</span> : null}
       <Attention entry={entry} owner={owner} uptime={uptime} />
-      {set.length > 0 ? <span className="text-tertiary">{set.join(t("common.dot"))}</span> : null}
+      {set.length > 0 ? <span className="text-secondary">{set.join(t("common.dot"))}</span> : null}
       <Targets entry={entry} endpoints={endpointsOf(network, service)} />
     </>
   )
@@ -220,9 +220,9 @@ export function Targets({ entry, endpoints }: { entry: DomainEntry; endpoints: E
   const whole = only && more.length === 0 && (only.path ?? "/") === "/" && isPrefix(only)
   const ports = endpoints.reduce((sum, e) => sum + e.ports.length, 0)
   if (whole && ports < 2) return null
-  if (whole) return <span className="text-tertiary">{portWords(t, endpoints, only)}</span>
+  if (whole) return <span className="text-secondary">{portWords(t, endpoints, only)}</span>
   return entry.paths.map((route, i) => (
-    <span key={`${route.path ?? ""}/${route.backend}/${i}`} className="text-tertiary">
+    <span key={`${route.path ?? ""}/${route.backend}/${i}`} className="text-secondary">
       <PathName route={route} /> → {portWords(t, endpoints, route)}
     </span>
   ))
@@ -306,7 +306,7 @@ function PendingHost({
     <span className="flex min-w-0 items-center gap-1.5 text-sm">
       <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
       <span
-        className={cn("truncate font-medium", state === "removed" && "text-tertiary line-through")}
+        className={cn("truncate font-medium", state === "removed" && "text-secondary line-through")}
         title={was ? `${was} → ${host}` : host}
         translate="no"
       >

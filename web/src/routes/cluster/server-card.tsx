@@ -2,7 +2,7 @@ import { ServerState } from "@/components/server-state"
 import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { ColumnNames, Sheet } from "@/components/section"
+import { ColumnNames } from "@/components/section"
 import { useT } from "@/i18n"
 import { podsOf } from "@/lib/amount"
 import { cn } from "@/lib/utils"
@@ -29,10 +29,10 @@ interface Shown {
 export function ServerCards({ nodes, skew }: Shown) {
   const t = useT()
   return (
-    <div className="@container">
+    <div className="@container overflow-hidden">
       <ul
         aria-label={t("cluster.nodes")}
-        className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3"
+        className="-mr-px -mb-px grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3"
       >
         {nodes.map((node) => (
           <ServerCard key={node.id} node={node} skew={skew.find((s) => s.node === node.name)} />
@@ -47,7 +47,7 @@ function ServerCard({ node, skew }: { node: NodeView; skew?: Schemas.NodeSkew })
   return (
     <li
       id={`node-${node.name}`}
-      className="relative flex min-w-0 scroll-mt-20 flex-col rounded-xl border border-v2-border bg-card transition-colors hover:bg-table-row-hover"
+      className="relative flex min-w-0 scroll-mt-20 flex-col border-r border-b border-v2-border bg-card transition-colors hover:bg-table-row-hover"
     >
       <div className="flex flex-1 flex-col gap-4 px-5 py-4">
         <div>
@@ -137,22 +137,20 @@ const COLUMNS = "@3xl:grid-cols-server-list"
 export function ServerList({ nodes, skew }: Shown) {
   const t = useT()
   return (
-    <div className="@container">
-      <Sheet>
-        <ColumnNames className={cn("hidden @3xl:grid", COLUMNS)}>
-          <span>{t("cluster.sortName")}</span>
-          <span>{t("node.state")}</span>
-          {ROOMS.map((room) => (
-            <span key={room}>{t(`cluster.${room}`)}</span>
-          ))}
-          <span />
-        </ColumnNames>
-        <ul aria-label={t("cluster.nodes")} className="divide-y divide-v2-border">
-          {nodes.map((node) => (
-            <ServerRow key={node.id} node={node} skew={skew.find((s) => s.node === node.name)} />
-          ))}
-        </ul>
-      </Sheet>
+    <div className="@container divide-y divide-v2-border">
+      <ColumnNames className={cn("hidden @3xl:grid", COLUMNS)}>
+        <span>{t("cluster.sortName")}</span>
+        <span>{t("node.state")}</span>
+        {ROOMS.map((room) => (
+          <span key={room}>{t(`cluster.${room}`)}</span>
+        ))}
+        <span />
+      </ColumnNames>
+      <ul aria-label={t("cluster.nodes")} className="divide-y divide-v2-border">
+        {nodes.map((node) => (
+          <ServerRow key={node.id} node={node} skew={skew.find((s) => s.node === node.name)} />
+        ))}
+      </ul>
     </div>
   )
 }

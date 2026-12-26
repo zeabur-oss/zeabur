@@ -250,7 +250,7 @@ function StepTitle({ step, finished }: { step: BuildStep; finished: boolean }) {
       </span>
       {label.detail ? (
         <span
-          className="hidden min-w-0 flex-1 truncate font-mono text-tertiary sm:block"
+          className="hidden min-w-0 flex-1 truncate font-mono text-secondary sm:block"
           title={label.detail}
           translate="no"
         >
@@ -271,9 +271,9 @@ function RowView({ row, finished }: { row: Row; finished: boolean }) {
       return <StepTitle step={row.step} finished={finished} />
     case "cached":
       return (
-        <div className="flex min-w-0 items-center gap-2 px-4 py-1.5 text-tertiary last:pb-2">
-          <MinusCircleIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="truncate">
+        <div className="flex min-w-0 items-center gap-2 px-4 py-1.5 last:pb-2">
+          <MinusCircleIcon aria-hidden="true" className="size-3.5 shrink-0 text-tertiary" />
+          <span className="truncate text-secondary">
             {t(
               "builds.cachedSteps",
               row.steps.length,
@@ -300,7 +300,7 @@ function RowView({ row, finished }: { row: Row; finished: boolean }) {
       return (
         <div className="flex items-center gap-1 px-4 text-tertiary last:pb-1.5">
           {row.running ? <LoadingDots /> : null}
-          {row.text}
+          <span className="text-secondary">{row.text}</span>
         </div>
       )
     case "line":

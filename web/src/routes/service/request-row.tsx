@@ -78,7 +78,7 @@ export function RequestRow({ request, dated }: { request: ServiceRequest; dated:
             </>
           )}
           <span className="flex min-w-0" title={host + path} translate="no">
-            <span className="min-w-0 shrink-999 truncate text-tertiary">{host}</span>
+            <span className="min-w-0 shrink-999 truncate text-secondary">{host}</span>
             <span className="min-w-0 truncate">{path}</span>
           </span>
           <span className="text-right font-sans text-secondary tabular-nums">

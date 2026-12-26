@@ -8,12 +8,17 @@ export function Group({
   id,
   title,
   count,
+  description,
+  wrap,
   action,
   children,
 }: {
   id: string
   title: ReactNode
   count?: ReactNode
+  description?: ReactNode
+  /** A long summary or toolbar can take a second line. */
+  wrap?: boolean
   action?: ReactNode
   children: ReactNode
 }) {
@@ -25,16 +30,20 @@ export function Group({
       aria-labelledby={`${id}-title`}
       title={
         <>
-          <h3 id={`${id}-title`} className="min-w-0 truncate">
+          <h3 id={`${id}-title`} className={wrap ? "shrink-0" : "min-w-0 truncate"}>
             {title}
           </h3>
           {count === undefined ? null : (
-            <span className="shrink-0 font-normal text-tertiary tabular-nums">{count}</span>
+            <span className={cn("font-normal text-secondary tabular-nums", !wrap && "shrink-0")}>
+              {count}
+            </span>
           )}
         </>
       }
+      headerClassName={wrap ? "flex-wrap" : undefined}
       titleAction={action}
     >
+      {description ? <p className="px-5 py-3 type-meta text-secondary">{description}</p> : null}
       {children}
     </Container>
   )

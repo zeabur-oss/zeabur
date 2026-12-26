@@ -7,8 +7,10 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import { isUnread, shownData } from "@/api/client"
 import { clusterUsageQuery, nodesQuery, projectQuery, usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
+import { EmptyLine } from "@/components/empty-page"
+import { Group } from "@/components/group"
 import { LoadingRows } from "@/components/page"
-import { FoldedRows, Sheet } from "@/components/section"
+import { FoldedRows } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
@@ -28,7 +30,6 @@ import {
 import { serviceId } from "@/model/service"
 import { hasUsage, serviceUsage } from "@/model/usage"
 import { Forbidden, NotListed } from "@/routes/cluster/forbidden"
-import { Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Collapsible,
@@ -68,7 +69,8 @@ export function UsageSection() {
   const [resource, setResource] = useState<Resource>("memory")
   const data = usage.data
   return (
-    <Section
+    <Group
+      wrap
       id="cluster-usage"
       title={t("clusterUsage.title")}
       count={data && data.items.length > 0 ? t("clusterUsage.share") : undefined}
@@ -89,57 +91,54 @@ export function UsageSection() {
       {usage.isPending ? (
         <LoadingRows label={t("common.loading")} rows={2} />
       ) : isUnread(usage) ? (
-        <NotListed error={usage.error} what={t("clusterUsage.whatPods")} resource="pods" />
+        <NotListed framed error={usage.error} what={t("clusterUsage.whatPods")} resource="pods" />
       ) : (
         <Usage data={usage.data} resource={resource} />
       )}
-    </Section>
+    </Group>
   )
 }
 
 function Usage({ data, resource }: { data: ClusterUsage; resource: Resource }) {
   const t = useT()
   const nodes = useQuery(nodesQuery).data
-  if (data.items.length === 0)
-    return <p className="text-secondary">{t("clusterUsage.nothingRunning")}</p>
+  if (data.items.length === 0) return <EmptyLine>{t("clusterUsage.nothingRunning")}</EmptyLine>
   const measured = !data.usageError
   const parts = groups(data.items, resource)
   const { size, system, free } = wholeOf(parts, resource, measured, nodes)
   const scale = { resource, measured, size }
   const known = data.items.some((i) => i.adopted !== undefined)
   return (
-    <div className="@container flex flex-col gap-3">
-      <Sheet>
-        {parts.projects.length > 0 ? (
-          <FoldedRows items={parts.projects} limit={ROWS_SHOWN} keyOf={(item) => item.namespace}>
-            {(item) => <ProjectRow item={item} scale={scale} />}
-          </FoldedRows>
-        ) : null}
-        {parts.others.length > 0 ? (
-          <NamespacesRow
-            name={known ? t("clusterUsage.others") : t("clusterUsage.namespaces")}
-            amount={together(parts.others, resource)}
-            items={parts.others}
-            scale={scale}
-          />
-        ) : null}
-        {system > 0 ? (
-          <NamespacesRow
-            name={t("clusterUsage.system")}
-            amount={system}
-            items={parts.system}
-            scale={scale}
-          />
-        ) : null}
-        {free === undefined ? null : (
-          <Row
-            name={measured ? t("clusterUsage.free") : t("clusterUsage.notReserved")}
-            amount={free}
-            scale={scale}
-            quiet
-          />
-        )}
-      </Sheet>
+    <div className="@container divide-y divide-v2-border">
+      {parts.projects.length > 0 ? (
+        <FoldedRows items={parts.projects} limit={ROWS_SHOWN} keyOf={(item) => item.namespace}>
+          {(item) => <ProjectRow item={item} scale={scale} />}
+        </FoldedRows>
+      ) : null}
+      {parts.others.length > 0 ? (
+        <NamespacesRow
+          name={known ? t("clusterUsage.others") : t("clusterUsage.namespaces")}
+          amount={together(parts.others, resource)}
+          items={parts.others}
+          scale={scale}
+        />
+      ) : null}
+      {system > 0 ? (
+        <NamespacesRow
+          name={t("clusterUsage.system")}
+          amount={system}
+          items={parts.system}
+          scale={scale}
+        />
+      ) : null}
+      {free === undefined ? null : (
+        <Row
+          name={measured ? t("clusterUsage.free") : t("clusterUsage.notReserved")}
+          amount={free}
+          scale={scale}
+          quiet
+        />
+      )}
       <Notes data={data} />
     </div>
   )
@@ -156,7 +155,7 @@ function Notes({ data }: { data: ClusterUsage }) {
   return (
     <>
       {lines.length > 0 ? (
-        <ul className="flex flex-col gap-1 type-meta text-secondary">
+        <ul className="flex flex-col gap-1 px-5 py-3 type-meta text-secondary">
           {lines.map((line) => (
             <li key={line}>{line}</li>
           ))}
@@ -164,6 +163,7 @@ function Notes({ data }: { data: ClusterUsage }) {
       ) : null}
       {metricsRefused || namespacesRefused ? (
         <Forbidden
+          framed
           what={metricsRefused ? t("clusterUsage.whatUsage") : t("clusterUsage.whatProjects")}
           missing={[
             ...(metricsRefused

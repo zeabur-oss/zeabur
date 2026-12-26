@@ -58,7 +58,7 @@ export function Name({ children, struck }: { children: string; struck?: boolean 
     <span
       className={cn(
         "min-w-0 type-mono font-medium break-all",
-        struck ? "text-tertiary line-through" : "text-main",
+        struck ? "text-secondary line-through" : "text-main",
       )}
       translate="no"
     >
@@ -72,7 +72,7 @@ export function Value({ children, struck }: { children: string; struck?: boolean
     <span
       className={cn(
         "max-w-full min-w-0 truncate type-mono",
-        struck && "text-tertiary line-through",
+        struck && "text-secondary line-through",
       )}
       translate="no"
       title={children}
@@ -158,7 +158,7 @@ function ShownRow({ row }: { row: EnvRow }) {
             <span className="text-xs text-fail-strong">{t(`vars.problem.${problem}`)}</span>
           ) : null}
           {multi && !row.was ? (
-            <span className="text-xs text-tertiary" translate="no">
+            <span className="text-xs text-secondary" translate="no">
               {row.container}
             </span>
           ) : null}
@@ -198,7 +198,7 @@ function ReadsKey({ row }: { row: EnvRow }) {
   const t = useT()
   if (!row.from || (!row.moved && row.from.key === row.name)) return null
   return (
-    <span className="min-w-0 truncate text-xs text-tertiary">
+    <span className="min-w-0 truncate text-xs text-secondary">
       {row.moved ? sourceWords(t, row.from) : t("vars.keyNamed", row.from.key)}
     </span>
   )

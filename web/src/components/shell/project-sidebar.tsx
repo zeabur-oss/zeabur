@@ -206,7 +206,7 @@ function AboutProject({ project }: { project: string }) {
         <Badge variant="outline">{t("projects.notAdded")}</Badge>
       ) : null}
       {description ? (
-        <p className="truncate text-xs text-tertiary" title={description}>
+        <p className="truncate text-xs text-secondary" title={description}>
           {description}
         </p>
       ) : null}
@@ -284,7 +284,7 @@ function Services({ project, data }: { project: string; data?: Project }) {
   if (groups.length > 0) return <ServiceGroups project={project} groups={groups} />
   if (!data || databases.state === "loading") return null
   return (
-    <p className="px-2 py-1 text-xs text-tertiary">
+    <p className="px-2 py-1 text-xs text-secondary">
       {t(databases.state === "failed" ? "clusterUsage.servicesUnreadable" : "project.noServices")}
     </p>
   )
@@ -353,7 +353,7 @@ function ServiceGroups({ project, groups }: { project: string; groups: ListedGro
             icon={<FolderSimpleIcon aria-hidden="true" />}
             label={label}
             badge={
-              <span className="flex shrink-0 items-center gap-1.5 type-nano text-tertiary">
+              <span className="flex shrink-0 items-center gap-1.5 type-nano text-secondary">
                 {group.items.length}
                 {trouble.length > 0 ? (
                   <span className="flex items-center gap-1">
@@ -524,7 +524,7 @@ function RunRow({
       trailing={<HealthDot health={run.rollup} />}
     >
       <Tooltip content={ownerName(run)}>
-        <span className={entry.older ? "text-tertiary" : undefined}>
+        <span className={entry.older ? "text-secondary" : undefined}>
           <span translate="no">{kindName(t, run.kind)}</span>
           {created ? ` ${formatAgo(created, locale)}` : null}
         </span>
@@ -640,7 +640,7 @@ function OtherObjects({ project, data }: { project: string; data: Project }) {
       icon={<StackIcon aria-hidden="true" />}
       label={t("column.other")}
       badge={
-        <span className="flex shrink-0 items-center gap-1.5 type-nano text-tertiary">
+        <span className="flex shrink-0 items-center gap-1.5 type-nano text-secondary">
           {data.resources.length}
           {unused > 0 ? (
             <span title={t("resource.unusedCount", unused)} className="flex">

@@ -4,9 +4,9 @@ import { useQuery } from "@tanstack/react-query"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { nodesQuery } from "@/api/queries"
-import { GroupRow } from "@/components/group"
+import { Group, GroupRow } from "@/components/group"
 import { Problem } from "@/components/problem"
-import { FoldedRows, Section } from "@/components/section"
+import { FoldedRows } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useSentence, useT, type Sentence } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -104,7 +104,7 @@ export function ServerRooms({ servers }: { servers: ServerDisk[] }) {
   if (isUnread(nodes)) return <Problem error={nodes.error} />
   if (servers.length === 0) return null
   return (
-    <Section id="disk-servers" title={t("cluster.nodes")}>
+    <Group id="disk-servers" title={t("cluster.nodes")}>
       <FoldedRows items={servers} limit={SHOWN} keyOf={(server) => server.name}>
         {({ name, disk, health }) => (
           <GroupRow
@@ -126,6 +126,6 @@ export function ServerRooms({ servers }: { servers: ServerDisk[] }) {
           </GroupRow>
         )}
       </FoldedRows>
-    </Section>
+    </Group>
   )
 }

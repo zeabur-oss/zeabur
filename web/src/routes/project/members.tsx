@@ -20,7 +20,8 @@ import { TokenRow } from "@/components/members/token-row"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedSome, UnreadList, Unusable } from "@/components/refused"
-import { ColumnNames, FoldedRows, Section, Sheet } from "@/components/section"
+import { Group } from "@/components/group"
+import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { listItems, unreadError } from "@/lib/status"
 import { cn } from "@/lib/utils"
@@ -159,7 +160,7 @@ function Tokens({
   if (!unread && tokens.length === 0) return null
   const manage = gateOf("changeApiTokens", data.canManageTokens, "cluster").open
   return (
-    <Section id="project-tokens" title={t("projectMembers.tokens")}>
+    <Group id="project-tokens" title={t("projectMembers.tokens")}>
       {unread ? (
         <div className="px-5 py-3">
           <UnreadList error={unread} />
@@ -183,7 +184,7 @@ function Tokens({
           </FoldedRows>
         </>
       )}
-    </Section>
+    </Group>
   )
 }
 

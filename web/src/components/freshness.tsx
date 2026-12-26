@@ -109,7 +109,7 @@ export function RefreshItem({ project, updatedAt }: { project: string; updatedAt
       <ArrowClockwiseIcon aria-hidden="true" />
       {t("freshness.refresh")}
       {updatedAt ? (
-        <span className="ml-auto pl-4 type-meta text-tertiary">
+        <span className="ml-auto pl-4 type-meta text-secondary">
           <UpdatedAt at={updatedAt} />
         </span>
       ) : null}

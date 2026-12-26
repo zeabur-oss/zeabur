@@ -5,11 +5,11 @@ import { useState } from "react"
 
 import { toProblem, isUnread, shownData, type Schemas } from "@/api/client"
 import { clusterDisksQuery, nodesQuery, projectsQuery } from "@/api/queries"
-import { GroupRow } from "@/components/group"
+import { Group, GroupRow } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { FoldedRows, Section } from "@/components/section"
+import { FoldedRows } from "@/components/section"
 import { VolumeUseMissing } from "@/components/volume-use"
 import { useT } from "@/i18n"
 import { unreadError } from "@/lib/status"
@@ -121,14 +121,17 @@ function DiskTable({
   const measurable = disks.filter(({ disk }) => !disk.unlimited).map(({ disk }) => disk.fill)
   const usage = read.usageError ? { error: read.usageError } : { items: [] }
   return (
-    <section aria-labelledby="disk-all" className="flex min-w-0 flex-col gap-3">
+    <Group id="disk-all" title={t("disk.cluster.all")}>
       <DiskFilters
         servers={servers}
         withoutPod={podsRead(disks) ? disks.filter(withoutPod).length : undefined}
         search={search}
       />
-      <Unread read={read} />
+      <div className="px-5 py-3 empty:hidden">
+        <Unread read={read} />
+      </div>
       <DiskResults
+        framed
         total={disks.length}
         found={found.length}
         complete={!read.partial}
@@ -149,7 +152,11 @@ function DiskTable({
           onOpen={(disk) => setSelected({ disk, open: true })}
         />
       </DiskResults>
-      {disks.length > 0 ? <VolumeUseMissing reason={missingReason(usage, measurable)} /> : null}
+      {disks.length > 0 ? (
+        <div className="px-5 py-3 empty:hidden">
+          <VolumeUseMissing reason={missingReason(usage, measurable)} />
+        </div>
+      ) : null}
       {selected ? (
         <DiskOfProject
           key={`${selected.disk.project}/${selected.disk.key}`}
@@ -159,7 +166,7 @@ function DiskTable({
           onClose={() => setSelected({ ...selected, open: false })}
         />
       ) : null}
-    </section>
+    </Group>
   )
 }
 
@@ -189,7 +196,7 @@ function ByProject() {
       ) : query.isPending ? (
         <LoadingRows label={t("common.loading")} rows={2} />
       ) : projects.length > 0 ? (
-        <Section id="disk-projects" title={t("disk.cluster.byProject")}>
+        <Group id="disk-projects" title={t("disk.cluster.byProject")}>
           <FoldedRows items={projects} limit={PROJECTS} keyOf={(project) => project.name}>
             {(project) => (
               <GroupRow
@@ -206,7 +213,7 @@ function ByProject() {
               />
             )}
           </FoldedRows>
-        </Section>
+        </Group>
       ) : null}
     </>
   )

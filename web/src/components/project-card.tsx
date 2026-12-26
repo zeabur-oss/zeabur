@@ -282,10 +282,25 @@ function UseFact({
   )
 }
 
-function ProjectCard({ project, usage }: { project: ProjectItem; usage?: Usage }) {
+function ProjectCard({
+  project,
+  usage,
+  recent,
+}: {
+  project: ProjectItem
+  usage?: Usage
+  recent: boolean
+}) {
   const t = useT()
   return (
-    <div className="relative flex h-full min-w-0 flex-col justify-between gap-5 rounded-xl border border-v2-border bg-card p-4 transition-colors hover:border-foreground/25">
+    <div
+      className={cn(
+        "relative flex h-full min-w-0 flex-col justify-between gap-5 border-v2-border bg-card p-4 transition-colors",
+        recent
+          ? "border-r border-b hover:bg-table-row-hover"
+          : "rounded-xl border hover:border-foreground/25",
+      )}
+    >
       <Identity project={project} />
       <dl className="flex flex-col gap-2.5 type-body">
         <Fact label={t("projects.state")}>
@@ -323,14 +338,20 @@ export function ProjectCards({
   recent?: boolean
 }) {
   return (
-    <div className="@container">
-      <ul aria-label={label} className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
+    <div className={cn("@container", recent && "overflow-hidden")}>
+      <ul
+        aria-label={label}
+        className={cn(
+          "grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3",
+          recent ? "-mr-px -mb-px" : "gap-4",
+        )}
+      >
         {(recent ? projects.slice(0, RECENT) : projects).map((project) => (
           <li
             key={project.name}
             className={cn("min-w-0", recent && "nth-4:hidden nth-4:@xl:block nth-4:@4xl:hidden")}
           >
-            <ProjectCard project={project} usage={usage} />
+            <ProjectCard project={project} usage={usage} recent={recent} />
           </li>
         ))}
       </ul>

@@ -80,6 +80,31 @@ test("a project's bar is its share of the whole cluster", async ({ page }) => {
   await expect(usage).toContainText("Not in use")
 })
 
+test("without measurements the resource switch shows reservations and still opens a project", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route("**/api/v1/cluster/usage", async (route) => {
+    const response = await route.fetch()
+    const data = await response.json()
+    data.usageError = { code: 503, reason: "Unavailable", message: "No measurements" }
+    for (const item of data.items) delete item.usage
+    await route.fulfill({ response, json: data })
+  })
+  await page.goto("/cluster")
+  const usage = page.getByRole("region", { name: "Project usage" })
+  await expect(usage).toContainText("The rows show what replicas reserve.")
+  await usage.getByRole("button", { name: "CPU", exact: true }).click()
+  const project = usage.getByRole("listitem").filter({ hasText: "analytics" })
+  await expect(project).toContainText(/cores?/)
+  await usage.getByRole("button", { name: "Memory", exact: true }).click()
+  await expect(project).toContainText(/(MiB|GiB)/)
+  await project.getByRole("button", { name: "Services of analytics" }).click()
+  await expect(
+    project.getByRole("list", { name: "Services" }).getByRole("link").first(),
+  ).toBeVisible()
+})
+
 test("a server that is not in the cluster says so", async ({ page }) => {
   await page.goto("/cluster/servers/gone")
   await expect(page.getByText("The cluster has no server named gone.")).toBeVisible()

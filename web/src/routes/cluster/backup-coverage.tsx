@@ -5,11 +5,11 @@ import type { ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
 import { OpenComponentButton } from "@/components/component-installs"
+import { Group } from "@/components/group"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { providerOf } from "@/model/cluster-backups"
 import type { Health } from "@/model/service"
-import { Section } from "@/routes/cluster/section"
 import { isNotInstalled, isRefused } from "@/lib/status"
 
 export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
@@ -19,50 +19,48 @@ export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
   const velero =
     data && !isNotInstalled(data.error) && !unfinished(veleroProvider) ? data.verdict : undefined
   return (
-    <Section id="backup-coverage" title={t("clusterBackups.coverage.title")}>
-      <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
-        <table className="w-full text-left">
-          <thead className="max-sm:sr-only">
-            <tr className="border-b border-v2-border type-meta text-muted-foreground">
-              <th scope="col" className="px-5 py-2 font-normal sm:w-1/5">
-                {t("clusterBackups.coverage.data")}
-              </th>
-              <th scope="col" className="px-5 py-2 font-normal">
-                {t("clusterBackups.coverage.method")}
-              </th>
-              <th scope="col" className="px-5 py-2 font-normal sm:w-1/4">
-                {t("clusterBackups.coverage.status")}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-v2-border">
-            <Row
-              data={t("clusterBackups.coverage.databases")}
-              method={t("clusterBackups.coverage.databasesMethod")}
-              status={<Plain>{t("clusterBackups.coverage.perDatabase")}</Plain>}
-            />
-            <Row
-              data={t("clusterBackups.coverage.volumes")}
-              method={t("clusterBackups.coverage.volumesMethod")}
-              status={<Tool provider={providerOf(data?.providers, "k8up")} />}
-            />
-            <Row
-              data={t("clusterBackups.coverage.project")}
-              method={t("clusterBackups.coverage.projectMethod")}
-              status={
-                velero ? (
-                  <Dot health={velero.health}>
-                    {t(`clusterBackups.verdict.${velero.state as "ok"}`)}
-                  </Dot>
-                ) : (
-                  <Tool provider={veleroProvider} />
-                )
-              }
-            />
-          </tbody>
-        </table>
-      </div>
-    </Section>
+    <Group id="backup-coverage" title={t("clusterBackups.coverage.title")}>
+      <table className="w-full text-left">
+        <thead className="max-sm:sr-only">
+          <tr className="border-b border-v2-border type-meta text-muted-foreground">
+            <th scope="col" className="px-5 py-2 font-normal sm:w-1/5">
+              {t("clusterBackups.coverage.data")}
+            </th>
+            <th scope="col" className="px-5 py-2 font-normal">
+              {t("clusterBackups.coverage.method")}
+            </th>
+            <th scope="col" className="px-5 py-2 font-normal sm:w-1/4">
+              {t("clusterBackups.coverage.status")}
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-v2-border">
+          <Row
+            data={t("clusterBackups.coverage.databases")}
+            method={t("clusterBackups.coverage.databasesMethod")}
+            status={<Plain>{t("clusterBackups.coverage.perDatabase")}</Plain>}
+          />
+          <Row
+            data={t("clusterBackups.coverage.volumes")}
+            method={t("clusterBackups.coverage.volumesMethod")}
+            status={<Tool provider={providerOf(data?.providers, "k8up")} />}
+          />
+          <Row
+            data={t("clusterBackups.coverage.project")}
+            method={t("clusterBackups.coverage.projectMethod")}
+            status={
+              velero ? (
+                <Dot health={velero.health}>
+                  {t(`clusterBackups.verdict.${velero.state as "ok"}`)}
+                </Dot>
+              ) : (
+                <Tool provider={veleroProvider} />
+              )
+            }
+          />
+        </tbody>
+      </table>
+    </Group>
   )
 }
 

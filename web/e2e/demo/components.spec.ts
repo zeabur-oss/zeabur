@@ -16,6 +16,22 @@ test("the installed components have the catalog's names and summaries, with thei
   )
 })
 
+test("an unread health check leaves both lists and their explanations in place", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/components/health", (route) =>
+    route.fulfill({ status: 503, json: {} }),
+  )
+  await page.goto("/cluster/components")
+  const current = page.getByRole("region", { name: "Installed", exact: true })
+  await expect(current).toContainText("Couldn't read the health status of installed components.")
+  await expect(current.getByRole("button", { name: "Traefik Proxy" })).toBeVisible()
+  const available = page.getByRole("region", { name: "Can be installed" })
+  await expect(available).toContainText("Install one when you need it.")
+  await available.getByRole("button", { name: "CloudNativePG" }).click()
+  await expect(page.getByRole("dialog", { name: "CloudNativePG" })).toBeVisible()
+})
+
 test("a component that is down comes first, with the workload to blame and its logs", async ({
   page,
 }) => {

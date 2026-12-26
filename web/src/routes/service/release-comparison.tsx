@@ -49,7 +49,7 @@ export function Comparison({ release, current }: { release: Release; current: Re
       ) : (
         <p className="text-sm text-secondary">{t("deployments.same")}</p>
       )}
-      <p className="text-xs text-tertiary">
+      <p className="text-xs text-secondary">
         {t("changes.release", release.revision)}
         {release.images.map((image) => (
           <span key={image} className="ml-3 type-mono wrap-anywhere" translate="no">
@@ -82,7 +82,7 @@ function Value({ children }: { children?: string | null }) {
   return (
     <TableCell className="wrap-anywhere whitespace-normal">
       {children == null ? (
-        <span className="text-tertiary">{t("deployments.notSet")}</span>
+        <span className="text-secondary">{t("deployments.notSet")}</span>
       ) : (
         <span className="type-mono" translate="no">
           {children || '""'}

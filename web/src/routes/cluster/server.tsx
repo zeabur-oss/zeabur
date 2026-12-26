@@ -8,6 +8,7 @@ import ArrowLeftIcon from "~icons/ph/arrow-left"
 import { isUnread, reading, type Schemas } from "@/api/client"
 import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
+import { Group } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Fact, Facts, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
@@ -27,7 +28,6 @@ import {
 } from "@/model/node-health"
 import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
-import { Section } from "@/routes/cluster/section"
 import { AddServer } from "@/routes/cluster/server-add"
 import {
   CopyAddress,
@@ -111,9 +111,9 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
       </div>
       <RunningServices server={node.name} stopped={stopped} />
       <ServerSettings node={node} servers={data.items} />
-      <Section id="server-system" title={t("node.system")}>
+      <Group id="server-system" title={t("node.system")}>
         <SystemFacts node={node} />
-      </Section>
+      </Group>
     </>
   )
 }
@@ -190,43 +190,41 @@ function SystemFacts({ node }: { node: NodeView }) {
   const t = useT()
   const skew = useQuery(upgradesQuery).data?.skew.find((s) => s.node === node.name)
   return (
-    <Sheet>
-      <Facts>
-        <MemoryFact node={node} />
-        <ReservedFact node={node} />
-        {managesCluster(node) ? (
-          <Fact label={t("node.purpose")}>{t("node.managesCluster")}</Fact>
-        ) : null}
-        <Fact label={t("node.version")}>
-          <span>
-            <span className="type-mono" translate="no">
-              {node.kubeletVersion}
-            </span>
-            {skew ? (
-              <span
-                className={cn(
-                  "block type-meta",
-                  skew.unsupported ? "text-fail-strong" : "text-secondary",
-                )}
-              >
-                {skew.unsupported ? t("cluster.skewUnsupported") : t("cluster.skewMixed")}
-              </span>
-            ) : null}
+    <Facts>
+      <MemoryFact node={node} />
+      <ReservedFact node={node} />
+      {managesCluster(node) ? (
+        <Fact label={t("node.purpose")}>{t("node.managesCluster")}</Fact>
+      ) : null}
+      <Fact label={t("node.version")}>
+        <span>
+          <span className="type-mono" translate="no">
+            {node.kubeletVersion}
           </span>
-        </Fact>
-        <Fact label={t("node.os")}>
-          <span translate="no">
-            {[systemName(node.osImage), node.architecture].join(t("common.sep"))}
-            <span className="block type-meta text-secondary">
-              {[node.kernelVersion, node.containerRuntime].join(t("common.sep"))}
+          {skew ? (
+            <span
+              className={cn(
+                "block type-meta",
+                skew.unsupported ? "text-fail-strong" : "text-secondary",
+              )}
+            >
+              {skew.unsupported ? t("cluster.skewUnsupported") : t("cluster.skewMixed")}
             </span>
+          ) : null}
+        </span>
+      </Fact>
+      <Fact label={t("node.os")}>
+        <span translate="no">
+          {[systemName(node.osImage), node.architecture].join(t("common.sep"))}
+          <span className="block type-meta text-secondary">
+            {[node.kernelVersion, node.containerRuntime].join(t("common.sep"))}
           </span>
-        </Fact>
-        <Fact label={t("node.address")}>
-          {node.internalIp ? <CopyAddress address={node.internalIp} /> : <NotMeasured />}
-        </Fact>
-      </Facts>
-    </Sheet>
+        </span>
+      </Fact>
+      <Fact label={t("node.address")}>
+        {node.internalIp ? <CopyAddress address={node.internalIp} /> : <NotMeasured />}
+      </Fact>
+    </Facts>
   )
 }
 

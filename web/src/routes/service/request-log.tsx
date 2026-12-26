@@ -248,7 +248,7 @@ function StatusBar({
     n === undefined ? null : (
       <span
         className={cn(
-          "font-normal text-tertiary tabular-nums",
+          "font-normal text-secondary tabular-nums",
           failed ? undefined : "max-sm:hidden",
         )}
       >

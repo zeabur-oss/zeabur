@@ -11,7 +11,8 @@ import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { NewProjectButton } from "@/components/new-project"
 import { Problem } from "@/components/problem"
-import { FoldedRows, PageState, Section, Sheet } from "@/components/section"
+import { Group } from "@/components/group"
+import { FoldedRows, PageState, Sheet } from "@/components/section"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { ServiceProblem } from "@/components/problem-row"
 import { StatusDot } from "@/components/status"
@@ -30,7 +31,6 @@ import { Forbidden } from "@/routes/cluster/forbidden"
 import { useNotices } from "@/routes/home-notices"
 import { byRoom, HomeServers, SERVERS_SHOWN } from "@/routes/home-servers"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 type ProjectItem = Schemas.ProjectSummary
@@ -114,9 +114,9 @@ function Servers() {
   // Who may not read the servers has nothing to do with them; any other failure is said.
   if (isUnread(nodes) && !isStatus(nodes.error, 403))
     return (
-      <Section id="home-servers" title={t("cluster.nodes")}>
+      <Group id="home-servers" title={t("cluster.nodes")}>
         <Problem error={nodes.error} />
-      </Section>
+      </Group>
     )
   return <HomeServers nodes={shownData(nodes)?.items ?? []} />
 }
@@ -133,18 +133,18 @@ function RecentProjects({ projects }: { projects: ProjectItem[] }) {
   const t = useT()
   const { usage } = useProjectsUsage()
   return (
-    <section aria-labelledby="home-projects" className="flex flex-col gap-3">
-      <SectionHeader
-        id="home-projects"
-        title={t("home.recent")}
-        action={
-          <Link to="/projects" className="type-body text-secondary hover:text-main hover:underline">
-            {t("home.allProjects", projects.length)}
-          </Link>
-        }
-      />
+    <Group
+      wrap
+      id="home-projects"
+      title={t("home.recent")}
+      action={
+        <Link to="/projects" className="type-body text-secondary hover:text-main hover:underline">
+          {t("home.allProjects", projects.length)}
+        </Link>
+      }
+    >
       <ProjectCards projects={recentOf(projects)} label={t("home.recent")} usage={usage} recent />
-    </section>
+    </Group>
   )
 }
 
@@ -206,10 +206,9 @@ function LastKnown() {
       </p>
       <div className="flex flex-col gap-8 opacity-60 grayscale">
         {projects.length > 0 ? (
-          <section aria-labelledby="home-projects" className="flex flex-col gap-3">
-            <SectionHeader id="home-projects" title={t("home.recent")} />
+          <Group id="home-projects" title={t("home.recent")}>
             <ProjectCards projects={projects} label={t("home.recent")} recent />
-          </section>
+          </Group>
         ) : null}
         <HomeServers nodes={servers} />
       </div>

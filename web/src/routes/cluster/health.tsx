@@ -6,7 +6,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import { shownData, isStatus, isUnreachable, toProblem, type Schemas, isUnread } from "@/api/client"
 import { clusterHealthQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
-import { Sheet } from "@/components/section"
+import { Group } from "@/components/group"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
@@ -17,7 +17,6 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
-import { Section } from "@/routes/cluster/section"
 
 type ClusterHealth = Schemas.ClusterHealth
 
@@ -30,25 +29,23 @@ export function ApiServerRow() {
   const health = shownData(useQuery(clusterHealthQuery))
   if (!health || troubled(health)) return null
   return (
-    <Sheet>
-      <Collapsible>
-        <div className="flex items-center gap-3 px-5 py-3.5">
-          <StatusDot health="ok" />
-          <span className="text-sm font-medium text-main">{t("cluster.apiServer")}</span>
-          <span className="type-meta text-secondary">{t("cluster.apiReady")}</span>
-          <CollapsibleTrigger variant="disclosure" className="ml-auto">
-            <CaretRightIcon aria-hidden="true" />
-            {t("refused.details")}
-            <span className="sr-only">{t("cluster.apiServer")}</span>
-          </CollapsibleTrigger>
+    <Collapsible>
+      <div className="flex items-center gap-3 px-5 py-3.5">
+        <StatusDot health="ok" />
+        <span className="text-sm font-medium text-main">{t("cluster.apiServer")}</span>
+        <span className="type-meta text-secondary">{t("cluster.apiReady")}</span>
+        <CollapsibleTrigger variant="disclosure" className="ml-auto">
+          <CaretRightIcon aria-hidden="true" />
+          {t("refused.details")}
+          <span className="sr-only">{t("cluster.apiServer")}</span>
+        </CollapsibleTrigger>
+      </div>
+      <CollapsibleContent>
+        <div className="pl-5">
+          <CoverageText health={health} />
         </div>
-        <CollapsibleContent>
-          <div className="pl-5">
-            <CoverageText health={health} />
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </Sheet>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
@@ -59,33 +56,32 @@ export function HealthSection() {
   const data = shownData(health)
   if (health.isPending || (data && !troubled(data))) return null
   return (
-    <Section id="cluster-api-server" title={t("cluster.apiServer")}>
-      {isUnread(health) ? (
-        isUnreachable(health.error) ? (
-          <NotRead />
-        ) : isStatus(health.error, 401) || isStatus(health.error, 403) ? (
-          <Refused
-            refusal={toProblem(health.error)}
-            what={t("cluster.whatApiServer")}
-            missing={["get /readyz"]}
-          />
+    <Group id="cluster-api-server" title={t("cluster.apiServer")}>
+      <div className="px-5 py-4">
+        {isUnread(health) ? (
+          isUnreachable(health.error) ? (
+            <NotRead />
+          ) : isStatus(health.error, 401) || isStatus(health.error, 403) ? (
+            <Refused
+              line
+              refusal={toProblem(health.error)}
+              what={t("cluster.whatApiServer")}
+              missing={["get /readyz"]}
+            />
+          ) : (
+            <div className="flex flex-col gap-2">
+              <p className="flex items-center gap-2 text-muted-foreground">
+                <StatusDot health="idle" />
+                {t("cluster.apiUnknown")}
+              </p>
+              <Problem error={health.error} />
+            </div>
+          )
         ) : (
-          <div className="flex flex-col gap-2">
-            <p className="flex items-center gap-2 text-muted-foreground">
-              <StatusDot health="idle" />
-              {t("cluster.apiUnknown")}
-            </p>
-            <Problem error={health.error} />
-          </div>
-        )
-      ) : (
-        <Sheet>
-          <div className="px-5 py-4">
-            <Readiness health={health.data} />
-          </div>
-        </Sheet>
-      )}
-    </Section>
+          <Readiness health={health.data} />
+        )}
+      </div>
+    </Group>
   )
 }
 

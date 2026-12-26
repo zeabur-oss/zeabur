@@ -75,6 +75,10 @@ test("a domain's page has every setting, by keyboard on a phone", async ({ page 
   await page.goto(url)
   await page.getByRole("link", { name: "shop.example.com", exact: true }).press("Enter")
   await expect(page.getByRole("heading", { name: "shop.example.com" })).toBeVisible()
+  for (const name of ["Address", "Who can open it", "What visitors see"]) {
+    const section = page.getByRole("region", { name, exact: true })
+    await expect(section.getByRole("heading", { name, level: 2 })).toBeVisible()
+  }
   for (const name of [
     "HTTPS certificate",
     "Redirect",

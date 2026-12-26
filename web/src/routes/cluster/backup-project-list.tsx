@@ -5,6 +5,8 @@ import type { ReactNode } from "react"
 import FolderIcon from "~icons/ph/folder-simple"
 
 import type { Gate } from "@/components/gate"
+import { EmptyLine } from "@/components/empty-page"
+import { Group } from "@/components/group"
 import { ListRow } from "@/components/list-row"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
@@ -13,13 +15,10 @@ import { firstPoint, type ProjectRow } from "@/model/cluster-backup-page"
 import type { Health } from "@/model/service"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableHeader,
   TableRow,
@@ -120,13 +119,12 @@ export function ProjectList({
   const t = useT()
   const words = useWords(stopped)
   return (
-    <section aria-label={t("clusterBackups.table.title")} className="flex flex-col gap-3">
-      <SectionHeader title={t("clusterBackups.table.title")} />
+    <Group id="backup-projects" title={t("clusterBackups.table.title")}>
       {rows.length === 0 ? (
-        <p className="type-meta text-secondary">{t("clusterBackups.table.empty")}</p>
+        <EmptyLine>{t("clusterBackups.table.empty")}</EmptyLine>
       ) : (
-        <>
-          <TableContainer className="max-lg:hidden">
+        <div>
+          <div className="max-lg:hidden">
             <Table variant="ruled">
               <TableHeader>
                 <TableRow>
@@ -163,39 +161,37 @@ export function ProjectList({
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
-          <Card variant="list" className="lg:hidden">
-            <ul className="flex flex-col divide-y divide-main">
-              {rows.map((row) => (
-                <ListRow
-                  key={row.project}
-                  tone={health(row, stopped) as keyof typeof toneDot}
-                  title={<Name row={row} />}
-                  sub={
-                    <span className="flex flex-col">
-                      <span>
-                        {row.restorableTo
-                          ? t("clusterBackups.table.canRestoreTo", words.at(row))
-                          : words.at(row)}
-                      </span>
-                      {row.missing.length > 0 ? (
-                        <span>{t("clusterBackups.table.without", words.missing(row) ?? "")}</span>
-                      ) : null}
-                      {row.unread && (row.restorableTo || row.points.length > 0) ? (
-                        <span>{t("clusterBackups.table.coverageUnknown")}</span>
-                      ) : null}
-                      <span className="text-warn-strong">{words.failing(row)}</span>
+          </div>
+          <ul className="flex flex-col divide-y divide-main lg:hidden">
+            {rows.map((row) => (
+              <ListRow
+                key={row.project}
+                tone={health(row, stopped) as keyof typeof toneDot}
+                title={<Name row={row} />}
+                sub={
+                  <span className="flex flex-col">
+                    <span>
+                      {row.restorableTo
+                        ? t("clusterBackups.table.canRestoreTo", words.at(row))
+                        : words.at(row)}
                     </span>
-                  }
-                >
-                  <Restore row={row} gate={gate} onRestore={onRestore} />
-                </ListRow>
-              ))}
-            </ul>
-          </Card>
-        </>
+                    {row.missing.length > 0 ? (
+                      <span>{t("clusterBackups.table.without", words.missing(row) ?? "")}</span>
+                    ) : null}
+                    {row.unread && (row.restorableTo || row.points.length > 0) ? (
+                      <span>{t("clusterBackups.table.coverageUnknown")}</span>
+                    ) : null}
+                    <span className="text-warn-strong">{words.failing(row)}</span>
+                  </span>
+                }
+              >
+                <Restore row={row} gate={gate} onRestore={onRestore} />
+              </ListRow>
+            ))}
+          </ul>
+        </div>
       )}
       {children}
-    </section>
+    </Group>
   )
 }

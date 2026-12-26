@@ -38,7 +38,11 @@ async function replace(page: Page, name: string, word: string, text: string) {
 test("a service's objects are drawn from its domain to its replicas", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.goto("/projects/shop/objects")
-  await page.locator("main").getByRole("link", { name: /^api/ }).click()
+  await page
+    .getByRole("main")
+    .getByRole("region", { name: "Services", exact: true })
+    .getByRole("link", { name: /^api/ })
+    .click()
   await expect(page.getByRole("link", { name: /Ingress\/api/ }).first()).toBeVisible()
   await expect(page.getByRole("link", { name: /Deployment/ })).toBeVisible()
   // It names a Secret that is not in the project.
@@ -55,7 +59,8 @@ test("a search finds the service that an object belongs to", async ({ page }) =>
   await page.goto("/projects/shop/objects")
   await page.getByRole("searchbox").last().fill("worker-flags")
   const main = page.locator("main")
-  await expect(main.getByRole("link", { name: /worker/ }).first()).toBeVisible()
+  const results = main.getByRole("region", { name: "Search results" })
+  await expect(results.getByRole("link", { name: /worker-flags/ })).toBeVisible()
   await expect(main.getByRole("link", { name: /^api/ })).toHaveCount(0)
 })
 
@@ -289,7 +294,8 @@ test("objects with no service get a short service section unless the whole proje
     }),
   )
   await page.goto("/projects/shop/objects")
-  await expect(main.getByRole("link", { name: /notes/ })).toBeVisible()
+  const other = main.getByRole("region", { name: "Not part of any service" })
+  await expect(other.getByRole("link", { name: /notes/ })).toBeVisible()
   const services = main.getByRole("region", { name: "Services", exact: true })
   await expect(services).toContainText("This project has no services yet")
   empty = true

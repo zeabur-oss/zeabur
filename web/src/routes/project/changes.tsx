@@ -91,7 +91,7 @@ export function ChangesPage() {
           {timeline.data.items.length > 0 ? (
             <>
               <Days project={project} entries={timeline.data.items} named={named} />
-              <p className="text-xs text-tertiary">
+              <p className="text-xs text-secondary">
                 {t(timeline.data.truncated ? "projectChanges.newestOnly" : "projectChanges.held")}
               </p>
             </>

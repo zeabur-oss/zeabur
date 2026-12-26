@@ -11,9 +11,10 @@ import { useOpenComponent } from "@/components/component-installs"
 import { LogsLink, NotReady } from "@/components/component-notices"
 import { NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
+import { Group } from "@/components/group"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { ColumnNames, Entry, Sheet } from "@/components/section"
+import { ColumnNames, Entry } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
@@ -29,7 +30,6 @@ import {
 } from "@/model/component-list"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
-import { Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 const route = getRouteApi("/cluster/components")
@@ -121,9 +121,11 @@ function InstalledSection({
   const format = useQuantityFormat()
   if (entries.length === 0) return null
   return (
-    <Section
+    <Group
+      wrap
       id="components-installed"
       title={t("settings.installed")}
+      description={unread ? t("components.healthUnread") : undefined}
       action={
         memory > 0 ? (
           <span className="type-meta text-secondary tabular-nums">
@@ -132,9 +134,8 @@ function InstalledSection({
         ) : undefined
       }
     >
-      {unread ? <p className="type-meta text-secondary">{t("components.healthUnread")}</p> : null}
       <InstalledList entries={entries} />
-    </Section>
+    </Group>
   )
 }
 
@@ -142,21 +143,17 @@ function InstallableSection({ entries }: { entries: ComponentEntry[] }) {
   const t = useT()
   if (entries.length === 0) return null
   return (
-    <Section
+    <Group
       id="components-available"
       title={t("components.can")}
       description={t("components.canWhy")}
     >
-      <div className="@container">
-        <Sheet>
-          <ul aria-label={t("components.can")} className="divide-y divide-v2-border">
-            {entries.map((entry) => (
-              <InstallableRow key={entry.component.id} entry={entry} />
-            ))}
-          </ul>
-        </Sheet>
-      </div>
-    </Section>
+      <ul aria-label={t("components.can")} className="@container divide-y divide-v2-border">
+        {entries.map((entry) => (
+          <InstallableRow key={entry.component.id} entry={entry} />
+        ))}
+      </ul>
+    </Group>
   )
 }
 
@@ -182,20 +179,18 @@ function Named({ component }: { component: Schemas.Component }) {
 function InstalledList({ entries }: { entries: Installed[] }) {
   const t = useT()
   return (
-    <div className="@container">
-      <Sheet>
-        <ColumnNames className="hidden @3xl:grid @3xl:grid-cols-component">
-          <span>{t("components.column.component")}</span>
-          <span>{t("components.column.state")}</span>
-          <span className="text-right">{t("components.column.memory")}</span>
-          <span />
-        </ColumnNames>
-        <ul aria-label={t("settings.installed")} className="divide-y divide-v2-border">
-          {entries.map((entry) => (
-            <InstalledRow key={entry.component.id} entry={entry} />
-          ))}
-        </ul>
-      </Sheet>
+    <div className="@container divide-y divide-v2-border">
+      <ColumnNames className="hidden @3xl:grid @3xl:grid-cols-component">
+        <span>{t("components.column.component")}</span>
+        <span>{t("components.column.state")}</span>
+        <span className="text-right">{t("components.column.memory")}</span>
+        <span />
+      </ColumnNames>
+      <ul aria-label={t("settings.installed")} className="divide-y divide-v2-border">
+        {entries.map((entry) => (
+          <InstalledRow key={entry.component.id} entry={entry} />
+        ))}
+      </ul>
     </div>
   )
 }
@@ -305,30 +300,28 @@ function Offline() {
   const catalog = useQuery(catalogQuery)
   if (!catalog.data || catalog.data.version) return null
   return (
-    <Section id="components-available" title={t("components.can")}>
-      <Sheet>
-        <Entry
-          health="warn"
-          title={t("components.catalogUnreachable")}
-          action={
-            <Button
-              variant="outline"
-              size="sm"
-              loading={catalog.isFetching}
-              onClick={() => void catalog.refetch()}
-            >
-              {t("common.retry")}
-            </Button>
-          }
-        >
-          <p className="text-secondary">{t("components.catalogUnaffected")}</p>
-          <p className="type-mono break-all text-secondary" translate="no">
-            {catalog.data.url}
-            {catalog.data.error ? `: ${catalog.data.error}` : ""}
-          </p>
-        </Entry>
-      </Sheet>
-    </Section>
+    <Group id="components-available" title={t("components.can")}>
+      <Entry
+        health="warn"
+        title={t("components.catalogUnreachable")}
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            loading={catalog.isFetching}
+            onClick={() => void catalog.refetch()}
+          >
+            {t("common.retry")}
+          </Button>
+        }
+      >
+        <p className="text-secondary">{t("components.catalogUnaffected")}</p>
+        <p className="type-mono break-all text-secondary" translate="no">
+          {catalog.data.url}
+          {catalog.data.error ? `: ${catalog.data.error}` : ""}
+        </p>
+      </Entry>
+    </Group>
   )
 }
 

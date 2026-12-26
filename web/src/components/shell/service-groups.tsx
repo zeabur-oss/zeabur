@@ -223,10 +223,10 @@ function Section({ section, label }: { section: GroupSection; label: string }) {
         <span className="min-w-0 flex-1 truncate" translate={section.name ? "no" : undefined}>
           {label}
         </span>
-        <span className="type-nano text-tertiary">{section.services.length}</span>
+        <span className="type-nano text-secondary">{section.services.length}</span>
       </h3>
       {section.services.length === 0 ? (
-        <p className="px-1 py-2 text-xs text-tertiary">{t("group.empty")}</p>
+        <p className="px-1 py-2 text-xs text-secondary">{t("group.empty")}</p>
       ) : (
         section.services.map((service) => <Row key={serviceId(service)} service={service} />)
       )}
@@ -270,7 +270,7 @@ function Row({ service }: { service: Service }) {
         {serviceTitle(service)}
       </span>
       {managed ? (
-        <span className="shrink-0 text-xs text-tertiary">{t("common.managedBy", managed)}</span>
+        <span className="shrink-0 text-xs text-secondary">{t("common.managedBy", managed)}</span>
       ) : null}
     </div>
   )

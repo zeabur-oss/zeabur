@@ -270,7 +270,7 @@ function Apps({ project, items, open }: { project: string; items: AppTemplate[];
             }
           >
             <span className="type-meta text-secondary">{taglineWords(template, locale)}</span>
-            <span className="type-meta text-tertiary">
+            <span className="type-meta text-secondary">
               {t(
                 "add.templateNeeds",
                 q.cpu(millicoresOf(template.requests) ?? 0),

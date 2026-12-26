@@ -15,7 +15,9 @@ test("from a full server's warning, its disks are one click away", async ({ page
 test("every disk is in one table, and one no Pod uses is deleted", async ({ page }) => {
   await page.goto("/cluster/disks")
   const main = page.getByRole("main")
-  const table = main.getByRole("table")
+  const servers = main.getByRole("region", { name: "Servers" })
+  await expect(servers.getByRole("listitem").first()).toContainText("vps-1")
+  const table = main.getByRole("region", { name: "All disks" }).getByRole("table")
   await expect(page).toHaveTitle("Disks – Cluster – Zeabur")
   const component = table.getByRole("row", { name: /victoria-metrics/ })
   await expect(component).toContainText("Cluster component")

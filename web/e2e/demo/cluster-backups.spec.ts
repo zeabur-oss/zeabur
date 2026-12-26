@@ -25,6 +25,9 @@ test("a deleted project is restored from its row, without naming a backup", asyn
 test("the restore form names the data that will not come back", async ({ page }) => {
   await page.goto("/cluster/backups")
   const projects = page.getByRole("region", { name: "Projects" })
+  await page.getByText("How each kind of data is backed up", { exact: true }).click()
+  const coverage = page.getByRole("region", { name: "Backups by kind of data" })
+  await expect(coverage.getByRole("row", { name: /Whole project/ })).toContainText("Velero")
   await expect(projects.getByRole("row", { name: /^shop/ })).toContainText("sessions")
   await projects.getByRole("button", { name: "Restore shop" }).click()
   await expect(page.getByRole("dialog")).toContainText("The data of sessions won't come back")

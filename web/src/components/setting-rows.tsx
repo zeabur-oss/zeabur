@@ -16,18 +16,22 @@ export const ReadOnlySettings = ReadOnly.Provider
 export const useReadOnly = () => useContext(ReadOnly)
 
 export function SettingsGroup({
+  id,
   title,
   action,
   children,
 }: {
+  id?: string
   title: string
   action?: ReactNode
   children: ReactNode
 }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-3">
+    <section id={id} aria-label={title} className="flex flex-col gap-3">
       <div className="flex h-5 items-center justify-between gap-3">
-        <h2 className="type-body font-medium text-main">{title}</h2>
+        <h2 id={id ? `${id}-title` : undefined} className="type-body font-medium text-main">
+          {title}
+        </h2>
         {action}
       </div>
       <Card variant="list">{children}</Card>

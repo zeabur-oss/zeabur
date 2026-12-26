@@ -18,7 +18,7 @@ const row =
   "flex h-8 w-full min-w-0 items-center gap-2 rounded-md text-left text-sm transition-colors"
 const chosen = "bg-v2-surface-hover font-medium text-main"
 const quiet = "text-secondary hover:bg-v2-surface-hover hover:text-main"
-const heading = "px-2 pt-1 pb-1.5 text-xs font-medium text-tertiary"
+const heading = "px-2 pt-1 pb-1.5 text-xs font-medium text-secondary"
 
 export function Sidebar({
   picker,
@@ -66,7 +66,7 @@ export function Sidebar({
                   {place.name}
                 </span>
                 {place.note ? (
-                  <span className="shrink-0 text-xs font-normal text-tertiary">{place.note}</span>
+                  <span className="shrink-0 text-xs font-normal text-secondary">{place.note}</span>
                 ) : null}
               </button>
             </li>
@@ -119,7 +119,7 @@ export function PlacesMenu({
             <span className="min-w-0 flex-1 truncate" translate="no">
               {place.name}
             </span>
-            {place.note ? <span className="text-xs text-tertiary">{place.note}</span> : null}
+            {place.note ? <span className="text-xs text-secondary">{place.note}</span> : null}
           </MenuItem>
         ))}
       </MenuContent>

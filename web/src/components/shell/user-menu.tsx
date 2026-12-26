@@ -145,7 +145,7 @@ function ClusterItem({ place, source }: { place: string; source?: string }) {
         <span className="truncate" translate="no">
           {place}
         </span>
-        {source ? <span className="truncate text-xs text-tertiary">{source}</span> : null}
+        {source ? <span className="truncate text-xs text-secondary">{source}</span> : null}
       </span>
     </MenuItem>
   )
@@ -173,7 +173,7 @@ function Versions() {
   return (
     <>
       <MenuSeparator />
-      <p className="flex flex-col px-2.5 py-1.5 text-xs text-tertiary" translate="no">
+      <p className="flex flex-col px-2.5 py-1.5 text-xs text-secondary" translate="no">
         <span>Zeabur v{zeabur.version}</span>
         {catalog ? (
           <span>

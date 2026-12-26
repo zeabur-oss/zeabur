@@ -60,38 +60,43 @@ export function DiskList<D extends ListedDisk>({ disks, at, onOpen, ...list }: D
       key: `${where.project}/${shown.key}`,
     }
   })
-  return (
-    <>
-      <TableContainer className="max-lg:hidden">
-        <Table variant="ruled">
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("data.name")}</TableHead>
-              {projects ? <TableHead>{t("disk.cluster.project")}</TableHead> : null}
-              {shared ? (
-                <TableHead>{t("storage.mountPath")}</TableHead>
-              ) : (
-                <>
-                  <TableHead>{t("disk.fact.room")}</TableHead>
-                  <TableHead>{t("disk.fact.place")}</TableHead>
-                </>
-              )}
-              <TableHead>
-                <span className="sr-only">{t("data.actions")}</span>
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map(({ key, ...row }) => (
-              <DiskRow key={key} {...row} />
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
-      <Card variant="list" className="lg:hidden">
+  const table = (
+    <Table variant="ruled">
+      <TableHeader>
+        <TableRow>
+          <TableHead>{t("data.name")}</TableHead>
+          {projects ? <TableHead>{t("disk.cluster.project")}</TableHead> : null}
+          {shared ? (
+            <TableHead>{t("storage.mountPath")}</TableHead>
+          ) : (
+            <>
+              <TableHead>{t("disk.fact.room")}</TableHead>
+              <TableHead>{t("disk.fact.place")}</TableHead>
+            </>
+          )}
+          <TableHead>
+            <span className="sr-only">{t("data.actions")}</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
         {rows.map(({ key, ...row }) => (
-          <DiskItem key={key} {...row} />
+          <DiskRow key={key} {...row} />
         ))}
+      </TableBody>
+    </Table>
+  )
+  const mobile = rows.map(({ key, ...row }) => <DiskItem key={key} {...row} />)
+  return projects ? (
+    <div>
+      <div className="max-lg:hidden">{table}</div>
+      <div className="divide-y divide-main lg:hidden">{mobile}</div>
+    </div>
+  ) : (
+    <>
+      <TableContainer className="max-lg:hidden">{table}</TableContainer>
+      <Card variant="list" className="lg:hidden">
+        {mobile}
       </Card>
     </>
   )
