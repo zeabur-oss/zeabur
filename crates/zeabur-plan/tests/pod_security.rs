@@ -182,13 +182,13 @@ mod tests {
                 Restricted,
                 json!({"runAsUser": 0}),
                 json!({}),
-                "runAsUser: 0 (web)",
+                " has runAsUser: 0 in ",
             ),
             (
                 Restricted,
                 json!({"procMount": "Unmasked"}),
                 json!({}),
-                "procMount: Unmasked (web)",
+                " has procMount: Unmasked in ",
             ),
             (
                 Restricted,
@@ -197,11 +197,18 @@ mod tests {
                 "hostNetwork: true",
             ),
             (Baseline, json!({}), host_path, "volumes.hostPath: logs"),
+            // With more than one container the refusal says which.
+            (
+                Restricted,
+                json!({"runAsUser": 0}),
+                json!({"initContainers": [{"name": "migrate", "image": "nginx"}]}),
+                " has runAsUser: 0 (web) in ",
+            ),
             (
                 Baseline,
                 json!({"seccompProfile": {"type": "Unconfined"}}),
                 json!({}),
-                "seccompProfile.type: Unconfined (web)",
+                " has seccompProfile.type: Unconfined in ",
             ),
         ];
         for (level, own, pod, named) in cases {

@@ -72,12 +72,17 @@ export function problemText(t: Translate, locale: Locale, problem: ReadProblem):
       fix: (problem.fixKey ? writeSentence(t, problem.fixKey) : undefined) ?? problem.fix,
       folded: [],
     }
-  const headline =
-    writeSentence(t, problem.summary) ?? writeSentence(t, { key: `problem.summary.${kind}` })
+  const own = writeSentence(t, problem.summary)
+  const headline = own ?? writeSentence(t, { key: `problem.summary.${kind}` })
   const keyedWhy = problem.why ? writeSentence(t, problem.why) : undefined
   const refusal = kind === "forbidden"
+  // A headline and a fix of the refusal's own say what `detail` says.
+  const saysItself =
+    own !== undefined && problem.summary.key !== `problem.summary.${kind}` && !!problem.fixKey
   const detailShown =
-    !keyedWhy && (detailExplains.has(kind) || (refusal && problem.denied === undefined))
+    !keyedWhy &&
+    !saysItself &&
+    (detailExplains.has(kind) || (refusal && problem.denied === undefined))
   // An unkeyed fix is English only: shown in English, else folded.
   const ownFix = !problem.fixKey && problem.fix !== fixes[`problem.fix.${kind}`]
   const keyedFix = problem.fixKey ? writeSentence(t, problem.fixKey) : undefined

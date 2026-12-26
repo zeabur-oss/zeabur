@@ -230,13 +230,16 @@ fn breaks_level(
     reference: &WorkloadRef,
     profile: PodSecurityLevel,
     left: &[Violation],
+    one_container: bool,
 ) -> PlanError {
     let settings = left
         .iter()
-        .map(|v| match &v.setting.container {
-            Some(container) => format!("{} ({container})", v.setting),
-            None => v.setting.to_string(),
-        })
+        .map(
+            |v| match v.setting.container.as_ref().filter(|_| !one_container) {
+                Some(container) => format!("{} ({container})", v.setting),
+                None => v.setting.to_string(),
+            },
+        )
         .collect::<Vec<_>>()
         .join(", ");
     let name = if profile == PodSecurityLevel::Restricted {
@@ -305,6 +308,8 @@ impl Planner<'_> {
             .cloned()
             .unwrap_or_else(|| json!({}));
         let mut edits = edits(&spec, &spec_pointer, profile);
+        // The first edit is the pod's.
+        let one_container = edits.len() == 2;
         edits.retain(|e| e.before != e.after);
         let mut operations = Vec::new();
         for edit in &edits {
@@ -325,7 +330,7 @@ impl Planner<'_> {
         }
         let left = left(self.current(index), &spec_pointer, &operations, profile)?;
         if !left.is_empty() {
-            return Err(breaks_level(reference, profile, &left));
+            return Err(breaks_level(reference, profile, &left, one_container));
         }
         if edits.is_empty() {
             return Err(error(
