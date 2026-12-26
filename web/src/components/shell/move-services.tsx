@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -12,10 +13,12 @@ import {
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Spinner } from "@zeabur-oss/design-system/components/spinner"
+import { databasesQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { useDeploy } from "@/components/plan/deploy"
 import { Problem } from "@/components/problem"
 import { useT, type Translate } from "@/i18n"
+import { storeTitle } from "@/model/rename"
 import { serviceTitle, type Service } from "@/model/service"
 import { groupChange, groupSections, validGroup, type GroupSection } from "@/model/service-group"
 
@@ -23,14 +26,12 @@ export function MoveServices({
   project,
   services,
   selected,
-  databases,
   rename,
   close,
 }: {
   project: string
   services: Service[]
   selected: Service[]
-  databases?: string[]
   rename?: string
   close: () => void
 }) {
@@ -62,9 +63,7 @@ export function MoveServices({
           <p className="mb-3 type-body wrap-anywhere" translate="no">
             {t("common.list", selected.map(serviceTitle))}
           </p>
-          {rename && databases?.length ? (
-            <p>{t("serviceMenu.stays", t("common.list", databases), rename)}</p>
-          ) : null}
+          {rename ? <StayingDatabases project={project} group={rename} /> : null}
           {rename ? null : (
             <GroupChoices
               label={title}
@@ -98,6 +97,13 @@ export function MoveServices({
       </DialogContent>
     </Dialog>
   )
+}
+
+function StayingDatabases({ project, group }: { project: string; group: string }) {
+  const t = useT()
+  const { data } = useQuery(databasesQuery(project))
+  const names = data?.items.filter((d) => d.group === group).map(storeTitle)
+  return names?.length ? <p>{t("serviceMenu.stays", t("common.list", names), group)}</p> : null
 }
 
 /** The group chosen or typed, and what moving `selected` there changes. */

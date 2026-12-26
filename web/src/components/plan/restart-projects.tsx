@@ -214,9 +214,14 @@ function Outcome({ review }: { review: ReturnType<typeof useReview> }) {
   )
 }
 
-function titleOf(t: Translate, count: number, all?: boolean, single?: MenuService) {
-  if (all) return t("projectSettings.restartAll")
-  return single ? t("title.restart", menuName(single)) : t("serviceMenu.restart", count)
+function titleOf(
+  t: Translate,
+  { count, single, failed }: ReturnType<typeof useReview>,
+  all?: boolean,
+) {
+  const one = single ? t("title.restart", menuName(single)) : t("serviceMenu.restart", count)
+  const title = all ? t("projectSettings.restartAll") : one
+  return failed ? t("effects.title", title) : title
 }
 
 function RestartProjects(props: Props) {
@@ -225,7 +230,7 @@ function RestartProjects(props: Props) {
   const review = useReview(props)
   const { accepted, accept, plan, apply, failed, loss, count, single } = review
   if (useImmediate(all ? undefined : single, review)) return <RestartPending point={point} />
-  const title = titleOf(t, count, all, single)
+  const title = titleOf(t, review, all)
   if (plan.isError || !count)
     return (
       <Frame title={plan.isError ? title : t("serviceMenu.nothing")} onClose={close} footer={null}>

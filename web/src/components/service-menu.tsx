@@ -56,7 +56,6 @@ interface Target {
   services: MenuService[]
   group?: string
   select?: () => void
-  databases?: string[]
   restarted?: (done: MenuService[]) => void
 }
 interface Opening extends Point, Target {
@@ -175,7 +174,6 @@ export function ServiceMenus({
               ? projectServices.filter((s) => s.group === moving.group)
               : moving.services.filter((s): s is Service => "pods" in s)
           }
-          databases={moving.databases}
           rename={moving.group}
           close={() => move(undefined)}
         />
