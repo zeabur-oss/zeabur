@@ -320,7 +320,7 @@ On an HTTPRoute, a redirect is a rule at the start of the route that matches the
 
 On an Ingress, redirects and passwords use Traefik Middleware objects. Their `ownerReferences` point to the Ingress, so deleting the Ingress also deletes them. The Ingress annotation `traefik.ingress.kubernetes.io/router.middlewares` lists them in order as comma-separated entries in the format `<project>-<Middleware name>@kubernetescrd`. The redirect comes first, and the password check comes last.
 
-Zeabur OSS names the redirect `<Ingress name>-redirect-<source-domain-with-dashes>-<8 hash characters>`. The kubectl example below uses a shorter name. It only matches the source domain and preserves the path. `permanent: true` means 301, and `false` means 302:
+Zeabur OSS names the redirect `<Ingress name>-redirect-<source-domain-with-dashes>-<8 hash characters>`. The kubectl example below uses a shorter name. The redirect matches only the source domain and preserves the path. `permanent: true` means 301, and `false` means 302:
 
 ```yaml
 apiVersion: traefik.io/v1alpha1

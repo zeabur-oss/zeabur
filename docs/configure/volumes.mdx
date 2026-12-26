@@ -164,7 +164,7 @@ To restore without Zeabur OSS, follow the [K8up restore documentation](https://d
 
 ### Download files from a specific backup
 
-1. Follow the steps above to restore that point in time to a new disk. Don't click the **Switch** button labeled with the service's name; that would make the running service use the older files.
+1. Follow the steps above to restore that point in time to a new disk. Don't click the **Switch** button labeled with the service's name. Applying that change would make the running service use the older files.
 2. No service mounts the new disk. Mount it in a temporary replica. This example uses project `shop` and the new disk `data-restored-1025`:
 
    ```sh

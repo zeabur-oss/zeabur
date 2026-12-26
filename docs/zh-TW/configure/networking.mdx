@@ -281,7 +281,7 @@ kubectl -n demo get networkpolicy -l app.kubernetes.io/managed-by=zeabur
 kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- -T 3 http://api:8080
 ```
 
-`get service` 的 `TYPE` 欄，只給叢集內用的 Service 是 `ClusterIP`，對外連接埠是 `LoadBalancer`。`EXTERNAL-IP` 是負載平衡器的位址，`PORT(S)` 冒號後面是節點連接埠，例如 `5432:31379/TCP`。最後一行從同專案一個臨時的副本連到 `api`。`probe` 和 `api` 在同一個專案，所以**隔離這個服務**不會擋這條連線。要測試隔離，把指令中的 `-n demo` 換成其他專案的 Namespace，例如 `-n shop`，再改連 `http://api.demo.svc.cluster.local:8080`，會在 3 秒後逾時。從叢集外用 `nc -vz 203.0.113.7 5432` 確認對外連接埠連得上。
+`get service` 的 `TYPE` 欄，只給叢集內用的 Service 是 `ClusterIP`，對外連接埠是 `LoadBalancer`。`EXTERNAL-IP` 是負載平衡器的位址，`PORT(S)` 冒號後面是節點連接埠，例如 `5432:31379/TCP`。最後一行從同專案一個臨時的副本連到 `api`。`probe` 和 `api` 在同一個專案，所以**隔離這個服務**不會擋這條連線。要測試隔離，先確認 `zeabur-isolate-api` 還在。接著把指令中的 `-n demo` 換成其他專案的 Namespace，例如 `-n shop`，再改連 `http://api.demo.svc.cluster.local:8080`，會在 3 秒後逾時。從叢集外用 `nc -vz 203.0.113.7 5432` 確認對外連接埠連得上。
 
 ## 遇到問題
 

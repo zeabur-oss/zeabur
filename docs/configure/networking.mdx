@@ -131,7 +131,7 @@ The `selector` must match the Deployment's replica labels.
 
 ### Public ports
 
-When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, with `-udp` or `-sctp` at the end when the port isn't TCP. It copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `zeabur.com/service` label links the LoadBalancer Service to the workload. When you delete the workload, deselect the LoadBalancer Service in the review to keep it. To expose port 5432 on `db`:
+When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, with `-udp` or `-sctp` at the end when the port isn't TCP. It copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `zeabur.com/service` label links the LoadBalancer Service to the workload. Deleting the workload also deletes the LoadBalancer Service by default. To keep it, deselect it during review. To expose port 5432 on `db`:
 
 ```yaml
 apiVersion: v1
@@ -281,7 +281,7 @@ kubectl -n demo get networkpolicy -l app.kubernetes.io/managed-by=zeabur
 kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- -T 3 http://api:8080
 ```
 
-In the `TYPE` column of `get service`, a Service only for the cluster is `ClusterIP`, and a public port is `LoadBalancer`. `EXTERNAL-IP` is the load balancer's address, and `PORT(S)` shows the node port after the colon, such as `5432:31379/TCP`. The last command connects to `api` from a temporary replica in the same project. **Isolate this service** still allows this connection, because `probe` runs in the same project. To test the isolation, replace `-n demo` with another project's namespace, such as `-n shop`, and connect to `http://api.demo.svc.cluster.local:8080`: the connection times out after 3 seconds. From outside the cluster, use `nc -vz 203.0.113.7 5432` to check that the public port is reachable.
+In the `TYPE` column of `get service`, a Service only for the cluster is `ClusterIP`, and a public port is `LoadBalancer`. `EXTERNAL-IP` is the load balancer's address, and `PORT(S)` shows the node port after the colon, such as `5432:31379/TCP`. The last command connects to `api` from a temporary replica in the same project. **Isolate this service** still allows this connection, because `probe` runs in the same project. To test isolation, make sure `zeabur-isolate-api` is still in place. Then replace `-n demo` with another project's namespace, such as `-n shop`, and connect to `http://api.demo.svc.cluster.local:8080`: the connection times out after 3 seconds. From outside the cluster, use `nc -vz 203.0.113.7 5432` to check that the public port is reachable.
 
 ## Troubleshooting
 

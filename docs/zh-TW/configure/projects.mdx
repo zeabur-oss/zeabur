@@ -89,7 +89,7 @@ Zeabur 開源版只替 Namespace 加上專案標籤 `zeabur.com/project: "true"`
 
 勾選的專案裡，所有服務都連得到這個專案的所有服務。要改成別的專案，在同一個抽屜調整勾選。要取消隔離，選**所有專案**。
 
-單一服務的網路規則會維持原樣。取消勾選某個專案時，允許它連到整個專案的規則會被刪除或替換，包括你用 kubectl 寫的規則。關閉隔離時，也會刪除 `zeabur-project`。隔離是否真的生效，要看叢集的網路外掛（CNI）支不支援 NetworkPolicy。
+單一服務的網路規則會維持原樣。取消勾選某個專案時，讓它出現在允許清單裡的規則會被刪除或替換，包括你用 kubectl 寫的規則。其他規則仍可能允許它連入。關閉隔離時，也會刪除 `zeabur-project`。隔離是否真的生效，要看叢集的網路外掛（CNI）支不支援 NetworkPolicy。
 
 ## 確認結果
 
@@ -99,7 +99,7 @@ Zeabur 開源版只替 Namespace 加上專案標籤 `zeabur.com/project: "true"`
 
 | 畫面或結果 | 接著處理 |
 | --- | --- |
-| **這個名稱已經有人使用，換一個名稱。** | 如果想用現有的 Namespace，到**叢集裡的其他服務**把它加進 Zeabur 開源版。 |
+| **這個名稱已經有人使用，換一個名稱。** | 如果想用現有的 Namespace，到**專案**頁開啟它。如果還不是專案，就從**叢集裡的其他服務**把它加進 Zeabur 開源版。 |
 | 加入或移出專案時，叢集回覆 **Only an admin can change the namespace's labels** | 只有管理員能改 Namespace 的標籤，請管理員操作。 |
 | **這是 Kubernetes 或 Zeabur 開源版保留的名稱。** | `kube-` 開頭的 Namespace 不能當作專案。`zeabur-api-tokens` 和 `zeabur-s3-destinations` 只有管理員能使用，也不能當作專案。 |
 | 建立專案時，檢查畫面沒有隔離這一項 | 叢集裡沒有標了 `zeabur.com/platform: "true"` 的 Namespace。Zeabur 開源版找不到 Ingress controller 在哪裡，所以不隔離，以免公開網域打不開。Ingress controller 是把網域的流量轉給服務的元件。請管理員替 Ingress controller 所在的 Namespace 加上標籤，再到專案**設定**的**進階**，在**來自其他專案的連線**那一列按**編輯**，選**只限允許的專案**，再按**儲存變更**。 |

@@ -303,7 +303,7 @@ spec:
 
 ### 使用自己的憑證
 
-自己的憑證是一個 `kubernetes.io/tls` Secret，Ingress 的 `tls.secretName` 指向它。Zeabur 開源版建立的 Secret 名稱是 `<Ingress 名稱>-<網域，點換成破折號>-cert`；Ingress 名稱已經以 `-<網域，點換成連字號>` 結尾時，就是 `<Ingress 名稱>-cert`。`ownerReferences` 指向 Ingress。Ingress 只有這個網域時，用 kubectl 建立 Secret，再把 Ingress 改成讀取這個 Secret，並拿掉 cert-manager 的 annotation：
+自己的憑證是一個 `kubernetes.io/tls` Secret，Ingress 的 `tls.secretName` 指向它。Zeabur 開源版建立的 Secret 名稱是 `<Ingress 名稱>-<網域，點換成連字號>-cert`；Ingress 名稱已經以 `-<網域，點換成連字號>` 結尾時，就是 `<Ingress 名稱>-cert`。`ownerReferences` 指向 Ingress。Ingress 只有這個網域時，用 kubectl 建立 Secret，再把 Ingress 改成讀取這個 Secret，並拿掉 cert-manager 的 annotation：
 
 ```sh
 kubectl -n demo create secret tls web-app-example-com-cert --cert=fullchain.pem --key=privkey.pem

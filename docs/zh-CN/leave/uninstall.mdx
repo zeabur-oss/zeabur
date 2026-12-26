@@ -130,7 +130,7 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 
 ### 终端对象
 
-移除 chart 时，`zeabur-terminals` Namespace 和其中的 tools 副本会一起删除，服务器终端副本则会保留。关闭终端后，列出仍在的服务器终端副本。自己复制 `kubectl debug` 命令打开的不在这份列表里，要用 `kubectl get pods -n kube-system` 查找：
+移除 chart 时，`zeabur-terminals` Namespace 和其中的 tools 副本会一起删除，服务器终端副本则会保留。关闭终端后，用 `kubectl get pods -n kube-system` 查找自己复制 `kubectl debug` 命令创建的 Pod。要列出 Zeabur 开源版创建且仍留在集群中的服务器终端 Pod，请运行：
 
 ```sh
 kubectl get pods --namespace kube-system -l zeabur.com/server-terminal

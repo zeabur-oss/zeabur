@@ -109,7 +109,7 @@ TOKEN='<token>'
 
 ## What a token can do
 
-A token has only the roles you give it in projects, plus `zeabur-member`, which lets it read node and namespace names. With **Developer** in a project, it also gets `zeabur-registry-client` when the cluster has a build registry, so it can upload folders. A **Viewer** token can see the status of a project's services. A **Developer** token can also:
+A token gets the roles you give it in projects, plus `zeabur-member`, which lets it read node and namespace names. When an admin saves its access, a token with **Developer** in at least one project also gets `zeabur-registry-client` if the build registry runs in the cluster. This lets it forward a port to the registry to upload folders. A **Viewer** token can see the status of a project's services. A **Developer** token can also:
 
 - Change a service's image and replicas, and restart it.
 - Read and edit secrets, and set variables.

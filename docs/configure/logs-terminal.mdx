@@ -146,7 +146,7 @@ File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't ha
 
 ## Open a kubectl terminal
 
-When Zeabur OSS runs in the cluster, you can use kubectl or helm in the browser. Click **Terminal** at the bottom of the sidebar, choose **kubectl**, and click **Connect**. You can also select **Open kubectl terminal** from search. The first time, review and apply the change to start a temporary container in the `zeabur-terminals` namespace. The kubectl and helm commands inside run as you, with your permissions, and default to the current project.
+When Zeabur OSS runs in the cluster, you can use kubectl or helm in the browser. Click **Terminal** at the bottom of the sidebar, choose **kubectl**, and click **Connect**. You can also select **Open kubectl terminal** from search. If no temporary container is ready to reuse, review and apply the change to start one in the `zeabur-terminals` namespace. The kubectl and helm commands inside run as you, with your permissions, and default to the current project.
 
 Admins can open a cluster-wide one with **Open kubectl terminal** on the **Cluster** page. Check that the dialog title is **Open a kubectl terminal for the cluster**. It defaults to the `default` namespace, and you can work in any namespace you have permission to access.
 

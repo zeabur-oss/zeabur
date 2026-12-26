@@ -35,9 +35,9 @@ Zeabur 開源版沒有自己的資料庫。資料庫是 operator 的 CR，從 Gi
 ## 變更怎麼進入 Kubernetes
 
 1. **檢查變更**讀取現況，算出要建立、修改或刪除哪些物件，以及會造成什麼影響。
-2. API 回傳之後會送出的每一筆寫入，原封不動，並附上每個物件修改前後的 YAML。刪除的認證資訊不會顯示 YAML。你看不到的值，例如 GitHub App 的私鑰，會以 AES-256-GCM 加密後一起帶著，10 分鐘內有效。
+2. API 回傳之後會送出的每一筆寫入，原封不動，並附上每個物件修改前後的 YAML。刪除邀請、認證資訊和授權紀錄時，API 不會回傳這些物件的 YAML。你看不到的值，例如 GitHub App 的私鑰，會以 AES-256-GCM 加密後一起帶著，10 分鐘內有效。
 3. 確認套用時，瀏覽器把同一批寫入送回。套用專案變更時，API 會逐筆檢查資源種類、物件和所屬的專案。從其他物件複製的值，例如 S3 金鑰，會在這一步以你的身分重讀後填入。叢集的 kubectl 終端機是例外：它的副本由 Zeabur 開源版自己的 ServiceAccount 建立，所以 API 先確認你是叢集管理員，再依請求重新算出這個副本。
-4. API 分組處理：先把一組寫入送 kube-apiserver dry run，全部通過才依序真正寫入，再處理下一組。每筆修改都帶著版本，刪除則帶前置條件，你檢查之後物件有人改過，就不會寫入。
+4. API 分組處理寫入。每一組只把各物件的第一筆寫入送到 kube-apiserver 執行 dry run。全部通過後，才依序套用這一組的所有寫入，再處理下一組。每筆修改都帶著版本，刪除則帶前置條件，你檢查之後物件有人改過，就不會寫入。
 
 一份變更可能修改多個物件，而 Kubernetes 沒有跨物件的交易。後面的寫入失敗時，前面寫成功的物件會留在叢集，錯誤訊息會列出已套用的項目。重新載入現況，再檢查下一份變更。
 
@@ -59,7 +59,7 @@ Helm、Argo CD、Flux 管理的物件，Zeabur 開源版只接受重新啟動，
 
 ## 狀態與歷史紀錄從哪裡來
 
-即時 CPU 和記憶體用量來自 metrics-server。用量歷史、節點磁碟和磁碟區用量來自支援 Prometheus HTTP API 的 metrics store，Zeabur 開源版通常以使用者的權限透過 Kubernetes Service proxy 查詢。在叢集內，確認使用者有 `services/proxy` 的 `get` 權限後，也可以直接查詢預設的 metrics store。Zeabur Proxy 可用時，可依專案權限從預設的 metrics store 查詢專案用量歷史。
+即時 CPU 和記憶體用量來自 metrics-server。用量歷史、節點磁碟和磁碟區用量來自支援 Prometheus HTTP API 的 metrics store。在叢集內，Zeabur 開源版確認使用者有 `services/proxy` 的 `get` 權限後，會直接查詢預設的 metrics store。在自己的電腦上執行，或查詢在**設定**中選用的 metrics store 時，則會以使用者的權限透過 Kubernetes Service proxy 查詢。Zeabur Proxy 可用時，可依專案權限從預設的 metrics store 查詢專案用量歷史。
 
 **部署紀錄**來自工作負載保留的修訂版本，時間和修改者來自事件、容器狀態和 `managedFields`。叢集清掉的修訂版本、超過保留期的事件，Zeabur 開源版也讀不到。
 

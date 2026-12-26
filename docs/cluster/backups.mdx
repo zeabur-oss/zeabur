@@ -20,7 +20,7 @@ To see how far back one project can be restored, open the project, then **Data**
 ## Before you begin
 
 - Without Velero, the page shows **Turn on backups**. Fill in where the backups go and click **Turn on backups**: Zeabur OSS installs Velero, sets the location, and sets a daily schedule, and shows each change before it applies it. You can also [install Velero as a component](./components.mdx).
-- Have an S3-compatible bucket, endpoint, and keys ready. To save them for reuse, click **Add storage location** on the same page. See [Storage locations](./s3-destinations.mdx).
+- Have an S3-compatible bucket and keys ready, and its endpoint unless it's on AWS S3. To save them for reuse, click **Add storage location** on the same page. See [Storage locations](./s3-destinations.mdx).
 - You need permission to read and create backup locations, schedules, backups, restores, and secrets in Velero's namespace. Restoring a deleted project or restoring to a new project also needs permission to create namespaces. Member roles in the Zeabur OSS Chart don't include Velero permissions, so you'll usually need an admin account.
 
 <Callout type="warn">
@@ -104,7 +104,7 @@ If the original project still exists, the backup restores to a new project while
 
    Then click **Start restore** again.
 
-4. Once the changes are applied, Velero starts the restore. It appears under **Restore** at the top of the page and in **History**. If someone recreated the deleted project after your review, the restore is refused. Start over and review the new project name before applying.
+4. Once the changes are applied, Velero starts the restore. It appears under **Restore** at the top of the page and in **History**. If someone recreated the deleted project after your review, the restore is refused. The old backup is no longer available for this project in the restore form. Follow the kubectl instructions below to restore it under a different name.
 
 </Step>
 <Step>

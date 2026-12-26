@@ -9,7 +9,7 @@ This page uses [Bunny DNS](https://bunny.net/docs/dns-overview) as the example. 
 
 ## Before you start
 
-- **The addresses to point to.** In **Cluster** → **Settings** → **Addresses of new services**, click **Edit** or **Use your own domain** to see the records for the application domain, one for each public address of the cluster. `kubectl get ingress -A` shows the addresses of the ingress in its `ADDRESS` column. If a server is missing there, use its public IP.
+- **The addresses to point to.** In **Cluster** → **Settings** → **Addresses of new services**, click **Edit** or **Use your own domain**. If the **Domain** field is blank, enter your application domain. The form shows one record for each public address of the cluster. `kubectl get ingress -A` shows the addresses of the ingress in its `ADDRESS` column. If a server is missing there, use its public IP.
 - **Bunny DNS hosts the domain.** Add a DNS zone in Bunny, then change the domain's nameservers at your registrar to `kiki.bunny.net` and `coco.bunny.net`. This usually takes a few hours and at most 48. See [Bunny's nameserver guide](https://bunny.net/docs/dns/nameservers).
 
 ## Add the records
