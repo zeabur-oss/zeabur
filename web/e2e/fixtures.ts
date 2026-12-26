@@ -52,11 +52,18 @@ export const test = base.extend<{
   ],
 })
 
+/** The bar at the top of a service, a database or an object store. */
+export const pageBar = (page: Page) => page.locator("main header").first()
+
+/** Opens the ⋯ menu of the bar. */
+export async function openMore(page: Page) {
+  await pageBar(page).getByRole("button", { name: "More", exact: true }).click()
+  return page.getByRole("menu")
+}
+
 /** Opens the list of a service's replicas from its header. */
 export async function openReplicas(page: Page) {
-  await page
-    .locator("main header")
-    .first()
+  await pageBar(page)
     .getByRole("button", { name: /replicas? ready$/ })
     .click()
   return page.getByRole("dialog", { name: "Replicas" })

@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { PodSummary, Problem, ServiceStatus } from "../../src/api/zeabur.ts"
 import { answer, change, hold, refuse } from "../api.ts"
-import { expect, openReplicas, test } from "../fixtures.ts"
+import { expect, openReplicas, pageBar, test } from "../fixtures.ts"
 import crashing from "../server/crashing.json" with { type: "json" }
 
 // States the demo does not reach on its own, stubbed through ../api.ts.
@@ -145,7 +145,7 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
     return body
   })
   await page.goto(servicePage)
-  await expect(page.getByRole("region", { name: "Status" })).toContainText("Keeps crashing")
+  await expect(pageBar(page).getByRole("status")).toHaveText("Keeps crashing")
   const replicas = await openReplicas(page)
   await expect(
     replicas.getByText("Restarted 5 times, last 4 minutes ago after exit code 1"),

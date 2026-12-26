@@ -6,7 +6,7 @@ import { join } from "node:path"
 import type { Page } from "@playwright/test"
 
 import type { ProjectDocument } from "../../src/api/zeabur.ts"
-import { comeBack, expect, test } from "../fixtures.ts"
+import { comeBack, expect, pageBar, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, signInAdmin } from "./members.ts"
 
@@ -122,12 +122,9 @@ test("a Developer deploys a private repository with a deploy key", async ({ page
     await test.step("before the key is on the repository, the service fails with GitHub's refusal", async () => {
       await developer.goto(servicePath)
       const main = developer.getByRole("main")
-      await expect(developer.getByRole("region", { name: "Status" })).toContainText(
-        "Build failed",
-        {
-          timeout: 180_000,
-        },
-      )
+      await expect(pageBar(developer).getByRole("status")).toContainText("Build failed", {
+        timeout: 180_000,
+      })
       await main.getByRole("button", { name: "Why and what to do" }).click()
       const why = developer.getByRole("dialog")
       await expect(why).toContainText(/refused the (deploy )?key/, { timeout: 60_000 })

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { ObjectList, PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { comeBack, expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
+import { comeBack, expect, openReplicas, openTerminalFromLogs, pageBar, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -274,6 +274,8 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   // The menu holds actions and the YAML; the views are in their tabs.
   await expect(page.getByRole("menuitem")).toHaveText([
     /^Refresh/,
+    "Update image",
+    "Rename",
     "Copy diagnosis",
     "Copy name for kubectl",
     "YAML",
@@ -468,8 +470,7 @@ test("a service with no traffic check reads Running in the list and on its page"
   await expect(row.first()).not.toContainText("traffic check")
 
   await page.goto(`${project}/services/${unchecked}`)
-  const status = page.getByRole("region", { name: "Status" })
-  await expect(status.getByRole("heading", { name: "Running" })).toBeVisible()
+  await expect(pageBar(page).getByRole("status")).toHaveText("Running")
 })
 
 // The writes touch only `editor` and its ConfigMap, so the tests above see the same project.

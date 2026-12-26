@@ -1,10 +1,11 @@
 import type { Page, Route } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
-import { expect, test } from "../fixtures"
+import { expect, openMore, pageBar, test } from "../fixtures"
 
 const service = (name: string, kind = "Deployment") => `/projects/shop/services/${kind}/${name}`
 const status = (page: Page) => page.getByRole("region", { name: "Status" })
+const state = (page: Page) => pageBar(page).getByRole("status")
 const recent = (page: Page) => page.getByRole("region", { name: "Recent history" })
 
 /** Answers a read with what the demo says, changed. */
@@ -20,15 +21,15 @@ const change =
 
 test("a healthy service says so and since when", async ({ page }) => {
   await page.goto(service("web"))
-  await expect(status(page).getByRole("heading", { name: "Running" })).toBeVisible()
-  await expect(status(page)).toContainText(/Started .+ ago/)
+  await expect(state(page)).toHaveText("Running")
+  await expect(pageBar(page)).toContainText(/Started .+ ago/)
 })
 
 test("a domain's problem is written once, with the domain", async ({ page }) => {
   await page.goto(service("api"))
   const panel = page.getByRole("tabpanel", { name: "Overview" })
   await expect(panel.getByText("No DNS record found")).toHaveCount(1)
-  await expect(status(page)).not.toContainText("DNS")
+  await expect(status(page)).toHaveCount(0)
   await panel.getByRole("button", { name: /^No DNS record found/ }).click()
   await expect(page).toHaveURL(/tab=networking/)
   // Its maintenance page is on, but no visitor gets that far.
@@ -63,7 +64,7 @@ test("a failing service gives the cause, the next step and its last log lines", 
   page,
 }) => {
   await page.goto(service("worker"))
-  await expect(status(page).getByRole("heading", { name: "Keeps crashing" })).toBeVisible()
+  await expect(state(page)).toHaveText("Keeps crashing")
   await expect(status(page)).toContainText("No cause found yet.")
   await expect(status(page).getByRole("button", { name: "View logs" })).toBeVisible()
   const lines = page.getByRole("region", { name: "Latest logs" })
@@ -99,7 +100,6 @@ test("wherever the diagnosis is copied, the page then says that logs came with i
   )
   const copied = page.getByText(/^Diagnosis copied\. Logs are copied as they are/)
   const drawer = page.getByRole("dialog", { name: "worker keeps crashing and restarting." })
-  const more = page.locator("main header").first().getByRole("button", { name: "More" })
 
   await page.goto(service("worker"))
   await status(page).getByRole("button", { name: "Copy diagnosis" }).click()
@@ -114,8 +114,7 @@ test("wherever the diagnosis is copied, the page then says that logs came with i
   await expect(copied).toBeVisible()
 
   await page.goto(service("worker"))
-  await more.click()
-  await page.getByRole("menuitem", { name: "Copy diagnosis" }).click()
+  await (await openMore(page)).getByRole("menuitem", { name: "Copy diagnosis" }).click()
   await expect(copied).toBeVisible()
 })
 
@@ -124,7 +123,7 @@ test("a failure without a known cause shows the change before it and offers to u
 }) => {
   await page.goto("/projects/lab/services/Deployment/crasher")
   await expect(status(page)).toContainText("No cause found yet.")
-  await expect(status(page).getByRole("button", { name: "Roll back" })).toBeVisible()
+  await expect(pageBar(page).getByRole("button", { name: "Roll back" })).toBeVisible()
   await status(page)
     .getByRole("button", { name: /^Image updated \d+ minutes before this started$/ })
     .click()
@@ -138,22 +137,26 @@ test("a failure without a known cause shows the change before it and offers to u
   await expect(drawer.getByRole("button", { name: "Copy diagnosis" })).toBeVisible()
 })
 
-test("Overview says the state on its card only, and other tabs in the header", async ({ page }) => {
-  const header = page.locator("main header").first()
-  for (const path of [service("web"), "/projects/shop/databases/postgresql/orders"]) {
+test("the state is said in the bar on every tab, and not again on Overview", async ({ page }) => {
+  for (const { path, word } of [
+    { path: service("worker"), word: "Keeps crashing" },
+    { path: "/projects/lab/databases/postgresql/pg", word: "Running" },
+  ]) {
     await page.goto(path)
-    const word = (await status(page).getByRole("heading").textContent()) ?? ""
-    expect(word).not.toBe("")
-    await expect(header).not.toContainText(word)
+    await expect(state(page)).toHaveText(word)
+    await expect(page.getByRole("tabpanel", { name: "Overview" })).toBeVisible()
+    await expect(
+      page.getByRole("tabpanel", { name: "Overview" }).getByText(word, { exact: true }),
+    ).toHaveCount(0)
     await page.getByRole("tab", { name: "Logs" }).click()
-    await expect(header).toContainText(word)
+    await expect(page).toHaveURL(/tab=logs/)
+    await expect(state(page)).toHaveText(word)
   }
 })
 
 test("the menu says how old the page is and reads it again", async ({ page }) => {
   await page.goto(service("web"))
-  await page.locator("main header").first().getByRole("button", { name: "More" }).click()
-  const refresh = page.getByRole("menuitem", { name: /^Refresh/ })
+  const refresh = (await openMore(page)).getByRole("menuitem", { name: /^Refresh/ })
   await expect(refresh).toContainText("Updated just now")
   const asked = page.waitForResponse(/\/projects\/shop$/)
   await refresh.click()
@@ -211,13 +214,10 @@ test("without a metrics store, memory and CPU are facts and the history is a lis
   await expect(recent(page).getByRole("button", { name: "7d" })).toHaveCount(0)
 })
 
-test("a scheduled job says when it ran and runs next, and can be paused or run", async ({
-  page,
-}) => {
+test("a scheduled job says when it ran and runs next", async ({ page }) => {
   await page.goto(service("nightly-report", "CronJob"))
-  await expect(status(page).getByRole("heading", { name: "Scheduled" })).toBeVisible()
-  await expect(status(page).getByRole("button", { name: "Pause schedule" })).toBeVisible()
-  await expect(status(page).getByRole("button", { name: "Run now" })).toBeVisible()
+  await expect(state(page)).toHaveText("Scheduled")
+  await expect(pageBar(page)).toContainText(/Next run /)
   const panel = page.getByRole("tabpanel", { name: "Overview" })
   await expect(panel.locator("dt", { hasText: "Next run" }).locator("..")).toContainText(
     /Tomorrow|Oct|\d+\/\d+/,
@@ -268,7 +268,10 @@ test("Connection has the services that use a database and what a client needs", 
   page,
 }) => {
   await page.goto("/projects/lab/databases/postgresql/pg")
-  await status(page).getByRole("button", { name: "See connection details" }).click()
+  await page
+    .getByRole("tabpanel", { name: "Overview" })
+    .getByRole("button", { name: "Connection details" })
+    .click()
   await expect(page).toHaveURL(/tab=connection/)
   const used = page.getByRole("region", { name: "Services that use it" })
   await expect(used.getByRole("button", { name: "Connect to a service" })).toBeVisible()
@@ -382,7 +385,7 @@ test("a service scaled to zero leads to its replica settings", async ({ page }) 
     web.pods = []
   })
   await page.goto(service("web"))
-  await expect(status(page).getByRole("heading", { name: "Scaled to 0" })).toBeVisible()
+  await expect(state(page)).toHaveText("Scaled to 0")
   await status(page).getByRole("button", { name: "Replica settings" }).click()
   await expect(page).toHaveURL(/tab=settings.*#compute/)
 })

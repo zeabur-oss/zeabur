@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { ObjectList, ProjectDocument } from "../../src/api/zeabur.ts"
-import { expect, test } from "../fixtures.ts"
+import { expect, pageBar, test } from "../fixtures.ts"
 import { deployForm, invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 
 // Databases by role: a Developer creates a database, backs it up to S3 and backs it up now; a
@@ -144,13 +144,13 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await developer.goto(databasePage(db.path, db.name))
       await expect(developer.getByRole("heading", { level: 1, name: db.name })).toBeVisible()
       // The first run pulls the database image.
-      await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
+      await expect(pageBar(developer).getByRole("status")).toContainText("Running", {
         timeout: 600_000,
       })
     })
 
     await test.step(`the Developer connects ${db.name} to ${service}`, async () => {
-      await developer.getByRole("button", { name: "See connection details" }).click()
+      await developer.getByRole("button", { name: "Connection details" }).click()
       const connect = developer.getByRole("region", { name: "Services that use it" })
       await connect.getByRole("button", { name: "Connect to a service" }).click()
       const drawer = developer.getByRole("dialog", { name: `Connect ${db.name} to services` })
@@ -223,7 +223,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(backups).toContainText(`s3://backups/${db.name}`, { timeout: 60_000 })
 
       // The operator restarts the members with backups first.
-      const now = developer.getByRole("button", { name: "Back up now" })
+      const now = backups.getByRole("button", { name: "Back up now" })
       await expect(now).toBeEnabled({ timeout: 600_000 })
       await now.click()
       await apply(developer, `Back up ${db.name} now`)
@@ -247,7 +247,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
         await drawer.getByRole("button", { name: "Start restore" }).click()
         await apply(developer, `Restore ${db.name} into ${restored}`)
         await developer.goto(databasePage(db.path, restored))
-        await expect(developer.getByRole("region", { name: "Status" })).toContainText("Running", {
+        await expect(pageBar(developer).getByRole("status")).toContainText("Running", {
           timeout: 600_000,
         })
       })
@@ -258,7 +258,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     const viewer = await member(browser, viewerLink, "e2e-db-viewer", zeabur)
     for (const db of engines) {
       await viewer.goto(databasePage(db.path, db.name))
-      await expect(viewer.getByRole("region", { name: "Status" })).toContainText("Running", {
+      await expect(pageBar(viewer).getByRole("status")).toContainText("Running", {
         timeout: 60_000,
       })
       const connect = viewer.getByRole("tabpanel", { name: "Overview" })
@@ -283,7 +283,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await viewer.getByRole("tab", { name: "Backups" }).click()
       const backups = viewer.getByRole("region", { name: "Backups" })
       await expect(backups).toContainText("Restorable to")
-      await expect(viewer.getByRole("button", { name: "Back up now" })).toBeDisabled()
+      await expect(backups.getByRole("button", { name: "Back up now" })).toBeDisabled()
 
       const refused = await planAndApply(viewer, project, [{ op: "create", object: db.backup }])
       expect(refused.status, JSON.stringify(refused.body)).toBe(403)
