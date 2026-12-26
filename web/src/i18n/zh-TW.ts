@@ -5079,7 +5079,7 @@ export const zhTW: Messages = {
   "sentence.problem.summary.podSecurity.breaksLevel": (p) =>
     `「${p.profile === "restricted" ? "嚴格" : "相容"}」不允許 ${p.name} 的 YAML 裡有 ${p.settings}。`,
   "sentence.problem.summary.podSecurity.reachesHost": (p) =>
-    `${p.name} 的 YAML 裡有 ${p.settings}，可以存取所在的伺服器，「${p.profile === "restricted" ? "嚴格" : "相容"}」不允許這樣。`,
+    `${p.name} 的 YAML 裡有 ${p.settings}，讓服務可以存取所在的伺服器。「${p.profile === "restricted" ? "嚴格" : "相容"}」不允許這樣。`,
   "sentence.problem.podSecurity.fix.editYaml": () => "先在 YAML 裡修改，再試一次。",
   "sentence.problem.summary.delete.replaced": (p) =>
     `原本的 ${p.name} 已經刪除，現在的是同名的新物件。`,

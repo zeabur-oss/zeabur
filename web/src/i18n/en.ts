@@ -5581,9 +5581,9 @@ export const en = {
   "sentence.problem.edit.fix.changedSince": () =>
     "Copy what you want to keep, discard your changes, and edit the object again.",
   "sentence.problem.summary.podSecurity.breaksLevel": (p: P) =>
-    `The YAML of ${p.name} has ${p.settings}, which ${p.profile === "restricted" ? "Strict" : "Compatible"} doesn't allow.`,
+    `${p.name} has ${p.settings} in its YAML, which ${p.profile === "restricted" ? "Strict" : "Compatible"} doesn't allow.`,
   "sentence.problem.summary.podSecurity.reachesHost": (p: P) =>
-    `The YAML of ${p.name} has ${p.settings}, so it can access the server it runs on. ${p.profile === "restricted" ? "Strict" : "Compatible"} doesn't allow that.`,
+    `${p.name} has ${p.settings} in its YAML, so it can access the server it runs on. ${p.profile === "restricted" ? "Strict" : "Compatible"} doesn't allow that.`,
   "sentence.problem.podSecurity.fix.editYaml": () => "Change it in the YAML, then try again.",
   "sentence.problem.summary.delete.replaced": (p: P) =>
     `${p.name} was deleted in the meantime, and a new one has its name.`,
@@ -5796,7 +5796,8 @@ export const en = {
   "security.about.mixed": "Its YAML has only some of the settings of Strict.",
   "security.about.breaksStrict": (settings: string) =>
     `Its YAML has ${settings}, which Strict doesn't allow.`,
-  "security.about.reachesHost": "It can access the server it runs on. This is set in its YAML.",
+  "security.about.reachesHost":
+    "It can access the server it runs on. To change this, edit its YAML.",
   "images.version": "Version",
   "images.versionHint": "The image tag, such as 1.5.0",
   "images.digestHint": "Pinned to a digest, so it always runs this exact image",

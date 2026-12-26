@@ -262,7 +262,7 @@ test("Strict removes an added capability, and names a setting that it can't chan
   await page.reload()
   await makeStrict()
   await expect(page.getByRole("dialog")).toContainText(
-    "The YAML of web has runAsUser: 0, which Strict doesn't allow.",
+    "web has runAsUser: 0 in its YAML, which Strict doesn't allow.",
   )
 })
 
