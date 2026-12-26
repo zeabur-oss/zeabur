@@ -18,7 +18,7 @@ brew install zeabur-oss/tap/zeaburctl
 brew install zeabur-oss/tap/zeaburctl-beta
 ```
 
-也可以依[發行檔與驗證](./releases.mdx)下載符合作業系統和處理器的執行檔。Windows 請下載 `zeaburctl-v<version>-windows-amd64.zip`，解壓出 `zeaburctl.exe`，在 PowerShell 或命令提示字元裡執行。有新版時，`zeaburctl` 每天最多印出一行提醒。這項檢查會傳送什麼、怎麼關閉，見[檢查更新](./telemetry.mdx#檢查更新)。
+也可以依[發行檔與驗證](./releases.mdx)下載符合作業系統和處理器的執行檔。Windows 請下載 `zeaburctl-v<version>-windows-amd64.zip`，解壓出 `zeaburctl.exe`，在 PowerShell 或命令提示字元裡執行。有新版時，`zeaburctl` 會印出一行提醒。這項檢查會傳送什麼、怎麼關閉，見[檢查更新](./telemetry.mdx#檢查更新)。
 
 ## 指令
 
@@ -45,7 +45,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `templates export` | 印出部署 Zeabur Catalog 範本時寫入專案的物件 | 只讀叢集來檢查範本需要的元件，什麼都不改 |
 | `telemetry status` | 顯示 `zeaburctl ui` 會不會傳送事件，以及是哪個設定決定的 | 不連叢集，什麼都不改 |
 | `telemetry disable`、`telemetry enable` | 退出或加入體驗計畫 | 在這台電腦的 `config.yaml` 寫入 `telemetry: false` 或 `true` |
-| `telemetry reset` | 刪除 `zeaburctl ui` 為體驗計畫保存的隨機代碼 | 不連叢集，什麼都不改 |
+| `telemetry reset` | 刪除 `zeaburctl ui` 為體驗計畫保存的隨機代碼 | 不連叢集 |
 
 ## 輸出和錯誤
 
@@ -180,7 +180,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 ### 選擇專案與服務
 
-沒給 `--project` 時，指令用 kubeconfig context 的 Namespace，並印出用的是哪個專案。權杖只在一個專案有角色時，API 權杖的 kubeconfig 就會設定這個 Namespace。context 沒有設定 Namespace 時，指令會在終端機讓你從清單選專案。如果沒給 `--service`，指令會詢問服務名稱，預設用資料夾名稱。
+沒給 `--project` 時，指令用 kubeconfig context 的 Namespace，並印出用的是哪個專案。權杖只在一個專案有角色時，API 權杖的 kubeconfig 就會設定這個 Namespace。context 沒有設定 Namespace 時，只有一個專案就直接用它，有多個就在終端機讓你從清單選。如果沒給 `--service`，指令會詢問服務名稱，預設用資料夾名稱。
 
 如果服務不存在，指令會在建立前詢問一次。加上 `--yes` 可以跳過這次確認。
 
@@ -216,7 +216,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 | 選項 | 預設與用途 |
 |---|---|
-| `--project <專案>` | 服務所在的既有專案，預設是 kubeconfig context 的 Namespace。context 沒有設定時，在終端機從清單選擇，腳本與 CI 必填 |
+| `--project <專案>` | 服務所在的既有專案，預設是 kubeconfig context 的 Namespace。context 沒有設定時，只有一個專案就直接用它，有多個就在終端機從清單選擇；有多個時，腳本與 CI 必填 |
 | `--service <服務>` | 服務名稱。省略時在終端機詢問，預設用資料夾名稱，腳本與 CI 必填 |
 | `--context <名稱>` | 預設用 kubeconfig 的目前 context |
 | `--method railpack\|dockerfile` | 新服務的建置方式，預設是 `railpack` |
@@ -229,7 +229,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 zeaburctl components export <id>... [--format helmchart|helm|flux|argocd]
 ```
 
-印出安裝 Catalog 元件的內容。可以一次寫好幾個元件，內容依序接在一起。內容來自 zeaburctl 內建的 Catalog，版本和設定值都已釘選。指令不連叢集，所以不用 `--context`。
+印出安裝 Catalog 元件的內容。可以一次寫好幾個元件，內容依序接在一起。指令會下載 Zeabur Catalog，版本和設定值都已釘選。指令不連叢集，所以不用 `--context`。
 
 | 選項 | 預設與用途 |
 |---|---|
@@ -252,7 +252,7 @@ Zeabur OSS 從元件頁安裝的元件，你的設定值放在和 chart 同名�
 zeaburctl templates export <id> --project <專案> [--set <名稱>=<值>]... [--context <名稱>]
 ```
 
-範本部署到專案時會寫入一組物件，這個指令以 YAML 印出它們，可以直接交給 `kubectl diff --server-side --field-manager zeabur-catalog` 和 `kubectl apply --server-side --field-manager zeabur-catalog`。這些物件和網頁介面寫入的一樣，標籤相同，`metadata.namespace` 是該專案。範本來自 zeaburctl 內建的 Catalog。
+範本部署到專案時會寫入一組物件，這個指令以 YAML 印出它們，可以直接交給 `kubectl diff --server-side --field-manager zeabur-catalog` 和 `kubectl apply --server-side --field-manager zeabur-catalog`。這些物件和網頁介面寫入的一樣，標籤相同，`metadata.namespace` 是該專案。指令會從 Zeabur Catalog 下載範本。
 
 | 選項 | 用途 |
 |---|---|

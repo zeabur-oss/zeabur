@@ -3,7 +3,7 @@ title: 权限
 description: 对照成员角色、管理员账号和 Kubernetes RBAC，确认各项操作的访问范围和登录有效期。
 ---
 
-能看到项目却读不到日志时，先确认自己在项目中的角色：**查看者**只能看状态和事件，**开发者**才能读取日志、读取 Secret 和部署。Zeabur 开源版用你自己的身份调用 kube-apiserver，能否执行操作由 Kubernetes RBAC 决定。
+能看到项目却读不到日志时，先确认自己在项目中的角色：**查看者**可以查看状态、事件和配置，看不到日志和 Secret，**开发者**才能读取日志、读取 Secret 和部署。Zeabur 开源版用你自己的身份调用 kube-apiserver，能否执行操作由 Kubernetes RBAC 决定。
 
 设置成员角色的步骤见[成员](../cluster/members.mdx)。在本地使用 [`zeaburctl ui`](./zeaburctl.mdx) 时，权限就是 kubeconfig 的权限。以下成员角色由 Helm chart 提供，管理员邀请成员时绑定。
 
@@ -98,7 +98,7 @@ zeabur.com/skipped-suggestions
 
 能访问 registry 的开发者，还能通过 registry 的 `/v2/_catalog` 列出每个镜像仓库的名称，格式为 `<项目>/<服务>`。`zeaburctl up` 和网页界面上传的文件夹存放在 `<项目>/<服务>/source`，既无法读取，也不会被列出。registry 没有单独关闭这份列表的设置。
 
-管理员保存成员或 API 令牌的权限时，Zeabur 开源版才会创建 registry 的 binding，并且只在 registry 运行在集群内时创建。如果之后才安装 registry，请重新保存每位开发者的权限。开发者最后一个担任开发者的项目被删除后，这个 binding 会保留到下次保存其权限为止。
+管理员保存成员或 API 令牌的权限时，Zeabur 开源版才会创建 registry 的 binding，并且只在 registry 运行在集群内时创建。如果之后才安装 registry，下次修改那位开发者的权限时就会创建。开发者最后一个担任开发者的项目被删除后，这个 binding 会保留到下次保存其权限为止。
 
 ## API 令牌和 RBAC
 
@@ -121,13 +121,13 @@ Zeabur Identity 的账号分为两种。在**成员**中将某人设为**管理�
 | | 普通账号 | 管理员账号 |
 |---|---|---|
 | 登录方式 | Zeabur Identity 开放的所有方式：通行密钥，以及已配置的 GitHub、Google | 通行密钥、密码加上身份验证器 App 的验证码，或[标记为始终要求第二项验证](https://oss.zeabur.com/zh-CN/docs/identity/users/upstream-sign-in#让管理员通过提供方登录)的登录服务。可以在[登录设置](#登录设置)中更改 |
-| 权限 | 成员页授予的项目角色，加上额外绑定的 RBAC 规则 | 整个集群的完整权限：令牌带有 `admins` 组，绑定 `cluster-admin` |
+| 权限 | 成员页授予的项目角色，加上额外绑定的 RBAC 规则 | 整个集群的完整权限：令牌带有 `admins` 组，在 Kubernetes 里是 `zeabur:admins`，绑定 `cluster-admin` |
 
 管理员账号登录后就能执行任何操作，没有再次确认的步骤。因此，建议管理员另备一个普通账号处理日常工作，只在修改集群、管理成员时使用管理员账号登录。要更严格地限制登录，可以启用下方的 [AAL3](#只接受不会同步的通行密钥aal3)。
 
 普通账号权限不足时，界面会提示需要更多权限，并列出缺少的规则。将这些规则交给管理员，请他调整你的角色或代为处理。
 
-将成员设为**管理员**后，他就不能再只用密码、GitHub 或 Google 登录，原先通过 GitHub 或 Google 登录的会话会在下次刷新令牌时结束。
+默认情况下，将成员设为**管理员**后，他就不能再只用密码登录。用 GitHub 或 Google 登录时，要先把那种登录方式标记为始终要求第二项验证。原先通过 GitHub 或 Google 登录的会话会在下次刷新令牌时结束。
 
 首位管理员通过 Zeabur Identity 的设置链接注册。也可以在命令行中邀请管理员，或更改已有账号的类型：
 
@@ -180,12 +180,12 @@ sessionPersistent: false
 
 | 设置 | ConfigMap 的键和值 | 默认值 | 作用 |
 |---|---|---|---|
-| 管理员闲置多久退出登录 | `teams`：`single`（1 小时）或 `multiple`（15 分钟） | `single`，1 小时 | 选 15 分钟时，管理员账号闲置 15 分钟后会话结束。 |
+| 多久没有使用就退出登录 | `teams`：`single`（1 小时）或 `multiple`（15 分钟） | `single`，1 小时 | 选 15 分钟时，管理员账号闲置 15 分钟后会话结束。 |
 | 只能使用安全密钥（AAL3） | `admin-sign-in`：`two-factor`（关闭）或 `device-bound-passkey`（开启） | `two-factor`，关闭 | 开启后，管理员账号只接受不会同步的通行密钥，闲置 15 分钟后会话结束。 |
 
 安装时无法确定集群是供一个团队使用，还是由多个团队共用，因此一律默认为 1 小时。只有一个团队使用集群时，管理员通常就是唯一的用户，闲置时间与普通账号相同。多个团队共用集群时，记得改为 15 分钟。
 
-这两项没有对应的 Helm value，因为 Zeabur Identity 不在 Zeabur 开源版的 chart 中。在**集群** → **设置**修改，或用 kubectl 修改同一个 ConfigMap：
+Zeabur 开源版的 chart 默认会安装 Zeabur Identity。这两项配置保存在 `zeabur-identity-settings` ConfigMap 中。在**集群** → **设置**修改，或用 kubectl 修改同一个 ConfigMap：
 
 ```sh
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=teams=multiple

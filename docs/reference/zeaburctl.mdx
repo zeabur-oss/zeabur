@@ -18,7 +18,7 @@ To try the newest pre-release, install `zeaburctl-beta` instead. It installs the
 brew install zeabur-oss/tap/zeaburctl-beta
 ```
 
-Or download the binary for your operating system and processor from [Releases and verification](./releases.mdx). On Windows, that's `zeaburctl-v<version>-windows-amd64.zip`: extract `zeaburctl.exe` and run it in PowerShell or Command Prompt. When a newer version is out, `zeaburctl` prints one line about it, at most once a day. See [Update check](./telemetry.mdx#update-check) for what it sends and how to turn it off.
+Or download the binary for your operating system and processor from [Releases and verification](./releases.mdx). On Windows, that's `zeaburctl-v<version>-windows-amd64.zip`: extract `zeaburctl.exe` and run it in PowerShell or Command Prompt. When a newer version is out, `zeaburctl` prints one line about it. See [Update check](./telemetry.mdx#update-check) for what it sends and how to turn it off.
 
 ## Commands
 
@@ -45,7 +45,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `templates export` | Prints the objects that deploying a Zeabur Catalog template into a project writes | Reads the cluster only to check the components the template needs; changes nothing |
 | `telemetry status` | Shows whether `zeaburctl ui` sends events, and which setting decides it | Doesn't connect to the cluster or change anything |
 | `telemetry disable`, `telemetry enable` | Leaves or joins the experience program | Writes `telemetry: false` or `true` to `config.yaml` on this computer |
-| `telemetry reset` | Deletes the random ID that `zeaburctl ui` keeps for the experience program | Doesn't connect to the cluster or change anything |
+| `telemetry reset` | Deletes the random ID that `zeaburctl ui` keeps for the experience program | Doesn't connect to the cluster |
 
 ## Output and errors
 
@@ -180,7 +180,7 @@ The command acts with your kubeconfig through the Kubernetes API, the same way `
 
 ### Choose a project and service
 
-If you omit `--project`, the command uses the namespace of the kubeconfig context and prints which project that is. An API token's kubeconfig sets one when the token has a role in only one project. When the context sets none, the command prompts you to choose a project from a list in a terminal. If you omit `--service`, it asks for a service name, defaulting to the folder name.
+If you omit `--project`, the command uses the namespace of the kubeconfig context and prints which project that is. An API token's kubeconfig sets one when the token has a role in only one project. When the context sets none, the command uses the only project there is, or lets you choose from a list in a terminal. If you omit `--service`, it asks for a service name, defaulting to the folder name.
 
 If the service doesn't exist, the command asks for confirmation before creating it. Add `--yes` to skip this confirmation.
 
@@ -216,7 +216,7 @@ The command then waits up to 60 seconds for the BuildRun that builds this digest
 
 | Option | Default and purpose |
 |---|---|
-| `--project <project>` | The existing project for the service. Defaults to the namespace of the kubeconfig context. Without one, prompts you to choose from a list in a terminal, and is required in scripts and CI |
+| `--project <project>` | The existing project for the service. Defaults to the namespace of the kubeconfig context. Without one, uses the only project, or lets you choose from a list in a terminal. Required in scripts and CI when there are several |
 | `--service <service>` | The service name. If omitted in a terminal, prompts for a name, defaulting to the folder name. Required in scripts and CI |
 | `--context <name>` | Defaults to the current context in kubeconfig |
 | `--method railpack\|dockerfile` | The build method for a new service. Defaults to `railpack` |
@@ -229,7 +229,7 @@ The command then waits up to 60 seconds for the BuildRun that builds this digest
 zeaburctl components export <id>... [--format helmchart|helm|flux|argocd]
 ```
 
-Prints installation manifests or commands for Catalog components for clusters. You can name several components; their output comes one after another. The output comes from zeaburctl's built-in Catalog, with pinned versions and configuration values. The command doesn't connect to the cluster, so it doesn't need `--context`.
+Prints installation manifests or commands for Catalog components for clusters. You can name several components; their output comes one after another. The command downloads the Zeabur Catalog, with pinned versions and configuration values. The command doesn't connect to the cluster, so it doesn't need `--context`.
 
 | Option | Default and purpose |
 |---|---|
@@ -252,7 +252,7 @@ A component that Zeabur OSS installed from the components page keeps your values
 zeaburctl templates export <id> --project <project> [--set <name>=<value>]... [--context <name>]
 ```
 
-Prints, as YAML for `kubectl diff --server-side --field-manager zeabur-catalog` and `kubectl apply --server-side --field-manager zeabur-catalog`, the objects that deploying a template into the project writes. They are the same objects the web interface writes, with the same labels and `metadata.namespace` set to the project. The templates come from zeaburctl's built-in Catalog.
+Prints, as YAML for `kubectl diff --server-side --field-manager zeabur-catalog` and `kubectl apply --server-side --field-manager zeabur-catalog`, the objects that deploying a template into the project writes. They are the same objects the web interface writes, with the same labels and `metadata.namespace` set to the project. The command downloads the templates from the Zeabur Catalog.
 
 | Option | Purpose |
 |---|---|
