@@ -248,20 +248,26 @@ async function run(page: Page, db: Engine, name: string, script: string): Promis
  * the page offers. The Percona operator may start the first one before the new database's backup
  * agent listens, and gives up: https://github.com/zeabur-oss/zeabur/issues/2293 */
 async function restoreAgainIfFailed(page: Page, copy: string) {
-  let stage: string | undefined
-  await expect(async () => {
+  const stageOf = async () => {
     const answer = await page.request.get(
       `/api/v1/projects/${encodeURIComponent(project)}/databases`,
     )
     const { items } = (await answer.json()) as ProjectDatabases
-    stage = items.find((d) => d.name === copy)?.restored?.stage
-    expect(["restored", "failed"]).toContain(stage)
-  }).toPass({ timeout: 300_000 })
-  if (stage !== "failed") return
-  await page.reload()
-  const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
-  await note.getByRole("button", { name: "Try again" }).click()
-  await apply(page, `Restore the backup into ${copy} again`)
+    return items.find((d) => d.name === copy)?.restored?.stage
+  }
+  const ended = async () => ["restored", "failed"].includes((await stageOf()) ?? "")
+  // The second try can fail as well: once the new database is ready, the operator sets up its
+  // backup storage, and a restore that starts at that moment times out.
+  for (let tries = 0; tries < 3; tries++) {
+    await expect.poll(ended, { timeout: 300_000 }).toBe(true)
+    if ((await stageOf()) === "restored") return
+    await page.reload()
+    const note = page.getByRole("note").filter({ hasText: "couldn't be restored" })
+    await note.getByRole("button", { name: "Try again" }).click()
+    await apply(page, `Restore the backup into ${copy} again`)
+    await expect.poll(stageOf, { timeout: 30_000 }).not.toBe("failed")
+  }
+  await expect.poll(stageOf, { timeout: 300_000 }).toBe("restored")
 }
 
 /** Confirms the plan dialog titled `title` with its last button, which names the change. A
