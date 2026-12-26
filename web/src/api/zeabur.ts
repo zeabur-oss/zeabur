@@ -2414,7 +2414,7 @@ export type Change =
        * With `owned`, for a workload: the objects to delete with it, from those the plan
        * offers. When left out, the offered objects Zeabur made for the service, but a
        * PersistentVolumeClaim, which holds data. An offered object left out stays, and the
-       * plan names it. For a MongoDB or an object store: the claims to delete with it, from
+       * plan names it. For a database or an object store: the claims to delete with it, from
        * those that only have the name of one of its data claims.
        * @nullable
        */
@@ -7929,8 +7929,8 @@ export type DatabaseBackupStanding = {
    */
   nextAt?: string | null
   /**
-   * The newest time its data can be restored to; absent when it cannot be restored, or that is
-   * not known.
+   * The newest time its data can be restored to: the end of its log when any time can, else the
+   * newest backup. Absent when it cannot be restored, or that is not known.
    * @nullable
    */
   restorableTo?: string | null

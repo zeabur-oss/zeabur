@@ -1,0 +1,47 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: shop
+  namespace: demo
+  uid: u-shop
+  resourceVersion: "2"
+spec:
+  replicas: 1
+  storage: {size: 10Gi}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: shop
+  namespace: demo
+  uid: u-set-shop
+  resourceVersion: "3"
+  ownerReferences:
+    - {apiVersion: k8s.mariadb.com/v1alpha1, kind: MariaDB, name: shop, uid: u-shop, controller: true}
+spec:
+  replicas: 1
+  serviceName: shop
+  selector: {matchLabels: {app: shop}}
+  template:
+    metadata: {labels: {app: shop}}
+    spec:
+      containers: [{name: database, image: example/database:1}]
+  volumeClaimTemplates:
+    - metadata: {name: storage}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: storage-shop-0, namespace: demo, resourceVersion: "4"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: storage-shop-1, namespace: demo, resourceVersion: "5"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}

@@ -1357,7 +1357,13 @@ mod tests {
             .to_bytes();
         assert_eq!(&bytes[..], b"tarball");
 
-        // A second download in the same second makes its own request.
+        // A second download in the same second makes its own request. The person needs no right to
+        // the schedules.
+        cluster.update(|s| {
+            for refused in [&mut s.forbidden_resources, &mut s.forbidden_in_namespaces] {
+                refused.insert("schedules.velero.io".to_owned());
+            }
+        });
         let request = axum::http::Request::get("/api/v1/cluster/backups/zeabur-1/download")
             .body(axum::body::Body::empty())
             .unwrap();

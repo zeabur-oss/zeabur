@@ -1,0 +1,9 @@
+description: "A MongoDBCommunity takes the data and log claims of its members and arbiters with it."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: delete
+        resource: {group: mongodbcommunity.mongodb.com, version: v1, resource: mongodbcommunity}
+        name: mongo
+        owned: true
