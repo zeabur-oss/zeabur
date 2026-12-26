@@ -18,18 +18,22 @@ async function replace(page: Page, name: string, word: string, text: string) {
   // It is read-only until the page knows that the person may change the object.
   await expect(editor(page, name)).toHaveAttribute("contenteditable", "true")
   await expect(editor(page, name)).toContainText(word)
-  await editor(page, name).evaluate((root, wanted) => {
-    root.focus()
-    const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    while (nodes.nextNode()) {
-      const node = nodes.currentNode
-      const start = node.textContent?.indexOf(wanted) ?? -1
-      if (start < 0) continue
-      getSelection()?.setBaseAndExtent(node, start, node, start + wanted.length)
-      return
-    }
-    throw new Error(`${wanted} is in no text of the editor`)
-  }, word)
+  // The editor can put its own selection back when it gets the focus.
+  const select = () =>
+    editor(page, name).evaluate(async (root, wanted) => {
+      root.focus()
+      const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode
+        const start = node.textContent?.indexOf(wanted) ?? -1
+        if (start < 0) continue
+        getSelection()?.setBaseAndExtent(node, start, node, start + wanted.length)
+        break
+      }
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      return getSelection()?.toString()
+    }, word)
+  await expect.poll(select).toBe(word)
   await page.keyboard.type(text)
   await page.keyboard.press("Escape")
   await expect(editor(page, name)).toContainText(text)
