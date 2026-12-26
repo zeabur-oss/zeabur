@@ -1,0 +1,11 @@
+description: "Removing both hosts deletes the original route with its UID and version."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: removeDomain
+        route: {kind: Ingress, name: shop}
+        hostname: first.example.test
+      - op: removeDomain
+        route: {kind: Ingress, name: shop}
+        hostname: shop.example.test

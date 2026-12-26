@@ -210,7 +210,7 @@ pub struct FileEntry {
     pub kind: FileEntryType,
     /// It is a symbolic link.
     pub link: bool,
-    /// Its size in bytes; absent for a folder, and in a Secret's volume.
+    /// Size in bytes for regular files outside Secret volumes. Links omit the size.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
     /// When it was last modified, in seconds since 1970.
@@ -296,9 +296,11 @@ fn classify(volume: Option<&Volume>) -> (FileMountKind, Option<String>, bool) {
             .iter()
             .find_map(|s| s.secret.as_ref().and_then(|s| named(&s.name)));
         let credentials = secret.is_some()
-            || sources
-                .iter()
-                .any(|s| s.service_account_token.is_some() || s.cluster_trust_bundle.is_some());
+            || sources.iter().any(|s| {
+                s.service_account_token.is_some()
+                    || s.cluster_trust_bundle.is_some()
+                    || s.pod_certificate.is_some()
+            });
         if credentials {
             return (FileMountKind::Secret, secret, true);
         }
@@ -547,6 +549,14 @@ impl Scope {
         )))
     }
 
+    /// Whether the container running the commands has the mount that holds this path.
+    #[must_use]
+    pub fn reaches(&self, path: &FilePath) -> bool {
+        self.reachable.as_ref().is_none_or(|reachable| {
+            mount_of(&self.mounts, path).is_some_and(|mount| reachable.contains(&mount.path))
+        })
+    }
+
     /// Parses `path` and refuses the kernel's paths and the ones the debug container does not
     /// reach.
     ///
@@ -563,18 +573,10 @@ impl Scope {
         if is_kernel(&path) {
             return Err(kernel());
         }
-        if let Some(reachable) = &self.reachable
-            && !reachable
-                .iter()
-                .filter_map(|p| FilePath::parse(p))
-                .any(|p| path.is_within(&p))
-        {
+        if !self.reaches(&path) {
             return Err(Box::new(refuse(
                 Kind::Conflict,
-                &format!(
-                    "{path} is in the image's own files, which the debug container does not \
-                     reach; only the volumes are."
-                ),
+                &format!("The debug container can't reach {path}."),
                 "imageUnreachable",
                 &[("path", path.as_str())],
             )));
@@ -743,8 +745,8 @@ pub async fn mark_files(target: Target<'_>, mounts: &mut [FileMount]) -> Result<
 /// The kubelet's own entries of a ConfigMap, Secret or projected volume start with this.
 const KUBELET_ENTRY: &str = "..";
 
-/// An entry as shown; the size of a Secret's file is left out.
-fn shown(entry: Entry, secret: bool) -> FileEntry {
+/// Only regular files outside Secret volumes show a size.
+fn shown(entry: Entry, mounts: &[FileMount], path: &FilePath) -> FileEntry {
     let kind = match (entry.kind, entry.target) {
         (EntryKind::Link, None) => FileEntryType::BrokenLink,
         (EntryKind::Directory, _) | (EntryKind::Link, Some(EntryKind::Directory)) => {
@@ -756,7 +758,7 @@ fn shown(entry: Entry, secret: bool) -> FileEntry {
         }
     };
     FileEntry {
-        size: (kind == FileEntryType::File && !secret).then_some(entry.size),
+        size: (entry.kind == EntryKind::File && !is_secret(mounts, path)).then_some(entry.size),
         link: entry.kind == EntryKind::Link,
         name: entry.name,
         kind,
@@ -785,7 +787,7 @@ pub fn file_matches(folder: &FilePath, found: Found, mounts: &[FileMount]) -> Fi
         .filter_map(|(path, entry)| {
             Some(FileMatch {
                 folder: path.parent()?.as_str().to_owned(),
-                entry: shown(entry, is_secret(mounts, &path)),
+                entry: shown(entry, mounts, &path),
             })
         })
         .collect();
@@ -815,13 +817,15 @@ pub fn file_list(folder: &FilePath, listing: Listing, mounts: &[FileMount]) -> F
             && m.path == folder.as_str()
     });
     let hidden = |name: &str| kubelets && name.starts_with(KUBELET_ENTRY);
-    let secret = is_secret(mounts, folder);
     let dropped = listing.entries.iter().filter(|e| hidden(&e.name)).count();
     let items = listing
         .entries
         .into_iter()
         .filter(|e| !hidden(&e.name))
-        .map(|e| shown(e, secret))
+        .filter_map(|entry| {
+            let path = folder.join(&entry.name)?;
+            Some(shown(entry, mounts, &path))
+        })
         .collect();
     FileList {
         path: folder.as_str().to_owned(),
@@ -888,6 +892,7 @@ mod tests {
                     {"name": "data", "mountPath": "/data"},
                     {"name": "config", "mountPath": "/config"},
                     {"name": "db", "mountPath": "/run/secrets/db"},
+                    {"name": "tls", "mountPath": "/tls"},
                     {"name": "token", "mountPath": "/var/run/secrets/kubernetes.io/serviceaccount", "readOnly": true},
                     {"name": "scratch", "mountPath": "/tmp"},
                     {"name": "data", "mountPath": "/logs", "subPath": "logs", "readOnly": true},
@@ -897,6 +902,9 @@ mod tests {
                     {"name": "data", "persistentVolumeClaim": {"claimName": "uploads"}},
                     {"name": "config", "configMap": {"name": "web-config"}},
                     {"name": "db", "secret": {"secretName": "db-credentials"}},
+                    {"name": "tls", "projected": {"sources": [{"podCertificate": {
+                        "signerName": "example.com/web", "keyType": "ED25519", "credentialBundlePath": "tls.pem"
+                    }}]}},
                     {"name": "token", "projected": {"sources": [{"serviceAccountToken": {"path": "token"}}]}},
                     {"name": "scratch", "emptyDir": {}},
                     {"name": "store", "csi": {"driver": "secrets-store.csi.k8s.io"}}
@@ -999,6 +1007,7 @@ mod tests {
             kind("/var/run/secrets/kubernetes.io/serviceaccount").0,
             FileMountKind::Secret
         );
+        assert!(is_secret(&mounts, &path("/tls/tls.pem")));
         assert_eq!(kind("/mnt/secrets-store").0, FileMountKind::Secret);
         assert_eq!(kind("/tmp"), (FileMountKind::EmptyDir, false, None));
         assert_eq!(

@@ -1,0 +1,13 @@
+description: "A partial spec edit keeps the replicas set earlier in the plan."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: scale
+        workload: {kind: Deployment, name: web}
+        replicas: 3
+      - op: edit
+        resource: {group: apps, version: v1, resource: deployments}
+        name: web
+        specOnly: true
+        yaml: '{"spec":{"minReadySeconds":10}}'

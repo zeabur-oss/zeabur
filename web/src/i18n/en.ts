@@ -1578,6 +1578,7 @@ export const en = {
     "Project developers have it, as does anyone with Kubernetes' view role in the namespace. Viewers read no logs.",
   "logs.historyProxyHint":
     "Zeabur OSS reads the log store through the Kubernetes API as you. Anyone allowed to do that can read every project's logs, so usually only administrators have that permission.",
+  "logs.proxyRejected": "Zeabur Proxy rejected the query",
   "logs.historyUnavailable": "The log store didn't respond",
   "logs.source": "Show",
   "logs.source.app": "Application",
@@ -2927,7 +2928,8 @@ export const en = {
     `Also deletes what was made for ${owner}: ${names}.`,
   "warn.staysShared": (object: string, names: string) =>
     `${object} stays: it is also used by ${names}.`,
-  "warn.staysRoute": (object: string) => `${object} stays: it also leads to a Service that stays.`,
+  "warn.staysRoute": (object: string) =>
+    `${object} stays because it also sends traffic to another backend that stays.`,
   "warn.staysControlled": (object: string, owner: string) =>
     `${object} stays: it belongs to ${owner}.`,
   "warn.staysManaged": (object: string, tool: string) => `${object} stays: ${tool} manages it.`,
@@ -5833,6 +5835,23 @@ export const en = {
     `${p.name} was deleted in the meantime, and a new one has its name.`,
   "sentence.problem.delete.fix.replaced": () =>
     "Close this and check the new one before you delete it.",
+  "sentence.problem.summary.basicAuth.nameTaken": (p: P) =>
+    `${p.kind} ${p.name} already exists and doesn't belong to this Ingress.`,
+  "sentence.problem.basicAuth.fix.nameTaken": () =>
+    "Use a different Ingress or free up that name first.",
+  "sentence.problem.summary.certificate.nameTaken": (p: P) =>
+    `Secret ${p.name} already serves another hostname.`,
+  "sentence.problem.certificate.fix.nameTaken": (p: P) =>
+    `Use a separate Ingress for ${p.hostname}.`,
+  "sentence.problem.summary.maintenance.backend": (p: P) =>
+    `Can't identify the maintenance Service and port for ${p.hostname}.`,
+  "sentence.problem.maintenance.fix.backend": () =>
+    "Deploy the Error pages template again, then turn maintenance off. You can also edit the HTTPRoute with kubectl.",
+  "sentence.problem.summary.publicPort.mismatch": (p: P) =>
+    `Service ${p.service} doesn't select any replicas of ${p.name}.`,
+  "sentence.problem.summary.servers.mismatch": () => "Can't apply this exact server choice.",
+  "sentence.problem.servers.fix.mismatch": () =>
+    "Choose servers by name and select “Wait for one”.",
   "sentence.problem.summary.publicPort.alreadyPublic": (p: P) =>
     `A Service named ${p.name} already exists.`,
   "sentence.problem.publicPort.fix.alreadyPublic": () =>
@@ -5902,6 +5921,8 @@ export const en = {
     `${p.name ?? "This name"} is reserved for Kubernetes or Zeabur OSS.`,
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
+  "sentence.problem.summary.ownedUnsupported": () =>
+    "Only workloads, databases and object stores support “owned”. Leave it out to delete this object.",
   "sentence.problem.summary.refused": () => "This change wasn't sent to the cluster.",
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,
@@ -7106,7 +7127,7 @@ export const en = {
   "files.saved": (name: string) => `Saved ${name}`,
   "files.unsaved": (name: string) => `${name} hasn't been saved`,
   "files.leaveBody": "If you leave, you'll lose your changes.",
-  "files.outOfReach": "Couldn't read these files",
+  "files.outOfReach": "Can't open this folder here",
   "files.uploadsOver": "Upload finished",
   "files.uploadsDone": (n: number, folder: string) =>
     n === 1 ? `1 file uploaded to ${folder}` : `${n} files uploaded to ${folder}`,
@@ -7133,7 +7154,7 @@ export const en = {
   "files.keyElsewhere": (name: string) =>
     `This file can't be edited here. Open ${name} to view all its contents.`,
   "files.viaDebug": (name: string) =>
-    `The image has no tar, so only its mounted files can be browsed, through debug container ${name}.`,
+    `The image has no tar. Only files mounted in the debug container ${name} are available.`,
   "files.note.claim": (name: string) => `On disk ${name}, kept when the replica is replaced`,
   "files.note.configMap": (name: string) => `From config file ${name}, shared by all replicas`,
   "files.note.secret": (name: string) => `From secret ${name}, shared by all replicas`,
@@ -7169,9 +7190,8 @@ export const en = {
   "bucketFiles.refusedWhat": (bucket: string) => `Browsing the files in ${bucket}`,
   "sentence.files.kernel": () => "/proc, /sys and /dev are kernel interfaces, not ordinary files.",
   "sentence.files.kernel.fix": () => "Read them in the terminal.",
-  "sentence.files.imageUnreachable": (p: P) =>
-    `${p.path} is in the image's own files, which the debug container doesn't reach.`,
-  "sentence.files.imageUnreachable.fix": () => "Only mounted files can be read through it.",
+  "sentence.files.imageUnreachable": (p: P) => `The debug container can't reach ${p.path}.`,
+  "sentence.files.imageUnreachable.fix": () => "Choose a folder mounted in the debug container.",
   "sentence.files.secret": (p: P) => `This file is mounted from the secret ${p.secret}.`,
   "sentence.files.secret.fix": () => "Read its value in the secret's editor, after revealing it.",
   "sentence.files.configMapReadOnly": (p: P) => `These files come from config file ${p.object}.`,

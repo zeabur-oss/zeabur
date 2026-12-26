@@ -29,14 +29,18 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference}
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
+use zeabur_model::Message;
 use zeabur_model::adapters::traefik::{self, MIDDLEWARES_ANNOTATION};
 use zeabur_model::http_route::{FilterType, HttpRoute};
 
-use crate::change::{BasicAuthUser, Change, ObjectName, RouteKind, RouteRef, Target, Warning};
+use crate::change::{
+    BasicAuthUser, Change, DataEdit, DataKind, ObjectName, RouteKind, RouteRef, Target, Warning,
+};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::json::{add, list_at, meta_of, pointer, read_at, remove, replace, test};
 use crate::objects::{Middleware, MiddlewareSpec};
+use crate::owned::made_for;
 use crate::plan::{
     ErrorKind, PlanError, Planner, Working, error, http_route_target, ingress_target, to_json,
 };
@@ -116,6 +120,38 @@ pub fn policy_read(change: &Change) -> Option<(ResourceRef, String)> {
     reason = "the planner's change kinds are split across modules by area"
 )]
 impl Planner<'_> {
+    fn auth_users(
+        &mut self,
+        name: &str,
+        owner: Option<&OwnerReference>,
+        exists: bool,
+        users: String,
+    ) -> Result<(), PlanError> {
+        if exists {
+            return self.data(
+                DataKind::Secret,
+                name,
+                &[DataEdit {
+                    op: "set".to_owned(),
+                    key: "users".to_owned(),
+                    value: Some(users),
+                }],
+            );
+        }
+        self.created(
+            Target::of::<Secret>(name),
+            &Secret {
+                metadata: self.owned_metadata(name, owner),
+                type_: Some("Opaque".to_owned()),
+                data: Some(BTreeMap::from([(
+                    "users".to_owned(),
+                    ByteString(users.into_bytes()),
+                )])),
+                ..Secret::default()
+            },
+        )
+    }
+
     pub(crate) fn redirect(
         &mut self,
         route: &RouteRef,
@@ -185,7 +221,10 @@ impl Planner<'_> {
         let name = traefik::basic_auth_name(ingress);
         let listed = traefik::middlewares(&meta).contains(&name);
         let middleware = self.fetched_middleware(&name);
-        let secret = self.input.snapshot.secret(&name).map(to_json).transpose()?;
+        let secret = self.input.snapshot.secret(&name);
+        if let Some(object) = &middleware {
+            check_auth_owner(&meta_of(object)?, &meta, "Middleware", &name)?;
+        }
         let Some(user) = user else {
             if !listed && middleware.is_none() && secret.is_none() {
                 return Err(error(
@@ -208,31 +247,18 @@ impl Planner<'_> {
                     version: "v1".to_owned(),
                     resource: "secrets".to_owned(),
                 };
+                let target = self.deletable_object(&secrets, &name)?;
+                check_auth_owner(&meta_of(&target)?, &meta, "Secret", &name)?;
                 self.delete(&secrets, &name, None)?;
             }
             return Ok(());
         };
-        let line = htpasswd(user, &salt(self.input.now, ingress, &user.username))?;
-        let data = BTreeMap::from([(
-            "users".to_owned(),
-            ByteString(format!("{line}\n").into_bytes()),
-        )]);
-        let owner = owner_of(&meta);
         if let Some(secret) = secret {
-            let index = self.working(Target::of::<Secret>(&name), secret);
-            self.patch(index, vec![add("/data", to_json(&data)?)])?;
-        } else {
-            let metadata = self.owned_metadata(&name, owner.as_ref());
-            self.created(
-                Target::of::<Secret>(&name),
-                &Secret {
-                    metadata,
-                    type_: Some("Opaque".to_owned()),
-                    data: Some(data),
-                    ..Secret::default()
-                },
-            )?;
+            check_auth_owner(&secret.metadata, &meta, "Secret", &name)?;
         }
+        let owner = owner_of(&meta);
+        let line = htpasswd(user, &salt(self.input.now, ingress, &user.username))?;
+        self.auth_users(&name, owner.as_ref(), secret.is_some(), format!("{line}\n"))?;
         if middleware.is_none() {
             self.created_middleware(
                 &name,
@@ -746,6 +772,26 @@ pub(crate) fn redirect_rule(route: &HttpRoute) -> Option<usize> {
                 .flatten()
                 .any(|f| f.r#type == FilterType::RequestRedirect)
     })
+}
+
+fn check_auth_owner(
+    object: &ObjectMeta,
+    ingress: &ObjectMeta,
+    kind: &str,
+    name: &str,
+) -> Result<(), PlanError> {
+    if made_for(object, ingress.uid.as_deref(), None) {
+        return Ok(());
+    }
+    Err(crate::plan::refusal(
+        ErrorKind::Conflict,
+        "auth_name_taken",
+        format!("{kind} {name} already exists and doesn't belong to this Ingress."),
+        Message::new("problem.summary.basicAuth.nameTaken")
+            .with("kind", kind)
+            .with("name", name),
+        Message::new("problem.basicAuth.fix.nameTaken"),
+    ))
 }
 
 /// An owner reference to the Ingress, so the garbage collector deletes what it owns with it.

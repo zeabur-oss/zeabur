@@ -1,0 +1,9 @@
+description: "The review shows the moved mount when another mount uses the same volume."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: editMount
+        workload: {kind: Deployment, name: web}
+        mountPath: /output
+        newMountPath: /archive

@@ -8,6 +8,22 @@ export type BuildStep = Schemas.BuildStep
 export type BuildPhase = Schemas.BuildPhase
 export type PhaseState = Schemas.PhaseState
 
+/** The registry and repository, without the tag or digest. */
+export function registryPath(image: string) {
+  let name = image.trim()
+  const at = name.indexOf("@")
+  if (at >= 0) name = name.slice(0, at)
+  const slash = name.lastIndexOf("/")
+  const colon = name.lastIndexOf(":")
+  if (colon > slash) name = name.slice(0, colon)
+  const [first = "", ...rest] = name.split("/")
+  const host = first.toLowerCase()
+  if (rest.length && (host.includes(".") || host.includes(":") || host === "localhost")) {
+    return { registry: host === "index.docker.io" ? "docker.io" : host, path: rest.join("/") }
+  }
+  return { registry: "docker.io", path: name }
+}
+
 export const digestOf = (image: string) => image.match(/@(sha256:[0-9a-f]{64})$/)?.[1]
 export const tagOf = (image: string) => {
   const name = image.split("@")[0] ?? image

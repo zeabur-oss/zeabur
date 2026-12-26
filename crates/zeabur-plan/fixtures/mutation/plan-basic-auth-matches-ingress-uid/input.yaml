@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: shop
+  namespace: demo
+  uid: 7d1f5c2a-0000-4000-8000-000000000001
+  resourceVersion: "9"
+spec:
+  rules: [{host: shop.example.test}]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shop-basic-auth
+  namespace: demo
+  resourceVersion: "11"
+  ownerReferences:
+    - {apiVersion: networking.k8s.io/v1, kind: Ingress, name: shop, uid: older-uid}
+type: Opaque

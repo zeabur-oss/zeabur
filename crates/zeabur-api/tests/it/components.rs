@@ -2031,6 +2031,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reviewed_removal_never_deletes_another_object_of_the_same_name() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", &catalog_version()).await;
+        chart_installed(&cluster);
+        call(&app, "apply", "install", &catalog_version()).await;
+        let (_, plan) = call(&app, "plan", "remove", "").await;
+        let id = plan["next"].as_str().unwrap();
+        let step = reviewed(&plan, id);
+        let deleted = &step["writes"][0];
+        assert_eq!(deleted["op"], "delete", "{plan}");
+        cluster.update(|s| {
+            let again = (s.dynamic.iter_mut())
+                .find(|o| o.metadata.name.as_deref() == deleted["name"].as_str())
+                .unwrap();
+            again.metadata.uid = Some("made-again".to_owned());
+        });
+        let before = written_kinds(&cluster);
+
+        let request = json!({"action": "remove"});
+        let (status, problem) =
+            apply_step(&app, "cert-manager", &catalog_version(), &request, &step).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "problem.summary.replaced");
+        assert_eq!(written_kinds(&cluster), before);
+    }
+
+    #[tokio::test]
     async fn an_apply_of_an_older_catalog_release_is_refused() {
         let cluster = cluster();
         let (status, problem) = call(&app(&cluster, false), "apply", "install", "0.5.2").await;

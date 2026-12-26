@@ -1,0 +1,19 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: web, namespace: demo, uid: web-uid, resourceVersion: "9"}
+spec:
+  rules:
+    - host: a-b.example.test
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: {name: other, namespace: demo}
+spec:
+  tls:
+    - hosts: [a.b.example.test]
+      secretName: web-a-b-example-test-cert
+---
+apiVersion: v1
+kind: Secret
+metadata: {name: web-a-b-example-test-cert, namespace: demo, resourceVersion: "3"}
+type: kubernetes.io/tls

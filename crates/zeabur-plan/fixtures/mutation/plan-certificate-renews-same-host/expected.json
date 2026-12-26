@@ -1,0 +1,6 @@
+{
+  "objects": [
+    {"target": {"kind": "Ingress", "name": "web"}},
+    {"target": {"kind": "Secret", "name": "web-a-b-example-test-cert"}, "write": {"type": "patch"}}
+  ]
+}

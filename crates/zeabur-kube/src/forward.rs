@@ -10,7 +10,7 @@ use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_core::problem::Denied;
 
 use crate::objects::ResourceRef;
-use crate::port::{Cluster, ClusterError, ClusterExt as _};
+use crate::port::{Cluster, ClusterError};
 
 /// A port of a pod, which a port-forward connects to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,27 +99,31 @@ pub async fn ready_pod(
     } else {
         NoPod::NotTcp(port)
     })?;
-    let slices: Vec<EndpointSlice> = cluster.list(Some(namespace)).await.map_err(NoPod::Slices)?;
+    let slices = cluster
+        .list_raw_labelled(
+            &ResourceRef::of::<EndpointSlice>(),
+            Some(namespace),
+            "kubernetes.io/service-name",
+            name,
+        )
+        .await
+        .and_then(|list| list.typed::<EndpointSlice>())
+        .map_err(NoPod::Slices)?;
     slices
         .into_iter()
-        .filter(|slice| {
-            slice
-                .metadata
-                .labels
-                .as_ref()
-                .and_then(|l| l.get("kubernetes.io/service-name"))
-                .is_some_and(|n| n == name)
-        })
         .find_map(|slice| {
             let target = slice
                 .ports
                 .unwrap_or_default()
                 .into_iter()
-                .find(|p| p.name == entry.name)
+                .find(|p| {
+                    p.name.as_deref().unwrap_or_default()
+                        == entry.name.as_deref().unwrap_or_default()
+                })
                 .and_then(|p| p.port)
                 .or(match entry.target_port {
                     Some(IntOrString::Int(port)) => Some(port),
-                    _ => None,
+                    Some(IntOrString::String(_)) | None => None,
                 })
                 .and_then(|p| u16::try_from(p).ok())?;
             let pod = slice

@@ -1,0 +1,7 @@
+{
+  "objects": [{"changes": [
+    {"path": "spec.template.spec.containers[name=app].env[name=MODE].name", "after": "MODE"},
+    {"path": "spec.template.spec.containers[name=app].env[name=MODE].value", "after": "debug"},
+    {"path": "spec.template.spec.containers[name=app].image", "before": "web:3", "after": "web:4"}
+  ]}]
+}

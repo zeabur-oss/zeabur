@@ -394,7 +394,7 @@ mod tests {
 
     fn run(scale: usize) -> Run {
         let server = serve(routes(scale));
-        let endpoint = ClusterEndpoint::new(server.uri.clone(), None);
+        let endpoint = ClusterEndpoint::from_config(kube::Config::new(server.uri.clone()));
         let token = UserToken::new(SecretString::from("cost-run")).unwrap();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
