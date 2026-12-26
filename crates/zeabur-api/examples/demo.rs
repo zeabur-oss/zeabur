@@ -4140,7 +4140,8 @@ fn rke2(s: &mut State) {
     }
 }
 
-/// CrowdSec beside Traefik, with what its `cscli` answers: seven addresses blocked.
+/// CrowdSec beside Traefik, with what its `cscli` answers: seven addresses blocked, five of them
+/// after attacks on the shop and its API, and an attack on the shop that it only recorded.
 fn crowdsec(s: &mut State) {
     let namespace = "crowdsec";
     s.dynamic.push(component_workload(
@@ -4253,6 +4254,33 @@ fn crowdsec(s: &mut State) {
         })
     })
     .collect();
+    let on = |mut alert: Value, host: &str| {
+        let events = json!([{"meta": [{"key": "target_fqdn", "value": host}]}]);
+        if let Some(fields) = alert.as_object_mut() {
+            fields.insert("events".to_owned(), events);
+        }
+        alert
+    };
+    let targets = [
+        "shop.example.com",
+        "shop.example.com",
+        "api.shop.example.com",
+        "shop.example.com",
+        "api.shop.example.com",
+    ];
+    let mut attacks: Vec<Value> = alerts
+        .iter()
+        .zip(targets)
+        .map(|(alert, host)| on(alert.clone(), host))
+        .collect();
+    attacks.push(on(
+        json!({
+            "scenario": "crowdsecurity/http-crawl-non_statics",
+            "source": {"scope": "Ip", "value": "198.51.100.42", "cn": "JP"},
+            "created_at": (now - SignedDuration::from_hours(30)).to_string(), "decisions": null
+        }),
+        "shop.example.com",
+    ));
     let lapi = "crowdsec/crowdsec-lapi-0";
     let agent = "crowdsec/crowdsec-agent-0 cscli metrics show acquisition -o json";
     let answers = [
@@ -4264,6 +4292,10 @@ fn crowdsec(s: &mut State) {
         (
             format!("{lapi} cscli alerts list --limit 20 -o json"),
             json!(alerts),
+        ),
+        (
+            format!("{lapi} timeout -s KILL 20 cscli alerts list --since 7d --limit 100 -o json"),
+            json!(attacks),
         ),
         (
             format!("{lapi} cscli bouncers list -o json"),

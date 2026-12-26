@@ -11,6 +11,7 @@
 mod account;
 mod api;
 mod api_tokens;
+mod attacks;
 mod autoscalers;
 mod backups;
 mod bucket_files;

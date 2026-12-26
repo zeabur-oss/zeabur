@@ -2443,6 +2443,43 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/attacks":
+    get:
+      tags:
+      - projects
+      summary: |-
+        The attacks that CrowdSec saw on the project's hosts in the last 7 days, from its newest 100 in
+        the cluster. `404` when CrowdSec is not installed, `403` when the person may not run a command
+        in its Pod, `409` when CrowdSec did not give a whole answer.
+      operationId: getProjectAttacks
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectAttacks"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/backups":
     get:
       tags:
@@ -8439,6 +8476,29 @@ components:
           items:
             $ref: "#/components/schemas/Applied"
           description: The objects, in the order written.
+    AttackedHost:
+      type: object
+      description: The attacks on one host.
+      required:
+      - host
+      - blocked
+      - recorded
+      - latest
+      properties:
+        blocked:
+          type: integer
+          description: How many addresses attacked it and were blocked.
+          minimum: 0
+        host:
+          type: string
+          description: The host, as the project's route has it.
+        latest:
+          $ref: "#/components/schemas/LatestAttack"
+          description: The newest attack.
+        recorded:
+          type: integer
+          description: "How many other addresses attacked it: CrowdSec only recorded them."
+          minimum: 0
     Attribution:
       type: object
       description: The resolved ownership of one resource.
@@ -18200,6 +18260,20 @@ components:
             type: string
           propertyNames:
             type: string
+    LatestAttack:
+      type: object
+      description: The newest attack on a host.
+      required:
+      - scenario
+      - at
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When CrowdSec reported it.
+        scenario:
+          type: string
+          description: The scenario it matched (`crowdsecurity/http-probing`).
     LeaderLease:
       type: object
       description: A component's leader lease in `kube-system`.
@@ -23779,6 +23853,29 @@ components:
           - $ref: "#/components/schemas/AccountRole"
             description: Your role; absent when your rights there could not be read.
           - type: "null"
+    ProjectAttacks:
+      type: object
+      description: The attacks of the last 7 days on a project's hosts.
+      required:
+      - id
+      - hosts
+      properties:
+        hosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttackedHost"
+          description: The hosts that were attacked, by name.
+        id:
+          type: string
+          description: "`projects/{project}/attacks`."
+        since:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: >-
+            When the oldest attack read was, when there are more in the 7 days than were
+            read.
     ProjectBackups:
       type: object
       description: A project's backups across providers.
