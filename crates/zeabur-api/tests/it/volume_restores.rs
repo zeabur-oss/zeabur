@@ -234,11 +234,6 @@ mod tests {
 
     /// The Secret that stopping the backups left, with `region` in base64.
     fn keep_secret(cluster: &MemoryCluster, region: &str) {
-        keep_secret_with(cluster, "AWS_DEFAULT_REGION", region);
-    }
-
-    /// The Secret that stopping the backups left, with `value` in base64 at `key`.
-    fn keep_secret_with(cluster: &MemoryCluster, key: &str, value: &str) {
         cluster.update(|s| {
             let secret = json!({"metadata": {"name": "data-backup", "namespace": "shop"}});
             let secrets = &mut s.objects.get_mut("shop").unwrap().secrets;
@@ -246,37 +241,39 @@ mod tests {
                 secret: serde_json::from_value(secret).unwrap(),
                 key_count: 1,
             });
-            let values = [(key.to_owned(), value.into())];
+            let region = [("AWS_DEFAULT_REGION".to_owned(), region.into())];
             s.secret_values
-                .insert("shop/data-backup".to_owned(), values.into());
+                .insert("shop/data-backup".to_owned(), region.into());
         });
     }
 
-    /// The backups moved and stopped before the first one in the new repository: the Secret has the
-    /// keys of the new one.
+    /// The backups moved and stopped before the first one in the new repository. The keys that are
+    /// left are those of the new one.
     #[tokio::test]
-    async fn without_a_schedule_only_the_backups_the_kept_keys_are_for_can_be_restored() {
+    async fn without_a_schedule_only_the_backups_where_they_last_went_can_be_restored() {
         let form = |id: &str| json!({"snapshot": id, "into": {"type": "newClaim", "name": "copy"}});
+        let at =
+            |id: &str, date: &str, repository: &str| snapshot(id, date, repository, "/data/data");
         let cluster = k8up(vec![
-            snapshot(
+            at(
                 "aaaaaaaa1111",
                 "2026-10-24T03:00:00Z",
                 "s3:https://first.test/backups",
-                "/data/data",
             ),
-            snapshot(
+            at(
                 "bbbbbbbb2222",
                 "2026-10-01T03:00:00Z",
                 "s3:https://second.test/backups",
-                "/data/data",
             ),
         ]);
-        // s3:https://second.test/backups
-        keep_secret_with(
-            &cluster,
-            "RESTIC_REPOSITORY",
-            "czM6aHR0cHM6Ly9zZWNvbmQudGVzdC9iYWNrdXBz",
-        );
+        keep_secret(&cluster, "eu");
+        cluster.update(|s| {
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            claims[0].metadata.annotations = Some(BTreeMap::from([(
+                "zeabur.com/backup-repository".to_owned(),
+                "s3:https://second.test/backups".to_owned(),
+            )]));
+        });
         let url = "/api/v1/projects/shop/volumes/data/restores";
         let (_, body) = send(&app(&cluster), "GET", url, None).await;
         assert_eq!(body["snapshots"][0]["elsewhere"], true, "{body}");

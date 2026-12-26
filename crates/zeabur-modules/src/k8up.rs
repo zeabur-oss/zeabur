@@ -124,6 +124,10 @@ pub const RESTORES: Read = Read {
 /// of the claim's backups.
 pub const VOLUME_LABEL: &str = "zeabur.com/backup-volume";
 
+/// The annotation that names, on a claim, the repository that its backups were last set up to go
+/// to, as restic names it. Its keys are still there when the `Schedule` is not.
+pub const REPOSITORY_ANNOTATION: &str = "zeabur.com/backup-repository";
+
 /// The annotation that selects a claim (`"true"`).
 pub const BACKUP_ANNOTATION: &str = "k8up.io/backup";
 
@@ -567,9 +571,8 @@ fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
 #[serde(rename_all = "camelCase")]
 #[schema(as = VolumeSnapshot)]
 pub struct SnapshotView {
-    /// `repository` is not where the claim's backups go now. Without a schedule: not the one its
-    /// keys Secret is for, or not that of the newest backup when the Secret does not say. It
-    /// cannot be restored yet.
+    /// `repository` is not where the claim's backups go now or, without a schedule, where they
+    /// were last set up to go. It cannot be restored yet.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub elsewhere: bool,
     /// restic's ID.
@@ -693,7 +696,9 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
 }
 
 /// The snapshots of `claim` in every repository, newest first, each with whether it is in the one
-/// of `schedule` or, without one, of the newest.
+/// of `schedule`. Without a schedule it is the one `noted` on the claim
+/// ([`REPOSITORY_ANNOTATION`]), or the newest snapshot's. The newest one is not there when the
+/// backups moved and stopped before the first one in the new repository.
 ///
 /// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
 /// does not read is named.
@@ -704,13 +709,16 @@ fn position_of(schedules: &[K8upSchedule], claim: &str) -> Option<usize> {
 pub fn snapshots(
     objects: &[DynamicObject],
     schedule: Option<&K8upSchedule>,
+    noted: Option<&str>,
     claim: &str,
 ) -> Listed<SnapshotView, NotReadable> {
     let (read, unread) = each::<Snapshot>(objects).partial();
     let kept_at = schedule.map_or_else(
         || {
-            let newest = taken_of(&read, claim).max_by_key(|o| o.spec.date.0);
-            newest.map(|o| o.spec.repository.clone())
+            noted.map(str::to_owned).or_else(|| {
+                let newest = taken_of(&read, claim).max_by_key(|o| o.spec.date.0);
+                newest.map(|o| o.spec.repository.clone())
+            })
         },
         destination,
     );
@@ -1631,6 +1639,7 @@ mod tests {
                 snapshot("earlier", "s3:https://other/b", json!(["/data/uploads"])),
             ],
             Some(&schedule),
+            None,
             "uploads",
         )
         .partial();

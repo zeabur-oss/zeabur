@@ -16192,8 +16192,8 @@ export type VolumeRestore = {
  */
 export type VolumeSnapshot = {
   /**
-   * `repository` is not where the claim's backups go now or, without a schedule, where the
-   * newest one is. It cannot be restored yet.
+   * `repository` is not where the claim's backups go now or, without a schedule, where they
+   * were last set up to go. It cannot be restored yet.
    */
   elsewhere?: boolean
   /** restic's ID. */
@@ -21063,8 +21063,9 @@ export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => 
 /**
  * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
 a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
-claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. A `PodConfig` that
-earlier backups left is edited, for root too: a restore without a schedule runs as it says.
+claim labelled and annotated for K8up and with its repository, and the `Schedule`
+`<claim>-backup`. A `PodConfig` that earlier backups left is edited, for root too: a restore
+without a schedule runs as it says.
 Nothing is written.
  */
 export const planVolumeBackups = async (

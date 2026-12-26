@@ -32,7 +32,7 @@ use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
     Retention, S3, Schedule, ScheduleBackup, ScheduleSpec,
 };
-use zeabur_modules::k8up::{self, BACKUP_ANNOTATION, VOLUME_LABEL};
+use zeabur_modules::k8up::{self, BACKUP_ANNOTATION, REPOSITORY_ANNOTATION, VOLUME_LABEL};
 use zeabur_modules::try_parsed;
 use zeabur_plan::{
     Change, CopyS3KeysChange, DataEdit, DataKind, Draft, LabelVolumeChange, Random, RandomEncoding,
@@ -51,8 +51,6 @@ const ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
 const SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
 /// The region, which restic reads from the job's variables.
 pub(super) const REGION: &str = "AWS_DEFAULT_REGION";
-/// The repository that the keys are for, as restic names it.
-pub(super) const REPOSITORY: &str = "RESTIC_REPOSITORY";
 
 /// The longest label value, which the claim's name is.
 const LABEL_VALUE_MAX: usize = 63;
@@ -231,17 +229,11 @@ async fn has_password(cluster: &dyn Cluster, project: &str, name: &str) -> Resul
     }
 }
 
-/// The Secret `name` with the bucket's keys, the repository `place` they are for, its password and
-/// the region: a
+/// The Secret `name` with the bucket's keys, the repository's password and the region: a
 /// `create` with typed keys, or an edit of them when earlier backups left the Secret; a
 /// `copyS3Keys` with a destination's. The apply makes the password, and keeps the one of earlier
 /// backups, which opens them.
-fn keys_secret(
-    name: &str,
-    form: &VolumeBackupForm,
-    place: String,
-    kept: bool,
-) -> Result<Change, ApiError> {
+fn keys_secret(name: &str, form: &VolumeBackupForm, kept: bool) -> Result<Change, ApiError> {
     let generate = BTreeMap::from([(
         PASSWORD.to_owned(),
         Random {
@@ -249,7 +241,7 @@ fn keys_secret(
             encoding: RandomEncoding::Base64url,
         },
     )]);
-    let mut values = BTreeMap::from([(REPOSITORY.to_owned(), place)]);
+    let mut values = BTreeMap::new();
     let region = form.region.trim();
     if !region.is_empty() {
         values.insert(REGION.to_owned(), region.to_owned());
@@ -445,8 +437,22 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
     )
 }
 
-/// Whether earlier backups left `claim` labelled and annotated for K8up.
-async fn selected(cluster: &dyn Cluster, project: &str, claim: &str) -> Result<bool, ApiError> {
+/// The annotations of a claim whose backups go to `repository`.
+fn annotated(repository: String) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (BACKUP_ANNOTATION.to_owned(), "true".to_owned()),
+        (REPOSITORY_ANNOTATION.to_owned(), repository),
+    ])
+}
+
+/// Whether earlier backups left `claim` with these `labels` and `annotations`.
+async fn selected(
+    cluster: &dyn Cluster,
+    project: &str,
+    claim: &str,
+    labels: &BTreeMap<String, String>,
+    annotations: &BTreeMap<String, String>,
+) -> Result<bool, ApiError> {
     let found = cluster
         .find::<PersistentVolumeClaim>(Some(project), claim)
         .await
@@ -454,19 +460,19 @@ async fn selected(cluster: &dyn Cluster, project: &str, claim: &str) -> Result<b
             let read = get_read("", "persistentvolumeclaims", Some(project), claim);
             read_problem(e, &format!("claim {claim}"), read)
         })?;
-    let has = |map: Option<&BTreeMap<String, String>>, key: &str, value: &str| {
-        map.and_then(|m| m.get(key)).map(String::as_str) == Some(value)
+    let has = |map: Option<&BTreeMap<String, String>>, all: &BTreeMap<String, String>| {
+        map.is_some_and(|m| all.iter().all(|(key, value)| m.get(key) == Some(value)))
     };
     Ok(found.is_some_and(|c| {
-        has(c.metadata.labels.as_ref(), VOLUME_LABEL, claim)
-            && has(c.metadata.annotations.as_ref(), BACKUP_ANNOTATION, "true")
+        has(c.metadata.labels.as_ref(), labels) && has(c.metadata.annotations.as_ref(), annotations)
     }))
 }
 
 /// The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
 /// a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
-/// claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. A `PodConfig` that
-/// earlier backups left is edited, for root too: a restore without a schedule runs as it says.
+/// claim labelled and annotated for K8up and with its repository, and the `Schedule`
+/// `<claim>-backup`. A `PodConfig` that earlier backups left is edited, for root too: a restore
+/// without a schedule runs as it says.
 /// Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/plan", tag = "projects",
     operation_id = "planVolumeBackups",
@@ -482,8 +488,7 @@ pub(crate) async fn draft(
     check(&claim, &form)?;
     let name = k8up::schedule_name(&claim);
     let kept = has_password(cluster.as_ref(), &project, &name).await?;
-    let place = k8up::s3_repository(form.endpoint.trim(), &repository(&form, &project, &claim));
-    let mut changes = vec![keys_secret(&name, &form, place, kept)?];
+    let mut changes = vec![keys_secret(&name, &form, kept)?];
     let left = pod_config(cluster.as_ref(), &project, &name).await?;
     let mut pods = match form.run_as {
         BackupUser::User {
@@ -497,11 +502,14 @@ pub(crate) async fn draft(
         pods.metadata.labels = Some(made_for(&claim));
         changes.extend(write_object(pods, left.as_ref())?);
     }
-    if !selected(cluster.as_ref(), &project, &claim).await? {
+    let labels = made_for(&claim);
+    let place = k8up::s3_repository(form.endpoint.trim(), &repository(&form, &project, &claim));
+    let annotations = annotated(place);
+    if !selected(cluster.as_ref(), &project, &claim, &labels, &annotations).await? {
         changes.push(Change::LabelVolume(LabelVolumeChange {
             claim: claim.clone(),
-            labels: made_for(&claim),
-            annotations: BTreeMap::from([(BACKUP_ANNOTATION.to_owned(), "true".to_owned())]),
+            labels,
+            annotations,
         }));
     }
     let mut schedule = schedule(&name, &project, &claim, &form);

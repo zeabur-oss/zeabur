@@ -64,7 +64,8 @@ mod tests {
         let metadata = if labelled {
             json!({"name": "data", "namespace": "shop",
                    "labels": {"zeabur.com/backup-volume": "data"},
-                   "annotations": {"k8up.io/backup": "true"}})
+                   "annotations": {"k8up.io/backup": "true",
+                                   "zeabur.com/backup-repository": "s3:https://s3.test/backups/shop/data"}})
         } else {
             json!({"name": "data", "namespace": "shop"})
         };
@@ -159,7 +160,8 @@ mod tests {
             body["changes"].as_array().unwrap().contains(&json!({
                 "op": "labelVolume", "claim": "data",
                 "labels": {"zeabur.com/backup-volume": "data"},
-                "annotations": {"k8up.io/backup": "true"}
+                "annotations": {"k8up.io/backup": "true",
+                                "zeabur.com/backup-repository": "s3:https://s3.test/backups/shop/data"}
             })),
             "{body}"
         );
@@ -217,11 +219,6 @@ mod tests {
         assert_eq!(copy["accessKeyId"], "AWS_ACCESS_KEY_ID");
         assert_eq!(
             copy["object"]["stringData"]["AWS_DEFAULT_REGION"], "eu",
-            "{body}"
-        );
-        assert_eq!(
-            copy["object"]["stringData"]["RESTIC_REPOSITORY"],
-            "s3:https://s3.test/backups/shop/data",
             "{body}"
         );
         assert_eq!(copy["object"]["stringData"].get("AWS_ACCESS_KEY_ID"), None);

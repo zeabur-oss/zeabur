@@ -27,12 +27,14 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
 use zeabur_model::{LocalObjectRef, WorkloadRef, readiness};
 use zeabur_modules::NotReadable;
-use zeabur_modules::k8up::{self, JobSettings, RestoreInto, RestoreView, SnapshotView};
+use zeabur_modules::k8up::{
+    self, JobSettings, REPOSITORY_ANNOTATION, RestoreInto, RestoreView, SnapshotView,
+};
 use zeabur_plan::{Change, Draft};
 
 use super::backups::read_all;
 use super::database_changes::unread;
-use super::volume_backups::{REGION, REPOSITORY, backend, pod_config, root};
+use super::volume_backups::{REGION, backend, pod_config, root};
 use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -109,40 +111,24 @@ async fn k8up_objects(
     .map_err(|e| ApiError::from(e.into_problem(&format!("volume restores of {project}"))))
 }
 
+fn annotation<'a>(claim: Option<&'a PersistentVolumeClaim>, key: &str) -> Option<&'a str> {
+    let annotations = claim?.metadata.annotations.as_ref()?;
+    annotations.get(key).map(String::as_str)
+}
+
 /// The claim that a restore made `claim` from, when it is still there.
 async fn origin(
     cluster: &dyn Cluster,
     project: &str,
-    claim: &str,
+    claim: Option<&PersistentVolumeClaim>,
 ) -> Result<Option<String>, zeabur_kube::ClusterError> {
-    let find = |name: String| async move {
-        cluster
-            .find::<PersistentVolumeClaim>(Some(project), &name)
-            .await
-    };
-    let Some(from) = find(claim.to_owned())
-        .await?
-        .and_then(|c| c.metadata.annotations?.remove(RESTORED_FROM))
-    else {
+    let Some(from) = annotation(claim, RESTORED_FROM) else {
         return Ok(None);
     };
-    Ok(find(from).await?.and_then(|c| c.metadata.name))
-}
-
-/// The repository that the keys in `secret` are for; `None` for a Secret of an earlier version.
-fn place_of_keys(secret: &Secret) -> Option<&str> {
-    std::str::from_utf8(&secret.data.as_ref()?.get(REPOSITORY)?.0).ok()
-}
-
-/// Without a schedule, a snapshot can be restored from the repository that the keys in `secret` are
-/// for. That is not where the newest snapshot is when the backups moved and stopped before the
-/// first one there.
-fn judge_by_keys(snapshots: &mut [SnapshotView], secret: Option<&Secret>) {
-    if let Some(place) = secret.and_then(place_of_keys) {
-        for snapshot in snapshots {
-            snapshot.elsewhere = snapshot.repository != place;
-        }
-    }
+    let found = cluster
+        .find::<PersistentVolumeClaim>(Some(project), from)
+        .await?;
+    Ok(found.and_then(|c| c.metadata.name))
 }
 
 /// What `claim` can be restored from: the snapshots K8up lists for it and its restores, read as
@@ -168,7 +154,17 @@ pub(crate) async fn get(
         restored_from: None,
         errors: unreadable,
     };
-    match origin(cluster.as_ref(), &project, &claim).await {
+    let own = match cluster
+        .find::<PersistentVolumeClaim>(Some(&project), &claim)
+        .await
+    {
+        Ok(own) => own,
+        Err(error) => {
+            out.errors.push(crate::views::status_of(error));
+            None
+        }
+    };
+    match origin(cluster.as_ref(), &project, own.as_ref()).await {
         Ok(from) => out.restored_from = from,
         Err(error) => out.errors.push(crate::views::status_of(error)),
     }
@@ -183,7 +179,9 @@ pub(crate) async fn get(
             let (schedules, odd) = k8up::schedules(&schedules).partial();
             unread.extend(odd);
             let schedule = k8up::schedule_of(schedules, &claim);
-            let (snapshots, odd) = k8up::snapshots(&snapshots, schedule.as_ref(), &claim).partial();
+            let noted = annotation(own.as_ref(), REPOSITORY_ANNOTATION);
+            let (snapshots, odd) =
+                k8up::snapshots(&snapshots, schedule.as_ref(), noted, &claim).partial();
             out.snapshots = snapshots;
             unread.extend(odd);
             out.schedule = schedule.and_then(|s| s.metadata.name);
@@ -194,10 +192,7 @@ pub(crate) async fn get(
     if out.schedule.is_none() && !out.snapshots.is_empty() {
         let secret = k8up::schedule_name(&claim);
         let exists = match cluster.find::<Secret>(Some(&project), &secret).await {
-            Ok(found) => {
-                judge_by_keys(&mut out.snapshots, found.as_ref());
-                Some(found.is_some())
-            }
+            Ok(found) => Some(found.is_some()),
             Err(error) if error.is_refused() => None,
             Err(error) => {
                 out.errors.push(crate::views::status_of(error));
@@ -478,31 +473,14 @@ fn may_write(snapshot: &zeabur_graph::Snapshot, workload: Workload<'_>) -> bool 
     }
 }
 
-/// The Secret that the backups of `claim` had their keys in, read as the person.
-async fn secret_left(
-    cluster: &dyn Cluster,
-    project: &str,
-    claim: &str,
-) -> Result<Option<Secret>, ApiError> {
-    let name = k8up::schedule_name(claim);
-    cluster
-        .find::<Secret>(Some(project), &name)
-        .await
-        .map_err(|e| {
-            let read = get_read("", "secrets", Some(project), &name);
-            read_problem(e, &format!("Secret {name}"), read)
-        })
-}
-
 /// How a restore of `claim`'s backups in `repository` runs without a schedule: with the keys and
-/// the region of `secret` and as the `PodConfig` that stopping the backups left, or as root
+/// the region of the Secret and as the `PodConfig` that stopping the backups left, or as root
 /// without one, as the backups did.
 async fn without_schedule(
     cluster: &dyn Cluster,
     project: &str,
     claim: &str,
     repository: &str,
-    secret: Option<Secret>,
 ) -> Result<JobSettings, ApiError> {
     let conflict = |detail| ApiError::from(Problem::new(Kind::Conflict, detail));
     let name = k8up::schedule_name(claim);
@@ -512,12 +490,19 @@ async fn without_schedule(
              so Zeabur OSS doesn't know their keys."
         ))
     })?;
-    let secret = secret.ok_or_else(|| {
-        conflict(format!(
-            "The Secret {name} is gone. It had the keys and the password of the backups of the \
-             disk {claim}, so they can't be restored."
-        ))
-    })?;
+    let secret = cluster
+        .find::<Secret>(Some(project), &name)
+        .await
+        .map_err(|e| {
+            let read = get_read("", "secrets", Some(project), &name);
+            read_problem(e, &format!("Secret {name}"), read)
+        })?
+        .ok_or_else(|| {
+            conflict(format!(
+                "The Secret {name} is gone. It had the keys and the password of the backups of the \
+                 disk {claim}, so they can't be restored."
+            ))
+        })?;
     let region = secret.data.is_some_and(|data| data.contains_key(REGION));
     let left = pod_config(cluster, project, &name).await?.is_some();
     Ok(JobSettings {
@@ -566,14 +551,15 @@ pub(crate) async fn draft(
     {
         return Err(unread(e.status()));
     }
-    let (mut offered, more) = k8up::snapshots(&snapshots, schedule.as_ref(), &claim).partial();
+    let read = |e| read_problem(e, &format!("project {project}"), project_read(&project));
+    let source = cluster
+        .find::<PersistentVolumeClaim>(Some(&project), &claim)
+        .await
+        .map_err(read)?
+        .ok_or_else(|| missing(format!("claim {claim}")))?;
+    let noted = annotation(Some(&source), REPOSITORY_ANNOTATION);
+    let (offered, more) = k8up::snapshots(&snapshots, schedule.as_ref(), noted, &claim).partial();
     odd.extend(more);
-    let left = if schedule.is_none() {
-        secret_left(cluster.as_ref(), &project, &claim).await?
-    } else {
-        None
-    };
-    judge_by_keys(&mut offered, left.as_ref());
     let snapshot = offered
         .into_iter()
         .filter(|s| s.id == form.snapshot)
@@ -589,18 +575,9 @@ pub(crate) async fn draft(
             ),
         )));
     }
-    let read = |e| read_problem(e, &format!("project {project}"), project_read(&project));
-    let source = cluster
-        .find::<PersistentVolumeClaim>(Some(&project), &claim)
-        .await
-        .map_err(read)?
-        .ok_or_else(|| missing(format!("claim {claim}")))?;
     let settings = match &schedule {
         Some(schedule) => JobSettings::of(schedule),
-        None => {
-            let place = &snapshot.repository;
-            without_schedule(cluster.as_ref(), &project, &claim, place, left).await?
-        }
+        None => without_schedule(cluster.as_ref(), &project, &claim, &snapshot.repository).await?,
     };
     let now = (state.clock)();
     let name = restore_name(&claim, now);
