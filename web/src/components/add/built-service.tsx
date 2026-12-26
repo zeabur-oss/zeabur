@@ -9,6 +9,7 @@ import { SecurityProfileField } from "@/components/security-profile"
 import type { Check } from "@/components/add/check"
 import { PublicFields } from "@/components/add/create-form"
 import { FoldedFields } from "@/components/folded-fields"
+import { StartFields } from "@/components/start-fields"
 import { useTakenNames } from "@/components/add/taken"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { useT } from "@/i18n"
@@ -201,6 +202,7 @@ export interface BuiltProblems {
   dockerfile: unknown
   env: boolean
   buildEnv: boolean
+  start: boolean
 }
 
 interface FieldsProps {
@@ -326,8 +328,9 @@ export function BuiltMore({
   access,
   refused = false,
 }: FieldsProps & { source: "git" | "upload"; access?: ReactNode; refused?: boolean }) {
-  const { port, directory, dockerfile, env, buildEnv } = problems
-  const inside = !!directory || !!dockerfile || env || buildEnv || refused
+  const t = useT()
+  const { port, directory, dockerfile, env, buildEnv, start } = problems
+  const inside = !!directory || !!dockerfile || env || buildEnv || start || refused
   return (
     <FoldedFields refused={check.tried && (inside || (!!port && !built.portUnknown))}>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -336,6 +339,13 @@ export function BuiltMore({
         )}
         {built.portUnknown ? null : <BuiltPort built={built} problems={problems} check={check} />}
       </div>
+      <StartFields
+        title={t("start.title")}
+        hint={t("start.optional")}
+        value={built.form.start}
+        set={(patch) => built.set({ start: { ...built.form.start, ...patch } })}
+        tried={check.tried}
+      />
       <MoreFields
         project={built.project}
         source={source}

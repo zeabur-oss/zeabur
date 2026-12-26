@@ -1,8 +1,10 @@
 // A command as a person types it, one line of words with shell quotes, and as Kubernetes holds it,
 // a list of arguments (https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_02).
 
-const quoted = (word: string) =>
-  /^[\w./:=@-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`
+/** Words that need no quotes. `$(NAME)` stands for a variable's value in a container's lists. */
+const plain = /^(?:[\w./:=@-]|\$\([A-Za-z_]\w*\))+$/
+
+const quoted = (word: string) => (plain.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`)
 
 export const joinWords = (words: readonly string[]) => words.map(quoted).join(" ")
 

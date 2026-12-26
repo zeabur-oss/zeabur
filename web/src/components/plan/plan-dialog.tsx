@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { useRef, useState, type ReactNode } from "react"
+import { Fragment, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import ArrowsClockwiseIcon from "~icons/ph/arrows-clockwise"
 import CaretLeftIcon from "~icons/ph/caret-left"
@@ -17,7 +17,9 @@ import {
   describe,
   sayLeft,
   undoTitle,
+  type CommandChange,
   type Description,
+  type StartOf,
 } from "@/components/plan/describe"
 import { bounded, type MountsOf } from "@/components/plan/groups"
 import { ChangedFields } from "@/components/plan/changed-fields"
@@ -53,10 +55,12 @@ import {
 } from "@zeabur-oss/design-system/components/dialog"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
+import { DiffBlock } from "@/components/yaml"
 import { useI18n, useT, writeSentence, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { cn } from "@/lib/utils"
 import { toolNotes, type Skipped, type ToolNote } from "@/model/managed"
+import { startDiff } from "@/model/start-command"
 import { generatedSecrets } from "@/model/app-templates"
 import { destinationOf } from "@/model/destination"
 import { leftOf } from "@/model/effects"
@@ -90,17 +94,23 @@ function sayPlan(
   t: Translate,
   ask: PlanAsk,
   plan: Schemas.Plan,
-  podsOf: PodsOf,
-  mountsOf: MountsOf,
+  { podsOf, mountsOf, startOf }: ReturnType<typeof useServicesNow>,
 ) {
-  const description = describe(t, ask, plan, podsOf, mountsOf)
+  const description = describe(t, ask, plan, podsOf, mountsOf, startOf)
   const deletion = projectDeletionOf(plan.warnings)
   const intro = ask.summary?.rows
     ? ask.summary.lines.join(t("common.gap"))
     : deletion && t("deletion.intro")
   if (!intro) return { description }
   const { action } = ask.summary ?? description
-  const brief: Description = { lines: [], more: {}, action, said: [], listsRemovals: false }
+  const brief: Description = {
+    lines: [],
+    more: {},
+    commands: {},
+    action,
+    said: [],
+    listsRemovals: false,
+  }
   return { intro, deletion, description: brief }
 }
 
@@ -219,6 +229,22 @@ function undoAsk(
   return changes ? { changes, title: undoTitle(t, changes, ask.changes) } : undefined
 }
 
+/** What the review reads of the project's services as the page has them, before the change. */
+function useServicesNow(project: string) {
+  const services = useQuery({ ...projectQuery(project), enabled: false }).data?.services
+  const serviceOf = (workload: Schemas.WorkloadRef) =>
+    services?.find((s) => s.kind === workload.kind && s.name === workload.name)
+  const podsOf: PodsOf = (workload) => serviceOf(workload)?.replicas ?? undefined
+  const mountsOf: MountsOf = (workload) =>
+    (serviceOf(workload)?.containers ?? []).flatMap((c) =>
+      c.mounts.filter((m) => m.category === "persistent").map((m) => m.mountPath),
+    )
+  const startOf: StartOf = (workload, container) =>
+    serviceOf(workload)?.containers.find((c) => !c.init && (!container || c.name === container))
+      ?.startCommand ?? undefined
+  return { podsOf, mountsOf, startOf }
+}
+
 /** The plan of an ask: what it says, and its buttons. */
 function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, bare = false) {
   const { project, ask: given, reviewed, uncertain, onApplied, hooks } = open
@@ -226,21 +252,9 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
   const { locale } = useI18n()
   const navigate = useNavigate()
   const { ask, plan, title, finished, offered, choose } = useAskedPlan(project, given)
-  const document = useQuery({
-    ...projectQuery(project),
-    enabled: false,
-  })
-  const serviceOf = (workload: Schemas.WorkloadRef) =>
-    document.data?.services.find((s) => s.kind === workload.kind && s.name === workload.name)
-  const podsOf: PodsOf = (workload) => serviceOf(workload)?.replicas ?? undefined
-  const mountsOf: MountsOf = (workload) =>
-    (serviceOf(workload)?.containers ?? []).flatMap((c) =>
-      c.mounts.filter((m) => m.category === "persistent").map((m) => m.mountPath),
-    )
+  const now = useServicesNow(project)
   const level = plan.data?.risk.level
-  const { intro, deletion, description } = plan.data
-    ? sayPlan(t, ask, plan.data, podsOf, mountsOf)
-    : {}
+  const { intro, deletion, description } = plan.data ? sayPlan(t, ask, plan.data, now) : {}
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
   const confirmation = useConfirmation(project, ask, plan.data)
@@ -621,6 +635,14 @@ function Line({ said, className }: { said: Said; className?: string }) {
   )
 }
 
+/** What a container starts now and after the change. */
+function CommandDiff({ change }: { change?: CommandChange }) {
+  const t = useT()
+  if (!change) return null
+  const lines = startDiff(change.before, change.after)
+  return lines.length > 0 ? <DiffBlock label={t("start.title")} lines={lines} wrap /> : null
+}
+
 /** The services a data change leaves on old values: restart them in the same plan, or, for one,
  * open its setting that restarts it on the next change. */
 function Readers({
@@ -728,6 +750,46 @@ function Warnings({
   )
 }
 
+/** What the plan does, a line for each change. */
+function Sentences({
+  description: { lines, more, commands, consequence },
+  alerted,
+  warnings,
+}: {
+  description: Description
+  alerted: boolean
+  warnings: Schemas.PlanWarning[]
+}) {
+  const t = useT()
+  const [first, ...rest] = lines
+  if (!first) return null
+  return (
+    <>
+      {alerted ? (
+        <Alert variant={alertVariant(warnings)} role="note">
+          <WarningFillIcon aria-hidden="true" />
+          <AlertDescription>
+            {first}
+            {consequence ? t("common.gap") + consequence : null}
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <Line said={{ text: first, names: more[first] }} className="text-sm" />
+      )}
+      <CommandDiff change={commands[first]} />
+      {rest.map((line) => (
+        <Fragment key={line}>
+          <Line
+            said={{ text: line, names: more[line] }}
+            className="text-sm text-muted-foreground"
+          />
+          <CommandDiff change={commands[line]} />
+        </Fragment>
+      ))}
+    </>
+  )
+}
+
 function PlanBody({
   project,
   plan,
@@ -745,29 +807,10 @@ function PlanBody({
   alerted: boolean
 }) {
   const t = useT()
-  const { lines, more } = description
-  const [first, ...rest] = lines
   const grouped = !!description.facts
   const described = (
     <>
-      {alerted && first ? (
-        <Alert variant={alertVariant(plan.warnings)} role="note">
-          <WarningFillIcon aria-hidden="true" />
-          <AlertDescription>
-            {first}
-            {description.consequence ? t("common.gap") + description.consequence : null}
-          </AlertDescription>
-        </Alert>
-      ) : first ? (
-        <Line said={{ text: first, names: more[first] }} className="text-sm" />
-      ) : null}
-      {rest.map((line) => (
-        <Line
-          key={line}
-          said={{ text: line, names: more[line] }}
-          className="text-sm text-muted-foreground"
-        />
-      ))}
+      <Sentences description={description} alerted={alerted} warnings={plan.warnings} />
       {[...notes, ...generatedNote(t, plan)].map((note) => (
         <p key={note} className="text-sm text-muted-foreground">
           {note}
@@ -782,7 +825,7 @@ function PlanBody({
         said={description.said}
         rollouts={!description.outcomes}
         removals={description.listsRemovals}
-        saidIn={lines}
+        saidIn={description.lines}
       />
       <Warnings project={project} plan={plan} skipped={skipped} />
       {grouped ? <PlanGroups edits={description.edits} outcomes={description.outcomes} /> : null}
@@ -1123,6 +1166,7 @@ function accessWarning(
     {
       type:
         | "taskImageCopied"
+        | "commandUnproven"
         | "permanentRedirect"
         | "passwordOverHttp"
         | "publicPort"
@@ -1138,6 +1182,8 @@ function accessWarning(
   switch (warning.type) {
     case "madeUnlisted":
       return t("warn.madeUnlisted")
+    case "commandUnproven":
+      return t(`warn.commandUnproven.${warning.reason}`, warning.workload.name)
     case "taskImageCopied":
       return t("warn.taskImageCopied", warning.from.name, warning.image)
     case "permanentRedirect":

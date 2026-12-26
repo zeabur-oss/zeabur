@@ -4,7 +4,7 @@ import { useState } from "react"
 import type { Schemas } from "@/api/client"
 import { useDiskDeletion } from "@/components/disks/deletion"
 import { missingCopies, placeWords, useRoom } from "@/components/disks/words"
-import { useHold } from "@/components/plan/draft"
+import { useHold, type SaidEdit } from "@/components/plan/draft"
 import { SettingButton, SettingRow, useReadOnly } from "@/components/setting-rows"
 import { StatusPill } from "@/components/status"
 import { useStorage } from "@/components/storage-class"
@@ -278,11 +278,11 @@ function changedParts(t: Translate, row: VolumeRow): string {
 }
 
 /** A disk's edit in a few words, for the bar that holds it. */
-const diskSaid = (t: Translate, row: VolumeRow): string => {
+const diskSaid = (t: Translate, row: VolumeRow): SaidEdit => {
   const path = row.was?.mountPath ?? row.mountPath
   return row.removed
-    ? t("storage.said.removed", path)
-    : t("storage.said.changed", path, changedParts(t, row))
+    ? { name: t("storage.said.removed", path) }
+    : { name: t("storage.said.changed", path), value: changedParts(t, row) }
 }
 
 interface DiskRowProps {

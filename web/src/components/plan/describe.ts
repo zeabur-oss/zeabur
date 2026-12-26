@@ -47,6 +47,12 @@ export function replaced(plan: Plan): WorkloadRef[] {
 
 const same = (a: WorkloadRef, b: WorkloadRef) => a.kind === b.kind && a.name === b.name
 
+/** What a container starts now; nothing for its image's own command. */
+export type StartOf = (
+  workload: WorkloadRef,
+  container?: string | null,
+) => Schemas.StartCommand | undefined
+
 /** Whether the workload's strategy stops the old replicas before new ones start. */
 function stopsFirst(plan: Plan, workload: WorkloadRef): boolean {
   const strategy = plan.preview?.rollouts.find((r) => same(r.workload, workload))?.strategy
@@ -87,6 +93,11 @@ interface Fact {
   tone?: "ok" | "warn"
 }
 
+export interface CommandChange {
+  before?: Schemas.StartCommand
+  after?: Schemas.StartCommand
+}
+
 export interface Description {
   consequence?: string
   /** For several changes of high risk: what they put at risk, together. */
@@ -94,6 +105,8 @@ export interface Description {
   lines: string[]
   /** The full names behind a line's "and N more", by line. */
   more: Record<string, string[]>
+  /** The commands before and after a line's change, by line. */
+  commands: Record<string, CommandChange>
   action: string
   /** The workloads whose replicas the lines or the facts already speak of. */
   said: WorkloadRef[]
@@ -152,6 +165,7 @@ export function describe(
   plan: Plan,
   podsOf: PodsOf,
   mountsOf: MountsOf = () => [],
+  startOf: StartOf = () => undefined,
 ): Description {
   if (saysItsYaml(ask)) return describeWritten(t, ask, plan)
   const more: Record<string, string[]> = {}
@@ -163,7 +177,7 @@ export function describe(
   }
   const groups = groupsOf(t, ask, plan, podsOf, mountsOf)
   const { edits, outcomes } = groups
-  const spoken = spokenByChanges(ask, plan, !!edits)
+  const spoken = [...spokenByChanges(ask, plan, !!edits), ...warnedOf(plan)]
   const rolled = rolledUnsaid(plan, spoken)
   const reach = reached(t, ask, plan, named)
   const lines = [
@@ -179,6 +193,7 @@ export function describe(
     risk,
     lines: [...new Set(lines)].filter((line) => !risk?.includes(line)),
     more,
+    commands: commandsOf(t, ask, plan, startOf),
     action: actionOf(t, ask, plan.risk),
     said: [...spoken, ...rolled, ...scaled(ask, plan), ...reach.workloads],
     cost: costOf(t, ask, plan, mountsOf),
@@ -213,6 +228,29 @@ function spokenByChanges(ask: Asked, plan: Plan, grouped: boolean): WorkloadRef[
   )
   if (grouped && ask.service && !stopsFirst(plan, ask.service)) spoken.push(ask.service)
   return spoken
+}
+
+/** The workloads that a warning says can stay down. */
+const warnedOf = (plan: Plan): WorkloadRef[] =>
+  plan.warnings.flatMap((w) => (w.type === "commandUnproven" ? [w.workload] : []))
+
+function commandsOf(
+  t: Translate,
+  ask: Asked,
+  plan: Plan,
+  startOf: StartOf,
+): Record<string, CommandChange> {
+  const commands = ask.changes.flatMap((change): [string, CommandChange][] => {
+    const line = () => sentenceOf(t, change, plan)
+    if (change.op === "startCommand") {
+      const before = startOf(change.workload, change.container)
+      return [[line(), { before, after: change.set ?? undefined }]]
+    }
+    if (change.op !== "editTask" || !change.command) return []
+    const before = startOf({ kind: "CronJob", name: change.cronJob })
+    return [[line(), { before, after: change.command }]]
+  })
+  return Object.fromEntries(commands)
 }
 
 /** The workloads that roll and are not spoken of yet. Where all replicas stop first, the preview
@@ -348,6 +386,7 @@ function describeWritten(t: Translate, ask: Asked, plan: Plan): Description {
   return {
     lines,
     more: {},
+    commands: {},
     action: actionOf(t, ask),
     said: [],
     cost: plan.objects.length > 1 ? t("create.noTransaction") : undefined,

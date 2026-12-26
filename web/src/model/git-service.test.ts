@@ -340,6 +340,16 @@ describe("the change", () => {
     expect(background.host).toBeUndefined()
   })
 
+  test("a start command goes along when one is typed", () => {
+    expect(gitChange(form({}))).not.toHaveProperty("startCommand")
+    const start = { ...newGitService().start, type: "program" as const, args: "--title 'My shop'" }
+    expect(gitChange(form({ start })).startCommand).toEqual({
+      type: "program",
+      command: [],
+      args: ["--title", "My shop"],
+    })
+  })
+
   test("the form is one createBuiltService change", () => {
     expect(createGitService(form({}))).toEqual([
       { op: "createBuiltService", ...gitChange(form({})) },

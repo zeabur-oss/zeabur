@@ -287,6 +287,48 @@ group("describe", () => {
     expect(d.action).toBe("action.saveHealthChecks")
   })
 
+  test("a start command is said by its form, with the command before and after", () => {
+    const before: Schemas.StartCommand = { type: "shell", line: "npm start" }
+    const said = (set?: Schemas.StartCommand) => {
+      const changes = [{ op: "startCommand" as const, workload: api, set }]
+      return describe(t, { changes }, plan(), pods({}), undefined, () => before)
+    }
+    const script: Schemas.StartCommand = { type: "shell", line: "set -e\nnpm start" }
+    expect(said(script)).toMatchObject({
+      lines: ["confirm.start.shell(api)"],
+      commands: { "confirm.start.shell(api)": { before, after: script } },
+    })
+    expect(said({ type: "program", command: ["node"] }).lines).toEqual([
+      "confirm.start.program(api)",
+    ])
+    expect(said({ type: "program", args: ["--debug"] }).lines).toEqual(["confirm.start.args(api)"])
+    expect(said().commands).toEqual({ "confirm.start.own(api)": { before, after: undefined } })
+  })
+
+  test("a scheduled task's edit shows the command only when it changes", () => {
+    const task = { op: "editTask" as const, cronJob: "nightly" }
+    const said = (edit: Partial<Extract<Schemas.Change, { op: "editTask" }>>) =>
+      describe(t, { changes: [{ ...task, ...edit }] }, plan(), pods({})).commands
+    const command: Schemas.StartCommand = { type: "shell", line: "npm run cleanup" }
+    expect(said({ command })).toEqual({ "confirm.editTask(nightly)": { after: command } })
+    expect(said({ schedule: "0 3 * * *" })).toEqual({})
+  })
+
+  test("a warning that a command can leave the service down says what its rollout would", () => {
+    const changes: Schemas.Change[] = [{ op: "startCommand", workload: api }]
+    const rolls = plan({ objects: [templated("api")] })
+    expect(describe(t, { changes }, rolls, pods({})).lines).toEqual([
+      "confirm.start.own(api)",
+      "confirm.rolling(api)",
+    ])
+    const warnings: Schemas.PlanWarning[] = [
+      { type: "commandUnproven", workload: api, reason: "noReadinessProbe" },
+    ]
+    const warned = describe(t, { changes }, { ...rolls, warnings }, pods({}))
+    expect(warned.lines).toEqual(["confirm.start.own(api)"])
+    expect(warned.said).toContainEqual(api)
+  })
+
   test("resources name the values they set", () => {
     const d = describe(
       t,

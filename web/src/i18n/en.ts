@@ -2969,6 +2969,11 @@ export const en = {
     `Without its traffic check, a replica of ${service} gets traffic as soon as it starts.`,
   "confirm.probeRemoved.liveness": (service: string) =>
     `Without its restart check, a container of ${service} that hangs isn't restarted.`,
+  "confirm.start.shell": (service: string) => `${service} starts with this shell command.`,
+  "confirm.start.program": (service: string) => `${service} starts this program.`,
+  "confirm.start.args": (service: string) =>
+    `${service} runs its image's start program with these arguments.`,
+  "confirm.start.own": (service: string) => `${service} runs its image's own command.`,
   "confirm.probeRemoved.startup": (service: string) =>
     `Without its startup check, the other checks of ${service} start as soon as the container does.`,
   "confirm.check.http": (port: string, path: string) => `GET ${path} on port ${port}`,
@@ -3089,6 +3094,7 @@ export const en = {
   "action.swapClaim": "Switch disk",
   "action.deleteVolume": "Delete disk",
   "action.saveVolumes": "Save disks",
+  "action.saveStartCommand": "Save start command",
   "action.saveHealthChecks": "Save health checks",
   "action.scale": (replicas: number) => `Scale to ${replicas}`,
   "action.scaleMany": (n: number) => `Scale ${n} services`,
@@ -5863,7 +5869,7 @@ export const en = {
     `${check}, every ${every} s, fails after ${failures} in a row`,
   "storage.none": "No disk. Files are lost when the service restarts.",
   "storage.said.removed": (path: string) => `Unmount ${path}`,
-  "storage.said.changed": (path: string, changes: string) => `Disk ${path}: ${changes}`,
+  "storage.said.changed": (path: string) => `Disk ${path}`,
   "storage.unmounts": "Unmounts when applied; its files stay",
   "storage.unmount": "Unmount disk",
   "storage.unmountHint":
@@ -5948,6 +5954,26 @@ export const en = {
   "images.missing": "Image not found. Check the name and tag.",
   "images.failed": "Could not check this image with the registry. You can still save.",
   "part.updates": "Automatic updates",
+  "start.title": "Start command",
+  "start.own": "The image's own command",
+  "start.argsOnly": "The image's start program with these arguments",
+  "start.type": "Command type",
+  "start.optional": "Leave empty to use the image's own command.",
+  "start.type.shell": "Shell command",
+  "start.type.program": "Program and arguments",
+  "start.about.shell": "Runs in the image's /bin/sh, so $NAME, && and pipes work.",
+  "start.about.program": "For an image without a shell, or to change only the arguments.",
+  "start.program": "Program",
+  "start.programHint": (own?: string) =>
+    own
+      ? `Leave empty to use the image's start program, ${own}.`
+      : "Leave empty to use the image's start program.",
+  "start.args": "Arguments",
+  "start.argsHint":
+    "$(NAME) is replaced by the value of the variable NAME, here and in the program.",
+  "start.unclosed": "A quotation mark is missing.",
+  "start.useOwn": "Use the image's own command",
+  "start.ownRuns": "Runs the image's own command.",
   "part.tasks": "Scheduled tasks",
   "part.schedule": "Schedule",
   "tasks.hint":
@@ -6080,7 +6106,6 @@ export const en = {
   "tasks.addHint": (service: string) =>
     `Each run starts a new container with ${service}'s image, variables and volumes as they are now. A later image change to ${service} doesn't reach the task.`,
   "tasks.command": "Command",
-  "tasks.commandHint": "Runs in a shell, from the image's working folder.",
   "tasks.schedule": "Schedule",
   "tasks.scheduleHint": "Five cron fields: minute, hour, day of month, month, day of week.",
   "tasks.zone": "Time zone",
@@ -6387,6 +6412,10 @@ export const en = {
   "vars.referenceKept": (source: string) =>
     `${source} stays, with all its keys; only this variable goes.`,
   "useShared.stop": (name: string) => `Stop reading ${name}`,
+  "warn.commandUnproven.stopsFirst": (service: string) =>
+    `The old replica of ${service} stops before the new one starts. If the command doesn't work, ${service} is down until you change it back.`,
+  "warn.commandUnproven.noReadinessProbe": (service: string) =>
+    `${service} has no traffic check, so a new replica counts as ready as soon as it starts and the old one stops. If the command doesn't work, ${service} can be down until you change it back.`,
   "warn.taskImageCopied": (service: string, image: string) =>
     `The task runs ${image}, ${service}'s image now; a later image change to ${service} doesn't reach it.`,
   "warn.domainMoved": (host: string, from: string, to: string) =>
