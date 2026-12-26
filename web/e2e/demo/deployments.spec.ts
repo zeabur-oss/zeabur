@@ -45,7 +45,7 @@ test("choose a source from Build again and switch it in Settings", async ({ page
       .build
   const dialog = page.getByRole("dialog", { name: "Choose the source of geoip" })
   await page.goto(url + "?tab=deployments")
-  await expect(page.getByText("2 builds push to this image")).toBeVisible()
+  await expect(page.getByText("2 sources build this image")).toBeVisible()
   await page.goto(url + "?tab=settings")
   await page.getByRole("button", { name: "Choose source", exact: true }).click()
   await expect(dialog.getByRole("button", { name: "Use this source" })).toBeDisabled()
@@ -53,11 +53,11 @@ test("choose a source from Build again and switch it in Settings", async ({ page
   await page.getByRole("button", { name: "Delete service" }).click()
   const review = page.getByRole("dialog")
   await expect(review.getByRole("checkbox", { name: /geoip-country/ })).not.toBeChecked()
-  await expect(review.getByText("Also pushes to this image").first()).toBeVisible()
+  await expect(review.getByText("Pushes to the same image repository").first()).toBeVisible()
   await page.keyboard.press("Escape")
   await page.goto(url)
   await page.getByRole("button", { name: "Build again" }).click()
-  const use = dialog.getByRole("button", { name: "Use and rebuild" })
+  const use = dialog.getByRole("button", { name: "Build from this source" })
   await expect(use).toBeDisabled()
   await dialog
     .getByText(/geoip-country/)

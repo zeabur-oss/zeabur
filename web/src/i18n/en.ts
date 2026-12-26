@@ -1075,12 +1075,13 @@ export const en = {
   "builds.choose": "Choose source",
   "builds.changeChoice": "Choose another source",
   "builds.chooseTitle": (name: string) => `Choose the source of ${name}`,
-  "builds.several": (n: number) => `${n} builds push to this image`,
+  "builds.several": (n: number) => `${n} sources build this image`,
   "builds.chooseHint": (n: number) =>
-    `${n} builds push to the image of this service. Build again uses the one you choose.`,
+    `${n} sources build the image of this service. Build again will use the one you choose.`,
   "builds.useSource": "Use this source",
-  "builds.useRebuild": "Use and rebuild",
-  "builds.alsoPushes": "Also pushes to this image",
+  "builds.useRebuild": "Build from this source",
+  "builds.builtAgo": (ago: string) => `Built ${ago}`,
+  "builds.alsoPushes": "Pushes to the same image repository",
   "confirm.chooseBuild": (container: string, build: string) =>
     `Use ${build} to build ${container}.`,
   "builds.rebuild": "Build again",

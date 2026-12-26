@@ -13,6 +13,7 @@ import { Explain, FoldedRows } from "@/components/section"
 import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
 import { mergeErrors } from "@/lib/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT } from "@/i18n"
 import { SourceRow } from "@/routes/service/choose-source"
@@ -73,7 +74,9 @@ export function DeploymentsTab({
       {buildChoices(service)
         .filter((c) => !c.build && runs.some((r) => c.candidates.includes(r.build)))
         .map((choice) => (
-          <SourceRow key={choice.container} project={project} service={service} choice={choice} />
+          <Card key={choice.container} variant="list">
+            <SourceRow project={project} service={service} choice={choice} />
+          </Card>
         ))}
       {built.map((b) => (
         <SourceSection

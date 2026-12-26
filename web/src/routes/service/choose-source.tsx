@@ -4,12 +4,12 @@ import { toast } from "sonner"
 
 import { shownData, unreadWhy, type Schemas, type Problem as ProblemBody } from "@/api/client"
 import { buildsQuery, projectChanged, projectPlanQuery } from "@/api/queries"
-import { Ago } from "@/components/bits"
 import { useGate } from "@/components/gate"
 import { plannedObjects } from "@/components/plan/planned-objects"
 import { Problem } from "@/components/problem"
 import { SettingRow } from "@/components/setting-rows"
-import { useT, type Translate } from "@/i18n"
+import { useI18n, useT, type Translate } from "@/i18n"
+import { formatAgo } from "@/lib/format"
 import { listItems } from "@/lib/status"
 import { applyPlan } from "@/model/apply"
 import { branchOf, runsOf, type Build, type BuildChoice, type BuildRun } from "@/model/builds"
@@ -19,6 +19,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Dialog,
   DialogBody,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -36,7 +37,7 @@ interface Props {
 function label(t: Translate, build: Build) {
   if (build.archive) return t("builds.sourceUpload")
   return [
-    build.gitUrl?.replace(/^https?:\/\//, "") ?? build.name,
+    build.gitUrl?.replace(/^https?:\/\/|\.git$/g, "") ?? build.name,
     branchOf(build) ?? t("builds.defaultBranch"),
   ].join(t("common.sep"))
 }
@@ -94,19 +95,11 @@ export function ChooseSource({
 }
 
 function LastRun({ run }: { run: BuildRun | undefined }) {
-  const t = useT()
-  const at = run?.finishedAt ?? run?.startedAt ?? run?.createdAt
-  return (
-    <>
-      {phaseWord(t, run)}
-      {at ? (
-        <>
-          {t("common.sep")}
-          <Ago iso={at} />
-        </>
-      ) : null}
-    </>
-  )
+  const { t, locale } = useI18n()
+  const at = [run?.finishedAt, run?.startedAt, run?.createdAt].find(Boolean)
+  const ago = at ? formatAgo(at, locale) : undefined
+  if (ago && run?.phase === "Succeeded") return t("builds.builtAgo", ago)
+  return [phaseWord(t, run), ago].filter(Boolean).join(t("common.sep"))
 }
 
 /** The Builds to choose from. Two with the same repository and branch start with their names. */
@@ -116,7 +109,6 @@ function Sources({
   ...group
 }: { project: string; candidates: string[] } & ComponentProps<typeof RadioGroup>) {
   const t = useT()
-  const sep = t("common.sep")
   const query = useQuery(buildsQuery(project))
   const data = shownData(query)
   const error = unreadWhy(query)
@@ -132,13 +124,14 @@ function Sources({
           <RadioOption
             key={build.name}
             value={build.name}
-            label={<span className="wrap-anywhere">{text}</span>}
+            label={<span className="wrap-anywhere">{duplicate ? build.name : text}</span>}
             description={
               <span className="wrap-anywhere">
-                {duplicate ? build.name + sep : null}
-                {build.contextDir ? build.contextDir + sep : null}
+                {(duplicate ? [text, build.contextDir] : [build.contextDir, build.name])
+                  .filter(Boolean)
+                  .join(t("common.sep"))}
+                <br />
                 <LastRun run={runsOf(runs, build)[0]} />
-                {duplicate ? null : sep + build.name}
               </span>
             }
           />
@@ -211,15 +204,14 @@ function SourceDialog(props: DialogProps) {
           {save.error ? <Problem problem={save.error} /> : null}
         </DialogBody>
         <DialogFooter>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="mr-auto"
-            disabled={!plan.data}
-            onClick={() => showYaml(!yaml)}
-          >
-            {t(yaml ? "describe.describe" : "tab.yaml")}
-          </Button>
+          {plan.data ? (
+            <Button variant="ghost" size="sm" className="mr-auto" onClick={() => showYaml(!yaml)}>
+              {t(yaml ? "describe.describe" : "tab.yaml")}
+            </Button>
+          ) : null}
+          <DialogClose render={<Button variant="ghost" size="sm" disabled={save.isPending} />}>
+            {t("plan.cancel")}
+          </DialogClose>
           <Button size="sm" disabled={!ready} onClick={() => ready && save.mutate(ready)}>
             {t(rebuild ? "builds.useRebuild" : "builds.useSource")}
           </Button>
