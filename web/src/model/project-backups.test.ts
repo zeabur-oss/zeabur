@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import type { Database } from "@/model/databases"
-import { backupRows, outages, unlisted } from "@/model/project-backups"
+import {
+  backupRows,
+  mayHaveStored,
+  outages,
+  unlisted,
+  withStored,
+  type StoredRead,
+} from "@/model/project-backups"
 import type { ProjectDisk } from "@/model/project-disks"
 
 const AT = "2026-10-26T02:00:00Z"
@@ -58,18 +65,61 @@ describe("backupRows", () => {
       data: data([{ state: "unknown" }]),
       disks: [disk("files")],
     })
-    expect(unread).toMatchObject({ standing: "unknown", offer: undefined })
+    expect(unread).toMatchObject({ standing: "unknown", offers: [] })
     const [missing] = rowsOf({ data: undefined, disks: [disk("files")] })
-    expect(missing).toMatchObject({ standing: "unknown", offer: undefined })
+    expect(missing).toMatchObject({ standing: "unknown", offers: [] })
   })
 
   test("restore is offered only for a finished backup", () => {
     const [none] = rowsOf({ data: data([{}]), disks: [disk("files")] })
-    expect(none).toMatchObject({ standing: "none", offer: "setUp" })
+    expect(none).toMatchObject({ standing: "none", offers: ["setUp"] })
     const [done] = rowsOf({ data: data([{ restorableTo: AT }]), disks: [disk("files")] })
-    expect(done).toMatchObject({ standing: "restorable", offer: "restore" })
+    expect(done).toMatchObject({ standing: "restorable", offers: ["restore"] })
     const [waiting] = rowsOf({ databases: [database("orders", { state: "waiting" })] })
-    expect(waiting).toMatchObject({ standing: "waiting", offer: "now" })
+    expect(waiting).toMatchObject({ standing: "waiting", offers: ["now"] })
+  })
+})
+
+describe("withStored", () => {
+  const read = (says: Partial<Schemas.VolumeRestores>): Schemas.VolumeRestores => ({
+    snapshots: [],
+    restores: [],
+    errors: [],
+    ...says,
+  })
+  const snapshot = (id: string, bucket: string, elsewhere?: boolean) => ({
+    id,
+    takenAt: AT,
+    repository: `s3:https://s3.test/${bucket}`,
+    elsewhere,
+  })
+  const rowWith = (stored: StoredRead) => {
+    const [row] = rowsOf({ disks: [disk("files")], data: data([{}]) })
+    if (!row || !mayHaveStored(row)) throw new Error("no disk without a time to restore to")
+    return withStored(row, stored)
+  }
+
+  test("stopped backups are restored, and can be started again", () => {
+    expect(rowWith(read({ snapshots: [snapshot("a", "now")] }))).toMatchObject({
+      restorableTo: AT,
+      stopped: true,
+      offers: ["restore", "setUp"],
+    })
+  })
+
+  test("a read that isn't there yet or failed doesn't say that there is no backup", () => {
+    expect(rowWith("reading")).toMatchObject({ standing: "reading", offers: [] })
+    expect(rowWith("unread")).toMatchObject({ standing: "unknown", offers: [] })
+  })
+
+  test("each earlier place is named once, with its backups", () => {
+    const snapshots = [snapshot("a", "x", true), snapshot("b", "y", true), snapshot("c", "x", true)]
+    const { stored, restorableTo } = rowWith(read({ schedule: "files-backup", snapshots }))
+    expect(restorableTo).toBeUndefined()
+    expect(stored?.earlier.map((e) => [e.place, e.snapshots.length])).toEqual([
+      ["s3.test/x", 2],
+      ["s3.test/y", 1],
+    ])
   })
 })
 

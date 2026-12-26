@@ -1216,9 +1216,7 @@ where
 }
 
 /// The location Zeabur edits: the default one, else the one named `default`.
-pub(crate) fn chosen_location(
-    locations: &[BackupStorageLocation],
-) -> Option<&BackupStorageLocation> {
+fn chosen_location(locations: &[BackupStorageLocation]) -> Option<&BackupStorageLocation> {
     locations
         .iter()
         .find(|l| v::location(l).default)
@@ -1226,6 +1224,36 @@ pub(crate) fn chosen_location(
             locations
                 .iter()
                 .find(|l| l.metadata.name.as_deref() == Some(v::LOCATION))
+        })
+}
+
+/// The location that holds `backup`: the one it names, and no other when that one is gone. Velero
+/// writes the name into every backup it runs; without one it is the default location.
+pub(crate) fn location_of<'a>(
+    backup: &VeleroBackup,
+    locations: &'a [BackupStorageLocation],
+) -> Result<&'a BackupStorageLocation, ApiError> {
+    let named = backup.spec.storage_location.as_deref();
+    named
+        .filter(|name| !name.is_empty())
+        .map_or_else(
+            || chosen_location(locations),
+            |name| {
+                locations
+                    .iter()
+                    .find(|l| l.metadata.name.as_deref() == Some(name))
+            },
+        )
+        .ok_or_else(|| {
+            let backup = backup.metadata.name.as_deref().unwrap_or_default();
+            ApiError::from(Problem::new(
+                Kind::NotFound,
+                format!(
+                    "Backup {backup} is in the storage location {}, which Velero doesn't have. \
+                     Add the location again to use the backup.",
+                    named.unwrap_or(v::LOCATION)
+                ),
+            ))
         })
 }
 
@@ -1535,7 +1563,10 @@ async fn finished_backup(
     if let Some(problem) = v::restore_problem(&view.namespaces, source) {
         return Err(invalid(problem));
     }
-    Ok(())
+    let locations = locations(cluster, namespace)
+        .await?
+        .ok_or_else(not_installed)?;
+    location_of(&found, &locations).map(|_location| ())
 }
 
 /// The namespace `source` as it is in `backup`, with only the fields Velero brings back: its

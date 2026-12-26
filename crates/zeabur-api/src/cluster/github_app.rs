@@ -900,7 +900,7 @@ fn version(object: Option<&DynamicObject>) -> String {
 }
 
 /// The write that makes `after` exist at `target`: its creation, or a patch of `before` that
-/// replaces `/data` with `data` and then adds `extra`. `shown` is what the plan shows.
+/// replaces `/data` with `data`. `shown` is what the plan shows.
 #[expect(
     clippy::disallowed_types,
     reason = "the object as the cluster port answers it, for its `data` and version"
@@ -911,16 +911,14 @@ fn put(
     after: Value,
     data: &impl Serialize,
     shown: &Value,
-    extra: Vec<Value>,
 ) -> Result<ClusterWrite, ApiError> {
     Ok(match before {
         None => ClusterWrite::create(target, after, shown),
         Some(before) => {
-            let mut operations = vec![
+            let operations = vec![
                 json!({"op": "test", "path": "/metadata/resourceVersion", "value": version(Some(before))}),
                 json!({"op": "add", "path": "/data", "value": to_json(data)?}),
             ];
-            operations.extend(extra);
             let write = Write::patch(before.metadata.uid.as_deref(), operations);
             let before = (target.kind != "Secret")
                 .then(|| to_json(before))
@@ -1057,7 +1055,6 @@ async fn grant(
             after.clone(),
             &data,
             &after,
-            Vec::new(),
         )?);
     }
     // Revoking a grant must still work after uninstall. Leave retained snapshots alone.
@@ -1090,7 +1087,6 @@ async fn grant(
             after.clone(),
             &data,
             &after,
-            Vec::new(),
         )?);
     }
     Ok((writes, warnings))

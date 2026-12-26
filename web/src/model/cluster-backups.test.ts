@@ -5,7 +5,6 @@ import { backupCron, newTime } from "@/lib/backup-time"
 import {
   covers,
   insideCluster,
-  lastGood,
   locationForm,
   locationProblems,
   locationRequest,
@@ -46,20 +45,6 @@ const schedule = (patch: Partial<Schemas.VeleroSchedule> = {}): Schemas.VeleroSc
   zeabur: true,
   object: { apiVersion: "velero.io/v1", kind: "Schedule", namespace: "velero", name: "zeabur" },
   ...patch,
-})
-
-const backup = (
-  outcome: Schemas.BackupOutcome,
-  name = `zeabur-${outcome}`,
-): Schemas.VeleroBackup => ({
-  name,
-  namespaces: [],
-  excluded: [],
-  fsBackup: false,
-  outcome,
-  errors: 0,
-  warnings: 0,
-  object: { apiVersion: "velero.io/v1", kind: "Backup", namespace: "velero", name },
 })
 
 describe("the location form", () => {
@@ -171,13 +156,10 @@ describe("the schedule form", () => {
   })
 })
 
-test("coverage and the last good backup", () => {
+test("coverage", () => {
   expect(covers({ namespaces: [] }, "shop")).toBe(true)
   expect(covers({ namespaces: ["*"], excluded: ["shop"] }, "shop")).toBe(false)
   expect(covers({ namespaces: ["web"] }, "shop")).toBe(false)
-  expect(lastGood([backup("failed"), backup("partiallyFailed"), backup("succeeded")])?.name).toBe(
-    "zeabur-partiallyFailed",
-  )
 })
 
 describe("a plan's lines", () => {
