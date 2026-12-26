@@ -355,15 +355,22 @@ export function Restored({ project, database }: { project: string; database: Dat
   )
 }
 
-const readersLine = (
-  t: ReturnType<typeof useT>,
+/** What the first step says; nothing when its button says enough. */
+function pointLine(
+  t: Translate,
+  here: Database,
   original: string,
-  names: string[],
-  state: ReturnType<typeof useReaders>["state"],
-) =>
-  names.length > 0
-    ? t("db.restored.readers", original, t("common.list", names))
-    : t(state === "known" ? "db.restored.noReaders" : "db.restored.readersUnknown", original)
+  { names, state }: ReturnType<typeof useReaders>,
+  canPoint: boolean,
+) {
+  if (!restoredAndReady(here)) return t("db.restored.waiting", here.name)
+  if (names.length > 0) return t("db.restored.readers", original, t("common.list", names))
+  if (state === "unknown") return t("db.restored.readersUnknown", original)
+  return canPoint ? undefined : t("db.restored.noReaders", original, here.name)
+}
+
+const restoredAndReady = ({ status, restored }: Database) =>
+  status.word === "ready" && restored?.stage === "restored"
 
 /** Who still reads the original, and the change that points them here. */
 function PointStep({
@@ -379,9 +386,9 @@ function PointStep({
   const planner = usePlanner(project)
   const gate = useGate(project, "changeServices")
   const changes = pointServices(original, here, useTargets(project))
-  const { names, state } = useReaders(project, original)
-  const ready = here.status.word === "ready" && here.restored?.stage === "restored"
-  if (ready && state === "loading") return null
+  const readers = useReaders(project, original)
+  const ready = restoredAndReady(here)
+  if (ready && readers.state === "loading") return null
   const plan = () =>
     planner.plan({
       title: t("db.restored.pointTitle", here.name),
@@ -390,7 +397,7 @@ function PointStep({
     })
   return (
     <li>
-      {ready ? readersLine(t, original.name, names, state) : t("db.restored.waiting", here.name)}
+      {pointLine(t, here, original.name, readers, changes.length > 0)}
       {ready && changes.length > 0 ? (
         <div className="mt-1.5">
           <GateTip gate={gate}>

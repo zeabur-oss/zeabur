@@ -790,15 +790,16 @@ export const zhTW: Messages = {
   "deletion.dataDeleted": "裡面的資料會一起刪除",
   "deletion.dataDeletedOf": (s) => `${s}${latinEnd(s)}的資料會一起刪除。`,
   "deletion.dataKept": (s) => `${s}${latinEnd(s)}的資料會留在叢集。`,
-  "deletion.dataUnknown": (s) => `無法確定${latinStart(s)}${s}${latinEnd(s)}的資料會不會留下。`,
+  "deletion.dataUnknown": (s) => `讀不到 ${s} 的設定，資料可能會一起刪除。`,
   "deletion.config": "網域、變數和機密變數",
   "deletion.configHint": "網域會無法開啟",
   "deletion.backUpFirst": "先備份一次",
   "deletion.backUpVolume": (claim) => `現在備份 ${claim}`,
   "deletion.toolsPods": "你在這裡開啟的 kubectl 終端機",
   "deletion.toolsPodsHint": "會一起關閉",
-  "deletion.restorableTo": (s) => `可還原到${latinStart(s)}${s}`,
-  "deletion.restorable": "可以從叢集備份還原",
+  "deletion.clusterBackup": "這個專案有叢集備份",
+  "deletion.lastAndWhere": (s) =>
+    `最近一次在${latinStart(s)}${s}${latinEnd(s)}結束，由叢集管理員在叢集的備份頁還原`,
   "deletion.restoreWhere": "由叢集管理員在叢集的備份頁還原",
   "deletion.s3Stays": "S3 上的備份會留下",
   "deletion.backupsGo": (names, place) =>
@@ -1707,8 +1708,10 @@ export const zhTW: Messages = {
   "disk.delete.title": (disk) => `刪除 ${disk}`,
   "disk.delete.withoutPod": "已停止的服務和沒在執行的排程工作都不會有 Pod，但可能還需要這個磁碟。",
   "disk.delete.unused": (service, path) => `${service} 會讀不到 ${path} 裡的檔案。`,
-  "disk.delete.restorable": (at) => `最近的備份在${latinStart(at)}${at}，之後可以從備份還原檔案。`,
-  "disk.delete.noBackup": "這個磁碟沒有可以還原的備份。",
+  "disk.delete.lastBackup": (at) => `最近一次備份的時間是${latinStart(at)}${at}。`,
+  "disk.delete.lastRun": (at) =>
+    `最近一次備份在${latinStart(at)}${at}${latinEnd(at)}結束，無法確認現在還能不能還原。`,
+  "disk.delete.noBackup": "這個磁碟沒有備份。",
   "disk.delete.backupUnknown": "無法得知這個磁碟有沒有備份。",
   "disk.delete.understood": (disk, kept) =>
     kept ? `我了解服務會讀不到 ${disk} 裡的檔案` : `我了解 ${disk} 裡的檔案會刪除`,
@@ -2207,9 +2210,7 @@ export const zhTW: Messages = {
   "unadopt.runs": "服務會繼續執行，網域也能照常開啟",
   "unadopt.others": "其他成員也看不到這個專案",
   "unadopt.back": "之後可以到「專案」頁重新加入",
-  "deletion.intro.project": "刪除後只能從叢集備份還原",
-  "deletion.intro.s3": "刪除後只能從 S3 的備份還原資料",
-  "deletion.intro.none": "刪除後無法復原",
+  "deletion.intro": "刪除後無法復原",
   "projectSettings.deleteAction": "刪除",
   "icon.folder": "資料夾",
   "icon.globe": "地球",
@@ -2476,7 +2477,7 @@ export const zhTW: Messages = {
   "plan.showAll": (n) => `顯示全部 ${n} 個`,
   "plan.ownedChoice": "與服務一起刪除",
   "plan.ownedChoiceHint":
-    "只有此服務使用這些物件。Zeabur 已勾選自己建立的物件，其他物件沒有勾選：Zeabur 看不到的程式可能仍在使用這些物件，例如透過 Kubernetes API 讀取物件的應用程式。",
+    "Zeabur 已勾選自己建立的物件，其他物件沒有勾選：Zeabur 看不到的程式可能仍在使用這些物件，例如透過 Kubernetes API 讀取物件的應用程式。",
   "plan.namedDisks": "其他名稱相符的磁碟",
   "plan.namedDisksHint":
     "這裡沒有用到，可能存有以前同名資料庫或物件儲存的資料。勾選的磁碟會一併刪除。",
@@ -2579,7 +2580,7 @@ export const zhTW: Messages = {
   "warn.deletesDependents": (owner: string, names: string) =>
     `也會刪除 ${owner} 擁有的物件：${names}。`,
   "warn.deletesOwned": (owner: string, names: string) =>
-    `也會刪除 ${owner} 建立、且沒有其他服務使用的物件：${names}。`,
+    `也會刪除為 ${owner} 建立的物件：${names}。`,
   "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
   "warn.staysRoute": (object: string) => `保留 ${object}：也導向一個會保留的 Service。`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：屬於 ${owner}。`,
@@ -3256,7 +3257,7 @@ export const zhTW: Messages = {
   "dataBackups.askAdmin": "需要還原時，請聯絡叢集管理員。",
   "dataBackups.none.data": "這個專案沒有資料庫或磁碟",
   "dataBackups.none.why": "備份會保存資料庫和磁碟裡的資料。",
-  "restore.volume.noService": "沒有服務在用這個磁碟",
+  "restore.volume.noService": "無法確認要先停止哪個服務",
   "restore.volume.checkNew": "你檢查新磁碟裡的檔案",
   "volumeRestore.noSnapshot": "找不到這個磁碟存下來的備份。",
   "backups.title": "備份",
@@ -4558,7 +4559,8 @@ export const zhTW: Messages = {
   "db.restored.pointTitle": (name) => `把服務指向 ${name}`,
   "db.restored.keep": (name) => `${name} 不會停止，會繼續保留，不需要時請刪除。`,
   "db.restored.readers": (name, services) => `${services} 正在讀取 ${name}。`,
-  "db.restored.noReaders": (name) => `沒有服務讀取 ${name}。`,
+  "db.restored.noReaders": (name, here) =>
+    `沒有找到使用 ${name} 的服務。如果有，請把它的連線改到 ${here}。`,
   "db.restored.readersUnknown": (name) => `無法得知哪些服務在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就緒後，才能將服務指向此資料庫。`,
 

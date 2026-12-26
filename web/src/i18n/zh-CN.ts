@@ -789,15 +789,16 @@ export const zhCN: Messages = {
   "deletion.dataDeleted": "里面的数据会一起删除",
   "deletion.dataDeletedOf": (s) => `${s}${latinEnd(s)}的数据会一起删除。`,
   "deletion.dataKept": (s) => `${s}${latinEnd(s)}的数据会留在集群。`,
-  "deletion.dataUnknown": (s) => `无法确定${latinStart(s)}${s}${latinEnd(s)}的数据会不会留下。`,
+  "deletion.dataUnknown": (s) => `读不到 ${s} 的设置，数据可能会一起删除。`,
   "deletion.config": "域名、变量和机密变量",
   "deletion.configHint": "域名会无法打开",
   "deletion.backUpFirst": "先备份一次",
   "deletion.backUpVolume": (claim) => `现在备份 ${claim}`,
   "deletion.toolsPods": "你在这里打开的 kubectl 终端",
   "deletion.toolsPodsHint": "会一起关闭",
-  "deletion.restorableTo": (s) => `可恢复到${latinStart(s)}${s}`,
-  "deletion.restorable": "可以从集群备份恢复",
+  "deletion.clusterBackup": "这个项目有集群备份",
+  "deletion.lastAndWhere": (s) =>
+    `最近一次在${latinStart(s)}${s}${latinEnd(s)}结束，由集群管理员在集群的备份页恢复`,
   "deletion.restoreWhere": "由集群管理员在集群的备份页恢复",
   "deletion.s3Stays": "S3 上的备份会留下",
   "deletion.backupsGo": (names, place) =>
@@ -1704,8 +1705,10 @@ export const zhCN: Messages = {
   "disk.delete.title": (disk) => `删除 ${disk}`,
   "disk.delete.withoutPod": "已停止的服务和没在运行的定时任务都不会有 Pod，但可能还需要这个磁盘。",
   "disk.delete.unused": (service, path) => `${service} 会读不到 ${path} 里的文件。`,
-  "disk.delete.restorable": (at) => `最近的备份在${latinStart(at)}${at}，之后可以从备份还原文件。`,
-  "disk.delete.noBackup": "这个磁盘没有可以还原的备份。",
+  "disk.delete.lastBackup": (at) => `最近一次备份的时间是${latinStart(at)}${at}。`,
+  "disk.delete.lastRun": (at) =>
+    `最近一次备份在${latinStart(at)}${at}${latinEnd(at)}结束，无法确认现在还能不能还原。`,
+  "disk.delete.noBackup": "这个磁盘没有备份。",
   "disk.delete.backupUnknown": "无法得知这个磁盘有没有备份。",
   "disk.delete.understood": (disk, kept) =>
     kept ? `我了解服务会读不到 ${disk} 里的文件` : `我了解 ${disk} 里的文件会删除`,
@@ -2203,9 +2206,7 @@ export const zhCN: Messages = {
   "unadopt.runs": "服务会继续运行，域名也能照常打开",
   "unadopt.others": "其他成员也看不到这个项目",
   "unadopt.back": "之后可以到“项目”页重新加入",
-  "deletion.intro.project": "删除后只能从集群备份恢复",
-  "deletion.intro.s3": "删除后只能从 S3 的备份恢复数据",
-  "deletion.intro.none": "删除后无法恢复",
+  "deletion.intro": "删除后无法撤销",
   "projectSettings.deleteAction": "删除",
   "icon.folder": "文件夹",
   "icon.globe": "地球",
@@ -2471,7 +2472,7 @@ export const zhCN: Messages = {
   "plan.showAll": (n) => `显示全部 ${n} 个`,
   "plan.ownedChoice": "与服务一起删除",
   "plan.ownedChoiceHint":
-    "只有此服务使用这些对象。Zeabur 已勾选自己创建的对象，其他对象没有勾选：Zeabur 看不到的程序可能仍在使用这些对象，例如通过 Kubernetes API 读取对象的应用。",
+    "Zeabur 已勾选自己创建的对象，其他对象没有勾选：Zeabur 看不到的程序可能仍在使用这些对象，例如通过 Kubernetes API 读取对象的应用。",
   "plan.namedDisks": "其他名称相符的磁盘",
   "plan.namedDisksHint":
     "这里没有用到，可能存有以前同名数据库或对象存储的数据。勾选的磁盘会一并删除。",
@@ -2574,7 +2575,7 @@ export const zhCN: Messages = {
   "warn.deletesDependents": (owner: string, names: string) =>
     `也会删除 ${owner} 拥有的对象：${names}。`,
   "warn.deletesOwned": (owner: string, names: string) =>
-    `也会删除 ${owner} 创建、且没有其他服务使用的对象：${names}。`,
+    `也会删除为 ${owner} 创建的对象：${names}。`,
   "warn.staysShared": (object: string, names: string) => `保留 ${object}：${names} 也在使用。`,
   "warn.staysRoute": (object: string) => `保留 ${object}：也指向一个会保留的 Service。`,
   "warn.staysControlled": (object: string, owner: string) => `保留 ${object}：属于 ${owner}。`,
@@ -3247,7 +3248,7 @@ export const zhCN: Messages = {
   "dataBackups.askAdmin": "需要恢复时，请联系集群管理员。",
   "dataBackups.none.data": "这个项目没有数据库或磁盘",
   "dataBackups.none.why": "备份会保存数据库和磁盘里的数据。",
-  "restore.volume.noService": "没有服务在用这个磁盘",
+  "restore.volume.noService": "无法确认要先停止哪个服务",
   "restore.volume.checkNew": "你检查新磁盘里的文件",
   "volumeRestore.noSnapshot": "找不到这个磁盘存下来的备份。",
   "backups.title": "备份",
@@ -4541,7 +4542,8 @@ export const zhCN: Messages = {
   "db.restored.pointTitle": (name) => `把服务指向 ${name}`,
   "db.restored.keep": (name) => `${name} 不会停止，会继续保留，不需要时请删除。`,
   "db.restored.readers": (name, services) => `${services} 正在读取 ${name}。`,
-  "db.restored.noReaders": (name) => `没有服务读取 ${name}。`,
+  "db.restored.noReaders": (name, here) =>
+    `没有找到使用 ${name} 的服务。如果有，请把它的连接改到 ${here}。`,
   "db.restored.readersUnknown": (name) => `无法得知哪些服务在使用 ${name}。`,
   "db.restored.waiting": (name) => `${name} 就绪后，才能将服务指向此数据库。`,
 

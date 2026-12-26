@@ -18,12 +18,13 @@ import { SettingsGroup } from "@/components/setting-rows"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { useI18n, useT, type Translate } from "@/i18n"
-import { formatAgo } from "@/lib/format"
+import { formatDayTime } from "@/lib/format"
 import { backUpNowSummary } from "@/model/databases"
 import {
   backupFates,
   dataFate,
   type DataFate,
+  lastClusterBackup,
   recentBackup,
   restoreAfterDeletion,
   volumeFates,
@@ -92,19 +93,20 @@ function BackupAlerts({ deletion }: { deletion: DeletesProject }) {
   )
 }
 
-/** How the project can come back, as a row; none when nothing of it is kept. */
+/** The backups that are left of the project, as a row; none when nothing of it is kept. */
 function RestoreRow({ project, backups }: { project: string; backups: Schemas.BackupDeletion[] }) {
   const t = useT()
   const { locale } = useI18n()
-  const cluster = useBackups(project).data?.cluster
+  const { data } = useBackups(project)
   switch (restoreAfterDeletion(backups)) {
     case "project": {
-      const at =
-        cluster?.type === "last" && cluster.outcome === "succeeded" ? cluster.at : undefined
+      const at = lastClusterBackup(data)
       return (
         <GroupRow
-          title={at ? t("deletion.restorableTo", formatAgo(at, locale)) : t("deletion.restorable")}
-          sub={t("deletion.restoreWhere")}
+          title={t("deletion.clusterBackup")}
+          sub={
+            at ? t("deletion.lastAndWhere", formatDayTime(at, locale)) : t("deletion.restoreWhere")
+          }
         >
           <Link
             to="/cluster/backups"

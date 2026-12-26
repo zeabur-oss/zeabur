@@ -2,12 +2,13 @@ import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
+import { useBackups } from "@/components/backups"
 import { useDiskBackup } from "@/components/disks/backup"
 import { toastRefusal, usePlanner } from "@/components/plan/planner"
 import { ScheduleDrawer } from "@/components/volume-backups"
 import { useI18n } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
-import { type BackupUser } from "@/model/volume-backups"
+import { lastBackupOf, type BackupUser } from "@/model/volume-backups"
 
 /** The service that uses the disk. */
 export interface DiskUser {
@@ -38,11 +39,11 @@ export function useDiskDeletion(project: string, claim: string, as: BackupUser, 
       },
     },
   }
-  const restorable = !backup
-    ? t("disk.delete.backupUnknown")
-    : backup.latest
-      ? t("disk.delete.restorable", formatDayTime(backup.latest, locale))
-      : t("disk.delete.noBackup")
+  const last = lastBackupOf(useBackups(project).data, claim)
+  const lastBackup =
+    last.at === undefined
+      ? t(`disk.delete.${last.said}`)
+      : t(`disk.delete.${last.said}`, formatDayTime(last.at, locale))
   const start = () =>
     planner.plan({
       title: t("disk.delete.title", claim),
@@ -69,7 +70,7 @@ export function useDiskDeletion(project: string, claim: string, as: BackupUser, 
           user
             ? t("disk.delete.unused", user.workload.name, user.mountPath)
             : t("disk.delete.withoutPod"),
-          restorable,
+          lastBackup,
         ],
         action: t("disk.delete"),
       },
