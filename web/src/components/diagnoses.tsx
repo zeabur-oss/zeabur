@@ -9,6 +9,7 @@ import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { evidenceQuery, projectProblemsQuery, queryClient } from "@/api/queries"
 import { CopyText } from "@/components/copy-text"
+import { useOpenTerminal } from "@/components/open-terminal"
 import { fixLead, originSentence } from "@/components/origin"
 import { LineButton } from "@/components/overview-card"
 import { usePlanner } from "@/components/plan/planner"
@@ -19,7 +20,6 @@ import { Button, buttonVariants } from "@zeabur-oss/design-system/components/but
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
 import type { Copy } from "@/lib/copy"
-import { openShell } from "@/lib/dock"
 import { serviceLink, yamlLink } from "@/lib/place"
 import { writeBundle } from "@/model/bundle"
 import { originOf } from "@/model/origin"
@@ -452,6 +452,7 @@ function LogsAndTerminal({
   logs: boolean
 }) {
   const t = useT()
+  const open = useOpenTerminal()
   const runs = !isTask(service.kind) && service.pods.some((p) => p.ready)
   return (
     <>
@@ -465,7 +466,7 @@ function LogsAndTerminal({
         </Link>
       ) : null}
       {runs ? (
-        <Button variant="ghost" size="sm" onClick={() => openShell(project, service, pod)}>
+        <Button variant="ghost" size="sm" onClick={() => open.service(project, service, pod)}>
           <TerminalWindowIcon aria-hidden="true" data-icon="inline-start" />
           {t("tab.terminal")}
         </Button>

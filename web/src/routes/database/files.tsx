@@ -1,4 +1,4 @@
-import { serverContainer, type Database } from "@/model/databases"
+import type { Database } from "@/model/databases"
 import { PodFiles, type FilePlace } from "@/routes/service/pod-files"
 
 /** The files of a database's server in each member. */
@@ -13,14 +13,16 @@ export function DatabaseFiles({
   at: FilePlace
   onGo: (place: FilePlace) => void
 }) {
-  const server = serverContainer[database.engine]
+  const server = database.shell?.container
   return (
     <PodFiles
       project={project}
       nameOf={(pod) => pod.name.replace(`${database.name}-`, "")}
       pods={database.pods}
       containersOf={(pod) =>
-        pod.containers.length === 0 || pod.containers.includes(server) ? [server] : pod.containers
+        server && (pod.containers.length === 0 || pod.containers.includes(server))
+          ? [server]
+          : pod.containers
       }
       database
       at={at}

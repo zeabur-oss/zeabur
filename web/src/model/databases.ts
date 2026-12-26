@@ -698,66 +698,6 @@ export const exportTool: Partial<Record<Engine, string>> = {
 export const exportUrl = (project: string, database: Pick<Database, "engine" | "name">) =>
   getExportDatabaseUrl(project, database.engine, database.name)
 
-/** The container the server runs in, in each member. */
-export const serverContainer: Record<Engine, string> = {
-  postgresql: "postgres",
-  mongodb: "mongod",
-  mysql: "mysqld",
-  mariadb: "mariadb",
-  dragonfly: "dragonfly",
-}
-
-/** The member a shell opens in: the primary when known, else the first member. */
-export function shellPod(database: Database): string {
-  switch (database.engine) {
-    case "postgresql":
-      return database.primary ?? `${database.name}-1`
-    case "mongodb":
-      return database.provider === MCK ? `${database.name}-0` : `${database.name}-rs0-0`
-    case "mysql":
-      return database.primary ?? `moco-${database.name}-0`
-    case "mariadb":
-    case "dragonfly":
-      return database.primary ?? `${database.name}-0`
-  }
-}
-
-// The operator mounts its users' Secret into each member at /etc/users-secret.
-const mongoLogin =
-  'mongosh -u "$(cat /etc/users-secret/MONGODB_DATABASE_ADMIN_USER)" -p "$(cat /etc/users-secret/MONGODB_DATABASE_ADMIN_PASSWORD)" --authenticationDatabase admin'
-
-/** `mongosh` in an MCK member. MCK mounts no user's password there, so it signs in with
- * `db.auth()`. With TLS, MCK mounts its CA as the only file in /var/lib/tls/ca/; the member's
- * certificate does not name localhost. */
-function mckShell(database: Database): string[] {
-  const port = String(database.connection.port)
-  const tls = new URLSearchParams(database.connection.options ?? "").get("tls") === "true"
-  return tls
-    ? [
-        "bash",
-        "-c",
-        `exec mongosh --port ${port} --tls --tlsCAFile /var/lib/tls/ca/*.pem --tlsAllowInvalidHostnames`,
-      ]
-    : ["mongosh", "--port", port]
-}
-
-/** What a terminal runs in the server's container: the engine's own shell, signed in where the
- * container holds a password. MOCO's does not, so `mysql` asks for `moco-writable`'s. */
-export function shellCommand(database: Database): string[] {
-  switch (database.engine) {
-    case "postgresql":
-      return ["psql", database.connection.database ?? "app"]
-    case "mongodb":
-      return database.provider === MCK ? mckShell(database) : ["bash", "-c", mongoLogin]
-    case "mysql":
-      return ["mysql", "-h", "127.0.0.1", "-u", "moco-writable", "-p"]
-    case "mariadb":
-      return ["bash", "-c", 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" exec mariadb -u root']
-    case "dragonfly":
-      return ["sh", "-c", 'REDISCLI_AUTH="$DFLY_requirepass" exec redis-cli']
-  }
-}
-
 /** What the events of a database are about: its object, its members and their volumes. */
 export const databaseEventObjects = (database: Database): string[] => [
   `${database.kind}/${database.name}`,
@@ -771,10 +711,10 @@ export function commands(project: string, database: Database) {
   const name = joinWords([database.name])
   const resource = `${database.resource}.${databaseAddress(database).group}`
   const describe = `kubectl get ${resource} ${name} -n ${ns} -o wide`
-  const pod = joinWords([shellPod(database)])
-  const container = serverContainer[database.engine]
-  const command = joinWords(shellCommand(database))
-  return { describe, shell: `kubectl exec -it -n ${ns} ${pod} -c ${container} -- ${command}` }
+  if (!database.shell) return { describe }
+  const { pod, container, command } = database.shell
+  const target = `${joinWords([pod])} -c ${joinWords([container])}`
+  return { describe, shell: `kubectl exec -it -n ${ns} ${target} -- ${joinWords(command)}` }
 }
 
 export interface DatabaseShape {

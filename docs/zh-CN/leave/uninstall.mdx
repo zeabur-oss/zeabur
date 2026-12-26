@@ -133,13 +133,19 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 移除 chart 时，`zeabur-terminals` Namespace 和其中的 tools 副本会一起删除，服务器终端副本则会保留。关闭终端后，列出仍在的服务器终端副本：
 
 ```sh
-kubectl get pods --all-namespaces -l zeabur.com/node-shell=true
+kubectl get pods --namespace kube-system -l zeabur.com/server-terminal
 ```
 
 确认没有正在使用的终端后，再按列表中的实际名称和 Namespace 删除：
 
 ```sh
 kubectl delete pod <pod-name> --namespace <namespace>
+```
+
+0.3 及更早版本的服务器终端使用另一个 Namespace。如果集群中还有它，请删除：
+
+```sh
+kubectl delete namespace zeabur-node-shell --ignore-not-found
 ```
 
 服务器终端副本达到最长运行时间后会自行结束，但移除 Zeabur 开源版后就没有组件负责删除这些对象。调试容器会保留到原副本替换为止。仅为移除调试容器而重启应用会中断该副本，可以等下次部署时一起处理。

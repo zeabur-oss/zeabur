@@ -454,7 +454,6 @@ mod tests {
             limits: None,
             movable_pods: None,
             leaving_pods: None,
-            pinned_pods: None,
             usage: None,
             memory: None,
             disk: None,

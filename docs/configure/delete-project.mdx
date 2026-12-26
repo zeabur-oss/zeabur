@@ -22,10 +22,10 @@ To stop showing a namespace in Zeabur OSS without deleting anything, use **Remov
 The review lists everything in the project. Anything added after you opened it is deleted too.
 
 - The services, by name.
-- The volumes, and which of them keep their data. When a volume's PersistentVolume is set to `Retain`, the data stays in that PersistentVolume; `Delete` deletes it. When Zeabur OSS can't read the PersistentVolume, it says it can't tell.
+- The volumes, and which of them keep their data. When a volume's PersistentVolume is set to `Retain`, the data stays in that PersistentVolume; `Delete` deletes it. When Zeabur OSS can't read the PersistentVolume, it says so. The data may be deleted then.
 - Domains, variables, and secrets.
 - The kubectl terminal you opened in the project. Its replica runs in `zeabur-terminals`; Zeabur OSS deletes it after the namespace.
-- The cluster backup the project can be restored from, if there is one.
+- When the last cluster backup of the project ended, if there is one.
 
 **Not backed up in the last day** lists the databases and volumes with no successful backup in that time. Click **Back up first** next to one to review the backup instead. Apply the backup, wait for it to finish, then come back to delete the project. This button uses the same **Back up now** action as the database page and volume backups. It appears only for databases and volumes with backups already configured.
 

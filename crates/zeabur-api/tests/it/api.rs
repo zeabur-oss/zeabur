@@ -3064,7 +3064,7 @@ mod tests {
             ("Change", "the changes of a project plan request"),
             ("MemberChange", "the changes of a members plan request"),
             ("BackupsPlanRequest", "the body of the cluster backups plan"),
-            ("NodeShellPlanRequest", "the body of the node shell plan"),
+            ("OpenTerminal", "the terminal to open"),
             (
                 "NotificationsPlanRequest",
                 "the body of the notifications plan",

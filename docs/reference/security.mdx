@@ -244,9 +244,9 @@ Tools replicas run for at most 30 minutes by default. When the last terminal clo
 
 ### Server terminal
 
-The **Server terminal** uses a privileged replica, the host's PID, network, and IPC namespaces, and `nsenter` to enter the host with full root access. Actions in this terminal bypass **Review changes**.
+The **Server terminal** uses a privileged replica with the host's PID, network, and IPC namespaces and its whole file system, so it has full root access to the host. Actions in this terminal bypass **Review changes**.
 
-Only cluster administrators can use the server terminal. Its replica runs in a dedicated privileged namespace. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. Zeabur OSS deletes the replica when the terminal closes.
+Only cluster administrators can use the server terminal. `kubectl debug` creates its replica in `kube-system` with their own permissions. Accounts that a role binding lets run commands in replicas of every namespace, such as CloudNativePG's operator, can enter it too. Zeabur OSS still opens the terminal: those accounts can already run commands in every replica in the cluster, so refusing it would protect little. Each time it opens, Zeabur OSS records an Event on the node. `kubectl describe node` shows who opened it and when. The replica is deleted when the terminal closes, and stops after four hours at most. If you run a command copied from `zeaburctl ui` or Zeabur Desktop, delete the replica yourself. That command records no such Event.
 
 ## Metrics and historical logs
 

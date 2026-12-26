@@ -18,12 +18,12 @@ import { isUnread, type Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import { DatabaseState, EngineVersion } from "@/components/databases"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
+import { useOpenTerminal } from "@/components/open-terminal"
 import { usePlanner } from "@/components/plan/planner"
 import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
-import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
 import {
   backsUp,
@@ -33,7 +33,6 @@ import {
   exportTool,
   exportUrl,
   restartDatabase,
-  serverContainer,
   type Database,
 } from "@/model/databases"
 import type { Gate } from "@/components/gate"
@@ -137,7 +136,8 @@ function Body({
   const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious, logsOf } = page
   const about = databaseEventObjects(database)
   const events = useEventsAbout(project, about)
-  const shell = (pod?: string) => openDatabaseShell(project, database, pod)
+  const open = useOpenTerminal()
+  const shell = (pod?: string) => open.database(project, database, pod)
   const restarter = usePlanner(project)
   const changeGate = gates("changeDatabases")
   const renaming = databaseRenaming(database)
@@ -186,7 +186,7 @@ function Body({
             source={{
               name: database.name,
               pods: database.pods,
-              containers: [serverContainer[database.engine]],
+              containers: database.shell ? [database.shell.container] : [],
               shell,
             }}
             pod={search.pod}

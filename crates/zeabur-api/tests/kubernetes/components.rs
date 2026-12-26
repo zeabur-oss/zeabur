@@ -35,10 +35,11 @@ impl ClusterAccess for Admin {
     }
 }
 
-/// A person whom a `ClusterRoleBinding` to `cluster-admin` makes a cluster administrator.
-async fn administrator() -> Sandbox {
+/// A person whom a `ClusterRoleBinding` to `cluster-admin` makes a cluster administrator. It takes
+/// a moment to take effect.
+pub(crate) async fn administrator(prefix: &str) -> Sandbox {
     let sandbox = Sandbox::new(
-        "zeabur-components",
+        prefix,
         json!([{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get"]}]),
     )
     .await;
@@ -116,7 +117,7 @@ fn kind(group: &str, kind: &str, plural: &str) -> ApiResource {
 #[tokio::test]
 #[ignore = "needs a disposable K3s cluster with network"]
 async fn an_administrator_installs_cert_manager_and_removes_it() {
-    let sandbox = administrator().await;
+    let sandbox = administrator("zeabur-components").await;
     let app = zeabur_api::router_with(
         Arc::new(Admin(Arc::new(sandbox.user().clone()))),
         Options::default(),

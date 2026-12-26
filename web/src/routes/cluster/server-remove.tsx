@@ -25,7 +25,7 @@ const removed = store<Pick<Schemas.MaintenancePlan, "node" | "leave"> | undefine
 const NEEDS_CONFIRMATION = new Set<Schemas.MaintenanceWarning["type"]>([
   "onlyNode",
   "lastControlPlane",
-  "localVolumes",
+  "localDisks",
   "serversNotChecked",
   "dataNotChecked",
 ])
@@ -45,11 +45,8 @@ function warningText(t: Translate, warning: Schemas.MaintenanceWarning): string 
       return t("maint.warn.dataNotChecked")
     case "podsLeft":
       return t("maint.warn.podsLeft", warning.pods)
-    case "localVolumes":
-      return t(
-        "maint.warn.localVolumes",
-        warning.workloads.map(({ namespace, name }) => `${namespace}/${name}`),
-      )
+    case "localDisks":
+      return t("maint.warn.localDisks", warning.disks)
   }
 }
 

@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
+import { change } from "../api"
 
 const backups = (page: Page) => page.getByRole("region", { name: "Backups" })
 
@@ -145,11 +146,12 @@ test("a restored database says who still reads the original only once that is kn
   await expect(read).toContainText("Reading mysql: importer")
 
   const none = await open({ json: { items: [], errors: [] } })
-  await expect(none).toContainText("No service reads mysql")
+  await expect(none.getByRole("button", { name: "Point services here" })).toBeVisible()
+  await expect(none).not.toContainText("No service that uses")
 
   const refused = await open({ status: 403, json: { title: "Forbidden", status: 403 } })
   await expect(refused).toContainText("Can't tell which services use mysql")
-  await expect(refused).not.toContainText("No service reads")
+  await expect(refused).not.toContainText("No service that uses")
 
   const partly = await open({
     json: {
@@ -158,4 +160,10 @@ test("a restored database says who still reads the original only once that is kn
     },
   })
   await expect(partly).toContainText("Can't tell which services use mysql")
+
+  await change(page, "getProject", ["lab"], (project) => ({ ...project, services: [] }))
+  const alone = await open({ json: { items: [], errors: [] } })
+  await expect(alone).toContainText(
+    "No service that uses mysql was found. If you have one, change its connection to mysql-restored-1022.",
+  )
 })

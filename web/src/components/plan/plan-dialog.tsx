@@ -62,7 +62,7 @@ import { destinationOf } from "@/model/destination"
 import { leftOf } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
 import { portName } from "@/model/public-ports"
-import { projectDeletionOf, restoreAfterDeletion } from "@/model/project-deletion"
+import { projectDeletionOf } from "@/model/project-deletion"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
 import { GroupRow } from "@/components/group"
@@ -97,7 +97,7 @@ function sayPlan(
   const deletion = projectDeletionOf(plan.warnings)
   const intro = ask.summary?.rows
     ? ask.summary.lines.join(t("common.gap"))
-    : deletion && t(`deletion.intro.${restoreAfterDeletion(deletion.backups) ?? "none"}`)
+    : deletion && t("deletion.intro")
   if (!intro) return { description }
   const { action } = ask.summary ?? description
   const brief: Description = { lines: [], more: {}, action, said: [], listsRemovals: false }

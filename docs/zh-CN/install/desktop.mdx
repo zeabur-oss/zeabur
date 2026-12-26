@@ -44,9 +44,22 @@ Linux 的 `<arch>` 是 `amd64` 或 `arm64`。没有 Intel Mac 和 Arm 版 Window
 - **Fedora、RHEL 或 openSUSE**：`sudo dnf install ./zeabur-desktop-v<version>-linux-<arch>.rpm`，openSUSE 用 `zypper install`。
 - **AppImage**：用 `chmod +x` 让文件可以运行，再运行它。
 
+## 终端
+
+在 Zeabur Desktop 中打开服务、数据库或服务器的终端时，会用这台电脑上的终端应用打开。其中运行的是 `kubectl`，使用这个窗口的 kubeconfig 和 context，所以要先[安装 kubectl](https://kubernetes.io/docs/tasks/tools/)。要打开服务器的终端，kubectl 需要 1.30 或更高版本。
+
+默认用系统的终端应用打开。在 macOS 和 Linux 上想换成别的，点击侧边栏下方的“设置”，在“终端应用”中选择；在 macOS 上也可以选择“Zeabur > 设置…”。列表会显示 Zeabur Desktop 在这台电脑上找到的应用。如果你卸载了选好的应用，终端会改回用系统默认的打开。
+
+- **Windows**：在 Windows 设置的**终端**中选择，Zeabur Desktop 会使用你选的那一个。
+- **macOS 上的 Ghostty**：每次打开终端前，Ghostty 都会请你允许。
+
+如果镜像里没有 shell，终端会在旁边的[调试容器](https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container)中打开。
+
+`zeaburctl ui` 的终端仍然在页面中打开。只有服务器终端会显示命令，供你复制到自己的终端中运行。
+
 ## 更新
 
-Zeabur Desktop 每次启动都会检查有没有新版本。有的话，侧边栏会出现“更新到 0.3.1”这样的按钮。想自己检查时，点击语言菜单旁的信息按钮，再选择“检查更新”；在 macOS 上也可以选择“Zeabur > 检查更新…”。
+Zeabur Desktop 每次启动都会检查有没有新版本。有的话，侧边栏会出现“更新到 0.3.1”这样的按钮。想自己检查时，点击“设置”旁的信息按钮，再选择“检查更新”；在 macOS 上也可以选择“Zeabur > 检查更新…”。
 
 更新会附上更新内容的链接，你点击“更新并重启”后才会安装。接着 Zeabur Desktop 会关闭窗口，以新版本重新启动。正式版本只会收到较新的正式版本。预发布版本（例如 `0.3.0-beta.1`）也会收到较新的预发布版本，之后再收到对应的正式版本。
 

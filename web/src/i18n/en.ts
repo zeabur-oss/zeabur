@@ -409,7 +409,7 @@ export const en = {
   "server.noNew": "No new replicas are placed here",
   "server.kept": "The running ones stay.",
   "server.leaving": (n: number) =>
-    `${plural(n, "replica is", "replicas are")} still moving to other servers.`,
+    `${plural(n, "replica is", "replicas are")} still leaving this server.`,
   "server.services": "Running services",
   "server.services.ownProjects": "Only the projects you can open are shown.",
   "server.services.partial":
@@ -585,18 +585,14 @@ export const en = {
   "node.word.maintenance": "In maintenance",
   "node.word.draining": "Moving replicas off",
   "node.drainingLeft": (n: number) => `Moving replicas off, ${n} left`,
-  "node.pinnedLeft": (n: number) =>
-    n === 1
-      ? "1 replica stays, because its data is only on this server. It stops while the server is off."
-      : `${n} replicas stay, because their data is only on this server. They stop while the server is off.`,
   "node.maintenance": (n: number, node: string) =>
     n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
-  "node.maintenance.why": "The replicas that can move are on other servers.",
+  "node.maintenance.why": "Only the services that run on every server are left.",
   "node.maintenance.off": "You can turn the server off or remove it.",
   "node.maintenance.fix": "When the work is done, end the maintenance on the server's page.",
   "node.draining": (n: number, node: string) =>
     n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} servers`,
-  "node.draining.why": "Their services start them again on other servers.",
+  "node.draining.why": "If a replica finds no other server, the server's page says why.",
   "node.draining.fix": "If they stop moving, select Move replicas in the server's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
   "cluster.used": (used: string) => `${used} used`,
@@ -660,15 +656,15 @@ export const en = {
     "For a restart. The replicas stop while the server is off and start again with it.",
   "maint.keep.already": "The server is already in maintenance, and the replicas left on it stay.",
   "maint.move": "Move the replicas to other servers",
-  "maint.move.hint": "For a longer stop, or before you remove the server.",
+  "maint.move.hint":
+    "For a longer stop, or before you remove the server. A service with one replica stops for a short time.",
   "maint.move.noServer": "No other server takes new replicas now.",
   "maint.move.notRead": "Couldn't read the other servers, so the replicas can't move yet.",
   "maint.move.noTerminal":
     "The move runs in the kubectl terminal, which you cannot use in this cluster.",
   "maint.move.run": "Move replicas",
+  "maint.move.allowFirst": "Allow the deletions above first",
   "maint.move.first": "Move replicas first",
-  "maint.move.unchecked":
-    "Zeabur does not check whether the other servers have enough CPU and memory left. A replica that does not fit waits until there is enough.",
   "maint.start": "Start maintenance",
   "maint.end": "End maintenance",
   "maint.title.end": (node: string) => `End the maintenance of ${node}`,
@@ -683,47 +679,39 @@ export const en = {
     `More than half of the servers that manage the cluster must be running. Without ${node}, too few are left, and you may not be able to open Zeabur either.`,
   "maint.off.serversNotChecked": (node: string) =>
     `If it is, you can't open Zeabur or deploy while ${node} is off.`,
-  "maint.affects": "Effects on your services",
+  "maint.affects": "Services on this server",
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",
-  "maint.effect.localVolume": (claim: string, node: string) =>
-    `Its disk ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
-  "maint.effect.noOtherNode": "No other server can take it now. It stays stopped until one can.",
-  "maint.effect.notChecked":
-    "Couldn't check whether another server can take it, so it may stay stopped.",
-  "maint.effect.held":
-    "It cannot lose another replica now. The move waits until its other replicas are back.",
-  "maint.effect.heldAlone":
-    "It cannot lose its only replica. Add another replica first, or the move waits here.",
-  "maint.effect.refused": (budgets: string[]) =>
+  "maint.fact.localDisks": (disks: string[], node: string) =>
+    `Its ${disks.length === 1 ? "disk" : "disks"} ${listEn(disks)} ${disks.length === 1 ? "is" : "are"} only on ${node}. A replica that uses ${disks.length === 1 ? "it" : "them"} can't start on another server.`,
+  "maint.fact.budgets": (budgets: string[]) =>
+    `None of its replicas may stop now (${budgets.length === 1 ? "PodDisruptionBudget" : "PodDisruptionBudgets"} ${listEn(budgets)}). The move waits until one may.`,
+  "maint.fact.conflictingBudgets": (budgets: string[]) =>
     `It can't be moved, because more than one PodDisruptionBudget selects it (${listEn(budgets)}). Remove all but one, or the move doesn't finish.`,
-  "maint.effect.turns": (n: number) =>
-    n === 1
-      ? "Only 1 of its replicas can stop at a time. The move takes them in turns."
-      : `Only ${n} of its replicas can stop at a time. The move takes them in turns.`,
-  "maint.effect.unmanaged":
-    "Nothing starts it again after the move. The command stops at it unless you allow the deletion in the options.",
-  "maint.effect.interrupted":
-    "No other server has a ready replica of it, so it stops for a short time.",
   "maint.scratch": (n: number) =>
-    n === 1 ? "1 replica loses its scratch space" : `${n} replicas lose their scratch space`,
-  "maint.scratch.why": "Files there are deleted when a replica moves. Files on disks are kept.",
-  "maint.brief": (n: number) =>
-    n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
-  "maint.brief.why":
-    "No other server has a ready replica of them. They start again on another server.",
+    n === 1 ? "1 service has scratch space here" : `${n} services have scratch space here`,
+  "maint.scratch.why":
+    "Files there are deleted when a replica moves. Until you allow the deletion, the command moves nothing. Files on disks are kept.",
+  "maint.scratch.delete": "Delete this scratch space",
+  "maint.unmanaged": (n: number) =>
+    n === 1 ? "1 service won't start again" : `${n} services won't start again`,
+  "maint.unmanaged.why": (n: number) =>
+    `Nothing creates ${n === 1 ? "its replica" : "their replicas"} again after the move. Until you allow the deletion, the command moves nothing.`,
+  "maint.unmanaged.delete": (n: number): string =>
+    n === 1 ? "Delete this replica" : "Delete these replicas",
   "maint.others": (n: number) => plural(n, "other service", "other services"),
-  "maint.others.stay": "Their replicas on other servers keep running.",
-  "maint.others.unknown":
-    "Zeabur could not read every replica in the cluster, so some of these may stop for a short time.",
+  "maint.dryRun": "Do a dry run",
+  "maint.dryRun.hint": (maintained: boolean) =>
+    `A dry run moves nothing. The terminal shows which replicas Kubernetes refuses to move, but not whether the other servers have room. To continue, choose ${maintained ? "Move replicas in the server's menu" : "Maintain"} again. Your choices are kept.`,
+  "maint.waiting": "A replica waits for a server. The scheduler's reason:",
+  "maint.waiting.view": "View service",
+  "maint.waiting.partial":
+    "Not every replica in the cluster was read, so more may wait for a server.",
   "maint.command": "Runs in the kubectl terminal",
   "maint.options": "Change options",
   "maint.remove": "Remove server",
   "maint.title.remove": (node: string) => `Remove ${node}`,
   "maint.drain.ignoreDaemonsets": "Keep the services that run on every server",
-  "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
-  "maint.drain.force":
-    "Also delete replicas that no controller manages; they are not created again",
   "maint.drain.timeout": "Stop waiting after (optional)",
   "maint.drain.open": "Fill in the command without running it",
   "maint.lead.remove": (node: string) =>
@@ -751,8 +739,10 @@ export const en = {
     "Couldn't check whether some data is only on this machine. Removing the server may lose it.",
   "maint.warn.podsLeft": (n: number) =>
     n === 1 ? "1 replica still runs here." : `${n} replicas still run here.`,
-  "maint.warn.localVolumes": (services: string[]) =>
-    `The volumes of ${listEn(services)} are only on this machine. ${services.length === 1 ? "It" : "They"} cannot start on another server.`,
+  "maint.warn.localDisks": (disks: string[]) =>
+    disks.length === 1
+      ? `The disk ${disks[0]} is only on this machine. A service that uses it can't start on another server.`
+      : `The disks ${listEn(disks)} are only on this machine. A service that uses them can't start on another server.`,
 
   // Projects
   "projects.title": "Projects",
@@ -865,15 +855,17 @@ export const en = {
   "deletion.dataDeleted": "Their data is deleted too",
   "deletion.dataDeletedOf": (s: string) => `The data of ${s} is deleted too.`,
   "deletion.dataKept": (s: string) => `The data of ${s} stays in the cluster.`,
-  "deletion.dataUnknown": (s: string) => `Unable to tell whether the data of ${s} stays.`,
+  "deletion.dataUnknown": (s: string) =>
+    `Couldn't read the settings of ${s}. The data may be deleted.`,
   "deletion.config": "Domains, variables and secrets",
   "deletion.configHint": "Domains stop opening",
   "deletion.backUpFirst": "Back up first",
   "deletion.backUpVolume": (claim: string) => `Back up ${claim} now`,
   "deletion.toolsPods": "The kubectl terminal you opened here",
   "deletion.toolsPodsHint": "Closes with the project",
-  "deletion.restorableTo": (s: string) => `Can be restored to ${s}`,
-  "deletion.restorable": "Can be restored from a cluster backup",
+  "deletion.clusterBackup": "This project has a cluster backup",
+  "deletion.lastAndWhere": (s: string) =>
+    `The last one ended ${s}. A cluster administrator restores it on the cluster's backups page.`,
   "deletion.restoreWhere": "A cluster administrator restores it on the cluster's backups page",
   "deletion.s3Stays": "Backups in S3 stay",
   "deletion.backupsGo": (names: string, place: string) =>
@@ -1563,7 +1555,7 @@ export const en = {
   "dock.connect": "Connect",
   "dock.inProject": (project: string) => `Project ${project}`,
   "dock.notRunning": "Not running",
-  "dock.gone": "This service is no longer in the project.",
+  "dock.gone": "This service is no longer in the project",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
     "A terminal opens inside a running replica. One can open once a replica starts.",
@@ -1588,6 +1580,7 @@ export const en = {
   "terminal.roleLabel": "Role and RoleBinding",
   "tools.about":
     "A terminal with kubectl and helm, acting as you in this project. It runs in a temporary container that Zeabur deletes once you're done.",
+  "tools.terminal": "kubectl terminal",
   "tools.localTitle": "Not available while Zeabur runs on your computer",
   "tools.yours": "Your kubectl terminals",
   "tools.starting": "Starting…",
@@ -1612,38 +1605,29 @@ export const en = {
   "nodeShell.terminal": "Terminal",
   "nodeShell.actionOn": (node: string) => `Server terminal on ${node}`,
   "nodeShell.tab": "Server",
-  "nodeShell.notice": (node: string, minutes: number) =>
-    `You are root on ${node}. This terminal stays open for ${minutes} minutes at most, and a cluster event records who opened it.`,
-  "nodeShell.noAnswer": (node: string) =>
-    `${node} is not responding. The terminal opens when it is back.`,
-  "nodeShell.what": "Opening a server terminal",
-  "nodeShell.pods": (node: string) => `Terminal replicas on ${node}`,
-  "nodeShell.byYou": "opened by you",
-  "nodeShell.by": (person: string) => `opened by ${person}`,
-  "nodeShell.word.starting": "Starting",
-  "nodeShell.word.stuck": "Not starting",
-  "nodeShell.word.running": "Running",
-  "nodeShell.word.deadline": "Ended at its time limit",
-  "nodeShell.word.ended": "Ended",
-  "nodeShell.openTitle": (node: string) => `Open a server terminal on ${node}`,
-  "nodeShell.removeTitle": "Remove terminal replica",
   "nodeShell.open": "Open terminal",
-  "nodeShell.remove": "Remove terminal replica",
-  "nodeShell.removeLine": (pod: string, node: string) =>
-    `Deletes ${pod} from ${node} right away. A terminal still open in it ends.`,
-  "nodeShell.openedBy": (person: string) => `${person} opened it.`,
-  "nodeShell.root": (node: string) =>
-    `This is full root on ${node}'s host: every file, process and network interface. What you do there bypasses Zeabur and Kubernetes permissions, and nothing undoes it.`,
-  "nodeShell.lasts": (minutes: number) =>
-    `The terminal replica is removed when you close the terminal, and after ${minutes} minutes at most.`,
-  "nodeShell.firstSession": (minutes: number) =>
-    `If no terminal connects within ${minutes} minutes, the replica ends on its own.`,
-  "nodeShell.recorded": "The server records an event with who opened it and when.",
-  "nodeShell.starting": (node: string) => `Starting the terminal replica on ${node}…`,
-  "nodeShell.ended": "The session ended.",
-  "nodeShell.left": "The session ended, but its terminal replica is still on the server.",
-  "nodeShell.gone": "The session ended and its terminal replica was removed.",
-
+  "nodeShell.notice": (server: string) =>
+    `You are root on ${server}. A cluster event records who opened this terminal.`,
+  "nodeShell.about": (server: string) => `A shell on ${server}, as root`,
+  "ownTerminal.title": (place: string) => `Open a terminal for ${place}`,
+  "ownTerminal.copy": "Copy the command",
+  "ownTerminal.leftPod": (server: string) =>
+    `The command opens a shell as root on ${server} and creates a Pod in kube-system. The Pod stays after you close the shell, so delete it when you are done. kubectl prints its name.`,
+  "ownTerminal.opening": (place: string) => `Opening a terminal for ${place}…`,
+  "ownTerminal.opened": (place: string) => `Opened a terminal for ${place}`,
+  "ownTerminal.why.browser": "Run this command in a terminal on this computer.",
+  "ownTerminal.why.noKubectl":
+    "kubectl isn't installed on this computer. Install it and try again, or run this command where kubectl is installed.",
+  "ownTerminal.why.noTerminal":
+    "Couldn't find a terminal app on this computer. Run this command in the one you use.",
+  "ownTerminal.missingApp": (app: string) =>
+    `Couldn't find ${app}, so the terminal opened in the system default. Choose another app in the settings of Zeabur Desktop.`,
+  "ownTerminal.debug":
+    "This container has no shell, so a debug container was added. It stays until the replica is replaced.",
+  "ownTerminal.openedServer": (server: string) => `Opened a terminal for ${server} as root`,
+  "ownTerminal.limit": (hours: number) => `It lasts up to ${hours} hours.`,
+  "ownTerminal.why.notStarted":
+    "The terminal app didn't start. Run this command in the terminal you use.",
   // Variables
   "vars.envGroup": "Environment variables",
   "vars.none": "No environment variables yet",
@@ -1879,9 +1863,10 @@ export const en = {
     "A stopped service or a scheduled job has no Pod, but may still need this disk.",
   "disk.delete.unused": (service: string, path: string) =>
     `${service} no longer has the files in ${path}.`,
-  "disk.delete.restorable": (at: string) =>
-    `Its latest backup is from ${at}, and the files can be restored from it.`,
-  "disk.delete.noBackup": "This disk has no backup to restore from.",
+  "disk.delete.lastBackup": (at: string) => `Its last backup is from ${at}.`,
+  "disk.delete.lastRun": (at: string) =>
+    `Its last backup ended ${at}. Can't tell whether it can still be restored.`,
+  "disk.delete.noBackup": "This disk has no backup.",
   "disk.delete.backupUnknown": "Zeabur can't tell whether this disk has a backup.",
   "disk.delete.understood": (disk: string, kept: boolean) =>
     kept
@@ -2433,9 +2418,7 @@ export const en = {
   "unadopt.runs": "Services keep running, and their domains still open.",
   "unadopt.others": "Other members won't see this project either",
   "unadopt.back": "You can add it again later from Projects",
-  "deletion.intro.project": "After this, it can only be restored from a cluster backup.",
-  "deletion.intro.s3": "After this, only the data backed up to S3 can be restored.",
-  "deletion.intro.none": "This can't be undone.",
+  "deletion.intro": "This can't be undone.",
   "projectSettings.deleteAction": "Delete",
   "icon.folder": "Folder",
   "icon.globe": "Globe",
@@ -2715,7 +2698,7 @@ export const en = {
   "plan.showAll": (n: number) => `Show all ${n}`,
   "plan.ownedChoice": "Delete with the service",
   "plan.ownedChoiceHint":
-    "Only this service uses these objects. Zeabur selected the ones it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
+    "Zeabur selected the objects it made. The others are not selected: something Zeabur cannot see, such as an app that reads them through the Kubernetes API, may still use them.",
   "plan.namedDisks": "Other disks with a matching name",
   "plan.namedDisksHint":
     "They aren't in use here and may hold the data of an older database or store of the same name. Select a disk to delete it too.",
@@ -2832,7 +2815,7 @@ export const en = {
   "warn.deletesDependents": (owner: string, names: string) =>
     `Also deletes what ${owner} owns: ${names}.`,
   "warn.deletesOwned": (owner: string, names: string) =>
-    `Also deletes what ${owner} made and nothing else uses: ${names}.`,
+    `Also deletes what was made for ${owner}: ${names}.`,
   "warn.staysShared": (object: string, names: string) =>
     `${object} stays: it is also used by ${names}.`,
   "warn.staysRoute": (object: string) => `${object} stays: it also leads to a Service that stays.`,
@@ -3586,7 +3569,7 @@ export const en = {
   "dataBackups.askAdmin": "To restore the project, ask a cluster administrator.",
   "dataBackups.none.data": "This project has no databases or disks",
   "dataBackups.none.why": "Backups cover the data in databases and disks.",
-  "restore.volume.noService": "No service uses this disk",
+  "restore.volume.noService": "Can't tell which service to stop first",
   "restore.volume.checkNew": "You check the files on the new disk",
   "volumeRestore.noSnapshot": "No stored backup of this disk was found.",
   "backups.title": "Backups",
@@ -5004,7 +4987,8 @@ export const en = {
   "db.restored.keep": (name: string) =>
     `${name} keeps running and is kept. Delete it when you no longer need it.`,
   "db.restored.readers": (name: string, services: string) => `Reading ${name}: ${services}.`,
-  "db.restored.noReaders": (name: string) => `No service reads ${name}.`,
+  "db.restored.noReaders": (name: string, here: string) =>
+    `No service that uses ${name} was found. If you have one, change its connection to ${here}.`,
   "db.restored.readersUnknown": (name: string) => `Can't tell which services use ${name}.`,
   "db.restored.waiting": (name: string) => `You can point services to ${name} once it is ready.`,
 

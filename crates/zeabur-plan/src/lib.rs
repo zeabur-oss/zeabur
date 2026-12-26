@@ -27,7 +27,6 @@ mod ip_limits;
 pub mod json;
 pub mod made;
 pub mod members;
-pub mod node_shell;
 mod objects;
 mod owned;
 mod plan;

@@ -1,4 +1,4 @@
-import { openShellIn } from "@/lib/dock"
+import { useOpenTerminal } from "@/components/open-terminal"
 import { shortPodName, type Service } from "@/model/service"
 import { PodFiles, type FilePlace } from "@/routes/service/pod-files"
 
@@ -16,6 +16,7 @@ export function FilesTab({
   at: FilePlace
   onGo: (place: FilePlace) => void
 }) {
+  const open = useOpenTerminal()
   const main = new Set(service.containers.filter((c) => !c.init).map((c) => c.name))
   return (
     <PodFiles
@@ -24,7 +25,7 @@ export function FilesTab({
       pods={service.pods}
       containersOf={(pod) => pod.containers.filter((c) => main.size === 0 || main.has(c))}
       database={Boolean(service.dataStore)}
-      onTerminal={(place, folder) => openShellIn(project, service, place, folder)}
+      onTerminal={(place, folder) => open.folder(project, service, place, folder)}
       at={at}
       onGo={onGo}
     />
