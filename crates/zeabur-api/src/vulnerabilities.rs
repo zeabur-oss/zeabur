@@ -221,26 +221,24 @@ async fn containers(
     namespace: &str,
     WorkloadRef { kind, name }: &WorkloadRef,
 ) -> Result<Option<Vec<(String, String)>>, ClusterError> {
-    fn named<K>(
-        found: Option<K>,
-        pods: impl Fn(K) -> Option<PodSpec>,
-    ) -> Option<Vec<(String, String)>> {
-        found.map(|workload| containers_of(pods(workload)))
-    }
     let namespace = Some(namespace);
-    Ok(match kind {
-        WorkloadKind::Deployment => named(cluster.find(namespace, name).await?, |w: Deployment| {
-            w.spec?.template.spec
-        }),
-        WorkloadKind::StatefulSet => {
-            named(cluster.find(namespace, name).await?, pods_of_stateful_set)
-        }
-        WorkloadKind::DaemonSet => named(cluster.find(namespace, name).await?, pods_of_daemon_set),
-        WorkloadKind::Job => named(cluster.find(namespace, name).await?, |w: Job| {
-            w.spec?.template.spec
-        }),
-        WorkloadKind::CronJob => named(cluster.find(namespace, name).await?, pods_of_cron_job),
-    })
+    let pods = match kind {
+        WorkloadKind::Deployment => cluster
+            .find(namespace, name)
+            .await?
+            .map(|w: Deployment| w.spec?.template.spec),
+        WorkloadKind::StatefulSet => cluster
+            .find(namespace, name)
+            .await?
+            .map(pods_of_stateful_set),
+        WorkloadKind::DaemonSet => cluster.find(namespace, name).await?.map(pods_of_daemon_set),
+        WorkloadKind::Job => cluster
+            .find(namespace, name)
+            .await?
+            .map(|w: Job| w.spec?.template.spec),
+        WorkloadKind::CronJob => cluster.find(namespace, name).await?.map(pods_of_cron_job),
+    };
+    Ok(pods.map(containers_of))
 }
 
 /// The reports `names` of one kind, each with its container. One that was deleted meanwhile is
