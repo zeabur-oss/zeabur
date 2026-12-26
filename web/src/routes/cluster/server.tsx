@@ -6,7 +6,7 @@ import type { ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 
 import { isUnread, reading, type Schemas } from "@/api/client"
-import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { serverProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { LoadingRows } from "@/components/page"
 import { Fact, Facts, Sheet } from "@/components/section"
@@ -85,18 +85,22 @@ function State({ node }: { node: NodeView }) {
 
 function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
+  const stopped = node.conditions.some((c) => c.type === "Ready" && c.status === "Unknown")
   return (
     <>
       <Wrong node={node} data={data} />
       {node.cordoned ? <MaintenanceUnread node={node.name} /> : null}
       <div className="flex flex-col gap-3">
+        {stopped && (node.usage || node.disk) ? (
+          <p className="type-meta text-secondary">{t("server.lastReported")}</p>
+        ) : null}
         <Room node={node} />
         {memoryPressure(node) ? (
           <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
         ) : null}
         <Notes data={data} />
       </div>
-      <RunningServices key={node.name} node={node} />
+      <RunningServices key={node.name} node={node} stopped={stopped} />
       <ServerSettings node={node} servers={data.items} />
       <Section id="server-system" title={t("node.system")}>
         <SystemFacts node={node} />
@@ -105,20 +109,30 @@ function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   )
 }
 
+/** The cluster's problems on this server, read only when it may have one. */
+function useServerProblems(node: NodeView, suspected: boolean) {
+  const query = serverProblemsQuery(node, suspected)
+  const read = reading(useQuery(query))
+  if (!query.enabled || read.state === "loading") return { problems: [], unchecked: false }
+  if (read.state === "failed") return { problems: [], unchecked: true }
+  return {
+    problems: read.data.items.filter((p) => p.nodes?.some((at) => at.name === node.name)),
+    unchecked: read.data.errors.length > 0,
+  }
+}
+
 /** The problems and the maintenance of this server, from the lists the cluster page shows. */
 function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
   const write = useSentence()
-  const here = (at: { name: string }) => at.name === node.name
-  const read = reading(useQuery(clusterProblemsQuery))
-  const listed = read.state === "known" ? read.data.items : []
-  const problems = listed.filter((problem) => problem.nodes?.some(here))
-  const unchecked =
-    read.state === "failed" || (read.state === "known" && read.data.errors.length > 0)
   const attention = data.attention.flatMap((group) => {
     const nodes = group.nodes.filter((at) => at.node === node.name)
     return nodes.length > 0 && !isMaintenance(group) ? [{ ...group, nodes }] : []
   })
+  const { problems, unchecked } = useServerProblems(
+    node,
+    attention.some((group) => group.problem),
+  )
   const items = nodeItems(t, write, { attention }, problems)
   const maintenance = node.issues.find(isMaintenance)
   if (problems.length + items.length === 0 && !maintenance && !unchecked) return null
@@ -154,7 +168,11 @@ function Room({ node }: { node: NodeView }) {
             key={room}
             label={t(`cluster.${room}`)}
             value={
-              fill ? <span className={fullTone(fill)}>{text.share(fill)}</span> : <NotMeasured />
+              fill ? (
+                <span className={fullTone(room, fill)}>{text.share(fill)}</span>
+              ) : (
+                <NotMeasured />
+              )
             }
             hint={fill ? text.amounts(room, fill) : undefined}
           />
@@ -188,7 +206,7 @@ function SystemFacts({ node }: { node: NodeView }) {
               <span
                 className={cn(
                   "block type-meta",
-                  skew.unsupported ? "text-fail-strong" : "text-warn-strong",
+                  skew.unsupported ? "text-fail-strong" : "text-secondary",
                 )}
               >
                 {skew.unsupported ? t("cluster.skewUnsupported") : t("cluster.skewMixed")}

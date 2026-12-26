@@ -35,8 +35,8 @@ export function ProjectMenu({
   // With the workloads of databases, which restart too.
   const view = reading(useQuery(projectQuery(project)))
   const services = view.state === "known" ? view.data.services.filter(restartable) : []
-  const missing = refusedAmong(unreadable, restartKinds).map(resourceName)
-  if (view.state === "failed") missing.push(t("projectSettings.unreadServices"))
+  const missing = new Set(refusedAmong(unreadable, restartKinds).map((e) => resourceName(t, e)))
+  if (view.state === "failed") missing.add(t("projectSettings.unreadServices"))
   const restart = useRestart()
   const gate = useGates(project)("changeServices")
   const parts: { part: Part; title: string; body: () => ReactNode }[] = [
@@ -72,9 +72,9 @@ export function ProjectMenu({
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent align="end">
-          {missing.length ? (
+          {missing.size ? (
             <DisabledMenuItem
-              reason={t("projectSettings.restartUnread", t("common.list", missing))}
+              reason={t("projectSettings.restartUnread", t("common.list", [...missing]))}
             >
               {t("projectSettings.restartAll")}
             </DisabledMenuItem>

@@ -122,7 +122,7 @@ function ServerNotes({
     <span className={className}>
       {notes.join(t("common.sep"))}
       {skew ? (
-        <span className={skew.unsupported ? "text-fail-strong" : "text-warn-strong"}>
+        <span className={skew.unsupported ? "text-fail-strong" : "text-secondary"}>
           {notes.length > 0 ? t("common.sep") : null}
           {t("node.kubernetes", node.kubeletVersion)}
         </span>
@@ -192,7 +192,9 @@ function Figure({ node, room }: { node: NodeView; room: (typeof ROOMS)[number] }
       <span className="text-secondary @3xl:sr-only">{t(`cluster.${room}`)}</span>
       {fill ? (
         <>
-          <span className={cn("text-sm", fullTone(fill) ?? "text-main")}>{text.share(fill)}</span>
+          <span className={cn("text-sm", fullTone(room, fill) ?? "text-main")}>
+            {text.share(fill)}
+          </span>
           <span className="text-secondary">{text.amounts(room, fill)}</span>
         </>
       ) : (

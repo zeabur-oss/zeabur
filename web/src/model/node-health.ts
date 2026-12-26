@@ -23,7 +23,15 @@ export const memoryPressure = (node: NodeView) =>
   node.conditions.some((c) => c.type === "MemoryPressure" && c.status === "True")
 
 /** From these shares on, a bar of a node takes the warning colour, then the severe one. */
-export const BAR_LIMITS = { warning: 0.8, severe: 0.9 } as const
+export function barLimits(room: "cpu" | "memory" | "disk", fill?: Fill) {
+  if (room === "cpu" || fill?.basis === "reserved") return { warning: 0.8, severe: 0.9 }
+  return { warning: 0.85, severe: room === "memory" ? 0.95 : 0.9 }
+}
+
+export function fillHealth(room: "cpu" | "memory" | "disk", fill: Fill) {
+  const { warning, severe } = barLimits(room, fill)
+  return fill.share >= severe ? "fail" : fill.share >= warning ? "warn" : "ok"
+}
 
 export interface Fill {
   /** `reserved` is what pods reserve, which stands in for use that was not measured. */

@@ -310,7 +310,8 @@ async fn compute_changes(
     };
     let certificates = certificates::checked(request, now)?;
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
-    let mut objects = edited_objects(cluster, project, request, resume, wanted.builds).await?;
+    let (mut objects, runs) =
+        edited_objects(cluster, project, request, resume, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
     let made = made::made_reads(cluster, project, wanted.made).await?;
     let reclaim_policies =
@@ -330,13 +331,13 @@ async fn compute_changes(
                 secret_values: &secret_values,
                 releases: &releases,
                 objects: &objects,
+                build_runs: runs.as_deref(),
                 reclaim_policies: &reclaim_policies,
-                namespace: None,
-                deletion: None,
                 issuers: &issuers,
                 certificates: &certificates,
                 known_hosts: &deploy_keys::host_lines(request)?,
                 made: made.as_ref(),
+                ..Reads::default()
             },
             cluster: ClusterInputs {
                 gateways: gateways.as_deref(),
@@ -568,7 +569,7 @@ async fn build_plan(
     let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
     let unproven = preview::unproven_commands(&opened.changes, &plan, &preview)?;
     plan.warnings.extend(unproven);
-    let risk = risk::weigh_plan(&request.changes, &plan.objects, &preview);
+    let risk = risk::weigh_plan(&opened.changes, &plan.objects, &preview);
     let gaps = if from_yaml {
         creations::gaps(project, &plan)
     } else {

@@ -4,7 +4,7 @@ import type { Schemas } from "@/api/client"
 import { FoldedRows, Section } from "@/components/section"
 import { ServerState } from "@/components/server-state"
 import { useT } from "@/i18n"
-import { BAR_LIMITS, nodeFill } from "@/model/node-health"
+import { barLimits, nodeFill } from "@/model/node-health"
 import { healthRank } from "@/model/service"
 import { NotMeasured, ServerLink, useFillText } from "@/routes/cluster/server-parts"
 import { SegmentedBar } from "@zeabur-oss/design-system/components/segmented-bar"
@@ -60,14 +60,7 @@ function Meter({ node, room }: { node: NodeView; room: "memory" | "disk" }) {
   const text = useFillText()
   const fill = nodeFill(node, room)
   const label = t(`cluster.${room}`)
-  const bar = (
-    <SegmentedBar
-      value={fill?.share ?? 0}
-      segments={28}
-      warning={BAR_LIMITS.warning}
-      severe={BAR_LIMITS.severe}
-    />
-  )
+  const bar = <SegmentedBar value={fill?.share ?? 0} segments={28} {...barLimits(room, fill)} />
   return (
     <div className="col-span-2 flex min-w-0 items-center gap-3 @3xl:col-span-1">
       <span className="w-14 shrink-0 text-secondary">{label}</span>

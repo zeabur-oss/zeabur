@@ -3,7 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isStatus, isUnreachable, toProblem, type Schemas, isUnread } from "@/api/client"
+import { shownData, isStatus, isUnreachable, toProblem, type Schemas, isUnread } from "@/api/client"
 import { clusterHealthQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
 import { Sheet } from "@/components/section"
@@ -21,13 +21,13 @@ import { Section } from "@/routes/cluster/section"
 
 type ClusterHealth = Schemas.ClusterHealth
 
-const troubled = (health: ClusterHealth) =>
+export const troubled = (health: ClusterHealth) =>
   health.failing.length > 0 || health.leaders.some((lease) => !lease.current)
 
 /** The API server when it is fine: one row under the servers. */
 export function ApiServerRow() {
   const t = useT()
-  const health = useQuery(clusterHealthQuery).data
+  const health = shownData(useQuery(clusterHealthQuery))
   if (!health || troubled(health)) return null
   return (
     <Sheet>
@@ -56,7 +56,8 @@ export function ApiServerRow() {
 export function HealthSection() {
   const t = useT()
   const health = useQuery(clusterHealthQuery)
-  if (health.isPending || (health.data && !troubled(health.data))) return null
+  const data = shownData(health)
+  if (health.isPending || (data && !troubled(data))) return null
   return (
     <Section id="cluster-api-server" title={t("cluster.apiServer")}>
       {isUnread(health) ? (

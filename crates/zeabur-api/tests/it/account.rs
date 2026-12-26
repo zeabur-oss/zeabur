@@ -70,6 +70,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn terminal_controls_do_not_read_project_roles() {
+        for admin in [true, false] {
+            let rec = zeabur_kube::recording::Recording::new(cluster(BTreeMap::new(), admin));
+            let api = TestApi::new(&rec).router();
+            let (status, _) = send(&api, "GET", "/api/v1/session", None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(rec.calls(), Vec::<String>::new());
+            let (status, review) = send(&api, "GET", "/api/v1/account/cluster-admin", None).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(review["allowed"], admin);
+            assert_eq!(rec.tally().get("review_access"), Some(&1));
+            assert!(
+                !rec.calls()
+                    .iter()
+                    .any(|call| call == "namespaces" || call.starts_with("access_rules "))
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn you_are_who_the_cluster_says_with_a_role_per_adopted_project() {
         let cluster = cluster(
             BTreeMap::from([

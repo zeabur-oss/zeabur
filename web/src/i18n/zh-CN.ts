@@ -195,6 +195,28 @@ export const zhCN: Messages = {
   "refused.missing": "缺少的权限",
   "refused.see": (what) => `查看${latinStart(what)}${what}`,
   "refused.page": (what) => `没有查看${latinStart(what)}${what}${latinEnd(what)}的权限`,
+  "refused.secrets": "机密变量",
+  "refused.config": "配置文件",
+  "refused.disks": "磁盘",
+  "refused.addresses": "私有地址",
+  "refused.domains": "公开域名",
+  "refused.connections": "连接规则",
+  "refused.services": "服务",
+  "refused.jobs": "任务",
+  "refused.scheduled": "定时任务",
+  "refused.replicas": "副本",
+  "refused.availability": "副本可用性规则",
+  "refused.classes": "存储类",
+  "refused.events": "事件",
+  "refused.checks": "安全报告",
+  "refused.backups": "备份",
+  "refused.schedules": "定时备份",
+  "refused.restores": "还原记录",
+  "refused.buckets": "存储桶",
+  "refused.other": "其他数据",
+  "refused.membership": "服务所属的项目",
+  "refused.servers": "服务器",
+  "refused.setupLinks": "登录设置链接",
   "refused.some": "部分内容",
   "refused.terminal": "打开终端",
   "refused.reveal": "显示机密变量的值",
@@ -275,6 +297,7 @@ export const zhCN: Messages = {
   "clusterEvents.server": "服务器",
   "clusterEvents.servers": "服务器",
   "clusterEvents.times": (n) => `共 ${n} 次`,
+  "clusterEvents.partialWarnings": "已读取的事件里没有警告",
   "clusterEvents.noneRead": "已读取的事件都不符合条件",
   "clusterEvents.filter": "搜索服务或消息",
   "clusterEvents.noMatch": "没有匹配的事件",
@@ -402,6 +425,8 @@ export const zhCN: Messages = {
   "server.noNew": "不会放入新的副本",
   "server.kept": "运行中的副本会留在上面。",
   "server.leaving": (n) => `还有 ${n} 个副本正在离开这台服务器。`,
+  "server.lastReported": "用量是这台服务器最近一次上报的数据。",
+  "server.placed": "分配到这台服务器的服务",
   "server.services": "运行中的服务",
   "server.services.ownProjects": "只显示你能打开的项目中的服务。",
   "server.services.partial": "集群的副本太多，一次读不完，可能漏掉部分服务。",
@@ -565,6 +590,7 @@ export const zhCN: Messages = {
   "cluster.sourceOther": "—",
   "cluster.roleReadsSecrets":
     "这个角色能读取集群中的所有机密变量，包括密码、密钥和令牌。只授予你信任、足以担任集群管理员的人。",
+  "cluster.roleUnread": "无法加载 ClusterRole。",
   "cluster.copyRole": "复制 ClusterRole",
   "cluster.whatProjects": "项目",
   "cluster.whatNodes": "服务器",
@@ -689,7 +715,7 @@ export const zhCN: Messages = {
   "projects.partlyRead": "部分内容无法读取",
   "projects.domainsNotRead": "无法读取域名",
   "projects.filterOther": "筛选 Namespace",
-  "projects.noOtherMatch": (query) => `没有匹配“${query}”的 Namespace。`,
+  "projects.noOtherMatch": "没有匹配的其他服务",
   "projects.noneDenied": "请联系集群管理员创建项目，或授予你现有项目的访问权限。",
   "projects.new": "创建项目",
   "projects.newBody": "项目把相关的服务和数据库放在一起，创建后就能添加服务。",
@@ -990,6 +1016,17 @@ export const zhCN: Messages = {
     "每次构建都会请模型重写 Dockerfile，并消耗 token。关闭时沿用已保存的 Dockerfile。",
   "builds.deploy": "部署最新镜像",
   "builds.incomplete": "构建记录不完整，服务状态可能未反映最新的构建结果。",
+  "builds.choose": "选择来源",
+  "builds.changeChoice": "改用其他来源",
+  "builds.chooseTitle": (name) => `为 ${name} 选择来源`,
+  "builds.several": (n) => `有 ${n} 个来源会构建这个镜像`,
+  "builds.chooseHint": (n) =>
+    `有 ${n} 个来源会构建这个服务的镜像。之后“重新构建”都会使用你选择的来源。`,
+  "builds.useSource": "使用这个来源",
+  "builds.useRebuild": "用这个来源重新构建",
+  "builds.builtAgo": (ago) => `${ago}构建`,
+  "builds.alsoPushes": "推送到同一个镜像仓库",
+  "confirm.chooseBuild": (container, build) => `使用 ${build} 构建 ${container}。`,
   "builds.rebuild": "重新构建",
   "builds.word.waitingUpload": "等待上传",
   "builds.waitingUpload": (service) => `上传文件夹或压缩包后，${service} 就会开始构建。`,
@@ -1303,6 +1340,7 @@ export const zhCN: Messages = {
   "reach.anyIn": "公开域名和所有项目的服务",
   "reach.anyOut": "所有服务和互联网",
   "domain.checkAgain": "重新检查",
+  "domain.checkUnread": "无法读取连接检查结果",
   "domain.checking": "正在检查…",
   "pod.pods": "副本",
   "pod.named": (pod) => `副本 ${pod}`,
@@ -1534,6 +1572,7 @@ export const zhCN: Messages = {
   "vars.view": "查看方式",
   "vars.list": "列表",
   "vars.allKeys": "所有键",
+  "vars.keysUnknown": "无法读取键的数量",
   "vars.keys": (n) => `${n} 个键`,
 
   "net.publicTitle": "域名",
@@ -2430,6 +2469,7 @@ export const zhCN: Messages = {
   "create.button": "创建",
   "create.title": (project) => `在 ${project} 创建`,
   "create.palette": (project) => `在 ${project} 创建…`,
+  "create.examplesUnread": "无法加载示例，不过仍然可以自己编写 YAML。",
   "create.templateAdd": "插入示例",
   "create.common": "常用类型",
   "create.custom": "自定义资源",
@@ -2963,6 +3003,7 @@ export const zhCN: Messages = {
   "form.memoryLimit": "内存上限",
   "form.suggestion": (cpu, memory) =>
     `根据实际用量，建议预留 ${[cpu, memory].filter(Boolean).join("、")}。`,
+  "form.memoryMaximum": (max) => `这个项目的每个容器最多只能设置 ${max}。`,
   "form.useSuggestion": "采用建议",
   "form.measuring": "正在测量这个服务的用量。服务运行一段时间后，这里会显示建议的预留量。",
   "form.notMeasured": "测量这个服务的用量后，才能提供建议的预留量。",
@@ -3344,7 +3385,8 @@ export const zhCN: Messages = {
   "dataBackups.failing": "最近的备份失败",
   "dataBackups.noRestorable": "没有可以还原的备份",
   "dataBackups.stopped": "自动备份已经停止",
-  "dataBackups.inProject": "整个项目的备份里有这些文件",
+  "dataBackups.noSeparate": "这个磁盘没有单独备份",
+  "dataBackups.inProject": "项目备份已包含这个磁盘",
   "dataBackups.disk": "磁盘",
   "dataBackups.filter": "筛选数据库和磁盘",
   "dataBackups.noMatch": "没有匹配的数据库或磁盘",
@@ -3567,7 +3609,7 @@ export const zhCN: Messages = {
   "clusterBackups.copy.keep": (source) => `原来的项目 ${source} 会继续保留，不需要时请删除。`,
   "clusterBackups.copy.webhooks": (source) => `自动部署和 Git webhook 仍然会发到 ${source}。`,
   "clusterBackups.copy.sameName": (source) =>
-    `${source} 已经不存在，备份会用原来的名称还原。如果应用前又有人创建了同名项目，里面已有的内容会保留，只还原缺少的部分。`,
+    `${source} 已经不存在，所以会用原来的名称还原。应用前如果又有人创建同名的项目，就不会还原。`,
   "clusterBackups.copy.domainsStay": (source, into) =>
     `域名会留在 ${source}，${into} 的服务也可能还在用原项目的地址。还原后，可以到各个服务的页面修改域名和地址。`,
   "clusterBackups.copy.domainsLast": (routes) =>
@@ -3646,6 +3688,7 @@ export const zhCN: Messages = {
   "clusterBackups.table.deleted": "已删除",
   "clusterBackups.table.none": "没有可以还原的备份",
   "clusterBackups.table.partial": (at) => `${at}，缺少部分项目`,
+  "clusterBackups.table.coverageUnknown": "无法确认哪些数据已备份。",
   "clusterBackups.table.unread": "无法读取",
   "clusterBackups.table.failed": "最近一次备份失败",
   "clusterBackups.table.failing": (names) => `${names} 备份失败`,
@@ -4338,8 +4381,9 @@ export const zhCN: Messages = {
   "s3.fullHint": "无法上传新文件，现有文件仍可下载。",
   "s3.buckets": "存储桶",
   "s3.newBucket": "新建存储桶",
+  "s3.bucketsUnread": "有存储桶无法读取",
   "s3.noBuckets": "还没有存储桶",
-  "s3.usage": (size, objects) => `${size}，${objects} 个对象`,
+  "s3.objects": (n) => `${n} 个对象`,
   "s3.noUsage": "尚未统计",
   "s3.planBucket": (bucket, store) => `在 ${store} 中创建存储桶 ${bucket}`,
   "s3.deleteBucket": (bucket) => `删除存储桶 ${bucket}`,
@@ -4438,10 +4482,10 @@ export const zhCN: Messages = {
   "dbBackups.logFailedSince": (at) => `从 ${at} 起，数据库的变更没有送到存放位置`,
   "dbBackups.logFailed": "数据库的变更没有送到存放位置",
   "dbBackups.runUnread": "无法读取这条备份，无法确认是否成功。",
-  "dbBackups.earlier": "这个备份在之前的存放位置。",
-  "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
-  "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
-  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这个备份能否还原。",
+  "dbBackups.earlier": "这份备份在之前的存放位置。",
+  "dbBackups.elsewhere": "这份备份在之前的存放位置。把存放位置改回去，就能还原。",
+  "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这份备份。",
+  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这份备份能否还原。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
@@ -4465,7 +4509,7 @@ export const zhCN: Messages = {
   "restore.happens": "还原时会发生的事",
   "restore.understood": (name) =>
     `我了解${latinStart(name)}${name}${latinEnd(name)}目前的文件会清空`,
-  "restore.dataFrom": (at) => `数据停在${latinStart(at)}${at}`,
+  "restore.dataFrom": (at) => `${at}${latinEnd(at)}时的数据`,
   "restore.mayLeave": "可以先离开这个页面",
   "restore.hide": "隐藏",
   "restore.move": (services) =>
@@ -4476,9 +4520,10 @@ export const zhCN: Messages = {
   "restore.moved": (services, copy) => `${services} 已改用 ${copy}`,
   "restore.originalKept": (name) => `原来的数据仍然保留在 ${name}，确认无误后可以删除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原来的数据`,
-  "restore.db.create": (name, when) => `创建 ${name}，数据停在${latinStart(when)}${when}`,
+  "restore.db.create": (name, when) =>
+    `创建 ${name}，还原${latinStart(when)}${when}${latinEnd(when)}时的数据`,
   "restore.db.earlierKeys": (name) =>
-    `这个备份在之前的存放位置，会用目前的密钥读取。密钥没有权限时还原会失败，${name} 不受影响。`,
+    `这份备份在之前的存放位置，会用目前的密钥读取。密钥没有权限时还原会失败，${name} 不受影响。`,
   "restore.db.unchanged": (name) => `${name} 照常运行，还原不会改动里面的数据`,
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
@@ -4505,7 +4550,8 @@ export const zhCN: Messages = {
     "新数据库可能是空的。请打开新数据库，确认数据表和最近几条记录都在。确认之前，请保留原来的数据库。",
   "restore.volume.clear": (when) =>
     `清空目前的磁盘，还原${latinStart(when)}${when}${latinEnd(when)}的文件。`,
-  "restore.volume.create": (name, when) => `创建 ${name}，文件停在${latinStart(when)}${when}`,
+  "restore.volume.create": (name, when) =>
+    `创建 ${name}，还原${latinStart(when)}${when}${latinEnd(when)}时的文件`,
   "restore.volume.unchanged": (service) => `${service} 照常运行，还原不会改动现在的文件`,
   "restore.volume.missing": "这个时间之后写入的文件不会在新的磁盘里。",
   "restore.volume.lost": "那个时间点之后新增的文件会删除，之后的修改也会丢失。",
@@ -4527,20 +4573,20 @@ export const zhCN: Messages = {
   "restore.volume.keepsOwn": (service) => `${service} 照常运行，继续使用原来的磁盘`,
   "restore.volume.thenSwitch": (service) => `完成后，由你决定要不要让 ${service} 改用新的磁盘`,
   "restore.volume.thenStart": (service) => `还原完成后，由你启动 ${service}`,
-  "restore.volume.filesFrom": (at) => `文件停在${latinStart(at)}${at}`,
+  "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}时的文件`,
   "restore.volume.done": (name) => `${name} 已还原完成`,
   "restore.volume.doneOver": (service) => `${service} 的磁盘已还原`,
   "restore.volume.switchThenCheck": (service) =>
     `${service} 仍在使用原来的磁盘。切换后再检查文件，有问题可以切换回来`,
   "restore.volume.onlyOwn": (service) =>
-    `${service} 只能使用自己的磁盘。要换回这份文件，就还原到目前的磁盘`,
+    `${service} 只能使用自己的磁盘。要拿回这些文件，就还原到目前的磁盘`,
   "restore.volume.startThenCheck": (service) => `${service} 还没重新启动。启动后再检查文件`,
   "restore.volume.checkFiles": "检查文件",
   "restore.volume.moveBack": "切换回原来的磁盘",
   "restore.volume.originalKept": (claim) =>
     `检查文件。原来的磁盘 ${claim} 仍然保留，确认无误后可以删除`,
   "restore.volume.earlier": (count, place) => `${count} 个备份在 ${place}，还不能还原`,
-  "restore.volume.keysGone": (secret) => `找不到存放密钥的 Secret ${secret}`,
+  "restore.volume.keysGone": (secret) => `找不到存放密钥的机密变量 ${secret}`,
 
   "db.backup.unmanaged":
     "这个数据库由 MongoDB Controllers for Kubernetes 管理，这套控制器不支持备份 MongoDBCommunity 数据库。请自行备份，例如使用 mongodump。",
@@ -4596,6 +4642,8 @@ export const zhCN: Messages = {
   "githubApp.callback.missing": "GitHub 返回的信息不完整。重新创建 App。",
   "githubApp.return.body": (project) => `设置完成后，回到 ${project} 的“从 Git 部署”即可选择仓库。`,
   "githubApp.return.action": "返回“从 Git 部署”",
+  "s3d.what": "存放位置",
+  "s3d.unread": "无法加载已保存的存放位置。",
   "s3d.title": "存放位置",
   "s3d.save": "保存存放位置",
   "s3d.plan.copy": (name, namespace) => `更新 ${namespace} 中复制的密钥 ${name}`,
@@ -4688,7 +4736,7 @@ export const zhCN: Messages = {
   "db.backup.saidOffRestart": (name) => `关闭备份会让 ${name} 重启。`,
   "db.restore.name": "新数据库名称",
   "db.restore.instant": (local, utc) =>
-    `新数据库的数据停在 ${local}，也就是 UTC ${utc}，之后写入的不会包含。`,
+    `新数据库会还原到 ${local}，也就是 UTC ${utc}，不包含之后写入的数据。`,
   "db.restore.plan": (from, name) => `将 ${from} 的数据还原到新数据库 ${name}`,
   "db.restore.again": (name) => `再次把备份还原到 ${name}`,
   "db.restore.againAction": "再次还原",
@@ -4836,8 +4884,8 @@ export const zhCN: Messages = {
   "usage.loadingChart": "正在加载图表…",
 
   // 集群设置
-  "clusterSettings.local": "目前在你的电脑上运行，不保存设置，所以这里不能修改。",
-  "clusterSettings.readOnly": "只有集群管理员可以修改这些设置。",
+  "clusterSettings.local": "Zeabur 开源版目前在你的电脑上运行，无法保存集群名称。",
+  "clusterSettings.readOnly": "只有集群管理员能修改这个集群的名称。",
   "clusterSettings.unread": "无法读取这项设置，稍后重试。",
   "clusterSettings.unreadRights": "你没有查看这项设置的权限，请联系集群管理员。",
   "clusterSettings.view": "查看",
@@ -4972,7 +5020,6 @@ export const zhCN: Messages = {
   "account.askAdmin": "需要其他项目或更多权限时，请联系集群管理员。",
   "account.allProjects": "所有项目",
   "account.filter": "筛选项目",
-  "account.noMatch": "没有匹配的项目。",
   "account.role.admin": "管理员",
   "account.role.developer": "开发者",
   "account.role.viewer": "查看者",
@@ -5086,7 +5133,7 @@ export const zhCN: Messages = {
   "members.revoke": "撤销",
   "members.revoked": "已撤销链接",
   "members.notInstalled": "未安装 Zeabur Identity",
-  "members.notInstalledBody": "成员是通过 Zeabur Identity 登录这个集群的人。",
+  "members.notInstalledBody": "要邀请成员，需要先由集群管理员安装 Zeabur Identity。",
   "members.noIssuer":
     "不知道 Zeabur Identity 的地址，所以无法生成登录设置链接。启动 Zeabur 开源版时加上 --issuer-url。",
   "members.notRedeemed":
@@ -5312,6 +5359,7 @@ export const zhCN: Messages = {
     p.name ? `修改 ${p.name} 会超过项目的用量上限。` : "这会超过项目的用量上限。",
   "sentence.problem.summary.policy-denied": (p) =>
     p.name ? `集群中的策略不允许修改 ${p.name}。` : "集群中的策略不允许这项变更。",
+  "sentence.problem.why.log-range": () => "请选择不超过七天的时间范围。",
   "sentence.problem.why.quota-exceeded": (p) =>
     p.resource
       ? `项目用量上限 ${p.quota} 允许 ${p.resource} 最多 ${p.hard}，目前已用 ${p.used}。`
@@ -5475,10 +5523,8 @@ export const zhCN: Messages = {
   "part.compute": "计算资源",
   "buildSource.title": "来源",
   "buildSource.image": "服务目前运行镜像。改用 Git 或文件夹构建后，每次构建完成就会上线。",
-  "buildSource.git":
-    "Zeabur Builder 会构建这个仓库，每次构建完成就会上线。可以改用其他仓库或分支，或改成上传文件夹。",
-  "buildSource.upload":
-    "Zeabur Builder 会构建你上传的文件夹，每次构建完成就会上线。可以上传新版本，或改用 Git 构建。",
+  "buildSource.git": "Zeabur Builder 会构建这个仓库。可以改用其他仓库或分支，或改成上传文件夹。",
+  "buildSource.upload": "Zeabur Builder 会构建你上传的文件夹。可以上传新版本，或改用 Git 构建。",
   "buildSource.changeGit": "修改仓库",
   "buildSource.uploadBody": (service) =>
     `之后 ${service} 会运行 Zeabur Builder 用这个文件夹构建的镜像，每次构建完成就会上线。`,
@@ -5489,6 +5535,8 @@ export const zhCN: Messages = {
   "stopBuilding.action": "停止从源代码构建",
   "stopBuilding.note": (service) =>
     `${service} 会继续运行当前的镜像，推送后不再自动更新。镜像仓库里已有的镜像会保留。`,
+  "stopBuilding.noteOthers": (service) =>
+    `${service} 会继续运行当前的镜像。其他来源也会推送到同一个镜像仓库，之后仍可能更新这个服务。`,
   "buildOptions.hint": "Zeabur Builder 从仓库的哪个位置构建，以及只在构建时能读取的变量。",
   "buildOptions.none": "还没有构建变量，可在下方加入 KEY=value。",
   "buildOptions.fromSecret": (secret) => `值在机密变量 ${secret}`,

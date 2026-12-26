@@ -1,4 +1,4 @@
-import { reading, type Schemas } from "@/api/client"
+import { isStatus, reading, toProblem, type Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { Link, type LinkProps } from "@tanstack/react-router"
 import { useMemo, useState } from "react"
@@ -109,6 +109,7 @@ export function ProjectSidebar({ project }: { project: string }) {
   const data = useMemo(() => view.data && withoutDatabases(view.data), [view.data])
   const summary = useProjectSummary(project)
   const isProject = useIsProject(project)
+  const missing = isStatus(view.error, 404) && toProblem(view.error).type !== "about:blank"
   const advancedOpen = advancedSection.useValue()
   const advancedHolds = place.entry === "objects"
 
@@ -135,50 +136,44 @@ export function ProjectSidebar({ project }: { project: string }) {
       </SidebarItem>
       <div className="flex shrink-0 flex-col gap-1 px-2">
         <div className="flex min-w-0 items-center gap-2">
-          {summary?.icon ? <ProjectGlyph icon={summary.icon} className="size-5" /> : null}
-          <Link
-            to="/projects/$project"
-            params={{ project }}
-            activeOptions={{ exact: true, includeSearch: false }}
-            className="min-w-0 flex-1 truncate type-name outline-none"
-            translate="no"
-            title={summary?.displayName ? project : undefined}
-          >
-            {projectTitle(summary, project)}
-          </Link>
+          <ProjectName project={project} summary={summary} missing={missing} />
           <ProjectSwitcher current={project} />
         </div>
         <AboutProject project={project} />
       </div>
       <SearchRow />
       <SidebarContent>
-        <SidebarGroup>
-          {pages.filter(({ entry }) => isProject || entry !== "settings").map(pageRow)}
-        </SidebarGroup>
-        <SidebarSection
-          title={t("column.label")}
-          action={<ServicesActions project={project} data={data} />}
-        >
-          <CreateServiceRow project={project} />
-          <ServicesBody project={project} data={data} pending={view.isPending} />
-        </SidebarSection>
-        <SidebarSection
-          title={t("column.advanced")}
-          open={advancedOpen || advancedHolds}
-          // Held open by the page shown, a click is not a choice to remember.
-          onOpenChange={(open) => {
-            if (!advancedHolds) advancedSection.set(open)
-          }}
-        >
-          {pageRow({
-            entry: "objects",
-            to: "/projects/$project/objects",
-            icon: CubeIcon,
-          })}
-          {data && data.resources.length > 0 ? (
-            <OtherObjects project={project} data={data} />
-          ) : null}
-        </SidebarSection>
+        {!missing ? (
+          <>
+            <SidebarGroup>
+              {pages.filter(({ entry }) => isProject || entry !== "settings").map(pageRow)}
+            </SidebarGroup>
+            <SidebarSection
+              title={t("column.label")}
+              action={<ServicesActions project={project} data={data} />}
+            >
+              <CreateServiceRow project={project} />
+              <ServicesBody project={project} data={data} pending={view.isPending} />
+            </SidebarSection>
+            <SidebarSection
+              title={t("column.advanced")}
+              open={advancedOpen || advancedHolds}
+              // Held open by the page shown, a click is not a choice to remember.
+              onOpenChange={(open) => {
+                if (!advancedHolds) advancedSection.set(open)
+              }}
+            >
+              {pageRow({
+                entry: "objects",
+                to: "/projects/$project/objects",
+                icon: CubeIcon,
+              })}
+              {data && data.resources.length > 0 ? (
+                <OtherObjects project={project} data={data} />
+              ) : null}
+            </SidebarSection>
+          </>
+        ) : null}
       </SidebarContent>
       <SidebarFooter>
         <DockToggle />
@@ -746,4 +741,36 @@ function OtherObjects({ project, data }: { project: string; data: Project }) {
 function objectKeyOf(kind: string, name: string): string | undefined {
   const address = addressOf(kind, name)
   return address ? objectKey(address) : undefined
+}
+
+function ProjectName({
+  project,
+  summary,
+  missing,
+}: {
+  project: string
+  summary: ReturnType<typeof useProjectSummary>
+  missing: boolean
+}) {
+  return (
+    <>
+      {summary?.icon ? <ProjectGlyph icon={summary.icon} className="size-5" /> : null}
+      {missing ? (
+        <span className="min-w-0 flex-1 truncate type-name" translate="no">
+          {project}
+        </span>
+      ) : (
+        <Link
+          to="/projects/$project"
+          params={{ project }}
+          activeOptions={{ exact: true, includeSearch: false }}
+          className="min-w-0 flex-1 truncate type-name outline-none"
+          translate="no"
+          title={summary?.displayName ? project : undefined}
+        >
+          {projectTitle(summary, project)}
+        </Link>
+      )}
+    </>
+  )
 }

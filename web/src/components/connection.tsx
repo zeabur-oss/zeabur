@@ -232,7 +232,7 @@ export function Detail({
 }) {
   return (
     <div className="flex min-h-12 min-w-0 items-center gap-x-4 px-4 py-2 max-sm:flex-col max-sm:items-stretch">
-      <dt className="shrink-0 text-sm text-secondary sm:w-28">{label}</dt>
+      <dt className="shrink-0 text-sm text-secondary sm:w-36">{label}</dt>
       <dd className="flex min-w-0 flex-1 items-center gap-1">
         <DetailText mono={mono}>{children}</DetailText>
         {actions}

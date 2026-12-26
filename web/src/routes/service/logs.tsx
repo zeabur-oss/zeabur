@@ -34,7 +34,7 @@ import {
 } from "@/routes/service/log-toolbar"
 import { LogView, type Level, type LogLook } from "@/routes/service/log-view"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Input } from "@zeabur-oss/design-system/components/input"
+import { FilterField } from "@/components/filter-field"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Spinner } from "@zeabur-oss/design-system/components/spinner"
 
@@ -307,13 +307,11 @@ function SavedLogs({
 function LogFilter({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const t = useT()
   return (
-    <Input
-      type="search"
-      size="sm"
+    <FilterField
+      wide
       value={value}
-      onChange={(event) => onChange(event.target.value)}
-      aria-label={t("logs.filter")}
-      placeholder={t("logs.filter")}
+      onChange={onChange}
+      label={t("logs.filter")}
       title={t("logs.filterHint")}
       className="min-w-40 flex-1"
     />

@@ -15,7 +15,7 @@ import { useServiceSelection } from "@/components/service-selection"
 import { useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
-import { providerState } from "@/lib/status"
+import { providerState, resourceOf } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { serverRows, sortedRows, type ServerColumn, type ServerRow } from "@/model/node-services"
 import { Forbidden } from "@/routes/cluster/forbidden"
@@ -27,14 +27,15 @@ function scanNote(t: Translate, scan: Schemas.NodeServices["podScan"]) {
   if (scan === "partial") return t("server.services.partial")
 }
 
-export function RunningServices({ node }: { node: Schemas.NodeView }) {
+export function RunningServices({ node, stopped }: { node: Schemas.NodeView; stopped: boolean }) {
   const t = useT()
   const read = useQuery(nodeServicesQuery(node.name))
+  const unknown = read.data?.errors.some((e) => resourceOf(e) === "namespaces") ?? false
   return (
     <Section
       id="server-services"
-      title={t("server.services")}
-      description={read.data ? scanNote(t, read.data.podScan) : undefined}
+      title={t(stopped ? "server.placed" : "server.services")}
+      description={!unknown && read.data ? scanNote(t, read.data.podScan) : undefined}
     >
       {read.isPending ? (
         <LoadingRows label={t("common.loading")} rows={3} />
@@ -42,7 +43,9 @@ export function RunningServices({ node }: { node: Schemas.NodeView }) {
         <Problem error={read.error} />
       ) : (
         <>
-          <Services rows={serverRows(t, read.data)} node={node.name} />
+          {unknown && !read.data.items.length ? null : (
+            <Services rows={serverRows(t, read.data)} node={node.name} unknown={unknown} />
+          )}
           <UsageNote error={read.data.usageError} />
           <UnreadKinds errors={read.data.errors} />
         </>
@@ -66,16 +69,25 @@ function UsageNote({ error }: { error: Schemas.NodeServices["usageError"] }) {
   return <p>{t(state === "not-installed" ? "cluster.noMetrics" : "cluster.metricsUnavailable")}</p>
 }
 
-function Services({ rows, node }: { rows: ServerRow[]; node: string }) {
+function Services({
+  rows,
+  node,
+  unknown,
+}: {
+  rows: ServerRow[]
+  node: string
+  /** Whether a namespace is a project could not be read. */
+  unknown: boolean
+}) {
   const services = rows.flatMap((r) => r.item?.actions ?? [])
   return (
     <ServiceMenus node={node} services={services}>
-      <Table rows={rows} />
+      <Table rows={rows} unknown={unknown} />
     </ServiceMenus>
   )
 }
 
-function Table({ rows }: { rows: ServerRow[] }) {
+function Table({ rows, unknown }: { rows: ServerRow[]; unknown: boolean }) {
   const t = useT()
   const [{ column, descending }, sort] = useState<{ column: ServerColumn; descending: boolean }>({
     column: "memory",
@@ -101,7 +113,7 @@ function Table({ rows }: { rows: ServerRow[] }) {
             <tr>
               {head("name", t("projectChanges.service"), "pl-3 sm:pl-5")}
               <th className="w-1/5 px-3 text-left type-meta font-medium text-muted-foreground shadow-rule max-lg:hidden">
-                {t("projects.adopted")}
+                {t(unknown ? "clusterUsage.namespaces" : "projects.adopted")}
               </th>
               {head("replicas", t("cluster.pods"), "w-24 text-right max-sm:hidden")}
               {head("cpu", t("resources.cpu"), "w-16 px-1 text-right sm:w-28 sm:px-3")}

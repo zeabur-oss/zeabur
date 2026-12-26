@@ -1,3 +1,4 @@
+import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import type { Page } from "@playwright/test"
 import { parse } from "yaml"
 
@@ -125,6 +126,28 @@ test("a link to one setting opens the page there", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#security")
   await expect(page.locator("#security")).toBeInViewport()
+})
+
+test("stopping a build says whether another source can still update the service", async ({
+  page,
+}) => {
+  const path = "/api/v1/projects/blog"
+  const project = (await (await page.request.get(path)).json()) as ProjectDocument
+  const sources = project.services.find((s) => s.name === "docs")?.buildSources ?? {}
+  await page.route("**" + path, (route) => route.fulfill({ json: project }))
+  // The demo's build secret has no version to review for deletion.
+  await page.route("**" + path + "/plan", async (route) => {
+    const restart = { op: "restart", workload: { kind: "Deployment", name: "docs" } }
+    await route.fulfill({ response: await route.fetch({ postData: { changes: [restart] } }) })
+  })
+  const review = async () => {
+    await page.goto("/projects/blog/services/Deployment/docs?tab=settings")
+    await page.getByRole("button", { name: "Stop building", exact: true }).click()
+    return page.getByRole("dialog")
+  }
+  await expect(await review()).toContainText("stops updating when you push")
+  for (const source of Object.values(sources)) source.candidates.push("nightly")
+  await expect(await review()).toContainText("Other sources push to the same image repository")
 })
 
 test("the drawer that connects a source stays open when the service gets its first Build", async ({
@@ -422,4 +445,34 @@ test("a service whose volume does not exist has no empty Backups section", async
   const title = page.locator("#storage-backups")
   await expect(title).toBeAttached()
   await expect(title).toBeHidden()
+})
+
+test("a manual deployment keeps its repository visible in Settings and above both build actions on a phone", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+  const service = "/projects/lab/services/Deployment/storefront"
+  const repository = "github.com/example/storefront.git"
+  await page.setViewportSize({ width: 860, height: 900 })
+  await page.goto(`${service}?tab=settings`)
+  const main = page.getByRole("main")
+  await expect(main.getByText(repository, { exact: true })).toHaveAttribute(
+    "title",
+    `https://${repository}`,
+  )
+  await expect(main).toContainText("Zeabur Builder builds this repository.")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${service}?tab=deployments`)
+  const source = main.getByText(repository, { exact: true })
+  await expect(source).toBeVisible()
+  const bottom = await source.evaluate((node) => node.getBoundingClientRect().bottom)
+  for (const name of ["Build settings", "Build again"]) {
+    const action = main.getByRole("button", { name, exact: true })
+    await expect(action).toBeVisible()
+    expect(
+      await action.evaluate((node) => node.getBoundingClientRect().top),
+    ).toBeGreaterThanOrEqual(bottom)
+  }
 })
