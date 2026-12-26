@@ -13,12 +13,31 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector;
 /// "nothing" checks [`is_empty`] first.
 #[must_use]
 pub fn matches(selector: &LabelSelector, labels: &BTreeMap<String, String>) -> bool {
+    matches_known(selector, labels, |_| true) == Some(true)
+}
+
+/// A failed known requirement rules out a match even when other labels are unknown.
+#[must_use]
+pub fn matches_known(
+    selector: &LabelSelector,
+    labels: &BTreeMap<String, String>,
+    known: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let mut complete = true;
+    let mut check = |key: &str| {
+        let read = known(key);
+        complete &= read;
+        read
+    };
     let by_labels = selector
         .match_labels
         .iter()
         .flatten()
-        .all(|(k, v)| labels.get(k) == Some(v));
+        .all(|(k, v)| !check(k) || labels.get(k) == Some(v));
     let by_expressions = selector.match_expressions.iter().flatten().all(|e| {
+        if !check(&e.key) {
+            return true;
+        }
         let values = e.values.as_deref().unwrap_or_default();
         let value = labels.get(&e.key);
         match e.operator.as_str() {
@@ -30,7 +49,11 @@ pub fn matches(selector: &LabelSelector, labels: &BTreeMap<String, String>) -> b
             _ => false,
         }
     });
-    by_labels && by_expressions
+    if by_labels && by_expressions {
+        complete.then_some(true)
+    } else {
+        Some(false)
+    }
 }
 
 /// Whether `selector` has no requirement at all.

@@ -3469,7 +3469,6 @@ fn store(path: &str) -> Result<Value, Status> {
                 })
                 .collect();
             let mut values = Vec::new();
-            let mut first_oom = None;
             for t in (start..=end).step_by(usize::try_from(step).unwrap_or(1)) {
                 if t < run.from || t > run.to || (!run.pod.ready && t > end - 40 * 60) {
                     continue;
@@ -3483,9 +3482,6 @@ fn store(path: &str) -> Result<Value, Status> {
                 );
                 let cycle = (t + phase) / period;
                 let killed = leaks && (t - step + phase) / period != cycle;
-                if killed && first_oom.is_none() {
-                    first_oom = Some(t);
-                }
                 let value = if promql.contains("container_cpu_usage_seconds_total") {
                     cpu_request * cpu_share * walk * daily / 1000.0
                 } else if promql.contains("container_memory_working_set_bytes") {
@@ -3498,10 +3494,10 @@ fn store(path: &str) -> Result<Value, Status> {
                             * noise.next().mul_add(0.08, 0.9)
                             * daily.mul_add(0.05, 0.97)
                     }
-                } else if promql.contains("restarts_total") {
-                    f64::from(u8::from(killed || (!leaks && restarted.contains(&t))))
+                } else if promql.contains("OOMKilled") {
+                    f64::from(u8::from(killed))
                 } else {
-                    f64::from(u8::from(first_oom.is_some()))
+                    f64::from(u8::from(killed || (!leaks && restarted.contains(&t))))
                 };
                 values.push(json!([t, value.to_string()]));
             }

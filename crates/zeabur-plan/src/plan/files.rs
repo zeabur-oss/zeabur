@@ -334,7 +334,7 @@ impl Planner<'_> {
         let kind = if secret { "Secret" } else { "ConfigMap" };
         let object = LocalObjectRef::new("", kind, &name);
         let remaining = read_at::<PodSpec>(self.current(at), &spec)?.unwrap_or_default();
-        if zeabur_graph::spec_references(&remaining, "")
+        if zeabur_graph::spec_references(&remaining, "", None)
             .iter()
             .any(|(o, ..)| o == &object)
         {

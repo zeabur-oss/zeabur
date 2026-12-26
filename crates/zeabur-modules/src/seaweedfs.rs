@@ -210,6 +210,8 @@ pub struct ObjectStorage {
     /// store has an access key.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connection: Option<Connection>,
+    /// The gateway requires HTTPS.
+    pub https_only: bool,
     /// The access key services use; absent when the store has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access_key: Option<AccessKey>,
@@ -597,6 +599,19 @@ fn iam_origins(
     objects
 }
 
+fn connection(name: &str, namespace: &str, port: u16, key: &AccessKey) -> Option<Connection> {
+    Some(Connection {
+        host: format!("{name}-s3.{namespace}.svc"),
+        port,
+        database: None,
+        username: Some(key.user.clone()),
+        secret_name: key.secret.clone()?,
+        username_key: Some(key.id_field.clone()),
+        password_key: key.secret_field.clone(),
+        options: None,
+    })
+}
+
 /// One `Seaweed` as an object store, with its buckets and the access key services use.
 ///
 /// A `Seaweed` with no `status` yet is progressing. A bucket, access key or IAM object that does
@@ -670,22 +685,11 @@ pub fn object_storage(
 
     let objects = iam_origins(namespace, &name, &credentials, &located);
 
-    let connection = if gaps.connection.is_empty() {
-        key.as_ref().and_then(|key| {
-            Some(Connection {
-                host: format!("{name}-s3.{namespace}.svc"),
-                port,
-                database: None,
-                username: Some(key.user.clone()),
-                secret_name: key.secret.clone()?,
-                username_key: Some(key.id_field.clone()),
-                password_key: key.secret_field.clone(),
-                options: None,
-            })
-        })
-    } else {
-        None
-    };
+    let https_only = spec.s3.and_then(|s| s.https_only) == Some(true);
+    let connection = key
+        .as_ref()
+        .filter(|_| !https_only && gaps.connection.is_empty())
+        .and_then(|key| connection(&name, namespace, port, key));
     let message = (state != State::Ready)
         .then(|| ready_message(&listed))
         .flatten();
@@ -711,6 +715,7 @@ pub fn object_storage(
         storage_class,
         iam: objects,
         connection,
+        https_only,
         access_key: key,
         keys: access.all(),
         buckets: rows,
@@ -757,6 +762,7 @@ impl ObjectStorage {
             storage_class: None,
             iam: Vec::new(),
             connection: None,
+            https_only: false,
             access_key: None,
             keys: Vec::new(),
             buckets: Vec::new(),
@@ -1084,6 +1090,19 @@ mod tests {
     }
 
     #[test]
+    fn bucket_grants_make_key_access_external() {
+        let bucket = iam(
+            "Bucket",
+            "media",
+            &serde_json::json!({"access":[{"user":"cdn","actions":["Write"]}]}),
+        );
+        assert_eq!(
+            access(&with(by_zeabur(), vec![bucket])),
+            Some(KeyAccess::Outside)
+        );
+    }
+
+    #[test]
     fn revoking_leaves_what_something_else_uses() {
         let second_key = with(by_zeabur(), vec![credentials("second", "cdn")]);
         assert_eq!(deleted_kinds(&second_key), ["S3Credentials"]);
@@ -1166,6 +1185,32 @@ mod tests {
             serde_json::json!({"name": "cdn", "namespace": "vault"}),
         );
         assert_eq!(keys_of(&away)[0].secret, None);
+    }
+
+    #[test]
+    fn https_only_gateways_have_no_http_connection() {
+        let plain = seaweed(&serde_json::json!({}));
+        let mut secure = seaweed(&serde_json::json!({}));
+        secure.data["spec"]["s3"] =
+            serde_json::json!({"replicas":1,"httpsOnly":true,"httpsPort":9443});
+        let key = [credentials("files-app", "files-app")];
+        let read = |s| {
+            object_storage(
+                "shop",
+                s,
+                &[],
+                &key,
+                Iam {
+                    identities: &[],
+                    policies: &[],
+                    bindings: &[],
+                },
+            )
+            .unwrap()
+        };
+        assert!(read(&plain).connection.is_some());
+        let store = read(&secure);
+        assert!(store.https_only && store.connection.is_none());
     }
 
     #[test]

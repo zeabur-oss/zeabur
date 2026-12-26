@@ -506,6 +506,56 @@ fn paused(database: &Database) -> bool {
     own_schedule(database).is_some_and(|s| s.paused)
 }
 
+fn mysql_backups(
+    database: &Database,
+    target: &Target,
+    current: Option<&Target>,
+    keys: KeysSecret,
+) -> Result<Vec<Change>, ApiError> {
+    let name = database.name.as_str();
+    let names = Names::of(name);
+    let mut changes = Vec::new();
+    if current.is_none() {
+        let account = ServiceAccount {
+            metadata: ObjectMeta {
+                name: Some(names.account.clone()),
+                ..ObjectMeta::default()
+            },
+            ..ServiceAccount::default()
+        };
+        changes.push(created(&labelled(account, name), "ServiceAccount")?);
+    }
+    changes.extend(key_writes(database, target, keys)?);
+    let policy = |target: &Target| {
+        moco::writes::policy(
+            name,
+            database.storage.as_deref(),
+            database.storage_class.as_deref(),
+            target,
+        )
+    };
+    changes.extend(write(
+        database,
+        policy(target),
+        current
+            .map(|c| {
+                let mut before = policy(c);
+                before.spec.time_zone = own_schedule(database).and_then(|s| s.time_zone.clone());
+                before
+            })
+            .as_ref(),
+    )?);
+    changes.extend(edit_object(
+        database,
+        |spec: &mut moco::writes::ClusterEdit| {
+            spec.backup_policy_name = Some(names.store.clone());
+            Ok(())
+        },
+    )?);
+
+    Ok(changes)
+}
+
 /// The changes that back the database of `form` up as it says, read as the person: the keys
 /// Secret, where the backups go, the schedule, and the database edited to use them.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/backups/plan", tag = "projects",
@@ -569,39 +619,7 @@ pub(crate) async fn backups(
                 percona_mongodb::writes::with_backups(spec, name, &target, current.as_ref())
             })?);
         }
-        Engine::Mysql => {
-            if current.is_none() {
-                let account = ServiceAccount {
-                    metadata: ObjectMeta {
-                        name: Some(names.account.clone()),
-                        ..ObjectMeta::default()
-                    },
-                    ..ServiceAccount::default()
-                };
-                changes.push(created(&labelled(account, name), "ServiceAccount")?);
-            }
-            changes.extend(key_writes(&database, &target, keys)?);
-            let policy = |target: &Target| {
-                moco::writes::policy(
-                    name,
-                    database.storage.as_deref(),
-                    database.storage_class.as_deref(),
-                    target,
-                )
-            };
-            changes.extend(write(
-                &database,
-                policy(&target),
-                current.as_ref().map(policy).as_ref(),
-            )?);
-            changes.extend(edit_object(
-                &database,
-                |spec: &mut moco::writes::ClusterEdit| {
-                    spec.backup_policy_name = Some(names.store.clone());
-                    Ok(())
-                },
-            )?);
-        }
+        Engine::Mysql => changes.extend(mysql_backups(&database, &target, current.as_ref(), keys)?),
         Engine::Mariadb => changes.extend(mariadb_backups(&database, &target, keys)?),
         Engine::Dragonfly => {}
     }

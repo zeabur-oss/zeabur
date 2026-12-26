@@ -238,6 +238,7 @@ fn backups_of(
                 provider: MODULE.id.to_owned(),
                 cron: filled(Some(&schedule.cron))?,
                 paused: schedule.suspend == Some(true),
+                time_zone: filled(b.spec.time_zone.as_ref()),
                 targets: vec![target.clone()],
                 ..Schedule::default()
             })

@@ -194,6 +194,7 @@ fn with_jobs(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) 
 /// A `BackupPolicy`, read. One that does not read keeps its name and labels, so the cluster that
 /// names it still has a store, and its gap leaves the backups unknown.
 struct PolicyRead {
+    time_zone: Option<String>,
     name: Option<String>,
     labels_database: Option<String>,
     schedule: Option<String>,
@@ -225,6 +226,7 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
                 name,
                 labels_database,
                 schedule: filled(Some(&policy.spec.schedule)),
+                time_zone: policy.spec.time_zone,
                 bucket: filled(Some(&config.bucket_config.bucket_name)),
                 endpoint: filled(config.bucket_config.endpoint_url.as_ref()),
                 secret: config
@@ -247,6 +249,7 @@ fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
                 name,
                 labels_database,
                 schedule: None,
+                time_zone: None,
                 bucket: None,
                 endpoint: None,
                 secret: None,
@@ -336,6 +339,7 @@ fn backups_of(
             provider: MODULE.id.to_owned(),
             cron,
             paused: named.is_none(),
+            time_zone: policy.and_then(|p| p.time_zone.clone()),
             targets: vec![target.clone()],
             note: None,
             ..Schedule::default()

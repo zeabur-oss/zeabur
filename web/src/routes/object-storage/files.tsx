@@ -45,6 +45,14 @@ export function BucketFilesTab({
   const t = useT()
   const size = useSize()
   const why = useGateReason()(useGate(project, "changeObjectStorage"))
+  if (store.httpsOnly)
+    return (
+      <EmptyPage
+        icon={HardDrivesIcon}
+        title={t("bucketFiles.httpsOnly")}
+        text={t("bucketFiles.httpsOnlyText")}
+      />
+    )
   const unread = bucketsUnread(store.errors)
   if (store.buckets.length === 0)
     return unread ? (

@@ -121,6 +121,7 @@ fn backup_of(database: &str, object: &Json, name: &str, storage: BackupStorage) 
                 name: database.to_owned(),
             },
             schedule: None,
+            time_zone: None,
             max_retention: None,
             storage,
             compression: Some("gzip".to_owned()),
@@ -196,6 +197,7 @@ pub fn scheduled_backup(
     if schedule.suspend == Some(true) {
         schedule.suspend = Some(false);
     }
+    backup.spec.time_zone = Some("Etc/UTC".into());
     backup.spec.max_retention = Some(format!("{}h", u64::from(target.keep_days) * 24));
     backup
 }
@@ -401,6 +403,7 @@ mod tests {
         let backup = scheduled_backup("db", &object(), &target(), &BTreeMap::new());
         let spec = to_value(backup.spec).unwrap();
         assert_eq!(spec["schedule"], json!({"cron": "0 3 * * *"}));
+        assert_eq!(spec["timeZone"], "Etc/UTC");
         assert_eq!(spec["maxRetention"], "72h");
         assert_eq!(spec["storage"]["s3"]["endpoint"], "s3.test:8333");
         assert_eq!(spec["storage"]["s3"]["prefix"], "db");

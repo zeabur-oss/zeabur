@@ -12,6 +12,7 @@ import {
   gitChange,
   gitNeeds,
   gitSourceChange,
+  gitInstallation,
   gitSourceOf,
   newGitService,
   newGitSource,
@@ -125,6 +126,17 @@ describe("changing a Git service's source", () => {
       ...patch,
     })
   const workload = { kind: "Deployment", name: "site" } as const
+
+  test("a branch change keeps the App installation without a grant list", () => {
+    const current = gitSourceOf(build({ access: "githubApp", installationId: 42 }))
+    const installationId = gitInstallation(current, current.url)
+    expect(
+      gitSourceChange({ ...current, branch: "dev", installationId }, workload, "site"),
+    ).toMatchObject({
+      build: { source: { branch: "dev", access: { type: "githubApp", installationId: 42 } } },
+    })
+    expect(gitInstallation(current, "https://github.com/acme/other")).toBeUndefined()
+  })
 
   test("the form starts from the Build, and sent unchanged reads the same repository", () => {
     const current = build({

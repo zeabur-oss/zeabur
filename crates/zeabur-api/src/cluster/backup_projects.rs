@@ -63,7 +63,7 @@ pub struct RestorePoint {
     pub at: Timestamp,
     /// Some items failed, so it may not bring everything back.
     pub partial: bool,
-    /// It copied the files on every volume.
+    /// File-system backup was enabled for mounted volumes.
     pub fs_backup: bool,
 }
 

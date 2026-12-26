@@ -207,6 +207,8 @@ pub struct Peer {
     /// service's way in; when it is blocked, those that isolate the blocking side and admit
     /// nothing from it. Empty when no policy isolates either side.
     pub via: Vec<String>,
+    /// Which sides block this connection, egress then ingress.
+    pub blocked_at: Vec<String>,
 }
 
 /// A connection the project shows (inferred from configuration), and whether the policies let it
@@ -326,7 +328,7 @@ struct Pod<'a> {
     /// `None`.
     platform: Option<bool>,
     /// The labels of the namespace as read; `None`: it was not read.
-    namespace_labels: Option<BTreeMap<String, String>>,
+    namespace_labels: Option<&'a BTreeMap<String, String>>,
     /// `None`: any labels (unknown).
     labels: Option<&'a BTreeMap<String, String>>,
 }
@@ -386,12 +388,8 @@ fn peer_access(peers: Option<&Vec<NetworkPolicyPeer>>, namespace: &str, pod: &Po
                     Access::Limited
                 }
             }
-            Some(selector) if pod.namespace_labels.is_some() => {
-                let mut labels = pod.namespace_labels.clone().unwrap_or_default();
-                labels
-                    .entry(NAMESPACE_NAME_LABEL.to_owned())
-                    .or_insert_with(|| pod.namespace.to_owned());
-                Access::from(matches(selector, &labels))
+            Some(selector) if let Some(labels) = pod.namespace_labels => {
+                Access::from(matches(selector, labels))
             }
             Some(selector) => {
                 let mut labels =
@@ -402,24 +400,8 @@ fn peer_access(peers: Option<&Vec<NetworkPolicyPeer>>, namespace: &str, pod: &Po
                 let known = |key: &str| {
                     key == NAMESPACE_NAME_LABEL || (key == PLATFORM_LABEL && pod.platform.is_some())
                 };
-                if matches(selector, &labels) {
-                    Access::Allowed
-                } else if selector
-                    .match_labels
-                    .iter()
-                    .flatten()
-                    .all(|(k, _)| known(k))
-                    && selector
-                        .match_expressions
-                        .iter()
-                        .flatten()
-                        .all(|e| known(&e.key))
-                {
-                    // Decided by the labels Zeabur knows: it does not match.
-                    Access::Blocked
-                } else {
-                    Access::Limited
-                }
+                zeabur_model::adapters::selector::matches_known(selector, &labels, known)
+                    .map_or(Access::Limited, Access::from)
             }
         };
         let pod_ok = match (&peer.pod_selector, pod.labels) {
@@ -725,14 +707,26 @@ fn namespace_labels(namespaces: &[Namespace], name: &str) -> Option<BTreeMap<Str
     namespaces
         .iter()
         .find(|n| n.metadata.name.as_deref() == Some(name))
-        .map(|n| n.metadata.labels.clone().unwrap_or_default())
+        .map(|n| {
+            let mut labels = n.metadata.labels.clone().unwrap_or_default();
+            labels
+                .entry(NAMESPACE_NAME_LABEL.to_owned())
+                .or_insert_with(|| name.to_owned());
+            labels
+        })
+}
+
+struct Namespaces {
+    project: Option<BTreeMap<String, String>>,
+    system: Option<BTreeMap<String, String>>,
+    traefik: Option<BTreeMap<String, String>>,
 }
 
 /// Egress of `from` and ingress of `to`, both pods of `namespace`.
 fn between<'p>(
     policies: &'p [NetworkPolicy],
     namespace: &str,
-    namespaces: &[Namespace],
+    namespaces: &Namespaces,
     from: &Workload,
     to: &Workload,
 ) -> (Side<'p>, Side<'p>) {
@@ -745,7 +739,7 @@ fn between<'p>(
         Some(&Pod {
             namespace,
             platform: None,
-            namespace_labels: namespace_labels(namespaces, namespace),
+            namespace_labels: namespaces.project.as_ref(),
             labels: Some(&to.labels),
         }),
         dest,
@@ -757,7 +751,7 @@ fn between<'p>(
         &Pod {
             namespace,
             platform: None,
-            namespace_labels: namespace_labels(namespaces, namespace),
+            namespace_labels: namespaces.project.as_ref(),
             labels: Some(&from.labels),
         },
         dest,
@@ -773,6 +767,19 @@ fn stopped_at(out: &Side<'_>, into: &Side<'_>) -> [bool; 2] {
         [true, true]
     } else {
         sides
+    }
+}
+
+fn blocked_at(out: &Side<'_>, into: &Side<'_>, access: Access) -> Vec<String> {
+    if access == Access::Blocked {
+        ["egress", "ingress"]
+            .into_iter()
+            .zip(stopped_at(out, into))
+            .filter(|&(_, stops)| stops)
+            .map(|(at, _)| at.to_owned())
+            .collect()
+    } else {
+        Vec::new()
     }
 }
 
@@ -797,7 +804,12 @@ fn via(out: &Side<'_>, into: &Side<'_>) -> Vec<String> {
 }
 
 /// One service's reachability among `workloads`.
-fn service(policies: &[NetworkPolicy], input: Input<'_>, w: &Workload) -> ServiceReachability {
+fn service(
+    policies: &[NetworkPolicy],
+    input: Input<'_>,
+    w: &Workload,
+    namespaces: &Namespaces,
+) -> ServiceReachability {
     let namespace = input.namespace;
     let isolated = |ingress_side: bool| {
         policies.iter().any(|p| {
@@ -822,16 +834,18 @@ fn service(policies: &[NetworkPolicy], input: Input<'_>, w: &Workload) -> Servic
             .iter()
             .filter(|other| other.id != w.id)
             .map(|other| {
-                let (out, into) = between(policies, namespace, input.namespaces, other, w);
+                let (out, into) = between(policies, namespace, namespaces, other, w);
+                let access = joined(&out, &into);
                 Peer {
                     service: other.id.clone(),
-                    access: joined(&out, &into),
+                    access,
+                    blocked_at: blocked_at(&out, &into, access),
                     via: via(&out, &into),
                 }
             })
             .collect(),
         from_ingress_controller: {
-            let from = |namespace_name, platform| {
+            let from = |namespace_name, platform, namespace_labels| {
                 ingress(
                     policies,
                     namespace,
@@ -839,13 +853,16 @@ fn service(policies: &[NetworkPolicy], input: Input<'_>, w: &Workload) -> Servic
                     &Pod {
                         namespace: namespace_name,
                         platform,
-                        namespace_labels: namespace_labels(input.namespaces, namespace_name),
+                        namespace_labels,
                         labels: Some(&traefik),
                     },
                     dest_of(ports.as_deref()),
                 )
             };
-            let (k3s, platform) = (from("kube-system", None), from("traefik", Some(true)));
+            let (k3s, platform) = (
+                from("kube-system", None, namespaces.system.as_ref()),
+                from("traefik", Some(true), namespaces.traefik.as_ref()),
+            );
             if k3s == platform {
                 k3s
             } else {
@@ -871,7 +888,7 @@ fn service(policies: &[NetworkPolicy], input: Input<'_>, w: &Workload) -> Servic
             Some(&Pod {
                 namespace: "kube-system",
                 platform: None,
-                namespace_labels: namespace_labels(input.namespaces, "kube-system"),
+                namespace_labels: namespaces.system.as_ref(),
                 labels: Some(&core_dns),
             }),
             Dest::Ports(&dns_targets()),
@@ -886,9 +903,11 @@ fn service(policies: &[NetworkPolicy], input: Input<'_>, w: &Workload) -> Servic
 fn egress_limit(policies: &[NetworkPolicy], w: &Workload) -> Option<Vec<String>> {
     let workload = w.id.rsplit('/').next().unwrap_or_default();
     let name = format!("{workload}-egress-limit");
-    let policy = policies
-        .iter()
-        .find(|p| p.metadata.name.as_deref() == Some(name.as_str()) && selects(p, &w.labels))?;
+    let policy = policies.iter().find(|p| {
+        p.metadata.name.as_deref() == Some(name.as_str())
+            && zeabur_model::adapters::provenance::managed_by(&p.metadata) == Some("zeabur")
+            && selects(p, &w.labels)
+    })?;
     Some(
         policy
             .spec
@@ -903,11 +922,16 @@ fn egress_limit(policies: &[NetworkPolicy], w: &Workload) -> Option<Vec<String>>
 /// The project's reachability.
 #[must_use]
 pub fn reachability(input: Input<'_>) -> Reachability {
+    let namespaces = Namespaces {
+        project: namespace_labels(input.namespaces, input.namespace),
+        system: namespace_labels(input.namespaces, "kube-system"),
+        traefik: namespace_labels(input.namespaces, "traefik"),
+    };
     let policies = policies(input.policies);
     let services = input
         .workloads
         .iter()
-        .map(|w| service(&policies, input, w))
+        .map(|w| service(&policies, input, w, &namespaces))
         .collect();
     let by_id: BTreeMap<&str, &Workload> =
         input.workloads.iter().map(|w| (w.id.as_str(), w)).collect();
@@ -918,23 +942,13 @@ pub fn reachability(input: Input<'_>) -> Reachability {
             let (Some(a), Some(b)) = (by_id.get(from.as_str()), by_id.get(to.as_str())) else {
                 return None;
             };
-            let (out, into) = between(&policies, input.namespace, input.namespaces, a, b);
+            let (out, into) = between(&policies, input.namespace, &namespaces, a, b);
             let access = joined(&out, &into);
-            let blocked_at = if access == Access::Blocked {
-                ["egress", "ingress"]
-                    .into_iter()
-                    .zip(stopped_at(&out, &into))
-                    .filter(|&(_, stops)| stops)
-                    .map(|(at, _)| at.to_owned())
-                    .collect()
-            } else {
-                Vec::new()
-            };
             Some(Connection {
                 from: from.clone(),
                 to: to.clone(),
                 access,
-                blocked_at,
+                blocked_at: blocked_at(&out, &into, access),
             })
         })
         .collect();
@@ -1030,10 +1044,11 @@ pub fn opened_without(input: Input<'_>, name: &str) -> Opened {
 pub fn blocks_internet(input: Input<'_>, id: &str) -> Option<Vec<String>> {
     let workload = input.workloads.iter().find(|w| w.id == id)?;
     let policies = policies(input.policies);
+    let system = namespace_labels(input.namespaces, "kube-system");
     let kube_system = Pod {
         namespace: "kube-system",
         platform: None,
-        namespace_labels: namespace_labels(input.namespaces, "kube-system"),
+        namespace_labels: system.as_ref(),
         labels: None,
     };
     let isolating: Vec<&NetworkPolicy> = policies
@@ -1287,6 +1302,9 @@ fn policy(namespace: &str, name: &str, spec: NetworkPolicySpec) -> NetworkPolicy
 /// (a policy that selects pods admits only what its rules allow).
 #[must_use]
 pub fn presets(namespace: &str, target: &Workload, others: &[Workload]) -> Vec<Preset> {
+    if target.labels.is_empty() {
+        return Vec::new();
+    }
     let pods = selector(&target.labels);
     let types = |types: &[&str]| Some(types.iter().map(|t| (*t).to_owned()).collect());
     let dns = |protocol: &str| NetworkPolicyPort {
@@ -1340,7 +1358,10 @@ pub fn presets(namespace: &str, target: &Workload, others: &[Workload]) -> Vec<P
             ),
         },
     ];
-    for other in others.iter().filter(|o| o.id != target.id) {
+    for other in others
+        .iter()
+        .filter(|o| o.id != target.id && !o.labels.is_empty())
+    {
         let from_name = other.id.rsplit('/').next().unwrap_or_default();
         out.push(Preset {
             kind: "allow-from-service".to_owned(),
@@ -1380,6 +1401,22 @@ mod tests {
     }
 
     #[test]
+    fn presets_require_labels_on_both_services() {
+        let mut task = workload("task", "task");
+        task.labels.clear();
+        let db = workload("db", "db");
+        assert_eq!(presets("shop", &task, std::slice::from_ref(&db)), []);
+        let choices = presets("shop", &db, &[task, workload("web", "web")]);
+        let mut sources = choices.iter().filter_map(|p| p.from.as_deref());
+        assert!(sources.any(|id| id.ends_with("/web")));
+        assert!(
+            !choices
+                .iter()
+                .any(|p| p.from.as_deref().is_some_and(|id| id.ends_with("/task")))
+        );
+    }
+
+    #[test]
     fn the_isolate_preset_blocks_the_internet_until_a_rule_admits_an_ip_block() {
         let workloads = [workload("db", "db")];
         let isolate = presets("shop", &workloads[0], &workloads)
@@ -1413,13 +1450,21 @@ mod tests {
     #[test]
     fn the_egress_limit_says_its_ranges_only_for_the_pods_it_selects() {
         let workloads = [workload("web", "web"), workload("api", "api")];
-        let limit = object(json!({
+        let mut limit = object(json!({
             "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
             "metadata": {"name": "web-egress-limit", "namespace": "shop"},
             "spec": {"podSelector": {"matchLabels": {"app": "web"}}, "policyTypes": ["Egress"],
                 "egress": [{"to": [{"ipBlock": {"cidr": "10.0.0.0/8"}},
                     {"ipBlock": {"cidr": "203.0.113.7/32"}}]}]}
         }));
+        assert_eq!(
+            egress_limit(std::slice::from_ref(&limit), &workloads[0]),
+            None
+        );
+        limit.metadata.labels = Some(BTreeMap::from([(
+            "app.kubernetes.io/managed-by".into(),
+            "zeabur".into(),
+        )]));
         let r = reachability(Input {
             namespace: "shop",
             workloads: &workloads,
@@ -1661,6 +1706,31 @@ mod tests {
     }
 
     #[test]
+    fn unread_namespace_labels_leave_negative_requirements_uncertain() {
+        let workloads = [workload("web", "web"), workload("api", "api")];
+        let access = |ns: &str, namespaces: &[Namespace]| {
+            let policies = [object(json!({"spec":{"podSelector":{},"ingress":[{"from":[
+              {"namespaceSelector":{"matchLabels":{NAMESPACE_NAME_LABEL:ns},
+                 "matchExpressions":[{"key":"tier","operator":"DoesNotExist"}]}}
+            ]}]}}))];
+            reachability(Input {
+                namespaces,
+                ..input(&workloads, &policies, &[])
+            })
+            .services[1]
+                .from_services[0]
+                .access
+        };
+        assert_eq!(access("shop", &[]), Access::Limited);
+        assert_eq!(access("other", &[]), Access::Blocked);
+        assert_eq!(
+            access("shop", &[namespace("shop", &[("tier", "prod")])]),
+            Access::Blocked
+        );
+        assert_eq!(access("shop", &[namespace("shop", &[])]), Access::Allowed);
+    }
+
+    #[test]
     fn a_namespace_selector_on_an_unknown_label_is_limited() {
         let workloads = [workload("api", "api")];
         let policy = object(json!({
@@ -1758,6 +1828,7 @@ mod tests {
         }));
         let policies = [egress, allow("allow-web", "api", "web", None)];
         let r = reachability(input(&workloads, &policies, &[]));
+        assert_eq!(r.services[1].from_services[0].blocked_at, ["egress"]);
         assert_eq!(via_of(&r, 1), [("web", Access::Blocked, vec!["web-out"])]);
         // Nothing isolates api's way out or web's way in.
         assert_eq!(via_of(&r, 0), [("api", Access::Allowed, vec![])]);
@@ -1769,6 +1840,15 @@ mod tests {
             "metadata": {"name": name, "labels": labels.iter().copied().collect::<BTreeMap<_, _>>()}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn resolved_namespace_labels_include_the_name_and_keep_custom_labels() {
+        let input = [namespace("shop", &[("tier", "prod")])];
+        let labels = namespace_labels(&input, "shop").unwrap();
+        assert_eq!(labels[NAMESPACE_NAME_LABEL], "shop");
+        assert_eq!(labels["tier"], "prod");
+        assert!(namespace_labels(&input, "kube-system").is_none());
     }
 
     /// An `api` workload behind a Service port that sends traffic to `target`.

@@ -194,6 +194,9 @@ pub struct Schedule {
     pub provider: String,
     /// The cron expression, as the provider writes it (CloudNativePG's has a seconds field).
     pub cron: String,
+    /// The operator's time zone before a settings edit.
+    #[serde(skip)]
+    pub time_zone: Option<String>,
     /// The schedule is paused or suspended.
     pub paused: bool,
     /// What it covers in the project.

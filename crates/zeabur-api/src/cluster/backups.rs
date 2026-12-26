@@ -361,10 +361,10 @@ pub enum BackupsPlanRequest {
         #[serde(default = "default_cron")]
         #[schema(default = "0 3 * * *")]
         cron: String,
-        /// How many days each backup is kept.
-        #[serde(rename = "keepDays", default = "default_keep_days")]
+        /// Days to keep backups. Omit to keep the current retention or start with a week.
+        #[serde(rename = "keepDays", skip_serializing_if = "Option::is_none")]
         #[schema(minimum = 1, maximum = 365, default = 7)]
-        keep_days: u32,
+        keep_days: Option<u32>,
         /// The namespaces to back up; empty for every namespace.
         #[serde(default)]
         namespaces: Vec<String>,
@@ -401,10 +401,6 @@ pub enum BackupsPlanRequest {
 
 fn default_cron() -> String {
     v::DEFAULT_CRON.to_owned()
-}
-
-const fn default_keep_days() -> u32 {
-    v::DEFAULT_KEEP_DAYS
 }
 
 impl std::fmt::Debug for BackupsPlanRequest {
@@ -1554,11 +1550,17 @@ fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
 /// The backup `backup` in Velero's namespace `namespace`, once it has finished and holds
 /// `source`.
 async fn finished_backup(
+    state: &AppState,
     cluster: &dyn Cluster,
     namespace: &str,
     backup: &str,
     source: &str,
-) -> Result<(), ApiError> {
+    whole_project: bool,
+) -> Result<Option<v::Inventory>, ApiError> {
+    use velero::holds::Holds;
+    if source.is_empty() {
+        return Err(invalid("Choose the namespace to restore.".to_owned()));
+    }
     let found: VeleroBackup = cluster
         .find_object(&velero::BACKUPS.resource(), Some(namespace), backup)
         .await
@@ -1582,13 +1584,30 @@ async fn finished_backup(
             "Backup {backup} has not finished, so it cannot be restored."
         )));
     }
-    if let Some(problem) = v::restore_problem(&view.namespaces, source) {
-        return Err(invalid(problem));
+    let missing = || invalid(format!("The backup doesn't hold the namespace {source}."));
+    if whole_project && found.spec.holds_whole_projects() != Holds::Yes {
+        return Err(invalid(format!(
+            "Zeabur can't confirm that the backup covers the whole project {source}."
+        )));
     }
+    let inventory = match found.spec.takes_namespace(source) {
+        Holds::Yes => None,
+        Holds::No => return Err(missing()),
+        Holds::Unclear => {
+            let list = backup_download::resource_list(state, cluster, backup).await?;
+            if !list
+                .get("v1/Namespace")
+                .is_some_and(|names| names.iter().any(|name| name == source))
+            {
+                return Err(missing());
+            }
+            Some(v::inventory(&list, source))
+        }
+    };
     let locations = locations(cluster, namespace)
         .await?
         .ok_or_else(not_installed)?;
-    location_of(&found, &locations).map(|_location| ())
+    location_of(&found, &locations).map(|_location| inventory)
 }
 
 /// The namespace `source` as it is in `backup`, with only the fields Velero brings back: its
@@ -1635,7 +1654,7 @@ async fn restore_writes(
     made: Option<&str>,
     computed: &mut Computed,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
-    finished_backup(cluster, namespace, backup, source).await?;
+    let inventory = finished_backup(state, cluster, namespace, backup, source, true).await?;
     let original = namespace_object(cluster, source).await?;
     let name = made.unwrap_or_default();
     let mut writes = Vec::new();
@@ -1696,7 +1715,7 @@ async fn restore_writes(
         source: source.to_owned(),
         into: into.unwrap_or(source).to_owned(),
         same_name: into.is_none(),
-        inventory: None,
+        inventory,
         error: None,
     });
     let object = value(&v::restore_object(namespace, name, backup, source, into))?;
@@ -1776,7 +1795,7 @@ async fn attach_writes(
     made: Option<&str>,
     computed: &mut Computed,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
-    finished_backup(cluster, namespace, backup, source).await?;
+    finished_backup(state, cluster, namespace, backup, source, false).await?;
     namespace_object(cluster, source).await?.ok_or_else(|| {
         ApiError::from(Problem::new(
             Kind::NotFound,
@@ -2056,6 +2075,11 @@ pub(crate) async fn plan(
     Person(cluster): Person,
     Json(request): Json<BackupsPlanRequest>,
 ) -> Result<Json<BackupsPlan>, ApiError> {
+    if let BackupsPlanRequest::Schedule { cron, .. } = &request
+        && !cron::numeric(cron)
+    {
+        return Err(invalid("Enter five cron fields, such as 0 3 * * *.".into()));
+    }
     let sealer = crate::writes::sealer(&state, cluster.as_ref()).await?;
     let namespace = installed_velero(cluster.as_ref()).await?;
     let Found::Read(objects) = objects(cluster.as_ref(), &namespace).await? else {
@@ -2080,9 +2104,10 @@ pub(crate) async fn plan(
         &sealer,
     )
     .await?;
-    if let (Some(copy), BackupsPlanRequest::Restore { backup, .. }) =
-        (computed.copy.as_mut(), &request)
-    {
+    if let (Some(copy), BackupsPlanRequest::Restore { backup, .. }) = (
+        computed.copy.as_mut().filter(|c| c.inventory.is_none()),
+        &request,
+    ) {
         match backup_download::resource_list(&state, cluster.as_ref(), backup).await {
             Ok(list) => copy.inventory = Some(v::inventory(&list, &copy.source)),
             Err(e) => copy.error = Some(e.0.to_status()),
@@ -2241,14 +2266,14 @@ mod tests {
     }
 
     #[test]
-    fn a_schedule_left_out_is_daily_at_three_kept_a_week() {
+    fn a_schedule_left_out_is_daily_at_three_and_leaves_retention_alone() {
         let request: BackupsPlanRequest =
             serde_json::from_value(serde_json::json!({"op":"schedule"})).unwrap();
         assert_eq!(
             request,
             BackupsPlanRequest::Schedule {
                 cron: "0 3 * * *".to_owned(),
-                keep_days: 7,
+                keep_days: None,
                 namespaces: Vec::new(),
             }
         );

@@ -184,7 +184,7 @@ impl BackupSpec {
             .min(self.holds_whole_projects())
     }
 
-    /// Whether it copies the files on every volume of the namespaces it takes. File-system backup
+    /// Whether it requests file copies for mounted volumes. File-system backup
     /// reads them through the pods that mount them, so it needs the pods and the claims.
     #[must_use]
     pub fn copies_files(&self) -> Holds {

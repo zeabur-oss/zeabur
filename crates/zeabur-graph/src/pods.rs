@@ -38,14 +38,17 @@ pub(crate) fn summaries(snapshot: &Snapshot, pods: &[&Pod]) -> Vec<PodSummary> {
     pods
 }
 
-/// The pods of each workload, by its kind and uid (the module documentation), in the snapshot's
-/// order. A pod of a Job a CronJob made belongs to both: the Job is a service of its own, one run
+/// The pods of each workload, by its kind and uid, in the snapshot's order.
+///
+/// A pod of a Job a CronJob made belongs to both: the Job is a service of its own, one run
 /// of the CronJob.
 #[derive(Debug)]
-pub(crate) struct WorkloadPods<'a>(BTreeMap<(WorkloadKind, &'a str), Vec<&'a Pod>>);
+pub struct WorkloadPods<'a>(BTreeMap<(WorkloadKind, &'a str), Vec<&'a Pod>>);
 
 impl<'a> WorkloadPods<'a> {
-    pub(crate) fn new(snapshot: &'a Snapshot) -> Self {
+    /// Index the controller chains in this snapshot once.
+    #[must_use]
+    pub fn new(snapshot: &'a Snapshot) -> Self {
         let controllers = Controllers::new(snapshot);
         let mut pods: BTreeMap<_, Vec<_>> = BTreeMap::new();
         for pod in &snapshot.pods {
@@ -64,7 +67,9 @@ impl<'a> WorkloadPods<'a> {
         Self(pods)
     }
 
-    pub(crate) fn of<'p>(&'p self, workload: Workload<'p>) -> &'p [&'p Pod] {
+    /// The pods controlled by this workload, including retained runs.
+    #[must_use]
+    pub fn of<'p>(&'p self, workload: Workload<'p>) -> &'p [&'p Pod] {
         workload
             .meta()
             .uid
@@ -75,7 +80,7 @@ impl<'a> WorkloadPods<'a> {
 }
 
 /// The controller `ownerReference` of `meta`.
-fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
+pub(crate) fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
     meta.owner_references
         .iter()
         .flatten()
@@ -173,26 +178,45 @@ pub fn summary(namespace: &str, pod: &Pod, now: Option<Timestamp>) -> PodSummary
     let statuses = status
         .and_then(|s| s.container_statuses.as_deref())
         .unwrap_or_default();
+    let init = status
+        .and_then(|s| s.init_container_statuses.as_deref())
+        .unwrap_or_default();
+    let blocked = init
+        .iter()
+        .filter(|c| !c.ready)
+        .filter_map(|c| c.state.as_ref())
+        .filter_map(|s| {
+            s.waiting
+                .as_ref()
+                .and_then(|w| w.reason.as_deref())
+                .or_else(|| {
+                    s.terminated
+                        .as_ref()
+                        .filter(|t| t.exit_code != 0)?
+                        .reason
+                        .as_deref()
+                })
+        })
+        .find(|r| crate::health::FAILING_REASONS.contains(r))
+        .map(str::to_owned);
     let mut summary = PodSummary {
         id: zeabur_model::id::pod(namespace, name),
         name: name.to_owned(),
         phase: status.and_then(|s| s.phase.clone()).unwrap_or_default(),
         ready: ready(pod),
-        restarts: statuses.iter().map(|c| c.restart_count).sum(),
+        restarts: init.iter().chain(statuses).map(|c| c.restart_count).sum(),
         health: Health::Warn,
         containers: pod
             .spec
             .iter()
             .flat_map(|spec| spec.containers.iter().map(|c| c.name.clone()))
             .collect(),
-        reason: reason(statuses),
+        reason: blocked.or_else(|| reason(statuses)),
         cause: None,
         created_at: pod.metadata.creation_timestamp.as_ref().map(|time| time.0),
         node: pod.spec.as_ref().and_then(|spec| spec.node_name.clone()),
         terminating: pod.metadata.deletion_timestamp.is_some(),
-        container_statuses: status
-            .and_then(|s| s.init_container_statuses.as_deref())
-            .unwrap_or_default()
+        container_statuses: init
             .iter()
             .map(|c| container_status(c, true))
             .chain(statuses.iter().map(|c| container_status(c, false)))
@@ -348,6 +372,29 @@ mod tests {
 
     fn service<'a>(services: &'a [Service], name: &str) -> &'a Service {
         services.iter().find(|s| s.workload.name == name).unwrap()
+    }
+
+    #[test]
+    fn blocking_init_failures_and_restarts_are_visible() {
+        let mut value = pod("web", &json!([]), true);
+        let status = &mut value["status"];
+        status["phase"] = json!("Pending");
+        status["containerStatuses"][0]["state"] = json!({"waiting":{"reason":"PodInitializing"}});
+        status["initContainerStatuses"] = json!([{"name":"migrate","image":"db","imageID":"","ready":false,
+            "restartCount":3,"state":{"waiting":{"reason":"ImagePullBackOff"}}}]);
+        let read = summary(
+            "shop",
+            &serde_json::from_value(value.clone()).unwrap(),
+            None,
+        );
+        assert_eq!(read.reason.as_deref(), Some("ImagePullBackOff"));
+        assert_eq!(read.health, Health::Fail);
+        assert_eq!(read.restarts, 12);
+        let init = &mut value["status"]["initContainerStatuses"][0];
+        init["lastState"] = json!({"terminated":{"reason":"Error","exitCode":1}});
+        init["state"] = json!({"running":{}});
+        let read = summary("shop", &serde_json::from_value(value).unwrap(), None);
+        assert_eq!(read.reason.as_deref(), Some("PodInitializing"));
     }
 
     #[test]

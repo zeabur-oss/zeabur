@@ -251,6 +251,11 @@ impl Keys<'_> {
             .map(|b| &b.kind)
     }
 
+    fn in_bucket(&self, name: &str) -> bool {
+        self.own(self.buckets)
+            .any(|b| b.kind.spec.access.iter().any(|a| a.user == name))
+    }
+
     /// Whether an `S3Identity` or `S3Policy` of another name has the IAM name `name`: a reference
     /// to it means `name` too.
     fn claimed(&self, name: &str) -> bool {
@@ -285,6 +290,7 @@ impl Keys<'_> {
             && !binding.kind.spec.subjects.is_empty()
             && binds_only(&binding.kind, name)
             && !self.claimed(name)
+            && !self.in_bucket(name)
             && !self.other_bindings(name).any(|b| reaches(b, name));
         if !as_made {
             return None;
@@ -348,14 +354,11 @@ impl Keys<'_> {
             .named(&self.iam.policies, name)
             .filter(|p| only(p.kind.iam_names(), name) && goes(p.kind.spec.reclaim_policy))
             .filter(|_| !self.other_bindings(name).any(gives));
-        let in_bucket = |b: &Located<'_, crd::Bucket>| {
-            b.kind.spec.access.iter().any(|access| access.user == name)
-        };
         let identity = self
             .named(&self.iam.identities, name)
             .filter(|i| only(i.kind.iam_names(), name) && goes(i.kind.spec.reclaim_policy))
             .filter(|_| !self.other_bindings(name).any(|b| reaches(b, name)))
-            .filter(|_| !self.own(self.buckets).any(in_bucket));
+            .filter(|_| !self.in_bucket(name));
         [
             binding.map(|_| "S3PolicyBinding"),
             policy.map(|_| "S3Policy"),

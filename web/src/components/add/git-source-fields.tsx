@@ -20,7 +20,12 @@ import {
 import { FormField } from "@/components/form-field"
 import { LoadingRows } from "@/components/page"
 import { useT } from "@/i18n"
-import { repositoryProblems, type Access, type GitSource } from "@/model/git-service"
+import {
+  gitInstallation,
+  repositoryProblems,
+  type Access,
+  type GitSource,
+} from "@/model/git-service"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -40,6 +45,7 @@ export function useGitSource<F extends GitSource>(
   form: F,
   set: (patch: Partial<F>) => void,
   secrets: boolean,
+  current?: GitSource,
 ) {
   const [userSet, setUserSet] = useState(false)
   const [checked, setChecked] = useState<CheckedHost>()
@@ -48,13 +54,14 @@ export function useGitSource<F extends GitSource>(
   const repo = read.repo
   const keyHost = repo?.deployKeyHost
   const readByApp = appRepository(github, repo)
+  const installationId = gitInstallation(current, url, readByApp?.installationId)
   const access = accessOf(form.access, {
     fromGitHub: github.source === "github",
-    readByApp: readByApp !== undefined,
+    readByApp: installationId !== undefined,
     secrets,
   })
   const username = userSet ? form.username : (repo?.tokenUser ?? "")
-  const resolved = { url, access, installationId: readByApp?.installationId, username }
+  const resolved = { url, access, installationId, username }
   return {
     project: github.project,
     form,

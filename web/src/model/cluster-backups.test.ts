@@ -130,6 +130,14 @@ describe("the schedule form", () => {
     })
   })
 
+  test("custom retention stays until days are entered", () => {
+    const current = schedule({ keepDays: undefined, ttl: "43200m" })
+    const form = scheduleForm(current)
+    expect(scheduleProblems(form)).toEqual([])
+    expect(scheduleRequest(form, current)).not.toHaveProperty("keepDays")
+    expect(scheduleRequest({ ...form, keepDays: 14 }, current)).toMatchObject({ keepDays: 14 })
+  })
+
   test("a cron of another shape is kept as written", () => {
     const monthly = schedule({ cron: "30 2 1 * *" })
     const form = scheduleForm(monthly)

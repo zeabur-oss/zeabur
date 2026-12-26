@@ -2968,7 +2968,7 @@ mod tests {
         assert_eq!(keep["maximum"], *days.end());
         assert_eq!(
             variant("BackupsPlanRequest", "restore")["into"]["maxLength"],
-            zeabur_modules::velero::cluster::NAMESPACE_MAX
+            zeabur_model::kernel::dns::LABEL_MAX
         );
     }
 
@@ -3180,10 +3180,9 @@ mod tests {
             assert_eq!(found["maxLength"], max, "{found}");
             assert_eq!(found["pattern"], pattern, "{found}");
         };
-        let backups = zeabur_modules::velero::cluster::NAMESPACE_MAX;
         rule(
             &variant("BackupsPlanRequest", "restore")["into"],
-            backups,
+            LABEL_MAX,
             DNS_LABEL_PATTERN,
         );
         rule(&schemas["ProjectName"], LABEL_MAX, DNS_LABEL_PATTERN);

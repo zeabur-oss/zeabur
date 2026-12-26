@@ -63,6 +63,22 @@ mod tests {
     }
 
     #[test]
+    fn explicitly_local_route_backends_reach_their_service() {
+        let route = from_value(json!({
+            "apiVersion":"gateway.networking.k8s.io/v1","kind":"HTTPRoute",
+            "metadata":{"name":"entry","namespace":"demo"},
+            "spec":{"hostnames":["site.example"],"rules":[{"backendRefs":[
+               {"name":"web","namespace":"demo","port":80},
+               {"name":"other","namespace":"away","port":80}
+            ]}]}
+        }))
+        .unwrap();
+        let mut project = project(&snapshot(deployment(&json!([])), &json!({})));
+        with_http_routes(&mut project, &[route], &[]);
+        assert_eq!(project.route("entry").unwrap().backends, ["web"]);
+    }
+
+    #[test]
     fn an_http_route_in_maintenance_or_redirecting_still_names_its_service() {
         let mut snapshot = snapshot(deployment(&json!([])), &json!({}));
         snapshot.services = vec![
