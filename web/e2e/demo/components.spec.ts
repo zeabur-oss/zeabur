@@ -364,14 +364,14 @@ test("a stale drawer shows both copy counts and keeps the typed one for review",
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
   await expect(drawer).toContainText("The settings changed while you were editing.")
   await expect(copies).toHaveValue("2")
-  await expect(
-    drawer.getByRole("figure", { name: "Now" }).getByText("3", { exact: true }),
-  ).toBeVisible()
   // The default class changed too, but not in this drawer.
-  await expect(drawer.getByRole("figure", { name: "Now" })).toHaveCount(2)
-  const own = drawer.getByRole("figure", { name: "Your value" })
-  await expect(own).toHaveCount(1)
-  await expect(own.getByText("2", { exact: true })).toBeVisible()
+  await expect(drawer.getByRole("term").filter({ hasText: /^(Now|Your value)$/ })).toHaveText([
+    "Now",
+    "Your value",
+    "Now",
+  ])
+  for (const [i, value] of ["3", "2", "On"].entries())
+    await expect(drawer.getByRole("definition").nth(i)).toHaveText(value)
   const review = page.waitForResponse(
     (response) =>
       response.url().endsWith(`${path}/plan`) && response.request().postDataJSON().values,

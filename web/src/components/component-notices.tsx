@@ -182,8 +182,7 @@ function SettingValues({
     const show = (layer: typeof draft) => {
       const set = valueIn(layer, path)
       const fallback = release.inline ? row?.input.schema.default : valueIn(release.catalog, path)
-      const value = set === undefined ? fallback : set
-      return value === undefined ? t("components.notSet") : JSON.stringify(value)
+      return set === undefined ? fallback : set
     }
     const edited = differences(valueIn(before, path), valueIn(draft, path)).length > 0
     return (
@@ -191,13 +190,35 @@ function SettingValues({
         <p className="break-words text-main">
           {multiple ? `${release.release}${t("common.sep")}${label}` : label}
         </p>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <ConflictValue label={t("components.conflictNow")} yaml={show(release.layer)} />
-          {edited ? <ConflictValue label={t("components.yourValue")} yaml={show(draft)} /> : null}
-        </div>
+        <dl className="grid gap-2 sm:grid-cols-2">
+          <SettingValue label={t("components.conflictNow")} value={show(release.layer)} />
+          {edited ? <SettingValue label={t("components.yourValue")} value={show(draft)} /> : null}
+        </dl>
       </div>
     )
   })
+}
+
+function SettingValue({ label, value }: { label: string; value: unknown }) {
+  const t = useT()
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <dt className="type-meta text-secondary">{label}</dt>
+      <dd className="wrap-anywhere text-main">
+        {typeof value === "object" ? (
+          <YamlBlock yaml={JSON.stringify(value)} label={label} />
+        ) : (
+          plainValue(t, value)
+        )}
+      </dd>
+    </div>
+  )
+}
+
+function plainValue(t: Translate, value: unknown) {
+  if (value === undefined) return t("components.notSet")
+  if (typeof value === "boolean") return t(value ? "common.on" : "common.off")
+  return value === "" ? '""' : String(value)
 }
 
 /** The fields that other tools set to other values. A controller sets its own again. */
