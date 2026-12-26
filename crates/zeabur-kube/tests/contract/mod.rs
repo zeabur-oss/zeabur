@@ -602,6 +602,47 @@ pub(crate) async fn a_secret_read_generically_keeps_its_keys_but_not_its_values(
     assert_eq!(revealed["user"], b"admin-value");
 }
 
+pub(crate) async fn apply_prunes_only_omitted_fields_owned_exclusively(
+    cluster: &impl Cluster,
+    namespace: &str,
+) {
+    let target = config_map(namespace, "prune");
+    let body = |data| {
+        json!({"apiVersion":"v1","kind":"ConfigMap",
+        "metadata":{"name":"prune","namespace":namespace},"data":data})
+    };
+    let other = |data| WriteBody::ApplyAs {
+        field_manager: "contract-other",
+        object: body(data),
+        force: false,
+    };
+    let first = WriteBody::Apply(body(json!({"old":"yes","shared":"yes","keep":"first"})));
+    cluster.write(&write(&target, first, false)).await.unwrap();
+    let shared = other(json!({"shared":"yes","theirs":"yes"}));
+    cluster.write(&write(&target, shared, false)).await.unwrap();
+    let patch = WriteBody::MergePatch(json!({"data":{"extra":"patched"}}));
+    cluster.write(&write(&target, patch, false)).await.unwrap();
+    assert_eq!(text(&stored(cluster, &target).await, "/data/old"), "yes");
+    let next = WriteBody::Apply(body(json!({"keep":"next"})));
+    let expected = json!({"shared":"yes","theirs":"yes","keep":"next","extra":"patched"});
+    let preview = cluster
+        .write(&write(&target, next.clone(), true))
+        .await
+        .unwrap();
+    assert_eq!(preview.object.unwrap().get("data"), Some(&expected));
+    assert_eq!(text(&stored(cluster, &target).await, "/data/old"), "yes");
+    cluster.write(&write(&target, next, false)).await.unwrap();
+    assert_eq!(stored(cluster, &target).await.get("data"), Some(&expected));
+    cluster
+        .write(&write(&target, other(json!({"theirs":"yes"})), false))
+        .await
+        .unwrap();
+    assert_eq!(
+        stored(cluster, &target).await.get("data"),
+        Some(&json!({"keep":"next","theirs":"yes","extra":"patched"}))
+    );
+}
+
 /// Given a ConfigMap whose field another manager applied, when Zeabur applies another value
 /// without `force`, then kube-apiserver refuses it with `409 Conflict` and a
 /// `FieldManagerConflict` cause that names the field and the manager [k8s-ssa-conflicts]; a dry
