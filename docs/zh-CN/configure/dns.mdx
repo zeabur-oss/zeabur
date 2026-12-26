@@ -22,7 +22,7 @@ Let's Encrypt 通过 HTTP-01 验证签发 HTTPS 证书，每个网址单独签�
 
 ## 在 Zeabur 开源版查看要添加的记录
 
-打开**集群** → **设置** → **新服务的网址**，点击**编辑**，每个应用域名下都列出了要添加的记录，包括类型、名称和值，旁边有复制按钮，也会显示当前是否已解析到集群。到 DNS 服务商处添加记录后，回来点击**重新检查**。
+打开**集群** → **设置** → **新服务的网址**，点击**编辑**或**使用自己的域名**。新加的域名要先保存，再打开一次才会检查。每个应用域名下都列出了要添加的记录，包括类型、名称和值，旁边有复制按钮，也会显示当前是否已解析到集群。到 DNS 服务商处添加记录后，回来点击**重新检查**。
 
 刚开始配置时，TTL 使用 300 秒，填错后修改能更快生效。确认无误后可以再延长。
 
@@ -66,7 +66,7 @@ Let's Encrypt 通过 HTTP-01 验证签发 HTTPS 证书，每个网址单独签�
 
 使用灰色云朵时，Let's Encrypt 会直接连接服务器完成 HTTP-01 验证，Zeabur 开源版检查时也会查到服务器的地址。
 
-如果想开启橙色云朵（**Proxied**），让流量经过 Cloudflare，就将 Cloudflare 的 SSL/TLS 模式设为 **Full (strict)**。此时 DNS 返回 Cloudflare 地址，Zeabur 开源版会将域名显示为**指向别处**。
+如果想开启橙色云朵（**Proxied**），让流量经过 Cloudflare，就将 Cloudflare 的 SSL/TLS 模式设为 **Full (strict)**。此时 DNS 返回 Cloudflare 地址，表单会列出这些地址，并说明使用 CDN 或代理时这是正常的。
 
 ### Route 53
 
@@ -143,13 +143,13 @@ kubectl -n zeabur get configmap zeabur-settings -o jsonpath='{.data.domain-suffi
 
 没有输出时，使用的是安装时的值。
 
-记录要指向的地址：Zeabur 开源版读取 Ingress 的 `status.loadBalancer`，也就是入口对外的地址：
+记录要指向的地址：Zeabur 开源版先用**集群** → **设置** → **集群的公网地址**里设置的记录；没有设置时，读取 Ingress 的 `status.loadBalancer`，也就是入口对外的地址：
 
 ```sh
 kubectl get ingress -A
 ```
 
-`ADDRESS` 列就是 A 或 AAAA 记录要填写的值。如果这一列为空，说明入口还没有获取到对外地址，需要向集群管理员确认服务器的公网 IP。
+`ADDRESS` 列就是 A 或 AAAA 记录要填写的值。如果是主机名，就用 CNAME 记录。如果这一列为空，说明入口还没有获取到对外地址，需要向集群管理员确认服务器的公网 IP。
 
 ## 确认结果
 

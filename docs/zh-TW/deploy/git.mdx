@@ -11,8 +11,8 @@ GitHub Actions 可以替你建置映像檔，不必升級主機或另外買編�
 
 ## 開始前
 
-- 已有專案，以及在專案建立服務、Kubernetes Service 和 Build 的權限。使用私有儲存庫或建置變數時，也需要建立機密變數的權限。
-- 叢集已安裝 Zeabur Builder 和 Keel。從元件目錄安裝 Zeabur Builder 時，zot 會一起安裝。缺少元件時，**建立服務**頁會在**從 Git 部署**下方寫出缺哪些，點下去會在**叢集** → **元件**打開第一個元件的安裝對話框，見[檢視與安裝叢集元件](../cluster/components.mdx)。
+- 已有專案，以及在專案建立服務、Kubernetes Service 和 Build 的權限。服務有連接埠或變數，或是用部署金鑰、存取權杖時，也需要建立機密變數的權限。
+- 叢集已安裝 Zeabur Builder 和 Keel。從元件目錄安裝 Zeabur Builder 時，zot 會一起安裝。缺少元件時，**建立服務**頁會在**從 Git 部署**下方寫出缺哪些，按下後會打開第一個元件的安裝畫面，見[檢視與安裝叢集元件](../cluster/components.mdx)。
 - 建置好的映像檔推到 Zeabur 開源版 chart 的 `builds.registry`，預設是和 Zeabur Builder 一起裝的 Zot（`zot.zot.svc:5000`）。改用 Harbor 或外部 registry 時，管理員在 chart 設定 `builds.registry`，並讓 Builder 與節點能存取這個 registry。
 - 建置要有空閒記憶體。Zeabur Builder 跑一次建置時約用 600 MiB 記憶體：Zeabur Catalog 量到的 Pod 閒置用量，加上 catalog 給一次建置的記憶體。**叢集** → **元件**的 Zeabur Builder 卡片顯示你這個版本的 Zeabur 開源版所帶 catalog 的數字，沒有進位。Next.js 這類大型建置會用得更多，最多到一次建置預設的上限 1 GiB，見[建置節點](https://oss.zeabur.com/zh-TW/docs/builder/builds/build-nodes/)。實測 2 GiB 記憶體的伺服器跑著 Zeabur 開源版、Zeabur Builder 和一次小型建置時，還剩約 600 到 700 MiB。這麼小的伺服器上，建置量大的應用程式請改用[現成映像檔](./image.mdx)部署。要從 Git 建置，每台伺服器至少要有 4 GiB 記憶體；經常建置或跑 CI/CD 時，8 GiB 比較寬裕。
 - 隨 Zeabur Builder 裝的 Zot 只讓 Builder、建置用的副本和節點連進來。專案裡其他的副本連不到 Zot，所以被入侵的應用程式拉不到別的專案的映像檔。
@@ -33,9 +33,9 @@ GitHub Actions 可以替你建置映像檔，不必升級主機或另外買編�
   - App 還沒安裝到放儲存庫的帳號：在 GitHub 選帳號和儲存庫安裝，回到這個分頁後畫面會自動更新。
   - App 已經安裝，但還沒開放給這個專案：檢查變更後按**套用**，就把這個帳號開放給目前的專案。帳號不只一個時，先從選單挑帳號。
 
-  套用後，表單換成 GitHub 儲存庫清單。這些步驟要能修改 `builder-system` 的 Secret 和 ConfigMap，一般只有叢集管理員可以。其他成員會看到「請叢集管理員把 GitHub 開放給這個專案」。
+  套用後，表單換成 GitHub 儲存庫清單。這些步驟要能修改 `builder-system` 的 Secret 和 ConfigMap，一般只有叢集管理員可以。其他成員會看到「要直接挑選 GitHub 儲存庫，請叢集管理員把 GitHub 開放給這個專案。」
 
-不用 GitHub 時，來源選 **Git 網址**，在**儲存庫**填入 HTTPS 或 SSH 網址，例如 `https://gitlab.com/acme/web`。填的是已開放給專案的 GitHub 儲存庫網址時，一樣透過 GitHub App 讀取。
+不用 GitHub 時，如果畫面上有**來源**，就選 **Git 網址**，再到**儲存庫**填入 HTTPS 或 SSH 網址，例如 `https://gitlab.com/acme/web`。填的是已開放給專案的 GitHub 儲存庫網址時，一樣透過 GitHub App 讀取。
 
 ![從 GitHub 部署，來源是 GitHub，儲存庫用搜尋選擇，存取方式寫著透過叢集的 GitHub App 讀取](../images/shots/git-github.avif)
 
@@ -71,15 +71,15 @@ GitHub 上的公開儲存庫，Zeabur 開源版會自己決定怎麼建置：有
 
 ### 不用 GitHub 時，允許讀取私有儲存庫
 
-從 GitHub 清單挑的儲存庫，**儲存庫存取**會寫「透過叢集的 GitHub App 讀取，不用另外設定。」，這一步可以跳過。
+從 GitHub 清單挑的儲存庫，**儲存庫存取**會寫「使用叢集的 GitHub App 讀取，不需要另外設定。」，這一步可以跳過。
 
 用 **Git 網址**時，在**儲存庫存取**選擇符合儲存庫的方式。Zeabur 開源版自己讀不到儲存庫時，這個欄位會直接出現在表單上，其他時候在**更多設定**裡：
 
 | 選項 | 操作 |
 | --- | --- |
 | **公開儲存庫** | 不加認證資訊。 |
-| **部署金鑰** | 按**部署**時 Zeabur 開源版才產生金鑰。接著從畫面複製**公開金鑰**，用旁邊的連結加入該儲存庫的部署金鑰，保留唯讀權限。儲存庫加上金鑰後，服務就會開始建置。 |
-| **存取權杖** | 填入能讀取儲存庫的**帳號**與**權杖**，透過 HTTPS 存取。GitHub 預填 `x-access-token`，GitLab 預填 `oauth2`。 |
+| **部署金鑰** | 按**部署**時 Zeabur 開源版才產生金鑰。接著從畫面複製**公開金鑰**，把它加到儲存庫的部署金鑰，保留唯讀權限。用 GitHub.com 或 GitLab.com 的話，按旁邊的連結就能打開設定頁面。儲存庫加上金鑰後，服務就會開始建置。 |
+| **存取權杖** | 填入能讀取儲存庫的**使用者名稱**與**權杖**，透過 HTTPS 存取。GitHub 預填 `x-access-token`，GitLab 預填 `oauth2`。 |
 
 部署金鑰適用任何能用 SSH 連線的 Git 主機。Zeabur 開源版內建 GitHub 和 GitLab 的主機金鑰，其他主機要先貼上主機金鑰：
 
@@ -96,7 +96,7 @@ GitHub 上的公開儲存庫，Zeabur 開源版會自己決定怎麼建置：有
 
 表單旁的**將會建立**列出這次會建立的東西，想先看完整內容就按**檢視 YAML**。確認後按**部署**。有需要你決定的事，例如高風險或叢集的警告時，會先列出變更，等你確認才套用。
 
-接著會打開服務頁面。在**部署紀錄**分頁查看建置狀態，按**展開詳細資訊**看各次建置的步驟：每個步驟花了多久、是否使用快取、哪一步失敗；展開步驟可以看它的輸出，**原始日誌**則是完整記錄。第一次建置完成前，服務的映像檔標籤是 `pending`，還沒有可執行的版本。建置結束十分鐘後，建置用的副本和日誌會一起刪除，之後只剩步驟清單，不含輸出。
+如果使用部署金鑰，先把金鑰加到儲存庫，再按**開啟服務頁面**。其他情況下，服務頁面會自動開啟。在**部署紀錄**分頁查看建置狀態，按**展開詳細資訊**看各次建置的步驟：每個步驟花了多久、是否使用快取、哪一步失敗；展開步驟可以看它的輸出，**原始日誌**則是完整記錄。第一次建置完成前，服務的映像檔標籤是 `pending`，還沒有可執行的版本。建置結束十分鐘後，建置用的副本和日誌會一起刪除，之後只剩步驟清單，不含輸出。
 
 </Step>
 </Steps>
@@ -113,7 +113,7 @@ kubectl -n shop get buildruns
 kubectl -n shop get deployment web -o jsonpath='{.spec.template.spec.containers[0].image}'
 ```
 
-Build 的 `READY` 是 `True`，`REVISION` 是建置的提交，`-o wide` 多出的 `IMAGE` 是最新的映像檔。每次建置是一個 BuildRun，`PHASE` 依序經過 `Pending`、`Planning`、`Building`，最後是 `Succeeded` 或 `Failed`，失敗原因在 `REASON`。Deployment 的映像檔從 `:pending` 換成 Build 推送的 tag，表示 Keel 已經部署新版。
+Build 的 `READY` 是 `True`，`REVISION` 是建置的提交，`-o wide` 多出的 `IMAGE` 是最新的映像檔。每次建置是一個 BuildRun，`PHASE` 依序經過 `Pending`、`Planning`、`Building`，最後是 `Succeeded`、`Failed` 或 `Cancelled`，失敗原因在 `REASON`。Deployment 的映像檔從 `:pending` 換成 Build 推送的 tag，表示 Keel 已經部署新版。
 
 ![服務的部署紀錄分頁，列出現在的版本、來源和之前的建置](../images/shots/git-builds.avif)
 
@@ -209,7 +209,7 @@ spec:
                 name: web-env
           resources:
             requests:
-              cpu: 100m
+              cpu: 20m
               memory: 128Mi
             limits:
               memory: 256Mi
@@ -296,7 +296,7 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 
 | 畫面上的情況 | 接著做 |
 | --- | --- |
-| **從 Git 部署**下方寫著**需要…，目前還沒安裝** | 點這行字，照視窗列出的指令一次裝好。改用別的 registry 時，管理員在 Zeabur 開源版 chart 設定 `builds.registry`，改用 Zeabur Builder 自己的 Helm chart 安裝，見 [Zeabur Builder 文件](https://oss.zeabur.com/docs/builder/)。 |
+| **從 Git 部署**下方寫著**需要…，目前還沒安裝** | 按下去安裝第一個缺少的元件，再用同樣的方式安裝其他的。改用別的 registry 時，管理員在 Zeabur 開源版 chart 設定 `builds.registry`，改用 Zeabur Builder 自己的 Helm chart 安裝，見 [Zeabur Builder 文件](https://oss.zeabur.com/docs/builder/)。 |
 | 儲存庫存取遭拒 | 使用部署金鑰時，在**部署紀錄**按**顯示部署金鑰**，確認已加到正確的儲存庫。使用權杖時，檢查讀取範圍與有效期限。修正後**重新建置**。 |
 | 找不到分支或建置器 | 依建置頁的原因檢查儲存庫分支，以及叢集內對應的 Railpack 或 Dockerfile 建置器。 |
 | 建置成功，服務仍使用舊映像檔 | 檢查**新建置完成後自動部署**和 Keel 狀態，或按**部署最新映像檔**手動套用。 |
@@ -310,6 +310,6 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 
 ## 刪除服務
 
-要停止建置、讓目前的映像檔繼續執行，到**設定** → **來源與版本**，在**停止從原始程式碼建置**那一列按**停止建置**，再檢查並套用。要刪除服務，到**設定** → **名稱與刪除**按**刪除服務**。檢查將刪除與保留的物件再套用。沒有其他服務使用同一個 Build 時，刪除流程也會刪除這個 Build。表單建立、存放 Git 認證資訊的機密變數，在沒有其他 Build 使用時才一起刪除。
+要停止建置、讓目前的映像檔繼續執行，到**設定** → **來源與版本**，在**停止從原始程式碼建置**那一列按**停止建置**，再檢查並套用。要刪除服務，到**設定** → **名稱與刪除**按**刪除服務**。檢查將刪除與保留的物件再套用。沒有其他服務使用同一個 Build 時，畫面也會列出這個 Build，由你決定要不要一起刪除。表單建立、存放 Git 認證資訊的機密變數，在沒有其他 Build 使用時才一起刪除。
 
 若使用部署金鑰，另到 Git 主機移除這次加入的公開金鑰。若建立了專用權杖，也到 Git 主機撤銷權杖。

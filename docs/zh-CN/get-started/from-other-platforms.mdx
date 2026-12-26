@@ -80,7 +80,7 @@ Coding Agent 会按下面的步骤操作，你也可以自己照着做。自己�
 
   平台没有办法读到文件时，最后一次复制之前先告诉用户，让对方挑流量少的时间，或用应用自己的维护模式。
 - **SQLite**。不要复制应用正打开着的 SQLite 文件。用 `sqlite3 app.db .dump > app.sql` 做逻辑复制，再用 `sqlite3 new.db < app.sql` 恢复。
-- **内存**。用镜像创建的服务默认是 Small 规格，内存上限 256 MiB。在原来平台用得比这多的服务，会因 `OOMKilled` 被停掉。按原来套餐的内存留些余量，写进每个服务 YAML 的 `resources.limits.memory`。
+- **内存**。用镜像创建的服务，默认内存上限为 256 MiB。在原来平台用得比这多的服务，会因 `OOMKilled` 被停掉。按原来套餐的内存留些余量，写进每个服务 YAML 的 `resources.limits.memory`。
 
 ### 1. 盘点原来的平台
 
@@ -114,11 +114,11 @@ Coding Agent 会按下面的步骤操作，你也可以自己照着做。自己�
 | PostgreSQL | `cloudnative-pg` |
 | MySQL | `moco` |
 | Redis 或 Key Value | `dragonfly-operator`。先确认应用能配合 Dragonfly 使用，不行的话改用镜像运行 Redis |
-| 磁盘 | `velero`、`k8up` |
+| 备份 | 备份单个磁盘用 `k8up`，备份整个项目用 `velero` |
 
 ### 3. 重新创建项目和服务
 
-项目的每个环境，或 Heroku 和 Fly.io 的每个应用，对应一个 Zeabur 开源版项目。生产环境沿用项目名称，其他环境叫 `<项目>-<环境>`。内部地址指向同一个项目里的服务。按下表把每个服务写成 YAML，每种对象怎么写，见对应页面的“用 kubectl 做同样的事”：
+项目的每个环境，或 Heroku 和 Fly.io 的每个应用，对应一个 Zeabur 开源版项目。生产环境沿用项目名称，其他环境叫 `<项目>-<环境>`。名称最多 63 个字符，在集群中不能重复。内部地址指向同一个项目里的服务。按下表把每个服务写成 YAML，每种对象怎么写，见对应页面的“用 kubectl 做同样的事”：
 
 | 原来平台 | Zeabur 开源版 |
 | --- | --- |
@@ -163,7 +163,7 @@ sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
 tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data -- tar xzf - -C /data
 ```
 
-tar 只会新增和覆盖文件，不会删掉归档里没有的文件。所以切换时最后一次复制，要下载到一个新的空文件夹，并在传文件之前先清空磁盘：
+tar 只会新增和覆盖文件，不会删掉归档里没有的文件。所以切换时最后一次复制，要下载到一个新的空文件夹，重新启动 `copy-data`，并在传文件之前先清空磁盘：
 
 ```sh
 sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
@@ -190,7 +190,7 @@ sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
    - Railway：在服务的设置里移除 cron 计划。
    - Fly.io：停掉的机器到了计划时间还是会启动，而 Fly.io 没有提供暂停计划的方法。先用 `fly machine status <machine-id> --display-config -a <app> > <machine-id>.json` 保存每台计划机器的配置，用户同意后再用 `fly machine destroy <machine-id> -a <app>` 删除。要切回去时，按保存的镜像和配置，用 `fly machine run <image> --schedule <周期> -a <app>` 重新创建。
 
-3. 也停掉 Zeabur 开源版的服务和定时任务，再导出一次数据、恢复到 Zeabur 开源版（数据库和磁盘都按第 4 步先替换或清空），然后重新启动服务。
+3. 也停掉 Zeabur 开源版的服务和定时任务，再导出一次数据、恢复到 Zeabur 开源版（数据库和磁盘都按第 4 步先替换或清空），然后重新启动服务。逐个打开暂停过的定时任务，点击**恢复定时**，检查变更后点击**恢复**。
 4. 在 Zeabur 开源版为服务添加自定义域名。
 5. 请用户把域名的 DNS 记录指向新服务器的 IP，并删掉指向原来平台的记录。Render 还要删掉 AAAA 记录。
 6. 用 `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <项目> --timeout=10m` 等证书就绪，再打开域名确认。
