@@ -2070,6 +2070,11 @@ export const en = {
   "crowdsec.notReading": "New attacks may go unnoticed",
   "crowdsec.notReading.why":
     "CrowdSec's log reader isn't running on every server that runs Traefik, so requests on those servers go unchecked.",
+  "crowdsec.notUnderstood": "CrowdSec can't understand Traefik's access log",
+  "crowdsec.notUnderstood.why": (n: string) =>
+    `CrowdSec read ${n} ${n === "1" ? "line" : "lines"} and understood none, so new attacks go unnoticed. Set the format of Traefik's access log to JSON.`,
+  "crowdsec.notUnderstood.docs": "How to change the log format",
+  "crowdsec.notUnderstood.docsAnchor": "make-the-access-log-readable-for-crowdsec",
   "crowdsec.notBlocking": "New blocks don't take effect",
   "crowdsec.notBlocking.why": "Traefik isn't set up to ask CrowdSec whom to block.",
   "crowdsec.notBlocking.since": (ago: string) =>

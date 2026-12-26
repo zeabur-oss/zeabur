@@ -7,6 +7,7 @@ type CrowdSec = Schemas.CrowdSec
 export function standingOf({ reading, blocking, decisions }: CrowdSec) {
   if (!decisions) return "noDecisions"
   if (reading.state === "stopped") return "notReading"
+  if (reading.state === "notUnderstood") return "notUnderstood"
   if (blocking.state === "stopped") return "notBlocking"
   if (blocking.state === "off") return "recording"
   if (reading.state === "unknown" || blocking.state === "unknown") return "unread"

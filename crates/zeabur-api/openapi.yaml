@@ -25054,6 +25054,7 @@ components:
       - works
       - waiting
       - stopped
+      - notUnderstood
       - "off"
       - unknown
     Provenance:
