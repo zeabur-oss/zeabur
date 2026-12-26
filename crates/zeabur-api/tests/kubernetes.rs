@@ -1135,7 +1135,8 @@ mod tests {
     /// A start command through plan and apply. The shell gets the typed line unchanged: `$$` is its
     /// process id and `$(greet)` its function, although Kubernetes would replace both, the second
     /// with the variable `greet` [k8s-expand]. Without a command, the image's own runs again: the
-    /// `sh` of busybox, which shows its prompt on a terminal.
+    /// `sh` of busybox, which shows its prompt on a terminal. The prompt ends its line, because a
+    /// log has only whole lines.
     ///
     /// [k8s-expand]: https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/#use-environment-variables-to-define-arguments
     #[tokio::test]
@@ -1156,7 +1157,8 @@ mod tests {
                         "spec": {"terminationGracePeriodSeconds": 1,
                             "containers": [{"name": "web", "image": "busybox:1.37",
                                 "stdin": true, "tty": true,
-                                "env": [{"name": "greet", "value": "from Kubernetes"}]}]}}}}),
+                                "env": [{"name": "greet", "value": "from Kubernetes"},
+                                    {"name": "PS1", "value": "a shell is ready\n"}]}]}}}}),
         )
         .await;
         let pods: Api<Pod> = Api::namespaced(admin.clone(), &ns);
@@ -1177,7 +1179,7 @@ mod tests {
             .await;
         };
         let workload = json!({"kind": "Deployment", "name": "web"});
-        logged("/ # ").await;
+        logged("a shell is ready").await;
 
         let line = "greet() { echo hello; }\necho \"process $$ says $(greet)\"; exec sleep 3600";
         let set = json!([{"op": "startCommand", "workload": workload,
@@ -1192,7 +1194,7 @@ mod tests {
 
         let clear = json!([{"op": "startCommand", "workload": workload}]);
         planned_and_applied(&app, &ns, clear).await;
-        logged("/ # ").await;
+        logged("a shell is ready").await;
     }
 
     /// Deletions as the person: a ready-made NetworkPolicy created and then undone at the
