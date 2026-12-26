@@ -102,8 +102,11 @@ struct App {
 
 impl App {
     /// Changes the saved settings and writes them to `settings.json`.
+    #[expect(
+        clippy::significant_drop_tightening,
+        reason = "the lock is held until the file is written, so two changes cannot write out of order"
+    )]
     fn update(&self, change: impl FnOnce(&mut Saved)) -> Result<(), String> {
-        // Held until the file is written, so two changes cannot write out of order.
         let mut saved = self.saved.lock().unwrap_or_else(PoisonError::into_inner);
         *saved = Saved::change(&self.config_dir, change).map_err(|e| e.to_string())?;
         Ok(())
