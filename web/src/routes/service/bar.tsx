@@ -140,10 +140,15 @@ function Room({
   )
 }
 
-function OpenSite({ url }: { url: string }) {
+function OpenSite({ url, failing }: { url: string; failing: boolean }) {
   const t = useT()
   return (
-    <a href={url} target="_blank" rel="noreferrer noopener" className={buttonVariants()}>
+    <a
+      href={url}
+      target="_blank"
+      rel="noreferrer noopener"
+      className={buttonVariants({ variant: failing ? "secondary" : "default" })}
+    >
       <ArrowUpRightIcon aria-hidden="true" />
       {t("service.open")}
       <span className="sr-only"> {t("common.newTab")}</span>
@@ -153,12 +158,23 @@ function OpenSite({ url }: { url: string }) {
 
 /** Going back while that is known to help, else opening the website. Both have the same width, and
  * neither shows until it is known which: the other buttons stay in place. */
-function SiteButton({ url, back, pending }: { url?: string; back?: Act; pending: boolean }) {
+function SiteButton({
+  url,
+  back,
+  pending,
+  failing,
+}: {
+  url?: string
+  back?: Act
+  pending: boolean
+  /** The website is then not what comes next. */
+  failing: boolean
+}) {
   const t = useT()
   if (!back && !pending)
     return url ? (
       <span className="hidden @lg/bar:block">
-        <OpenSite url={url} />
+        <OpenSite url={url} failing={failing} />
       </span>
     ) : null
   return (
@@ -239,7 +255,12 @@ export function ServiceButtons({ updatedAt, edit, onDelete, ...shown }: Shown & 
       {runNow ? (
         <ActButton act={runNow} variant="secondary" className="max-sm:hidden" />
       ) : (
-        <SiteButton url={url} back={back} pending={pending} />
+        <SiteButton
+          url={url}
+          back={back}
+          pending={pending}
+          failing={needsAttention(statusOf(service))}
+        />
       )}
       {dialog}
       {task.dialog}

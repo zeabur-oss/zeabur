@@ -30,7 +30,7 @@ import {
   type Slot,
 } from "@/model/overview-numbers"
 import { datedReleases } from "@/model/recent"
-import { lastMinutes, type ServiceRequests } from "@/model/requests"
+import { allFailed, lastMinutes, type ServiceRequests } from "@/model/requests"
 import {
   hostUrl,
   isTask,
@@ -138,7 +138,7 @@ function useRequestFacts(project: string, service: Service, range: Range, enable
   return { ...kept, state: state() }
 }
 
-/** The regular check of the first domain that has one, and what it measured. */
+/** The regular check of the first domain that has one, what it measured, and its last day. */
 function useCheckFacts(project: string, urls: string[], enabled: boolean) {
   const uptime = useQuery({ ...uptimeQuery(project, urls), enabled })
   const found = uptime.data?.domains.find(
@@ -151,7 +151,11 @@ function useCheckFacts(project: string, urls: string[], enabled: boolean) {
       : uptime.isPending
         ? "loading"
         : "none"
-  return { found, state, at: uptime.dataUpdatedAt }
+  const history = useQuery({
+    ...uptimeHistoryQuery(project, found?.url ?? "", "24h"),
+    enabled: found !== undefined,
+  })
+  return { found, state, at: uptime.dataUpdatedAt, history }
 }
 
 /** How full the disks are, by the metrics store. */
@@ -265,6 +269,10 @@ export function useFacts(project: string, service: Service, network: Network) {
   }
 }
 
+/** Whether each number has its place and its final height. */
+export const isSettled = ({ slots, check }: Facts) =>
+  slots !== undefined && !slots.includes(undefined) && !(check.found && check.history.isPending)
+
 /** Whether the numbers above already have this one. */
 export const showsAbove = ({ slots }: Facts, id: NumberId) => slots?.includes(id) ?? false
 
@@ -272,7 +280,7 @@ export const showsAbove = ({ slots }: Facts, id: NumberId) => slots?.includes(id
 function useFigures(project: string, service: Service, facts: Facts) {
   const past = useAmountPast(project, service, facts)
   const requests = useRequestFigures(facts, useMoments(project, service))
-  const site = useSiteFigure(project, facts)
+  const site = useSiteFigure(facts)
   const replicas = useReplicaFigures(service, facts)
   const storage = useStorageFigure()
   const runs = useRunFigures(project, service)
@@ -332,11 +340,16 @@ function useRequestFigures({ requests, failing }: Facts, moments: TrendMoment[])
     responseTime: t("usage.latency"),
   }
   const lately = t("numbers.last", t("numbers.minutes", 5))
-  const errorRate = (data: ServiceRequests): Pick<Figure, "value" | "note" | "short" | "tone"> => {
+  type Words = Pick<Figure, "value" | "note" | "short" | "tone">
+  // While it fails, the failures of now count, not those of the hour.
+  const counted = (data: ServiceRequests) => {
     const recent = lastMinutes(data, 5)
-    // While it fails, the failures of now count, not those of the hour.
     const now = failing && recent.requests > 0
-    const { requests: all, serverErrors } = now ? recent : totalOf(data)
+    return { now, ...(now ? recent : totalOf(data)) }
+  }
+  const whole = (data: ServiceRequests) => t("numbers.last", t(`usage.rangeLong.${data.range}`))
+  const errorRate = (data: ServiceRequests): Words => {
+    const { now, requests: all, serverErrors } = counted(data)
     const failed = t("numbers.failed", f.number(serverErrors))
     return {
       value: all > 0 ? f.share(serverErrors / all) : "–",
@@ -345,17 +358,26 @@ function useRequestFigures({ requests, failing }: Facts, moments: TrendMoment[])
       tone: failing && serverErrors > 0 ? "fail" : undefined,
     }
   }
+  const responseTime = (data: ServiceRequests): Words => {
+    const { p95 } = data.latency
+    const recent = counted(data)
+    if (allFailed(recent)) return { value: "–", tone: "quiet", note: t("numbers.noneSucceeded") }
+    return {
+      value: p95 == null ? "–" : f.duration(p95),
+      // The error rate beside it is then of the last minutes.
+      note: recent.now
+        ? t("common.clauses", [whole(data), t("usage.p95Note")])
+        : t("usage.p95Note"),
+      short: recent.now ? whole(data) : t("usage.p95"),
+    }
+  }
   const write = {
     requests: (data: ServiceRequests) => ({
       value: f.times(totalOf(data).requests),
-      note: t("numbers.last", t(`usage.rangeLong.${data.range}`)),
+      note: whole(data),
     }),
     errorRate,
-    responseTime: ({ latency: { p95 } }: ServiceRequests) => ({
-      value: p95 == null ? "–" : f.duration(p95),
-      note: t("usage.p95Note"),
-      short: t("usage.p95"),
-    }),
+    responseTime,
   }
   const unread = {
     value: t("numbers.unread"),
@@ -454,10 +476,10 @@ function useAnswer() {
 
 /** How fast the site answers without request data: from its regular check, else from one request
  * that was just sent. */
-function useSiteFigure(project: string, { check, site }: Facts): Figure {
+function useSiteFigure({ check, site }: Facts): Figure {
   const t = useT()
   const { answered } = useAnswer()
-  const checked = useCheckedFigure(project, check)
+  const checked = useCheckedFigure(check)
   const base = { id: "responseTime" as const, label: t("usage.latency") }
   if (checked) return { ...base, ...checked }
   if (site.data?.status == null) return base
@@ -465,23 +487,32 @@ function useSiteFigure(project: string, { check, site }: Facts): Figure {
   return { ...base, ...answered({ status, seconds, url }, site.dataUpdatedAt), hint: url }
 }
 
-function useCheckedFigure(
-  project: string,
-  { found, at }: Facts["check"],
-): Partial<Omit<Figure, "id">> | undefined {
+function useCheckedFigure({
+  found,
+  at,
+  history,
+}: Facts["check"]): Partial<Omit<Figure, "id">> | undefined {
   const t = useT()
   const { measured, answered } = useAnswer()
-  const history = useQuery({
-    ...uptimeHistoryQuery(project, found?.url ?? "", "24h"),
-    enabled: found !== undefined,
-  })
   if (!found) return undefined
   const { url } = found
   const { duration: seconds, up } = found.measured ?? {}
   const chart = <CheckChart data={history.data} />
-  if (up !== false) return { ...measured(seconds, at), hint: url, chart }
-  // The history knows why it is down.
+  // The history knows how often it was down, and why it is.
   if (history.isPending) return { chart }
+  if (up !== false) {
+    const { value, note } = measured(seconds, at)
+    const failures = history.data?.outages.length ?? 0
+    const said =
+      failures > 0 ? t("numbers.failures", failures, t("usage.rangeLong.24h")) : undefined
+    return {
+      value,
+      note: said ? t("common.clauses", [note, said]) : note,
+      short: said,
+      hint: url,
+      chart,
+    }
+  }
   const status = downStatus(history.data)
   if (status) return { ...answered({ status, seconds, url }, at), chart }
   return {

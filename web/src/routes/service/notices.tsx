@@ -10,6 +10,7 @@ import { StatusDot } from "@/components/status"
 import { useSentence, useT } from "@/i18n"
 import { routeOf } from "@/model/address-reach"
 import { changeBefore, saidNothing } from "@/model/failure"
+import { lastStops } from "@/model/recent"
 import { restartsOf, statusOf, type Health, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
 import { FailureFacts, useChangeWords } from "@/routes/service/failure"
@@ -164,10 +165,11 @@ function What({
   const write = useSentence()
   const words = useChangeWords()
   const before = failure && changeBefore(failure, restartsOf(service))
+  const stopped = lastStops(service.pods).length > 0
   const what = before
     ? t("failure.startedAfter", words(before.change), before.minutes)
     : cause.causeUnknown
-      ? t("overview.causeUnknown")
+      ? t(stopped ? "overview.stopsUnexplained" : "overview.causeUnknown")
       : write(cause.cause)
   const effect = t(visited ? "overview.visitorsSee" : "overview.noneReady")
   return t("common.sentences", [

@@ -299,7 +299,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
     })
 
     await test.step(`the Developer connects ${db.name} to ${service}`, async () => {
-      await developer.getByRole("button", { name: "Connection details" }).click()
+      await developer.getByRole("tab", { name: "Connection" }).click()
       const connect = developer.getByRole("region", { name: "Services that use it" })
       await connect.getByRole("button", { name: "Connect to a service" }).click()
       const drawer = developer.getByRole("dialog", { name: `Connect ${db.name} to services` })

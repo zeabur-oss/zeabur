@@ -36,7 +36,7 @@ export function ServiceSecurity({
   project: string
   service: Service
   network: Network
-  /** The rest of the page has what it shows. */
+  /** The numbers above it have their height. */
   loaded: boolean
   onTab: (place: ServicePlace) => void
 }) {
@@ -53,6 +53,8 @@ export function ServiceSecurity({
   const unread = [scan.data, runtime.data].some(
     (data) => sourceState(data) === "unread" && !isRefused(data?.error),
   )
+  // It would move when the numbers above get their height.
+  if (!loaded) return null
   if (!worst && !attacked && secrets.length + serious.length === 0 && !unread) return null
   return (
     <OverviewPart id="security" title={t("findings.title")}>

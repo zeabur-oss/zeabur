@@ -75,6 +75,13 @@ test("a pressed number shows over time, and stays in its place", async ({ page }
   expect(await place()).toEqual(before)
 })
 
+test("while every request fails there is no response time", async ({ page }) => {
+  await page.goto("/projects/blog/services/Deployment/web")
+  await expect(place(page, "Error rate")).toContainText("100%")
+  await expect(place(page, "Response time")).toContainText("No successful requests")
+  await expect(place(page, "Response time")).not.toContainText("ms")
+})
+
 test("a scheduled job shows how its last runs ended", async ({ page }) => {
   await page.goto("/projects/shop/services/CronJob/nightly-report")
   await expect(numbers(page).getByRole("img", { name: /, failed/ })).toBeVisible()
@@ -137,6 +144,10 @@ test("without request data the regular check gives the response time", async ({ 
   await page.goto(web)
   await expect(place(page, "Response time")).toContainText(/\d+ ms/)
   await expect(numbers(page).locator(".recharts-surface")).toBeVisible()
+  const down = numbers(page).locator(".recharts-reference-area").first()
+  await down.hover({ force: true })
+  await expect(numbers(page)).toContainText(/, down for \d+ minutes?, /)
+  await expect(place(page, "Response time")).toContainText(/\d+ failures? in the last 24 hours/)
   expect(site.asked).toBe(false)
 })
 
@@ -179,6 +190,18 @@ test("security has a row for each kind of finding", async ({ page }) => {
   ])
   await security(page).getByRole("button", { name: "View" }).first().click()
   await expect(page).toHaveURL(/mode=findings/)
+})
+
+test("who comes back to the page sees the last attacks at once", async ({ page }) => {
+  await page.goto(web)
+  await expect(security(page)).toContainText("attacked")
+  await page.getByRole("tab", { name: "Usage" }).click()
+  await expect(security(page)).toHaveCount(0)
+  // Nothing more is answered.
+  await page.route("**/api/v1/**", () => {})
+  await page.getByRole("tab", { name: "Overview" }).click()
+  await expect(security(page)).toContainText("attacked")
+  await expect(security(page)).toContainText("1 secret in the image")
 })
 
 test("attacks that may not be read have no row", async ({ page }) => {

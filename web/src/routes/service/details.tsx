@@ -79,6 +79,8 @@ export function ServiceDetails(shown: Shown) {
     <OverviewPart
       id="details"
       title={t("details.title")}
+      // Alone in its row when nothing happened lately.
+      className="@3xl:only:col-span-2"
       aside={current?.createdAt && !back ? <DeployedAt iso={current.createdAt} /> : undefined}
     >
       <OverviewFacts>

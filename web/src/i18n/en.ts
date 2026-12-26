@@ -81,6 +81,13 @@ export const en = {
   "common.dot": ", ",
   "common.gap": " ",
   /** Whole sentences, one after another. */
+  /** What changed, each a phrase that can stand alone. */
+  "common.changes": (changes: string[]) =>
+    changes
+      .map((change, i) =>
+        i > 0 ? change.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()) : change,
+      )
+      .join(", "),
   "common.clauses": (clauses: string[]) => clauses.join(", "),
   "common.sentences": (sentences: (string | undefined)[]) => sentences.filter(Boolean).join(" "),
   "common.list": (items: string[]) => new Intl.ListFormat("en").format(items),
@@ -1241,11 +1248,12 @@ export const en = {
   "builds.emptyLog": "Nothing logged.",
   "overview.status": "Status",
   "overview.lastStopped": (ago: string) => `Last stopped ${ago}`,
-  "overview.waitingSince": (ago: string) => `Created ${ago}, not started yet`,
+  "overview.waitingFor": (time: string) => `Waiting for ${time}`,
   "overview.domainsFailed": "The domains could not be read",
   "overview.restarted": (n: number) => (n === 1 ? "Restarted once" : `Restarted ${n} times`),
   "overview.why": "Why and what to do",
   "overview.causeUnknown": "No cause found yet.",
+  "overview.stopsUnexplained": "The program stops after it starts. No cause found yet.",
   "overview.visitorsSee": "Visitors see an error page.",
   "overview.noneReady": "No replica is ready.",
   "overview.domainSays": (address: string, state: string) => `${address}: ${state}`,
@@ -1281,10 +1289,10 @@ export const en = {
   "usage.see": "See usage",
   "recent.title": "Recent history",
   "recent.deployed": "Deployed",
+  "recent.current": "Current version",
   "recent.deploymentsFailed": "The deployments could not be read.",
   "recent.noSamples": (range: string) => `No measurements in the last ${range}`,
   "recent.now": "Now",
-  "recent.nothing": "No deployments or restarts yet",
   "recent.wentBack":
     "It went back to an earlier deployment. The cluster does not record when that happened.",
   "recent.restarted": "A replica restarted",
@@ -1305,6 +1313,9 @@ export const en = {
   "numbers.count": (n: string) => n,
   "numbers.last": (range: string) => `Last ${range}`,
   "numbers.minutes": (n: number) => `${n} minutes`,
+  "numbers.noneSucceeded": "No successful requests",
+  "numbers.failures": (n: number, range: string) =>
+    `${plural(n, "failure", "failures")} in the last ${range}`,
   "numbers.failed": (n: string) => `${n} failed`,
   "numbers.perMinute": (n: string) => `${n}/min`,
   "numbers.sinceStart": "Since this version started",
@@ -4941,7 +4952,6 @@ export const en = {
   "db.backup.ended.running": "Backup running",
   "db.backup.ended.unknown": "Backup not confirmed",
   "db.seeBackups": "See backups",
-  "db.nothingYet": "No backups or restarts yet",
   "db.backupsFailed": "The backups could not be read.",
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",
@@ -5055,6 +5065,8 @@ export const en = {
   "db.backup.schedule": "Schedule",
   "db.backup.unscheduled": "No schedule",
   "db.backup.stalled": "Stalled",
+  "db.backup.unfinished": (ago: string) => `The backup started ${ago} hasn't finished`,
+  "db.backup.failedAgo": (ago: string) => `The backup ${ago} failed`,
   "db.backup.stalledNote":
     "Running for over an hour, so it may be stuck. The next backup does not start until it ends or is removed.",
   "db.backup.remove": "Remove",

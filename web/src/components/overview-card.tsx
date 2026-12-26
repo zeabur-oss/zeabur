@@ -96,35 +96,37 @@ export function OverviewState({
 }
 
 export function OverviewFacts({ children }: { children: ReactNode }) {
+  const { locale } = useI18n()
   return (
-    <dl className="divide-y divide-main border-t border-main first:border-t-0 empty:hidden">
+    <dl
+      className={cn(
+        "divide-y divide-main border-t border-main first:border-t-0 empty:hidden",
+        labelled[locale].list,
+      )}
+    >
       {children}
     </dl>
   )
 }
 
 /** English names a fact in more letters than Chinese does, so on a phone the name goes above. */
+const inColumns = {
+  list: "fact-columns",
+  row: "col-span-2 grid grid-cols-subgrid",
+  label: "min-w-16",
+}
 const labelled = {
-  en: { row: "flex-col @md:flex-row @md:gap-4", label: "@md:w-fact-label" },
-  "zh-TW": { row: "gap-4", label: "w-16" },
-  "zh-CN": { row: "gap-4", label: "w-16" },
+  en: { list: "", row: "flex flex-col @md:flex-row @md:gap-4", label: "@md:w-fact-label" },
+  "zh-TW": inColumns,
+  "zh-CN": inColumns,
 }
 
-export function OverviewFact({
-  label,
-  wide = false,
-  children,
-}: {
-  label: ReactNode
-  /** Room for a longer name, as in a list of its own. */
-  wide?: boolean
-  children: ReactNode
-}) {
+export function OverviewFact({ label, children }: { label: ReactNode; children: ReactNode }) {
   const { locale } = useI18n()
   const { row, label: width } = labelled[locale]
   return (
-    <div className={cn("flex min-w-0 px-5 py-2", row)}>
-      <dt className={cn("shrink-0 py-1 text-sm text-secondary", wide ? "w-24" : width)}>{label}</dt>
+    <div className={cn("min-w-0 px-5 py-2", row)}>
+      <dt className={cn("shrink-0 py-1 text-sm text-secondary", width)}>{label}</dt>
       <dd className="flex max-w-full min-w-0 flex-1 flex-col items-start gap-0.5">{children}</dd>
     </div>
   )

@@ -13,9 +13,8 @@ import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
-import { capitalized, formatDayTime, formatDuration } from "@/lib/format"
 import { checkEvents, uptimeState, type CheckEvent, type UptimeRange } from "@/model/uptime"
-import { reasonWords, useCheckTrend } from "@/routes/service/check-words"
+import { eventWords, reasonWords, useCheckTrend } from "@/routes/service/check-words"
 import { Trend } from "@/routes/service/trend"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -273,27 +272,17 @@ function Events({ history }: { history: Schemas.UptimeHistory }) {
 }
 
 function EventRow({ event }: { event: CheckEvent }) {
-  const t = useT()
+  const { t, locale } = useI18n()
   const { kind, end } = event
   return (
     <li>
       <GroupRow
         lead={<StatusDot health={kind === "down" && !end ? "fail" : "idle"} />}
-        title={<EventWords {...event} />}
+        title={eventWords(t, locale, event)}
         sub={kind === "down" ? reasonWords(t, event.reason) : undefined}
       />
     </li>
   )
-}
-
-function EventWords({ kind, start, end }: CheckEvent) {
-  const t = useT()
-  const { locale } = useI18n()
-  const at = (iso: string) => capitalized(formatDayTime(iso, locale))
-  if (!start) return end ? t("check.downUntil", formatDayTime(end, locale)) : t("check.downWeek")
-  if (!end) return t("check.downSince", at(start))
-  const lasted = formatDuration(Date.parse(end) - Date.parse(start), locale)
-  return t(kind === "down" ? "check.down" : "check.unchecked", at(start), lasted)
 }
 
 /** Who hears of an outage, and where to change that. */

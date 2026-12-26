@@ -5,12 +5,13 @@ import PackageIcon from "~icons/ph/package"
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { ActButton, type Act } from "@/components/act"
+import { More } from "@/components/bits"
 import { useGate, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { UploadProgress } from "@/components/upload-folder"
 import { quiet, type ButtonLook } from "@/components/wrong-port"
 import { useI18n, useSentence, useT } from "@/i18n"
-import { formatAgo, formatTime } from "@/lib/format"
+import { formatAgo, formatDuration, formatTime } from "@/lib/format"
 import type { Overview } from "@/model/overview"
 import { sinceOf } from "@/model/recent"
 import { replicaCounts, statusOf, type Service } from "@/model/service"
@@ -29,20 +30,21 @@ interface Standing {
   onTab: OnTab
 }
 
-const sinceWords = {
-  stopped: "overview.lastStopped",
-  waiting: "overview.waitingSince",
-  started: "overview.started",
-} as const
-
 export function Since({ of }: { of: Parameters<typeof sinceOf>[0] }) {
   const t = useT()
   const { locale } = useI18n()
   const since = sinceOf(of)
   if (!since) return null
+  const { as, at } = since
+  const ago = formatAgo(at, locale)
+  const words = {
+    stopped: () => t("overview.lastStopped", ago),
+    waiting: () => t("overview.waitingFor", formatDuration(Date.now() - Date.parse(at), locale, 1)),
+    started: () => t("overview.started", ago),
+  }
   return (
-    <Tooltip content={formatTime(since.at, locale)}>
-      <time dateTime={since.at}>{t(sinceWords[since.as], formatAgo(since.at, locale))}</time>
+    <Tooltip content={formatTime(at, locale)}>
+      <time dateTime={at}>{words[as]()}</time>
     </Tooltip>
   )
 }
@@ -107,9 +109,7 @@ export function BuildActions({ project, service, onTab }: Standing) {
   const waits = statusOf(service).word === "waitingUpload" && build?.archive
   return (
     <>
-      <Button variant="secondary" onClick={() => onTab("deployments")}>
-        {t("overview.seeBuild")}
-      </Button>
+      <More onClick={() => onTab("deployments")}>{t("overview.seeBuild")}</More>
       {waits ? <UploadAction project={project} build={build.name} primary /> : null}
     </>
   )

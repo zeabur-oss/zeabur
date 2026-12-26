@@ -78,7 +78,7 @@ test("a failing service says so, leads to the diagnosis and shows its last log l
 }) => {
   await page.goto(service("worker"))
   await expect(state(page)).toHaveText("Keeps crashing")
-  await expect(status(page)).toContainText("No cause found yet.")
+  await expect(status(page)).toContainText("The program stops after it starts. No cause found yet.")
   await expect(status(page).getByRole("button", { name: "See the diagnosis" })).toBeVisible()
   const lines = page.getByRole("region", { name: "Latest logs" })
   await expect(lines).toContainText("panic: queue unavailable")
@@ -193,7 +193,6 @@ test("deployments that could not be read do not look like none", async ({ page }
   await expect(recent(page)).toContainText("The deployments could not be read.", {
     timeout: 30_000,
   })
-  await expect(recent(page)).not.toContainText("No deployments or restarts yet")
 })
 
 test("deployments still being read do not look like none", async ({ page }) => {
@@ -201,14 +200,42 @@ test("deployments still being read do not look like none", async ({ page }) => {
   await page.goto(service("web"))
   await expect(details(page)).toContainText("Memory")
   await expect(recent(page)).toBeVisible()
-  await expect(recent(page)).not.toContainText("No deployments")
 })
 
-test("a database shows its address, password and backups", async ({ page }) => {
+test("without deployments or restarts there is no card for them", async ({ page }) => {
+  await page.goto("/projects/lab/services/Deployment/storefront")
+  await expect(details(page)).toContainText("No public domain")
+  await expect(recent(page)).toHaveCount(0)
+})
+
+test("the bar names no time of one replica while another is ready", async ({ page }) => {
+  await page.goto("/projects/payments/services/Deployment/api")
+  await expect(state(page)).toHaveText("Rolling out")
+  await expect(pageBar(page)).not.toContainText(/Started|Waiting for/)
+})
+
+test("the changes of one deployment read as one phrase", async ({ page }) => {
+  await page.goto(service("web"))
+  await expect(recent(page)).toContainText("2 variables changed, health check changed")
+  await expect(recent(page)).toContainText("Current version")
+})
+
+test("a backup that does not finish is said above the numbers", async ({ page }) => {
   await page.goto("/projects/shop/databases/postgresql/orders")
+  await expect(status(page)).toContainText(/The backup started .+ ago hasn't finished/)
+  const facts = page.getByRole("tabpanel", { name: "Overview" }).locator("dt")
+  await expect(facts.filter({ hasText: "Password" })).toBeVisible()
+  await expect(facts.filter({ hasText: "Backups" })).toHaveCount(0)
+  await status(page).getByRole("button", { name: "See backups" }).click()
+  await expect(page).toHaveURL(/tab=backups/)
+})
+
+test("a database shows its password and backups", async ({ page }) => {
+  await page.goto("/projects/lab/databases/postgresql/pg")
   const panel = page.getByRole("tabpanel", { name: "Overview" })
   const fact = (name: string) => panel.locator("dt", { hasText: name }).locator("..")
-  await expect(fact("Private address")).toContainText("orders-rw.shop.svc")
+  await expect(fact("Password")).toBeVisible()
+  await expect(fact("Private address")).toHaveCount(0)
   await expect(fact("Password").getByRole("button", { name: "Reveal" })).toBeVisible()
   await expect(recent(page)).toContainText("Backup finished")
   await fact("Backups").getByRole("button").click()
@@ -229,7 +256,7 @@ test("a database whose disk is nearly full says so, and what to do", async ({ pa
   await page.goto("/projects/shop/databases/postgresql/orders")
   // The size it asks for is no limit there, so the disk of the server is what fills.
   await expect(status(page)).toContainText("The disk of vps-1 is")
-  await status(page).getByRole("button").click()
+  await status(page).getByRole("button", { name: "View" }).click()
   await expect(page).toHaveURL(/tab=settings/)
 })
 
@@ -237,10 +264,7 @@ test("Connection has the services that use a database and what a client needs", 
   page,
 }) => {
   await page.goto("/projects/lab/databases/postgresql/pg")
-  await page
-    .getByRole("tabpanel", { name: "Overview" })
-    .getByRole("button", { name: "Connection details" })
-    .click()
+  await page.getByRole("tab", { name: "Connection" }).click()
   await expect(page).toHaveURL(/tab=connection/)
   const used = page.getByRole("region", { name: "Services that use it" })
   await expect(used.getByRole("button", { name: "Connect to a service" })).toBeVisible()

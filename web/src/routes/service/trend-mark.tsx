@@ -46,6 +46,8 @@ export interface TrendSpan {
   from: number
   to: number
   kind: "down" | "unchecked"
+  /** Said when the person points at it. */
+  text?: string
 }
 
 export interface TrendProps {
@@ -66,7 +68,7 @@ export interface TrendProps {
   /** The highest value there can be, such as 1 for a share. */
   most?: number
   label: string
-  /** `plain`: the area under one line, with the axis inside the plot and no legend. */
+  /** `plain`: the area under one line, and no legend. */
   look?: "plain"
   /** The words of the highest tick, which carries the unit; only in the `plain` look. */
   topTick?: (value: number) => string

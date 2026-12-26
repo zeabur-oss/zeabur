@@ -183,7 +183,7 @@ test("the overview has no line for a service whose images are clean", async ({ p
   const answered = page.waitForResponse("**/services/*/api/vulnerabilities")
   await page.goto("/projects/shop/services/Deployment/api")
   await answered
-  await expect(page.getByRole("main")).toContainText("Recent history")
+  await expect(page.getByRole("main")).toContainText("Service details")
   await expect(page.getByRole("main")).not.toContainText(
     /vulnerabilit(y|ies) with a fix|secrets? in the image/,
   )

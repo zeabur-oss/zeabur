@@ -62,6 +62,10 @@ export function requestSeries(data: ServiceRequests) {
   }
 }
 
+/** Whether there were requests and the site failed every one. */
+export const allFailed = ({ requests, serverErrors }: { requests: number; serverErrors: number }) =>
+  requests > 0 && serverErrors === requests
+
 /** The requests of the last `minutes` that were counted, and those of them answered with a 5xx. */
 export function lastMinutes(data: ServiceRequests, minutes: number) {
   const points = listItems(data.points) ?? []

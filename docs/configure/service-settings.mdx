@@ -35,9 +35,9 @@ For how to use the tabs, see [View logs, events, and usage, and open a terminal]
 | Database, object storage, or a service with a disk | Storage, memory, and CPU. |
 | Any other | Restarts, memory, and CPU. |
 
-Request numbers come from the metrics store, as [usage history](./logs-terminal.mdx#view-usage) does. Without them, the response time comes from the domain's [regular check](./domains.mdx#check-that-a-domain-keeps-answering). If there is no check either, Zeabur OSS sends one request to the domain when you open the page. Some clusters can't reach their own public address, so **Ready replicas** shows instead.
+Request numbers come from the metrics store, as [usage history](./logs-terminal.mdx#view-usage) does. Without them, the response time comes from the domain's [regular check](./domains.mdx#check-that-a-domain-keeps-answering). If a check failed in the last 24 hours, the number says how often. If there is no check either, Zeabur OSS sends one request to the domain when you open the page. Some clusters can't reach their own public address, so **Ready replicas** shows instead.
 
-Below the numbers, **Service details** lists what the last deployment changed and what the service connects to, and **Recent history** lists the latest deployments and restarts.
+Below the numbers, **Service details** lists what the last deployment changed and what the service connects to, and **Recent history** lists the latest deployments and restarts, if there were any. A database whose last backup failed or hasn't finished says so above the numbers.
 
 ## Before you start
 

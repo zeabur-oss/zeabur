@@ -90,18 +90,31 @@ const guideLook = {
   reserved: { stroke: "var(--muted-foreground)", strokeDasharray: "2 4" },
 }
 
-/** The axis inside the plot; the highest tick carries the unit and zero is the floor. */
-const insideAxis = (top: number, tick: Format, topTick: Format) => ({
-  mirror: true,
-  tickMargin: 0,
-  // The line can cross the words, so they stand on the card, above it.
-  zIndex: 600,
-  tick: { dy: -8, stroke: "var(--card)", strokeWidth: 4, paintOrder: "stroke" },
-  tickFormatter: (value: number) => {
-    if (value === top) return topTick(value)
-    return value ? tick(value) : ""
-  },
+/** The labels start at the edge of the card; the highest carries the unit. */
+const edgeAxis = (labels: Map<number, string>) => ({
+  width: roomFor([...labels.values()]),
+  tick: ({ y, payload }: { y: number | string; payload: { value: number } }) => (
+    <text x={0} y={y} dy="0.32em" className="fill-muted-foreground">
+      {labels.get(payload.value)}
+    </text>
+  ),
 })
+
+/** The width of the longest label and the space after it. */
+const roomFor = (labels: string[]) =>
+  12 +
+  Math.max(
+    ...labels.map((label) =>
+      [...label].reduce((sum, letter) => sum + (/\p{Script=Han}/u.test(letter) ? 12 : 7), 0),
+    ),
+  )
+
+/** The highest, the middle and no more: zero is the floor. */
+const edgeLabels = (top: number, tick: Format, topTick: Format) =>
+  new Map([
+    [top / 2, tick(top / 2)],
+    [top, topTick(top)],
+  ])
 
 type Format = (value: number) => string
 
@@ -119,31 +132,34 @@ const areaUnder = (line: TrendLine, j: number) => (
   />
 )
 
-/** Where the axes are: inside the plot, or beside it. */
-const inside = {
+const plainLook = {
   height: "h-40",
   margin: { top: 28, right: 0, bottom: 4, left: 0 },
-  axis: insideAxis,
   area: areaUnder,
 }
-const beside = {
+const fullLook = {
   height: "h-44",
   margin: { top: 12, right: 8, bottom: 0, left: 0 },
-  axis: () => ({}),
   area: () => null,
 }
 
 export default function TrendChart(props: ChartProps) {
   if (props.look !== "plain") return <Chart {...props} />
-  const { times, moments = [] } = props
+  const { times, moments = [], tick, topTick = tick } = props
   const span = { from: times[0] ?? 0, to: times.at(-1) ?? 1 }
+  const labels = edgeLabels(axisTopOf(props), tick, topTick)
+  const { width } = edgeAxis(labels)
   return (
-    <div>
-      <div className="relative">
-        <Chart {...props} />
-        <Moments span={span} moments={moments} />
+    <div className="relative" style={{ "--axis": `${width}px` }}>
+      <Chart {...props} />
+      <div className="pointer-events-none absolute inset-y-0 right-0 left-(--axis)">
+        <div className="relative h-40">
+          <Moments span={span} moments={moments} />
+        </div>
       </div>
-      <Times span={span} />
+      <div className="ml-(--axis)">
+        <Times span={span} />
+      </div>
     </div>
   )
 }
@@ -162,17 +178,46 @@ const timeOf = (
   return typeof at === "number" ? full(at) : ""
 }
 
-const rowsOf = (times: number[], lines: TrendLine[]) =>
-  times.map((time, i) => ({
+/** What is said of the span at `time`, also of one between two steps. */
+const saidAt = (times: number[], spans: TrendSpan[]) => {
+  const half = ((times[1] ?? 0) - (times[0] ?? 0)) / 2
+  return (time: number) =>
+    spans.find((span) => span.from <= time + half && span.to >= time - half)?.text
+}
+
+/** Without a value there is no tooltip, so the times of a span have one that is not drawn. */
+const pointedSpan = (
+  <Line
+    dataKey="inSpan"
+    stroke="none"
+    dot={false}
+    activeDot={false}
+    tooltipType="none"
+    isAnimationActive={false}
+  />
+)
+
+const Said = ({ text }: { text?: unknown }) =>
+  typeof text === "string" ? <span className="block font-normal">{text}</span> : null
+
+function rowsOf(times: number[], lines: TrendLine[], spans: TrendSpan[]) {
+  const said = saidAt(times, spans)
+  return times.map((time, i) => ({
     time,
+    said: said(time),
+    inSpan: said(time) === undefined ? null : 0,
     ...Object.fromEntries(lines.map((line, j) => [key(j), line.values[i] ?? null])),
   }))
+}
 
 /** The highest value on the axis. */
 function topOf(lines: TrendLine[], guides: TrendGuide[], unit: number) {
   const values = [...lines.flatMap((line) => line.values), ...guides.map((g) => g.value)]
   return niceCeil(values.reduce<number>((a, b) => Math.max(a, b ?? 0), 0) * 1.05, unit)
 }
+
+const axisTopOf = ({ lines, guides, unit, most = Infinity }: ChartProps) =>
+  Math.min(topOf(lines, guides, unit), most)
 
 const TipRow = ({ name, value }: { name: ReactNode; value: string }) => (
   <span className="flex w-full items-center justify-between gap-4">
@@ -226,24 +271,11 @@ const markDot = (mark: TrendMark) => (
   />
 )
 
-function Chart({
-  times,
-  lines,
-  guides,
-  marks,
-  spans = [],
-  format,
-  tick,
-  unit,
-  most = Infinity,
-  look,
-  topTick = tick,
-  label,
-  hint,
-  onPress,
-}: ChartProps) {
+function Chart(props: ChartProps) {
+  const { times, lines, guides, marks, spans = [], format, tick, look, label } = props
+  const { topTick = tick, hint, onPress } = props
   const plain = look === "plain"
-  const { height, margin, axis, area } = plain ? inside : beside
+  const { height, margin, area } = plain ? plainLook : fullLook
   const time = useTimeFormats(times)
   const config: ChartConfig = Object.fromEntries(
     lines.map((line, j) => [key(j), { label: line.name }]),
@@ -251,11 +283,11 @@ function Chart({
   const ticks = time.days ? daysOf(times, time.axis) : undefined
   const press =
     onPress && (({ activeLabel }: { activeLabel?: string | number }) => onPress(activeLabel))
-  const axisTop = Math.min(topOf(lines, guides, unit), most)
+  const axisTop = axisTopOf(props)
   return (
     <ChartContainer config={config} className={cn("aspect-auto w-full", height)} aria-label={label}>
       <ComposedChart
-        data={rowsOf(times, lines)}
+        data={rowsOf(times, lines, spans)}
         syncId="usage"
         syncMethod={closest}
         accessibilityLayer
@@ -282,7 +314,7 @@ function Chart({
           tickLine={false}
           axisLine={false}
           width={64}
-          {...axis(axisTop, tick, topTick)}
+          {...(plain && edgeAxis(edgeLabels(axisTop, tick, topTick)))}
         />
         {spans.map(stretch)}
         {guides.map(guideLine)}
@@ -291,13 +323,18 @@ function Chart({
           isAnimationActive={false}
           content={
             <ChartTooltipContent
-              labelFormatter={(_, payload) => [timeOf(payload, time.full), hint]}
+              labelFormatter={(_, payload) => [
+                timeOf(payload, time.full),
+                <Said key="said" text={payload[0]?.payload?.said} />,
+                hint,
+              ]}
               formatter={(value, name) => (
                 <TipRow name={config[String(name)]?.label} value={format(Number(value))} />
               )}
             />
           }
         />
+        {spans.some((span) => span.text) ? pointedSpan : null}
         {lines.map(area)}
         {lines.map(lineOf)}
         {marks.map(markDot)}

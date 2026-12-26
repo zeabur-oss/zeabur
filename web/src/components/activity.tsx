@@ -35,11 +35,11 @@ const looks: Record<Happened["kind"], { icon: Icon; className?: string }> = {
 
 const SHOWN = 5
 
+/** Nothing when nothing happened. */
 export function Activity({
   items,
   loading = false,
   failed,
-  empty,
   note,
   action,
   className,
@@ -48,7 +48,6 @@ export function Activity({
   loading?: boolean
   /** A list that could not be read, which is not the same as empty. */
   failed?: string
-  empty: string
   /** What the list can't say. */
   note?: string
   /** Where the rest is. */
@@ -56,6 +55,7 @@ export function Activity({
   className?: string
 }) {
   const t = useT()
+  if (items.length === 0 && !loading && !failed) return null
   const shown = items.toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? "")).slice(0, SHOWN)
   return (
     <OverviewPart id="recent" title={t("recent.title")} aside={action} className={className}>
@@ -71,9 +71,7 @@ export function Activity({
             <Row key={item.id} item={item} />
           ))}
         </ol>
-      ) : loading || failed ? null : (
-        <p className="px-5 pt-2 pb-4 text-sm text-secondary">{empty}</p>
-      )}
+      ) : null}
       {note ? <p className="px-5 pb-4 text-xs text-secondary">{note}</p> : null}
     </OverviewPart>
   )

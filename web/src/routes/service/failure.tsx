@@ -29,7 +29,7 @@ export function useFailure(project: string, service: Service, unknown: boolean) 
 export function useChangeWords() {
   const t = useT()
   const write = useSentence()
-  return (change: Schemas.ChangeBefore) => change.changed.map(write).join(t("common.sep"))
+  return (change: Schemas.ChangeBefore) => t("common.changes", change.changed.map(write))
 }
 
 /** The changes before the failure and the checks, for the diagnosis beside the page. */

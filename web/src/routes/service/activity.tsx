@@ -35,7 +35,7 @@ export function ServiceActivity({ project, service, onTab, className }: Shown) {
   const deployments = datedReleases(items).map(({ release }): Happened => {
     const older = items[items.indexOf(release) + 1]
     const meta = release.current
-      ? t("releases.current")
+      ? t("recent.current")
       : back?.revision === release.revision
         ? t("recent.canGoBack")
         : versions(older, release)
@@ -53,7 +53,6 @@ export function ServiceActivity({ project, service, onTab, className }: Shown) {
       items={[...stops, ...deployments]}
       loading={releases.isPending}
       failed={isUnread(releases) ? t("recent.deploymentsFailed") : undefined}
-      empty={t("recent.nothing")}
       note={wentBack(items) ? t("recent.wentBack") : undefined}
       action={<More onClick={() => onTab("deployments")}>{t("deployments.see")}</More>}
     />
@@ -84,7 +83,7 @@ function useDeploymentWords(project: string, service: Service) {
     const what = run.build.archive
       ? t("recent.uploaded")
       : t("recent.commit", shortSha(run.run.revision))
-    return t("common.clauses", [
+    return t("common.changes", [
       what,
       ...changed.filter((c) => c !== image && c.key !== "release.changed.first").map(write),
     ])
@@ -114,7 +113,6 @@ export function ScheduleActivity({ project, service, onTab, className }: Shown) 
       })}
       loading={query.isPending}
       failed={isUnread(query) ? t("recent.runsFailed") : undefined}
-      empty={t("tasks.noneYet")}
       action={<More onClick={() => onTab("deployments")}>{t("tasks.see")}</More>}
     />
   )

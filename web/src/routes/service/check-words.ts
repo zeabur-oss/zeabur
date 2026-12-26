@@ -1,12 +1,22 @@
 import type { Schemas } from "@/api/client"
 import { useI18n, type Translate } from "@/i18n"
-import { checkEvents } from "@/model/uptime"
+import { capitalized, formatDayTime, formatDuration } from "@/lib/format"
+import { checkEvents, type CheckEvent } from "@/model/uptime"
 import type { TrendProps } from "@/routes/service/trend-mark"
 
 /** What a failed check got. */
 export function reasonWords(t: Translate, reason?: Schemas.OutageReason | null): string {
   if (!reason) return t("check.noAnswer")
   return reason.type === "status" ? t("check.status", reason.status) : t("check.timeout")
+}
+
+/** When it was down or not checked, and for how long. */
+export function eventWords(t: Translate, locale: string, { kind, start, end }: CheckEvent) {
+  const at = (iso: string) => capitalized(formatDayTime(iso, locale))
+  if (!start) return end ? t("check.downUntil", formatDayTime(end, locale)) : t("check.downWeek")
+  if (!end) return t("check.downSince", at(start))
+  const lasted = formatDuration(Date.parse(end) - Date.parse(start), locale)
+  return t(kind === "down" ? "check.down" : "check.unchecked", at(start), lasted)
 }
 
 export const answeredWords = (t: Translate, share: number, locale: string) =>
@@ -43,8 +53,12 @@ export function useCheckTrend(history: Schemas.UptimeHistory): TrendProps | unde
     lines: [{ id: "response", name: t("uptime.duration"), values, colour: "var(--progress)" }],
     guides: [],
     marks: [],
-    spans: checkEvents(history).map(({ kind, start, end }) => ({
+    spans: checkEvents(history).map(({ kind, start, end, reason }) => ({
       kind,
+      text: t("common.clauses", [
+        eventWords(t, locale, { kind, start, end }),
+        ...(kind === "down" ? [reasonWords(t, reason)] : []),
+      ]),
       from: Math.max(first, start ? secondsOf(start) : first),
       to: end ? Math.min(last, secondsOf(end)) : last,
     })),

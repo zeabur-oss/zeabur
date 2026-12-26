@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Activity, useStops, type Happened } from "@/components/activity"
-import { Ago, CopyButton, More } from "@/components/bits"
+import { Ago, More } from "@/components/bits"
 import { DiagnosisDrawer, diagnosisKey } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
 import {
@@ -22,12 +22,13 @@ import { ReplicaCount } from "@/components/pods"
 import { Problem } from "@/components/problem"
 import { Unusable } from "@/components/refused"
 import { StatusDot } from "@/components/status"
-import { Mono, RevealValue, useReveal } from "@/components/reveal"
+import { RevealValue, useReveal } from "@/components/reveal"
 import { Warnings } from "@/components/store-detail"
 import { useStorage } from "@/components/storage-class"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
-import { isStalled } from "@/model/backup-standing"
+import { formatAgo } from "@/lib/format"
+import { backupTrouble } from "@/model/backup-standing"
 import { outcomeHealth } from "@/model/cluster-backups"
 import { workloadsOf } from "@/model/database-parts"
 import {
@@ -86,7 +87,7 @@ export function DatabaseOverview({
         </StoreNumbers>
         <OverviewCard>
           <OverviewFacts>
-            <Connection {...shown} />
+            <Password {...shown} />
             <LastBackup {...shown} />
             <Replicas {...shown} onLogs={onLogs} />
           </OverviewFacts>
@@ -130,6 +131,7 @@ function Notices({
         grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass) !== false}
         onOpen={() => onTab("settings")}
       />
+      <BackupNotice project={project} database={database} onTab={onTab} />
       {opened && troubled ? (
         <DiagnosisDrawer
           d={opened}
@@ -167,22 +169,19 @@ function OperatorSays({ database }: { database: Database }) {
   )
 }
 
-/** What most services need to connect; the Connection tab has the rest. */
-function Connection({ project, database, onTab }: Shown) {
-  const t = useT()
-  const { host, port } = database.connection
-  const address = `${host}:${port}`
+/** That the last backup did not finish or failed. */
+function BackupNotice({ database, onTab }: Shown) {
+  const { t, locale } = useI18n()
+  const trouble = backupTrouble(database)
+  if (!trouble) return null
+  const words = { unfinished: "db.backup.unfinished", failed: "db.backup.failedAgo" } as const
   return (
-    <>
-      <OverviewFact label={t("trace.step.service")}>
-        <FactValue>
-          <Mono text={address} />
-          <CopyButton value={address} of={address} />
-          <More onClick={() => onTab("connection")}>{t("overview.connection")}</More>
-        </FactValue>
-      </OverviewFact>
-      <Password project={project} database={database} onTab={onTab} />
-    </>
+    <NoticeRow
+      dot={<StatusDot health="warn" />}
+      action={<More onClick={() => onTab("backups")}>{t("db.seeBackups")}</More>}
+    >
+      {t(words[trouble.as], formatAgo(trouble.at, locale))}
+    </NoticeRow>
   )
 }
 
@@ -214,11 +213,11 @@ function Password({ project, database, onTab }: Shown) {
 /** Whether the server could read how its backups stand. */
 const backupsRead = ({ backups }: Database) => backups.standing.state !== "unknown"
 
+/** The last backup, unless the notice above the numbers tells of it. */
 function LastBackup({ database, onTab }: Shown) {
   const t = useT()
   const run = lastRun(database)
-  if (!backsUp(database.engine)) return null
-  const stalled = run && isStalled(database, run)
+  if (!backsUp(database.engine) || backupTrouble(database)) return null
   const none = backupsRead(database)
     ? t(backupsOn(database) ? "db.backup.noRun" : "db.backup.none")
     : t("db.backupsFailed")
@@ -227,8 +226,8 @@ function LastBackup({ database, onTab }: Shown) {
       <LineButton onClick={() => onTab("backups")}>
         {run ? (
           <>
-            <StatusDot health={stalled ? "warn" : outcomeHealth[run.outcome]} />
-            {stalled ? t("db.backup.stalled") : t(`db.backup.ended.${run.outcome}`)}
+            <StatusDot health={outcomeHealth[run.outcome]} />
+            {t(`db.backup.ended.${run.outcome}`)}
             <Ago iso={run.finishedAt ?? run.startedAt} className="text-secondary" />
           </>
         ) : (
@@ -302,7 +301,6 @@ function Recent({ project, database, onTab }: Shown) {
     <Activity
       items={[...stops, ...backups]}
       failed={backupsRead(database) ? undefined : t("db.backupsFailed")}
-      empty={t("db.nothingYet")}
       action={
         backsUp(database.engine) ? (
           <More onClick={() => onTab("backups")}>{t("db.seeBackups")}</More>

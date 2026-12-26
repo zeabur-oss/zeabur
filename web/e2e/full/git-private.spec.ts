@@ -125,11 +125,10 @@ test("a Developer deploys a private repository with a deploy key", async ({ page
       await expect(pageBar(developer).getByRole("status")).toContainText("Build failed", {
         timeout: 180_000,
       })
-      await main.getByRole("button", { name: "Why and what to do" }).click()
+      await main.getByRole("button", { name: "See the diagnosis" }).click()
       const why = developer.getByRole("dialog")
       await expect(why).toContainText(/refused the (deploy )?key/, { timeout: 60_000 })
-      await developer.keyboard.press("Escape")
-      await main.getByRole("link", { name: "See the build" }).click()
+      await why.getByRole("link", { name: "See the build" }).click()
       await expect(main).toContainText("Can't get the source")
     })
 

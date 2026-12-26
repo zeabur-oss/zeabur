@@ -7,7 +7,7 @@ import { ServiceDetails } from "@/routes/service/details"
 import { LogTail, useFailedRun } from "@/routes/service/log-tail"
 import { useNotices } from "@/routes/service/notices"
 import { ServiceSecurity } from "@/routes/service/overview-security"
-import { ServiceNumbers, useFacts } from "@/routes/service/service-numbers"
+import { isSettled, ServiceNumbers, useFacts } from "@/routes/service/service-numbers"
 import { useStanding } from "@/routes/service/standing"
 
 type OnTab = (place: ServicePlace, pod?: string) => void
@@ -46,11 +46,7 @@ export function OverviewTab({
         <ServiceNumbers project={project} service={service} facts={facts}>
           {notices}
         </ServiceNumbers>
-        <ServiceSecurity
-          {...shown}
-          network={network}
-          loaded={facts.slots !== undefined && !facts.slots.includes(undefined)}
-        />
+        <ServiceSecurity {...shown} network={network} loaded={isSettled(facts)} />
         <div className="grid gap-4 @3xl:grid-cols-2 @3xl:gap-5">
           <ServiceDetails
             {...shown}

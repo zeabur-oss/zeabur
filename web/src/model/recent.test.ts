@@ -75,8 +75,8 @@ test("the cluster itself knows the last stop of each container that started agai
 })
 
 describe("since when a service stands as it does", () => {
-  const of = (health: "ok" | "fail" | "progress", pods: Pod[]) =>
-    sinceOf({ pods, status: { health } })
+  const of = (health: "ok" | "fail" | "progress", pods: Pod[], word = "running") =>
+    sinceOf({ pods, status: { health, word } })
 
   test("a failing one since its last stop", () => {
     expect(of("fail", [running("web-2", day(21)), crashed])).toEqual({ as: "stopped", at: day(25) })
@@ -89,13 +89,21 @@ describe("since when a service stands as it does", () => {
     })
   })
 
-  test("one whose replica never ran waits since the replica was made", () => {
-    const waiting = pod({
-      ready: false,
-      createdAt: day(24),
-      containerStatuses: [containerStatus({ waiting: { reason: "ImagePullBackOff" } })],
-    })
+  const waiting = pod({
+    ready: false,
+    createdAt: day(24),
+    containerStatuses: [containerStatus({ waiting: { reason: "ImagePullBackOff" } })],
+  })
+
+  test("one without a ready replica waits since the replica was made", () => {
     expect(of("fail", [waiting])).toEqual({ as: "waiting", at: day(24) })
+    expect(of("progress", [waiting])).toEqual({ as: "waiting", at: day(24) })
+  })
+
+  test("the time of one replica is not said while another is ready, or while an image is built", () => {
+    expect(of("progress", [running("a", day(20)), waiting])).toBeUndefined()
+    expect(of("fail", [running("a", day(20)), waiting])).toBeUndefined()
+    expect(of("progress", [waiting], "building")).toBeUndefined()
   })
 
   test("nothing is said without replicas, or while something else is on its way", () => {
