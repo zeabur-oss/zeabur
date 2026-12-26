@@ -56,23 +56,24 @@ test.describe("without settings", () => {
   })
 })
 
-test.describe("opened from a new service", () => {
+test.describe("opened from a service's source", () => {
   test.use({ demoEnv: { ZEABUR_DEMO_AI: "none", ZEABUR_DEMO_KEEL: "1" } })
 
-  test("Enter in the settings leaves the form behind them alone", async ({ page }) => {
-    await page.goto("/projects/blog/create/git")
-    await page.getByRole("button", { name: "More settings" }).click()
-    await page.getByRole("combobox", { name: "Build with" }).click()
+  test("Enter in the settings doesn't send the form behind them", async ({ page }) => {
+    await page.goto("/projects/blog/services/Deployment/web?tab=settings")
+    await page.getByRole("button", { name: "Upload a folder" }).click()
+    const source = page.getByRole("dialog", { name: "Upload a folder" })
+    await source.getByRole("combobox", { name: "Build with" }).click()
     await page.getByRole("option", { name: "Write a Dockerfile with AI" }).click()
-    await page.getByRole("button", { name: "Set up AI" }).click()
+    await source.getByRole("button", { name: "Set up AI" }).click()
     const form = page.getByRole("dialog", { name: "Set up AI" })
     await form.getByLabel("API key").fill(KEY)
     await form.getByRole("textbox", { name: "Model" }).fill("claude-sonnet-5-5")
-    const repository = page.locator('main [aria-invalid="true"]')
-    await expect(repository).toHaveCount(0)
     await form.getByRole("textbox", { name: "Model" }).press("Enter")
-    await expect(form).toContainText("blog can use AI.")
-    await expect(repository).toHaveCount(0)
+    await form.getByRole("button", { name: "Save changes" }).click()
+    await expect(form).toBeHidden()
+    await expect(source).toContainText("The code goes to")
+    await expect(source).not.toContainText("Choose an archive")
   })
 })
 
