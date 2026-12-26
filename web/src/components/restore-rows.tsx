@@ -35,18 +35,30 @@ export function RestoreRows({ children }: { children: ReactNode }) {
 export function RestoreRow({
   tone,
   title,
+  note,
   sub,
   children,
 }: {
   tone: Tone
   title: string
+  /** Whole sentences, on lines of their own. */
+  note?: string
   /** Its parts, joined; the empty ones are left out. */
   sub: (string | false | null | undefined)[]
   children?: ReactNode
 }) {
   const t = useT()
   return (
-    <ListRow tone={tone} title={title} sub={sub.filter(Boolean).join(t("common.sep"))}>
+    <ListRow
+      tone={tone}
+      title={title}
+      sub={
+        <>
+          {note ? <span className="block">{note}</span> : null}
+          {sub.filter(Boolean).join(t("common.sep"))}
+        </>
+      }
+    >
       {children}
     </ListRow>
   )

@@ -297,7 +297,8 @@ function FinishedCopy(props: CopyProps) {
       <RestoreRow
         tone={tone}
         title={title}
-        sub={[hint, from, t("restore.stillOriginal", t("common.list", readers.names))]}
+        note={hint}
+        sub={[from, t("restore.stillOriginal", t("common.list", readers.names))]}
       >
         <OpenDatabase {...props} />
         {over.length > 0 ? (
@@ -316,7 +317,7 @@ function FinishedCopy(props: CopyProps) {
   if (back.length > 0 && readers.state !== "loading")
     return <MovedCopy {...props} back={back} readersKnown={readers.state === "known"} />
   return (
-    <RestoreRow tone={tone} title={title} sub={[hint, from]}>
+    <RestoreRow tone={tone} title={title} note={hint} sub={[from]}>
       <HideButton onHide={onHide} />
       <OpenDatabase {...props} />
     </RestoreRow>
@@ -336,9 +337,9 @@ function MovedCopy({
     <RestoreRow
       tone={tone}
       title={t("restore.moved", t("common.list", servicesOf(back)), copy.name)}
+      note={hint}
       sub={[
         hint && title,
-        hint,
         t(readersKnown ? "restore.originalKept" : "db.restored.readersUnknown", database.name),
       ]}
     >
