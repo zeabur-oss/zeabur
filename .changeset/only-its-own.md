@@ -10,4 +10,4 @@ default: patch
 - Removing a storage location keeps a Secret of the same name that isn't part of it.
 - Deleting a service removes only the network rule that Zeabur OSS made for it.
 
-If you set up disk backups in v0.3, see the [upgrade notes](https://oss.zeabur.com/docs/zeabur/upgrade/notes) for what stays behind.
+If you added your own certificate in v0.3, see the [upgrade notes](https://oss.zeabur.com/docs/zeabur/upgrade/notes) for what stays behind.

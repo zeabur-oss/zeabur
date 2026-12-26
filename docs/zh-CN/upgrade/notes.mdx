@@ -9,15 +9,210 @@ description: 每一版不兼容的变更，以及升级前要先做的事。一�
 
 ## v0.3 → v0.4.0
 
-删除或停止一项东西时，现在只会移除 Zeabur 开源版为它创建的对象。v0.3 创建的对象里，有一种没有记录是谁创建的，所以会留下来：
+请按顺序操作。每一步都写明了哪些集群需要做，大多数集群只需要做其中几步。
 
-- **你自己的证书的 Secret**：只有和服务的第一个域名一起添加的证书会这样。把这个域名改用签发者的证书之后，删除检查变更时列为保留的 Secret：
+下面的命令要用集群管理员的权限运行。如果要直接在服务器上运行，请先[连接集群](steps.mdx#连接集群)。
+
+### 升级之前
+
+#### 让管理员只能用安全密钥登录
+
+只有在**集群** → **设置**中开启过**只能用不会同步的通行密钥登录**的集群需要做。v0.3 附带的 Zeabur Identity 不会读取这项设置，所以管理员用任何通行密钥，或者用密码加上验证器 App 的验证码，仍然能登录。先检查有没有开启过：
+
+```sh
+kubectl -n zeabur-identity get configmap zeabur-identity-settings -o jsonpath='{.data.admin-aal3}{"\n"}' --ignore-not-found
+```
+
+如果输出 `true`，先确认每位管理员都有安全密钥，或者只保存在单个设备上的通行密钥。运行下面的命令之后，没有的人就不能登录。这条命令会立刻生效，不用等到升级：
+
+```sh
+kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge -p '{"data":{"admin-sign-in":"device-bound-passkey","admin-aal3":null}}'
+```
+
+这项设置在 v0.4.0 中叫做**只能使用安全密钥**。
+
+#### 单独保存每个磁盘的备份密码
+
+只有正在备份磁盘，或以前备份过的集群需要做。每个磁盘的备份，都要用 Secret 中的密码 `RESTIC_PASSWORD` 才能打开。在 v0.3 中，停止磁盘备份后再重新设置，这个密码会被换掉，之前的备份就打不开了。v0.4.0 会保留原来的密码。
+
+先列出项目和 Secret 的名称。`<磁盘>-backup` 就是那个磁盘的 Secret：
+
+```sh
+kubectl get secrets -A \
+  -o go-template='{{range .items}}{{if .data}}{{if .data.RESTIC_PASSWORD}}{{.metadata.namespace}} {{.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}'
+```
+
+再逐个输出密码，保存到集群以外的地方，例如密码管理工具：
+
+```sh
+kubectl -n <项目> get secret <Secret 名称> -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
+```
+
+#### 移走 Velero 和 Zeabur Builder 的旧设置
+
+只有用 v0.3.5 或更早的版本，在**集群** → **组件**中安装过 Velero 或 Zeabur Builder，之后又没有更新过的集群需要做。这些版本存放设置的地方，v0.4.0 不再读取。先检查集群里还有没有旧的设置：
+
+```sh
+kubectl -n kube-system get helmcharts.helm.cattle.io \
+  -o custom-columns='NAME:.metadata.name,OLD SETTINGS:.metadata.annotations.catalog\.zeabur\.com/inputs'
+```
+
+如果 `velero`、`zot` 和 `builder` 都显示 `<none>` 或没有列出来，就不用移，从 v0.3.5 也可以直接升级到 v0.4.0。否则：
+
+1. 如果当前是 v0.3.5 或更早的版本，先把 Zeabur 开源版升级到 v0.3.15。[留一份快照](steps.mdx#升级前)，再运行：
+
+   ```sh
+   helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 --untar
+   kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+   helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 \
+     --namespace zeabur --reset-then-reuse-values
+   kubectl -n zeabur rollout status deployment/zeabur
+   kubectl -n zeabur-identity rollout status deployment/zeabur-identity
+   ```
+
+   如果你自己托管 Zeabur Catalog 镜像，先放上 `api-v3.tar.gz` 中的文件，并在 `helm upgrade` 中加上 `--set catalog.url=https://catalog.example.internal/v3/`。
+
+   登录后，确认集群页面显示 v0.3.15。
+
+2. 打开**集群** → **组件**，找到 Velero 的卡片；如果是 `zot` 或 `builder`，就找 Zeabur Builder 的卡片。点击卡片上的按钮，可能是**应用更改**、**更新到 …** 或**管理**。如果点击的是**管理**，接着点击**修改设置值**，再点击**检查变更**。确认设置后点击**安装**。
+3. 再运行一次检查的命令，这个组件会显示 `<none>`。
+
+不做这一步，下次更新 Velero 时可能会丢失存放位置的设置，也不再备份磁盘里的文件。
+
+### 升级 Zeabur 开源版
+
+如果你自己托管 Zeabur Catalog 镜像，升级时要在同一条命令里更改地址，请按照[自己托管的 Catalog](catalog-v4.mdx#自己托管的-catalog)升级。其他集群请按照[升级 Zeabur 开源版](steps.mdx)升级。
+
+如果你用 `kubectl` 应用 chart 的 YAML，或把 `identity.crds.upgrade` 设为 `false`，请先更新 Zeabur Identity 的 CRD。没有更新的话，升级后可以登录，但无法修改密码。使用 Helm、Flux 或 Argo CD 升级时，CRD 会自动更新。
+
+```sh
+helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.4.0 --untar
+kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+```
+
+两种做法都要先留快照，最后按照[升级后](steps.mdx#升级后)检查一遍。
+
+### 升级之后
+
+升级 Zeabur 开源版时，不会一起更新你安装过的组件，例如 Velero、SeaweedFS 和 Zeabur Builder。先做完下面和你的集群有关的步骤，再到**集群** → **组件**更新。
+
+#### 更新 Velero 之前，先移走存放位置的设置
+
+只有 Velero 的存放位置写在组件设置里的集群需要做。新版 Velero 不再从那里读取 S3 密钥，直接更新的话，备份会停止。检查集群和移走设置的方法，见 [Velero](catalog-v4.mdx#velero)。已有的备份会保留。
+
+#### 选择哪些项目能用 SeaweedFS
+
+只有在 SeaweedFS 的设置中关闭了 `rbac.clusterWide`，又没有在 `watchNamespaces` 中选择任何项目的集群需要做。更新之后，列表留空就代表所有项目。更新前要怎么检查集群和选择项目，见 [SeaweedFS](catalog-v4.mdx#seaweedfs)。
+
+#### 更新 Zeabur Builder
+
+只有安装了 Zeabur Builder 的集群需要做。请按顺序操作：
+
+1. **把用户名和密码移出仓库地址**。Zeabur Builder 0.4.0 不接受带有用户名或密码的地址，例如 `https://name:token@git.example.com/team/web.git`。先检查地址：
+
+   ```sh
+   kubectl get builds.builder.zeabur.com -A \
+     -o custom-columns=PROJECT:.metadata.namespace,BUILD:.metadata.name,URL:.spec.source.git.url
+   ```
+
+   如果有这样的地址，把用户名和密码改放到 Secret，做法参见[构建私有仓库](https://oss.zeabur.com/zh-CN/docs/builder/builds/private-repos#使用-credentialsref)。SSH 地址中的用户（例如 `git@`）可以保留。
+
+2. **保留 AI 构建器**。只有安装 Zeabur Builder 时设置了 `agent.enabled: true` 才需要做。0.4.0 的 Helm chart 不再创建 AI 构建器，而且如果这个值还在，更新会停下来。请按照[升级到 v0.4 时保留 AI 构建器](https://oss.zeabur.com/zh-CN/docs/builder/operations/upgrade-ai-builder)操作。如果 Zeabur Builder 是 Zeabur 开源版安装的，那一页的 `helm upgrade` 改为到**集群** → **组件**删除 `agent` 的设置，并在那里更新。
+3. **把 Zeabur Builder 更新到 0.4.0**。如果是 Zeabur 开源版安装的，到**集群** → **组件**更新；如果是 Helm、Flux 或 Argo CD 安装的，用那个工具更新。
+4. **每个 GitHub 账号的项目列表都保存一次**。只有用 GitHub App 部署私有仓库才需要做。把仓库开放给项目时，现在认的是项目的 UID，不是名称，所以保存之前，私有仓库的构建会停下来。打开**集群** → **设置** → **从 GitHub 部署**。账号显示“请确认列表并保存一次”时，点击**选择项目**，确认列表，再点击**检查变更**和**应用**。开放给所有项目的账号不用做。
+
+#### 重新限制谁可以连接日志存储服务
+
+只有在 v0.3 中限制过日志存储服务连接的集群需要做。旧的规则也会拦截 **Request metrics**，所以请求数一直没有记录。先检查有没有这条规则：
+
+```sh
+kubectl -n observability get networkpolicy zeabur-log-store --ignore-not-found
+```
+
+如果列出了这条规则，就删除。如果你自己修改过这条规则，改为在规则中允许 `vmalert` 的副本连接，这一步就完成了。
+
+```sh
+kubectl -n observability delete networkpolicy zeabur-log-store
+```
+
+接着到**集群** → **概览**，在**建议**中点击**限制连接**。如果那一行包含不止一个存储服务，要先点击**查看**。看过变更后点击**应用**。完成之前，集群里的任何副本都能连接日志存储服务。
+
+#### 检查留存的 MySQL 和 MariaDB 导出文件
+
+只有留着 v0.3 导出的 MySQL 或 MariaDB 文件才需要做。那时如果有数据库读取不到，导出仍然会显示成功，文件里却少了一部分，甚至全部的数据库。先列出文件里有哪些数据库：
+
+```sh
+gunzip -c <文件> | grep '^USE '
+```
+
+如果有缺，就重新导出一次。
+
+#### 保留导出组件时的 Secret
+
+只有用 Argo CD 或 Flux 应用 `zeaburctl components export` 导出文件的集群需要做。导出文件不再包含密码和密钥。换成新的文件之前，先把旧文件中的 Secret 移到另一个文件。如果没有移，会删除 Git 中已不存在的对象的工具，也会把这些 Secret 删掉。其中的 `velero-backup-key` 是打开 Velero 备份唯一的密钥。
+
+#### 重新复制集群页面的 ClusterRole
+
+只有用页面提供的 ClusterRole，让不是管理员的人打开**集群**中的页面时需要做。有些页面现在要读取更多数据。如果他们看到页面列出缺少的权限，请他们点击**复制 ClusterRole**，再由管理员应用。
+
+#### 把存放位置的密钥移出项目
+
+只有把 Namespace `zeabur-s3-destinations` 添加为项目的集群需要做。里面有每个存放位置的密钥，在这个项目有角色的成员全都看得到。先检查：
+
+```sh
+kubectl get namespace zeabur-s3-destinations -L zeabur.com/project --ignore-not-found
+```
+
+如果最后一列是 `true`，就从项目中移除，并收回成员在里面的角色。其他东西都不会删除：
+
+```sh
+kubectl label namespace zeabur-s3-destinations zeabur.com/project-
+kubectl -n zeabur-s3-destinations delete rolebindings -l zeabur.com/member
+kubectl -n zeabur-s3-destinations delete rolebindings -l zeabur.com/api-token
+```
+
+#### 检查重置过登录的成员还有没有旧的会话
+
+只有在 v0.3 中重置过成员的登录，或移除过成员的集群需要做。那时如果有会话读取不到，Zeabur 开源版仍然会显示成功，旧的会话可能没有结束。先列出会话：
+
+```sh
+kubectl -n zeabur-identity get grants.identity.zeabur.com \
+  -o custom-columns=NAME:.metadata.name,USER:.spec.user,CREATED:.metadata.creationTimestamp
+```
+
+找到这位成员的用户名，看有没有创建时间早于重置或移除的会话。如果有，删除后会话就会结束：
+
+```sh
+kubectl -n zeabur-identity delete grants.identity.zeabur.com <名称>
+```
+
+#### 修复设置过两次的磁盘备份
+
+只有在 v0.3 中停止磁盘备份后又重新设置，而且之后备份一直失败时需要做。原因是新的密码打不开存放旧备份的地方。
+
+- **还留着之前的密码**：把密码填回 Secret `<磁盘>-backup` 的 `RESTIC_PASSWORD`。之前的备份就能打开，新的备份也会保存到同一个文件夹。
+- **没有留下密码**：之前的备份已经打不开。先停止备份，再换一个文件夹重新设置，新的备份才会运行。
+
+#### 删除 v0.3 留下的对象
+
+v0.3 创建的对象，有些会留在集群里。如果有下面这些对象，就删除：
+
+- **服务器终端的 Namespace**：在 v0.3 中打开过服务器的终端才会有，现在已经用不到：
+
+  ```sh
+  kubectl delete namespace zeabur-node-shell --ignore-not-found
+  ```
+
+- **存放自备证书的 Secret**：把域名改用签发者的证书时，检查变更的界面可能会说这个 Secret 会保留。确认没有其他域名或服务在用之后，就可以删除：
 
   ```sh
   kubectl -n <项目> delete secret <Secret 名称>
   ```
 
-迁移服务器上的副本前，Zeabur 开源版不再预测每个服务会受到什么影响，改为列出这台服务器上有什么，并可以点击**先试运行**让 Kubernetes 检查。除非你勾选，迁移副本时也不再删除临时空间（`emptyDir`）。请看[先迁移副本再维护](../cluster/nodes.mdx#先迁移副本再维护)。
+### 还原 v0.3 的备份
+
+- **PostgreSQL**：备份后如果修改过**保留天数**等设置，要等下一次备份完成才能还原，存放位置也要和当时一样。急着还原的话，到数据库的**备份**点击**立即备份**。
+- **磁盘**：只有 StatefulSet 为自己创建的磁盘，才能直接还原到原来的磁盘。其他磁盘要还原到新的磁盘，再让服务改用新的磁盘。在 v0.3 中停止过备份的磁盘，还原时会以 root 运行。如果项目不允许，先重新开始备份。
 
 ## v0.3.0 → v0.3.2
 

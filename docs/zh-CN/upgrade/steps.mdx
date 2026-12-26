@@ -17,7 +17,7 @@ Claude Code 或 Codex 这类 Coding Agent 可以替你按照这一页和升级�
 
 ## 查看版本
 
-集群页面始终显示 `Zeabur 开源版 v<版本>`。有新版本时，页面会出现通知，附上新版的版本号和发行说明链接。“设置”›“关于”也会显示版本。在这两个地方点击“升级方法”，都会按你的安装方式列出步骤，附上可以复制的命令和这一页的链接。
+集群页面始终显示 `Zeabur 开源版 v<版本>`。有新版本时，页面会出现通知，附上新版的版本号和发行说明链接。账号菜单也会显示版本。在通知中点击**升级方法**，就会按你的安装方式列出步骤；用 Helm 安装时，也会附上可以复制的命令。
 
 用 `zeaburctl ui` 打开时，页面显示的是 `zeaburctl` 自己的版本。检查更新的细节，以及怎么关掉通知，见[检查更新](../reference/telemetry.mdx#检查更新)。
 
@@ -30,15 +30,34 @@ Claude Code 或 Codex 这类 Coding Agent 可以替你按照这一页和升级�
 ## 升级前
 
 - 到 [GitHub Releases](https://github.com/zeabur-oss/zeabur/releases) 阅读要升级的版本的发行说明。
-- 读[升级须知](notes.mdx)，跨过几版就读那几节，先把每一版要做的事做完。
+- 读[升级须知](notes.mdx)，跨过几版就读那几节。每一步都写明了要在升级前还是升级后做。
 - 先给服务器或集群留一份快照。需要退回旧版时，只能还原升级前的快照，见[退回旧版](#退回旧版)。
 - 项目的数据另外用 Velero 备份，见[备份集群并从备份还原](../cluster/backups.mdx)。
+
+## 连接集群
+
+这一页和升级须知中的命令，要用集群管理员的权限运行 `kubectl` 和 Helm 4。任何一台有这两个工具、能连接集群的电脑都可以。
+
+如果是用 [Zeatend](../install/one-command.mdx) 装好的服务器，先用 `sudo -i` 打开 root shell，再按 Kubernetes 的种类运行：
+
+| Kubernetes | 运行 |
+| --- | --- |
+| K3s | `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml PATH=$PATH:/var/lib/rancher/k3s/data/current/bin` |
+| RKE2 | `export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH=$PATH:/var/lib/rancher/rke2/bin` |
+| KubeSolo | `export KUBECONFIG=/var/lib/kubesolo/pki/admin/admin.kubeconfig PATH=$PATH:/var/lib/zeatend/bin` |
+
+第一条命令会列出你的服务器，第二条会显示 `v4`，就说明连接好了：
+
+```sh
+kubectl get nodes
+helm version --short
+```
 
 ## 用 Helm 升级
 
 如果 `kubectl -n kube-system get helmchart zeabur` 找得到 `HelmChart`，说明 Zeabur 开源版仍由 zeabur-installer v0.2 设置的 K3s `HelmChart` 在运行。从 v0.2 升级到 v0.3 时，不要按这一节操作，改为按升级须知中的[用 zeabur-installer 安装的集群](notes.mdx#用-zeabur-installer-安装的集群)操作。找不到 `HelmChart` 的话，Zeabur 开源版就是由 Helm release 在运行，即使 `zeabur-installer` ConfigMap 还在，也按这一节操作。
 
-把 `<版本>` 换成[选哪一版](#选哪一版)确定的版本：
+先[连接集群](#连接集群)，再把 `<版本>` 换成[选哪一版](#选哪一版)确定的版本：
 
 ```sh
 helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
@@ -49,11 +68,9 @@ kubectl -n zeabur rollout status deployment/zeabur
 
 `--reset-then-reuse-values` 会先采用新版 chart 的默认值，包括镜像，再应用你之前设置的值。用 `--reuse-values` 的话，镜像会停在旧版。
 
-在用 [Zeatend](../install/one-command.mdx) 装好的服务器上，和安装时一样在服务器上运行。先 `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml`，RKE2 则是 `/etc/rancher/rke2/rke2.yaml`。再运行 `sudo -E helm upgrade …`，然后等待副本就绪：K3s 用 `sudo k3s kubectl …`，RKE2 用 `sudo -E /var/lib/rancher/rke2/bin/kubectl …`。
-
 ## 用 Argo CD 升级
 
-把 Argo CD Application 里的 chart 版本改成新版，再同步。Argo CD 不连集群就生成 manifest，所以要事先创建固定的签名密钥并设置 `planKey.existingSecret`，做法见[用 GitOps 管理 chart](../install/existing-cluster.mdx#用-gitops-管理-chart)。
+把 Argo CD Application 里的 chart 版本改成新版，再同步。Argo CD 不连集群就生成 manifest，所以要事先创建固定的签名密钥和客户端密钥，做法见[用 GitOps 管理 chart](../install/existing-cluster.mdx#用-gitops-管理-chart)。
 
 ## 用 Flux 升级
 
@@ -81,9 +98,22 @@ Zeatend 可以直接接管这些服务器。没有 `/etc/zeatend/config.yaml` �
 
 ## 升级后
 
-- Zeabur 开源版的副本换新后，所有人都要重新登录。chart 只运行一个副本，会话保存在内存里。
-- 运行 `zeaburctl --version`，或打开集群页面，确认版本。
-- Helm、Argo CD 和 Flux 可以运行 `kubectl -n zeabur rollout status deployment/zeabur`，等新的副本就绪。
+用 Helm、Argo CD 或 Flux 升级后：
+
+1. 等 Zeabur 开源版和 Zeabur Identity 都换成新的副本：
+
+   ```sh
+   kubectl -n zeabur rollout status deployment/zeabur
+   kubectl -n zeabur-identity rollout status deployment/zeabur-identity
+   ```
+
+2. 登录。会话保存在 Zeabur 开源版副本的内存里，所以升级后所有人都要重新登录。
+3. 打开集群页面，确认显示的是新版本。
+4. 打开一个项目，确认服务都在运行，域名也能打开。
+5. 做完[升级须知](notes.mdx)中要在升级后做的步骤。
+6. 到**集群** → **组件**更新你安装过的组件。升级 Zeabur 开源版时不会一起更新组件。
+
+用 `zeaburctl ui` 的话，运行 `zeaburctl --version` 确认版本。
 
 ## 退回旧版
 

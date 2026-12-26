@@ -17,6 +17,7 @@
   pages:
     steps: 升級 Zeabur 開源版
     notes: 升級須知
+    catalog-v4: 為 v0.4.0 調整 Velero、SeaweedFS 和自己架設的 Catalog
 - group: deploy
   label: 部署服務
   pages:

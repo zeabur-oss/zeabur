@@ -17,7 +17,7 @@ The address points to [the Markdown copy of this page](https://oss.zeabur.com/do
 
 ## See your version
 
-The cluster page always shows `Zeabur OSS v<version>`. When a newer version is out, a notice appears with its version and a link to the release notes. **Settings** › **About** shows the version too. In either place, **How to upgrade** opens the steps for how you installed Zeabur OSS, with the commands to copy and a link to this page.
+The cluster page always shows `Zeabur OSS v<version>`. When a newer version is out, a notice appears with its version and a link to the release notes. Your account menu shows the version too. Select **How to upgrade** in the notice to see the steps for how you installed Zeabur OSS. For Helm, they include the command to copy.
 
 Under `zeaburctl ui`, the page shows `zeaburctl`'s own version. For the details of the check and how to turn the notice off, see [Update check](../reference/telemetry.mdx#update-check).
 
@@ -30,15 +30,34 @@ The release tag has a `v`, such as `v0.3.0-beta.2`. Give `--version` the version
 ## Before you upgrade
 
 - Read the release notes for the version you're moving to on [GitHub Releases](https://github.com/zeabur-oss/zeabur/releases).
-- Read the [upgrade notes](notes.mdx). Read one section for each version you skip, and finish what each one asks before you upgrade.
+- Read the [upgrade notes](notes.mdx). Read one section for each version you skip. Each step says whether you do it before or after the upgrade.
 - Take a snapshot of the server or cluster. To go back to an older version, you can only restore a snapshot taken before the upgrade. See [Go back](#go-back).
 - Back up project data separately with Velero. See [Back up a cluster and restore from a backup](../cluster/backups.mdx).
+
+## Connect to the cluster
+
+The commands on this page and in the upgrade notes need `kubectl` and Helm 4, as a cluster administrator. You can run them on any computer that has both and connects to the cluster.
+
+On a server that you set up with [Zeatend](../install/one-command.mdx), open a root shell with `sudo -i`, then run the line for your Kubernetes:
+
+| Kubernetes | Run |
+| --- | --- |
+| K3s | `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml PATH=$PATH:/var/lib/rancher/k3s/data/current/bin` |
+| RKE2 | `export KUBECONFIG=/etc/rancher/rke2/rke2.yaml PATH=$PATH:/var/lib/rancher/rke2/bin` |
+| KubeSolo | `export KUBECONFIG=/var/lib/kubesolo/pki/admin/admin.kubeconfig PATH=$PATH:/var/lib/zeatend/bin` |
+
+Check that the first command lists your servers, and that the second shows `v4`:
+
+```sh
+kubectl get nodes
+helm version --short
+```
 
 ## Upgrade with Helm
 
 If `kubectl -n kube-system get helmchart zeabur` finds a `HelmChart`, a K3s `HelmChart` still runs Zeabur OSS, as zeabur-installer v0.2 set it up. To move from v0.2 to v0.3, follow [Installed with zeabur-installer](notes.mdx#installed-with-zeabur-installer) in the upgrade notes instead of this section. If there is no `HelmChart`, a Helm release runs Zeabur OSS, even when the `zeabur-installer` ConfigMap is still there. Follow this section.
 
-Replace `<version>` with the version from [Which version](#which-version):
+[Connect to the cluster](#connect-to-the-cluster), then replace `<version>` with the version from [Which version](#which-version):
 
 ```sh
 helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
@@ -49,11 +68,9 @@ kubectl -n zeabur rollout status deployment/zeabur
 
 With `--reset-then-reuse-values`, Helm starts from the new chart's defaults, including the image, then applies the values you set. With `--reuse-values`, the image stays on the old version.
 
-On a server you set up with [Zeatend](../install/one-command.mdx), run the commands on the server, as in the install. First `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml`, or `/etc/rancher/rke2/rke2.yaml` on RKE2. Then run `sudo -E helm upgrade …`, and wait with `sudo k3s kubectl …` on K3s or `sudo -E /var/lib/rancher/rke2/bin/kubectl …` on RKE2.
-
 ## Upgrade with Argo CD
 
-Change the chart version in your Argo CD Application, then sync. Argo CD generates manifests without connecting to the cluster, so create a fixed signing key beforehand and set `planKey.existingSecret`. See [Manage the chart with GitOps](../install/existing-cluster.mdx#manage-the-chart-with-gitops).
+Change the chart version in your Argo CD Application, then sync. Argo CD generates manifests without connecting to the cluster, so create a fixed signing key and a fixed client secret beforehand. See [Manage the chart with GitOps](../install/existing-cluster.mdx#manage-the-chart-with-gitops).
 
 ## Upgrade with Flux
 
@@ -81,9 +98,22 @@ Zeatend takes over these servers as they are. With no `/etc/zeatend/config.yaml`
 
 ## After you upgrade
 
-- Everyone signs in again once the Zeabur OSS replica is replaced. The chart runs one replica, and sessions live in its memory.
-- Run `zeaburctl --version`, or open the cluster page, to confirm the version.
-- With Helm, Argo CD or Flux, run `kubectl -n zeabur rollout status deployment/zeabur` to wait for the new replica.
+With Helm, Argo CD or Flux:
+
+1. Wait until Zeabur OSS and Zeabur Identity both run:
+
+   ```sh
+   kubectl -n zeabur rollout status deployment/zeabur
+   kubectl -n zeabur-identity rollout status deployment/zeabur-identity
+   ```
+
+2. Sign in. Everyone signs in again after an upgrade, because sessions live in the memory of the Zeabur OSS replica.
+3. Open the cluster page, and check that it shows the new version.
+4. Open a project, and check that its services run and that a domain answers.
+5. Do what the [upgrade notes](notes.mdx) ask for after the upgrade.
+6. Update the components you installed in **Cluster** → **Components**. Upgrading Zeabur OSS doesn't update them.
+
+With `zeaburctl ui`, run `zeaburctl --version` to confirm the version.
 
 ## Go back
 

@@ -9,15 +9,210 @@ If you're skipping versions, start at the version you run now and read every sec
 
 ## v0.3 → v0.4.0
 
-Deleting or stopping something now removes only what Zeabur OSS made for it. One kind of object from v0.3 doesn't say who made it, so it stays behind:
+Do these steps in order. Each one says which clusters it's for, and most clusters need only a few.
 
-- **The Secret of your own certificate**, when you added it together with the service's first domain. After you move that domain to an issuer, delete the Secret that the review says stays:
+Run the commands as a cluster administrator. To run them on the server itself, first [connect to the cluster](steps.mdx#connect-to-the-cluster).
+
+### Before you upgrade
+
+#### Let admins sign in with security keys only
+
+Only if you turned on **Sign in only with a device-bound passkey** in **Cluster** → **Settings**. The Zeabur Identity that comes with v0.3 doesn't read this setting, so admins can still sign in with any passkey, or with a password and a code from an authenticator app. Check whether you turned it on:
+
+```sh
+kubectl -n zeabur-identity get configmap zeabur-identity-settings -o jsonpath='{.data.admin-aal3}{"\n"}' --ignore-not-found
+```
+
+If it prints `true`, make sure every admin has a security key or a passkey stored on a single device. Others can't sign in after the next command. It takes effect at once, so you don't have to wait for the upgrade:
+
+```sh
+kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge -p '{"data":{"admin-sign-in":"device-bound-passkey","admin-aal3":null}}'
+```
+
+In v0.4.0, the setting is called **Security keys only**.
+
+#### Keep a copy of the password of each disk's backups
+
+Only if you back up disks, or did before. Each disk's backups open only with the password `RESTIC_PASSWORD` in a Secret. In v0.3, setting up a disk's backups again after you stopped them replaced it, and the earlier backups could no longer be opened. v0.4.0 keeps the password.
+
+List the Secrets, each after its project. The Secret `<disk>-backup` belongs to the disk of that name:
+
+```sh
+kubectl get secrets -A \
+  -o go-template='{{range .items}}{{if .data}}{{if .data.RESTIC_PASSWORD}}{{.metadata.namespace}} {{.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}'
+```
+
+Print each password and store it outside the cluster, for example in a password manager:
+
+```sh
+kubectl -n <project> get secret <secret> -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
+```
+
+#### Move the old settings of Velero and Zeabur Builder
+
+Only if you installed Velero or Zeabur Builder in **Cluster** → **Components** with v0.3.5 or earlier, and haven't updated it since. v0.4.0 no longer reads the place where those versions kept the settings. Check whether your cluster still has them:
+
+```sh
+kubectl -n kube-system get helmcharts.helm.cattle.io \
+  -o custom-columns='NAME:.metadata.name,OLD SETTINGS:.metadata.annotations.catalog\.zeabur\.com/inputs'
+```
+
+If `velero`, `zot` and `builder` show `<none>` or aren't listed, there is nothing to move. You can upgrade straight to v0.4.0, also from v0.3.5. Otherwise:
+
+1. If you run v0.3.5 or earlier, upgrade Zeabur OSS to v0.3.15 first. [Take a snapshot](steps.mdx#before-you-upgrade), then run:
+
+   ```sh
+   helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 --untar
+   kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+   helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 \
+     --namespace zeabur --reset-then-reuse-values
+   kubectl -n zeabur rollout status deployment/zeabur
+   kubectl -n zeabur-identity rollout status deployment/zeabur-identity
+   ```
+
+   If you host your own copy of Zeabur Catalog, serve the files of `api-v3.tar.gz` first, and add `--set catalog.url=https://catalog.example.internal/v3/` to `helm upgrade`.
+
+   Sign in, and check that the cluster page shows v0.3.15.
+
+2. Open **Cluster** → **Components**. On the card of Velero, or of Zeabur Builder for `zot` and `builder`, select the button it shows: **Apply changes**, **Update to …** or **Manage**. After **Manage**, select **Change values**, then **Review changes**. Check the settings, then select **Install**.
+3. Run the check again. The component now shows `<none>`.
+
+Without this step, the next update of Velero can drop its storage location and stop backing up the files in volumes.
+
+### Upgrade Zeabur OSS
+
+If you host your own copy of Zeabur Catalog, its address changes in the same command: follow [Your own Catalog](catalog-v4.mdx#your-own-catalog). Everyone else follows [Upgrade Zeabur OSS](steps.mdx).
+
+If you apply the chart's YAML with `kubectl`, or set `identity.crds.upgrade` to `false`, update Zeabur Identity's CRDs first. Without them, people can sign in after the upgrade, but can't change their password. Helm, Flux and Argo CD update the CRDs themselves.
+
+```sh
+helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.4.0 --untar
+kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+```
+
+Either way, take the snapshot first, and finish with the checks in [After you upgrade](steps.mdx#after-you-upgrade).
+
+### After you upgrade
+
+The upgrade doesn't update the components you installed, such as Velero, SeaweedFS and Zeabur Builder. Do the steps below that are for your cluster, then update the components in **Cluster** → **Components**.
+
+#### Move Velero's storage location before you update Velero
+
+Only for a cluster whose Velero has its storage location in the component's settings. The new Velero no longer reads the S3 keys there, so backups stop if you update it first. [Velero](catalog-v4.mdx#velero) shows how to check your cluster and move the location. The backups you have stay.
+
+#### Choose the projects that can use SeaweedFS
+
+Only if you turned off `rbac.clusterWide` in the settings of SeaweedFS and chose no project in `watchNamespaces`. After the update, an empty list means all projects. [SeaweedFS](catalog-v4.mdx#seaweedfs) shows how to check your cluster and choose the projects before you update.
+
+#### Update Zeabur Builder
+
+Only for a cluster with Zeabur Builder. Do these steps in order:
+
+1. **Take user names and passwords out of repository addresses.** Zeabur Builder 0.4.0 refuses an address with a user name or password in it, such as `https://name:token@git.example.com/team/web.git`. Check the addresses:
+
+   ```sh
+   kubectl get builds.builder.zeabur.com -A \
+     -o custom-columns=PROJECT:.metadata.namespace,BUILD:.metadata.name,URL:.spec.source.git.url
+   ```
+
+   If you find one, put the user name and password in a Secret, as [Build private repositories](https://oss.zeabur.com/docs/builder/builds/private-repos#use-credentialsref) shows. The user of an SSH address, such as `git@`, can stay.
+
+2. **Keep the AI builder**, if you installed Zeabur Builder with `agent.enabled: true`. The Helm chart of 0.4.0 no longer creates the AI builder, and the update stops while the value is still there. Follow [Keep the AI builder when you upgrade to v0.4](https://oss.zeabur.com/docs/builder/operations/upgrade-ai-builder). If Zeabur OSS installed Zeabur Builder, remove the `agent` values in **Cluster** → **Components** and update it there, in place of that page's `helm upgrade`.
+3. **Update Zeabur Builder to 0.4.0.** If Zeabur OSS installed it, open **Cluster** → **Components** and update it there. If Helm, Flux or Argo CD installed it, update it with that tool.
+4. **Save the projects of each GitHub account once**, if you deploy private repositories with a GitHub App. Access is now given to a project itself, by its UID, and builds from private repositories stop until you do this. Open **Cluster** → **Settings** → **Deploy from GitHub**. For each account that says "Check the list and save once", select **Choose projects** and check the list, then select **Review changes** and **Apply**. An account that every project can use needs nothing.
+
+#### Limit connections to the log store again
+
+Only if you limited the connections to the log store in v0.3. The old rule also blocks **Request metrics**, so it records no requests. Check whether you have the rule:
+
+```sh
+kubectl -n observability get networkpolicy zeabur-log-store --ignore-not-found
+```
+
+If it's listed, delete it. If you changed the rule yourself, let the replicas of `vmalert` in instead, and skip the rest of this step.
+
+```sh
+kubectl -n observability delete networkpolicy zeabur-log-store
+```
+
+Then open **Cluster** → **Overview** and select **Limit connections** under **Suggestions**. If the row covers more than one store, select **View** first. Check the change, and select **Apply**. Until you do, every replica in the cluster can connect to the log store.
+
+#### Check the MySQL and MariaDB exports you keep
+
+Only if you keep files that you exported from MySQL or MariaDB in v0.3. When an export couldn't read all the databases, it still reported success, and the file lacks some or all of them. List the databases in a file:
+
+```sh
+gunzip -c <file> | grep '^USE '
+```
+
+If one is missing, export the database again.
+
+#### Keep the Secrets of exported components
+
+Only if Argo CD or Flux applies a file that you made with `zeaburctl components export`. The file no longer contains passwords and keys. Before you replace it, move the Secrets of the old file to a file of their own, or a tool that deletes what is no longer in Git deletes them too. One of them, `velero-backup-key`, is the only key to your Velero backups.
+
+#### Copy the ClusterRoles for the Cluster pages again
+
+Only if you gave people who aren't administrators access to pages in **Cluster**, with a ClusterRole that the page offered. Some pages read more now. When a page tells them which rights are missing, have them select **Copy ClusterRole**, and apply it as an administrator.
+
+#### Take the keys of the storage locations out of the projects
+
+Only if you added the namespace `zeabur-s3-destinations` as a project. It holds the keys of every storage location, and a member with a role in it can read them all. Check it:
+
+```sh
+kubectl get namespace zeabur-s3-destinations -L zeabur.com/project --ignore-not-found
+```
+
+If the last column says `true`, remove it from the projects, and take the roles in it away. Nothing else in it is deleted:
+
+```sh
+kubectl label namespace zeabur-s3-destinations zeabur.com/project-
+kubectl -n zeabur-s3-destinations delete rolebindings -l zeabur.com/member
+kubectl -n zeabur-s3-destinations delete rolebindings -l zeabur.com/api-token
+```
+
+#### Check the sessions of members whose sign-in you reset
+
+Only if you reset the sign-in of a member in v0.3, or removed a member. If Zeabur OSS couldn't read all of their sessions, it reported success and a session could stay open. List the sessions:
+
+```sh
+kubectl -n zeabur-identity get grants.identity.zeabur.com \
+  -o custom-columns=NAME:.metadata.name,USER:.spec.user,CREATED:.metadata.creationTimestamp
+```
+
+Look for the member's username with a time before the reset or the removal. To end such a session, delete it:
+
+```sh
+kubectl -n zeabur-identity delete grants.identity.zeabur.com <name>
+```
+
+#### Repair disk backups that you set up twice
+
+Only if you stopped the backups of a disk in v0.3 and set them up again, and they have failed since. The new password doesn't open the storage that the earlier backups are in.
+
+- **You have a copy of the earlier password:** put it back as `RESTIC_PASSWORD` in the Secret `<disk>-backup`. The earlier backups open again, and new ones go to the same folder.
+- **You have no copy:** the earlier backups can't be opened. Stop the backups and set them up again with another folder, so that new backups run.
+
+#### Delete what v0.3 leaves behind
+
+Some objects from v0.3 stay in the cluster. Delete the ones you have:
+
+- **The namespace of server terminals**, if you opened a server's terminal in v0.3. Nothing uses it now:
+
+  ```sh
+  kubectl delete namespace zeabur-node-shell --ignore-not-found
+  ```
+
+- **The Secret of a certificate you added yourself.** When you switch its domain to an issuer, the review can say that this Secret stays. Delete it once no other domain or service uses it:
 
   ```sh
   kubectl -n <project> delete secret <secret>
   ```
 
-Before the replicas of a server move, Zeabur OSS no longer forecasts what happens to each service. It lists what is on the server, and **Do a dry run** asks Kubernetes itself. The move no longer deletes scratch space (`emptyDir`) unless you select it. See [Move replicas before maintenance](../cluster/nodes.mdx#move-replicas-before-maintenance).
+### Restoring backups from v0.3
+
+- **PostgreSQL:** if the backup settings were changed after a backup was taken, such as **Keep, in days**, that backup can be restored once the next one has finished, as long as the storage location is still the same. To restore it sooner, open the database's **Backups** and select **Back up now**.
+- **Disks:** you can restore over a disk only when a StatefulSet made it for itself. Restore any other disk into a new one, then switch the service to it. If you stopped a disk's backups in v0.3, its restore runs as root. When the project doesn't allow that, start its backups again first.
 
 ## v0.3.0 → v0.3.2
 
