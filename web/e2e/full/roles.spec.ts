@@ -126,11 +126,11 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     expect(refused.body.why?.params?.policy).toBe("zeabur-project-namespace")
 
     // Zeabur Proxy reads log history as the person: past its review in their project (without
-    // a log store, nothing answers it there).
+    // a log store, it says that there is none).
     const history = await developer.request.get(
       `/api/v1/projects/${encodeURIComponent(first)}/services/deployment/${service}/logs/history`,
     )
-    expect([undefined, 503]).toContain(refusal(((await history.json()) as LogHistory).lines))
+    expect([undefined, 404]).toContain(refusal(((await history.json()) as LogHistory).lines))
 
     // Usage history goes through Zeabur Proxy too, held to the person's own project.
     const usage = async (project: string) =>
@@ -141,7 +141,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       ).json()) as ServiceMetrics
     const own = await usage(first)
     expect(own.source.via).toBe("zeabur-proxy")
-    expect([undefined, 503]).toContain(refusal(own.samples))
+    expect([undefined, 404]).toContain(refusal(own.samples))
     const other = await usage(second)
     expect(other.samples).toMatchObject({
       error: { code: 403, details: { kind: "metrics.proxy.zeabur.com", name: second } },
