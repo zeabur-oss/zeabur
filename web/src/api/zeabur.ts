@@ -405,31 +405,447 @@ export type AgentBuilder = {
 }
 
 /**
- * Falco's priority as falcosidekick maps it to a report severity.
+ * Why one change could not be confirmed.
  */
-export type FalcoSeverity = (typeof FalcoSeverity)[keyof typeof FalcoSeverity]
+export type AiIssue = (typeof AiIssue)[keyof typeof AiIssue]
 
-export const FalcoSeverity = {
-  info: "info",
-  low: "low",
-  medium: "medium",
-  high: "high",
-  critical: "critical",
+export const AiIssue = {
+  cantRead: "cantRead",
+  forbidden: "forbidden",
+  changed: "changed",
+  invalidSettings: "invalidSettings",
+  stagingFailed: "stagingFailed",
+  removing: "removing",
+  removalPending: "removalPending",
+  writeFailed: "writeFailed",
+  unknown: "unknown",
 } as const
 
 /**
- * How many different alerts, and how serious the worst is.
+ * Availability before a build.
  */
-export type AlertCount = {
+export type AiState = (typeof AiState)[keyof typeof AiState]
+
+export const AiState = {
+  on: "on",
+  off: "off",
+  unknown: "unknown",
+  notSetUp: "notSetUp",
+} as const
+
+/**
+ * What is known after the save.
+ */
+export type AiProjectResult = {
+  /** Names of Secrets that could not be deleted. */
+  leftoverKeys: string[]
+  problem?: AiIssue | null
+  /** The project name. */
+  project: string
+  /** Availability after the writes. */
+  state: AiState
+  /** A key the builder does not use remains. */
+  unusedKey: boolean
+}
+
+/**
+ * The builder result and any project keys left to clean up.
+ */
+export type AiBuilderApplied = {
+  builderProblem?: AiIssue | null
+  /** The projects in this request. */
+  projects: AiProjectResult[]
+}
+
+/**
+ * The full selection, or removal of the cluster settings.
+ */
+export type AiBuilderRequest =
+  | {
+      /**
+       * Custom API address.
+       * @maxLength 2048
+       * @nullable
+       */
+      baseUrl?: string | null
+      /**
+       * Supplied again at apply. Never returned by the server.
+       * @nullable
+       */
+      key?: string | null
+      /** Model name. */
+      model: string
+      op: "set"
+      /** All wanted projects, even when empty. */
+      projects: string[]
+      /** Provider name. */
+      provider: string
+      /** Replace federation or a custom credential reference. */
+      useApiKey?: boolean
+    }
+  | {
+      op: "remove"
+    }
+
+/**
+ * The reviewed input and its plan ID.
+ */
+export type AiBuilderApply = {
+  /** The reviewed plan ID. */
+  planId: string
+  /** Send the original request again. */
+  request: AiBuilderRequest
+}
+
+/**
+ * Services affected by removal, by project.
+ */
+export type AiBuilderPlanServices = { [key: string]: string[] }
+
+/**
+ * What to do in a project.
+ */
+export type AiChange = (typeof AiChange)[keyof typeof AiChange]
+
+export const AiChange = {
+  enable: "enable",
+  replace: "replace",
+  disable: "disable",
+  cleanUp: "cleanUp",
+  keepOn: "keepOn",
+  keepOff: "keepOff",
+  unknown: "unknown",
+} as const
+
+/**
+ * One project's part of a review.
+ */
+export type AiProjectChange = {
+  /** The intended change. */
+  change: AiChange
+  problem?: AiIssue | null
+  /** The project name. */
+  project: string
+}
+
+/**
+ * The keys of an S3 destination a [`Fill`] copies.
+ */
+export type S3Keys = {
+  /** The key the access key ID goes under. */
+  accessKeyId: string
+  /** The destination's name. */
+  destination: string
+  /** The key the secret access key goes under. */
+  secretAccessKey: string
+}
+
+/**
+ * Values of a Secret that another one copies.
+ */
+export type SecretValues = {
+  /** The keys; the copy has the same ones. */
+  keys: string[]
+  /** The Secret they are read from, in the project. */
+  secret: string
+}
+
+/**
+ * The encoding of a random value.
+ */
+export type RandomEncoding = (typeof RandomEncoding)[keyof typeof RandomEncoding]
+
+export const RandomEncoding = {
+  base64url: "base64url",
+  hex: "hex",
+} as const
+
+/**
+ * A random value: `bytes` random bytes, then encoded.
+ */
+export type Random = {
   /**
-   * How many; one that repeats counts once.
+   * How many random bytes, 12 to 64.
    * @minimum 0
    */
-  count: number
-  /** Whether one is of the last 7 days. */
-  recent: boolean
-  /** The most serious one's: of the last 7 days when there are such. */
-  severity: FalcoSeverity
+  bytes: number
+  /** How to encode them. */
+  encoding: RandomEncoding
+}
+
+/**
+ * What a plan stands in for in a write, which the apply fills in. The plan never holds it.
+ *
+ * It is a value of a Secret's `stringData` that the server makes or reads as the person, or the
+ * `uid` of an object an earlier write makes.
+ */
+export type Fill =
+  | {
+      /**
+       * Index in the request.
+       * @minimum 0
+       */
+      change: number
+      type: "keptFile"
+    }
+  | {
+      type: "deployKey"
+    }
+  | (S3Keys & {
+      type: "s3Keys"
+    })
+  | (SecretValues & {
+      type: "secretValues"
+    })
+  | {
+      /** The destination's name. */
+      destination: string
+      /** The `stringData` key. */
+      key: string
+      type: "s3CredentialsFile"
+    }
+  | {
+      type: "random"
+      /** How to make each value, by key. */
+      values: { [key: string]: Random }
+    }
+  | {
+      /** The `stringData` keys. */
+      keys: string[]
+      /** The sealed values. */
+      sealed: string
+      type: "sealed"
+    }
+  | {
+      type: "ownerUid"
+    }
+
+/**
+ * The object a cluster write addresses.
+ */
+export type WriteTarget = {
+  /** `apiVersion`. */
+  apiVersion: string
+  /** The kind. */
+  kind: string
+  /** The name. */
+  name: string
+  /** The namespace; empty for a cluster-scoped object. */
+  namespace?: string
+  /** The resource (plural). */
+  plural: string
+}
+
+/**
+ * One of `metadata.ownerReferences` [k8s-object-meta].
+ *
+ * [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
+ */
+export type OwnerReference = {
+  /** The owner's `apiVersion`. */
+  apiVersion: string
+  /**
+   * The owner cannot be deleted from the key-value store until this reference is removed.
+   * @nullable
+   */
+  blockOwnerDeletion?: boolean | null
+  /**
+   * The owner is the managing controller.
+   * @nullable
+   */
+  controller?: boolean | null
+  /** The owner's kind. */
+  kind: string
+  /** The owner's name. */
+  name: string
+  /** The owner's `metadata.uid`. */
+  uid: string
+}
+
+/**
+ * `metadata.annotations`.
+ * @nullable
+ */
+export type ObjectMetaAnnotations = { [key: string]: string } | null
+
+/**
+ * `metadata.labels`.
+ * @nullable
+ */
+export type ObjectMetaLabels = { [key: string]: string } | null
+
+/**
+ * An object's `metadata` [k8s-object-meta]. The fields not named here are allowed as they are.
+ *
+ * [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
+ */
+export type ObjectMeta = {
+  /**
+   * `metadata.annotations`.
+   * @nullable
+   */
+  annotations?: ObjectMetaAnnotations
+  /**
+   * `metadata.creationTimestamp`, RFC 3339.
+   * @nullable
+   */
+  creationTimestamp?: string | null
+  /**
+   * `metadata.labels`.
+   * @nullable
+   */
+  labels?: ObjectMetaLabels
+  /**
+   * `metadata.name`.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * `metadata.namespace`.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * `metadata.ownerReferences`.
+   * @nullable
+   */
+  ownerReferences?: OwnerReference[] | null
+  /**
+   * `metadata.uid`.
+   * @nullable
+   */
+  uid?: string | null
+  [key: string]: unknown
+}
+
+/**
+ * A Kubernetes object: its `apiVersion`, `kind`, `metadata` and the other fields of its kind.
+ */
+export type KubeObject = {
+  /** Its `apiVersion` (`v1`, `apps/v1`). */
+  apiVersion: string
+  /** Its kind (`Secret`). */
+  kind: string
+  /** Its metadata. */
+  metadata: ObjectMeta
+  [key: string]: unknown
+}
+
+/**
+ * The field manager a create or an apply names.
+ */
+export type FieldManager = (typeof FieldManager)[keyof typeof FieldManager]
+
+export const FieldManager = {
+  zeabur: "zeabur",
+  "zeabur-catalog": "zeabur-catalog",
+} as const
+
+/**
+ * How a planned write changes its object: a new object is created whole, an existing one is
+ * patched or deleted.
+ *
+ * Creations and patches go as the field manager `zeabur`, unless a create or
+ * an apply names another.
+ */
+export type PlannedWrite =
+  | {
+      /** The object, `apiVersion`, `kind` and `metadata` included. */
+      body: KubeObject
+      type: "create"
+    }
+  | {
+      /** The operations. */
+      operations: { [key: string]: unknown }[]
+      type: "patch"
+      /** The `metadata.uid` of the object as read; the apply tests it first. */
+      uid: string
+    }
+  | {
+      /**
+       * The patch: `stringData` for the keys the apply fills in, and the labels and
+       * annotations it sets.
+       */
+      body: { [key: string]: unknown }
+      type: "mergePatch"
+      /**
+       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
+       * makes the object.
+       * @nullable
+       */
+      uid?: string | null
+    }
+  | {
+      /**
+       * The object's `metadata.resourceVersion`; absent for an object whose status changes
+       * all the time, such as a Node.
+       * @nullable
+       */
+      resourceVersion?: string | null
+      type: "delete"
+      /**
+       * The object's `metadata.uid`.
+       * @nullable
+       */
+      uid?: string | null
+    }
+  | {
+      /** The object, `apiVersion`, `kind` and `metadata` included. */
+      body: KubeObject
+      /** The field manager; `zeabur` when left out. */
+      fieldManager?: FieldManager
+      /** The fields this write takes over from other managers, as a conflict names them. */
+      take?: string[]
+      type: "apply"
+      /**
+       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
+       * makes the object.
+       * @nullable
+       */
+      uid?: string | null
+    }
+  | {
+      /** The operations. */
+      operations: { [key: string]: unknown }[]
+      type: "ephemeralContainers"
+    }
+
+/**
+ * One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged.
+ */
+export type ClusterWrite = {
+  /**
+   * The object as it will be, YAML, a Secret's values hidden; absent for a deletion. The
+   * apply ignores it.
+   * @nullable
+   */
+  afterYaml?: string | null
+  /**
+   * The object as it is, YAML; absent for a creation and for a Secret. The apply ignores it.
+   * @nullable
+   */
+  beforeYaml?: string | null
+  fill?: Fill | null
+  /** The object. */
+  target: WriteTarget
+  /** The write. */
+  write: PlannedWrite
+}
+
+/**
+ * The changes for review, without credentials.
+ */
+export type AiBuilderPlan = {
+  /** Digest of the review, project identities and object versions. */
+  id: string
+  /** The projects in this request. */
+  projects: AiProjectChange[]
+  /** Services affected by removal, by project. */
+  services: AiBuilderPlanServices
+  /** Projects whose affected services could not be checked. */
+  unreadProjects: string[]
+  /** Writes in order. */
+  writes: ClusterWrite[]
 }
 
 /**
@@ -508,6 +924,148 @@ export type Status = {
   message: string
   /** Machine-readable reason (`Forbidden`, `NotFound`, `Invalid`, …). */
   reason: string
+}
+
+/**
+ * A deployment tool that would revert a direct edit on its next sync or upgrade.
+ */
+export type Tool = (typeof Tool)[keyof typeof Tool]
+
+export const Tool = {
+  Helm: "Helm",
+  Argo_CD: "Argo CD",
+  Flux: "Flux",
+} as const
+
+/**
+ * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
+ *
+ * Every value the API returns carries one, so a client can always show which object to open,
+ * and a change plan knows which field it writes. It is the one provenance type of the API: the
+ * projection's values, events, logs, ConfigMaps, Secrets and projects all use it.
+ *
+ * Inside a project document `apiVersion` and `namespace` are left out: every object is in the
+ * project's namespace, and the kind names one API group. Responses that stand alone (an event,
+ * a log, a ConfigMap) carry both, so the reference is complete without its context; that is
+ * Kubernetes' `ObjectReference` shape [k8s-api-conventions].
+ *
+ * `field_path` names JSON fields with dots. A list whose entries Kubernetes merges by a key is
+ * addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
+ *
+ * [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
+ */
+export type ObjectReference = {
+  /**
+   * The object's `apiVersion`, when the response stands alone.
+   * @nullable
+   */
+  apiVersion?: string | null
+  /**
+   * The field inside the object, absent when the value is the object as a whole.
+   * @nullable
+   */
+  fieldPath?: string | null
+  /** The object's kind, such as `Deployment`. */
+  kind: string
+  /** The object's name. */
+  name: string
+  /**
+   * The object's namespace, when the response stands alone and the object is namespaced.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * The object's `metadata.resourceVersion`, where the response names one version of it, such
+   * as the version an apply wrote.
+   * @nullable
+   */
+  resourceVersion?: string | null
+  /**
+   * The object's `metadata.uid`, where the response names one object instance, such as an
+   * object an apply wrote.
+   * @nullable
+   */
+  uid?: string | null
+}
+
+/**
+ * One project.
+ */
+export type AiProject = {
+  /** The project namespace. */
+  origin: ObjectReference
+  /** The project name. */
+  project: string
+  /**
+   * When a build here last had the current key refused, absent once one was accepted.
+   * @nullable
+   */
+  refusedAt?: string | null
+  /** Availability in this project. */
+  state: AiState
+}
+
+/**
+ * What the caller can see and change.
+ */
+export type AiBuilderSettings = {
+  agent?: AgentBuilder | null
+  /**
+   * The optional model API address.
+   * @nullable
+   */
+  baseUrl?: string | null
+  /** May create or patch the builder. */
+  canChange: boolean
+  /** May remove the builder. */
+  canRemove: boolean
+  error?: Status | null
+  /**
+   * Whether agent exists, absent when unreadable.
+   * @nullable
+   */
+  exists?: boolean | null
+  /**
+   * Whether the Builder API is served.
+   * @nullable
+   */
+  installed?: boolean | null
+  managedBy?: Tool | null
+  /** The projects in this request. */
+  projects: AiProject[]
+  /**
+   * The authentication method.
+   * @nullable
+   */
+  signIn?: string | null
+}
+
+/**
+ * Falco's priority as falcosidekick maps it to a report severity.
+ */
+export type FalcoSeverity = (typeof FalcoSeverity)[keyof typeof FalcoSeverity]
+
+export const FalcoSeverity = {
+  info: "info",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  critical: "critical",
+} as const
+
+/**
+ * How many different alerts, and how serious the worst is.
+ */
+export type AlertCount = {
+  /**
+   * How many; one that repeats counts once.
+   * @minimum 0
+   */
+  count: number
+  /** Whether one is of the last 7 days. */
+  recent: boolean
+  /** The most serious one's: of the last 7 days when there are such. */
+  severity: FalcoSeverity
 }
 
 /**
@@ -1337,6 +1895,17 @@ export type StartCommand =
     }
 
 /**
+ * How Zeabur Builder builds a folder.
+ */
+export type BuildMethod = (typeof BuildMethod)[keyof typeof BuildMethod]
+
+export const BuildMethod = {
+  railpack: "railpack",
+  dockerfile: "dockerfile",
+  agent: "agent",
+} as const
+
+/**
  * A [`Change::BuildOptions`]. A field left out stays as it is.
  */
 export type BuildOptionsChange = {
@@ -1369,6 +1938,7 @@ export type BuildOptionsChange = {
    * @nullable
    */
   freshPlan?: boolean | null
+  method?: BuildMethod | null
 }
 
 /**
@@ -1489,134 +2059,6 @@ export const PodSecurityLevel = {
 } as const
 
 /**
- * Values of a Secret that another one copies.
- */
-export type SecretValues = {
-  /** The keys; the copy has the same ones. */
-  keys: string[]
-  /** The Secret they are read from, in the project. */
-  secret: string
-}
-
-/**
- * The encoding of a random value.
- */
-export type RandomEncoding = (typeof RandomEncoding)[keyof typeof RandomEncoding]
-
-export const RandomEncoding = {
-  base64url: "base64url",
-  hex: "hex",
-} as const
-
-/**
- * A random value: `bytes` random bytes, then encoded.
- */
-export type Random = {
-  /**
-   * How many random bytes, 12 to 64.
-   * @minimum 0
-   */
-  bytes: number
-  /** How to encode them. */
-  encoding: RandomEncoding
-}
-
-/**
- * One of `metadata.ownerReferences` [k8s-object-meta].
- *
- * [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
- */
-export type OwnerReference = {
-  /** The owner's `apiVersion`. */
-  apiVersion: string
-  /**
-   * The owner cannot be deleted from the key-value store until this reference is removed.
-   * @nullable
-   */
-  blockOwnerDeletion?: boolean | null
-  /**
-   * The owner is the managing controller.
-   * @nullable
-   */
-  controller?: boolean | null
-  /** The owner's kind. */
-  kind: string
-  /** The owner's name. */
-  name: string
-  /** The owner's `metadata.uid`. */
-  uid: string
-}
-
-/**
- * `metadata.annotations`.
- * @nullable
- */
-export type ObjectMetaAnnotations = { [key: string]: string } | null
-
-/**
- * `metadata.labels`.
- * @nullable
- */
-export type ObjectMetaLabels = { [key: string]: string } | null
-
-/**
- * An object's `metadata` [k8s-object-meta]. The fields not named here are allowed as they are.
- *
- * [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
- */
-export type ObjectMeta = {
-  /**
-   * `metadata.annotations`.
-   * @nullable
-   */
-  annotations?: ObjectMetaAnnotations
-  /**
-   * `metadata.creationTimestamp`, RFC 3339.
-   * @nullable
-   */
-  creationTimestamp?: string | null
-  /**
-   * `metadata.labels`.
-   * @nullable
-   */
-  labels?: ObjectMetaLabels
-  /**
-   * `metadata.name`.
-   * @nullable
-   */
-  name?: string | null
-  /**
-   * `metadata.namespace`.
-   * @nullable
-   */
-  namespace?: string | null
-  /**
-   * `metadata.ownerReferences`.
-   * @nullable
-   */
-  ownerReferences?: OwnerReference[] | null
-  /**
-   * `metadata.uid`.
-   * @nullable
-   */
-  uid?: string | null
-  [key: string]: unknown
-}
-
-/**
- * A Kubernetes object: its `apiVersion`, `kind`, `metadata` and the other fields of its kind.
- */
-export type KubeObject = {
-  /** Its `apiVersion` (`v1`, `apps/v1`). */
-  apiVersion: string
-  /** Its kind (`Secret`). */
-  kind: string
-  /** Its metadata. */
-  metadata: ObjectMeta
-  [key: string]: unknown
-}
-
-/**
  * A variable and its value.
  */
 export type NameValue = {
@@ -1625,17 +2067,6 @@ export type NameValue = {
   /** Its value. */
   value: string
 }
-
-/**
- * How Zeabur Builder builds a folder.
- */
-export type BuildMethod = (typeof BuildMethod)[keyof typeof BuildMethod]
-
-export const BuildMethod = {
-  railpack: "railpack",
-  dockerfile: "dockerfile",
-  agent: "agent",
-} as const
 
 /**
  * How Zeabur Builder reads a repository. Credentials go in the Secret `<name>-git`.
@@ -2680,144 +3111,6 @@ export const Via = {
 } as const
 
 /**
- * The keys of an S3 destination a [`Fill`] copies.
- */
-export type S3Keys = {
-  /** The key the access key ID goes under. */
-  accessKeyId: string
-  /** The destination's name. */
-  destination: string
-  /** The key the secret access key goes under. */
-  secretAccessKey: string
-}
-
-/**
- * What a plan stands in for in a write, which the apply fills in. The plan never holds it.
- *
- * It is a value of a Secret's `stringData` that the server makes or reads as the person, or the
- * `uid` of an object an earlier write makes.
- */
-export type Fill =
-  | {
-      /**
-       * Index in the request.
-       * @minimum 0
-       */
-      change: number
-      type: "keptFile"
-    }
-  | {
-      type: "deployKey"
-    }
-  | (S3Keys & {
-      type: "s3Keys"
-    })
-  | (SecretValues & {
-      type: "secretValues"
-    })
-  | {
-      /** The destination's name. */
-      destination: string
-      /** The `stringData` key. */
-      key: string
-      type: "s3CredentialsFile"
-    }
-  | {
-      type: "random"
-      /** How to make each value, by key. */
-      values: { [key: string]: Random }
-    }
-  | {
-      /** The `stringData` keys. */
-      keys: string[]
-      /** The sealed values. */
-      sealed: string
-      type: "sealed"
-    }
-  | {
-      type: "ownerUid"
-    }
-
-/**
- * The field manager a create or an apply names.
- */
-export type FieldManager = (typeof FieldManager)[keyof typeof FieldManager]
-
-export const FieldManager = {
-  zeabur: "zeabur",
-  "zeabur-catalog": "zeabur-catalog",
-} as const
-
-/**
- * How a planned write changes its object: a new object is created whole, an existing one is
- * patched or deleted.
- *
- * Creations and patches go as the field manager `zeabur`, unless a create or
- * an apply names another.
- */
-export type PlannedWrite =
-  | {
-      /** The object, `apiVersion`, `kind` and `metadata` included. */
-      body: KubeObject
-      type: "create"
-    }
-  | {
-      /** The operations. */
-      operations: { [key: string]: unknown }[]
-      type: "patch"
-      /** The `metadata.uid` of the object as read; the apply tests it first. */
-      uid: string
-    }
-  | {
-      /**
-       * The patch: `stringData` for the keys the apply fills in, and the labels and
-       * annotations it sets.
-       */
-      body: { [key: string]: unknown }
-      type: "mergePatch"
-      /**
-       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
-       * makes the object.
-       * @nullable
-       */
-      uid?: string | null
-    }
-  | {
-      /**
-       * The object's `metadata.resourceVersion`; absent for an object whose status changes
-       * all the time, such as a Node.
-       * @nullable
-       */
-      resourceVersion?: string | null
-      type: "delete"
-      /**
-       * The object's `metadata.uid`.
-       * @nullable
-       */
-      uid?: string | null
-    }
-  | {
-      /** The object, `apiVersion`, `kind` and `metadata` included. */
-      body: KubeObject
-      /** The field manager; `zeabur` when left out. */
-      fieldManager?: FieldManager
-      /** The fields this write takes over from other managers, as a conflict names them. */
-      take?: string[]
-      type: "apply"
-      /**
-       * The `metadata.uid` of the object as read; absent when an earlier write of the plan
-       * makes the object.
-       * @nullable
-       */
-      uid?: string | null
-    }
-  | {
-      /** The operations. */
-      operations: { [key: string]: unknown }[]
-      type: "ephemeralContainers"
-    }
-
-/**
  * One write of a plan, sent back to `apply` as the plan returned it.
  */
 export type ReviewedWrite = {
@@ -2957,57 +3250,6 @@ export type BackupLocation = {
    * @nullable
    */
   endpoint?: string | null
-}
-
-/**
- * Where a value is *declared* or read from: the Kubernetes object and the field inside it.
- *
- * Every value the API returns carries one, so a client can always show which object to open,
- * and a change plan knows which field it writes. It is the one provenance type of the API: the
- * projection's values, events, logs, ConfigMaps, Secrets and projects all use it.
- *
- * Inside a project document `apiVersion` and `namespace` are left out: every object is in the
- * project's namespace, and the kind names one API group. Responses that stand alone (an event,
- * a log, a ConfigMap) carry both, so the reference is complete without its context; that is
- * Kubernetes' `ObjectReference` shape [k8s-api-conventions].
- *
- * `field_path` names JSON fields with dots. A list whose entries Kubernetes merges by a key is
- * addressed by that key, `containers[name=app]`; an atomic list by index, `envFrom[0]`.
- *
- * [k8s-api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#object-references
- */
-export type ObjectReference = {
-  /**
-   * The object's `apiVersion`, when the response stands alone.
-   * @nullable
-   */
-  apiVersion?: string | null
-  /**
-   * The field inside the object, absent when the value is the object as a whole.
-   * @nullable
-   */
-  fieldPath?: string | null
-  /** The object's kind, such as `Deployment`. */
-  kind: string
-  /** The object's name. */
-  name: string
-  /**
-   * The object's namespace, when the response stands alone and the object is namespaced.
-   * @nullable
-   */
-  namespace?: string | null
-  /**
-   * The object's `metadata.resourceVersion`, where the response names one version of it, such
-   * as the version an apply wrote.
-   * @nullable
-   */
-  resourceVersion?: string | null
-  /**
-   * The object's `metadata.uid`, where the response names one object instance, such as an
-   * object an apply wrote.
-   * @nullable
-   */
-  uid?: string | null
 }
 
 /**
@@ -3541,44 +3783,6 @@ export type BackupsPlanRequest =
       namespace: string
       op: "attachDomains"
     }
-
-/**
- * The object a cluster write addresses.
- */
-export type WriteTarget = {
-  /** `apiVersion`. */
-  apiVersion: string
-  /** The kind. */
-  kind: string
-  /** The name. */
-  name: string
-  /** The namespace; empty for a cluster-scoped object. */
-  namespace?: string
-  /** The resource (plural). */
-  plural: string
-}
-
-/**
- * One write of a cluster plan: shown with its YAML, and sent back to `apply` unchanged.
- */
-export type ClusterWrite = {
-  /**
-   * The object as it will be, YAML, a Secret's values hidden; absent for a deletion. The
-   * apply ignores it.
-   * @nullable
-   */
-  afterYaml?: string | null
-  /**
-   * The object as it is, YAML; absent for a creation and for a Secret. The apply ignores it.
-   * @nullable
-   */
-  beforeYaml?: string | null
-  fill?: Fill | null
-  /** The object. */
-  target: WriteTarget
-  /** The write. */
-  write: PlannedWrite
-}
 
 /**
  * A plan to carry out.
@@ -5904,17 +6108,6 @@ export const KeptReason = {
   repositoryOnly: "repositoryOnly",
   usedByDatabase: "usedByDatabase",
   usedByRoute: "usedByRoute",
-} as const
-
-/**
- * A deployment tool that would revert a direct edit on its next sync or upgrade.
- */
-export type Tool = (typeof Tool)[keyof typeof Tool]
-
-export const Tool = {
-  Helm: "Helm",
-  Argo_CD: "Argo CD",
-  Flux: "Flux",
 } as const
 
 /**
@@ -11210,6 +11403,8 @@ export type PlanReport = {
    * @minimum 0
    */
   inputTokens?: number
+  /** The model's API refused the key. */
+  keyRefused?: boolean
   /**
    * The language, such as `Node.js`.
    * @nullable
@@ -12065,6 +12260,16 @@ export type MetricsStoreSetting = {
   source: SettingSource
   storedIn?: ObjectReference | null
 }
+
+/**
+ * What the builder needs in a project.
+ */
+export type MissingCredential = (typeof MissingCredential)[keyof typeof MissingCredential]
+
+export const MissingCredential = {
+  secret: "secret",
+  serviceAccount: "serviceAccount",
+} as const
 
 /**
  * The role and the commands to ask for.
@@ -13816,6 +14021,17 @@ export type Project = {
   routes: Route[]
   /** One service per workload, sorted by kind then name. */
   services: Service[]
+}
+
+/**
+ * The AI builder in one project.
+ */
+export type ProjectAiBuilder = {
+  /** May configure the builder and write this credential. */
+  canEnable: boolean
+  missing?: MissingCredential | null
+  /** Availability in this project. */
+  state: AiState
 }
 
 /**
@@ -17212,6 +17428,47 @@ export const getCluster = async (options?: Parameters<typeof zeaburFetch>[1]): P
   })
 }
 
+export const getGetAiBuilderUrl = () => {
+  return `/api/v1/cluster/ai-builder`
+}
+
+export const getAiBuilder = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<AiBuilderSettings> => {
+  return zeaburFetch<AiBuilderSettings>(getGetAiBuilderUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getApplyAiBuilderUrl = () => {
+  return `/api/v1/cluster/ai-builder/apply`
+}
+
+export const applyAiBuilder = async (
+  aiBuilderApply: AiBuilderApply,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<AiBuilderApplied> => {
+  return zeaburFetch<AiBuilderApplied>(getApplyAiBuilderUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", aiBuilderApply, options?.headers),
+  })
+}
+
+export const getPlanAiBuilderUrl = () => {
+  return `/api/v1/cluster/ai-builder/plan`
+}
+
+export const planAiBuilder = async (
+  aiBuilderRequest: AiBuilderRequest,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<AiBuilderPlan> => {
+  return zeaburFetch<AiBuilderPlan>(getPlanAiBuilderUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", aiBuilderRequest, options?.headers),
+  })
+}
+
 export const getGetClusterAlertsUrl = () => {
   return `/api/v1/cluster/alerts`
 }
@@ -18729,6 +18986,20 @@ export const getProject = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectDocument> => {
   return zeaburFetch<ProjectDocument>(getGetProjectUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectAiBuilderUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/ai-builder`
+}
+
+export const getProjectAiBuilder = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectAiBuilder> => {
+  return zeaburFetch<ProjectAiBuilder>(getGetProjectAiBuilderUrl(project), {
     ...options,
     method: "GET",
   })

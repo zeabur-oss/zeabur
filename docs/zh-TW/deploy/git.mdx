@@ -45,7 +45,7 @@ GitHub 上的公開儲存庫，Zeabur 開源版會自己決定怎麼建置：有
 
 - **Railpack**：讓建置器判斷應用程式語言。
 - **Dockerfile**：使用儲存庫裡的 Dockerfile。
-- **Agent**：由模型讀取儲存庫並寫出 Dockerfile。叢集的 Zeabur Builder 設定好 Agent 後才會出現，見[用 Agent 建置](#用-agent-建置)。
+- **用 AI 寫 Dockerfile**：AI 會讀取儲存庫的程式碼，寫出 Dockerfile。哪些專案可以使用由管理員決定，見[用 AI 寫 Dockerfile](#用-ai-寫-dockerfile)。
 
 在**更多設定**的**根目錄**指定要建置的資料夾，例如 `apps/web`。選擇 Dockerfile 時，**Dockerfile** 欄位的路徑從這個根目錄算起，留空使用 `Dockerfile`。
 
@@ -64,7 +64,7 @@ GitHub 上的公開儲存庫，Zeabur 開源版會自己決定怎麼建置：有
 
 - **環境變數**：容器執行時讀取，每行一個 `KEY=value`。
 - **建置變數**：只有建置階段使用，例如下載私有套件的權杖。值以 BuildKit secret 傳入，不會留在映像檔裡。Dockerfile 用 `RUN --mount=type=secret,id=KEY` 讀取。
-- **安全性**：Railpack 映像檔以 UID 1000 執行，預設選**嚴格**；Dockerfile 預設選**相容**。Agent 預設選**相容**，因為儲存庫可能有自己的 Dockerfile，Agent 會直接用它建置。上傳的資料夾或 ZIP 檔沒有 Dockerfile 時，預設選**嚴格**：模型寫的 Dockerfile 若讓映像檔以 root 執行，Zeabur Builder 不會採用。建立前仍能切換。用 Dockerfile 建置並選擇嚴格時，以數字 UID 指定非 root 使用者，例如 `USER 1000`。
+- **安全性**：Railpack 映像檔以 UID 1000 執行，預設選**嚴格**；Dockerfile 預設選**相容**。用 AI 寫 Dockerfile 時預設選**相容**，因為儲存庫可能有自己的 Dockerfile，這時會直接用它建置。上傳的資料夾或 ZIP 檔沒有 Dockerfile 時，預設選**嚴格**：AI 寫的 Dockerfile 若讓映像檔以 root 執行，Zeabur Builder 不會採用。建立前仍能切換。用 Dockerfile 建置並選擇嚴格時，以數字 UID 指定非 root 使用者，例如 `USER 1000`。
 
 </Step>
 <Step>
@@ -133,17 +133,35 @@ Zeabur Builder 每分鐘檢查一次分支。有新的提交時，Builder 會建
 
 要改建置資料夾、Dockerfile 或建置變數，到服務**設定**的**來源與版本**，在**建置選項**那一列按**編輯**。改完直接從側邊面板檢查並套用，下次建置就會用到。
 
-## 用 Agent 建置
+## 用 AI 寫 Dockerfile
 
-儲存庫沒有 Dockerfile、Railpack 也建置不了時，改用 **Agent**。第一次建置會請模型讀取儲存庫、寫出 Dockerfile，再用它建置。Zeabur Builder 會儲存這份 Dockerfile，之後的建置直接沿用，不再呼叫模型。儲存庫本身有 Dockerfile 時，建置會直接用它，也不呼叫模型。
+儲存庫沒有 Dockerfile、Railpack 也建置不了時，選**用 AI 寫 Dockerfile**。第一次建置會把儲存庫的程式碼傳給模型服務商，寫出 Dockerfile 再用它建置。Zeabur Builder 會儲存這份 Dockerfile，之後的建置直接沿用，不再使用模型。儲存庫本身有 Dockerfile 時，建置會直接用它，不會傳出程式碼。
 
-叢集管理員在 Zeabur Builder 設定好 Agent（用哪個模型、建置怎麼登入模型）後，**建置方式**才會出現 **Agent**。每個專案也需要這份登入資料，例如 Agent 設定中指定、存放模型金鑰的 Secret。缺少時建置會停下，**部署紀錄**會說明缺了什麼。設定方式見 [Zeabur Builder 文件](https://oss.zeabur.com/docs/builder/)。
+### 讓專案使用 AI
 
-每次建置的詳細資料裡，**Agent 規劃**顯示那次規劃的結果：Dockerfile 是不是模型寫的、找到的語言和連接埠、應用程式讀取的變數，以及用掉的模型 token。Zeabur OSS 只顯示 token 數，不換算費用，費用請依模型供應商的價格計算。模型沒寫出 Dockerfile 時，這裡會說明原因和要改什麼，例如根目錄。
+需要修改所有專案 AI 設定的權限，以及 Zeabur Builder 0.4 以上的版本。
 
-想讓每次建置都請模型重寫 Dockerfile，例如應用程式的目錄結構改了，就開啟**每次建置都重新規劃**，再檢查並套用。開啟後每次建置都會用到 token；關閉則沿用已儲存的 Dockerfile。
+1. 到**叢集** → **設定**，在**用 AI 寫 Dockerfile** 按**設定 AI**。為服務選建置方式時，如果專案還不能使用 AI，那裡的**設定 AI** 會開啟同一份表單。
+2. 選擇**服務商**，貼上 **API 金鑰**，填入**模型**名稱。欄位旁的連結會開啟服務商建立金鑰和查模型名稱的頁面。
+3. 勾選**可以使用的專案**。每個勾選的專案都會用機密變數存一份金鑰，專案的開發者會用到金鑰的額度，也讀得到金鑰，所以建議另外建立一組並設定花費上限。
+4. 透過代理伺服器或閘道連線時，展開**進階**填入 **API 位址**。
+5. 按**檢查變更**，再按**儲存變更**。這時不會檢查金鑰，第一次用 AI 建置時才會知道能不能用。
 
-要讓現有服務改用 Agent，到服務**設定**的**來源與版本**，在**來源**那一列按**修改儲存庫**。在側邊面板的**建置方式**選 **Agent**，再檢查並套用。
+要換模型或調整專案，按**編輯**。加入專案、更換服務商或位址時要再填一次金鑰，因為 Zeabur 開源版沒有另外保存。取消勾選專案會刪除那裡的金鑰，已經寫好的 Dockerfile 繼續使用。只要有一個專案無法儲存新的金鑰，就會繼續使用原本的設定，表單會列出是哪個專案和原因。
+
+服務商拒絕金鑰時，設定和失敗的建置都會說明。按**更換金鑰**填入新的一組。
+
+要移除設定和所有專案裡的金鑰，在那一列的選單選**移除 AI 設定**。確認畫面會列出哪些服務要改用其他建置方式或重新設定 AI，才能再更新。正在執行的服務不受影響。
+
+要在終端機操作，用 [`zeaburctl ai-builder`](../reference/zeaburctl.mdx#ai-builder)。不用 API 金鑰登入，或要用 `kubectl` 設定時，見 [Zeabur Builder 文件](https://oss.zeabur.com/docs/builder/)。
+
+### 用 AI 建置服務
+
+建立服務時，在**建置方式**選**用 AI 寫 Dockerfile**。Railpack 無法判斷如何建置而失敗時，失敗的建置也有同名的按鈕，確認之後才會傳出程式碼。要讓現有服務改用 AI，到服務**設定**的**來源與版本**，在**來源**那一列按**修改儲存庫**，選好建置方式再檢查並套用。
+
+每次建置的詳細資料裡，**Dockerfile 與分析結果** 顯示 Dockerfile 是不是由 AI 寫的、找到的語言和連接埠、應用程式讀取的變數，以及用掉的模型 token。Zeabur 開源版只顯示 token 數，不換算費用，費用請依服務商的價格計算。AI 沒寫出 Dockerfile 時，這裡會說明原因和要改什麼，例如根目錄。
+
+想讓每次建置都重寫 Dockerfile，例如應用程式的目錄結構改了，就開啟**每次建置都重新規劃**，再檢查並套用。開啟後每次建置都會用到 token；關閉則沿用已儲存的 Dockerfile。
 
 ## 用 kubectl 做同樣的事
 

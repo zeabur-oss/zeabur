@@ -346,6 +346,25 @@ pub trait Cluster: Send + Sync {
         namespace: Option<&'a str>,
     ) -> Answer<'a, Option<Vec<ObjectMeta>>>;
 
+    /// Only metadata of objects named `name`, across namespaces when none is given.
+    fn named_metadata<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        name: &'a str,
+    ) -> Answer<'a, Vec<ObjectMeta>> {
+        Box::pin(async move {
+            let items = self
+                .list_metadata(resource, namespace)
+                .await?
+                .ok_or_else(|| ClusterError::Decode("Resource list missing".to_owned()))?;
+            Ok(items
+                .into_iter()
+                .filter(|m| m.name.as_deref() == Some(name))
+                .collect())
+        })
+    }
+
     /// [`Cluster::list_metadata`] for a resource discovery has just named: no discovery check,
     /// and answered from kube-apiserver's watch cache when it can be (possibly slightly behind).
     /// See [`crate::objects`].
@@ -983,7 +1002,7 @@ pub struct Preconditions {
 }
 
 /// One write to one object.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WriteRequest {
     /// The object.
     pub target: ObjectTarget,
@@ -993,6 +1012,19 @@ pub struct WriteRequest {
     ///
     /// [k8s-dry-run]: https://kubernetes.io/docs/reference/using-api/api-concepts/#dry-run
     pub dry_run: bool,
+}
+
+impl std::fmt::Debug for WriteRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("WriteRequest");
+        out.field("target", &self.target)
+            .field("dry_run", &self.dry_run);
+        if self.target.resource().is_secret() {
+            out.finish_non_exhaustive()
+        } else {
+            out.field("body", &self.body).finish()
+        }
+    }
 }
 
 /// A token kube-apiserver issued ([`Cluster::request_token`]). Shown once; never logged.

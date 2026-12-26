@@ -9,6 +9,7 @@
 )]
 
 mod account;
+mod ai_builder;
 mod api;
 mod api_tokens;
 mod attacks;

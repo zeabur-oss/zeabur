@@ -40,7 +40,9 @@
 //! its port 8080 while its image declares 3000; `no-expose` makes the image declare none.
 //!
 //! `ZEABUR_DEMO_BUILD_AGENT=1` builds `blog/docs` with the `agent` builder, whose newest run
-//! reports the Dockerfile the model wrote; `stopped` reports a plan that found no app.
+//! reports the Dockerfile the model wrote; `stopped` reports a plan that found no app, and
+//! `refused` one whose key the provider refused. `ZEABUR_DEMO_BUILD_PLAN_FAILED=1` fails the plan
+//! of Railpack. `ZEABUR_DEMO_AI=none` leaves the AI builder without settings.
 //!
 //! `ZEABUR_DEMO_DOWN=vps-3,cert-manager` stops `vps-3` from reporting and leaves cert-manager
 //! without a ready replica; either one alone works too.
@@ -515,17 +517,7 @@ fn docs_build() -> [DynamicObject; 2] {
             "creationTimestamp": "2026-10-23T08:00:00Z"},
         "spec": {"buildRef": "docs", "revision": "3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345",
             "trigger": "poll"},
-        "status": if agent.as_deref() == Some("stopped") {
-            json!({"phase": "Failed", "reason": "PlanFailed",
-                "message": "No app found in site. Set the root directory to the folder that holds the app.",
-                "steps": [{"name": "plan", "state": "Failed", "startTime": "2026-10-23T08:00:07Z",
-                    "completionTime": "2026-10-23T08:00:29Z", "message": "No app found in site."}],
-                "failedStep": {"name": "plan", "state": "Failed", "startTime": "2026-10-23T08:00:07Z",
-                    "completionTime": "2026-10-23T08:00:29Z", "message": "No app found in site."},
-                "plan": {"stopped": "NoAppFound", "modelCalled": true,
-                    "detail": "No app found in site. Set the root directory to the folder that holds the app.",
-                    "inputTokens": 18_204, "outputTokens": 412}})
-        } else if agent.is_some() {
+        "status": docs_plan_failed(agent.as_deref()).unwrap_or_else(|| if agent.is_some() {
             json!({"phase": "Succeeded", "startTime": "2026-10-23T08:00:05Z",
                 "completionTime": "2026-10-23T08:02:41Z", "steps": docs_status_steps(),
                 "planSource": "generated", "cacheStats": {"total": 10, "cached": 3},
@@ -545,12 +537,43 @@ fn docs_build() -> [DynamicObject; 2] {
                 "message": "[4/6] RUN npm ci: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"})
         } else {
             json!({"phase": "Building", "startTime": minutes_ago(1)})
-        }
+        })
     });
     [
         serde_json::from_value(build).expect("a Build"),
         serde_json::from_value(run).expect("a BuildRun"),
     ]
+}
+
+/// The run of a docs build whose plan failed: Railpack's, or the one with AI.
+fn docs_plan_failed(agent: Option<&str>) -> Option<Value> {
+    let not_found =
+        "No app found in site. Set the root directory to the folder that holds the app.";
+    let (message, plan) = match agent {
+        None if std::env::var_os("ZEABUR_DEMO_BUILD_PLAN_FAILED").is_some() => {
+            ("Railpack could not determine how to build the app.", None)
+        }
+        Some("stopped") => (
+            not_found,
+            Some(
+                json!({"stopped": "NoAppFound", "modelCalled": true, "detail": not_found,
+                "inputTokens": 18_204, "outputTokens": 412}),
+            ),
+        ),
+        Some("refused") => {
+            let refused = "ProviderResponseError: status 401 Unauthorized: invalid x-api-key";
+            let plan = json!({"stopped": "ModelFailed", "modelCalled": true, "detail": refused});
+            (refused, Some(plan))
+        }
+        _ => return None,
+    };
+    let step = json!({"name": "plan", "state": "Failed", "startTime": "2026-10-23T08:00:07Z",
+        "completionTime": "2026-10-23T08:00:29Z", "message": message});
+    Some(
+        json!({"phase": "Failed", "reason": "PlanFailed", "message": message,
+        "completionTime": "2026-10-23T08:00:29Z",
+        "steps": [step], "failedStep": step, "plan": plan}),
+    )
 }
 
 /// The steps a finished docs build recorded in `status.steps`, its pod gone.
@@ -686,6 +709,7 @@ fn docs_build_log(failed: bool) -> String {
 fn docs_build_pod(s: &mut State) {
     if std::env::var_os("ZEABUR_DEMO_BUILD_AGENT").is_some()
         || std::env::var_os("ZEABUR_DEMO_BUILD_OOM").is_some()
+        || std::env::var_os("ZEABUR_DEMO_BUILD_PLAN_FAILED").is_some()
     {
         return;
     }
@@ -849,14 +873,22 @@ fn outside_keys() -> Vec<DynamicObject> {
     ]
 }
 
-/// The `agent` builder, ready, signing in with the key in each project's Secret `model`.
+use zeabur_api::cluster::ai_builder::LABEL as AI_LABEL;
+
+const AI_SECRET: &str = "zeabur-ai-builder-0123456789abcdef0123456789abcdef";
+
+fn has_ai() -> bool {
+    std::env::var("ZEABUR_DEMO_AI").as_deref() != Ok("none")
+}
+
+/// The AI builder, set up for blog.
 fn agent_builder() -> DynamicObject {
     serde_json::from_value(json!({
         "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
-        "metadata": {"name": "agent"},
-        "spec": {"type": "agent", "agent": {"image": "ghcr.io/zeabur-oss/builder-job:v0.3.2",
+        "metadata": {"name": "agent", "resourceVersion": "1"},
+        "spec": {"type": "agent", "agent": {
             "model": {"provider": "anthropic", "model": "claude-sonnet-5-5",
-            "auth": {"type": "apiKey", "apiKey": {"name": "model", "key": "api-key"}}}},
+            "auth": {"type": "apiKey", "apiKey": {"name": AI_SECRET, "key": "api-key"}}}},
             "frontend": {"type": "dockerfile.v0"}},
         "status": {"conditions": [{"type": "Ready", "status": "True", "reason": "Ready",
             "lastTransitionTime": "2026-10-23T08:00:00Z"}]}
@@ -1908,7 +1940,8 @@ fn state() -> State {
         .chain(geoip_builds())
         .chain(cdn_key())
         .chain(outside_keys())
-        .chain([storefront_build(), agent_builder()])
+        .chain([storefront_build()])
+        .chain(has_ai().then(agent_builder))
         .chain([mongodb_community()])
         .chain(checkout_build())
         .chain(people())
@@ -5390,7 +5423,13 @@ fn member(state: &mut State, projects: &str) {
         .filter(|n| !allowed.contains(&n.as_str()))
         .collect();
     state.forbidden_namespaces.extend(refused);
-    state.refused_rights.insert("create namespaces".to_owned());
+    let cluster_wide = [
+        "create namespaces",
+        "create clusterbuilders",
+        "patch clusterbuilders",
+        "delete clusterbuilders",
+    ];
+    state.refused_rights.extend(cluster_wide.map(str::to_owned));
 }
 
 #[tokio::main]
@@ -5431,6 +5470,12 @@ async fn main() -> std::io::Result<()> {
         maintenance(s);
         storage(s);
         s3_destinations(s);
+        if let Some(blog) = s.objects.get_mut("blog").filter(|_blog| has_ai()) {
+            blog.secrets.push(SecretSummary {
+                secret: from(json!({"metadata":{"name":AI_SECRET,"namespace":"blog","resourceVersion":"1","labels":{AI_LABEL:"true"}},"immutable":true,"type":"Opaque"})),
+                key_count: 1,
+            });
+        }
         crowdsec(s);
         // A debug container's patch tests the pod's uid.
         for (namespace, objects) in &mut s.objects {

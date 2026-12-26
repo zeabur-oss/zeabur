@@ -168,6 +168,7 @@ pub(crate) fn changes_for(
             dockerfile,
             env,
             fresh_plan: None,
+            method: None,
         }));
     }
     let from_secret = |e: &ZeaburBuilderEnv| e.secret_name.as_deref() == Some(secret.as_str());

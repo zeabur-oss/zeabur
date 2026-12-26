@@ -4,20 +4,20 @@
 import { useQuery } from "@tanstack/react-query"
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 
-import { buildsQuery, clusterQuery, creatableQuery } from "@/api/queries"
+import { clusterQuery, creatableQuery } from "@/api/queries"
 import { SecurityProfileField } from "@/components/security-profile"
 import type { Check } from "@/components/add/check"
 import { PublicFields } from "@/components/add/create-form"
 import { FoldedFields } from "@/components/folded-fields"
 import { StartFields } from "@/components/start-fields"
 import { useTakenNames } from "@/components/add/taken"
+import { MethodField, useAiMissing } from "@/components/add/method-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { useT } from "@/i18n"
 import {
   buildProfile,
   defaultPort,
   derivedMethod,
-  offeredMethods,
   type BuildMethod,
   type BuiltService,
   type GitService,
@@ -34,7 +34,6 @@ import type { FieldProblem } from "@/model/image-service"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 import { Label } from "@zeabur-oss/design-system/components/label"
-import { Select } from "@zeabur-oss/design-system/components/select"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 
 export type BuiltForm = BuiltService & Pick<GitService, "directory" | "dockerfile">
@@ -148,6 +147,7 @@ export function useBuiltFields<F extends BuiltForm>(project: string, initial: ()
     domains: cluster?.domains ?? {},
     options: imageOptions(rightsOf(useQuery(creatableQuery(project)).data)),
     taken: useTakenNames(project),
+    ai: useAiMissing(project, choices.methoded ? form.method : "railpack"),
     typeName: (name: string) => typed("named", { name } as Partial<F>),
     chooseMethod: (method: BuildMethod | "auto") =>
       method === "auto"
@@ -230,35 +230,20 @@ export function ServiceNameField({ built, problems, check }: FieldsProps) {
   )
 }
 
-/** The methods the project's builds may use: the agent's while the cluster's agent builder is
- * ready. */
-export function useOfferedMethods(project: string, current?: BuildMethod) {
-  const builds = useQuery({ ...buildsQuery(project), enabled: !!project, refetchInterval: false })
-  return offeredMethods(builds.data?.agent?.health === "ok", current)
-}
-
-function MethodField({ built, source }: { built: BuiltFormState; source: "git" | "upload" }) {
-  const t = useT()
-  const { method, automatic, found } = built
-  const methods = useOfferedMethods(built.project, method)
-  const offered = found.dockerfile === undefined ? methods : (["auto", ...methods] as const)
+function BuiltMethod({ built, source }: { built: BuiltFormState; source: "git" | "upload" }) {
+  const { project, method, automatic, found } = built
   return (
-    <FormField
-      label={t("add.field.method")}
-      hint={
-        automatic
-          ? t(found.dockerfile ? "add.methodHint.found" : "add.methodHint.auto")
-          : t(source === "upload" ? `upload.methodHint.${method}` : `add.methodHint.${method}`)
+    <MethodField
+      project={project}
+      value={method}
+      auto={
+        found.dockerfile === undefined
+          ? undefined
+          : { chosen: automatic, dockerfile: found.dockerfile }
       }
-    >
-      <Select
-        size="sm"
-        className="w-full"
-        value={automatic ? "auto" : method}
-        onValueChange={(next) => built.chooseMethod(next as BuildMethod | "auto")}
-        items={offered.map((m) => ({ value: m, label: t(`add.method.${m}`) }))}
-      />
-    </FormField>
+      source={source === "upload" ? "upload" : "add"}
+      onChange={built.chooseMethod}
+    />
   )
 }
 
@@ -335,7 +320,7 @@ export function BuiltMore({
     <FoldedFields refused={check.tried && (inside || (!!port && !built.portUnknown))}>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         {built.found.dockerfile === undefined ? null : (
-          <MethodField built={built} source={source} />
+          <BuiltMethod built={built} source={source} />
         )}
         {built.portUnknown ? null : <BuiltPort built={built} problems={problems} check={check} />}
       </div>
@@ -469,7 +454,7 @@ export function BuiltAsked({
   if (!unread && !built.portUnknown) return null
   return (
     <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-      {unread ? <MethodField built={built} source={source} /> : null}
+      {unread ? <BuiltMethod built={built} source={source} /> : null}
       {built.portUnknown ? <BuiltPort built={built} problems={problems} check={check} /> : null}
     </div>
   )

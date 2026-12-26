@@ -29,11 +29,12 @@ zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
 zeaburctl lint --namespace shop --output json
 zeaburctl up ./site --project shop --service site
+zeaburctl ai-builder get
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --set domain=rss.example.com --set clusterIssuer=letsencrypt
 ```
 
-`ui`, `doctor`, `lint`, `up`, and `templates export` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
+`ui`, `doctor`, `lint`, `up`, `ai-builder`, and `templates export` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
 
 | Command | Result | What it changes |
 |---|---|---|
@@ -41,6 +42,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `doctor` | Checks the cluster version, components, and Zeabur Identity settings | Reads only; doesn't change settings |
 | `lint` | Lists what a namespace and the cluster are missing, and why services fail | Reads only |
 | `up` | Uploads a folder to a service created from a folder and starts a build | Updates the service's Build and pushes the folder to the registry |
+| `ai-builder` | Shows the AI builder's settings and which projects can use it | Saves or removes the settings and project keys with `--apply` |
 | `components export` | Prints manifests or Helm commands to install Zeabur Catalog components | Doesn't connect to the cluster or change anything |
 | `templates export` | Prints the objects that deploying a Zeabur Catalog template into a project writes | Reads the cluster only to check the components the template needs; changes nothing |
 | `telemetry status` | Shows whether `zeaburctl ui` sends events, and which setting decides it | Doesn't connect to the cluster or change anything |
@@ -223,6 +225,40 @@ The command then waits up to 60 seconds for the BuildRun that builds this digest
 | `--method railpack\|dockerfile` | The build method for a new service. Defaults to `railpack` |
 | `--port <port>` | The port where a new service accepts connections. Configures both the Kubernetes Service and the `PORT` environment variable. If omitted, the service doesn't accept connections |
 | `--yes` | Creates a missing service without asking. Required for that in scripts and CI |
+
+## `ai-builder`
+
+Choose the model that writes a Dockerfile for projects without one, and which projects can use it. This needs Zeabur Builder 0.4 or later.
+
+In the example, replace `MODEL` with the model's name and put the API key in the file `~/ai-builder-key`. To pipe the key in instead, use `--key-file -`. Keep the key outside the application folder so `zeaburctl up` won't upload it.
+
+```sh
+zeaburctl ai-builder get
+zeaburctl ai-builder set --provider openai --model MODEL --project blog --project shop --key-file ~/ai-builder-key
+zeaburctl ai-builder remove
+```
+
+With `set`, list every project that can use the AI builder. When you save, Zeabur OSS turns off the AI builder in every other project and deletes the keys it stored there. To turn it off in all projects, use `--no-projects`. If the AI builder signs in another way, such as with a service account, change access there, or switch to an API key with `--use-api-key` and `--key-file`.
+
+You need permission to change AI builder settings for every project.
+
+`set` and `remove` only show the changes. To save them, run the same command with `--apply`. It checks the cluster again, prints the changes and applies them right away.
+
+- The AI builder uses the new key only after every listed project has it. If saving stops before that, the previous settings stay in use. Run `get`, fix the problem or leave that project out, then try again.
+- An AI build that starts while you replace the key may fail. If it does, build again.
+- If a key can't be deleted, the command lists the project and key name and exits with code `2`.
+- If the settings were saved but the result names a project with an unused key, or one that is still on, run `set --apply` again without `--key-file`. You need the key again when you add a project, change the provider or address, or a project has no key.
+- `remove` lists the services that can't build afterward and the projects it couldn't fully check. Zeabur OSS deletes the projects' keys only after the AI builder is gone. If keys remain, run `remove --apply` again.
+
+### Take over settings kept by Helm
+
+If `get` still shows Helm as the manager after upgrading to Zeabur Builder 0.4, run `helm get manifest RELEASE -n NAMESPACE` with the release name and namespace. Remove the Helm annotations and label only after confirming the manifest no longer includes the `ClusterBuilder` named `agent` and no other tool manages it.
+
+```sh
+kubectl annotate clusterbuilder agent meta.helm.sh/release-name- meta.helm.sh/release-namespace- helm.sh/resource-policy-
+kubectl label clusterbuilder agent app.kubernetes.io/managed-by-
+zeaburctl ai-builder get
+```
 
 ## `components export`
 

@@ -908,6 +908,25 @@ impl Cluster for UserClient {
         })
     }
 
+    fn named_metadata<'a>(
+        &'a self,
+        resource: &'a ResourceRef,
+        namespace: Option<&'a str>,
+        name: &'a str,
+    ) -> Answer<'a, Vec<ObjectMeta>> {
+        bounded(self.deadline, async move {
+            names::optional_namespace(namespace)?;
+            names::name(name)?;
+            objects::selected_metadata(
+                self.kube(),
+                resource,
+                namespace,
+                &ListParams::default().fields(&format!("metadata.name={name}")),
+            )
+            .await
+        })
+    }
+
     fn list_served_metadata<'a>(
         &'a self,
         resource: &'a ResourceRef,

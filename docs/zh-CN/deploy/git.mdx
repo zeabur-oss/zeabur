@@ -45,7 +45,7 @@ GitHub 上的公开仓库，Zeabur 开源版会自行决定如何构建：有 Do
 
 - **Railpack**：由构建器识别应用使用的语言。
 - **Dockerfile**：使用仓库中的 Dockerfile。
-- **Agent**：由模型读取仓库并写出 Dockerfile。集群的 Zeabur Builder 配置好 Agent 后才会出现，见[用 Agent 构建](#用-agent-构建)。
+- **用 AI 写 Dockerfile**：AI 会读取仓库的代码，写出 Dockerfile。哪些项目可以使用由管理员决定，见[用 AI 写 Dockerfile](#用-ai-写-dockerfile)。
 
 在**更多设置**的**根目录**中指定要构建的文件夹，例如 `apps/web`。选择 Dockerfile 时，**Dockerfile** 字段中的路径相对于此根目录，留空则使用 `Dockerfile`。
 
@@ -64,7 +64,7 @@ GitHub 上的公开仓库，Zeabur 开源版会自行决定如何构建：有 Do
 
 - **环境变量**：容器运行时读取，每行一个 `KEY=value`。
 - **构建变量**：仅在构建阶段使用，例如下载私有包的令牌。变量值通过 BuildKit secret 传入，不会留在镜像中。Dockerfile 使用 `RUN --mount=type=secret,id=KEY` 读取。
-- **安全性**：Railpack 镜像以 UID 1000 运行，默认选择**严格**；Dockerfile 默认选择**兼容**。Agent 默认选择**兼容**，因为仓库可能有自己的 Dockerfile，Agent 会直接用它构建。上传的文件夹或 ZIP 文件没有 Dockerfile 时，默认选择**严格**：模型写的 Dockerfile 如果让镜像以 root 运行，Zeabur Builder 不会采用。创建前仍可切换。使用 Dockerfile 构建并选择严格模式时，需要用数字 UID 指定非 root 用户，例如 `USER 1000`。
+- **安全性**：Railpack 镜像以 UID 1000 运行，默认选择**严格**；Dockerfile 默认选择**兼容**。用 AI 写 Dockerfile 时默认选择**兼容**，因为仓库可能有自己的 Dockerfile，这时会直接用它构建。上传的文件夹或 ZIP 文件没有 Dockerfile 时，默认选择**严格**：AI 写的 Dockerfile 如果让镜像以 root 运行，Zeabur Builder 不会采用。创建前仍可切换。使用 Dockerfile 构建并选择严格模式时，需要用数字 UID 指定非 root 用户，例如 `USER 1000`。
 
 </Step>
 <Step>
@@ -133,17 +133,35 @@ Zeabur Builder 每分钟检查一次分支。有新提交时，Builder 会构建
 
 要修改构建文件夹、Dockerfile 或构建变量，在服务的**设置** → **来源与版本**下，点击**构建选项**所在行的**编辑**。在侧边面板修改后检查并应用，下次构建时生效。
 
-## 用 Agent 构建
+## 用 AI 写 Dockerfile
 
-仓库没有 Dockerfile、Railpack 也无法构建时，改用 **Agent**。第一次构建会请模型读取仓库、写出 Dockerfile，再用它构建。Zeabur Builder 会保存这份 Dockerfile，之后的构建直接沿用，不再调用模型。仓库本身有 Dockerfile 时，构建会直接使用它，也不调用模型。
+仓库没有 Dockerfile、Railpack 也无法构建时，选择**用 AI 写 Dockerfile**。第一次构建会把仓库的代码发给模型服务商，写出 Dockerfile 再用它构建。Zeabur Builder 会保存这份 Dockerfile，之后的构建直接沿用，不再使用模型。仓库本身有 Dockerfile 时，构建会直接使用它，不会发出代码。
 
-集群管理员在 Zeabur Builder 配置好 Agent（用哪个模型、构建如何登录模型）后，**构建方式**中才会出现 **Agent**。每个项目也需要这份登录信息，例如 Agent 配置中指定、存放模型密钥的 Secret。缺少时构建会停止，**部署记录**会说明缺少什么。配置方法见 [Zeabur Builder 文档](https://oss.zeabur.com/docs/builder/)。
+### 让项目使用 AI
 
-每次构建的详细信息中，**Agent 规划**显示那次规划的结果：Dockerfile 是否由模型写出、找到的语言和端口、应用程序读取的变量，以及用掉的模型 token。Zeabur OSS 只显示 token 数，不换算费用，费用请按模型提供商的价格计算。模型没有写出 Dockerfile 时，这里会说明原因和需要修改的内容，例如根目录。
+需要修改所有项目 AI 设置的权限，以及 Zeabur Builder 0.4 或更高版本。
 
-想让每次构建都请模型重写 Dockerfile，例如应用程序的目录结构变了，就开启**每次构建都重新规划**，然后检查并应用。开启后每次构建都会用到 token；关闭则沿用已保存的 Dockerfile。
+1. 进入**集群** → **设置**，在**用 AI 写 Dockerfile** 下点击**设置 AI**。为服务选择构建方式时，如果项目还不能使用 AI，那里的**设置 AI** 会打开同一份表单。
+2. 选择**服务商**，粘贴 **API 密钥**，填写**模型**名称。字段旁的链接会打开服务商创建密钥和查询模型名称的页面。
+3. 勾选**可以使用的项目**。每个勾选的项目都会用机密变量保存一份密钥，项目的开发者会用到密钥的额度，也能读到密钥，所以建议另外创建一个并设置花费上限。
+4. 通过代理服务器或网关连接时，展开**高级**填写 **API 地址**。
+5. 点击**检查变更**，再点击**保存变更**。这时不会检查密钥，第一次用 AI 构建时才会知道能不能用。
 
-要让现有服务改用 Agent，在服务**设置**的**来源与版本**下，点击**来源**所在行的**修改仓库**。在侧边面板的**构建方式**中选择 **Agent**，然后检查并应用。
+要更换模型或调整项目，点击**编辑**。加入项目、更换服务商或地址时要再填一次密钥，因为 Zeabur 开源版没有另外保存。取消勾选项目会删除那里的密钥，已经写好的 Dockerfile 继续使用。只要有一个项目无法保存新的密钥，就会继续使用原来的设置，表单会列出是哪个项目以及原因。
+
+服务商拒绝密钥时，设置和失败的构建都会说明。点击**更换密钥**填写新的密钥。
+
+要移除设置和所有项目里的密钥，在那一行的菜单中选择**移除 AI 设置**。确认页面会列出哪些服务要改用其他构建方式或重新设置 AI，才能再更新。正在运行的服务不受影响。
+
+要在终端操作，使用 [`zeaburctl ai-builder`](../reference/zeaburctl.mdx#ai-builder)。不用 API 密钥登录，或要用 `kubectl` 设置时，见 [Zeabur Builder 文档](https://oss.zeabur.com/docs/builder/)。
+
+### 用 AI 构建服务
+
+创建服务时，在**构建方式**中选择**用 AI 写 Dockerfile**。Railpack 无法判断如何构建而失败时，失败的构建也有同名的按钮，确认之后才会发出代码。要让现有服务改用 AI，在服务**设置**的**来源与版本**下，点击**来源**所在行的**修改仓库**，选好构建方式后检查并应用。
+
+每次构建的详细信息中，**Dockerfile 与分析结果** 显示 Dockerfile 是否由 AI 写出、找到的语言和端口、应用程序读取的变量，以及用掉的模型 token。Zeabur 开源版只显示 token 数，不换算费用，费用请按服务商的价格计算。AI 没有写出 Dockerfile 时，这里会说明原因和需要修改的内容，例如根目录。
+
+想让每次构建都重写 Dockerfile，例如应用程序的目录结构变了，就开启**每次构建都重新规划**，然后检查并应用。开启后每次构建都会用到 token；关闭则沿用已保存的 Dockerfile。
 
 ## 用 kubectl 完成相同操作
 

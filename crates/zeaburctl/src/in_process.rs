@@ -23,6 +23,7 @@ const MAX_BODY: usize = 64 * 1024 * 1024;
 #[derive(Debug, Clone)]
 pub(crate) struct InProcess {
     router: Router,
+    language: Option<zeabur_api::page::Lang>,
 }
 
 impl InProcess {
@@ -51,7 +52,15 @@ impl InProcess {
 
     /// `router` as the API; tests pass one over an in-memory cluster.
     pub(crate) const fn new(router: Router) -> Self {
-        Self { router }
+        Self {
+            router,
+            language: None,
+        }
+    }
+
+    pub(crate) const fn with_language(mut self, language: zeabur_api::page::Lang) -> Self {
+        self.language = Some(language);
+        self
     }
 
     /// `GET` `path_and_query`: the answer as `T`, or the problem the API answered with.
@@ -105,6 +114,9 @@ impl InProcess {
         body: Body,
     ) -> Result<T, Box<Problem>> {
         let mut request = Request::builder().method(method).uri(path_and_query);
+        if let Some(language) = self.language {
+            request = request.header("accept-language", language.code());
+        }
         if let Some((content_type, length)) = content {
             request = request
                 .header("content-type", content_type)

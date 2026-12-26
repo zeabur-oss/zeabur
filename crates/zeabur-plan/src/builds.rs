@@ -18,11 +18,11 @@
 //!   `keel.sh/pollSchedule`, hourly or once a day or week. Turning it off removes the annotations
 //!   and leaves the target: Keel ignores images no workload opts in for, and another service may
 //!   still use it.
-//! - **Build options** set the `Build`'s directory and Dockerfile, and edit `spec.env`. Zeabur
-//!   Builder passes each variable to the build as a `BuildKit` secret, never as a build argument,
-//!   so a value does not stay in the image. A value from a Secret names the Secret and the key. For
-//!   the `agent` builder, `builder.zeabur.com/plan: fresh` has every run ask the model for a new
-//!   Dockerfile; without it a run builds the one an earlier run saved.
+//! - **Build options** set the `Build`'s builder, directory and Dockerfile, and edit `spec.env`.
+//!   Zeabur Builder passes each variable to the build as a `BuildKit` secret, never as a build
+//!   argument, so a value does not stay in the image. A value from a Secret names the Secret and
+//!   the key. For the `agent` builder, `builder.zeabur.com/plan: fresh` has every run ask the model
+//!   for a new Dockerfile; without it a run builds the one an earlier run saved.
 //!
 //! [builder]: https://github.com/zeabur-oss/builder
 //! [keel]: https://keel.sh/docs/#policies
@@ -40,7 +40,7 @@ use zeabur_model::{
 };
 pub use zeabur_model::{KEEL_FORCE, KEEL_POLICY};
 
-use crate::change::{BuildOptionsChange, Target, Update};
+use crate::change::{BuildMethod, BuildOptionsChange, Target, Update};
 use crate::checks::ResourceRef;
 use crate::json::{add, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
@@ -427,6 +427,7 @@ impl Planner<'_> {
             && change.dockerfile.is_none()
             && change.env.is_empty()
             && change.fresh_plan.is_none()
+            && change.method.is_none()
         {
             return Err(error(
                 ErrorKind::BadRequest,
@@ -480,6 +481,9 @@ impl Planner<'_> {
         if let Some(fresh) = change.fresh_plan {
             self.fresh_plan(index, fresh)?;
         }
+        if let Some(method) = change.method {
+            self.build_method(index, method)?;
+        }
         if self.typed_build(index)?.spec.env.len() > MAX_ENV {
             return Err(error(
                 ErrorKind::BadRequest,
@@ -513,6 +517,21 @@ impl Planner<'_> {
             (Some(before), false) => vec![test(&path, json!(before)), remove(&path)],
         };
         self.patch(index, operations)
+    }
+
+    fn build_method(&mut self, index: usize, method: BuildMethod) -> Result<(), PlanError> {
+        let before = self.typed_build(index)?.spec.builder_ref;
+        if before == method.builder_ref() {
+            return Ok(());
+        }
+        let path = "/spec/builderRef";
+        self.patch(
+            index,
+            vec![
+                test(path, json!(before)),
+                replace(path, json!(method.builder_ref())),
+            ],
+        )
     }
 
     /// Sets `spec.source.<field>` to `value`, or removes it when `value` is empty.

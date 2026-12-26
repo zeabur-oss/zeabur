@@ -98,8 +98,11 @@ const fetchSummary: Summary = (t, _phase, run, build) => {
   return branch ? t("builds.summary.branch", branch, sha) : t("builds.summary.commit", sha)
 }
 
+const stoppedSummary = (plan: NonNullable<BuildRun["plan"]>) =>
+  plan.keyRefused ? "builds.summary.keyRefused" : "builds.summary.noApp"
+
 const planSummary: Summary = (t, phase, run) => {
-  if (run.plan?.stopped) return t("builds.summary.noApp")
+  if (run.plan?.stopped) return t(stoppedSummary(run.plan))
   const language = `${run.plan?.language ?? ""} ${run.plan?.version ?? ""}`.trim()
   if (language) return t("builds.summary.language", language)
   return phase.state === "waiting" ? t("builds.summary.planWaits") : ""

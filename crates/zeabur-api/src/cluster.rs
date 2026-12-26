@@ -54,6 +54,7 @@
 //! one (see `zeabur_kube`'s cluster-wide reads).
 
 pub mod admin_asks;
+pub mod ai_builder;
 pub mod backup_download;
 pub mod backup_projects;
 pub mod backups;

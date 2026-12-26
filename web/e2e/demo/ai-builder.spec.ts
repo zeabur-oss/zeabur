@@ -1,0 +1,192 @@
+import type { Page } from "@playwright/test"
+
+import type { AiBuilderApplied, AiBuilderApply, AiBuilderSettings } from "../../src/api/zeabur.ts"
+import { expect, test } from "../fixtures"
+import { refusePath } from "./refuse"
+
+const KEY = "placeholder-key"
+const group = (page: Page) => page.getByRole("region", { name: "Write Dockerfiles with AI" })
+const settings = async (page: Page) =>
+  (await (await page.request.get("/api/v1/cluster/ai-builder")).json()) as AiBuilderSettings
+const projectsOn = async (page: Page) =>
+  (await settings(page)).projects.filter((p) => p.state === "on").map((p) => p.project)
+
+test.describe("without settings", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_AI: "none", ZEABUR_DEMO_BUILD_PLAN_FAILED: "1" } })
+
+  test("the first setup saves the key only in the checked project", async ({ page }) => {
+    await page.goto("/cluster/settings")
+    await group(page).getByRole("button", { name: "Set up AI" }).click()
+    const form = page.getByRole("dialog", { name: "Set up AI" })
+    const review = form.getByRole("button", { name: "Review changes" })
+    await form.getByRole("textbox", { name: "Model" }).fill("claude-sonnet-5-5")
+    await form.getByRole("checkbox", { name: "blog" }).check()
+    await expect(review).toBeDisabled()
+    await form.getByLabel("API key").fill(KEY)
+    await review.click()
+    await expect(form).toContainText("blog can use AI.")
+    await form.getByText("YAML", { exact: true }).click()
+    await expect(form).not.toContainText(KEY)
+    await form.getByRole("button", { name: "Save changes" }).click()
+    await expect(form).toBeHidden()
+    await expect(group(page)).toContainText("claude-sonnet-5-5, 1 project can use it")
+    expect(await projectsOn(page)).toEqual(["blog"])
+  })
+
+  test("a build Railpack can't plan leads to the setup, then to AI after a confirmation", async ({
+    page,
+  }) => {
+    await page.goto("/projects/blog/services/Deployment/docs?tab=deployments")
+    const why = page.getByRole("tabpanel", { name: "Deployments" })
+    await expect(why).toContainText("Let blog use AI to write a Dockerfile")
+    await why.getByRole("button", { name: "Set up AI" }).click()
+    const form = page.getByRole("dialog", { name: "Set up AI" })
+    await expect(form.getByRole("checkbox", { name: "blog" })).toBeChecked()
+    await form.getByLabel("API key").fill(KEY)
+    await form.getByRole("textbox", { name: "Model" }).fill("claude-sonnet-5-5")
+    await form.getByRole("button", { name: "Review changes" }).click()
+    await form.getByRole("button", { name: "Save changes" }).click()
+
+    await why.getByRole("button", { name: "Write a Dockerfile with AI" }).click()
+    const ask = page.getByRole("dialog", { name: "Let AI write the Dockerfile for docs" })
+    await expect(ask).toContainText("Anthropic reads the code of docs")
+    await ask.getByRole("button", { name: "Build with AI" }).click()
+    await expect(ask).toBeHidden()
+    await expect(page.getByRole("tabpanel")).toContainText("Dockerfile written by AI")
+  })
+})
+
+test.describe("opened from a service's source", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_AI: "none", ZEABUR_DEMO_KEEL: "1" } })
+
+  test("Enter in the settings doesn't send the form behind them", async ({ page }) => {
+    await page.goto("/projects/blog/services/Deployment/web?tab=settings")
+    await page.getByRole("button", { name: "Upload a folder" }).click()
+    const source = page.getByRole("dialog", { name: "Upload a folder" })
+    await source.getByRole("combobox", { name: "Build with" }).click()
+    await page.getByRole("option", { name: "Write a Dockerfile with AI" }).click()
+    await source.getByRole("button", { name: "Set up AI" }).click()
+    const form = page.getByRole("dialog", { name: "Set up AI" })
+    await form.getByLabel("API key").fill(KEY)
+    await form.getByRole("textbox", { name: "Model" }).fill("claude-sonnet-5-5")
+    await form.getByRole("textbox", { name: "Model" }).press("Enter")
+    await form.getByRole("button", { name: "Save changes" }).click()
+    await expect(form).toBeHidden()
+    await expect(source).toContainText("The code goes to")
+    await expect(source).not.toContainText("Choose an archive")
+  })
+})
+
+test("a project that refuses the key keeps the settings from before, and the typed key", async ({
+  page,
+}) => {
+  let asked: AiBuilderApply["request"] | undefined
+  await page.route("**/api/v1/cluster/ai-builder/apply", async (route) => {
+    asked = (route.request().postDataJSON() as AiBuilderApply).request
+    const before = await settings(page)
+    const applied: AiBuilderApplied = {
+      builderProblem: "stagingFailed",
+      projects: before.projects.map(({ project, state }) => ({
+        project,
+        state,
+        unusedKey: false,
+        leftoverKeys: [],
+        problem: project === "shop" ? "forbidden" : undefined,
+      })),
+    }
+    await route.fulfill({ json: applied })
+  })
+  await page.goto("/cluster/settings")
+  await group(page).getByRole("button", { name: "Edit: Anthropic" }).click()
+  const form = page.getByRole("dialog", { name: "Edit AI settings" })
+  await form.getByRole("checkbox", { name: "shop" }).check()
+  await expect(form).toContainText("Enter it again to add shop")
+  await form.getByLabel("API key").fill(KEY)
+  await form.getByRole("button", { name: "Review changes" }).click()
+  await form.getByRole("button", { name: "Save changes" }).click()
+
+  await expect(form.getByRole("alert")).toContainText("The settings from before stay in use.")
+  await expect(form.getByRole("alert")).toContainText("shop: You don't have permission")
+  await expect(form.getByLabel("API key")).toHaveValue(KEY)
+  await expect(form.getByRole("button", { name: "Try again" })).toBeEnabled()
+  expect(asked).toMatchObject({ key: KEY, projects: ["blog", "shop"] })
+})
+
+test.describe("with a service built with AI", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_BUILD_AGENT: "1" } })
+
+  test("removal names the services that can't be updated, then deletes the settings", async ({
+    page,
+  }) => {
+    await page.goto("/cluster/settings")
+    await group(page).getByRole("button", { name: "More" }).click()
+    await page.getByRole("menuitem", { name: "Remove AI settings" }).click()
+    const dialog = page.getByRole("dialog", { name: "Remove AI settings" })
+    await expect(dialog.getByRole("region", { name: "Affected" })).toContainText("docs")
+    await dialog.getByRole("button", { name: "Remove AI settings" }).click()
+    await expect(dialog).toBeHidden()
+    await expect(group(page)).toContainText("AI isn't set up yet")
+    expect((await settings(page)).exists).toBe(false)
+  })
+})
+
+test.describe("with a refused key", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_BUILD_AGENT: "refused" } })
+
+  test("the failed build leads to another key", async ({ page }) => {
+    await page.goto("/projects/blog/services/Deployment/docs?tab=deployments")
+    const panel = page.getByRole("tabpanel", { name: "Deployments" })
+    await expect(panel).toContainText("Anthropic refused the key of blog")
+    await expect(panel).not.toContainText("Dockerfile and analysis")
+    await panel.getByRole("button", { name: "Replace the key" }).click()
+    const form = page.getByRole("dialog", { name: "Replace the key" })
+    await form.getByLabel("API key").fill(KEY)
+    await form.getByRole("button", { name: "Review changes" }).click()
+    await expect(form).toContainText("New key for blog.")
+    await form.getByRole("button", { name: "Save changes" }).click()
+    await expect(form).toBeHidden()
+  })
+})
+
+test.describe("a developer of blog", () => {
+  test.use({
+    demoEnv: { ZEABUR_DEMO_KEEL: "1", ZEABUR_DEMO_AI: "none", ZEABUR_DEMO_MEMBER: "blog" },
+  })
+
+  test("reads whom to ask, and can't deploy with AI until then", async ({ page }) => {
+    await page.goto("/projects/blog/create/git")
+    await page.getByRole("button", { name: "More settings" }).click()
+    await page.getByRole("combobox", { name: "Build with" }).click()
+    await page.getByRole("option", { name: "Write a Dockerfile with AI" }).click()
+    const main = page.getByRole("main")
+    await expect(main).toContainText("blog can't use AI yet. An administrator can turn it on.")
+    await expect(main.getByRole("button", { name: "Set up AI" })).toHaveCount(0)
+    await expect(main.getByRole("button", { name: "Deploy", exact: true })).toBeDisabled()
+    // Closed, the settings no longer say why.
+    await page.getByRole("button", { name: "More settings" }).click()
+    await expect(main.getByText("blog can't use AI yet.").filter({ visible: true })).toHaveCount(1)
+  })
+})
+
+test("a sign-in from YAML says how to change the provider", async ({ page }) => {
+  await page.route("**/api/v1/cluster/ai-builder", async (route) => {
+    const response = await route.fetch()
+    const json = (await response.json()) as AiBuilderSettings
+    if (json.agent) json.agent.credential = { type: "serviceAccount", name: "builder" }
+    await route.fulfill({ response, json })
+  })
+  await page.goto("/cluster/settings")
+  await group(page).getByRole("button", { name: "Edit" }).click()
+  const form = page.getByRole("dialog", { name: "Edit AI settings" })
+  await expect(form.getByRole("combobox", { name: "Provider" })).toBeDisabled()
+  await expect(form).toContainText("Choose “Use an API key” to change it.")
+  await form.getByRole("button", { name: "Use an API key" }).click()
+  await expect(form.getByRole("combobox", { name: "Provider" })).toBeEnabled()
+})
+
+test("who can't read the settings is told whom to ask", async ({ page }) => {
+  await refusePath(page, "cluster/ai-builder")
+  await page.goto("/cluster/settings")
+  await expect(group(page)).toContainText("You don't have permission to view this setting.")
+  await expect(group(page).getByRole("button")).toHaveCount(0)
+})

@@ -201,7 +201,9 @@ fn is_project(namespace: &Namespace) -> bool {
 }
 
 /// Every namespace, read as the person.
-async fn namespaces(cluster: &dyn zeabur_kube::Cluster) -> Result<Vec<Namespace>, ApiError> {
+pub(super) async fn namespaces(
+    cluster: &dyn zeabur_kube::Cluster,
+) -> Result<Vec<Namespace>, ApiError> {
     cluster.namespaces().await.map_err(|e| {
         read_problem(
             e,
@@ -211,13 +213,21 @@ async fn namespaces(cluster: &dyn zeabur_kube::Cluster) -> Result<Vec<Namespace>
     })
 }
 
+pub(super) fn live_project(n: &Namespace) -> bool {
+    n.metadata.deletion_timestamp.is_none()
+        && is_project(n)
+        && n.metadata
+            .name
+            .as_deref()
+            .is_some_and(|name| !is_system_namespace(name))
+}
+
 /// The adopted projects of `namespaces` with when each was created, by name.
-fn live_projects(namespaces: Vec<Namespace>) -> Vec<(String, Option<Timestamp>)> {
+pub(super) fn live_projects(namespaces: Vec<Namespace>) -> Vec<(String, Option<Timestamp>)> {
     let mut projects: Vec<_> = namespaces
         .into_iter()
-        .filter(|n| n.metadata.deletion_timestamp.is_none() && is_project(n))
+        .filter(live_project)
         .filter_map(|n| Some((n.metadata.name?, n.metadata.creation_timestamp.map(|t| t.0))))
-        .filter(|(name, _)| !is_system_namespace(name))
         .collect();
     projects.sort();
     projects

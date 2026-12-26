@@ -94,6 +94,106 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/ai-builder:
+    get:
+      tags:
+      - cluster
+      operationId: getAiBuilder
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBuilderSettings"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/ai-builder/apply:
+    post:
+      tags:
+      - cluster
+      operationId: applyAiBuilder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiBuilderApply"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBuilderApplied"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/ai-builder/plan:
+    post:
+      tags:
+      - cluster
+      operationId: planAiBuilder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiBuilderRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBuilderPlan"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/alerts:
     get:
       tags:
@@ -2399,6 +2499,34 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectDocument"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/ai-builder":
+    get:
+      tags:
+      - projects
+      operationId: getProjectAiBuilder
+      parameters:
+      - name: project
+        in: path
+        description: The project name
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectAiBuilder"
         "403":
           content:
             application/problem+json:
@@ -8203,6 +8331,282 @@ components:
             enum:
             - serviceAccount
       description: What a project needs for the `agent` builder's runs to sign in to the model.
+    AiBuilderApplied:
+      type: object
+      description: The builder result and any project keys left to clean up.
+      required:
+      - projects
+      properties:
+        builderProblem:
+          oneOf:
+          - $ref: "#/components/schemas/AiIssue"
+            description: Absent when the settings were saved, even if cleanup needs another try.
+          - type: "null"
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiProjectResult"
+          description: The projects in this request.
+    AiBuilderApply:
+      type: object
+      description: The reviewed input and its plan ID.
+      required:
+      - request
+      - planId
+      properties:
+        planId:
+          type: string
+          description: The reviewed plan ID.
+        request:
+          $ref: "#/components/schemas/AiBuilderRequest"
+          description: Send the original request again.
+      additionalProperties: false
+    AiBuilderPlan:
+      type: object
+      description: The changes for review, without credentials.
+      required:
+      - id
+      - writes
+      - projects
+      - services
+      - unreadProjects
+      properties:
+        id:
+          type: string
+          description: Digest of the review, project identities and object versions.
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiProjectChange"
+          description: The projects in this request.
+        services:
+          type: object
+          description: Services affected by removal, by project.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+            uniqueItems: true
+          propertyNames:
+            type: string
+        unreadProjects:
+          type: array
+          items:
+            type: string
+          description: Projects whose affected services could not be checked.
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: Writes in order.
+    AiBuilderRequest:
+      oneOf:
+      - type: object
+        description: Save the settings.
+        required:
+        - provider
+        - model
+        - projects
+        - op
+        properties:
+          baseUrl:
+            type:
+            - string
+            - "null"
+            description: Custom API address.
+            maxLength: 2048
+          key:
+            type:
+            - string
+            - "null"
+            description: Supplied again at apply. Never returned by the server.
+            writeOnly: true
+          model:
+            type: string
+            description: Model name.
+          op:
+            type: string
+            enum:
+            - set
+          projects:
+            type: array
+            items:
+              type: string
+            description: All wanted projects, even when empty.
+            uniqueItems: true
+          provider:
+            type: string
+            description: Provider name.
+          useApiKey:
+            type: boolean
+            description: Replace federation or a custom credential reference.
+      - type: object
+        description: Remove the builder and its project credentials.
+        required:
+        - op
+        properties:
+          op:
+            type: string
+            enum:
+            - remove
+      description: The full selection, or removal of the cluster settings.
+    AiBuilderSettings:
+      type: object
+      description: What the caller can see and change.
+      required:
+      - canChange
+      - canRemove
+      - projects
+      properties:
+        agent:
+          oneOf:
+          - $ref: "#/components/schemas/AgentBuilder"
+            description: The model, required credential reference and controller conditions.
+          - type: "null"
+        baseUrl:
+          type:
+          - string
+          - "null"
+          description: The optional model API address.
+        canChange:
+          type: boolean
+          description: May create or patch the builder.
+        canRemove:
+          type: boolean
+          description: May remove the builder.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: Why the settings could not be read.
+          - type: "null"
+        exists:
+          type:
+          - boolean
+          - "null"
+          description: Whether agent exists, absent when unreadable.
+        installed:
+          type:
+          - boolean
+          - "null"
+          description: Whether the Builder API is served.
+        managedBy:
+          oneOf:
+          - $ref: "#/components/schemas/Tool"
+            description: The tool that owns these settings.
+          - type: "null"
+        projects:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiProject"
+          description: The projects in this request.
+        signIn:
+          type:
+          - string
+          - "null"
+          description: The authentication method.
+    AiChange:
+      type: string
+      description: What to do in a project.
+      enum:
+      - enable
+      - replace
+      - disable
+      - cleanUp
+      - keepOn
+      - keepOff
+      - unknown
+    AiIssue:
+      type: string
+      description: Why one change could not be confirmed.
+      enum:
+      - cantRead
+      - forbidden
+      - changed
+      - invalidSettings
+      - stagingFailed
+      - removing
+      - removalPending
+      - writeFailed
+      - unknown
+    AiProject:
+      type: object
+      description: One project.
+      required:
+      - origin
+      - project
+      - state
+      properties:
+        origin:
+          $ref: "#/components/schemas/ObjectReference"
+          description: The project namespace.
+        project:
+          type: string
+          description: The project name.
+        refusedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: >-
+            When a build here last had the current key refused, absent once one was
+            accepted.
+        state:
+          $ref: "#/components/schemas/AiState"
+          description: Availability in this project.
+    AiProjectChange:
+      type: object
+      description: One project's part of a review.
+      required:
+      - project
+      - change
+      properties:
+        change:
+          $ref: "#/components/schemas/AiChange"
+          description: The intended change.
+        problem:
+          oneOf:
+          - $ref: "#/components/schemas/AiIssue"
+            description: Why the change failed.
+          - type: "null"
+        project:
+          type: string
+          description: The project name.
+    AiProjectResult:
+      type: object
+      description: What is known after the save.
+      required:
+      - project
+      - state
+      - unusedKey
+      - leftoverKeys
+      properties:
+        leftoverKeys:
+          type: array
+          items:
+            type: string
+          description: Names of Secrets that could not be deleted.
+        problem:
+          oneOf:
+          - $ref: "#/components/schemas/AiIssue"
+            description: Why the change failed.
+          - type: "null"
+        project:
+          type: string
+          description: The project name.
+        state:
+          $ref: "#/components/schemas/AiState"
+          description: Availability after the writes.
+        unusedKey:
+          type: boolean
+          description: A key the builder does not use remains.
+    AiState:
+      type: string
+      description: Availability before a build.
+      enum:
+      - "on"
+      - "off"
+      - unknown
+      - notSetUp
     AlertCount:
       type: object
       description: How many different alerts, and how serious the worst is.
@@ -9789,6 +10193,11 @@ components:
             For the `agent` method: `true` has every run ask the model for a new Dockerfile
             instead of building the one it saved (the `builder.zeabur.com/plan: fresh` annotation),
             `false` goes back to the saved one.
+        method:
+          oneOf:
+          - $ref: "#/components/schemas/BuildMethod"
+            description: How it builds, `spec.builderRef`. The source and its credentials stay.
+          - type: "null"
     BuildOptionsForm:
       type: object
       description: What the options form holds.
@@ -20173,6 +20582,12 @@ components:
               The ConfigMap a change is kept in; absent where Zeabur keeps no settings (on a
               person's computer).
           - type: "null"
+    MissingCredential:
+      type: string
+      description: What the builder needs in a project.
+      enum:
+      - secret
+      - serviceAccount
     Mount:
       type: object
       description: One volume mount of a container.
@@ -22382,6 +22797,10 @@ components:
           description: Input tokens over every model call.
           default: 0
           minimum: 0
+        keyRefused:
+          type: boolean
+          description: The model's API refused the key.
+          default: false
         language:
           type:
           - string
@@ -24329,6 +24748,24 @@ components:
           - $ref: "#/components/schemas/AccountRole"
             description: Your role; absent when your rights there could not be read.
           - type: "null"
+    ProjectAiBuilder:
+      type: object
+      description: The AI builder in one project.
+      required:
+      - state
+      - canEnable
+      properties:
+        canEnable:
+          type: boolean
+          description: May configure the builder and write this credential.
+        missing:
+          oneOf:
+          - $ref: "#/components/schemas/MissingCredential"
+            description: What this project lacks when the builder is off.
+          - type: "null"
+        state:
+          $ref: "#/components/schemas/AiState"
+          description: Availability in this project.
     ProjectAttacks:
       type: object
       description: The attacks of the last 7 days on a project's hosts.
