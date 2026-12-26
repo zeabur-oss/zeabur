@@ -20,6 +20,7 @@ import { chosenClass, classNamed, lacksClass, type ProjectStorage } from "@/mode
 import {
   changesOf,
   claimNameOf,
+  freeName,
   nameOf,
   type VolumeProblem,
   type VolumeRow,
@@ -68,14 +69,23 @@ function useTypedDisk(storage: ProjectStorage | undefined, container?: string) {
   return { row, unlimited, grows: picked?.allowExpansion, set, setSize }
 }
 
+const isUntyped = (row: VolumeRow) => row.mountPath.trim() === ""
+
+/** The disk with a volume name that the service has free, until the person types one. */
+function namedDisk(service: Service, row: VolumeRow): VolumeRow {
+  if (isUntyped(row) || row.name !== null) return row
+  const taken = new Set(service.containers.flatMap((c) => c.mounts.map((m) => m.name)))
+  return { ...row, name: freeName(row.mountPath, taken) }
+}
+
 /** The disk as typed, what is wrong with it, and its deploy. */
 function useNewDisk({ project, service, storage, containers, problemOf, onClose }: NewDiskProps) {
   const t = useT()
   const typed = useTypedDisk(storage, containers?.[0]?.name)
-  const { row } = typed
+  const row = namedDisk(service, typed.row)
   const [tried, setTried] = useState(false)
   const { deploy, ...deployment } = useDeploy(project, onClose)
-  const blank = row.mountPath.trim() === ""
+  const blank = isUntyped(row)
   const noClass = lacksClass(storage, row.storageClass) ? "noClass" : undefined
   const wrong = blank ? "badPath" : (problemOf(row) ?? noClass)
   const problem = (blank || wrong === noClass) && !tried ? undefined : wrong
@@ -86,7 +96,7 @@ function useNewDisk({ project, service, storage, containers, problemOf, onClose 
     void deploy({ title: t("disk.add"), changes: changesOf([row], workload) })
   }
   const errors = useProblems(problem)
-  return { ...typed, problem, errors, add, ...deployment }
+  return { ...typed, row, problem, errors, add, ...deployment }
 }
 
 export function NewDiskDrawer(props: NewDiskProps) {
@@ -130,7 +140,7 @@ export function NewDiskDrawer(props: NewDiskProps) {
           </FormField>
         )}
         <Effects project={project} service={service} row={row} unlimited={unlimited} />
-        <Advanced refused={problem === "noClass"}>
+        <Advanced refused={problem === "noClass" || problem === "nameTaken"}>
           <Details
             row={row}
             storage={storage}

@@ -40,6 +40,24 @@ test("a removed variable comes back with Undo, and Discard drops every edit", as
   )
 })
 
+test("an open quote keeps the text until it is closed", async ({ page }) => {
+  const panel = await open(page, "web")
+  await panel.getByText(".env", { exact: true }).click()
+  const text = panel.getByRole("textbox", { name: "Variables as .env" })
+  const unfinished = 'NODE_ENV="staging\nPORT=3000'
+  await text.fill(unfinished)
+  const list = panel.getByText("List", { exact: true })
+  for (const button of [list, panel.getByRole("button", { name: "Add variable" })]) {
+    await button.click()
+    await expect(text).toHaveValue(unfinished)
+    await expect(text).toBeFocused()
+    await expect(page.getByText("Line 1 is not NAME=value.")).toBeVisible()
+  }
+  await text.fill('NODE_ENV="staging"\nPORT=3000')
+  await list.click()
+  await expect(panel.getByRole("listitem").filter({ hasText: "PORT" })).toContainText("3000")
+})
+
 test("a secret's values show in the list and as .env only once they are asked for", async ({
   page,
 }) => {

@@ -1548,7 +1548,7 @@ export const zhCN: Messages = {
   "storage.problem.badSize": "输入容量，例如 1 GiB。",
   "storage.problem.shrinks": "只能扩容，不能缩小。",
   "storage.problem.badName": "只能用小写字母、数字和 -。",
-  "storage.problem.nameTaken": "另一个新磁盘已使用这个名称。",
+  "storage.problem.nameTaken": "卷名重复了，请换个名称。",
   "storage.problem.badClaimName": "只能用小写字母、数字、- 和 .，最多 253 个字符。",
   "storage.problem.noClass": "选择一个，否则磁盘会一直等待创建。",
   "storage.class": "存储类",
@@ -4190,6 +4190,10 @@ export const zhCN: Messages = {
   "connect.note.url": (secret, url, password) =>
     `密码保留在机密变量 ${secret} 中。服务启动时，${url} 会从 ${password} 代入密码。`,
   "connect.taken": (name, service) => `${service} 已有 ${name}。`,
+  "connect.override": (service, name, kind, source) =>
+    `${name} 来自${kind} ${source}。关联后，${service} 会使用新值。`,
+  "connect.unknown": (service, kind, source) =>
+    `无法读取${kind} ${source} 的变量名，不确定 ${service} 导入了哪些变量。`,
   "connect.disconnect": "取消关联",
   "connect.actionsFor": (name) => `${name} 的操作`,
   "connect.disconnectTitle": (service, database) => `取消 ${service} 与 ${database} 的关联`,

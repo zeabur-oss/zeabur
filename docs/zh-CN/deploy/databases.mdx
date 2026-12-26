@@ -68,7 +68,9 @@ Dragonfly 的许可证为 `Apache-2.0 AND BUSL-1.1`。选用前阅读表单显�
 | MySQL、MariaDB | `DATABASE_URL` | 密码变量 `MYSQLPASSWORD`。 |
 | Dragonfly | `REDIS_URL` | 密码变量 `REDIS_PASSWORD`。 |
 
-密码保存在机密变量中，服务通过引用读取。已有同名变量时，表单会提示冲突，或建议在变量名称前加上数据库名称。确认名称符合应用的配置。
+密码保存在机密变量中。推荐名称会避开服务已有的变量名，包括加上前缀后导入的名称。如果手动输入了已导入的名称，表单会显示来源，关联后服务会使用新值。若无法读取导入的变量名，请先在来源中核对。
+
+给连接地址改名后，只要新地址或其他变量仍通过 `$(MYSQLPASSWORD)` 读取密码，`MYSQLPASSWORD` 就会保留。
 
 </Step>
 <Step>

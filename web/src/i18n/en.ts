@@ -1701,7 +1701,7 @@ export const en = {
   "storage.problem.badSize": "Enter a size such as 1 GiB.",
   "storage.problem.shrinks": "A disk can grow but never shrink.",
   "storage.problem.badName": "Use lowercase letters, digits and -.",
-  "storage.problem.nameTaken": "Another new disk has this name.",
+  "storage.problem.nameTaken": "This volume name is already in use. Choose another name.",
   "storage.problem.badClaimName": "Use lowercase letters, digits, - and ., at most 253 characters.",
   "storage.problem.noClass": "Choose one, or the disk stays pending.",
   "storage.class": "Storage class",
@@ -4635,6 +4635,10 @@ export const en = {
   "connect.note.url": (secret: string, url: string, password: string) =>
     `The password stays in secret ${secret}; ${url} takes it from ${password} when the service starts.`,
   "connect.taken": (name: string, service: string) => `${service} already has ${name}.`,
+  "connect.override": (service: string, name: string, kind: string, source: string) =>
+    `${kind} ${source} sets ${name}. ${service} will use the new value instead.`,
+  "connect.unknown": (service: string, kind: string, source: string) =>
+    `Can't tell which variable names ${service} imports from ${kind} ${source}.`,
   "connect.disconnect": "Disconnect",
   "connect.actionsFor": (name: string) => `Actions for ${name}`,
   "connect.disconnectTitle": (service: string, database: string) =>

@@ -1550,7 +1550,7 @@ export const zhTW: Messages = {
   "storage.problem.badSize": "輸入容量，例如 1 GiB。",
   "storage.problem.shrinks": "只能擴充，不能縮小。",
   "storage.problem.badName": "只能用小寫字母、數字和 -。",
-  "storage.problem.nameTaken": "另一個新磁碟已使用這個名稱。",
+  "storage.problem.nameTaken": "這個磁碟區名稱已經用過了，請換個名稱。",
   "storage.problem.badClaimName": "只能用小寫字母、數字、- 和 .，最多 253 個字元。",
   "storage.problem.noClass": "選擇一個，否則磁碟會一直等待建立。",
   "storage.class": "儲存類別",
@@ -4201,6 +4201,10 @@ export const zhTW: Messages = {
   "connect.note.url": (secret, url, password) =>
     `密碼留在機密變數 ${secret}。服務啟動時，${url} 會從 ${password} 帶入密碼。`,
   "connect.taken": (name, service) => `${service} 已經有 ${name}。`,
+  "connect.override": (service, name, kind, source) =>
+    `${kind} ${source} 已設定 ${name}。連結後，${service} 會改用新值。`,
+  "connect.unknown": (service, kind, source) =>
+    `無法確認 ${service} 從${kind} ${source} 匯入了哪些變數。`,
   "connect.disconnect": "取消連結",
   "connect.actionsFor": (name) => `${name} 的動作`,
   "connect.disconnectTitle": (service, database) => `取消 ${service} 和 ${database} 的連結`,

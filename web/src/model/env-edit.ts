@@ -92,12 +92,6 @@ export function rowsAfter(rows: readonly EnvRow[], applied: readonly EnvRow[]): 
   })
 }
 
-/** The names removed from `container`'s `env`. */
-export const removedFromEnv = (rows: readonly EnvRow[], container: string) =>
-  rows.flatMap((row) =>
-    row.container === container && row.removed && row.was ? [row.was.name] : [],
-  )
-
 /** The `env` entry a row sets: its value, or a reference to its key. */
 function entryOf(row: EnvRow): Schemas.EnvEdit {
   const name = row.name.trim()
@@ -287,8 +281,9 @@ export const toDotenv = (rows: readonly EnvRow[]) =>
 export function fromDotenv(
   rows: readonly EnvRow[],
   container: string,
-  entries: Parsed["entries"],
-): EnvRow[] {
+  { entries, unread }: Parsed,
+): EnvRow[] | undefined {
+  if (unread.length) return undefined
   const text = (row: EnvRow) => row.container === container && !row.from
   const own = rows.filter((row) => text(row) && row.was)
   const used = new Set<string>()

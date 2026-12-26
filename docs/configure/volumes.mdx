@@ -24,7 +24,7 @@ To keep files uploaded to an application, open the service's **Settings** → **
 
 Open the service's **Settings** → **Disks and schedules** and click **Add disk**. A service without a disk loses its files when it restarts.
 
-Enter the **Mount path**, the folder the application keeps its files in, such as `/data`. It must be an absolute path that no other mount in this service uses.
+Enter the **Mount path**, the folder the application keeps its files in, such as `/data`. Use an absolute path. Each mount in a container needs its own path, but two containers can both use `/data`.
 
 If the cluster has more than one kind of storage, choose a **Location**:
 
