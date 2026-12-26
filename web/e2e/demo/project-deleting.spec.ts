@@ -68,12 +68,15 @@ test("a project is deleted from its settings once its name is typed", async ({ p
   await dialog.getByRole("textbox", { name: "Type lab to confirm" }).fill("lab")
   await confirm.click()
   await expect(dialog).toHaveCount(0)
-  const { items } = (await (
-    await page.request.get("/api/v1/projects")
-  ).json()) as Schemas.ProjectList
-  const left = items.map((project) => project.name)
-  expect(left).toContain("shop")
-  expect(left).not.toContain("lab")
+  // The dialog closes when the deletion is sent, not when it is done.
+  await expect
+    .poll(async () => {
+      const answer = await page.request.get("/api/v1/projects")
+      const { items } = (await answer.json()) as Schemas.ProjectList
+      const names = items.map((project) => project.name)
+      return names.filter((name) => ["shop", "lab"].includes(name))
+    })
+    .toEqual(["shop"])
 })
 
 test("the page says the project is deleted when it has left the list", async ({ page }) => {

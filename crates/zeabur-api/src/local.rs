@@ -176,7 +176,7 @@ fn link_refused(headers: &HeaderMap) -> Response {
     let lang = Lang::of(headers);
     let text = match lang {
         Lang::En => {
-            "This link was already used or is not valid. Open the cluster again in Zeabur Desktop, or run <code>zeaburctl ui</code> again, to get a new one."
+            "This link was already used or isn't valid. Open the cluster again in Zeabur Desktop, or run <code>zeaburctl ui</code> again, to get a new one."
         }
         Lang::ZhTw => {
             "這個連結已經用過或無效。在 Zeabur Desktop 重新開啟叢集，或再執行一次 <code>zeaburctl ui</code>，就能取得新連結。"

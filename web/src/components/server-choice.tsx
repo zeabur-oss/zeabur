@@ -220,7 +220,7 @@ function conclusionText(
   conclusion: Conclusion,
   form: ServersForm,
 ): { title: string; why: string } {
-  const { type, names, stuck } = conclusion
+  const { type, names, apart } = conclusion
   const list = someNames(t, names)
   switch (type) {
     case "data":
@@ -235,7 +235,7 @@ function conclusionText(
     case "prefer":
       return {
         title: type === "any" ? t("runsOn.any") : t(`runsOn.${type}`, list),
-        why: stuck ? t("runsOn.stuck") : usually(t, conclusion, list),
+        why: apart ? t("runsOn.data.why", apart) : usually(t, conclusion, list),
       }
   }
 }
@@ -253,8 +253,13 @@ function Concluded({ now, form }: Omit<FieldsProps, "onChange">) {
   const conclusion = concludes(now, form)
   const unknown = isDataUnknown(now)
   const { title, why } = conclusionText(t, conclusion, form)
-  const { type, names, stuck } = conclusion
-  const risky = stuck || unknown || type === "data" || (type === "only" && names.length === 1)
+  const { type, names, apart } = conclusion
+  const risky =
+    apart !== undefined ||
+    unknown ||
+    type === "unmatched" ||
+    type === "data" ||
+    (type === "only" && names.length === 1)
   return (
     <div aria-live="polite">
       <Sheet>
@@ -350,13 +355,16 @@ function ServerRows({ now, form, onChange }: FieldsProps) {
 /** What a person needs to know of a server to tick it. */
 function useServerWords({ dataOn, everywhere }: Servers, form: ServersForm) {
   const t = useT()
-  const { memory } = useQuantityFormat()
+  const { cpuRequest, memory } = useQuantityFormat()
   const data = ({ name }: Server) =>
     dataOn != null && t(name === dataOn ? "runsOn.server.data" : "runsOn.server.noData")
-  const space = ({ ready, room, freeMemory }: Server) => {
+  const free = ({ ready, freeCpu, freeMemory }: Server) => {
     if (!ready) return t("runsOn.server.offline")
-    if (room === false) return t("runsOn.server.full")
-    return freeMemory != null && t("runsOn.server.free", memory(freeMemory))
+    return (
+      freeCpu != null &&
+      freeMemory != null &&
+      t("runsOn.server.free", cpuRequest(freeCpu), memory(freeMemory))
+    )
   }
   return (server: Server): string => {
     const { reserved, cordoned } = server
@@ -366,7 +374,7 @@ function useServerWords({ dataOn, everywhere }: Servers, form: ServersForm) {
       reserved && t(everywhere ? "reserve.fixed.everywhere" : "runsOn.server.reserved"),
       cordoned && t("node.word.cordoned"),
       server.here && t("runsOn.server.here"),
-      space(server),
+      free(server),
     ]
     return t(
       "runsOn.server.about",

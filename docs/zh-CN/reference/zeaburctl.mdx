@@ -295,7 +295,7 @@ zeaburctl telemetry reset
 ## 连接与权限问题
 
 - 找不到 context 或无法连接 Kubernetes API：检查 kubeconfig 的 context、API 地址与网络连接，再使用同一个 `--context` 重试。
-- 浏览器显示 `This link was already used or is not valid.`：重新运行 `zeaburctl ui`，打开新输出的完整链接。
+- 浏览器显示 `This link was already used or isn't valid.`：重新运行 `zeaburctl ui`，打开新输出的完整链接。
 - 无法读取部分列表：按照界面列出的 verb、resource 和 Namespace 申请权限。要切换 context，结束命令后使用新的 `--context` 重新运行。
 - 没有历史用量：确认 metrics store 地址、Service 端口和 `services/proxy` 权限。历史用量从 metrics store 开始收集时算起，此前的时段没有数据。
 

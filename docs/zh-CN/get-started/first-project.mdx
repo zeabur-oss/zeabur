@@ -9,13 +9,13 @@ description: 使用公开的 Nginx 镜像，从创建项目到在浏览器中打
 
 ## 创建项目
 
-打开**项目**，点击**新建项目**，在**名称**中填写 `hello`。这也是项目在 Kubernetes 中的 Namespace 名称，创建后不能修改。
+打开**项目**，点击**创建项目**，在**名称**中填写 `hello`。这也是项目在 Kubernetes 中的 Namespace 名称，创建后不能修改。
 
 ![新建项目对话框，名称填写为 hello](../images/shots/project-new.avif)
 
 点击**创建项目**。Zeabur 开源版会创建 `hello` Namespace，添加项目标签，并应用 Pod Security `baseline`，允许容器以 root 运行，但禁止访问主机。接着会进入创建服务的页面。
 
-如果找不到**新建项目**，说明你的角色没有创建 Namespace 的权限。请管理员先创建项目并将你加入项目，再从下一步开始。
+如果找不到**创建项目**，说明你的角色没有创建 Namespace 的权限。请管理员先创建项目并将你加入项目，再从下一步开始。
 
 ## 部署 Nginx
 
@@ -84,7 +84,7 @@ Namespace 带有 `zeabur.com/project=true`，Deployment 的 `READY` 为 `1/1`，
 
 在 `web` 服务右上角的**更多**中选择**删除服务**。删除时也会先列出要删除的对象，这次是 Deployment、Service 和 Ingress，确认后应用。
 
-要同时删除项目，到项目**设置**最下方的**删除项目**点击**删除**，检查要删除的内容后，输入 `hello` 确认，见[删除项目](../configure/delete-project.mdx)。同一位置的**从 Zeabur 移除**只会移除项目标签，Namespace 及其中的内容都会保留。
+要同时删除项目，到项目**设置**最下方的**删除项目**点击**删除**，检查要删除的内容后，输入 `hello` 确认，见[删除项目](../configure/delete-project.mdx)。同一位置的**从 Zeabur 开源版移除**只会移除项目标签，Namespace 及其中的内容都会保留。
 
 ## 接下来
 

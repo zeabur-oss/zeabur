@@ -28,8 +28,8 @@ GitHub Actions 可以替你构建镜像，不必升级服务器或另外买编�
 打开**创建服务** → **从 Git 部署**。如果代码托管在 GitHub，先关联 GitHub，之后直接从列表选择仓库，私有仓库也不需要单独配置密钥：
 
 - 项目已关联 GitHub 时，**来源**默认为 **GitHub**。在**仓库**中搜索并选择仓库即可。
-- 尚未关联时，**仓库**上方会显示**连接 GitHub**。点击后，根据当前情况进入下一步：
-  - 集群还没有 GitHub App：前往**集群** → **设置** → **从 GitHub 部署**创建 App，方法见[用 GitHub App 部署私有仓库](../cluster/github-app.mdx)。创建后点击**回到从 Git 部署**。
+- 尚未关联时，**仓库**上方会显示**关联 GitHub**。点击后，根据当前情况进入下一步：
+  - 集群还没有 GitHub App：前往**集群** → **设置** → **从 GitHub 部署**创建 App，方法见[用 GitHub App 部署私有仓库](../cluster/github-app.mdx)。创建后点击**返回“从 Git 部署”**。
   - App 尚未安装到仓库所属的账号：在 GitHub 选择账号和仓库并安装，返回此标签页后，页面会自动更新。
   - App 已安装，但尚未向此项目开放：检查变更后点击**应用**，即可向当前项目开放此账号。有多个账号时，先从菜单选择账号。
 
@@ -123,7 +123,7 @@ Zeabur Builder 每分钟检查一次分支。有新提交时，Builder 会构建
 
 服务**设置**的**来源与版本**下，**新构建完成后自动部署**默认开启，用于控制构建完成后是否立即上线。
 
-要立即构建一次，在**部署记录**中点击**重新构建**，检查变更后应用。Zeabur Builder 会使用分支的最新提交。如果想先确认构建结果再上线，关闭**新构建完成后自动部署**，检查后应用。构建成功后点击**部署最新版**，检查并应用镜像变更。
+要立即构建一次，在**部署记录**中点击**重新构建**，检查变更后应用。Zeabur Builder 会使用分支的最新提交。如果想先确认构建结果再上线，关闭**新构建完成后自动部署**，检查后应用。构建成功后点击**部署最新镜像**，检查并应用镜像变更。
 
 要修改构建文件夹、Dockerfile 或构建变量，在服务的**设置** → **来源与版本**下，点击**构建选项**所在行的**编辑**。在侧边面板修改后检查并应用，下次构建时生效。
 
@@ -137,7 +137,7 @@ Zeabur Builder 每分钟检查一次分支。有新提交时，Builder 会构建
 
 想让每次构建都请模型重写 Dockerfile，例如应用程序的目录结构变了，就开启**每次构建都重新规划**，然后检查并应用。开启后每次构建都会用到 token；关闭则沿用已保存的 Dockerfile。
 
-要让现有服务改用 Agent，在服务**设置**的**来源与版本**下，点击**来源**所在行的**更改仓库**。在侧边面板的**构建方式**中选择 **Agent**，然后检查并应用。
+要让现有服务改用 Agent，在服务**设置**的**来源与版本**下，点击**来源**所在行的**修改仓库**。在侧边面板的**构建方式**中选择 **Agent**，然后检查并应用。
 
 ## 用 kubectl 完成相同操作
 
@@ -288,7 +288,7 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 | **重新构建** | `kubectl -n shop annotate build web --overwrite builder.zeabur.com/rebuild="$(date -u +%Y-%m-%dT%H:%M:%SZ)"` |
 | 关闭**新构建完成后自动部署** | `kubectl -n shop annotate deployment web keel.sh/policy-` |
 | 开启**新构建完成后自动部署** | `kubectl -n shop annotate deployment web keel.sh/policy=force` |
-| **部署最新版** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.latestImage}')"` |
+| **部署最新镜像** | `kubectl -n shop set image deployment/web web="$(kubectl -n shop get build web -o jsonpath='{.status.latestImage}')"` |
 
 移除 Zeabur 开源版后，Zeabur Builder 和 Keel 仍会继续构建和部署，这两个组件不依赖 Zeabur 开源版。
 
@@ -299,7 +299,7 @@ kubectl -n shop label secret web-git app.kubernetes.io/name=web builder.zeabur.c
 | **从 Git 部署**下方写着**需要…，目前还没安装** | 点击这行字，按弹窗列出的命令一次装好。改用其他 registry 时，管理员在 Zeabur 开源版 chart 中配置 `builds.registry`，改用 Zeabur Builder 自己的 Helm chart 安装，见 [Zeabur Builder 文档](https://oss.zeabur.com/docs/builder/)。 |
 | 仓库访问遭拒 | 使用部署密钥时，在**部署记录**中点击**显示部署密钥**，确认已将其添加到正确的仓库。使用令牌时，检查读取范围和有效期。修正后**重新构建**。 |
 | 找不到分支或构建器 | 根据构建页面显示的原因，检查仓库分支和集群中对应的 Railpack 或 Dockerfile 构建器。 |
-| 构建成功，服务仍使用旧镜像 | 检查**新构建完成后自动部署**和 Keel 状态，或点击**部署最新版**手动应用。 |
+| 构建成功，服务仍使用旧镜像 | 检查**新构建完成后自动部署**和 Keel 状态，或点击**部署最新镜像**手动应用。 |
 | 容器启动后无响应 | 查看服务**日志**，确认程序监听的端口与表单一致，再查看**网络**中的连接检查。 |
 
 ## 应用监听其他端口时

@@ -79,6 +79,13 @@ place to say what the feature is for and how to start [A1][N1].
 - Use `common.colon` instead of a literal colon. A placeholder that may hold Chinese or Latin
   text takes its space from `latinStart` / `latinEnd` (`web/src/i18n/zh-TW.ts`), never a
   hard-coded one.
+- Write 這個／这个, not 此. A button or a next step needs no 請／请.
+
+## English
+
+- Use contractions: *can't*, *couldn't*, *isn't*, *doesn't*. *Can't* is a state that lasts
+  ("Can't reach the cluster"); *couldn't* is something that was tried and failed ("Couldn't read
+  the logs"). Never "Unable to" or "Failed to" in a title.
 
 ## Element conventions
 
@@ -100,12 +107,15 @@ Source text, not a CSS transform. Product, API and code names keep their exact c
 
 ## Names
 
-- **Zeabur OSS** is the product, at every mention. **Zeabur** alone is the hosted service at
-  zeabur.com, and zeabur.com is only its address. The [overview](https://oss.zeabur.com/docs/overview/)
+- **Zeabur OSS** is the product. **Zeabur** alone is the hosted service at zeabur.com, and
+  zeabur.com is only its address. Docs and marketing pages use the full name at every mention.
+  The interface leaves the subject out where the sentence works without it ("Checks run every
+  minute", 「每分鐘檢查一次」), and uses the full name where it is needed to tell Zeabur OSS from
+  the cluster or another tool ("made outside Zeabur OSS"). The [overview](https://oss.zeabur.com/docs/overview/)
   gives each project's name and job: **Zeabur Identity** (sign-in), **Zeabur Catalog** (tested
   components and templates), **Zeabur Builder** (builds from Git), **Zeatend** (sets up Kubernetes
   on a server), **Zeabur Desktop** and the agent. In Chinese the product is 「Zeabur 開源版」／
-  「Zeabur 开源版」 at every mention, the other names stay in Latin letters, and the agent is
+  「Zeabur 开源版」, the other names stay in Latin letters, and the agent is
   「Agent」. Docs never name the 0.2 installer outside the upgrade pages.
 - A *service* is what the reader deploys (服務／服务); `Service` is the Kubernetes kind. A
   *project* is a namespace Zeabur OSS shows as one (專案／项目). A *replica* is a pod of a service
@@ -130,7 +140,6 @@ why. Add a row before introducing a new concept.
 | namespace | Namespace | Namespace | Kubernetes kind, as the dashboard writes it. Only where the namespace is what's chosen (use an existing namespace); a name kept by Kubernetes is a name, not a namespace |
 | replica (a Pod; also a database's server: CNPG `spec.instances`, a replica set's `size`) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本), a database's replicas (主要副本 for the primary). Never 成員, which names a person on the Members page, or 執行個體/实例. YAML and the Objects page say Pod, and so does a disk without a known service or database: **No Pod using it** (目前沒有 Pod 使用／目前没有 Pod 使用) |
 | container | 容器 | 容器 | |
-| server (a Kubernetes node) | 伺服器 | 服务器 | On the cluster pages. A sentence that means the K3s or RKE2 server role says control-plane server (控制平面伺服器／控制平面服务器); "node" stays in commands, YAML and names such as node port |
 | image | 映像檔 | 镜像 | |
 | volume | 磁碟區 | 卷 | The Kubernetes field. On a service's page and in its documentation, what keeps the files is a disk |
 | port | 連接埠 | 端口 | |
@@ -146,6 +155,7 @@ why. Add a row before introducing a new concept.
 | secret (a Secret) | 機密變數 | 机密变量 | 密钥 is a key. The S3 "secret access key" keeps its name |
 | config file (a ConfigMap) | 設定檔 | 配置文件 | |
 | disk (a PersistentVolumeClaim) | 磁碟 | 磁盘 | What a service keeps its files on, never "claim" or "volume". The PersistentVolume behind it is named as one |
+| storage location (S3-compatible storage where backups are kept) | 存放位置 | 存放位置 | Never "S3 destination" on screen or in the docs; the API and the namespace `zeabur-s3-destinations` keep the name |
 | configuration | 設定 | 配置 | |
 | logs | 日誌 | 日志 | |
 | event | 事件 | 事件 | |
@@ -158,7 +168,7 @@ why. Add a row before introducing a new concept.
 | component | 元件 | 组件 | |
 | catalog | 目錄 | 目录 | |
 | policy | 政策 | 策略 | |
-| permission, rights | 權限 | 权限 | |
+| permission | 權限 | 权限 | Not "rights" on screen |
 | admin rights | 管理員權限 | 管理员权限 | |
 | admin account (full rights; what the Admin role gives) | 管理員帳號 | 管理员账号 | Not 管理者帳戶 |
 | regular account (every sign-in method, the rights its roles give) | 一般帳號 | 普通账号 | |
@@ -180,11 +190,12 @@ why. Add a row before introducing a new concept.
 | update (a newer version of Zeabur Desktop) | 更新；新版本 | 更新；新版本 | The action is 更新 (檢查更新, 更新並重新啟動); the thing found is a 新版本. The page it downloads from is the release page, 發行頁面／发布页面, as the release docs call a GitHub release 發行 |
 | roll back | 回滾 | 回滚 | |
 | apply a change | 套用 | 应用 | |
+| change (verb; noun) | 修改；變更 | 修改；变更 | 修改密碼, but 檢查變更. Not 更改 or 調整 for the action |
 | review changes (a plan, as the API and docs keep calling it) | 檢查變更 | 检查变更 | Never 計畫／计划 on screen: it reads as a schedule. Expired: 這份變更已過期 |
 | run a command | 執行 | 运行 | |
 | start command (what a service's container runs) | 啟動指令 | 启动命令 | Its two types are the shell command (Shell 指令／Shell 命令) and the program and arguments (程式與參數／程序和参数). `command` and `args` only in YAML |
 | the image's own command (its `ENTRYPOINT` and `CMD`) | 映像檔內建的指令 | 镜像自带的命令 | The start program is the `ENTRYPOINT` alone: 啟動程式／启动程序 |
-| add to Zeabur (show an existing namespace as a project) | 加入 Zeabur | 加入 Zeabur | The opposite of 從 Zeabur 移除. A namespace that is not a project is 未加入; the API and zeaburctl keep adopt |
+| add to Zeabur OSS (show an existing namespace as a project) | 加入 Zeabur 開源版 | 加入 Zeabur 开源版 | The opposite of 從 Zeabur 開源版移除. A namespace that is not a project is 未加入; the API and zeaburctl keep adopt |
 | other services in the cluster (namespaces that are not projects) | 叢集裡的其他服務 | 集群里的其他服务 | Those of Kubernetes, Zeabur itself and platform components are 系統元件 |
 | remove from Zeabur OSS | 移除 | 移除 | |
 | read-only | 唯讀 | 只读 | |
@@ -201,6 +212,7 @@ why. Add a row before introducing a new concept.
 | restart check (liveness) | 存活檢查 | 存活检查 | |
 | light / dark theme | 淺色／深色 | 亮色／暗色 | |
 | Overview / Logs / Deployments / Networking / Variables / Settings (a service's tabs) | 概覽／日誌／部署紀錄／網路／環境變數／設定 | 概览／日志／部署记录／网络／变量／设置 | The dashboard's tab names; Deployments holds the releases and what changed |
+| list (files, services) | 列表 | 列表 | 清單 stays for a checklist and a YAML manifest |
 | reachable / not reachable / not verified (a domain or address) | 可連線／無法連線／無法確認 | 可访问／无法访问／无法确认 | "Not verified" is never a failure: Zeabur OSS could not check it from where it runs |
 | connection check (one hop of the way to an address) | 連線檢查 | 连接检查 | |
 | configured connection / guessed from variables (where a line on the map comes from) | 已設定的連線／從變數推測 | 已配置的连接／从变量推测 | Configured: an Ingress or a shared Secret or ConfigMap; guessed: a variable's value names the Service |

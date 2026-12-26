@@ -97,7 +97,7 @@ When the key is ready, click **View key** on its row and copy **Endpoint**, **Re
 
 When you no longer need the key, open the **⋯** menu on its row, select **Revoke key**, and confirm. The S3 gateway refuses the key at once, and apps that use it lose access. You can't restore a revoked key; make a new one instead.
 
-Keys made outside Zeabur OSS are listed too. The page shows a key's access when its S3Identity, S3Policy, S3PolicyBinding and S3Credentials have the same name, as Zeabur OSS makes them, the policy has exactly the actions of **Read only** or **Read and write**, and the user has no other policy. For any other key, it says **Access set outside Zeabur** and links to the key's YAML. While the operator applies a new policy or a change to one, the row says **Access not applied yet**.
+Keys made outside Zeabur OSS are listed too. The page shows a key's access when its S3Identity, S3Policy, S3PolicyBinding and S3Credentials have the same name, as Zeabur OSS makes them, the policy has exactly the actions of **Read only** or **Read and write**, and the user has no other policy. For any other key, it says **Access set outside Zeabur OSS** and links to the key's YAML. While the operator applies a new policy or a change to one, the row says **Access not applied yet**.
 
 Revoking a key deletes its S3Credentials, which stops the key. The S3PolicyBinding, S3Policy and S3Identity go too when they have the same name as the key and nothing else uses them. All others stay. A row without a **⋯** menu says why the key can't be revoked here:
 
