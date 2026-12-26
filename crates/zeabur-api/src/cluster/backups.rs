@@ -1990,16 +1990,12 @@ async fn check_location_owner(
     if location_in_settings(cluster).await? {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
-            "Velero manages the backup location. Set configuration.backupStorageLocation to [] in its settings, wait for Helm to finish, then try again in Backups.",
+            "Velero's settings hold the backup location. Move it out of the settings first, then try again. The steps: https://oss.zeabur.com/docs/zeabur/upgrade/catalog-v4#velero",
         )));
     }
     Ok(())
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "Helm chart values have the chart's own schema"
-)]
 pub(super) async fn location_in_settings(cluster: &dyn Cluster) -> Result<bool, ApiError> {
     let namespace = Some(CHART_NAMESPACE);
     let name = velero::server::DEFAULT;
@@ -2013,15 +2009,11 @@ pub(super) async fn location_in_settings(cluster: &dyn Cluster) -> Result<bool, 
                 get_read("helm.cattle.io", "helmchartconfigs", namespace, name),
             )
         })?;
-    Ok(config
-        .as_ref()
-        .and_then(|c| c.spec.values.as_ref())
-        .and_then(Value::as_object)
-        .and_then(|values| {
-            zeabur_catalog_engine::inputs::lookup(values, "configuration.backupStorageLocation")
+    Ok(config.is_some_and(|c| {
+        super::components::sets(&c, "configuration.backupStorageLocation", |locations| {
+            locations.as_array().is_some_and(|l| !l.is_empty())
         })
-        .and_then(Value::as_array)
-        .is_some_and(|locations| !locations.is_empty()))
+    }))
 }
 
 /// Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,

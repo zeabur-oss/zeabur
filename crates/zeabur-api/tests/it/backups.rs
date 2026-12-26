@@ -469,17 +469,20 @@ mod tests {
     async fn a_component_location_must_be_handed_off_before_backups_edits_it() {
         let request = json!({"op": "location", "bucket": "other", "endpoint": "https://s3.example.com",
             "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
-        let config = |values: Value| {
+        let settings = |spec: Value| {
             object(json!({
                 "apiVersion":"helm.cattle.io/v1", "kind":"HelmChartConfig",
                 "metadata":{"name":"velero","namespace":"kube-system"},
-                "spec":{"values":values}
+                "spec":spec
             }))
         };
+        let config = |values: Value| settings(json!({"values":values}));
         let explicit = json!({"configuration":{"backupStorageLocation":[{"name":"default","bucket":"backups"}]}});
         for owner in [
             config(explicit),
             config(json!({"configuration":{"backupStorageLocation":[{"bucket":"backups"}]}})),
+            settings(json!({"valuesContent":
+                "configuration:\n  backupStorageLocation:\n    - bucket: backups\n"})),
         ] {
             let cluster = velero(vec![location(), schedule()]);
             let app = app(&cluster);
@@ -506,11 +509,7 @@ mod tests {
             });
             let (status, problem) = plan(&app, &request).await;
             assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-            assert!(
-                problem
-                    .to_string()
-                    .contains("configuration.backupStorageLocation")
-            );
+            assert!(problem.to_string().contains("catalog-v4#velero"));
             let (status, problem) = apply(&app, &request, &planned).await;
             assert_eq!(status, StatusCode::CONFLICT, "{problem}");
             assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));

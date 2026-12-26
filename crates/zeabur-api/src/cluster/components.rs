@@ -1231,12 +1231,20 @@ async fn uses_agent(
         .find::<HelmChartConfig>(Some(engine::objects::CHART_NAMESPACE), "builder")
         .await
         .map_err(|e| ApiError::from(e.into_problem("HelmChartConfig builder")))?;
-    Ok(config
-        .as_ref()
-        .and_then(|c| c.spec.values.as_ref()?.as_object())
-        .and_then(|values| engine::inputs::lookup(values, "agent.enabled"))
-        .and_then(ChartValue::as_bool)
-        == Some(true))
+    Ok(config.is_some_and(|c| sets(&c, "agent.enabled", |on| on.as_bool() == Some(true))))
+}
+
+/// Whether the value at `path` passes `test` in `spec.values` or in the YAML of
+/// `spec.valuesContent`, which a person may have written by hand.
+pub(super) fn sets(config: &HelmChartConfig, path: &str, test: fn(&ChartValue) -> bool) -> bool {
+    let written = (config.spec.values_content.as_deref())
+        .and_then(|yaml| serde_saphyr::from_str::<ChartValue>(yaml).ok());
+    [config.spec.values.as_ref(), written.as_ref()]
+        .into_iter()
+        .flatten()
+        .filter_map(ChartValue::as_object)
+        .filter_map(|values| engine::inputs::lookup(values, path))
+        .any(test)
 }
 
 /// The fields other managers own with other values at the places that the pending steps of
