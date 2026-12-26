@@ -1008,20 +1008,17 @@ fn check_access(current: &Current, removing: bool, lang: Lang) -> Result<(), Api
     {
         return Err(Problem::new(Kind::Changed, AiIssue::Removing.message(lang)).into());
     }
-    if let Some(tool) = settings.managed_by {
+    if let Some(manager) = settings.managed_by {
+        let tool = manager.name();
         let mut problem = Problem::new(
             Kind::Managed,
-            localized(
-                lang,
-                [
-                    "{tool} manages the AI builder. Change it there.",
-                    "AI 建置由 {tool} 管理，請到 {tool} 修改。",
-                    "AI 构建由 {tool} 管理，请在 {tool} 中修改。",
-                ],
-            )
-            .replace("{tool}", tool.name()),
+            match lang {
+                Lang::En => format!("{tool} manages the AI builder. Change it there."),
+                Lang::ZhTw => format!("AI 建置由 {tool} 管理，請到 {tool} 修改。"),
+                Lang::ZhCn => format!("AI 构建由 {tool} 管理，请在 {tool} 中修改。"),
+            },
         );
-        problem.managed_by = Some(tool);
+        problem.managed_by = Some(manager);
         return Err(problem.into());
     }
     if settings.installed == Some(false) {
