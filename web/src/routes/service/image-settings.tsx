@@ -9,7 +9,7 @@ import { isUnread, type Schemas } from "@/api/client"
 import { creatableQuery, objectQuery, type ObjectAddress } from "@/api/queries"
 import { useSettled } from "@/components/add/image-port"
 import { TrimmedInput } from "@/components/form-field"
-import { useHold } from "@/components/plan/draft"
+import { saidEdit, useHold, type SaidEdit } from "@/components/plan/draft"
 import { useEdit } from "@/components/plan/use-edit"
 import { Problem } from "@/components/problem"
 import { RegistryLoginFields, useRegistrySecrets } from "@/components/registry-login"
@@ -132,24 +132,19 @@ function ImageForm({
   )
 }
 
-const loginsSaid = (t: Translate, logins: readonly PullLogin[]) =>
+const loginsSaid = (t: Translate, logins: readonly PullLogin[]): SaidEdit =>
   logins.length === 0
-    ? t("images.removeLogin")
-    : t("images.logins", t("common.list", logins.map(loginName)))
+    ? { name: t("images.removeLogin") }
+    : { name: t("images.private"), value: t("common.list", logins.map(loginName)) }
 
 /** An image's edit in words: its name, its version or both. */
-function imageSaid(t: Translate, before: string, after: string, container?: string): string[] {
+function imageSaid(t: Translate, before: string, after: string, container?: string): SaidEdit[] {
   const [was, now] = [splitImage(before), splitImage(after)]
   const label = (name: string) => (container ? `${container} ${name}` : name)
   return [
-    was.name !== now.name && t("draft.fromTo", label(t("add.field.image")), was.name, now.name),
+    was.name !== now.name && saidEdit(label(t("add.field.image")), was.name, now.name),
     was.version !== now.version &&
-      t(
-        "draft.fromTo",
-        label(t("images.version")),
-        was.version || "latest",
-        now.version || "latest",
-      ),
+      saidEdit(label(t("images.version")), was.version || "latest", now.version || "latest"),
   ].filter((words) => words !== false)
 }
 

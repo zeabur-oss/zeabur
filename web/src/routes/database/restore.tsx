@@ -9,14 +9,13 @@ import * as zeabur from "@/api/zeabur"
 import { useStoreNames } from "@/components/add/taken"
 import { useTargets } from "@/components/connect"
 import { GateTip, useGate } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
 import { RestoreForm } from "@/components/restore-form"
 import { HideButton, RestoreRow, RestoreRows, useShownRestores } from "@/components/restore-rows"
 import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime, formatTime } from "@/lib/format"
 import { databaseLink } from "@/lib/place"
 import {
-  placeUnknown,
   pointInTime,
   pointServices,
   possibleGap,
@@ -68,8 +67,7 @@ export function DatabaseRestore({
       moments={points.map((p) => ({ id: p.backup, at: p.time }))}
       range={recoveryRange(database)}
       start={start}
-      note={(backup, time) => {
-        if (placeUnknown(database, backup)) return t("restore.db.placeUnknown")
+      note={(_backup, time) => {
         const gap = time && possibleGap(database, time)
         return gap && t(`restore.db.${gap.reason}`, formatDayTime(gap.at, locale))
       }}
@@ -171,9 +169,14 @@ function CopyRow(props: CopyProps) {
     )
   if (stage === "failed")
     return (
-      <RestoreRow tone="fail" title={t("restore.db.failed", copy.name)} sub={[copy.message]}>
+      <RestoreRow
+        tone="fail"
+        title={t("restore.db.failed", copy.name)}
+        sub={[copy.restored?.failure?.message ?? copy.message]}
+      >
         <HideButton onHide={onHide} />
         <OpenDatabase {...props} />
+        <TryAgain project={props.project} copy={copy} />
       </RestoreRow>
     )
   if (stage !== "restored")
@@ -207,6 +210,44 @@ function OpenDatabase({ project, copy }: CopyProps) {
     >
       {t("restore.db.open")}
     </Button>
+  )
+}
+
+/** Restores the same backup into `copy` again, when only its restore failed. */
+function TryAgain({
+  project,
+  copy,
+  primary,
+}: {
+  project: string
+  copy: Database
+  primary?: boolean
+}) {
+  const { t, locale } = useI18n()
+  const planner = useDraftPlanner(project)
+  const gate = useGate(project, "changeDatabases")
+  const plan = () => {
+    const at = copy.restored?.takenAt
+    const says = [
+      t("db.restore.againFrom", copy.name, at ? formatDayTime(at, locale) : undefined),
+      t("db.restore.againReplaces", copy.name),
+    ]
+    planner.ask(zeabur.planDatabaseRestoreAgain(project, copy.engine, copy.name), {
+      title: t("db.restore.again", copy.name),
+      summary: { lines: [says.join(t("common.gap"))], action: t("db.restore.againAction") },
+    })
+  }
+  return (
+    <>
+      {copy.restored?.failure ? (
+        <GateTip gate={gate}>
+          <Button variant={primary ? "default" : "secondary"} size="sm" onClick={plan}>
+            {t("common.retry")}
+          </Button>
+        </GateTip>
+      ) : null}
+      {planner.dialog}
+    </>
   )
 }
 
@@ -331,7 +372,31 @@ export function Restored({ project, database }: { project: string; database: Dat
   const all = useQuery(databasesQuery(project)).data?.items ?? []
   const { source } = restoreKin(database, all)
   if (!database.restored) return null
-  const { from, takenAt, stage } = database.restored
+  const { from, takenAt, stage, failure } = database.restored
+  if (failure)
+    return (
+      <Alert variant="destructive" role="note">
+        <ArrowCounterClockwiseIcon aria-hidden="true" />
+        <AlertTitle>{t("restore.db.failed", database.name)}</AlertTitle>
+        <AlertDescription>
+          <p>
+            {t("db.restored.incomplete")}
+            {source ? (
+              <>
+                {" "}
+                <Link {...databaseLink(project, source)} className="underline">
+                  {t("db.restored.open", from)}
+                </Link>
+              </>
+            ) : null}
+          </p>
+          {failure.message ? <p className="wrap-anywhere">{failure.message}</p> : null}
+          <div className="mt-1.5">
+            <TryAgain project={project} copy={database} primary />
+          </div>
+        </AlertDescription>
+      </Alert>
+    )
   const unknown = stage === "unknown"
   return (
     <Alert variant="info" role="note">

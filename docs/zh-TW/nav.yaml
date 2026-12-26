@@ -60,7 +60,7 @@
     nodes: 新增與維護節點
     components: 檢視與安裝叢集元件
     external-secrets: 從外部機密庫同步機密
-    s3-destinations: 登錄共用的 S3 備份目的地
+    s3-destinations: 登錄共用的備份存放位置
     diagnosis: 看懂狀態、警告與診斷
 - group: reference
   label: 參考

@@ -267,13 +267,24 @@ struct SpecOf {
 
 /// `after` created with the database's label, or, when the object exists as the form last wrote
 /// it, `before`, edited where the form changes it.
-fn write<K>(database: &Database, after: K, before: Option<K>) -> Result<Option<Change>, ApiError>
+fn write<K>(database: &Database, after: K, before: Option<&K>) -> Result<Option<Change>, ApiError>
+where
+    K: Resource<DynamicType = ()> + Serialize,
+{
+    if before.is_none() {
+        return write_object(&labelled(after, &database.name), None);
+    }
+    write_object(&after, before)
+}
+
+/// `after` created, or, when the object exists as `before`, its spec edited where they differ.
+pub(super) fn write_object<K>(after: &K, before: Option<&K>) -> Result<Option<Change>, ApiError>
 where
     K: Resource<DynamicType = ()> + Serialize,
 {
     let kind = K::kind(&());
     let Some(before) = before else {
-        return created(&labelled(after, &database.name), &kind).map(Some);
+        return created(after, &kind).map(Some);
     };
     let spec = |written: &K| {
         object(written)
@@ -287,12 +298,7 @@ where
         resource: K::plural(&()).into_owned(),
     };
     let name = after.meta().name.clone().unwrap_or_default();
-    spec_edit(
-        resource,
-        &kind,
-        &name,
-        diff(&spec(&after)?, &spec(&before)?),
-    )
+    spec_edit(resource, &kind, &name, diff(&spec(after)?, &spec(before)?))
 }
 
 /// The keys Secret, read as the person. A Secret the person may not read is taken to exist and
@@ -479,7 +485,8 @@ pub(crate) async fn backups(
                 cloudnative_pg::writes::object_store(name, &target, region),
                 current
                     .as_ref()
-                    .map(|c| cloudnative_pg::writes::object_store(name, c, keys.region_saved)),
+                    .map(|c| cloudnative_pg::writes::object_store(name, c, keys.region_saved))
+                    .as_ref(),
             )?);
             changes.extend(edit_object(&database, |spec| {
                 cloudnative_pg::writes::with_plugin(spec, Some(&names.store));
@@ -498,7 +505,7 @@ pub(crate) async fn backups(
             changes.extend(write(
                 &database,
                 cloudnative_pg::writes::scheduled_backup(name, &target, false),
-                scheduled,
+                scheduled.as_ref(),
             )?);
         }
         Engine::Mongodb => {
@@ -530,7 +537,7 @@ pub(crate) async fn backups(
             changes.extend(write(
                 &database,
                 policy(&target),
-                current.as_ref().map(policy),
+                current.as_ref().map(policy).as_ref(),
             )?);
             changes.extend(edit_object(
                 &database,
@@ -548,7 +555,10 @@ pub(crate) async fn backups(
             changes.extend(write(
                 &database,
                 backup(&target, false),
-                current.as_ref().map(|c| backup(c, paused(&database))),
+                current
+                    .as_ref()
+                    .map(|c| backup(c, paused(&database)))
+                    .as_ref(),
             )?);
         }
         Engine::Dragonfly => {}
@@ -586,7 +596,7 @@ pub(crate) async fn stop(
                 changes.extend(write(
                     &database,
                     schedule(true),
-                    Some(schedule(paused(&database))),
+                    Some(&schedule(paused(&database))),
                 )?);
             }
         }
@@ -615,7 +625,7 @@ pub(crate) async fn stop(
             changes.extend(write(
                 &database,
                 backup(true),
-                Some(backup(paused(&database))),
+                Some(&backup(paused(&database))),
             )?);
         }
         Engine::Dragonfly => {}

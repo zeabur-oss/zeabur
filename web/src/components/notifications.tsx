@@ -279,7 +279,7 @@ function ChannelState({ channel, offered }: { channel: Channel; offered: Event[]
     return (
       <span className="wrap-anywhere">
         {t("notify.cannotSend", where)}
-        {t("common.sep")}
+        {t("common.colon")}
         {channel.fix ? (
           t(`notify.fix.${channel.fix}`)
         ) : (

@@ -2,11 +2,11 @@
 default: patch
 ---
 
-# The pages say what the cluster has
+# Backups, replicas and jobs show their real state
 
-Zeabur OSS took some of its answers from something near the fact and not from the fact itself:
+Several pages and commands could say that something was fine, or wrong, when it wasn't:
 
-- **Backups.** A Velero schedule or backup that leaves out some kinds of objects no longer counts as a backup of the project or of its volumes. A volume counts only when the backup takes its files, its pods and its claim. When a backup selects objects by label, by a resource policy or by a name pattern, only Velero knows what is in it. The project then says that it can't tell, unless another backup schedule covers everything. The list of times you can restore a project to, and the review of a project deletion, follow the same rule.
+- **Backups.** A Velero schedule or backup that leaves out some kinds of objects no longer counts as a backup of the project or of its volumes. A volume counts only when the backup takes its files, its pods and its claim. When a backup selects objects by label, by a resource policy or by a name pattern, only Velero knows what is in it. The project's page then says that Zeabur OSS can't tell, unless another backup schedule covers everything. The list of times you can restore a project to, and the review of a project deletion, follow the same rule.
 - **Replicas.** A replica that waits for its readiness gate, or that is being deleted, no longer shows as ready.
 - **StatefulSets.** One with the `OnDelete` update strategy no longer counts as ready while its replicas aren't.
 - **Jobs.** A Job that succeeded on a later try shows as completed, not as failing.

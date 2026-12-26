@@ -25,8 +25,35 @@ pub struct VulnerabilityReportData {
     /// When the image was scanned.
     #[schemars(with = "String")]
     pub update_timestamp: Timestamp,
+    /// The registry of the image.
+    #[serde(default)]
+    pub registry: Registry,
+    /// The image.
+    pub artifact: Artifact,
     /// The findings.
     pub vulnerabilities: Vec<ReportedVulnerability>,
+}
+
+/// Where a scanned image is.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct Registry {
+    /// Its host (`index.docker.io`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+}
+
+/// A scanned image.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct Artifact {
+    /// Its repository (`library/nginx`).
+    #[serde(default)]
+    pub repository: String,
+    /// Its tag, or empty.
+    #[serde(default)]
+    pub tag: String,
+    /// Its digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
 }
 
 /// A known vulnerability of a package in the image.
@@ -61,6 +88,11 @@ pub struct ExposedSecretReport {
 /// What an `ExposedSecretReport` says.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct ExposedSecretReportData {
+    /// The registry of the image.
+    #[serde(default)]
+    pub registry: Registry,
+    /// The image.
+    pub artifact: Artifact,
     /// The findings.
     pub secrets: Vec<ReportedSecret>,
 }

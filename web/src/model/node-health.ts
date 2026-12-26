@@ -1,7 +1,6 @@
 // How full a node or a volume is. The thresholds and the judgement come from the server
 // (`GET /cluster/nodes`: `thresholds`, each node's `issues`).
 import type { Schemas } from "@/api/client"
-import type { Health } from "@/model/service"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 
 type NodeView = Schemas.NodeView
@@ -9,11 +8,6 @@ type DiskUsage = Schemas.DiskUsage
 
 const share = (part: number | undefined, whole: number) =>
   whole > 0 && part !== undefined ? part / whole : undefined
-
-export function fillHealth(ratio: number | undefined, { warn, fail }: Schemas.Threshold): Health {
-  if (ratio === undefined) return "ok"
-  return ratio >= fail ? "fail" : ratio >= warn ? "warn" : "ok"
-}
 
 export const diskShare = (disk: DiskUsage | null | undefined) =>
   disk ? share(disk.capacityBytes - disk.availableBytes, disk.capacityBytes) : undefined
@@ -30,20 +24,6 @@ export function memoryScale(node: NodeView) {
   const capacity = memoryOf(node.capacity) ?? 0
   const allocatable = memoryOf(node.allocatable) ?? 0
   return { capacity, allocatable, reserve: Math.max(capacity - allocatable, 0) }
-}
-
-/** What pods reserve of a node's memory, over allocatable, as the scheduler counts it.
- * `headroom` is negative when the requests pass allocatable. */
-export function memoryReserved(node: NodeView) {
-  const requests = memoryOf(node.requests)
-  const allocatable = memoryOf(node.allocatable) ?? 0
-  if (requests === undefined) return undefined
-  return {
-    requests,
-    allocatable,
-    share: share(requests, allocatable),
-    headroom: allocatable - requests,
-  }
 }
 
 /** The parts of a node's memory, in this order: the system, Zeabur's components, the services

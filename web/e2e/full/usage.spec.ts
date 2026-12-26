@@ -3,7 +3,7 @@ import { expect, test } from "../fixtures.ts"
 import { invite, member, signInAdmin } from "./members.ts"
 
 // The cluster page's resource usage: an admin sees the test project and its services; a Viewer
-// of one project may not list every pod, so the section says it needs more rights.
+// of one project may not list every pod, so the section says it needs more permissions.
 // scripts/e2e-browser.sh sets, besides ZEABUR_E2E_URL:
 //
 //   ZEABUR_E2E_USAGE_ADMIN_LINK   an invitation for `e2e-usage-admin`, an admin account
@@ -23,7 +23,7 @@ test.beforeAll(() => {
   if (!project) throw new Error("ZEABUR_E2E_NAMESPACE is not set")
 })
 
-test("an admin sees what the test project uses; a Viewer is told it needs more rights", async ({
+test("an admin sees what the test project uses; a Viewer is told it needs more permissions", async ({
   page,
   browser,
 }) => {
@@ -44,17 +44,20 @@ test("an admin sees what the test project uses; a Viewer is told it needs more r
     })
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.getByRole("button", { name: `Services of ${name}` }).click()
-    await expect(
-      row.getByRole("list", { name: "Services" }).getByRole("link", { name: service }),
-    ).toBeVisible({ timeout: 30_000 })
+    const services = row.getByRole("list", { name: "Services" })
+    await expect(services.getByRole("link").first()).toBeVisible({ timeout: 30_000 })
+    // The list starts with the five services that use the most.
+    const more = row.getByRole("button", { name: /^\d+ more$/ })
+    if (await more.isVisible()) await more.click()
+    await expect(services.getByRole("link", { name: service })).toBeVisible()
   })
 
-  await test.step("a Viewer of the project sees that usage needs more rights", async () => {
+  await test.step("a Viewer of the project sees that usage needs more permissions", async () => {
     const link = await invite(page, "e2e-usage-viewer", [{ project, role: "viewer" }])
     const viewer = await member(browser, link, "e2e-usage-viewer", zeabur)
     await viewer.goto("/cluster")
     const usage = viewer.getByRole("region", { name: "Project usage" })
-    const refused = usage.getByText("Seeing what each namespace uses needs more rights.")
+    const refused = usage.getByText("Viewing what each namespace uses needs more permissions.")
     await expect(refused).toBeVisible({ timeout: 30_000 })
   })
 })

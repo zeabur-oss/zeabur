@@ -41,8 +41,19 @@
 //! fails, the condition turns false at the first segment that did not arrive, and the segments
 //! before it stay in the store: the times end that lag before the failure.
 //!
+//! No object of the operator says where a backup is. Zeabur writes it into the plugin parameters of
+//! the backups it sets up (see `writes`). The times above need the newest backup to be where the
+//! `ObjectStore` points. A backup that records no place is there in two cases. Otherwise its place
+//! is not known, and it is not restored.
+//!
+//! - It began after the last write to the `ObjectStore`.
+//! - The newest backup is there, and this one is not older than the oldest one there
+//!   (`firstRecoverabilityPoint`). The plugin deletes the `Backup`s that it does not find where the
+//!   `ObjectStore` points, by default every half hour [barman-cloud-maintenance]. So a write that
+//!   changed only how long backups are kept hides the earlier ones until the next backup.
+//!
 //! No object says whether a segment is missing in the middle. A failure that ends leaves no gap by
-//! itself: PostgreSQL keeps a segment and tries again until it is archived [pg-archiving]. Two
+//! itself: PostgreSQL keeps a segment and tries again until it is archived [pg-archiving]. Three
 //! events can leave one:
 //!
 //! - Another instance becomes the primary (`status.currentPrimaryTimestamp`). The old primary
@@ -52,6 +63,8 @@
 //!   plugin on and resumes the `ScheduledBackup` in one change, so the last write of that object
 //!   says when. A new hour for the backups counts too, as the object does not say which field
 //!   changed. A plugin that another tool turned off and on is not seen.
+//! - The `ObjectStore` points to another place and back. The segments of the time between are in
+//!   the other place. A write that changed only how long backups are kept counts too.
 //!
 //! A base backup that finished after such an event starts a complete archive, since it waits for
 //! its own segments. So a time before the end of the first one that began after the last event may
@@ -67,6 +80,7 @@
 //! [cnpg-services]: https://cloudnative-pg.io/documentation/current/service_management/
 //! [barman-cloud-usage]: https://cloudnative-pg.io/plugin-barman-cloud/docs/usage/
 //! [barman-cloud-api]: https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.15.1/api/v1/objectstore_types.go
+//! [barman-cloud-maintenance]: https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.15.1/internal/cnpgi/instance/retention.go
 //! [cnpg-archiver]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/pkg/management/postgres/archiver/archiver.go
 //! [cnpg-startup]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/internal/management/controller/instance_startup.go
 //! [pg-archiving]: https://www.postgresql.org/docs/18/continuous-archiving.html
@@ -92,7 +106,7 @@ use self::crd::{
     Backup, BackupPhase, Cluster, ClusterImageCatalogSpec, ClusterSpec, ClusterStatus,
     ConditionStatus, ObjectStore, ScheduledBackup,
 };
-use crate::backups::{Findings, Location, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, ArchiveBreak, ArchiveBreakReason, ArchiveFailure, Backups, Connection, Database,
@@ -306,8 +320,34 @@ impl StoreRead<'_> {
     }
 }
 
-/// When the `ScheduledBackup`s of the cluster `name` were last written after they were made: the
-/// newest `managedFields` time, without the operator's status writes.
+/// When `object` was last written, without the status writes of its operator: the newest
+/// `managedFields` time.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
+)]
+fn written(object: &DynamicObject) -> Option<Timestamp> {
+    object
+        .metadata
+        .managed_fields
+        .iter()
+        .flatten()
+        .filter(|entry| entry.subresource.is_none())
+        .filter_map(|entry| entry.time.as_ref().map(|t| t.0))
+        .max()
+}
+
+/// When `object` was last written after it was made.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`)"
+)]
+fn changed(object: &DynamicObject) -> Option<Timestamp> {
+    let made = object.metadata.creation_timestamp.as_ref().map(|t| t.0);
+    written(object).filter(|time| made.is_none_or(|made| *time > made))
+}
+
+/// When the `ScheduledBackup`s of the cluster `name` were last written after they were made.
 #[expect(
     clippy::disallowed_types,
     reason = "takes the objects of the generic list (`crate::Reading::Objects`)"
@@ -316,26 +356,17 @@ fn schedule_changed(name: &str, scheduled: &[DynamicObject]) -> Option<Timestamp
     scheduled
         .iter()
         .filter(|o| cluster_of(o) == Some(name))
-        .flat_map(|o| {
-            let made = o.metadata.creation_timestamp.as_ref().map(|t| t.0);
-            o.metadata
-                .managed_fields
-                .iter()
-                .flatten()
-                .filter(|entry| entry.subresource.is_none())
-                .filter_map(|entry| entry.time.as_ref().map(|t| t.0))
-                .filter(move |time| made.is_none_or(|made| *time > made))
-        })
+        .filter_map(changed)
         .max()
 }
 
 /// The last event that can leave a gap in the archive: see the module's "Recovery window".
 fn last_break(
     promoted: Timestamp,
-    schedule_changed: Option<Timestamp>,
+    settings_changed: Option<Timestamp>,
     runs: &[Run],
 ) -> ArchiveBreak {
-    let (reason, at) = schedule_changed
+    let (reason, at) = settings_changed
         .filter(|at| *at > promoted)
         .map_or((ArchiveBreakReason::PrimaryChanged, promoted), |at| {
             (ArchiveBreakReason::ScheduleChanged, at)
@@ -363,19 +394,9 @@ struct Archive<'a> {
     spec: &'a ClusterSpec,
     status: &'a ClusterStatus,
     store: Option<&'a StoreRead<'a>>,
-    schedule_changed: Option<Timestamp>,
+    settings_changed: Option<Timestamp>,
     /// Every backup of the cluster.
     runs: &'a [Run],
-    /// Nothing records where the newest backup is.
-    location_unknown: bool,
-}
-
-/// A backup at `recorded` is known not to be at `kept_at`, where the database keeps its backups
-/// now.
-fn elsewhere(recorded: Option<&Location>, kept_at: Option<&Location>) -> bool {
-    recorded
-        .zip(kept_at)
-        .is_some_and(|(recorded, kept_at)| recorded != kept_at)
 }
 
 /// The times a new database can start from: see the module's "Recovery window".
@@ -386,9 +407,8 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         spec,
         status,
         store,
-        schedule_changed,
+        settings_changed,
         runs,
-        location_unknown,
     } = archive;
     let archiving = status
         .conditions
@@ -434,13 +454,12 @@ fn recovery_window(archive: &Archive<'_>, errors: &mut Vec<ApiStatus>) -> Option
         ));
         return None;
     };
-    let archive_break = Some(last_break(promoted, schedule_changed, runs)).filter(|b| b.at > first);
+    let archive_break = Some(last_break(promoted, settings_changed, runs)).filter(|b| b.at > first);
     Some(RecoveryWindow {
         earliest_at: first,
         lag_seconds,
         stopped_at,
         archive_break,
-        location_unknown,
     })
 }
 
@@ -661,9 +680,20 @@ pub fn database(
     let service = filled(status.write_service.as_ref()).unwrap_or_else(|| format!("{name}-rw"));
     let mut found = all_findings(namespace, scheduled, backups, Some(&name));
     let kept_at = store.as_ref().and_then(Store::location);
+    // A backup that began after the store was last written went where the store still points.
+    let store_written = read_store.as_ref().and_then(|s| written(s.object));
+    let since_written = |time: Option<Timestamp>| {
+        time.zip(store_written)
+            .is_some_and(|(time, written)| time > written)
+    };
+    let keep_here = |run: &mut Run| {
+        if run.outcome == Outcome::Succeeded && run.location.is_none() {
+            run.location.clone_from(&kept_at);
+        }
+    };
     for run in &mut found.runs {
-        if elsewhere(run.location.as_ref(), kept_at.as_ref()) {
-            run.restore_from = None;
+        if since_written(run.started_at) {
+            keep_here(run);
         }
     }
     let server = barman
@@ -672,23 +702,51 @@ pub fn database(
         .unwrap_or_else(|| name.clone());
     let has_backup = found.runs.iter().any(Run::stored)
         || in_use_store.is_some_and(|s| store_holds_backup(&server, s));
-    // The window stays that of the location before until the first backup in the new one.
-    let window_at = found
+    // The window stays that of the location before until the first backup in the new one. The
+    // plugin can fail to write it and still report that backup as completed.
+    let newest_run = found
         .runs
         .iter()
         .filter(|r| r.outcome == Outcome::Succeeded)
-        .max_by_key(|r| r.time())
-        .and_then(|r| r.location.clone());
+        .max_by_key(|r| r.time());
+    let window_store = in_use_store.filter(|s| {
+        let last = || {
+            let window = s.window(&server)?;
+            window.last_successful_backup_time.as_ref().map(|t| t.0)
+        };
+        newest_run.map_or_else(
+            || since_written(last()),
+            |run| {
+                run.location.is_some()
+                    && run.location == kept_at
+                    && last() >= run.started_at.or(run.finished_at)
+            },
+        )
+    });
+    // An older backup that is still an object is there too, from the oldest one there on.
+    let oldest = window_store
+        .and_then(|s| s.window(&server)?.first_recoverability_point.as_ref())
+        .map(|t| t.0);
+    for run in &mut found.runs {
+        if run
+            .finished_at
+            .zip(oldest)
+            .is_some_and(|(finished, oldest)| finished >= oldest)
+        {
+            keep_here(run);
+        }
+        run.check_place(kept_at.as_ref());
+    }
     let recovery_window = recovery_window(
         &Archive {
             name: &name,
             server: &server,
             spec,
             status: &status,
-            store: in_use_store.filter(|_| !elsewhere(window_at.as_ref(), kept_at.as_ref())),
-            schedule_changed: schedule_changed(&name, scheduled),
+            store: window_store,
+            settings_changed: schedule_changed(&name, scheduled)
+                .max(read_store.as_ref().and_then(|s| changed(s.object))),
             runs: &found.runs,
-            location_unknown: window_at.is_none(),
         },
         &mut backup_errors,
     );
@@ -940,7 +998,7 @@ fn all_findings(
             restore_from: (outcome == Outcome::Succeeded)
                 .then(|| filled(status.backup_id.as_ref()))
                 .flatten(),
-            location_unknown: outcome == Outcome::Succeeded && location.is_none(),
+            location_unknown: false,
             location,
             object: link,
             error: None,
@@ -967,20 +1025,15 @@ pub struct Rollout {
 ///
 /// These are the `Cluster`s among `clusters` that follow a major version whose image changes,
 /// sorted by namespace and name. CloudNativePG rolls a changed image out to each `Cluster` that
-/// names the catalog and that major [cnpg-image-catalog]. A `Cluster` that does not read is left
-/// out.
+/// names the catalog and that major [cnpg-image-catalog].
 ///
 /// [cnpg-image-catalog]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/image_catalog.md
 #[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "takes the generic list (`crate::Reading::Objects`) and reads each as a Cluster"
-)]
 pub fn rollouts(
     catalog: &str,
     now: &ClusterImageCatalogSpec,
     next: &ClusterImageCatalogSpec,
-    clusters: &[DynamicObject],
+    clusters: &[Cluster],
 ) -> Vec<Rollout> {
     let image = |spec: &ClusterImageCatalogSpec, major: i64| {
         spec.images
@@ -990,15 +1043,14 @@ pub fn rollouts(
     };
     let mut out: Vec<Rollout> = clusters
         .iter()
-        .filter_map(|object| {
-            let cluster = try_parsed::<Cluster>(object).ok()?;
+        .filter_map(|cluster| {
             let followed = cluster.spec.image_catalog_ref.as_ref()?;
             let changes = followed.kind == CLUSTER_IMAGE_CATALOG
                 && followed.name == catalog
                 && image(now, followed.major) != image(next, followed.major);
             changes.then(|| Rollout {
-                namespace: object.metadata.namespace.clone().unwrap_or_default(),
-                name: object.metadata.name.clone().unwrap_or_default(),
+                namespace: cluster.metadata.namespace.clone().unwrap_or_default(),
+                name: cluster.metadata.name.clone().unwrap_or_default(),
                 members: cluster.spec.instances,
             })
         })
@@ -1119,6 +1171,7 @@ mod tests {
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:18"},
             })),
         ];
+        let clusters = crate::try_parsed_all(&clusters).unwrap();
         let now = images(&[(17, "pg:17.1"), (18, "pg:18.1")]);
         let next = images(&[(17, "pg:17.1"), (18, "pg:18.2")]);
         let restarted = rollouts("std", &now, &next, &clusters);
@@ -1257,7 +1310,9 @@ mod tests {
         };
         let store = object(serde_json::json!({
             "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
-            "metadata": {"name": "pg-backups", "namespace": "shop"},
+            "metadata": {"name": "pg-backups", "namespace": "shop",
+                         "managedFields": [{"manager": "zeabur", "operation": "Apply",
+                                            "time": "2026-10-19T09:00:00Z"}]},
             "spec": {"configuration": {"destinationPath": "s3://b/p"}},
             "status": {"serverRecoveryWindow": {
                 "pg": {"firstRecoverabilityPoint": "2026-10-01T03:00:00Z"},
@@ -1331,10 +1386,12 @@ mod tests {
             }));
             let store = object(serde_json::json!({
                 "apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
-                "metadata": {"name": "pg-backups", "namespace": "shop"},
+                "metadata": {"name": "pg-backups", "namespace": "shop",
+                             "managedFields": [{"manager": "zeabur", "operation": "Apply", "time": MADE}]},
                 "spec": {"configuration": {"destinationPath": "s3://b/p"}},
                 "status": {"serverRecoveryWindow": {
-                    "pg": {"firstRecoverabilityPoint": "2026-10-20T03:05:00Z"}}}
+                    "pg": {"firstRecoverabilityPoint": "2026-10-20T03:05:00Z",
+                           "lastSuccessfulBackupTime": "2026-10-23T03:05:00Z"}}}
             }));
             let schedule = object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "ScheduledBackup",

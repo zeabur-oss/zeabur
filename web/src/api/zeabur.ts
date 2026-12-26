@@ -1301,6 +1301,29 @@ export type ProbeRequest = {
 }
 
 /**
+ * What a container runs in place of its image's own command.
+ */
+export type StartCommand =
+  | {
+      /** The line as the shell gets it. Kubernetes replaces nothing in it. */
+      line: string
+      type: "shell"
+    }
+  | {
+      /**
+       * The container's `args`, as Kubernetes holds them. Kubernetes replaces `$(NAME)` with
+       * the variable's value.
+       */
+      args?: string[]
+      /**
+       * The container's `command`, as Kubernetes holds it. Kubernetes replaces `$(NAME)` with
+       * the variable's value. Empty: the image's own start program.
+       */
+      command?: string[]
+      type: "program"
+    }
+
+/**
  * A [`Change::BuildOptions`]. A field left out stays as it is.
  */
 export type BuildOptionsChange = {
@@ -1715,6 +1738,7 @@ export type BuiltServiceChange = {
    */
   port?: number | null
   security?: PodSecurityLevel | null
+  startCommand?: StartCommand | null
   /** Variables of the app, kept in the Secret `<name>-env`. `PORT` is added from `port`. */
   variables?: NameValue[]
 }
@@ -1808,10 +1832,6 @@ export type WaitFor = {
  * A [`crate::Change::CreateImageService`].
  */
 export type ImageServiceChange = {
-  /** The container's arguments, when not the image's. */
-  args?: string[]
-  /** The container's command, when not the image's. */
-  command?: string[]
   /**
    * A public hostname for the port, with HTTPS where the cluster has an issuer.
    * @nullable
@@ -1858,6 +1878,7 @@ export type ImageServiceChange = {
   secretVariables: boolean
   /** `restricted`, or `baseline` for any other level. */
   security: PodSecurityLevel
+  startCommand?: StartCommand | null
   /** The app's variables. */
   variables?: ServiceVariable[]
   /**
@@ -2198,6 +2219,17 @@ export type Change =
        * @nullable
        */
       container?: string | null
+      op: "startCommand"
+      set?: StartCommand | null
+      /** The workload. */
+      workload: WorkloadRef
+    }
+  | {
+      /**
+       * The container; may be left out when the workload has only one.
+       * @nullable
+       */
+      container?: string | null
       /** The port it is set to listen on now. */
       from: number
       op: "port"
@@ -2483,8 +2515,8 @@ export type Change =
       skipped: boolean
     }
   | {
-      /** The command, run by `/bin/sh -c`. */
-      command: string
+      /** What each run starts. */
+      command: StartCommand
       /** What happens when a run is due while the last one still runs. */
       concurrency?: TaskConcurrency
       /**
@@ -2527,11 +2559,7 @@ export type Change =
       op: "runTask"
     }
   | {
-      /**
-       * The command, run by `/bin/sh -c`. Only for a task whose only container runs one.
-       * @nullable
-       */
-      command?: string | null
+      command?: StartCommand | null
       concurrency?: TaskConcurrency | null
       /** The CronJob. */
       cronJob: string
@@ -2961,8 +2989,8 @@ export type BackupRun = {
   finishedAt?: string | null
   location?: BackupLocation | null
   /**
-   * It finished, and nothing records where it is. A restore finds it only when the database
-   * still keeps its backups there.
+   * It is a finished backup of a database and nothing says where it is, so it cannot be
+   * restored. Said in the database's own list.
    */
   locationUnknown?: boolean
   /**
@@ -5685,6 +5713,17 @@ export type ContainerCapabilities = {
 }
 
 /**
+ * Why the old pods do not wait until the changed command works.
+ */
+export type CommandUnprovenReason =
+  (typeof CommandUnprovenReason)[keyof typeof CommandUnprovenReason]
+
+export const CommandUnprovenReason = {
+  stopsFirst: "stopsFirst",
+  noReadinessProbe: "noReadinessProbe",
+} as const
+
+/**
  * A database that goes with the project.
  */
 export type DatabaseDeletion = {
@@ -6043,6 +6082,13 @@ export type PlanWarning =
       /** The Ingress. */
       route: string
       type: "passwordOverHttp"
+    }
+  | {
+      /** Why the old pods do not wait. */
+      reason: CommandUnprovenReason
+      type: "commandUnproven"
+      /** The workload. */
+      workload: WorkloadRef
     }
   | {
       /** The service. */
@@ -7523,6 +7569,7 @@ export type Container = {
   ports?: ContainerPort[]
   probes?: Probes | null
   resources?: ContainerResources | null
+  startCommand?: StartCommand | null
 }
 
 /**
@@ -7905,11 +7952,6 @@ export type DatabaseBackupStanding = {
    * @nullable
    */
   anyTimeFrom?: string | null
-  /**
-   * Nothing records where the backups that these times need are. A restore finds them only when
-   * the database still keeps its backups there.
-   */
-  anyTimeLocationUnknown?: boolean
   archiveBreak?: DatabaseArchiveBreak | null
   /** What did not read, while `state` is `unknown`. */
   errors?: Status[]
@@ -8132,6 +8174,17 @@ export type Provenance = {
 }
 
 /**
+ * Every restore of the backup into the new database failed.
+ */
+export type DatabaseRestoreFailure = {
+  /**
+   * Why the newest one failed, in the operator's words.
+   * @nullable
+   */
+  message?: string | null
+}
+
+/**
  * How far a restore into a new database is.
  */
 export type DatabaseRestoreStage = (typeof DatabaseRestoreStage)[keyof typeof DatabaseRestoreStage]
@@ -8153,6 +8206,7 @@ export type DatabaseRestored = {
    * @nullable
    */
   backup?: string | null
+  failure?: DatabaseRestoreFailure | null
   /** The database the backup is of. */
   from: string
   /** How far the restore is. */
@@ -10251,6 +10305,11 @@ export const UnreadableReason = {
  */
 export type ImageInspection = {
   /**
+   * `config.Cmd`, the arguments of `entrypoint`, or the image's own command when it has no
+   * `entrypoint`; empty when the image sets none or was not read.
+   */
+  cmd: string[]
+  /**
    * The registry's or the network's own words for `unreadable`, or the platforms the image
    * has for `no-platform`.
    * @nullable
@@ -10261,6 +10320,11 @@ export type ImageInspection = {
    * @nullable
    */
   digest?: string | null
+  /**
+   * `config.Entrypoint`, the image's own start program; empty when the image sets none or was
+   * not read.
+   */
+  entrypoint: string[]
   /** `config.ExposedPorts`, sorted by port; empty when the image declares none or was not read. */
   exposedPorts: ExposedPort[]
   /** The image as asked. */
@@ -12095,6 +12159,8 @@ export type NodeView = {
   /** Its kstatus readiness. */
   readiness: ObjectReadiness
   requests?: ResourceList | null
+  /** Zeabur keeps it for chosen services, with its own taint. */
+  reserved: boolean
   /**
    * It takes only pods that tolerate a taint someone set (`NoSchedule` or `NoExecute`), not one
    * Kubernetes sets for a condition or a cordon.
@@ -13294,11 +13360,7 @@ export type Replicas = {
  * [k8s-cronjob]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
  */
 export type TaskSchedule = {
-  /**
-   * The command, when the only container runs `/bin/sh -c <command>` as a task Zeabur made.
-   * @nullable
-   */
-  command?: string | null
+  command?: StartCommand | null
   /** What happens when a run is due while the last one still runs (`spec.concurrencyPolicy`). */
   concurrency: TaskConcurrency
   /** The cron expression (`spec.schedule`). */
@@ -14630,6 +14692,16 @@ export type ReleaseRef = {
 }
 
 /**
+ * A service whose replicas are replaced, because its settings change.
+ */
+export type ReplacedService = {
+  /** It stops for a short time. */
+  stops: boolean
+  /** The service. */
+  workload: NodeWorkload
+}
+
+/**
  * How many requests there were, by class of status code.
  */
 export type RequestCounts = {
@@ -14729,12 +14801,8 @@ export type Reservation = {
   id: string
   /** One of `others` keeps off the services that do not tolerate it, reserved or not. */
   limited: boolean
-  /** The reservation also evicts running pods of the other services. */
-  now: boolean
   /** The taints someone else set. A plan keeps them. */
   others: Taint[]
-  /** Only the services that are `allowed` may use the node. */
-  reserved: boolean
   /** The services of every project, those on the node first. */
   services: ReservationService[]
 }
@@ -14748,48 +14816,27 @@ export type ReservationApply = {
 }
 
 /**
- * What happens to a service.
- */
-export type ReservationEffect = {
-  /** It stops for a short time. */
-  stops: boolean
-  /** The service. */
-  workload: NodeWorkload
-}
-
-/**
  * What a plan writes, and what happens to the services.
  */
 export type ReservationPlan = {
-  /** The services whose replicas on the node leave at once. */
-  leaving: ReservationEffect[]
-  /** The pods on the node that go at once and that nothing starts again. */
-  lost: NodeWorkload[]
   /** The services whose replicas are replaced. */
-  replaced: ReservationEffect[]
-  /**
-   * The services that lose the node but whose running pods stay on it until they end, such as
-   * those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
-   * template replaces none.
-   */
-  staying: NodeWorkload[]
+  replaced: ReplacedService[]
   /** The services not chosen that may still use the node, because of their own tolerations. */
   stillAllowed: NodeWorkload[]
   /**
-   * The services that lose the node while a replica on it cannot start on another one: its
-   * volume is only here, or no other node takes it now. The write can end that replica, and a
-   * service without a replica on another node stops with it. In none of the lists above.
+   * The services that lose the node with this change and have a volume only there. One in
+   * `replaced` can't start again now, another after its next restart. `null` when the
+   * PersistentVolumes were not read.
+   * @nullable
    */
-  stuck: NodeWorkload[]
+  stranded?: NodeWorkload[] | null
   /**
-   * What runs on the node outside the projects and does not tolerate the taint: it leaves at
-   * once with `now`, else it does not start here again.
+   * What runs on the node outside the projects and does not tolerate the taint. It keeps
+   * running, but does not start here again. Empty when the node was reserved already.
    */
   system: NodeWorkload[]
   /** The writes, in order; empty when the node already is as asked. */
   writes: ClusterWrite[]
-  /** Zeabur is one of `system`. */
-  zeabur: boolean
 }
 
 /**
@@ -14800,8 +14847,6 @@ export type ReservationRequest =
       type: "all"
     }
   | {
-      /** The replicas of the others leave at once; else they stay until they are replaced. */
-      now?: boolean
       /** The services. */
       services: NodeWorkload[]
       type: "chosen"
@@ -15260,7 +15305,13 @@ export type ServiceServer = {
   /** It takes no new pods (`spec.unschedulable`). */
   cordoned: boolean
   /**
-   * The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+   * The CPU that no pod reserves, in millicores; absent when pods cannot be listed.
+   * @minimum 0
+   * @nullable
+   */
+  freeCpu?: number | null
+  /**
+   * The memory that no pod reserves, in bytes; absent when `freeCpu` is.
    * @minimum 0
    * @nullable
    */
@@ -15275,12 +15326,6 @@ export type ServiceServer = {
   ready: boolean
   /** It takes only services that tolerate a taint someone set. */
   reserved: boolean
-  /**
-   * Whether another replica fits in what no pod reserves; never when that is nothing. Absent
-   * when `freeMemory` is.
-   * @nullable
-   */
-  room?: boolean | null
 }
 
 /**
@@ -15401,7 +15446,7 @@ export type ServiceVulnerabilities = {
   scannedAt?: string | null
   /** The secrets in the images' files, the most serious first. */
   secrets: TrivySecret[]
-  /** The containers that no report covers, so their vulnerabilities are not known. */
+  /** The containers whose image has no report yet, so their vulnerabilities are not known. */
   unscanned: string[]
   /** The known vulnerabilities, the most serious first. */
   vulnerabilities: TrivyVulnerability[]
@@ -15468,6 +15513,20 @@ export type SignInSetting = {
   storedIn: ObjectReference
   /** How many teams share the cluster. */
   teams: Teams
+}
+
+/**
+ * The Secret that Zeabur makes for the backups of a claim. Stopping them leaves it.
+ */
+export type SnapshotKeys = {
+  /**
+   * It is there. Absent when that is not known: the person may not read Secrets, or the read
+   * failed and `errors` says why.
+   * @nullable
+   */
+  exists?: boolean | null
+  /** Its name. */
+  secret: string
 }
 
 /**
@@ -16194,11 +16253,18 @@ export type VolumeRestore = {
 }
 
 /**
- * A snapshot of a claim that can be restored.
+ * A snapshot of a claim.
  */
 export type VolumeSnapshot = {
+  /**
+   * `repository` is not where the claim's backups go now or, without a schedule, where they
+   * were last set up to go. It cannot be restored yet.
+   */
+  elsewhere?: boolean
   /** restic's ID. */
   id: string
+  /** The restic repository it is in, such as `s3:https://s3.example.com/backups`. */
+  repository: string
   /** When it was taken. */
   takenAt: string
 }
@@ -16210,6 +16276,13 @@ export type VolumeRestores = {
   error?: Status | null
   /** What could not be read. A K8up object that does not read leaves out only itself. */
   errors: Status[]
+  keys?: SnapshotKeys | null
+  /**
+   * The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
+   * it, so its service cannot use a new one. Every claim can be restored into a new claim, and
+   * the others only so.
+   */
+  overClaim?: boolean
   /**
    * The claim this one was restored from, while that one is still there: a service that moved
    * to this claim can go back to it.
@@ -16219,11 +16292,14 @@ export type VolumeRestores = {
   /** The restores of the claim's backups, newest first. */
   restores: VolumeRestore[]
   /**
-   * The schedule of the claim's backups. Without one the claim cannot be restored.
+   * The schedule of the claim's backups. Without one a restore uses `keys`.
    * @nullable
    */
   schedule?: string | null
-  /** The snapshots of the claim, newest first. Only these times can be restored. */
+  /**
+   * The snapshots of the claim, newest first. Only these times can be restored, except from a
+   * repository the claim's backups no longer go to.
+   */
   snapshots: VolumeSnapshot[]
 }
 
@@ -17671,8 +17747,8 @@ export const getPlanNodeReservationUrl = (node: string) => {
 }
 
 /**
- * @summary Works out the writes that reserve the node for the chosen services or open it to all, and what
-they do to the services; writes nothing.
+ * @summary Works out the writes that reserve the node for the chosen services or open it to all, and which
+services they restart; writes nothing.
  */
 export const planNodeReservation = async (
   node: string,
@@ -18822,6 +18898,31 @@ export const getDatabaseReaders = async (
   })
 }
 
+export const getPlanDatabaseRestoreAgainUrl = (
+  project: ProjectName,
+  engine: string,
+  name: string,
+) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/restore/again/plan`
+}
+
+/**
+ * @summary The restore of the same backup into this database again, read as the person: only when every
+restore into it failed. The operator of MongoDB makes the database first and restores into it,
+so the database is there and may be empty.
+ */
+export const planDatabaseRestoreAgain = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanDatabaseRestoreAgainUrl(project, engine, name), {
+    ...options,
+    method: "POST",
+  })
+}
+
 export const getPlanDatabaseRestoreUrl = (project: ProjectName, engine: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/restore/plan`
 }
@@ -19029,9 +19130,9 @@ export const getInspectImageUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary Reads an image's configuration from its registry: the ports it declares and the user it runs
-as. Refused with `403` unless the person may create Deployments in the project. A registry
-that cannot be read answers `200` with `unreadable`.
+ * @summary Reads an image's configuration from its registry: the ports it declares, the user it runs
+as and its own command. Refused with `403` unless the person may create Deployments in the
+project. A registry that cannot be read answers `200` with `unreadable`.
  */
 export const inspectImage = async (
   project: ProjectName,
@@ -20358,7 +20459,7 @@ export const getGetServiceServersUrl = (project: ProjectName, resource: string, 
 }
 
 /**
- * @summary The nodes a service may use, with the free memory of each and where its data is.
+ * @summary The nodes a service may use, with the free CPU and memory of each and where its data is.
  */
 export const getServiceServers = async (
   project: ProjectName,
@@ -21052,7 +21153,10 @@ export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => 
 /**
  * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
 a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
-claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+claim labelled and annotated for K8up and with its repository, and the `Schedule`
+`<claim>-backup`. A `PodConfig` that earlier backups left is edited, for root too: a restore
+without a schedule runs as it says.
+Nothing is written.
  */
 export const planVolumeBackups = async (
   project: ProjectName,
@@ -21071,9 +21175,9 @@ export const getPlanStopVolumeBackupsUrl = (project: ProjectName, claim: string)
 }
 
 /**
- * @summary The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
-that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
-uses it. The Secret stays: its password restores the backups taken. Nothing is written.
+ * @summary The change that stops the backups of `claim`, read as the person: the delete of the `Schedule`
+that backs up the claim alone. The Secret and the `PodConfig` stay: a restore of the backups
+taken needs their keys and runs as their user. Nothing is written.
  */
 export const planStopVolumeBackups = async (
   project: ProjectName,
@@ -21111,8 +21215,9 @@ export const getPlanVolumeRestoreUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
-Nothing is written.
+claim and the `Restore`. Into the claim itself, for one that a StatefulSet's claim template
+made: the `Restore`, once nothing uses the claim. It runs like the claim's schedule, or without
+one with what stopping the backups left. Nothing is written.
  */
 export const planVolumeRestore = async (
   project: ProjectName,

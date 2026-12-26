@@ -5,6 +5,7 @@ import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { type Profile } from "@/model/pod-security"
 import { textProblem } from "@/model/rules"
+import { startField, startText, type StartText } from "@/model/start-command"
 
 type Change = Schemas.Change
 
@@ -30,6 +31,7 @@ export interface ImageService {
   /** The private registry's login: typed in, or a Secret of the project. */
   pull?: Pick<Schemas.ImageServiceChange, "registry" | "pullSecret">
   security: Profile
+  start: StartText
 }
 
 export const newImageService = (): ImageService => ({
@@ -43,6 +45,7 @@ export const newImageService = (): ImageService => ({
   secretVariables: true,
   replicas: 1,
   security: "baseline",
+  start: startText(undefined),
 })
 
 const NAME = rules["ImageServiceChange.name"]
@@ -164,6 +167,7 @@ export function imageChange(form: ImageService): Schemas.ImageServiceChange {
     volumes: form.volumes ?? [],
     replicas: form.replicas,
     ...form.pull,
+    ...startField(form.start),
     security: form.security,
   }
 }

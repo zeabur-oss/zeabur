@@ -331,6 +331,7 @@ mod tests {
                 host: None,
                 variables: Vec::new(),
                 security: None,
+                start_command: None,
                 build: BuildInput {
                     source: BuildSource::Git {
                         url: "git@github.com:acme/web.git".to_owned(),

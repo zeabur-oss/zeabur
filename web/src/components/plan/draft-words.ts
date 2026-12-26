@@ -2,35 +2,43 @@ import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
 import { projectPlanQuery } from "@/api/queries"
-import type { Draft } from "@/components/plan/draft"
+import type { Draft, SaidEdit } from "@/components/plan/draft"
 import { useT, type Translate } from "@/i18n"
 import { partOrder } from "@/model/draft"
 import { variableEdits } from "@/model/env-edit"
 import type { Service } from "@/model/service"
 
-/** What the draft changes: its variables by name, its settings as `before → after`, and the tab of
- * every other edit. */
+/** What the draft changes: its variables by name, its settings with their values, and the tab of
+ * every other edit. More than one are counted in the label. */
 export function describeDraft(
   t: Translate,
   draft: Pick<Draft, "unsaid" | "said" | "count" | "withHeld">,
   service: Pick<Service, "containers">,
-): { label: string; detail?: string } {
+): { label?: string; edits: SaidEdit[] } {
   const edits = variableEdits(draft.withHeld(), service)
   const list = (names: string[]) => t("common.list", names)
   const variables =
     edits && t("draft.variables", list(edits.removed), list(edits.added), list(edits.changed))
   const tabs = partOrder
     .filter((p) => draft.unsaid.includes(p) && !(variables && p === "variables"))
-    .map((p) => t(`part.${p}`))
-  const items = [...(variables ? [variables] : []), ...draft.said]
-  if (draft.count === 1 && items[0]) return { label: items[0] }
-  return { label: t("draft.count", draft.count), detail: list([...items, ...tabs]) }
+    .map((p) => ({ name: t(`part.${p}`) }))
+  const items = [...(variables ? [{ name: variables }] : []), ...draft.said]
+  if (draft.count === 1 && items[0]) return { edits: [items[0]] }
+  return { label: t("draft.count", draft.count), edits: [...items, ...tabs] }
 }
 
 type Op = Schemas.Change["op"]
 
 /** These write the pod template, so the running replicas are replaced. */
-const replaces = new Set<Op>(["env", "image", "resources", "probe", "securityProfile", "servers"])
+const replaces = new Set<Op>([
+  "env",
+  "image",
+  "resources",
+  "probe",
+  "startCommand",
+  "securityProfile",
+  "servers",
+])
 /** These leave the running replicas alone. */
 const quiet = new Set<Op>(["setServiceDisplayName", "configReload", "scale"])
 

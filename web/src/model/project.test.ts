@@ -1,7 +1,8 @@
 import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { actionOf, describe as describePlan, failureOf } from "@/components/plan/describe"
+import { actionOf, describe as describePlan } from "@/components/plan/describe"
+import { failureOf } from "@/components/plan/failure"
 import { projectGlyphs } from "@/components/project-icon"
 import * as fx from "@/test/fixtures"
 import type { Translate } from "@/i18n"
@@ -115,7 +116,7 @@ describe("adopting and letting go, as a plan", () => {
       kind: "system-namespace",
       summary: { key: "problem.summary.system-namespace", params: { name: "kube-system" } },
     })
-    expect(f.title).toBe("kube-system is reserved for Kubernetes or Zeabur.")
+    expect(f.title).toBe("kube-system is reserved for Kubernetes or Zeabur OSS.")
     expect(f.review).toBe(false)
   })
 })

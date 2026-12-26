@@ -15,12 +15,12 @@ When you finish this page, the **Projects** page has a new project you can deplo
 
 ## Before you begin
 
-- You need permission to create projects. If you can't find **New project**, ask an administrator to create the project and add you to it.
+- You need permission to create projects. If you can't find **Create project**, ask an administrator to create the project and add you to it.
 - Pick a project name. It can contain only lowercase letters, numbers, and hyphens. It must start and end with a letter or number, can't exceed 63 characters, and can't start with `kube-`.
 
 ## Create a project
 
-1. On the **Projects** page, click **New project**.
+1. On the **Projects** page, click **Create project**.
 2. Enter `hello` in **Name**. The name in the cluster is shown below it. Click **Change** to use another one.
 
    ![New project dialog with hello entered as the name](../images/shots/project-new.avif)
@@ -45,11 +45,11 @@ If the cluster already runs an application, you can turn its namespace into a pr
 
    ![Other services in the cluster, on the Projects page, lists the namespaces that aren't projects yet](../images/shots/existing-namespaces.avif)
 
-2. Click **Add to Zeabur** at the top of the page, review the change, and apply it.
+2. Click **Add to Zeabur OSS** at the top of the page, review the change, and apply it.
 
 Zeabur OSS only adds the project label `zeabur.com/project: "true"` to the namespace. The services, data, and security settings in it stay unchanged.
 
-To stop showing it in Zeabur OSS, open the project's **Settings** and click **Remove** in the **Remove from Zeabur** row. This only removes the project label. The namespace and everything in it stay intact. To delete it along with its contents, see [Delete a project](./delete-project.mdx).
+To stop showing it in Zeabur OSS, open the project's **Settings** and click **Remove** in the **Remove from Zeabur OSS** row. This only removes the project label. The namespace and everything in it stay intact. To delete it along with its contents, see [Delete a project](./delete-project.mdx).
 
 ## Change the name, description, and icon
 

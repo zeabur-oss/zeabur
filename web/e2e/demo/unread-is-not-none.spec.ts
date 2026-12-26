@@ -28,7 +28,7 @@ test("a project is not called empty while its databases are unread", async ({ pa
   await fail(page, "projects/default/databases")
   await open(page, "/projects/default", (main) => expect(failed(main).first()).toBeVisible())
   await expect(page.getByText("No services yet")).toHaveCount(0)
-  await expect(page.getByText("These services are not in Zeabur yet")).toHaveCount(0)
+  await expect(page.getByText("These services aren't in Zeabur OSS yet")).toHaveCount(0)
   await expect(page.getByText("Couldn't read this project's services.").first()).toBeVisible()
 })
 
@@ -55,7 +55,7 @@ test("the form of a database says that the read failed, not that there is none",
 }) => {
   await fail(page, "projects/shop/databases")
   await open(page, "/projects/shop/create/postgresql", (main) => expect(failed(main)).toBeVisible())
-  await expect(page.getByText("Zeabur has no form called")).toHaveCount(0)
+  await expect(page.getByText("Zeabur OSS has no form called")).toHaveCount(0)
 })
 
 test("a new database says that the services it can be connected to are unread", async ({
@@ -169,5 +169,71 @@ test("the public addresses are not called missing while they are unread", async 
   await open(page, "/cluster/settings", (main) =>
     expect(main.getByText("Couldn't read this setting. Try again later").first()).toBeVisible(),
   )
-  await expect(page.getByText("Couldn't find it, so Zeabur can't say")).toHaveCount(0)
+  await expect(page.getByText("Couldn't find it, so the DNS record")).toHaveCount(0)
+})
+
+test("a server says that a problem may be missing when the problems are unread", async ({
+  page,
+}) => {
+  await fail(page, "cluster/problems")
+  await open(page, "/cluster/servers/vps-3", (main) =>
+    expect(main.getByText("so a problem may be missing here")).toBeVisible(),
+  )
+})
+
+test("the form of an app says that the cluster's settings are unread, not that they are unset", async ({
+  page,
+}) => {
+  await fail(page, "cluster")
+  await open(page, "/projects/shop/create/template/miniflux", (main) =>
+    expect(failed(main)).toBeVisible(),
+  )
+  await expect(page.getByText("over HTTP only")).toHaveCount(0)
+})
+
+test("a new database does not count the servers while they are unread", async ({ page }) => {
+  await fail(page, "cluster/nodes")
+  await open(page, "/projects/shop/create/postgresql", (main) =>
+    expect(main.getByRole("button", { name: "Create", exact: true })).toBeEnabled(),
+  )
+  await page.getByRole("button", { name: "More settings" }).click()
+  await expect(page.getByLabel("Replicas")).toBeVisible()
+  await expect(page.getByText("This cluster has one server")).toHaveCount(0)
+})
+
+test("one key of a secret can be chosen only once the keys are read", async ({ page }) => {
+  await fail(page, "projects/shop/secrets")
+  await page.clock.install()
+  await page.goto("/projects/shop/services/Deployment/web?tab=variables")
+  await page.getByRole("button", { name: "More options", exact: true }).click()
+  await page.getByTestId("use-shared").click()
+  const drawer = page.getByRole("dialog")
+  await drawer.getByRole("combobox").first().click()
+  await page
+    .getByRole("option", { name: /Secret\)/ })
+    .first()
+    .click()
+  await drawer.getByRole("radio", { name: /^One key/ }).click()
+  await expect(async () => {
+    await page.clock.runFor(10_000)
+    await expect(failed(drawer)).toBeVisible()
+  }).toPass()
+})
+
+test.describe("with the kubectl terminal", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_TOOLS: "1" } })
+
+  test("replicas can't be moved while it is unknown what the move stops", async ({ page }) => {
+    await fail(page, "cluster/nodes/vps-3/drain")
+    await page.clock.install()
+    await page.goto("/cluster/servers/vps-3")
+    await page.getByRole("button", { name: "Maintain", exact: true }).click()
+    const drawer = page.getByRole("dialog", { name: "Maintain vps-3" })
+    await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
+    await expect(async () => {
+      await page.clock.runFor(10_000)
+      await expect(failed(drawer)).toBeVisible()
+    }).toPass()
+    await expect(drawer.getByRole("button", { name: "Move replicas" })).toBeDisabled()
+  })
 })

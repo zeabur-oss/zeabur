@@ -1,14 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import {
-  changesOf,
-  editedCount,
-  nameFromPath,
-  problemsOf,
-  rowState,
-  type VolumeRow,
-} from "@/model/volume-edit"
+import { changesOf, nameFromPath, problemsOf, rowState, type VolumeRow } from "@/model/volume-edit"
 
 const workload = { kind: "Deployment", name: "api" } as Schemas.WorkloadRef
 
@@ -52,7 +45,6 @@ describe("volume rows", () => {
   })
 
   test("an empty added row counts for nothing", () => {
-    expect(editedCount([existing("/data", "1Gi"), added("n", "")])).toBe(0)
     expect(changesOf([added("n", "  ")], workload)).toEqual([])
     expect(problemsOf([added("n", "")]).size).toBe(0)
   })

@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::id::ObjectKey;
 use zeabur_model::{
-    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, TransportProtocol,
-    UpdateWindow, WorkloadRef,
+    GapRule, ImagePolicy, PodSecurityLevel, ProjectIcon, StartCommand, TaskConcurrency,
+    TransportProtocol, UpdateWindow, WorkloadRef,
 };
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
@@ -250,6 +250,18 @@ pub enum Change {
         /// The fields to change; absent to remove the probe.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         set: Option<ProbeRequest>,
+    },
+    /// Set what a container runs in place of its image's own command, or go back to that command.
+    #[serde(rename_all = "camelCase")]
+    StartCommand {
+        /// The workload.
+        workload: WorkloadRef,
+        /// The container; may be left out when the workload has only one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        container: Option<String>,
+        /// The command. Absent, or one that names nothing to run: the image's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set: Option<StartCommand>,
     },
     /// Move the port a container listens on: its declared port, its probes, its `PORT` and the
     /// Services that send traffic to it (see the `port` module).
@@ -596,8 +608,8 @@ pub enum Change {
         /// The IANA time zone of the schedule; by default the controller's, usually UTC.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time_zone: Option<String>,
-        /// The command, run by `/bin/sh -c`.
-        command: String,
+        /// What each run starts.
+        command: StartCommand,
         /// What happens when a run is due while the last one still runs.
         #[serde(default)]
         concurrency: TaskConcurrency,
@@ -630,9 +642,10 @@ pub enum Change {
         /// The IANA time zone of the schedule; empty removes it, for the controller's.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time_zone: Option<String>,
-        /// The command, run by `/bin/sh -c`. Only for a task whose only container runs one.
+        /// What each run starts; one that names nothing to run is the image's own command. Only
+        /// for a task with one container.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        command: Option<String>,
+        command: Option<StartCommand>,
         /// What happens when a run is due while the last one still runs.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         concurrency: Option<TaskConcurrency>,
@@ -764,6 +777,7 @@ impl Change {
         | Self::SwapClaim { workload, .. }
         | Self::RemoveVolume { workload, .. }
         | Self::Probe { workload, .. }
+        | Self::StartCommand { workload, .. }
         | Self::Port { workload, .. }
         | Self::SetServiceDisplayName { workload, .. }
         | Self::ConfigReload { workload, .. }
@@ -818,6 +832,7 @@ impl Change {
             | Self::SwapClaim { .. }
             | Self::RemoveVolume { .. }
             | Self::Probe { .. }
+            | Self::StartCommand { .. }
             | Self::Port { .. }
             | Self::SetServiceDisplayName { .. }
             | Self::SetRootDisplayName { .. }
@@ -929,6 +944,7 @@ impl Change {
             | Self::SwapClaim { .. }
             | Self::RemoveVolume { .. }
             | Self::Probe { .. }
+            | Self::StartCommand { .. }
             | Self::Port { .. }
             | Self::SetServiceDisplayName { .. }
             | Self::SetRootDisplayName { .. }
@@ -2410,6 +2426,15 @@ pub enum Warning {
         /// Its hostnames without HTTPS.
         hostnames: Vec<String>,
     },
+    /// The old pods stop also when the changed command does not work, so the service can be down
+    /// until the command is changed back (added by the API, which knows the dry run's answer).
+    #[serde(rename_all = "camelCase")]
+    CommandUnproven {
+        /// The workload.
+        workload: WorkloadRef,
+        /// Why the old pods do not wait.
+        reason: CommandUnprovenReason,
+    },
     /// The new task runs the service's image as it is now; a later change to the service's
     /// image does not reach the task.
     #[serde(rename_all = "camelCase")]
@@ -2504,6 +2529,17 @@ pub enum KeptReason {
     /// It is the certificate Secret of an Ingress that stays (`owner`), though the person chose
     /// to delete it.
     UsedByRoute,
+}
+
+/// Why the old pods do not wait until the changed command works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum CommandUnprovenReason {
+    /// The workload's strategy stops them before the new ones run.
+    StopsFirst,
+    /// The container has no readiness probe, so a new pod counts as ready once it starts.
+    NoReadinessProbe,
 }
 
 /// Why a new hostname gets no HTTPS.

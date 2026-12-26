@@ -105,7 +105,7 @@ Anyone who can read secrets, including through `list secrets`, can see their val
 
 The **Review changes** screen doesn't display secret values. A value you never see, such as a GitHub App's private key, travels encrypted to the apply step. Values written to config files remain in plain text. RBAC controls who can read them.
 
-For registered S3 destinations, Zeabur OSS stores connection details in config files and keys in secrets. The chart lets all signed-in users read the destination list, but not those secrets. When a backup uses a destination, Zeabur OSS copies its keys into the backup's namespace. If you rotate the keys later, update the [existing copies](../cluster/s3-destinations.mdx) as well.
+For registered storage locations, Zeabur OSS stores connection details in config files and keys in secrets. The chart lets all signed-in users read the storage location list, but not those secrets. When a backup uses a storage location, Zeabur OSS copies its keys into the backup's namespace. If you rotate the keys later, update the [existing copies](../cluster/s3-destinations.mdx) as well.
 
 ## Review and apply changes
 

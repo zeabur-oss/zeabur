@@ -60,7 +60,7 @@ test("an incomplete build read warns even without a service or run", () => {
 describe("A refusal", () => {
   test("is a quiet line, while every other problem is an alert", () => {
     const html = render(createElement(Problem, { problem: problem("forbidden", true) }))
-    expect(html).toMatch(/needs more rights/)
+    expect(html).toMatch(/have permission to do this/)
     expect(html).not.toMatch(/role="alert"/)
     for (const body of [
       problem("unavailable", false),
@@ -70,13 +70,13 @@ describe("A refusal", () => {
     ]) {
       const html = render(createElement(Problem, { problem: body }))
       expect(html).toMatch(/role="alert"/)
-      expect(html).not.toMatch(/needs more rights/)
+      expect(html).not.toMatch(/have permission to do this/)
     }
   })
 
   test("says who to ask", () => {
     const html = render(createElement(Refused, { refusal: "unreadable" }))
-    expect(html).toMatch(/needs more rights\. Ask a cluster administrator\./)
+    expect(html).toMatch(/have permission to do this\. Ask a cluster administrator\./)
   })
 
   test("keeps its details folded until asked", () => {
@@ -84,7 +84,7 @@ describe("A refusal", () => {
     const html = render(
       createElement(Refused, { refusal: body, what: "Opening a terminal" }, "a Role to apply"),
     )
-    expect(html).toMatch(/Opening a terminal needs more rights\./)
+    expect(html).toMatch(/Opening a terminal needs more permissions\./)
     expect(html).toMatch(/Details/)
     for (const folded of ["nodes is forbidden", "The cluster refused it.", "a Role to apply"])
       expect(!html.includes(folded), folded).toBeTruthy()
@@ -96,7 +96,7 @@ describe("A refusal", () => {
         errors: [unreadable("secrets"), unreadable("configmaps")],
       }),
     )
-    expect(html).toMatch(/Seeing Secrets and ConfigMaps needs more rights\./)
+    expect(html).toMatch(/Viewing Secrets and ConfigMaps needs more permissions\./)
     expect(render(createElement(RefusedKinds, { errors: [] }))).toBe("")
   })
 
@@ -109,7 +109,7 @@ describe("A refusal", () => {
 
 test("in the place of a list, says why it was not read, whatever the reason", () => {
   const refused = render(createElement(UnreadList, { error: unreadable("backups.velero.io") }))
-  expect(refused).toMatch(/Seeing backups\.velero\.io needs more rights\./)
+  expect(refused).toMatch(/Viewing backups\.velero\.io needs more permissions\./)
   const failed = { code: 503, reason: "ServiceUnavailable", message: "etcd is away" }
   expect(render(createElement(UnreadList, { error: failed }))).toContain("data-unusable")
 })

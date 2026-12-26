@@ -6750,6 +6750,7 @@ dependencies = [
  "instant-xml",
  "json-patch 5.0.0",
  "kube",
+ "md-5",
  "pastey",
  "rustls",
  "rusty-s3",
@@ -7055,6 +7056,7 @@ dependencies = [
  "zeabur-graph",
  "zeabur-kube",
  "zeabur-model",
+ "zeabur-registry",
 ]
 
 [[package]]

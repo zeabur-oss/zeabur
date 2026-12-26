@@ -50,7 +50,7 @@ test("a search finds a component by its summary or its id, and its details open 
   await page.goto("/cluster/components")
   const search = page.getByRole("searchbox", { name: "Search components" })
   await search.fill("nothing like this")
-  await expect(page.getByText("No component matches")).toBeVisible()
+  await expect(page.getByText("No components match")).toBeVisible()
   await page.getByRole("button", { name: "Clear search" }).click()
 
   await search.fill("keda-http")
@@ -104,7 +104,7 @@ test("install starts at once with the chosen values and goes on when the drawer 
   const { drawer, applied } = await openLogs(page, (plan, request) =>
     request.url().endsWith("/apply") ? withLast(plan, { state: "waiting" }) : plan,
   )
-  await expect(drawer).toContainText("Needs more rights")
+  await expect(drawer).toContainText("Needs more permissions")
   await drawer.getByRole("combobox").click()
   await page.getByRole("option", { name: "30 days" }).click()
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
@@ -132,7 +132,7 @@ test("a failed install says why and what to check, and tries again from the same
       : plan,
   )
   await drawer.getByRole("button", { name: "Install", exact: true }).click()
-  await expect(drawer).toContainText("The installer could not pull its image")
+  await expect(drawer).toContainText("The installer couldn't pull its image")
   await expect(drawer).toContainText("can reach the image registry")
   await expect(drawer.getByRole("link", { name: "View logs" })).toBeVisible()
   await drawer.getByRole("button", { name: "Install again" }).click()
@@ -170,7 +170,7 @@ test("another tool's values stay until the person chooses Zeabur's", async ({ pa
   await expect(drawer).toContainText("1 setting changed with another tool")
   await expect(drawer).toContainText("Changed by kubectl")
   expect(applied).toHaveLength(0)
-  await drawer.getByRole("button", { name: "Use Zeabur's settings" }).click()
+  await drawer.getByRole("button", { name: "Use Zeabur OSS settings" }).click()
   await expect(drawer.getByRole("status")).toContainText("You can close this")
   expect(JSON.stringify(applied[0]?.postDataJSON())).toContain(".spec.retentionPeriod")
 })
@@ -192,7 +192,7 @@ test("a setting taken over stays so when the next plan asks for something else",
     const restarts = { type: "restarts" as const, component: "cloudnative-pg", databases }
     return { ...next, warnings: [...next.warnings, restarts] }
   })
-  await drawer.getByRole("button", { name: "Use Zeabur's settings" }).click()
+  await drawer.getByRole("button", { name: "Use Zeabur OSS settings" }).click()
   await expect(drawer).toContainText("shop/orders")
   expect(applied).toHaveLength(0)
   await drawer.getByRole("button", { name: "Install", exact: true }).click()

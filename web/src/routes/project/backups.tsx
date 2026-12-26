@@ -106,7 +106,7 @@ function Restores({ project, rows }: { project: string; rows: Row[] }) {
       {rows.map((row) =>
         row.kind === "database" ? (
           <DatabaseRestores key={row.key} project={project} database={row.database} />
-        ) : row.restorableTo ? (
+        ) : row.restorableTo || row.stored ? (
           <VolumeRestores
             key={row.key}
             project={project}

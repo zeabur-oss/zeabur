@@ -1302,8 +1302,8 @@ paths:
       tags:
       - cluster
       summary: |-
-        Works out the writes that reserve the node for the chosen services or open it to all, and what
-        they do to the services; writes nothing.
+        Works out the writes that reserve the node for the chosen services or open it to all, and which
+        services they restart; writes nothing.
       operationId: planNodeReservation
       parameters:
       - name: node
@@ -3220,6 +3220,55 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/restore/again/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The restore of the same backup into this database again, read as the person: only when every
+        restore into it failed. The operator of MongoDB makes the database first and restores into it,
+        so the database is there and may be empty.
+      operationId: planDatabaseRestoreAgain
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`mongodb`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database the backup was restored into
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases/{engine}/{name}/restore/plan":
     post:
       tags:
@@ -3613,9 +3662,9 @@ paths:
       tags:
       - projects
       summary: |-
-        Reads an image's configuration from its registry: the ports it declares and the user it runs
-        as. Refused with `403` unless the person may create Deployments in the project. A registry
-        that cannot be read answers `200` with `unreadable`.
+        Reads an image's configuration from its registry: the ports it declares, the user it runs
+        as and its own command. Refused with `403` unless the person may create Deployments in the
+        project. A registry that cannot be read answers `200` with `unreadable`.
       operationId: inspectImage
       parameters:
       - name: project
@@ -6071,7 +6120,9 @@ paths:
     get:
       tags:
       - projects
-      summary: The nodes a service may use, with the free memory of each and where its data is.
+      summary: >-
+        The nodes a service may use, with the free CPU and memory of each and where its
+        data is.
       operationId: getServiceServers
       parameters:
       - name: project
@@ -7169,7 +7220,10 @@ paths:
       summary: |-
         The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
         a restic password the apply makes or keeps, a `PodConfig` when the pods do not run as root, the
-        claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+        claim labelled and annotated for K8up and with its repository, and the `Schedule`
+        `<claim>-backup`. A `PodConfig` that earlier backups left is edited, for root too: a restore
+        without a schedule runs as it says.
+        Nothing is written.
       operationId: planVolumeBackups
       parameters:
       - name: project
@@ -7206,9 +7260,9 @@ paths:
       tags:
       - projects
       summary: |-
-        The changes that stop the backups of `claim`, read as the person: the delete of the `Schedule`
-        that backs up the claim alone, and of the `PodConfig` Zeabur made for it when no other schedule
-        uses it. The Secret stays: its password restores the backups taken. Nothing is written.
+        The change that stops the backups of `claim`, read as the person: the delete of the `Schedule`
+        that backs up the claim alone. The Secret and the `PodConfig` stay: a restore of the backups
+        taken needs their keys and runs as their user. Nothing is written.
       operationId: planStopVolumeBackups
       parameters:
       - name: project
@@ -7277,8 +7331,9 @@ paths:
       - projects
       summary: |-
         The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-        claim and the `Restore`. Into the claim itself: the `Restore`, once nothing uses the claim.
-        Nothing is written.
+        claim and the `Restore`. Into the claim itself, for one that a StatefulSet's claim template
+        made: the `Restore`, once nothing uses the claim. It runs like the claim's schedule, or without
+        one with what stopping the backups left. Nothing is written.
       operationId: planVolumeRestore
       parameters:
       - name: project
@@ -7311,6 +7366,11 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
           content:
             application/problem+json:
               schema:
@@ -8721,14 +8781,14 @@ components:
           oneOf:
           - $ref: "#/components/schemas/BackupLocation"
             description: |-
-              Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
-              not where the database keeps its backups now. Absent when it is not recorded.
+              Where it is, for a backup of a database, from the object of the backup itself. When
+              `restoreFrom` is absent, this is not where the database keeps its backups now.
           - type: "null"
         locationUnknown:
           type: boolean
           description: |-
-            It finished, and nothing records where it is. A restore finds it only when the database
-            still keeps its backups there.
+            It is a finished backup of a database and nothing says where it is, so it cannot be
+            restored. Said in the database's own list.
         message:
           type:
           - string
@@ -9770,6 +9830,11 @@ components:
               regular user, and `baseline` for a Dockerfile, which often runs as root, and for the
               agent, which builds the folder's own Dockerfile when it has one.
           - type: "null"
+        startCommand:
+          oneOf:
+          - $ref: "#/components/schemas/StartCommand"
+            description: What the container runs; absent for the image's own command.
+          - type: "null"
         variables:
           type: array
           items:
@@ -10512,6 +10577,31 @@ components:
             oneOf:
             - $ref: "#/components/schemas/ProbeRequest"
               description: The fields to change; absent to remove the probe.
+            - type: "null"
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The workload.
+      - type: object
+        description: >-
+          Set what a container runs in place of its image's own command, or go back to
+          that command.
+        required:
+        - workload
+        - op
+        properties:
+          container:
+            type:
+            - string
+            - "null"
+            description: The container; may be left out when the workload has only one.
+          op:
+            type: string
+            enum:
+            - startCommand
+          set:
+            oneOf:
+            - $ref: "#/components/schemas/StartCommand"
+              description: "The command. Absent, or one that names nothing to run: the image's own."
             - type: "null"
           workload:
             $ref: "#/components/schemas/WorkloadRef"
@@ -11265,8 +11355,8 @@ components:
         - op
         properties:
           command:
-            type: string
-            description: The command, run by `/bin/sh -c`.
+            $ref: "#/components/schemas/StartCommand"
+            description: What each run starts.
           concurrency:
             $ref: "#/components/schemas/TaskConcurrency"
             description: What happens when a run is due while the last one still runs.
@@ -11332,10 +11422,12 @@ components:
         - op
         properties:
           command:
-            type:
-            - string
-            - "null"
-            description: The command, run by `/bin/sh -c`. Only for a task whose only container runs one.
+            oneOf:
+            - $ref: "#/components/schemas/StartCommand"
+              description: |-
+                What each run starts; one that names nothing to run is the image's own command. Only
+                for a task with one container.
+            - type: "null"
           concurrency:
             oneOf:
             - $ref: "#/components/schemas/TaskConcurrency"
@@ -12376,6 +12468,12 @@ components:
         write:
           $ref: "#/components/schemas/PlannedWrite"
           description: The write.
+    CommandUnprovenReason:
+      type: string
+      description: Why the old pods do not wait until the changed command works.
+      enum:
+      - stopsFirst
+      - noReadinessProbe
     Component:
       type: object
       description: "One component of the catalogue: an upstream project that provides a capability."
@@ -13396,6 +13494,11 @@ components:
           - $ref: "#/components/schemas/ContainerResources"
             description: The CPU and memory it requests and is limited to; absent when it sets neither.
           - type: "null"
+        startCommand:
+          oneOf:
+          - $ref: "#/components/schemas/StartCommand"
+            description: What it runs; absent when it runs its image's own command.
+          - type: "null"
     ContainerCapabilities:
       type: object
       description: Capabilities of one container.
@@ -14134,11 +14237,6 @@ components:
           description: |-
             Any time from this one to `restorable_to` can be restored; absent when only the times of
             backups can.
-        anyTimeLocationUnknown:
-          type: boolean
-          description: |-
-            Nothing records where the backups that these times need are. A restore finds them only when
-            the database still keeps its backups there.
         archiveBreak:
           oneOf:
           - $ref: "#/components/schemas/DatabaseArchiveBreak"
@@ -14457,6 +14555,15 @@ components:
             Each service that reads the database's Secrets (`env`, `envFrom` or a volume) or names its
             host in a variable, whichever tool manages it. Finished Jobs and the workloads of the
             database's operator are left out.
+    DatabaseRestoreFailure:
+      type: object
+      description: Every restore of the backup into the new database failed.
+      properties:
+        message:
+          type:
+          - string
+          - "null"
+          description: Why the newest one failed, in the operator's words.
     DatabaseRestoreForm:
       type: object
       description: A new database from a backup of another.
@@ -14522,6 +14629,13 @@ components:
           - string
           - "null"
           description: The backup's name.
+        failure:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseRestoreFailure"
+            description: |-
+              Why the backup is not in it, when a restore can be planned again
+              (`…/restore/again/plan`): the database is there, and only its restore failed.
+          - type: "null"
         from:
           type: string
           description: The database the backup is of.
@@ -17436,7 +17550,16 @@ components:
       required:
       - image
       - exposedPorts
+      - entrypoint
+      - cmd
       properties:
+        cmd:
+          type: array
+          items:
+            type: string
+          description: |-
+            `config.Cmd`, the arguments of `entrypoint`, or the image's own command when it has no
+            `entrypoint`; empty when the image sets none or was not read.
         detail:
           type:
           - string
@@ -17449,6 +17572,13 @@ components:
           - string
           - "null"
           description: The digest of the platform's manifest.
+        entrypoint:
+          type: array
+          items:
+            type: string
+          description: |-
+            `config.Entrypoint`, the image's own start program; empty when the image sets none or was
+            not read.
         exposedPorts:
           type: array
           items:
@@ -17521,16 +17651,6 @@ components:
       - replicas
       - security
       properties:
-        args:
-          type: array
-          items:
-            type: string
-          description: The container's arguments, when not the image's.
-        command:
-          type: array
-          items:
-            type: string
-          description: The container's command, when not the image's.
         host:
           type:
           - string
@@ -17585,6 +17705,11 @@ components:
         security:
           $ref: "#/components/schemas/PodSecurityLevel"
           description: "`restricted`, or `baseline` for any other level."
+        startCommand:
+          oneOf:
+          - $ref: "#/components/schemas/StartCommand"
+            description: What the container runs; absent for the image's own command.
+          - type: "null"
         variables:
           type: array
           items:
@@ -20494,6 +20619,7 @@ components:
       - taints
       - labels
       - restricted
+      - reserved
       - kubeletVersion
       - osImage
       - kernelVersion
@@ -20614,6 +20740,9 @@ components:
               What the pods placed here request, with their count; absent when pods cannot be
               listed.
           - type: "null"
+        reserved:
+          type: boolean
+          description: Zeabur keeps it for chosen services, with its own taint.
         restricted:
           type: boolean
           description: |-
@@ -22747,6 +22876,25 @@ components:
             type: string
             enum:
             - passwordOverHttp
+      - type: object
+        description: |-
+          The old pods stop also when the changed command does not work, so the service can be down
+          until the command is changed back (added by the API, which knows the dry run's answer).
+        required:
+        - workload
+        - reason
+        - type
+        properties:
+          reason:
+            $ref: "#/components/schemas/CommandUnprovenReason"
+            description: Why the old pods do not wait.
+          type:
+            type: string
+            enum:
+            - commandUnproven
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The workload.
       - type: object
         description: |-
           The new task runs the service's image as it is now; a later change to the service's
@@ -25558,6 +25706,19 @@ components:
         target:
           $ref: "#/components/schemas/ObjectName"
           description: The object.
+    ReplacedService:
+      type: object
+      description: A service whose replicas are replaced, because its settings change.
+      required:
+      - workload
+      - stops
+      properties:
+        stops:
+          type: boolean
+          description: It stops for a short time.
+        workload:
+          $ref: "#/components/schemas/NodeWorkload"
+          description: The service.
     Replicas:
       type: object
       description: Ready and desired replicas (per node for a DaemonSet, completions for a Job).
@@ -25688,8 +25849,6 @@ components:
       description: Who can use a node.
       required:
       - id
-      - reserved
-      - now
       - others
       - limited
       - services
@@ -25700,17 +25859,11 @@ components:
         limited:
           type: boolean
           description: One of `others` keeps off the services that do not tolerate it, reserved or not.
-        now:
-          type: boolean
-          description: The reservation also evicts running pods of the other services.
         others:
           type: array
           items:
             $ref: "#/components/schemas/Taint"
           description: The taints someone else set. A plan keeps them.
-        reserved:
-          type: boolean
-          description: Only the services that are `allowed` may use the node.
         services:
           type: array
           items:
@@ -25727,19 +25880,6 @@ components:
           items:
             $ref: "#/components/schemas/ClusterWrite"
           description: The writes the plan returned.
-    ReservationEffect:
-      type: object
-      description: What happens to a service.
-      required:
-      - workload
-      - stops
-      properties:
-        stops:
-          type: boolean
-          description: It stops for a short time.
-        workload:
-          $ref: "#/components/schemas/NodeWorkload"
-          description: The service.
     ReservationFixed:
       oneOf:
       - type: object
@@ -25788,37 +25928,14 @@ components:
       required:
       - writes
       - replaced
-      - leaving
-      - lost
       - stillAllowed
-      - staying
-      - stuck
       - system
-      - zeabur
       properties:
-        leaving:
-          type: array
-          items:
-            $ref: "#/components/schemas/ReservationEffect"
-          description: The services whose replicas on the node leave at once.
-        lost:
-          type: array
-          items:
-            $ref: "#/components/schemas/NodeWorkload"
-          description: The pods on the node that go at once and that nothing starts again.
         replaced:
           type: array
           items:
-            $ref: "#/components/schemas/ReservationEffect"
+            $ref: "#/components/schemas/ReplacedService"
           description: The services whose replicas are replaced.
-        staying:
-          type: array
-          items:
-            $ref: "#/components/schemas/NodeWorkload"
-          description: |-
-            The services that lose the node but whose running pods stay on it until they end, such as
-            those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
-            template replaces none.
         stillAllowed:
           type: array
           items:
@@ -25826,29 +25943,28 @@ components:
           description: >-
             The services not chosen that may still use the node, because of their own
             tolerations.
-        stuck:
-          type: array
+        stranded:
+          type:
+          - array
+          - "null"
           items:
             $ref: "#/components/schemas/NodeWorkload"
           description: |-
-            The services that lose the node while a replica on it cannot start on another one: its
-            volume is only here, or no other node takes it now. The write can end that replica, and a
-            service without a replica on another node stops with it. In none of the lists above.
+            The services that lose the node with this change and have a volume only there. One in
+            `replaced` can't start again now, another after its next restart. `null` when the
+            PersistentVolumes were not read.
         system:
           type: array
           items:
             $ref: "#/components/schemas/NodeWorkload"
           description: |-
-            What runs on the node outside the projects and does not tolerate the taint: it leaves at
-            once with `now`, else it does not start here again.
+            What runs on the node outside the projects and does not tolerate the taint. It keeps
+            running, but does not start here again. Empty when the node was reserved already.
         writes:
           type: array
           items:
             $ref: "#/components/schemas/ClusterWrite"
           description: The writes, in order; empty when the node already is as asked.
-        zeabur:
-          type: boolean
-          description: Zeabur is one of `system`.
     ReservationRequest:
       oneOf:
       - type: object
@@ -25866,11 +25982,6 @@ components:
         - services
         - type
         properties:
-          now:
-            type: boolean
-            description: >-
-              The replicas of the others leave at once; else they stay until they are
-              replaced.
           services:
             type: array
             items:
@@ -26070,8 +26181,8 @@ components:
             - newClaim
       - type: object
         description: |-
-          The claim itself, which nothing may use ([`ClaimUsers`]). The files the snapshot does not
-          have are deleted.
+          The claim itself, which a StatefulSet's claim template must have made and nothing may use
+          ([`ClaimUsers`]). The files the snapshot does not have are deleted.
         required:
         - type
         properties:
@@ -28035,12 +28146,19 @@ components:
         cordoned:
           type: boolean
           description: It takes no new pods (`spec.unschedulable`).
+        freeCpu:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: The CPU that no pod reserves, in millicores; absent when pods cannot be listed.
+          minimum: 0
         freeMemory:
           type:
           - integer
           - "null"
           format: int64
-          description: The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+          description: The memory that no pod reserves, in bytes; absent when `freeCpu` is.
           minimum: 0
         here:
           type: boolean
@@ -28061,13 +28179,6 @@ components:
         reserved:
           type: boolean
           description: It takes only services that tolerate a taint someone set.
-        room:
-          type:
-          - boolean
-          - "null"
-          description: |-
-            Whether another replica fits in what no pod reserves; never when that is nothing. Absent
-            when `freeMemory` is.
     ServiceServers:
       type: object
       description: The nodes a service may use.
@@ -28327,7 +28438,9 @@ components:
           type: array
           items:
             type: string
-          description: The containers that no report covers, so their vulnerabilities are not known.
+          description: >-
+            The containers whose image has no report yet, so their vulnerabilities are not
+            known.
         vulnerabilities:
           type: array
           items:
@@ -28524,6 +28637,24 @@ components:
         teams:
           $ref: "#/components/schemas/Teams"
           description: How many teams share the cluster.
+    SnapshotKeys:
+      type: object
+      description: >-
+        The Secret that Zeabur makes for the backups of a claim. Stopping them leaves
+        it.
+      required:
+      - secret
+      properties:
+        exists:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            It is there. Absent when that is not known: the person may not read Secrets, or the read
+            failed and `errors` says why.
+        secret:
+          type: string
+          description: Its name.
     SourceInspection:
       type: object
       description: What the folder of a repository says about building it.
@@ -28562,6 +28693,45 @@ components:
       type: string
       description: An sslip.io or nip.io name, which needs no DNS record.
       pattern: \.(sslip|nip)\.io$
+    StartCommand:
+      oneOf:
+      - type: object
+        description: One line, or a script, that `/bin/sh -c` runs.
+        required:
+        - line
+        - type
+        properties:
+          line:
+            type: string
+            description: The line as the shell gets it. Kubernetes replaces nothing in it.
+          type:
+            type: string
+            enum:
+            - shell
+      - type: object
+        description: A program and its arguments. No shell reads them.
+        required:
+        - type
+        properties:
+          args:
+            type: array
+            items:
+              type: string
+            description: |-
+              The container's `args`, as Kubernetes holds them. Kubernetes replaces `$(NAME)` with
+              the variable's value.
+          command:
+            type: array
+            items:
+              type: string
+            description: |-
+              The container's `command`, as Kubernetes holds it. Kubernetes replaces `$(NAME)` with
+              the variable's value. Empty: the image's own start program.
+          type:
+            type: string
+            enum:
+            - program
+      description: What a container runs in place of its image's own command.
     Status:
       type: object
       description: "A `meta/v1` `Status`: why a request or a read failed."
@@ -28980,12 +29150,12 @@ components:
       - keepFailed
       properties:
         command:
-          type:
-          - string
-          - "null"
-          description: >-
-            The command, when the only container runs `/bin/sh -c <command>` as a task
-            Zeabur made.
+          oneOf:
+          - $ref: "#/components/schemas/StartCommand"
+            description: |-
+              What a run starts; absent when the task has several containers or runs its image's own
+              command.
+          - type: "null"
         concurrency:
           $ref: "#/components/schemas/TaskConcurrency"
           description: >-
@@ -31171,6 +31341,19 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: What could not be read. A K8up object that does not read leaves out only itself.
+        keys:
+          oneOf:
+          - $ref: "#/components/schemas/SnapshotKeys"
+            description: |-
+              The Secret with the keys of `snapshots`, for a claim that has some and no schedule that
+              names it.
+          - type: "null"
+        overClaim:
+          type: boolean
+          description: |-
+            The claim can be restored over, once nothing uses it: a StatefulSet's claim template made
+            it, so its service cannot use a new one. Every claim can be restored into a new claim, and
+            the others only so.
         restoredFrom:
           type:
           - string
@@ -31187,22 +31370,33 @@ components:
           type:
           - string
           - "null"
-          description: The schedule of the claim's backups. Without one the claim cannot be restored.
+          description: The schedule of the claim's backups. Without one a restore uses `keys`.
         snapshots:
           type: array
           items:
             $ref: "#/components/schemas/VolumeSnapshot"
-          description: The snapshots of the claim, newest first. Only these times can be restored.
+          description: |-
+            The snapshots of the claim, newest first. Only these times can be restored, except from a
+            repository the claim's backups no longer go to.
     VolumeSnapshot:
       type: object
-      description: A snapshot of a claim that can be restored.
+      description: A snapshot of a claim.
       required:
       - id
       - takenAt
+      - repository
       properties:
+        elsewhere:
+          type: boolean
+          description: |-
+            `repository` is not where the claim's backups go now or, without a schedule, where they
+            were last set up to go. It cannot be restored yet.
         id:
           type: string
           description: restic's ID.
+        repository:
+          type: string
+          description: The restic repository it is in, such as `s3:https://s3.example.com/backups`.
         takenAt:
           type: string
           format: date-time

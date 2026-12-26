@@ -46,6 +46,8 @@ pub enum NoPoint {
     NoBackup(String),
     /// The backup is not where the database keeps its backups now.
     Elsewhere(Location),
+    /// Nothing says where the backup is.
+    PlaceUnknown,
     /// Its operator does not restore to this time.
     OutsideRange(Timestamp),
 }
@@ -75,6 +77,7 @@ impl Point {
                 start: Start::Backup(from.clone()),
             }),
             (None, Some(location)) => Err(NoPoint::Elsewhere(location.clone())),
+            (None, None) if run.location_unknown => Err(NoPoint::PlaceUnknown),
             _ => Err(missing()),
         }
     }

@@ -115,17 +115,6 @@ fn count(node: &str, pods: &[ClusterPod]) -> BTreeMap<NodeWorkload, Count> {
     counts
 }
 
-/// The ready replicas of each workload that are not on `node`.
-pub(super) fn elsewhere(node: &str, pods: &[ClusterPod]) -> BTreeMap<NodeWorkload, u64> {
-    let mut counts = BTreeMap::new();
-    for pod in pods.iter().filter(|p| unfinished(p) && p.ready) {
-        if pod.node_name.as_deref().is_some_and(|name| name != node) {
-            *counts.entry(NodeWorkload::of(pod)).or_default() += 1;
-        }
-    }
-    counts
-}
-
 /// The pods of the projects the person may open, for one who may not list pods in all namespaces.
 /// `errors` gets why a project or its pods could not be read.
 async fn project_pods(

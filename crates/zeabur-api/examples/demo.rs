@@ -381,7 +381,8 @@ impl Registry {
     fn new() -> Self {
         let config = serde_json::to_vec(&json!({
             "architecture": "arm64", "os": "linux",
-            "config": {"ExposedPorts": {"8080/tcp": {}}, "User": "101"},
+            "config": {"ExposedPorts": {"8080/tcp": {}}, "User": "101",
+                "Entrypoint": ["docker-entrypoint.sh"], "Cmd": ["node", "server.js"]},
         }))
         .expect("example config");
         let digest = format!("sha256:{}", hex::encode(Sha256::digest(&config)));
@@ -1379,6 +1380,13 @@ fn state() -> State {
                 "PerconaServerMongoDBBackup",
                 true,
             ),
+            ServedResource::readable(
+                "psmdb.percona.com",
+                "v1",
+                "perconaservermongodbrestores",
+                "PerconaServerMongoDBRestore",
+                true,
+            ),
             ServedResource::readable("builder.zeabur.com", "v1alpha1", "builds", "Build", true),
             ServedResource::readable(
                 "builder.zeabur.com",
@@ -1695,6 +1703,10 @@ fn state() -> State {
                     "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
                         "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000002",
                         "controller": true}]},
+                "spec": {"template": {"spec": {"restartPolicy": "Never", "containers": [{
+                    "name": "backup", "image": "ghcr.io/cybozu-go/moco-backup:0.37.0",
+                    "args": ["backup", "--threads=2", "--endpoint=https://s3.example.com",
+                        "--use-path-style", "lab-backups", "lab", "mysql"]}]}}},
                 "status": {"startTime": "2026-10-26T03:00:00Z", "completionTime": "2026-10-26T03:00:44Z"}
             })),
             from(json!({
@@ -1703,6 +1715,10 @@ fn state() -> State {
                     "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
                         "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000002",
                         "controller": true}]},
+                "spec": {"template": {"spec": {"restartPolicy": "Never", "containers": [{
+                    "name": "backup", "image": "ghcr.io/cybozu-go/moco-backup:0.37.0",
+                    "args": ["backup", "--threads=2", "--endpoint=https://s3.example.com",
+                        "--use-path-style", "lab-backups", "lab", "mysql"]}]}}},
                 "status": {"startTime": "2026-10-22T03:00:00Z", "completionTime": "2026-10-22T03:00:41Z"}
             })),
             from(json!({
@@ -2095,6 +2111,11 @@ fn scans(state: &mut State) {
         } else {
             "secrets"
         };
+        let tag = if container == "web" {
+            "1.4.2"
+        } else {
+            "2.11.0"
+        };
         from(
             json!({"apiVersion": format!("{group}/v1alpha1"), "kind": kind,
             "metadata": {"name": format!("replicaset-{of}-{container}"), "namespace": "shop",
@@ -2104,6 +2125,8 @@ fn scans(state: &mut State) {
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": of,
                     "uid": of, "controller": true}]},
             "report": {"updateTimestamp": "2026-10-26T03:12:00Z",
+                "registry": {"server": "ghcr.io"},
+                "artifact": {"repository": format!("example/shop-{container}"), "tag": tag},
                 "summary": {"criticalCount": critical, "highCount": high, "mediumCount": medium,
                     "lowCount": low, "unknownCount": unknown},
                 list: found}}),
@@ -2499,7 +2522,7 @@ fn pg_backups() -> Vec<DynamicObject> {
                 "secretAccessKey": {"name": "pg-backups-s3", "key": "SECRET_ACCESS_KEY"}}}},
         "status": {"serverRecoveryWindow": {"pg": {
             "firstRecoverabilityPoint": minutes_ago(nights_ago(6)),
-            "lastSuccessfulBackupTime": minutes_ago(nights_ago(0))}}}
+            "lastSuccessfulBackupTime": minutes_ago(nights_ago(0) - 2)}}}
     }));
     let plugin = json!({"name": "barman-cloud.cloudnative-pg.io", "parameters": {
         "destinationPath": "s3://acme-backups/lab/pg",

@@ -31,6 +31,6 @@ test("Networking gives the evidence of each relation and where it was read", asy
   const related = page.getByRole("region", { name: "Related services" })
   await expect(related).toContainText("DATABASE_HOST")
   await expect(related).toContainText("Guessed from variables")
-  await related.getByRole("link", { name: "See the variables of web" }).click()
+  await related.getByRole("link", { name: "View variables for web" }).click()
   await expect(page).toHaveURL(/Deployment\/web\?tab=variables/)
 })

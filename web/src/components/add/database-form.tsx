@@ -41,9 +41,11 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 const replicatingEngine = (form: { members: number; engine: Engine }) =>
   form.members > 1 ? engineName(form.engine) : undefined
 
-function membersHint(form: NewDatabase, nodes: number, t: Translate): string | undefined {
-  if (form.engine === "mongodb" && nodes > 1 && form.members < 3) return t("db.replicaSetHint")
-  if (nodes <= 1 && form.members === 1) return t("db.onOneNode")
+/** `servers` is `undefined` until they are read. */
+function membersHint(form: NewDatabase, servers: number | undefined, t: Translate) {
+  if (form.engine === "mongodb" && (servers ?? 1) > 1 && form.members < 3)
+    return t("db.replicaSetHint")
+  if (servers === 1 && form.members === 1) return t("db.onOneNode")
   return undefined
 }
 
@@ -59,10 +61,9 @@ function notesOf({ engine, members }: NewDatabase, t: Translate): string[] {
 /** The form of a new database: what the person picked, over what suits the engine and the cluster. */
 function useNewDatabase(project: string, engine: Engine, taken: string[]) {
   const servers = useQuery(nodesQuery).data?.items.length
-  const nodes = servers || 1
   const templates = useQuery(templatesQuery).data?.items ?? []
   const storage = useStorage(project)
-  const offered = newDatabase(engine, nodes, templates)
+  const offered = newDatabase(engine, servers ?? 1, templates)
   const [typed, set] = useTyped<NewDatabase>({
     ...offered,
     name: nameFromImage(offered.name, taken),
@@ -74,7 +75,7 @@ function useNewDatabase(project: string, engine: Engine, taken: string[]) {
     set,
     /** `undefined` for the cluster's default. */
     pickClass: (name: string | undefined) => pickClass({ name, chosen: true }),
-    nodes,
+    servers,
     templates,
     storage,
   }
@@ -197,7 +198,7 @@ function MoreFields({
   form,
   set,
   pickClass,
-  nodes,
+  servers,
   templates,
   storage,
   classErrors,
@@ -206,7 +207,7 @@ function MoreFields({
   return (
     <>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <FormField label={t("db.field.members")} hint={membersHint(form, nodes, t)}>
+        <FormField label={t("db.field.members")} hint={membersHint(form, servers, t)}>
           <Select
             size="sm"
             className="w-full"

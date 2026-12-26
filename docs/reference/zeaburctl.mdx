@@ -295,7 +295,7 @@ Deletes the `local-id` file that `zeaburctl ui` makes when you join the experien
 ## Connection and permission issues
 
 - Context not found or unable to connect to the Kubernetes API: Check the kubeconfig context, API address, and network connection, then retry with the same `--context`.
-- The browser shows `This link was already used or is not valid.`: Run `zeaburctl ui` again and open the full, newly printed link.
+- The browser shows `This link was already used or isn't valid.`: Run `zeaburctl ui` again and open the full, newly printed link.
 - Some lists won't load: Request permissions for the verbs, resources, and namespaces listed on screen. To switch contexts, stop the command and run it again with a new `--context`.
 - No usage history: Check the metrics store address, Service port, and `services/proxy` permissions. Usage history starts when the metrics store begins collecting data; earlier periods are empty.
 

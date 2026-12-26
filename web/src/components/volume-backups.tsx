@@ -6,7 +6,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { namespaceQuery } from "@/api/queries"
+import { namespaceQuery, volumeRestoresQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { CoverageRow, ObjectName, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
@@ -17,7 +17,7 @@ import { type PlanAsk, usePlanner, usePlanStep } from "@/components/plan/planner
 import { Problem } from "@/components/problem"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
-import { RestoreVolumeButton, VolumeRestores } from "@/components/volume-restore"
+import { NotRestorable, RestoreVolumeButton, VolumeRestores } from "@/components/volume-restore"
 import { type Translate, useT } from "@/i18n"
 import {
   backupUser,
@@ -32,6 +32,7 @@ import {
   volumeTargetProblems,
   type VolumeTarget,
 } from "@/model/volume-backups"
+import { storedBackups } from "@/model/volume-restores"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -75,48 +76,56 @@ export function VolumeBackups({
   )
   const inProject = rows.some((r) => r.scheduledBy.some((s) => s.startsWith("velero:")))
   return (
-    <section aria-labelledby="storage-backups" className="flex flex-col gap-3">
+    // The service can mount a volume that does not exist: then nothing goes under the title.
+    <section
+      aria-labelledby="storage-backups"
+      className="flex flex-col gap-3 has-[>div:empty]:hidden"
+    >
       <h2 id="storage-backups" className="flex items-baseline gap-1.5 text-sm font-medium">
         {t("backups.title")}
       </h2>
-      {claims.map((c) => (
-        <VolumeRestores key={c} project={project} service={service} claim={c} />
-      ))}
-      <ul className="flex flex-col">
-        {rows.map((c) => (
-          <ClaimRow
-            key={c.target.name}
-            project={project}
-            service={service}
-            mount={mounts?.[c.target.name]}
-            data={data}
-            coverage={c}
-            installed={state === "installed"}
-          />
+      <div className="flex flex-col gap-3">
+        {claims.map((c) => (
+          <VolumeRestores key={c} project={project} service={service} claim={c} />
         ))}
-      </ul>
-      {inProject ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("backups.volume.inProject")}
-        </p>
-      ) : null}
-      {state === "not-installed" ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("backups.volume.notInstalled")}
-          {k8up ? (
-            <>
-              {t("common.gap")}
-              <OpenComponentButton id={k8up.id} className="text-foreground hover:underline">
-                {t("backups.volume.openK8up")}
-              </OpenComponentButton>
-            </>
-          ) : null}
-        </p>
-      ) : state === "refused" ? (
-        <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
-          {t("backups.refused", "k8up")}
-        </p>
-      ) : null}
+        {rows.length > 0 ? (
+          <ul className="flex flex-col">
+            {rows.map((c) => (
+              <ClaimRow
+                key={c.target.name}
+                project={project}
+                service={service}
+                mount={mounts?.[c.target.name]}
+                data={data}
+                coverage={c}
+                installed={state === "installed"}
+              />
+            ))}
+          </ul>
+        ) : null}
+        {inProject ? (
+          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+            {t("backups.volume.inProject")}
+          </p>
+        ) : null}
+        {state === "not-installed" ? (
+          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+            {t("backups.volume.notInstalled")}
+            {k8up ? (
+              <>
+                {t("common.gap")}
+                <OpenComponentButton id={k8up.id} className="text-foreground hover:underline">
+                  {t("backups.volume.openK8up")}
+                </OpenComponentButton>
+              </>
+            ) : null}
+          </p>
+        ) : state === "refused" ? (
+          <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+            {t("backups.refused", "k8up")}
+          </p>
+        ) : null}
+      </div>
     </section>
   )
 }
@@ -160,21 +169,37 @@ function ClaimRow({
         : ""}
     </>
   ) : undefined
+  const restore = (
+    <RestoreVolumeButton project={project} service={service} claim={claim} mount={mount} />
+  )
   const action = schedule ? (
     <ScheduleActions project={project} claim={claim} schedule={schedule} ask={ask}>
-      <RestoreVolumeButton project={project} service={service} claim={claim} mount={mount} />
+      {restore}
     </ScheduleActions>
   ) : installed ? (
-    <SetUpBackups project={project} claim={claim} user={backupUser(service)} />
+    <span className="flex flex-wrap items-center gap-1.5">
+      {restore}
+      <SetUpBackups project={project} claim={claim} user={backupUser(service)} />
+    </span>
   ) : null
   return (
     <>
       <CoverageRow coverage={coverage} detail={detail} action={action} />
       {failure ? <Problem error={failure} /> : null}
+      <StoredNotes project={project} claim={claim} />
       <PointList points={coverage.points.slice(0, POINTS_SHOWN)} />
       {schedule ? <ScheduleSettings schedule={schedule} from={from} /> : null}
       {planner.dialog}
     </>
+  )
+}
+
+function StoredNotes({ project, claim }: { project: string; claim: string }) {
+  const read = useQuery(volumeRestoresQuery(project, claim)).data
+  return (
+    <div className="flex flex-col gap-1 pb-2 pl-3 empty:hidden">
+      <NotRestorable stored={read && storedBackups(read)} />
+    </div>
   )
 }
 

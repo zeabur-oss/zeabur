@@ -72,7 +72,9 @@ export function useMoveBlocker(node: string): { pending: boolean; reason?: strin
       !other.issues.some((issue) => issue.kind === "notReady"),
   )
   if (!elsewhere) return { pending: false, reason: t("maint.move.noServer") }
-  if (!tools.data?.available) return { pending: false, reason: t("maint.move.noTerminal") }
+  // The terminal says itself why it can't be read.
+  if (!admin || tools.data?.available === false)
+    return { pending: false, reason: t("maint.move.noTerminal") }
   return { pending: false }
 }
 
@@ -232,7 +234,7 @@ function MoveButtons({
       </Button>
       <Button
         size="sm"
-        disabled={blocked || drain.isPending || refused || !validTimeout(options.timeout)}
+        disabled={blocked || !drain.data || refused || !validTimeout(options.timeout)}
         aria-describedby={refused ? "move-refused" : undefined}
         onClick={onMove}
       >

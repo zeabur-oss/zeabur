@@ -234,11 +234,6 @@ export function scheduleRequest(
 /** When a backup was taken: when it finished, else when it started. */
 export const takenAt = (backup: Backup) => backup.finishedAt ?? backup.startedAt
 
-/** The newest backup that finished, with or without some items. */
-export function lastGood(backups: Backup[]): Backup | undefined {
-  return backups.find((b) => b.outcome === "succeeded" || b.outcome === "partiallyFailed")
-}
-
 /** Whether a namespace is in a schedule's or a backup's scope. */
 export function covers(scope: { namespaces: string[]; excluded?: string[] }, namespace: string) {
   if (scope.excluded?.includes(namespace)) return false

@@ -304,7 +304,7 @@ test("a new disk cannot take the path of one that waits to be unmounted", async 
 test("a disk is added in plain words, and deleted only after a tick", async ({ page }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings#storage")
   const storage = page.locator("#storage")
-  await expect(storage).toContainText("Files are lost")
+  await expect(storage).toContainText("its files are lost when it restarts")
   await storage.getByRole("button", { name: "Add disk" }).click()
   const form = page.getByRole("dialog", { name: "Add disk" }).first()
   await form.getByRole("textbox", { name: "Mount path" }).fill("/uploads")
@@ -316,7 +316,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await expect(form).toContainText("It has no size limit of its own")
   await form.getByRole("radio", { name: /A copy on each of 2 servers/ }).click()
   await expect(form.getByRole("textbox", { name: "Size" })).toBeVisible()
-  await expect(form).toContainText("files already in /uploads are not moved")
+  await expect(form).toContainText("files already in /uploads aren't moved")
   await expect(form).toContainText("they all have to run on one server")
   await expect(form).not.toContainText("ReadWriteOnce")
 
@@ -331,7 +331,7 @@ test("a disk is added in plain words, and deleted only after a tick", async ({ p
   await page.getByRole("dialog").getByRole("button", { name: "Delete disk" }).click()
   const deletion = page.getByRole("dialog", { name: /^Delete / })
   const apply = deletion.getByRole("button", { name: "Delete disk" })
-  await expect(deletion).toContainText("web no longer has the files in /uploads.")
+  await expect(deletion).toContainText("web can no longer read the files in /uploads.")
   await expect(deletion).toContainText(/backup/)
   await expect(apply).toBeDisabled()
   await deletion.getByRole("checkbox", { name: /^I understand/ }).click()
@@ -373,7 +373,7 @@ test("a deletion lists what was made for the service, not that nothing else uses
   await page.getByRole("button", { name: "Delete service" }).click()
   const review = page.getByRole("dialog")
   await expect(review).toContainText("Also deletes what was made for orders: Secret orders-app.")
-  await expect(review).toContainText("Zeabur selected the objects it made.")
+  await expect(review).toContainText("The objects Zeabur OSS created are selected.")
   await expect(review).not.toContainText(/nothing else uses|Only this service uses/)
 })
 
@@ -402,4 +402,23 @@ test("a new disk asks for a storage class when the cluster can't choose one", as
   await form.getByRole("combobox", { name: "Storage class" }).click()
   await page.getByRole("option", { name: /local-path/ }).click()
   await expect(form).not.toContainText("the disk stays pending")
+})
+
+test("on a phone the bar has the names of the edits only", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const settings = await open(page)
+  await settings.getByRole("textbox", { name: "Replicas" }).fill("7")
+  await settings.getByRole("textbox", { name: "Maximum memory" }).fill("777Mi")
+  const bar = page.locator("[data-slot=draft-bar]")
+  await expect(bar.getByText("Maximum memory")).toBeVisible()
+  await expect(bar.getByText("→ 777 MiB")).toBeHidden()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(bar.getByText("→ 777 MiB")).toBeVisible()
+})
+
+test("a service whose volume does not exist has no empty Backups section", async ({ page }) => {
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings")
+  const title = page.locator("#storage-backups")
+  await expect(title).toBeAttached()
+  await expect(title).toBeHidden()
 })

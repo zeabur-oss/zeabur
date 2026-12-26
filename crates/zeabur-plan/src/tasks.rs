@@ -1,17 +1,16 @@
 //! Scheduled tasks: a CronJob made from a service, and a run of one started by hand.
 //!
 //! - **A new task** is a CronJob whose one container is a copy of the service's: its image,
-//!   variables, mounts and resources, with the person's command run by `/bin/sh -c`. The pod keeps
-//!   the service's account, security context, pull Secrets and placement, and only the volumes the
-//!   container mounts. Ports and probes are dropped. The pod labels are the task's own, so the
-//!   service's Kubernetes Services do not select its pods.
+//!   variables, mounts and resources, with the person's command. The pod keeps the service's
+//!   account, security context, pull Secrets and placement, and only the volumes the container
+//!   mounts. Ports and probes are dropped. The pod labels are the task's own, so the service's
+//!   Kubernetes Services do not select its pods.
 //! - **A run now** is a Job made from the CronJob's `jobTemplate`, as `kubectl create job --from=
 //!   cronjob/<name>` makes it [kubectl-from]: annotated `cronjob.kubernetes.io/instantiate: manual`
 //!   and controlled by the CronJob, so its history limits also clean it up. It follows the
 //!   CronJob's `concurrencyPolicy` [k8s-concurrency] against the unfinished Jobs the CronJob
 //!   controls. The controller's `status.active` does not list manual runs.
-//! - **An edit** sets the fields given on the CronJob; the command only when the one container runs
-//!   `/bin/sh -c`.
+//! - **An edit** sets the fields given on the CronJob; the command only when it has one container.
 //!
 //! [kubectl-from]: https://github.com/kubernetes/kubectl/blob/master/pkg/cmd/create/create_job.go
 //! [k8s-concurrency]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy
@@ -22,15 +21,16 @@ use k8s_openapi::api::batch::v1::{CronJob, CronJobSpec, Job, JobSpec, JobTemplat
 use k8s_openapi::api::core::v1::{Container, PodSpec, PodTemplateSpec, Volume};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use serde_json::{Value, json};
+use zeabur_graph::Workload;
 use zeabur_model::adapters::LABEL_TASK_OF;
 use zeabur_model::adapters::group::group_with;
 use zeabur_model::kernel::dns::is_dns_label;
-use zeabur_model::{WorkloadKind, WorkloadRef};
+use zeabur_model::{StartCommand, WorkloadKind, WorkloadRef};
 
 use crate::TaskConcurrency;
 use crate::change::{Target, Warning};
 use crate::checks::ResourceRef;
-use crate::json::{add, pointer, remove, replace};
+use crate::json::{add, remove, replace};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
 use crate::rules::{SERVICE_LABEL, service_labels};
 
@@ -47,7 +47,7 @@ pub(crate) struct TaskRequest<'r> {
     pub(crate) name: &'r str,
     pub(crate) schedule: &'r str,
     pub(crate) time_zone: Option<&'r str>,
-    pub(crate) command: &'r str,
+    pub(crate) command: &'r StartCommand,
     pub(crate) concurrency: TaskConcurrency,
     pub(crate) keep_succeeded: i32,
     pub(crate) keep_failed: i32,
@@ -58,7 +58,7 @@ pub(crate) struct TaskEdit<'r> {
     pub(crate) cron_job: &'r str,
     pub(crate) schedule: Option<&'r str>,
     pub(crate) time_zone: Option<&'r str>,
-    pub(crate) command: Option<&'r str>,
+    pub(crate) command: Option<&'r StartCommand>,
     pub(crate) concurrency: Option<TaskConcurrency>,
     pub(crate) keep_succeeded: Option<i32>,
     pub(crate) keep_failed: Option<i32>,
@@ -247,9 +247,6 @@ impl<'a> Planner<'a> {
         let name = edit.cron_job;
         let cron_job = self.cron_job(name)?;
         Self::refuse_managed(&cron_job.metadata, "CronJob", name)?;
-        if edit.command.is_some() {
-            shell_container(cron_job, name)?;
-        }
         let index = self.working(Target::of::<CronJob>(name), to_json(cron_job)?);
         let fields = [
             ("schedule", edit.schedule.map(|s| json!(s.trim()))),
@@ -281,19 +278,20 @@ impl<'a> Planner<'a> {
             }
         }
         if let Some(command) = edit.command {
-            self.patch(
-                index,
-                vec![replace(
-                    &pointer(
-                        &[
-                            WorkloadKind::CronJob.pod_template_path(),
-                            &["spec", "containers", "0", "command"],
-                        ]
-                        .concat(),
-                    ),
-                    json!(["/bin/sh", "-c", command.trim()]),
-                )],
-            )?;
+            let reference = WorkloadRef {
+                kind: WorkloadKind::CronJob,
+                name: name.to_owned(),
+            };
+            let found = Self::container(Workload::CronJob(cron_job), &reference, None)?.spec;
+            let current = StartCommand::of(
+                &found.command.unwrap_or_default(),
+                &found.args.unwrap_or_default(),
+                &found.env.unwrap_or_default(),
+                &found.env_from.unwrap_or_default(),
+            );
+            if current.as_ref() != Some(command).filter(|command| !command.is_empty()) {
+                self.start_command(&reference, None, Some(command))?;
+            }
         }
         self.impact.insert(WorkloadRef {
             kind: WorkloadKind::CronJob,
@@ -325,9 +323,10 @@ impl<'a> Planner<'a> {
 fn task_pod(
     spec: &PodSpec,
     container: &Container,
-    command: &str,
+    command: &StartCommand,
     from: &str,
 ) -> Result<PodSpec, PlanError> {
+    let (command, args) = command.fields();
     let kept = Container {
         name: container.name.clone(),
         image: container.image.clone(),
@@ -338,11 +337,8 @@ fn task_pod(
         volume_mounts: container.volume_mounts.clone(),
         resources: container.resources.clone(),
         security_context: container.security_context.clone(),
-        command: Some(vec![
-            "/bin/sh".to_owned(),
-            "-c".to_owned(),
-            command.to_owned(),
-        ]),
+        command,
+        args,
         ..Container::default()
     };
     let mounted: Vec<&str> = container
@@ -402,7 +398,7 @@ fn check_request(task: &TaskRequest<'_>) -> Result<(), PlanError> {
             "schedule",
         ));
     }
-    if task.command.trim().is_empty() {
+    if task.command.is_empty() {
         return Err(field_error(
             "missing_field",
             "A task needs a command.",
@@ -429,13 +425,6 @@ fn check_edit(edit: &TaskEdit<'_>) -> Result<(), PlanError> {
             "schedule",
         ));
     }
-    if edit.command.is_some_and(|c| c.trim().is_empty()) {
-        return Err(field_error(
-            "missing_field",
-            "A task needs a command.",
-            "command",
-        ));
-    }
     let keeps = [edit.keep_succeeded, edit.keep_failed];
     if keeps
         .into_iter()
@@ -449,31 +438,6 @@ fn check_edit(edit: &TaskEdit<'_>) -> Result<(), PlanError> {
         ));
     }
     Ok(())
-}
-
-/// The name of the CronJob's only container, when it runs `/bin/sh -c <command>`.
-fn shell_container(cron_job: &CronJob, name: &str) -> Result<String, PlanError> {
-    let containers = cron_job
-        .spec
-        .as_ref()
-        .and_then(|s| s.job_template.spec.as_ref())
-        .and_then(|s| s.template.spec.as_ref())
-        .map_or(&[][..], |s| s.containers.as_slice());
-    match containers {
-        [container]
-            if container.args.as_ref().is_none_or(Vec::is_empty)
-                && container.command.as_deref().is_some_and(
-                    |c| matches!(c, [shell, flag, _] if shell == "/bin/sh" && flag == "-c"),
-                ) =>
-        {
-            Ok(container.name.clone())
-        }
-        _ => Err(field_error(
-            "not_a_shell_task",
-            format!("CronJob {name} does not run one /bin/sh -c command; edit its YAML instead."),
-            "command",
-        )),
-    }
 }
 
 fn jobs() -> ResourceRef {
@@ -543,7 +507,9 @@ mod tests {
                 name,
                 schedule: "0 3 * * *",
                 time_zone: None,
-                command: "true",
+                command: &StartCommand::Shell {
+                    line: "true".to_owned(),
+                },
                 concurrency: TaskConcurrency::Forbid,
                 keep_succeeded: kept,
                 keep_failed: 1,

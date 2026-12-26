@@ -82,7 +82,7 @@ use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use zeabur_core::guard::{self, Origins};
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -182,21 +182,6 @@ impl From<ExitStatus> for ServerFrame {
     }
 }
 
-/// The parameters of a terminal (for the description; parsed by [`ExecQuery`]).
-#[expect(
-    dead_code,
-    reason = "describes the parameters in the OpenAPI document; parsed by hand"
-)]
-#[derive(Debug, Default, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct ExecParams {
-    /// The container; by default the one the pod's `kubectl.kubernetes.io/default-container`
-    /// annotation names, or its first.
-    container: Option<String>,
-    /// The command, one argument per parameter (`command=ls&command=-l`); `/bin/sh` by default.
-    command: Option<Vec<String>>,
-}
-
 /// A terminal's query string.
 #[derive(Debug, Default)]
 struct ExecQuery {
@@ -294,7 +279,9 @@ where
 /// either way. A handshake from another origin is refused with `403`.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/pods/{pod}/exec", tag = "pods",
     operation_id = "openPodTerminal",
-    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), ExecParams),
+    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path),
+           ("container" = Option<String>, Query, description = "The container; by default the one the pod's `kubectl.kubernetes.io/default-container`\nannotation names, or its first."),
+           ("command" = Option<Vec<String>>, Query, description = "The command, one argument per parameter (`command=ls&command=-l`); `/bin/sh` by default.")),
     responses((status = 101, description = "Switched to the terminal's WebSocket"),
               Problems<401>,
               Problems<403>))]

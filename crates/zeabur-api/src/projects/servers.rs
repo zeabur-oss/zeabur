@@ -23,7 +23,7 @@ use zeabur_plan::json::read_at;
 use zeabur_plan::servers::{Server, ServerChoice, choice_of, goes_everywhere};
 
 use super::storage::persistent_volume;
-use crate::cluster::capacity::{Amount, bytes, pod_amounts};
+use crate::cluster::capacity::{Amount, pod_amounts};
 use crate::cluster::{WIDE_LIMIT, node_view};
 use crate::error::{ApiError, Problems, get_read, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -69,13 +69,12 @@ pub struct ServiceServer {
     pub ready: bool,
     /// It takes no new pods (`spec.unschedulable`).
     pub cordoned: bool,
-    /// The memory that no pod reserves, in bytes; absent when pods cannot be listed.
+    /// The CPU that no pod reserves, in millicores; absent when pods cannot be listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub free_cpu: Option<u64>,
+    /// The memory that no pod reserves, in bytes; absent when `freeCpu` is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub free_memory: Option<u64>,
-    /// Whether another replica fits in what no pod reserves; never when that is nothing. Absent
-    /// when `freeMemory` is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub room: Option<bool>,
     /// A replica runs here now.
     pub here: bool,
 }
@@ -121,7 +120,7 @@ fn server(node: &Node) -> Server {
     }
 }
 
-/// The nodes a service may use, with the free memory of each and where its data is.
+/// The nodes a service may use, with the free CPU and memory of each and where its data is.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/servers/{resource}/{name}", tag = "projects",
     operation_id = "getServiceServers",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -173,7 +172,6 @@ pub(crate) async fn get(
         .chain(&listed)
         .filter(|p| runs.pod(p))
         .collect();
-    let need = own.iter().map(|p| pod_amounts(p).0.memory).max();
     let claims = if own.is_empty() {
         Claims::Declared(declared_claims(&object, &kind.kind))
     } else {
@@ -197,7 +195,7 @@ pub(crate) async fn get(
         .zip(&known)
         .map(|(node, server)| {
             let view = node_view(node);
-            let free = pods.as_ref().map(|pods| free_memory(&view, pods));
+            let free = pods.as_ref().map(|pods| free(&view, pods));
             ServiceServer {
                 name: view.name,
                 labels: server
@@ -212,8 +210,8 @@ pub(crate) async fn get(
                     .iter()
                     .any(|c| c.type_ == "Ready" && c.status == "True"),
                 cordoned: view.cordoned,
-                free_memory: free,
-                room: free.map(|free| free > 0 && need.is_none_or(|need| need <= free)),
+                free_cpu: free.map(|free| free.cpu),
+                free_memory: free.map(|free| free.memory),
                 here: own
                     .iter()
                     .any(|p| p.node_name.as_deref() == Some(server.name.as_str())),
@@ -284,14 +282,17 @@ impl Runs {
     }
 }
 
-/// The memory of the node of `view` that `pods`, those of the whole cluster, leave free.
-fn free_memory(view: &NodeView, pods: &[ClusterPod]) -> u64 {
+/// What `pods`, those of the whole cluster, leave free of the node of `view`.
+fn free(view: &NodeView, pods: &[ClusterPod]) -> Amount {
     let here = pods
         .iter()
         .filter(|p| p.node_name.as_deref() == Some(view.name.as_str()));
     let reserved: Amount = here.map(|p| pod_amounts(p).0).sum();
-    let all = view.allocatable.0.get("memory").and_then(|q| bytes(q));
-    all.unwrap_or_default().saturating_sub(reserved.memory)
+    let all = Amount::of(&view.allocatable.0);
+    Amount {
+        cpu: all.cpu.saturating_sub(reserved.cpu),
+        memory: all.memory.saturating_sub(reserved.memory),
+    }
 }
 
 /// The pods of `project`; `errors` gets why they could not be read.
