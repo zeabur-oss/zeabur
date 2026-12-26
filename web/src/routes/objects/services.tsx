@@ -17,8 +17,7 @@ import { objectLink, objectsLink } from "@/lib/place"
 import { resourceOf } from "@/lib/status"
 import {
   keyOf,
-  listedOf,
-  mapOf,
+  generatedOf,
   matches,
   membersOf,
   rootsOf,
@@ -141,23 +140,23 @@ function Services({
 }) {
   const t = useT()
   const services = rootsOf(placement)
-    .map(({ object }) => {
+    .map((placed) => {
+      const { object } = placed
       const known = roots.get(refId(object))
-      const boxes = listedOf(mapOf(placement, object))
-      const generated = boxes.flatMap((b) => (b.type === "generated" ? [b] : []))
       const members = membersOf(placement, object)
+      const generated = generatedOf(members, object)
       return {
         object,
+        key: keyOf(placed),
         title: known?.title ?? object.name,
         icon: known?.icon,
         kinds: [
-          ...new Set(
-            boxes.flatMap((b) =>
-              b.type === "object" ? [b.placed.object.kind] : b.type === "absent" ? [] : [b.kind],
-            ),
-          ),
+          ...new Set([
+            ...members.map((m) => m.object.kind),
+            ...(generated ? [generated.kind] : []),
+          ]),
         ],
-        count: members.length + generated.reduce((sum, g) => sum + g.count, 0),
+        count: members.length + (generated?.count ?? 0),
       }
     })
     .toSorted(byTitle)
@@ -176,10 +175,10 @@ function Services({
       {services.length === 0 && unread.length > 0 ? null : (
         <Rows id="objects-services" title={t("objects.services")}>
           {services.length === 0 ? <EmptyLine>{t("objects.noObjects")}</EmptyLine> : null}
-          {services.map(({ object, title, icon, kinds, count }) => (
+          {services.map(({ object, key, title, icon, kinds, count }) => (
             <Row
               key={refId(object)}
-              link={objectsLink(project, object)}
+              link={key ? objectLink(project, key, object) : objectsLink(project, object)}
               lead={
                 icon ?? <CubeIcon aria-hidden="true" className="size-4 text-muted-foreground" />
               }

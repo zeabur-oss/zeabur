@@ -313,8 +313,8 @@ test("a disconnected server shows last measurements and unclassified services wh
     page.getByText("Usage shows the last measurements this server reported."),
   ).toBeVisible()
   await services.getByRole("button", { name: /more$/ }).click()
-  await expect(services.getByText("clickhouse")).toBeVisible()
-  await expect(services).toContainText("which services belong to projects")
+  await expect(services.getByText("geoip", { exact: true })).toBeVisible()
+  await expect(services).toContainText("the projects that services belong to")
   await expect(services).not.toContainText(/No project services|outside projects/)
   pods = false
   await page.reload()

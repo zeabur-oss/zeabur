@@ -10,11 +10,11 @@ import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
 import { namespaceQuery, type ObjectAddress } from "@/api/queries"
-import { GatedMenuItem, gateOf, objectPermission, type Gate } from "@/components/gate"
+import { gateOf, objectPermission, type Gate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { copyText } from "@/lib/copy"
-import { deletionShown, type Ref } from "@/lib/objects"
+import { deletionShown, sameRef, type Ref } from "@/lib/objects"
 import { objectsLink } from "@/lib/place"
 import { StatusSheet } from "@/routes/objects/status-sheet"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -81,7 +81,8 @@ export function ObjectMenu({
     () => {
       onDeleted()
       void navigate(
-        root
+        root &&
+          !sameRef(root, { group: address.group, kind: object.origin.kind, name: address.name })
           ? objectsLink(project, root)
           : { to: "/projects/$project/objects", params: { project }, search: {} },
       )
@@ -89,7 +90,8 @@ export function ObjectMenu({
     true,
   )
   const { resource, name } = address
-  const deletable = !object.provenance.tool && !undeletableResources.has(resource)
+  const deletable =
+    deleteGate.open && !object.provenance.tool && !undeletableResources.has(resource)
   const planDeletion = () =>
     deleter.plan({
       title: t("title.delete", object.origin.kind, name),
@@ -117,10 +119,10 @@ export function ObjectMenu({
           {deletable ? (
             <>
               <MenuSeparator />
-              <GatedMenuItem gate={deleteGate} onClick={planDeletion}>
+              <MenuItem onClick={planDeletion}>
                 <TrashIcon aria-hidden="true" />
                 {t("yaml.delete")}
-              </GatedMenuItem>
+              </MenuItem>
             </>
           ) : null}
         </MenuContent>

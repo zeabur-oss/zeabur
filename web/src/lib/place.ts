@@ -178,11 +178,17 @@ export const podLogsLink = (
 ) => serviceLink(project, service, { tab: "logs", pod, previous, container })
 
 /** The objects that a service, database or object store is made of. */
-export const objectsLink = (project: string, root: Ref) => ({
-  to: "/projects/$project/objects" as const,
-  params: { project },
-  search: { of: refKey(root) },
-})
+export function objectsLink(project: string, root: Ref) {
+  const address = addressOf(root.kind, root.name)
+  return {
+    to: "/projects/$project/objects" as const,
+    params: { project },
+    search: {
+      of: refKey(root),
+      object: address?.group === root.group ? objectKey(address) : undefined,
+    },
+  }
+}
 
 /** One object's YAML, beside the others of `root`. */
 export const objectLink = (project: string, object: string, root?: Ref) => ({

@@ -175,6 +175,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 ### 需要什麼
 
 - 叢集裝了 Zeabur Builder。沒裝時，指令在上傳前就會停下來，請改用映像檔部署。
+- 叢集裝了 Keel，建置完成後才會自動部署。指令不會檢查有沒有裝。沒裝時，建置完成後到服務的**部署紀錄**按**部署最新映像檔**，檢查變更後套用。
 - `kube-public` Namespace 裡有 Zeabur 開源版 chart 建立的 `zeabur-info` 設定檔。指令從這裡讀到 registry 的位址，登入叢集的人都能讀。沒有這個設定檔時，指令不能建立新服務，也不會轉發連接埠。
 - 連得到 registry。registry 在叢集裡時（例如 `zot.zot.svc:5000`），指令會經由 Kubernetes API 轉發連接埠，就像 `kubectl port-forward`。這需要 registry 所在 Namespace 的 `get services`、`list endpointslices` 和 `pods/portforward` 的 `get`、`create` 權限，任何專案的開發者都有，見[建置用 registry 裡的映像檔](./permissions.mdx#建置用-registry-裡的映像檔)。registry 的憑證，指令用 Zeabur Builder 公開給所有登入者的 CA 來驗證。
 

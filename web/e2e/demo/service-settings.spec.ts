@@ -94,6 +94,7 @@ test("YAML opens from its row and comes back", async ({ page }) => {
   await settings.getByRole("link", { name: "Open YAML" }).click()
   await expect(page).toHaveURL(/of=apps(%2F|\/)Deployment(%2F|\/)web/)
   await expect(page.getByRole("heading", { level: 1, name: "Kubernetes objects" })).toBeVisible()
+  await expect(page.getByRole("textbox", { name: "YAML of Deployment/web" })).toBeVisible()
   await page.goBack()
   await expect(settings.getByRole("textbox", { name: "Replicas" })).toBeVisible()
 })
