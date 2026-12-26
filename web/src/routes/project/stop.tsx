@@ -1,14 +1,17 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { isUnread, reading, shownData, type Reading } from "@/api/client"
+import { reading, type Reading, type Schemas } from "@/api/client"
 import { databasesQuery, objectStorageQuery, projectQuery } from "@/api/queries"
 import { AdoptButton } from "@/components/adopt"
 import { GateTip, useGates } from "@/components/gate"
 import { bounded } from "@/components/plan/groups"
 import { usePlanner } from "@/components/plan/planner"
+import { refusedAmong, resourceName } from "@/components/refused"
 import { SettingsGroup } from "@/components/setting-rows"
 import { useT } from "@/i18n"
+import { isNotInstalled } from "@/lib/status"
 import { pausingOf } from "@/model/project"
+import { pauseKinds } from "@/routes/project/data"
 import { GroupRow } from "@/components/group"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -26,29 +29,53 @@ export function StopProject({ project }: { project: string }) {
   )
 }
 
-/** The names of the project's databases and object storage, once both are read. */
-function useStores(project: string): Reading<string[]> {
+/** What of a list did not read. A component that isn't installed has nothing to read. */
+function missingOf<T>(
+  read: Reading<T>,
+  name: string,
+  errors: (data: T) => (Schemas.Status | null | undefined)[],
+  nameOf: (error: Schemas.Status) => string = () => name,
+): string[] {
+  if (read.state !== "known") return read.state === "failed" ? [name] : []
+  return errors(read.data).flatMap((e) => (e && !isNotInstalled(e) ? [nameOf(e)] : []))
+}
+
+/** Pause also names what keeps running. A database's backup permissions do not affect that list. */
+function usePause(project: string) {
+  const t = useT()
+  const workloads = reading(useQuery(projectQuery(project)))
   const databases = reading(useQuery(databasesQuery(project)))
   const objects = reading(useQuery(objectStorageQuery(project)))
-  if (databases.state === "failed") return databases
-  if (objects.state === "failed") return objects
-  if (databases.state === "loading" || objects.state === "loading") return { state: "loading" }
+  const missing = [
+    ...missingOf(
+      workloads,
+      t("projectSettings.unreadServices"),
+      (d) => refusedAmong(d.errors, pauseKinds),
+      (e) => resourceName(t, e),
+    ),
+    ...missingOf(databases, t("projectSettings.unreadDatabases"), (d) =>
+      d.operators.map((o) => o.error),
+    ),
+    ...missingOf(objects, t("projectSettings.unreadStores"), (d) => [d.error]),
+  ]
+  const stores =
+    databases.state === "known" && objects.state === "known"
+      ? [...databases.data.items, ...objects.data.items].map((s) => s.name)
+      : undefined
   return {
-    state: "known",
-    data: [...databases.data.items, ...objects.data.items].map((s) => s.name),
-    stale: databases.stale || objects.stale,
+    view: workloads.state === "known" ? workloads.data : undefined,
+    stores,
+    missing: [...new Set(missing)],
   }
 }
 
 function PauseRow({ project }: { project: string }) {
   const t = useT()
-  const query = useQuery(projectQuery(project))
-  const view = shownData(query)
-  const stores = useStores(project)
+  const { view, stores, missing } = usePause(project)
   const planner = usePlanner(project)
   const gate = useGates(project)("scale")
   const { pausable, scheduled, managed, others } = pausingOf(view?.services ?? [])
-  const running = [...others, ...(stores.state === "known" ? stores.data : [])]
+  const running = [...others, ...(stores ?? [])]
   const names = (list: string[]) => bounded(t, list).text
   const pause = () =>
     planner.plan({
@@ -94,22 +121,20 @@ function PauseRow({ project }: { project: string }) {
     <GroupRow
       title={t("projectSettings.pauseAll")}
       sub={
-        isUnread(query)
-          ? t("projectSettings.pauseProjectUnread")
-          : view && pausable.length === 0
-            ? t("projectSettings.nothingToPause")
-            : t(
-                stores.state === "failed"
-                  ? "projectSettings.pauseUnread"
-                  : "projectSettings.pauseAllHint",
-              )
+        missing.length
+          ? t("projectSettings.pauseUnread", t("common.list", missing))
+          : t(
+              view && !pausable.length
+                ? "projectSettings.nothingToPause"
+                : "projectSettings.pauseAllHint",
+            )
       }
     >
       <GateTip gate={gate}>
         <Button
           variant="outline"
           size="sm"
-          disabled={stores.state !== "known" || pausable.length === 0}
+          disabled={!stores || missing.length > 0 || pausable.length === 0}
           onClick={pause}
         >
           {t("projectSettings.pause")}

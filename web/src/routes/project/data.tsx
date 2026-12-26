@@ -4,8 +4,14 @@ import { getRouteApi } from "@tanstack/react-router"
 import { useMemo, type ReactNode } from "react"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 
-import { isStatus, shownData, toProblem, type Schemas } from "@/api/client"
-import { eventsAboutQuery, projectQuery, projectsQuery, whoamiQuery } from "@/api/queries"
+import { isStatus, reading, shownData, toProblem, type Schemas } from "@/api/client"
+import {
+  eventsAboutQuery,
+  eventsQuery,
+  projectQuery,
+  projectsQuery,
+  whoamiQuery,
+} from "@/api/queries"
 import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows, MissingProject } from "@/components/page"
 import { PageTabsList } from "@/components/page-tabs"
@@ -21,6 +27,10 @@ import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Tabs, TabsContent, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 
 const noEvents: Event[] = []
+
+export function useProjectEvents(project: string) {
+  return reading(useQuery(eventsQuery(project)))
+}
 
 /** The events about `objects`, as `asRegarding` names them. */
 export function useEventsAbout(project: string, objects: readonly string[]): Event[] {
@@ -124,18 +134,13 @@ export function DataTabs({
     </>
   )
 }
+export const restartKinds = ["deployments.apps", "statefulsets.apps", "daemonsets.apps"] as const
+export const pauseKinds = [...restartKinds, "cronjobs.batch"] as const
 
 /** Where the project's pages show a kind the person may not list: the section its objects feed. */
 export const refusedPlaces = {
   /** The services and their pods. */
-  services: [
-    "deployments.apps",
-    "statefulsets.apps",
-    "daemonsets.apps",
-    "jobs.batch",
-    "cronjobs.batch",
-    "pods",
-  ],
+  services: [...restartKinds, "jobs.batch", "cronjobs.batch", "pods"],
   events: ["events.events.k8s.io"],
   /** Domains: the objects that route to a service. */
   routes: ["ingresses.networking.k8s.io", "httproutes.gateway.networking.k8s.io"],

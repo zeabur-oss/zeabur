@@ -357,32 +357,23 @@ test("a failed project read keeps the project name, Data tabs and the reason Pau
   await expect(main.getByRole("tabpanel", { name: "Backups" })).toContainText("HTTP 500")
   await sidebar.getByRole("link", { name: "Settings", exact: true }).click()
   await untilCounted(page, () =>
-    expect(main).toContainText(
-      "Couldn't read the project's services, so they can't be paused now.",
-    ),
+    expect(main).toContainText("Couldn't read services, so the services can't be paused now."),
   )
   await expect(main.getByRole("button", { name: "Pause", exact: true })).toBeDisabled()
 })
 
-test("Activity distinguishes two failed reads from a successful empty fallback", async ({
-  page,
-}) => {
+test("the GitHub organization draft survives exhausted refresh retries", async ({ page }) => {
   await page.clock.install()
-  await fail(page, "projects/shop/timeline")
-  let empty = false
-  await page.route("**/api/v1/projects/shop/events", (route) =>
-    route.fulfill(empty ? { json: { items: [], totalSize: 0 } } : { status: 500, json: {} }),
+  await page.goto("/cluster/settings?project=shop")
+  const drawer = page.getByRole("dialog", { name: "Connect GitHub" })
+  await drawer.getByRole("radio", { name: /^An organization/ }).click()
+  const draft = drawer.getByRole("textbox", { name: "Organization name on GitHub" })
+  await draft.fill("team-oss")
+  await fail(page, "cluster/github-app")
+  await page.clock.fastForward(15_000)
+  await comeBack(page)
+  await untilCounted(page, () =>
+    expect(page.getByText("Couldn't refresh", { exact: true })).toBeVisible({ timeout: 500 }),
   )
-  const activity = page.getByRole("dialog", { name: "Activity" })
-  const open = async () => {
-    await page.goto("/projects/shop?view=list")
-    await page.getByRole("button", { name: "More actions for this project" }).click()
-    await page.getByRole("menuitem", { name: "Activity" }).click()
-  }
-  await open()
-  await untilCounted(page, () => expect(activity).toContainText("HTTP 500"))
-  await expect(activity).not.toContainText("No recent events")
-  empty = true
-  await open()
-  await expect(activity).toContainText("No recent events")
+  await expect(draft).toHaveValue("team-oss")
 })

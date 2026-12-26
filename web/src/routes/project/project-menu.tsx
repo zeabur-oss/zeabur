@@ -4,14 +4,14 @@ import { useState, type ReactNode } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
 
 import { reading, type Schemas } from "@/api/client"
-import { eventsQuery, projectQuery } from "@/api/queries"
-import { GatedMenuItem, useGates } from "@/components/gate"
+import { projectQuery } from "@/api/queries"
+import { DisabledMenuItem, GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
-import { refusedAmong } from "@/components/refused"
+import { refusedAmong, resourceName } from "@/components/refused"
 import { useT } from "@/i18n"
 import { restartAll, restartable } from "@/routes/project/restart"
 import type { Project } from "@/model/service"
-import { refusedPlaces } from "@/routes/project/data"
+import { refusedPlaces, restartKinds, useProjectEvents } from "@/routes/project/data"
 import { Activity, Domains, hasDomains } from "@/routes/project/side"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
@@ -30,10 +30,13 @@ export function ProjectMenu({
 }) {
   const t = useT()
   const [open, setOpen] = useState<Part>()
-  const events = reading(useQuery(eventsQuery(project)))
+  const events = useProjectEvents(project)
   const routes = refusedAmong(unreadable, refusedPlaces.routes)
   // With the workloads of databases, which restart too.
-  const services = useQuery(projectQuery(project)).data?.services.filter(restartable) ?? []
+  const view = reading(useQuery(projectQuery(project)))
+  const services = view.state === "known" ? view.data.services.filter(restartable) : []
+  const missing = new Set(refusedAmong(unreadable, restartKinds).map((e) => resourceName(t, e)))
+  if (view.state === "failed") missing.add(t("projectSettings.unreadServices"))
   const planner = usePlanner(project)
   const gate = useGates(project)("changeServices")
   const parts: { part: Part; title: string; body: () => ReactNode }[] = [
@@ -69,7 +72,13 @@ export function ProjectMenu({
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent align="end">
-          {services.length > 0 ? (
+          {missing.size ? (
+            <DisabledMenuItem
+              reason={t("projectSettings.restartUnread", t("common.list", [...missing]))}
+            >
+              {t("projectSettings.restartAll")}
+            </DisabledMenuItem>
+          ) : services.length > 0 ? (
             <GatedMenuItem gate={gate} onClick={() => planner.plan(restartAll(t, services))}>
               {t("projectSettings.restartAll")}
             </GatedMenuItem>

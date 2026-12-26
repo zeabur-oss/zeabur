@@ -10,7 +10,7 @@ import {
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
 import { EmptyPage } from "@/components/empty-page"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { fixes } from "@/i18n/en-fixes"
 import { invalidText, isRefused, resourceOf, unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
@@ -210,6 +210,13 @@ const resourceNames = new Map(
     "restores.velero.io": "refused.restores",
     "backupstoragelocations.velero.io": "s3d.what",
     "buckets.seaweed.seaweedfs.com": "refused.buckets",
+    "clusters.postgresql.cnpg.io": "projectSettings.unreadDatabases",
+    "innodbclusters.mysql.oracle.com": "projectSettings.unreadDatabases",
+    "mariadbs.k8s.mariadb.com": "projectSettings.unreadDatabases",
+    "mongodbcommunity.mongodbcommunity.mongodb.com": "projectSettings.unreadDatabases",
+    "perconaservermongodbs.psmdb.percona.com": "projectSettings.unreadDatabases",
+    "dragonflies.dragonflydb.io": "projectSettings.unreadDatabases",
+    "seaweeds.seaweed.seaweedfs.com": "projectSettings.unreadStores",
     "invitations.identity.zeabur.com": "refused.setupLinks",
   } as const),
 )
@@ -254,6 +261,9 @@ export function refusedElsewhere(
   return refusals(errors).filter((e) => !placed.includes(resourceOf(e)))
 }
 
+export const resourceName = (t: Translate, error: Schemas.Status) =>
+  t(resourceNames.get(resourceOf(error)) ?? "refused.other")
+
 export function RefusedKinds({
   errors,
   what,
@@ -266,7 +276,7 @@ export function RefusedKinds({
   const t = useT()
   const refused = refusals(errors)
   if (refused.length === 0) return null
-  const names = new Set(refused.map((e) => t(resourceNames.get(resourceOf(e)) ?? "refused.other")))
+  const names = new Set(refused.map((e) => resourceName(t, e)))
   return (
     <Refused
       refusal="unreadable"

@@ -269,7 +269,11 @@ function Services({ project, data }: { project: string; data?: Project }) {
   if (!data || databases.state === "loading") return null
   return (
     <p className="px-2 py-1 text-xs text-tertiary">
-      {t(databases.state === "failed" ? "clusterUsage.servicesUnreadable" : "project.noServices")}
+      {t(
+        databases.state === "failed" || databases.data.errors.length
+          ? "clusterUsage.servicesUnreadable"
+          : "project.noServices",
+      )}
     </p>
   )
 }

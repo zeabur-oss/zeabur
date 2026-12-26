@@ -25,7 +25,7 @@ import { useOpenTerminal } from "@/components/open-terminal"
 import { usePlanner } from "@/components/plan/planner"
 import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { UnreadKinds } from "@/components/refused"
+import { refusedAmong, UnreadKinds } from "@/components/refused"
 import { useNameEdit, type NameEdit } from "@/components/rename"
 import { BarState } from "@/components/status"
 import { useT } from "@/i18n"
@@ -140,6 +140,7 @@ function Body({
   const tabs = tabsOf(database)
   const page = useStorePage(project, search.tab, tabs)
   const { tab, gates, unreadable, deleter, setTab, setPod, setPrevious, logsOf } = page
+  const refusedPods = refusedAmong(unreadable, ["pods"])
   const about = databaseEventObjects(database)
   const events = useEventsAbout(project, about)
   const open = useOpenTerminal()
@@ -228,19 +229,23 @@ function Body({
         entry("backups", () => (
           <DatabaseBackups project={project} database={database} operator={operator} />
         )),
-        entry("files", () => (
-          <DatabaseFiles
-            project={project}
-            database={database}
-            at={{
-              pod: search.pod,
-              container: search.container,
-              path: search.path,
-              file: search.file,
-            }}
-            onGo={(place) => void go({ to: ".", search: { tab: "files", ...place } })}
-          />
-        )),
+        entry("files", () =>
+          !database.pods.length && refusedPods.length ? (
+            <UnreadKinds errors={refusedPods} />
+          ) : (
+            <DatabaseFiles
+              project={project}
+              database={database}
+              at={{
+                pod: search.pod,
+                container: search.container,
+                path: search.path,
+                file: search.file,
+              }}
+              onGo={(place) => void go({ to: ".", search: { tab: "files", ...place } })}
+            />
+          ),
+        ),
         entry("settings", () => (
           <DatabaseSettings project={project} database={database} onDelete={planDelete} />
         )),
