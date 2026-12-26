@@ -219,10 +219,14 @@ pub struct Service {
     /// The user and groups its pods run as; absent when its template sets none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_as: Option<crate::RunAs>,
-    /// The security profile its template has the settings of, `restricted` or `baseline`; absent
-    /// when it has a mix of the two, or `reachesHost`.
+    /// The security profile its template has: `restricted` when it meets that level, `baseline`
+    /// when it meets that one and sets nothing that stops an image that runs as root. Absent for
+    /// any other template.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pod_security: Option<crate::PodSecurityLevel>,
+    /// The settings that break the `restricted` level, when it has no `podSecurity`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breaks_restricted: Vec<crate::PodSecuritySetting>,
     /// Its pods can access the node they run on: a host namespace or path, a privileged
     /// container, or a capability the `baseline` level refuses.
     #[serde(default, skip_serializing_if = "crate::is_false")]
@@ -475,6 +479,7 @@ mod tests {
             image_updates: None,
             run_as: None,
             pod_security: None,
+            breaks_restricted: Vec::new(),
             reaches_host: false,
             selector: None,
             diagnoses: Vec::new(),

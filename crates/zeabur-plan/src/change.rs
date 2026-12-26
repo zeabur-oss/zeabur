@@ -2046,6 +2046,17 @@ impl Write {
     }
 }
 
+/// Capabilities of one container.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerCapabilities {
+    /// The container.
+    pub container: String,
+    /// The capabilities, as the YAML names them (`CHOWN`).
+    pub capabilities: Vec<String>,
+}
+
 /// Something a person should know before applying.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -2347,6 +2358,14 @@ pub enum Warning {
     PermanentRedirect {
         /// The hostname that redirects.
         hostname: String,
+    },
+    /// The `restricted` level removes these added capabilities: a program that needs one can fail.
+    #[serde(rename_all = "camelCase")]
+    RemovesCapabilities {
+        /// The workload.
+        workload: WorkloadRef,
+        /// Its containers that lose a capability.
+        containers: Vec<ContainerCapabilities>,
     },
     /// Anyone on the internet can connect to the port: no password of Zeabur's stands in front
     /// of it. For a data store, its own password is all that protects the data.

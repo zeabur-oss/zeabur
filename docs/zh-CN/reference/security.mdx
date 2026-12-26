@@ -119,6 +119,10 @@ K3s 的工作节点也是通过 6443 加入。向互联网关闭 6443 时，工�
 
 新项目的 Pod Security `enforce`、`audit`、`warn` 都是 `baseline`，开发者可以直接部署需要 root 的镜像。服务设为**严格**时，以非 root 用户运行、禁止提权、移除所有 capabilities，并使用 `RuntimeDefault` seccomp profile。
 
+改为**严格**时，还会移除容器额外添加的 capabilities，只保留 `NET_BIND_SERVICE`，init container 也一样。需要这些 capabilities 的程序可能会出错，所以检查更改时会逐一列出。改回**兼容**不会把它们加回来。
+
+如果 YAML 里还有这个级别不允许的设置，例如**严格**不允许的 `runAsUser: 0`，或两者都不允许的 `hostPort`，Zeabur 开源版会拒绝更改并指出是哪个设置，请先在 YAML 里修改。既不是**严格**也不是**兼容**的服务，会显示**在 YAML 中设置**。
+
 添加 Docker 镜像服务时，Zeabur 开源版会读取镜像的 `User`。数字 UID 不为 0（例如 `101`、`1000:1000`）时选择**严格**；未指定用户，或指定 `root`、`0`、`nginx` 这类用户名时选择**兼容**。表单会说明选择原因，创建前仍可切换。从 Git 部署时，Railpack 镜像以 UID 1000 运行，默认选择**严格**；Dockerfile 默认选择**兼容**，也可以自行切换。通过 Compose 导入的服务使用**兼容**。
 
 已有服务切换**严格**或**兼容**时，变更只影响该服务，不修改 Namespace 标签，也不需要管理员权限。应用后会替换服务副本。Chart 的 `zeabur-project-namespace` 策略仍禁止开发者修改 Namespace 标签，包括任何 Pod Security 标签。

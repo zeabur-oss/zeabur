@@ -1127,6 +1127,7 @@ function accessWarning(
         | "passwordOverHttp"
         | "publicPort"
         | "publicPortBlocked"
+        | "removesCapabilities"
         | "ownCertificate"
         | "issuerShared"
         | "routeDeleted"
@@ -1148,6 +1149,14 @@ function accessWarning(
       return warning.dataStore
         ? t("warn.publicDatabase", warning.workload.name)
         : t("warn.publicPort", portName(warning.port, warning.protocol))
+    case "removesCapabilities":
+      return t(
+        "warn.removesCapabilities",
+        t(
+          "common.list",
+          warning.containers.map((c) => `${c.container} (${c.capabilities.join(", ")})`),
+        ),
+      )
     case "publicPortBlocked":
       return t(
         "warn.publicPortBlocked",

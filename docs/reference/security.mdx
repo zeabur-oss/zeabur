@@ -119,6 +119,10 @@ Zeabur OSS writes multiple objects in sequence. If a later write fails, earlier 
 
 New projects set Pod Security `enforce`, `audit`, and `warn` to `baseline`, so developers can deploy images that need root. A service set to **Strict** runs as non-root, can't escalate privileges, drops all capabilities, and uses the `RuntimeDefault` seccomp profile.
 
+Setting a service to **Strict** also removes every added capability except `NET_BIND_SERVICE`, from its init containers too. The review lists them, because a program that needs one of them can fail. Switching back to **Compatible** doesn't add them again.
+
+If the YAML has another setting that the chosen level doesn't allow, such as `runAsUser: 0` for **Strict** or `hostPort` for either level, Zeabur OSS refuses the change and names the setting. Change it in the YAML first. A service that is neither **Strict** nor **Compatible** shows **Set in YAML**.
+
 When you add a Docker image service, Zeabur OSS reads the image's `User`. It selects **Strict** for a numeric UID other than 0, such as `101` or `1000:1000`. It selects **Compatible** if no user is specified, or if the user is `root`, `0`, or a username such as `nginx`. The form explains the choice, and you can change it before creating the service. For Git deployments, Railpack images run as UID 1000 and default to **Strict**. Dockerfile deployments default to **Compatible**, which you can also change. Services imported from Compose use **Compatible**.
 
 Switching an existing service between **Strict** and **Compatible** affects only that service. It doesn't change namespace labels or require admin rights. Applying the change replaces the service's replicas. The chart's `zeabur-project-namespace` policy still prevents developers from changing namespace labels, including any Pod Security labels.

@@ -206,6 +206,44 @@ test("a service that can access its server says so, and takes no other profile",
   await expect(security).toBeDisabled()
 })
 
+test("a service that adds a capability is not Strict, and becoming Strict removes it", async ({
+  page,
+}) => {
+  await changing(page, "shop", (s) =>
+    s.name === "web"
+      ? {
+          ...s,
+          podSecurity: undefined,
+          breaksRestricted: [{ container: "web", field: "capabilities.add", value: "CHOWN" }],
+        }
+      : s,
+  )
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = (await response.json()) as Schemas.PlanResponse
+    plan.warnings = [
+      {
+        type: "removesCapabilities",
+        workload: { kind: "Deployment", name: "web" },
+        containers: [{ container: "web", capabilities: ["CHOWN"] }],
+      },
+    ]
+    await route.fulfill({ response, json: plan })
+  })
+  const settings = await open(page)
+  await expect(settings).toContainText(
+    "Its YAML has capabilities.add: CHOWN, which Strict doesn't allow.",
+  )
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  await expect(security).toHaveText(/Set in YAML/)
+  await security.click()
+  await page.getByRole("option", { name: /^Strict/ }).click()
+  await review(page).click()
+  await expect(page.getByRole("dialog", { name: "Save changes to web" })).toContainText(
+    "Strict removes added capabilities from web (CHOWN).",
+  )
+})
+
 test("the edit of a disk that is gone goes with it", async ({ page }) => {
   let gone = false
   await changing(page, "lab", (s) =>
