@@ -2,10 +2,13 @@
 default: minor
 ---
 
-# A service's Overview shows its state, domains and recent history on one screen
+# A service's Overview says whether it is used and whether it works
 
-**Overview** starts with the state in words, since when or why, and at most two buttons for the next step. **Why and what to do** opens the evidence, the raw error, and **Copy diagnosis**. Below are the facts, one line each: every domain with what is wrong with it, and what the last deployment changed. The cause and the fix of a domain are on **Networking**. **Recent history** puts deployments, restarts, memory, and CPU on one time axis of 1 hour, 24 hours, or 7 days, and says from when it is known. Without a metrics store, it lists the deployments and the last restart of each container, and memory and CPU are facts.
+- **Overview** starts with three numbers for the kind of service. A public service shows its requests, error rate and response time, each with a chart that marks every deployment. A service that scales with a queue shows the waiting work, a scheduled job its last runs, a database or object storage its disk, and any other service its restarts, memory and CPU.
+- Without request data, the response time comes from the domain's regular check, or from one request sent when you open the page. The number says how often that check failed in the last 24 hours. A number that can't be read says so instead of showing 0.
+- A failing service says in one line what happened, such as **Image updated**, and shows the error rate of the last hour with its latest log lines. **See the diagnosis** opens the cause and what to do. While every request fails, there is no response time.
+- A database whose last backup failed or hasn't finished says so above its numbers. Its private address is at the top of the page, no longer in **Overview**.
+- **Security** is on the page only when something was found: suspicious actions, secrets and vulnerabilities in the image, and attacks that CrowdSec saw on the service's domains. Attacks need Traefik's access log in JSON, as the Traefik that Zeabur OSS installs writes it.
+- **Service details** shows what the last deployment changed, with a variable's old and new value where it is not a secret.
 
-A failing service shows its latest logs. A scheduled job shows its last and next run and its last 14 runs, and all runs are on the **Runs** tab. A database shows its address, password, last backup, and replicas, with the rest under **See connection details**. **Refresh** and the time of the last update are in the page's menu.
-
-In the API, a service's releases say from when they are known (`knownSince`), and a CronJob's runs say when it runs next (`nextAt`).
+In the API, the runs of a CronJob come with the time of its next run (`nextAt`).

@@ -130,11 +130,11 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     expect(refused.body.why?.params?.policy).toBe("zeabur-project-namespace")
 
     // Zeabur Proxy reads log history as the person: past its review in their project (without
-    // a log store, nothing answers it there).
+    // a log store, it says that there is none).
     const history = await developer.request.get(
       `/api/v1/projects/${encodeURIComponent(first)}/services/deployment/${service}/logs/history`,
     )
-    expect([undefined, 503]).toContain(refusal(((await history.json()) as LogHistory).lines))
+    expect([undefined, 404]).toContain(refusal(((await history.json()) as LogHistory).lines))
 
     // Usage history goes through Zeabur Proxy too, held to the person's own project.
     const usage = async (project: string) =>
@@ -145,7 +145,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       ).json()) as ServiceMetrics
     const own = await usage(first)
     expect(own.source.via).toBe("zeabur-proxy")
-    expect([undefined, 503]).toContain(refusal(own.samples))
+    expect([undefined, 404]).toContain(refusal(own.samples))
     const other = await usage(second)
     expect(other.samples).toMatchObject({
       error: { code: 403, details: { kind: "metrics.proxy.zeabur.com", name: second } },
@@ -153,7 +153,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     await developer.context().close()
   })
 
-  await test.step("the Viewer sees their project's service, with what only a Developer may do closed", async () => {
+  await test.step("the Viewer sees their project's service, without what only a Developer may do", async () => {
     const viewer = await member(browser, viewerLink, "e2e-viewer", zeabur)
     await viewer.goto(servicePage(second))
     await expect(viewer.getByRole("heading", { level: 1, name: service })).toBeVisible({
@@ -172,40 +172,35 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
       canReadSecrets: { allowed: false, denied: true },
     })
 
-    // Closed rather than missing, each naming the missing action and whom to ask.
+    // The bar leaves out what a Viewer may not do.
     const header = viewer.locator("main header").first()
-    for (const { place, name, action } of [
-      { place: () => header, name: "Restart", action: "change services" },
-      {
-        place: () => openReplicas(viewer),
-        name: /^Terminal of /,
-        action: "open a terminal",
-      },
-    ]) {
-      const reason = `You don't have permission to ${action} here. Ask a project admin.`
-      // Base UI's tooltip popup carries no tooltip role; it opens outside the app's root.
-      // The replicas open there too, with the reason beside the button for a screen reader.
-      const tip = viewer
-        .locator("body > :not(#root)")
-        .getByText(reason, { exact: true })
-        .and(viewer.locator(":not(.sr-only)"))
-      const button = (await place()).getByRole("button", { name, exact: true }).first()
-      await expect(button).toBeDisabled({ timeout: 30_000 })
-      const closed = button.locator("xpath=ancestor::span[@tabindex='0'][1]")
-      await expect(closed).toContainText(reason)
-      await closed.hover()
-      await expect(tip).toBeVisible()
-      await viewer.mouse.move(0, 0)
-      await expect(tip).toBeHidden()
-    }
+    const more = header.getByRole("button", { name: "More", exact: true })
+    await expect(more).toBeVisible({ timeout: 30_000 })
+    await expect(header.getByRole("button", { name: "Restart", exact: true })).toHaveCount(0)
+    await more.click()
+    await expect(viewer.getByRole("menuitem", { name: "YAML" })).toBeVisible()
+    await expect(viewer.getByRole("menuitem", { name: /^(Delete|Rename)/ })).toHaveCount(0)
+    await viewer.keyboard.press("Escape")
+
+    // A replica's terminal is closed, and names the missing action and whom to ask.
+    const reason = "You don't have permission to open a terminal here. Ask a project admin."
+    const replicas = await openReplicas(viewer)
+    const terminal = replicas.getByRole("button", { name: /^Terminal of / }).first()
+    await expect(terminal).toBeDisabled()
+    const closed = terminal.locator("xpath=ancestor::span[@tabindex='0'][1]")
+    await expect(closed).toContainText(reason)
+    await closed.hover()
+    // Base UI's tooltip popup carries no tooltip role; it opens outside the app's root. The
+    // replicas open there too, with the reason beside the button for a screen reader.
+    const tip = viewer
+      .locator("body > :not(#root)")
+      .getByText(reason, { exact: true })
+      .and(viewer.locator(":not(.sr-only)"))
+    await expect(tip).toBeVisible()
+    await viewer.mouse.move(0, 0)
+    await expect(tip).toBeHidden()
     await viewer.keyboard.press("Escape")
     await expect(viewer.getByRole("region", { name: "Terminal" })).toHaveCount(0)
-
-    await header.getByRole("button", { name: "More" }).click()
-    const remove = viewer.getByRole("menuitem", { name: /^Delete/ })
-    await expect(remove).toHaveAttribute("aria-disabled", "true")
-    await expect(remove).toContainText("Ask a project admin.")
-    await viewer.keyboard.press("Escape")
 
     await viewer.goto(`/projects/${encodeURIComponent(second)}`)
     const add = viewer.getByRole("main").getByRole("button", { name: "Create service" })

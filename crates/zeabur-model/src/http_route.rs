@@ -118,7 +118,7 @@ impl HttpRoute {
             .flat_map(|rule| rule.backend_refs.iter().flatten())
             .filter(|backend| forwards(backend))
             .all(|backend| {
-                local_service(backend, self.metadata.namespace.as_deref())
+                is_local_service(backend, self.metadata.namespace.as_deref())
                     && backend.name.as_deref().is_some_and(&mut accepts)
             })
     }
@@ -339,6 +339,48 @@ pub struct HttpRouteRulesMatches {
     /// `path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<HttpRouteRulesMatchesPath>,
+    /// `headers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<Vec<HttpRouteRulesMatchesNamed>>,
+    /// `queryParams`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_params: Option<Vec<HttpRouteRulesMatchesNamed>>,
+    /// `method`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+}
+
+impl HttpRouteRulesMatches {
+    /// The path, `/` when the match names none; `None` when it is a pattern.
+    #[must_use]
+    pub fn path(&self) -> Option<&str> {
+        let Some(path) = &self.path else {
+            return Some("/");
+        };
+        match path.r#type {
+            None | Some(PathMatchType::Exact | PathMatchType::PathPrefix) => {
+                Some(path.value.as_deref().unwrap_or("/"))
+            }
+            Some(PathMatchType::RegularExpression | PathMatchType::Unknown) => None,
+        }
+    }
+
+    /// Whether each request for the path matches, whatever its method, headers and query.
+    #[must_use]
+    pub fn takes_every_request(&self) -> bool {
+        self.headers.iter().flatten().next().is_none()
+            && self.query_params.iter().flatten().next().is_none()
+            && self.method.is_none()
+    }
+}
+
+/// A header or a query parameter that a match asks for (`HTTPHeaderMatch`,
+/// `HTTPQueryParamMatch`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRouteRulesMatchesNamed {
+    /// `name`.
+    pub name: String,
 }
 
 /// `path` of a match (`HTTPPathMatch`).
@@ -510,6 +552,17 @@ pub fn forwards(backend: &HttpRouteRulesBackendRefs) -> bool {
     backend.weight != Some(0)
 }
 
+/// Whether `backend` is a Service of `namespace`, the route's own.
+#[must_use]
+pub fn is_local_service(backend: &HttpRouteRulesBackendRefs, namespace: Option<&str>) -> bool {
+    backend.kind.as_deref().is_none_or(|kind| kind == "Service")
+        && backend.group.as_deref().is_none_or(str::is_empty)
+        && backend
+            .namespace
+            .as_deref()
+            .is_none_or(|n| Some(n) == namespace)
+}
+
 /// The parent's conditions about the route as it is now.
 ///
 /// A condition whose `observedGeneration` is not `metadata.generation` "is out of date with respect
@@ -598,20 +651,11 @@ pub fn maintenance_backend(
     server: Option<&crate::adapters::error_pages::PageServer>,
 ) -> bool {
     server.is_some_and(|s| {
-        local_service(backend, namespace)
+        is_local_service(backend, namespace)
             && forwards(backend)
             && backend.name.as_deref() == Some(s.name.as_str())
             && backend.port == Some(s.maintenance)
     })
-}
-
-fn local_service(backend: &HttpRouteRulesBackendRefs, namespace: Option<&str>) -> bool {
-    backend.kind.as_deref().is_none_or(|kind| kind == "Service")
-        && backend.group.as_deref().is_none_or(str::is_empty)
-        && backend
-            .namespace
-            .as_deref()
-            .is_none_or(|n| Some(n) == namespace)
 }
 
 /// The backends that are Services of `namespace`, with their field paths.
@@ -631,7 +675,7 @@ fn local_backends(route: &HttpRoute) -> impl Iterator<Item = (String, &HttpRoute
                 .enumerate()
                 .map(move |(index, backend)| (rule, index, backend))
         })
-        .filter(move |(_, _, backend)| local_service(backend, namespace))
+        .filter(move |(_, _, backend)| is_local_service(backend, namespace))
         .map(|(rule, index, backend)| (format!("spec.rules[{rule}].backendRefs[{index}]"), backend))
 }
 

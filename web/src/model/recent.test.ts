@@ -5,10 +5,7 @@ import {
   datedReleases,
   failedRunOf,
   lastStops,
-  placeOf,
-  samplesSince,
   sinceOf,
-  startsLate,
   statefulSetOf,
   wentBack,
 } from "@/model/recent"
@@ -48,46 +45,6 @@ describe("deployments on the axis", () => {
     expect(wentBack(releases)?.name).toBe("a")
     expect(wentBack([release("b", day(24), { current: true })])).toBeUndefined()
   })
-
-  test("a place on the axis is a share of it", () => {
-    expect(placeOf({ from: 100, to: 200 }, 125)).toBe(0.25)
-  })
-})
-
-describe("from when a history is known", () => {
-  const span = { from: Date.parse(day(19)) / 1000, to: Date.parse(day(26)) / 1000 }
-
-  test("only a history that begins inside the range is said", () => {
-    expect(startsLate(span, day(22))).toBe(day(22))
-    expect(startsLate(span, day(18))).toBeUndefined()
-    expect(startsLate(span, undefined)).toBeUndefined()
-  })
-
-  test("a first sample a step late is the store's step, not a gap", () => {
-    expect(startsLate(span, "2026-10-19T00:05:00Z", 600)).toBeUndefined()
-  })
-
-  const metrics = (...times: string[]) => ({
-    step: 600,
-    samples: {
-      items: times.map((timestamp) => ({
-        metadata: { name: "web-1" },
-        timestamp,
-        usage: {},
-        window: "120s",
-      })),
-    },
-  })
-
-  test("the store's history begins at its first sample of any replica", () => {
-    const store = metrics(day(23), day(21), day(24))
-    expect(samplesSince(span, store, day(1))).toBe(day(21))
-    expect(samplesSince(span, metrics())).toBeUndefined()
-  })
-
-  test("nothing is missing from before the service was made", () => {
-    expect(samplesSince(span, metrics("2026-10-21T00:10:00Z"), day(21))).toBeUndefined()
-  })
 })
 
 const stopped = (finishedAt: string, reason: string): Schemas.ContainerTermination => ({
@@ -118,8 +75,8 @@ test("the cluster itself knows the last stop of each container that started agai
 })
 
 describe("since when a service stands as it does", () => {
-  const of = (health: "ok" | "fail" | "progress", pods: Pod[]) =>
-    sinceOf({ pods, status: { health } })
+  const of = (health: "ok" | "fail" | "progress", pods: Pod[], word = "running") =>
+    sinceOf({ pods, status: { health, word } })
 
   test("a failing one since its last stop", () => {
     expect(of("fail", [running("web-2", day(21)), crashed])).toEqual({ as: "stopped", at: day(25) })
@@ -132,13 +89,21 @@ describe("since when a service stands as it does", () => {
     })
   })
 
-  test("one whose replica never ran waits since the replica was made", () => {
-    const waiting = pod({
-      ready: false,
-      createdAt: day(24),
-      containerStatuses: [containerStatus({ waiting: { reason: "ImagePullBackOff" } })],
-    })
+  const waiting = pod({
+    ready: false,
+    createdAt: day(24),
+    containerStatuses: [containerStatus({ waiting: { reason: "ImagePullBackOff" } })],
+  })
+
+  test("one without a ready replica waits since the replica was made", () => {
     expect(of("fail", [waiting])).toEqual({ as: "waiting", at: day(24) })
+    expect(of("progress", [waiting])).toEqual({ as: "waiting", at: day(24) })
+  })
+
+  test("the time of one replica is not said while another is ready, or while an image is built", () => {
+    expect(of("progress", [running("a", day(20)), waiting])).toBeUndefined()
+    expect(of("fail", [running("a", day(20)), waiting])).toBeUndefined()
+    expect(of("progress", [waiting], "building")).toBeUndefined()
   })
 
   test("nothing is said without replicas, or while something else is on its way", () => {
