@@ -493,13 +493,13 @@ mod tests {
         target["keepDays"] = json!(10);
         target["time"]["minute"] = json!(60);
         let stopped = planned(&with(std::slice::from_ref(&old)), path, &target).await;
-        assert_eq!(schedules(&stopped), [second.clone()]);
+        assert_eq!(schedules(&stopped), std::slice::from_ref(second));
         new["metadata"]["namespace"] = json!("shop");
         new["spec"]["schedule"]["suspend"] = json!(false);
 
         let db = with(&[old, new]);
         let changed = planned(&db, path, &target).await;
-        assert_eq!(schedules(&changed), [second.clone()]);
+        assert_eq!(schedules(&changed), std::slice::from_ref(second));
         assert_eq!(
             patched(&changed, "Backup", second),
             BTreeMap::from([

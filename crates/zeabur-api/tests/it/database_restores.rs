@@ -909,7 +909,7 @@ mod tests {
                     "shop".to_owned(),
                     vec![serde_json::from_value(value).unwrap()],
                 );
-            })
+            });
         };
         set(event.clone());
         assert_eq!(
@@ -1032,6 +1032,18 @@ mod tests {
         assert!(bodies.iter().all(|b| b["kind"] != "ServiceAccount"));
     }
 
+    fn without_recorded_s3(object: &mut DynamicObject) {
+        if let Some(status) = object.data.get_mut("status").and_then(Value::as_object_mut) {
+            status.remove("s3");
+        }
+    }
+
+    fn without_args(object: &mut DynamicObject) {
+        if let Some(container) = object.data.pointer_mut("/spec/template/spec/containers/0") {
+            container["args"] = json!([]);
+        }
+    }
+
     /// The place comes from the object of the backup itself, so after a change of the bucket the
     /// copy still reads an earlier backup where it is, with the keys the database has now.
     #[tokio::test]
@@ -1061,11 +1073,7 @@ mod tests {
                                      "endpointUrl": "https://new.test", "credentialsSecret": "keys-now"});
                     }
                 },
-                |o| {
-                    if let Some(status) = o.data.get_mut("status").and_then(Value::as_object_mut) {
-                        status.remove("s3");
-                    }
-                },
+                without_recorded_s3,
                 (
                     "PerconaServerMongoDBRestore",
                     "/spec/backupSource",
@@ -1085,12 +1093,7 @@ mod tests {
                         *bucket = json!({"bucketName": "new", "endpointURL": "https://new.test"});
                     }
                 },
-                |o| {
-                    if let Some(container) = o.data.pointer_mut("/spec/template/spec/containers/0")
-                    {
-                        container["args"] = json!([]);
-                    }
-                },
+                without_args,
                 (
                     "MySQLCluster",
                     "/spec/restore/jobConfig/bucketConfig",
@@ -1111,12 +1114,7 @@ mod tests {
                         s3["tls"]["enabled"] = json!(false);
                     }
                 },
-                |o| {
-                    if let Some(container) = o.data.pointer_mut("/spec/template/spec/containers/0")
-                    {
-                        container["args"] = json!([]);
-                    }
-                },
+                without_args,
                 (
                     "MariaDB",
                     "/spec/bootstrapFrom/s3",
