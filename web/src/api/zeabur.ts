@@ -14726,8 +14726,15 @@ export type ReservationPlan = {
   /** The services not chosen that may still use the node, because of their own tolerations. */
   stillAllowed: NodeWorkload[]
   /**
+   * The services that lose the node with this change and have a volume only there. One in
+   * `replaced` can't start again now, another after its next restart. `null` when the
+   * PersistentVolumes were not read.
+   * @nullable
+   */
+  stranded?: NodeWorkload[] | null
+  /**
    * What runs on the node outside the projects and does not tolerate the taint. It keeps
-   * running, but does not start here again.
+   * running, but does not start here again. Empty when the node was reserved already.
    */
   system: NodeWorkload[]
   /** The writes, in order; empty when the node already is as asked. */

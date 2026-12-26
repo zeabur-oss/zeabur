@@ -48,12 +48,12 @@ A K3s cluster that Zeatend set up starts with one such server, which keeps the c
 
 By default, any service can run on a node with room. To keep a node for some of them, such as a GPU server or one for databases, open the server, click **Edit** next to **Who can use it**, and select **Only chosen services**. The services running there are selected already; clear the others and add more by name.
 
-This only decides where new replicas go. Replicas already running on the node stay, those of services you didn't select too. To move them, [take the node down for maintenance](#move-replicas-before-maintenance).
+This only decides where new replicas go. When you reserve a node, services you didn't select keep the replicas that already run on it. One whose disk is only on this node can't start again after its next restart, so select it. To move them away, reserve the node first, then [take it down for maintenance](#move-replicas-before-maintenance), which moves everything on the node.
 
 **Review changes** lists the effects before anything is written:
 
 - Selected services get new replicas, because their settings change. A service with one replica that can't run beside its replacement, such as a database, stops for a short time.
-- When you clear a service that could use a reserved node, its replicas are replaced, and the new ones can't start on this node. If its disk is only on this node, it can't start again.
+- When you clear a service that could use a reserved node, its replicas are replaced, and the new ones can't start on this node. A service with one replica can stop for a short time. If its disk is only on this node, it can't start again until you select it again.
 - Parts of the system on the node, such as metrics or volume drivers, keep running. If their own settings don't allow the reserved node, they can't start there again after an update or a restart.
 - A selected service can use the node, but can still run on other nodes too.
 

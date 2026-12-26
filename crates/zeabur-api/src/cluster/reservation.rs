@@ -48,7 +48,8 @@ use zeabur_plan::reservation::{
 };
 
 use super::WIDE_LIMIT;
-use super::maintenance::find_node;
+use super::maintenance::drain::kept_by_volumes;
+use super::maintenance::{find_node, hostname};
 use super::node_services::NodeWorkload;
 use crate::error::{ApiError, Problems, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
@@ -156,10 +157,14 @@ pub struct ReservationPlan {
     pub writes: Vec<ClusterWrite>,
     /// The services whose replicas are replaced.
     pub replaced: Vec<ReplacedService>,
+    /// The services that lose the node with this change and have a volume only there. One in
+    /// `replaced` can't start again now, another after its next restart. `null` when the
+    /// PersistentVolumes were not read.
+    pub stranded: Option<Vec<NodeWorkload>>,
     /// The services not chosen that may still use the node, because of their own tolerations.
     pub still_allowed: Vec<NodeWorkload>,
     /// What runs on the node outside the projects and does not tolerate the taint. It keeps
-    /// running, but does not start here again.
+    /// running, but does not start here again. Empty when the node was reserved already.
     pub system: Vec<NodeWorkload>,
 }
 
@@ -267,11 +272,42 @@ impl Now {
         self.pods
             .iter()
             .map(|pod| {
-                let workload = workload_of(pod)?;
-                let parent = self.parents.get(&workload).or(cron_jobs.get(&workload));
-                Ok(parent.cloned().unwrap_or(workload))
+                let service = self.service_of(pod)?;
+                Ok(cron_jobs.get(&service).cloned().unwrap_or(service))
             })
             .collect()
+    }
+
+    /// What `pod` runs for: the database, when an operator made its workload.
+    fn service_of(&self, pod: &Pod) -> Result<NodeWorkload, ApiError> {
+        let workload = workload_of(pod)?;
+        Ok(self.parents.get(&workload).cloned().unwrap_or(workload))
+    }
+
+    /// Those of `services` with a pod here whose volume only this node, called `host`, has. `None`
+    /// when the person may not read the volumes.
+    async fn stranded(
+        &self,
+        cluster: &dyn Cluster,
+        services: &BTreeSet<&NodeWorkload>,
+        host: &str,
+    ) -> Result<Option<Vec<NodeWorkload>>, ApiError> {
+        let mut pods = Vec::new();
+        for pod in &self.pods {
+            if services.contains(&self.service_of(pod)?) {
+                pods.push(pod);
+            }
+        }
+        let kept = match kept_by_volumes(cluster, pods, host).await {
+            Ok(kept) => kept,
+            Err(error) if error.is_refused() => return Ok(None),
+            Err(error) => return Err(ApiError::from(error.into_problem("the PersistentVolumes"))),
+        };
+        let found: BTreeSet<_> = kept
+            .into_iter()
+            .map(|pod| self.service_of(pod))
+            .collect::<Result<_, _>>()?;
+        Ok(Some(found.into_iter().collect()))
     }
 
     /// What runs on the node outside the projects and does not tolerate `taint`.
@@ -525,6 +561,7 @@ pub(crate) async fn plan(
                     .into_iter()
                     .collect(),
                 replaced: Vec::new(),
+                stranded: Some(Vec::new()),
                 still_allowed: Vec::new(),
                 system: Vec::new(),
             }));
@@ -537,17 +574,33 @@ pub(crate) async fn plan(
     let taints = with_reservation(&tainted.taints, &tainted.own, true);
     let changes = changes(&now.services, &chosen, &tainted.own, &taints)?;
     let mut writes = Vec::new();
-    let mut replaced = Vec::new();
+    let mut replaced: Vec<ReplacedService> = Vec::new();
     for (workload, write, stops) in edit(cluster, changes.edits).await? {
         writes.extend(write);
         replaced.extend(stops.map(|stops| ReplacedService { workload, stops }));
     }
     writes.extend(node_write(&name, &tainted.node, &taints));
+    let was_reserved = tainted.taints.iter().any(|t| reserves(t, &tainted.own));
+    let left_out: BTreeSet<&NodeWorkload> = if was_reserved {
+        replaced.iter().map(|service| &service.workload).collect()
+    } else {
+        now.services.keys().collect()
+    };
+    let left_out = left_out
+        .into_iter()
+        .filter(|service| !chosen.contains(service) && !changes.still_allowed.contains(service))
+        .collect();
+    let host = hostname(&tainted.node.metadata);
     Ok(Json(ReservationPlan {
         writes,
+        stranded: now.stranded(cluster, &left_out, &host).await?,
         replaced,
         still_allowed: changes.still_allowed,
-        system: now.system(&tainted.own)?,
+        system: if was_reserved {
+            Vec::new()
+        } else {
+            now.system(&tainted.own)?
+        },
     }))
 }
 

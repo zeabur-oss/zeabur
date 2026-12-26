@@ -335,6 +335,63 @@ mod tests {
         assert_eq!(taints(&cluster), Value::Null);
     }
 
+    /// The same as [`cluster`], with a volume of the database orders that only vps-3 has.
+    fn with_local_disk() -> MemoryCluster {
+        let cluster = cluster_with(|shop| {
+            let mut orders = pod("shop", ("StatefulSet", "orders"), "vps-3");
+            orders["spec"]["volumes"] =
+                json!([{"name": "data", "persistentVolumeClaim": {"claimName": "data-orders-0"}}]);
+            shop.pods.pop();
+            shop.pods.push(read(orders));
+        });
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "",
+                "v1",
+                "persistentvolumes",
+                "PersistentVolume",
+                false,
+            ));
+            s.dynamic.push(read(json!({
+                "apiVersion": "v1", "kind": "PersistentVolume", "metadata": {"name": "pvc-1"},
+                "spec": {"claimRef": {"namespace": "shop", "name": "data-orders-0"},
+                         "nodeAffinity": {"required": {"nodeSelectorTerms": [
+                             {"matchExpressions": [{"key": "kubernetes.io/hostname",
+                                 "operator": "In", "values": ["vps-3"]}]}]}}},
+                "status": {"phase": "Bound"}
+            })));
+        });
+        cluster
+    }
+
+    #[tokio::test]
+    async fn a_service_left_out_whose_disk_is_only_there_is_named() {
+        let cluster = with_local_disk();
+        let app = app(&cluster);
+        let (api, orders) = (service("Deployment", "api"), service("MariaDB", "orders"));
+        let both = json!({"type": "chosen", "services": [api, orders]});
+        let none = json!({"type": "chosen", "services": []});
+        let later = plan(&app, none.clone()).await;
+        assert_eq!(later["stranded"], json!([orders]));
+        assert_eq!(
+            later["replaced"],
+            json!([]),
+            "it runs on until its next restart"
+        );
+        assert_eq!(reserve(&app, both).await["stranded"], json!([]));
+
+        let now = plan(&app, none.clone()).await;
+        assert_eq!(now["stranded"], json!([orders]));
+        assert_eq!(now["replaced"].as_array().unwrap().len(), 2);
+        assert_eq!(now["system"], json!([]), "nothing changes for the system");
+
+        cluster.update(|s| {
+            s.forbidden_resources
+                .extend(["persistentvolumes".to_owned()])
+        });
+        assert_eq!(plan(&app, none).await["stranded"], Value::Null);
+    }
+
     #[tokio::test]
     async fn opening_a_node_reads_only_the_node() {
         let own = json!([{"key": "dedicated", "value": "vps-3", "effect": "NoSchedule"}]);

@@ -167,7 +167,7 @@ test("reserving a server says what restarts, and does what the review shows", as
   await drawer.getByRole("button", { name: "Select all" }).click()
   await expect(alerts).toBeChecked()
   await alerts.click()
-  await expect(drawer).toContainText("Replicas already running here stay.")
+  await expect(drawer).toContainText("keep the replicas that already run here")
 
   const planned = page.waitForResponse("**/nodes/vps-3/reservation/plan")
   await drawer.getByRole("button", { name: "Review changes" }).click()
@@ -230,13 +230,31 @@ test("a service left out of a reserved server is named, and the server opens aga
   await expect(settings).toContainText("All services")
 })
 
-test("what runs on a server that is reserved moves with maintenance", async ({ page }) => {
-  await page.goto("/cluster/servers/vps-1")
-  await page.getByRole("button", { name: "Edit: Who can use it" }).click()
+test("a database cleared on the server that has its disk is named first", async ({ page }) => {
+  await page.goto("/cluster/servers/vps-3")
+  const settings = page.getByRole("region", { name: "Settings" })
+  const edit = settings.getByRole("button", { name: "Edit: Who can use it" })
+  const review = page.getByRole("dialog", { name: "Changes to vps-3" })
+  await edit.click()
   await page.getByRole("radio", { name: /Only chosen services/ }).click()
-  await page.getByRole("button", { name: "Move them with maintenance" }).click()
-  const maintain = page.getByRole("dialog", { name: "Maintain vps-1" })
-  await expect(maintain.getByRole("radio", { name: /Move the replicas/ })).toBeChecked()
+  const db = page.locator("label").filter({ hasText: /^dbshop/ })
+  await db.click()
+  await page.getByRole("button", { name: "Review changes" }).click()
+  await expect(review).toContainText("1 service can't start again after its next restart")
+  await review.getByRole("button", { name: "Back" }).click()
+  await db.click()
+  await page.getByRole("button", { name: "Review changes" }).click()
+  await review.getByRole("button", { name: "Apply" }).click()
+  await expect(settings).toContainText("Reserved for")
+
+  await edit.click()
+  await expect(page.getByText("Services you don't choose keep")).toBeHidden()
+  await db.click()
+  await page.getByRole("button", { name: "Review changes" }).click()
+  await expect(review).toContainText("1 service stops and can't start again")
+  await expect(review).toContainText("shop/db")
+  await expect(review).not.toContainText("can no longer use it")
+  await expect(review).not.toContainText("System parts")
 })
 
 test("a label of another server is added with one click, and removed", async ({ page }) => {

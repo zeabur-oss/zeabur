@@ -416,8 +416,7 @@ export const zhCN: Messages = {
   "reserve.all.hint": "任何服务的新副本都可以放到这台",
   "reserve.chosen": "保留给指定的服务",
   "reserve.chosen.hint": "其他服务不会放到这台",
-  "reserve.stays": "已经在这台运行的副本会留下来。",
-  "reserve.stays.move": "用维护移走副本",
+  "reserve.stays": "未勾选的服务，已经在这台运行的副本会留下来。",
   "reserve.for": (services) => `保留给 ${services.join("、")}`,
   "reserve.nobody": "已保留，还没有指定服务",
   "reserve.services": "可以使用的服务",
@@ -438,8 +437,16 @@ export const zhCN: Messages = {
     `${node} 不再保留给指定的服务，不会重启任何服务。设置为只在 ${node} 运行的服务保持不变。`,
   "reserve.quiet": (node) => `不会重启任何服务。未勾选的服务无法在 ${node} 启动。`,
   "reserve.leftOut": (n) => `${n} 个服务不能再使用这台`,
-  "reserve.leftOut.why": (node) =>
+  "reserve.leftOut.why": (node) => `现在就会更换副本，新的副本无法在 ${node} 启动。`,
+  "reserve.leftOut.disks": (node) =>
     `现在就会更换副本，新的副本无法在 ${node} 启动。磁盘只在 ${node} 的服务将无法再启动。`,
+  "reserve.stranded": (n) => `${n} 个服务会停止，而且无法再启动`,
+  "reserve.stranded.why": (node) => `磁盘只在 ${node}。重新勾选就能恢复。`,
+  "reserve.strandedLater": (n) => `${n} 个服务下次重启后，就无法再启动`,
+  "reserve.strandedLater.why": (node) => `磁盘只在 ${node}。勾选这个服务就能避免。`,
+  "reserve.disksUnread": "无法读取磁盘",
+  "reserve.disksUnread.why": (node) =>
+    `未勾选的服务，如果磁盘只在 ${node}，下次重启后就无法再启动。`,
   "reserve.stops": (n) => `${n} 个服务会短暂中断`,
   "reserve.stops.why": "新的副本就绪之前，没有其他副本可以接手。",
   "reserve.replaced": (n) => `${n} 个服务会更换副本`,

@@ -429,8 +429,7 @@ export const en = {
   "reserve.all.hint": "New replicas of any service can start here.",
   "reserve.chosen": "Only chosen services",
   "reserve.chosen.hint": "Other services do not start here.",
-  "reserve.stays": "Replicas already running here stay.",
-  "reserve.stays.move": "Move them with maintenance",
+  "reserve.stays": "Services you don't choose keep the replicas that already run here.",
   "reserve.for": (services: string[]) =>
     `Reserved for ${new Intl.ListFormat("en").format(services)}`,
   "reserve.nobody": "Reserved, with no service chosen yet",
@@ -458,7 +457,22 @@ export const en = {
   "reserve.leftOut": (n: number) =>
     n === 1 ? "1 service can no longer use it" : `${n} services can no longer use it`,
   "reserve.leftOut.why": (node: string) =>
-    `Their replicas are replaced now, and the new ones cannot start on ${node}. A service whose disk is only on ${node} cannot start again.`,
+    `Their replicas are replaced now, and the new ones can't start on ${node}.`,
+  "reserve.leftOut.disks": (node: string) =>
+    `Their replicas are replaced now, and the new ones can't start on ${node}. A service whose disk is only on ${node} can't start again.`,
+  "reserve.stranded": (n: number) =>
+    n === 1 ? "1 service stops and can't start again" : `${n} services stop and can't start again`,
+  "reserve.stranded.why": (node: string) =>
+    `Its disk is only on ${node}. Choose the service again to bring it back.`,
+  "reserve.strandedLater": (n: number) =>
+    n === 1
+      ? "1 service can't start again after its next restart"
+      : `${n} services can't start again after their next restart`,
+  "reserve.strandedLater.why": (node: string) =>
+    `Its disk is only on ${node}. Choose the service to prevent this.`,
+  "reserve.disksUnread": "Couldn't read the disks",
+  "reserve.disksUnread.why": (node: string) =>
+    `A service you don't choose can't start again after its next restart if its disk is only on ${node}.`,
   "reserve.stops": (n: number) =>
     n === 1 ? "1 service stops for a short time" : `${n} services stop for a short time`,
   "reserve.stops.why": "No other replica takes over until a new one is ready.",

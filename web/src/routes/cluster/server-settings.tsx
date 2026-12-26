@@ -10,7 +10,6 @@ import { useT } from "@/i18n"
 import { labelText } from "@/model/reservation"
 import { Section } from "@/routes/cluster/section"
 import { LabelsDrawer } from "@/routes/cluster/server-labels"
-import { MaintainDrawer } from "@/routes/cluster/server-maintain"
 import { ReserveDrawer } from "@/routes/cluster/server-reserve"
 import { Card } from "@zeabur-oss/design-system/components/card"
 
@@ -19,7 +18,7 @@ type NodeView = Schemas.NodeView
 export function ServerSettings({ node, servers }: { node: NodeView; servers: NodeView[] }) {
   const t = useT()
   const change = useClusterGate("changeNodes").open
-  const [open, setOpen] = useState<"who" | "labels" | "move">()
+  const [open, setOpen] = useState<"who" | "labels">()
   const close = () => setOpen(undefined)
   const labels = Object.entries(node.labels).map(([key, value]) => labelText(key, value))
   return (
@@ -57,10 +56,7 @@ export function ServerSettings({ node, servers }: { node: NodeView; servers: Nod
           ) : null}
         </SettingRow>
       </Card>
-      {open === "who" ? (
-        <ReserveDrawer node={node} onMove={() => setOpen("move")} onClose={close} />
-      ) : null}
-      {open === "move" ? <MaintainDrawer node={node} start="move" onClose={close} /> : null}
+      {open === "who" ? <ReserveDrawer node={node} onClose={close} /> : null}
       {open === "labels" ? <LabelsDrawer node={node} servers={servers} onClose={close} /> : null}
     </Section>
   )

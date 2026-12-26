@@ -26,12 +26,9 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 
 export function ReserveDrawer({
   node: { name, reserved: now },
-  onMove,
   onClose,
 }: {
   node: Schemas.NodeView
-  /** Opens the maintenance that moves what runs here. */
-  onMove: () => void
   onClose: () => void
 }) {
   const t = useT()
@@ -50,7 +47,13 @@ export function ReserveDrawer({
   }
   if (asked)
     return (
-      <Review node={name} request={asked} onBack={() => setAsked(undefined)} onClose={onClose} />
+      <Review
+        node={name}
+        reserved={reserved}
+        request={asked}
+        onBack={() => setAsked(undefined)}
+        onClose={onClose}
+      />
     )
   const request = next()
   const review = () => setAsked(request)
@@ -64,52 +67,43 @@ export function ReserveDrawer({
         <WhoField who={who} onChange={setWho} />
         {read.data ? <Others now={read.data} /> : null}
         {who === "chosen" ? (
-          <Chosen read={read} form={form} onMove={onMove} onChange={setEdited} />
+          <>
+            {reserved ? null : <p className="text-pretty">{t("reserve.stays")}</p>}
+            <Chosen read={read} form={form} onChange={setEdited} />
+          </>
         ) : null}
       </ReviewForm>
     </FormDrawer>
   )
 }
 
-/** What stays here, and the services that can start here from now on. */
+/** The services that can start here from now on. */
 function Chosen({
   read,
   form,
-  onMove,
   onChange,
 }: {
   read: UseQueryResult<Schemas.Reservation>
   form: ReservationForm | undefined
-  onMove: () => void
   onChange: (form: ReservationForm) => void
 }) {
   const t = useT()
-  return (
-    <>
-      <p className="text-pretty">
-        {t("reserve.stays")}{" "}
-        <Button type="button" variant="link" size="sm" onClick={onMove}>
-          {t("reserve.stays.move")}
-        </Button>
-      </p>
-      {read.data && form ? (
-        <Services services={read.data.services} form={form} onChange={onChange} />
-      ) : isUnread(read) ? (
-        <Problem error={read.error} />
-      ) : (
-        <LoadingRows label={t("common.loading")} rows={4} />
-      )}
-    </>
-  )
+  if (read.data && form)
+    return <Services services={read.data.services} form={form} onChange={onChange} />
+  if (isUnread(read)) return <Problem error={read.error} />
+  return <LoadingRows label={t("common.loading")} rows={4} />
 }
 
 function Review({
   node,
+  reserved,
   request,
   onBack,
   onClose,
 }: {
   node: string
+  /** The server is reserved already. */
+  reserved: boolean
   request: Schemas.ReservationRequest
   onBack: () => void
   onClose: () => void
@@ -152,7 +146,9 @@ function Review({
         ) : (
           <PlanDiffs
             writes={plan.data.writes}
-            describe={<Consequences node={node} request={request} plan={plan.data} />}
+            describe={
+              <Consequences node={node} reserved={reserved} request={request} plan={plan.data} />
+            }
           />
         )}
         {apply.isError ? <Problem error={apply.error} /> : null}
@@ -161,30 +157,51 @@ function Review({
   )
 }
 
-/** Each service once: a chosen one gets new replicas, one that is left out loses the server. */
+/** What happens to the services, the worst first. One that can't start again has only that row. */
 function Consequences({
   node,
+  reserved,
   request,
-  plan: { replaced, stillAllowed, system },
+  plan: { replaced, stranded, stillAllowed, system },
 }: {
   node: string
+  reserved: boolean
   request: Schemas.ReservationRequest
   plan: Schemas.ReservationPlan
 }) {
   const t = useT()
   if (request.type === "all") return <p className="text-pretty">{t("reserve.open", node)}</p>
-  if ([replaced, stillAllowed, system].every((group) => group.length === 0))
+  if (stranded && [replaced, stranded, stillAllowed, system].every((group) => group.length === 0))
     return <p className="text-pretty">{t("reserve.quiet", node)}</p>
   const chosen = new Set(request.services.map(workloadKey))
-  const kept = replaced.filter((service) => chosen.has(workloadKey(service.workload)))
+  const lost = new Set(stranded?.map(workloadKey))
+  const back = replaced.filter((service) => !lost.has(workloadKey(service.workload)))
+  const stopping = new Set(replaced.map((service) => workloadKey(service.workload)))
   const names = (services: Schemas.ReplacedService[]) => services.map((s) => s.workload)
   return (
     <Sheet>
       <Effect
         warn
-        services={names(replaced.filter((service) => !kept.includes(service)))}
+        services={stranded?.filter((service) => stopping.has(workloadKey(service))) ?? []}
+        title={(n) => t("reserve.stranded", n)}
+        why={t("reserve.stranded.why", node)}
+      />
+      <Effect
+        warn
+        services={stranded?.filter((service) => !stopping.has(workloadKey(service))) ?? []}
+        title={(n) => t("reserve.strandedLater", n)}
+        why={t("reserve.strandedLater.why", node)}
+      />
+      {stranded || reserved ? null : (
+        <Entry health="warn" title={t("reserve.disksUnread")}>
+          <p className="text-pretty text-secondary">{t("reserve.disksUnread.why", node)}</p>
+        </Entry>
+      )}
+      <Effect
+        warn
+        services={names(back.filter((service) => !chosen.has(workloadKey(service.workload))))}
         title={(n) => t("reserve.leftOut", n)}
-        why={t("reserve.leftOut.why", node)}
+        why={t(stranded ? "reserve.leftOut.why" : "reserve.leftOut.disks", node)}
       />
       <Effect
         warn
@@ -194,12 +211,12 @@ function Consequences({
       />
       <Effect
         warn
-        services={names(kept.filter((service) => service.stops))}
+        services={names(back.filter((service) => service.stops))}
         title={(n) => t("reserve.stops", n)}
         why={t("reserve.stops.why")}
       />
       <Effect
-        services={names(kept.filter((service) => !service.stops))}
+        services={names(back.filter((service) => !service.stops))}
         title={(n) => t("reserve.replaced", n)}
         why={t("reserve.replaced.why")}
       />

@@ -25746,13 +25746,23 @@ components:
           description: >-
             The services not chosen that may still use the node, because of their own
             tolerations.
+        stranded:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: |-
+            The services that lose the node with this change and have a volume only there. One in
+            `replaced` can't start again now, another after its next restart. `null` when the
+            PersistentVolumes were not read.
         system:
           type: array
           items:
             $ref: "#/components/schemas/NodeWorkload"
           description: |-
             What runs on the node outside the projects and does not tolerate the taint. It keeps
-            running, but does not start here again.
+            running, but does not start here again. Empty when the node was reserved already.
         writes:
           type: array
           items:

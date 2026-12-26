@@ -417,8 +417,7 @@ export const zhTW: Messages = {
   "reserve.all.hint": "任何服務的新副本都可以放到這台",
   "reserve.chosen": "保留給指定的服務",
   "reserve.chosen.hint": "其他服務不會放到這台",
-  "reserve.stays": "已經在這台執行的副本會留下來。",
-  "reserve.stays.move": "用維護移走副本",
+  "reserve.stays": "未勾選的服務，已經在這台執行的副本會留下來。",
   "reserve.for": (services) => `保留給 ${services.join("、")}`,
   "reserve.nobody": "已保留，還沒有指定服務",
   "reserve.services": "可以使用的服務",
@@ -439,8 +438,16 @@ export const zhTW: Messages = {
     `${node} 不再保留給指定的服務，不會重新啟動任何服務。設定成只在 ${node} 執行的服務維持不變。`,
   "reserve.quiet": (node) => `不會重新啟動任何服務。未勾選的服務無法在 ${node} 啟動。`,
   "reserve.leftOut": (n) => `${n} 個服務不能再使用這台`,
-  "reserve.leftOut.why": (node) =>
+  "reserve.leftOut.why": (node) => `現在就會更換副本，新的副本無法在 ${node} 啟動。`,
+  "reserve.leftOut.disks": (node) =>
     `現在就會更換副本，新的副本無法在 ${node} 啟動。磁碟只在 ${node} 的服務會無法再啟動。`,
+  "reserve.stranded": (n) => `${n} 個服務會停止，而且無法再啟動`,
+  "reserve.stranded.why": (node) => `磁碟只在 ${node}。重新勾選就能恢復。`,
+  "reserve.strandedLater": (n) => `${n} 個服務下次重新啟動後，就無法再啟動`,
+  "reserve.strandedLater.why": (node) => `磁碟只在 ${node}。勾選這個服務就能避免。`,
+  "reserve.disksUnread": "無法讀取磁碟",
+  "reserve.disksUnread.why": (node) =>
+    `未勾選的服務，如果磁碟只在 ${node}，下次重新啟動後就無法再啟動。`,
   "reserve.stops": (n) => `${n} 個服務會短暫中斷`,
   "reserve.stops.why": "新的副本就緒之前，沒有其他副本可以接手。",
   "reserve.replaced": (n) => `${n} 個服務會更換副本`,
