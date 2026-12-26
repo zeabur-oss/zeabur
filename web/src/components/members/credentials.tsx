@@ -128,7 +128,7 @@ function PasskeyRow({ member, passkey }: { member: Member; passkey: Passkey }) {
               ? t("passkey.removeOwn", name)
               : t("passkey.removeOther", name, memberName(member))
           }
-          lines={[t("passkey.sessionsStay")]}
+          lines={[t("members.sessionsEnd")]}
           action={t("passkey.removeAction")}
           done={t("passkey.removed")}
           run={() => removeCredential(member.username, passkey.id)}
@@ -163,6 +163,7 @@ function LinkedRow({ member, linked }: { member: Member; linked: Member["linked"
             member.you
               ? t("linked.removeOwn", linked.provider)
               : t("linked.removeOther", memberName(member), linked.provider),
+            t("members.sessionsEnd"),
           ]}
           action={t("linked.remove")}
           done={t("linked.removed")}

@@ -5461,7 +5461,8 @@ export const en = {
     `You can no longer sign in with ${name}. Your other passkeys keep working.`,
   "passkey.removeOther": (name: string, member: string) =>
     `${member} can no longer sign in with ${name}.`,
-  "passkey.sessionsStay": "Sessions it already started keep working until they end.",
+  "members.sessionsEnd":
+    "Sessions that last used this sign-in method end now. Apps may still have access for up to 10 minutes.",
   "passkey.removeAction": "Remove passkey",
   "linked.kind": "Linked account",
   "linked.remove": "Unlink",

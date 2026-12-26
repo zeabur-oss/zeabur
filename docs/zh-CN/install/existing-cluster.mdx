@@ -93,7 +93,7 @@ Zeabur 开源版用 helm-controller 安装组件，K3s 和 RKE2 都已内置。�
 
 ### 创建管理员账号
 
-打开上一步的链接，创建通行密钥。安装完成后，证书可能要等一分钟。如果浏览器提示证书有问题，稍等片刻再刷新。
+打开上一步的链接，点击**创建通行密钥**。安装完成后，证书可能要等一分钟。如果浏览器提示证书有问题，稍等片刻再刷新。
 
 通行密钥保存好后，页面会链接到 Zeabur 开源版。打开它，用通行密钥登录。管理员账号拥有整个集群的权限，无需在 Zeabur 开源版中另外配置。
 
@@ -209,6 +209,8 @@ Zeabur 开源版拒绝连接的目标与没有代理时相同。镜像仓库或�
 这个设置不影响提供日志和指标的 Zeabur Proxy（`proxy.*`）。通过 Identity 登录和调用 Kubernetes API 都不经过代理。如果代理会检查 TLS，还需要信任代理的 CA，见[信任私有 CA](#信任私有-ca)。
 
 ## 用 GitOps 管理 chart
+
+使用随附的 Zeabur Identity 时，`helm upgrade` 会先运行 Job 更新 Identity 的 CRD，再更新服务器。Argo CD 会自行应用 CRD。如果你手动应用 YAML，请先应用新版 CRD，再应用 Deployment。如果要自行管理 CRD，请设置 `identity.crds.upgrade=false`。
 
 Zeabur 开源版用一个密钥签署已检查的变更，通过 Zeabur Identity 登录时则使用一个客户端密码。chart 在首次安装时创建这两者，之后通过 `helm upgrade` 升级时会读取并复用。Argo CD 或 `helm template` 不连接集群就生成 manifest，每次都会生成新的。密钥变了，已检查但尚未应用的变更就会失效；客户端密码变了，Zeabur 开源版重启前都无法登录。这时先创建固定的密钥和客户端密码：
 

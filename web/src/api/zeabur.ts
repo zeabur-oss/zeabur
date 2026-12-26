@@ -10794,7 +10794,7 @@ export type MemberView = MemberActions & {
   /** `members/<username>`. */
   id: string
   /**
-   * The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
+   * The latest sign-in Zeabur Identity knows of: from stored grants and recorded last use.
    * @nullable
    */
   lastSignInAt?: string | null
@@ -10814,7 +10814,7 @@ export type MemberView = MemberActions & {
   /** Admin or member. */
   role: MemberRole
   /**
-   * Signed-in sessions (grants) that can still renew.
+   * Stored grants, including sessions that can no longer renew.
    * @minimum 0
    */
   sessions: number
@@ -18399,8 +18399,8 @@ export const getRemoveMemberCredentialUrl = (username: string, id: string) => {
 }
 
 /**
- * @summary Removes a member's passkey or linked account. Sessions it started keep renewing until they
-end or are signed out; your own last passkey is refused.
+ * @summary Removes a member's passkey or linked account. Sessions last authenticated with it end at
+once. Issued access tokens work until expiry. Your own last passkey is refused.
  */
 export const removeMemberCredential = async (
   username: string,

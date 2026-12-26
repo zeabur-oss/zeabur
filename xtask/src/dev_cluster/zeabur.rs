@@ -290,7 +290,7 @@ fn summary(dev: &DevCluster) -> Result<(), String> {
     let identityctl = dev.identityctl();
     output::say("");
     output::say(&format!("Zeabur:  https://{ZEABUR_HOST}"));
-    let enrolled = dev
+    let admin_exists = dev
         .kubectl()
         .args([
             "-n",
@@ -300,9 +300,10 @@ fn summary(dev: &DevCluster) -> Result<(), String> {
             "admin",
         ])
         .attempt();
-    if enrolled {
+    if admin_exists {
         output::say(&format!(
-            "Admin:   enrolled; a new setup link: {} setup-link --username admin",
+            "Admin:   before enrollment, run {} setup-link --username admin for a new link. \
+             For recovery, add --reset to remove all sign-in methods and sessions.",
             identityctl.display()
         ));
     } else {

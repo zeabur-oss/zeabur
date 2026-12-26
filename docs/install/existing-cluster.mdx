@@ -93,7 +93,7 @@ When `helm install` finishes, it prints the link that creates the first admin ac
 
 ### Create the admin account
 
-Open the link from the previous step and create a passkey. The certificates can take a minute after the install. If the browser warns about the certificate, wait and reload.
+Open the link from the previous step and click **Create passkey**. The certificates can take a minute after the install. If the browser warns about the certificate, wait and reload.
 
 When the passkey is saved, the page links to Zeabur OSS. Open it and sign in with the passkey. An admin account has full rights over the cluster, with nothing more to set up in Zeabur OSS.
 
@@ -209,6 +209,8 @@ Zeabur OSS still refuses the same targets as without a proxy. A registry or back
 This setting does not change Zeabur Proxy (`proxy.*`), which serves logs and metrics. Signing in with Identity and requests to the Kubernetes API don't use the proxy. If the proxy inspects TLS, also trust its CA. See [Trust a private CA](#trust-a-private-ca).
 
 ## Manage the chart with GitOps
+
+With the bundled Zeabur Identity chart, `helm upgrade` runs a Job to update Identity’s CRDs before updating the server. Argo CD applies the CRDs itself. If you apply YAML yourself, apply the new CRDs before the Deployment. Set `identity.crds.upgrade=false` if you manage the CRDs yourself.
 
 Zeabur OSS uses a key to sign reviewed changes, and a client secret to sign people in through Zeabur Identity. The chart creates both on the first install and reads them back on subsequent `helm upgrade` runs. Argo CD and `helm template` generate manifests without connecting to the cluster, so they create new ones each time. A new key invalidates changes you reviewed but haven't applied yet, and a new client secret stops sign-in until Zeabur OSS restarts. For these tools, create both first:
 

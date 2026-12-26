@@ -94,7 +94,8 @@ function You({ account }: { account: Account }) {
 function SignIn({ url }: { url?: string | null }) {
   const t = useT()
   const members = useQuery(membersQuery)
-  const ways = useWays()(yourself(members.data))
+  const you = yourself(members.data)
+  const ways = useWays()(you)
   if (!url && ways.length === 0) return null
   const only = ways.length === 1
   return (
@@ -117,7 +118,7 @@ function SignIn({ url }: { url?: string | null }) {
           rel="noreferrer"
           className={buttonVariants({ size: "sm", variant: "outline" })}
         >
-          {t(only ? "account.addWay" : "account.manageSignIn")}
+          {t(only && you?.passkeys.length === 1 ? "account.addWay" : "account.manageSignIn")}
           <ArrowSquareOutIcon aria-hidden="true" data-icon="inline-end" />
           <span className="sr-only">{t("common.newTab")}</span>
         </a>
