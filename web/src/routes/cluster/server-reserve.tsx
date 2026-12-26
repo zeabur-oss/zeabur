@@ -1,7 +1,7 @@
 // Who can use a server: every service, or only the ones ticked. The form is the drawer's first
 // step; the second says what the change does before anything is written. Opening a server to every
 // service does not wait for the list of services.
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
@@ -64,24 +64,42 @@ export function ReserveDrawer({
         <WhoField who={who} onChange={setWho} />
         {read.data ? <Others now={read.data} /> : null}
         {who === "chosen" ? (
-          <>
-            <p className="text-pretty">
-              {t("reserve.stays")}{" "}
-              <Button type="button" variant="link" size="sm" onClick={onMove}>
-                {t("reserve.stays.move")}
-              </Button>
-            </p>
-            {services && form ? (
-              <Services services={services} form={form} onChange={setEdited} />
-            ) : isUnread(read) ? (
-              <Problem error={read.error} />
-            ) : (
-              <LoadingRows label={t("common.loading")} rows={4} />
-            )}
-          </>
+          <Chosen read={read} form={form} onMove={onMove} onChange={setEdited} />
         ) : null}
       </ReviewForm>
     </FormDrawer>
+  )
+}
+
+/** What stays here, and the services that can start here from now on. */
+function Chosen({
+  read,
+  form,
+  onMove,
+  onChange,
+}: {
+  read: UseQueryResult<Schemas.Reservation>
+  form: ReservationForm | undefined
+  onMove: () => void
+  onChange: (form: ReservationForm) => void
+}) {
+  const t = useT()
+  return (
+    <>
+      <p className="text-pretty">
+        {t("reserve.stays")}{" "}
+        <Button type="button" variant="link" size="sm" onClick={onMove}>
+          {t("reserve.stays.move")}
+        </Button>
+      </p>
+      {read.data && form ? (
+        <Services services={read.data.services} form={form} onChange={onChange} />
+      ) : isUnread(read) ? (
+        <Problem error={read.error} />
+      ) : (
+        <LoadingRows label={t("common.loading")} rows={4} />
+      )}
+    </>
   )
 }
 

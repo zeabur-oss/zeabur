@@ -355,7 +355,7 @@ function ServerRows({ now, form, onChange }: FieldsProps) {
 /** What a person needs to know of a server to tick it. */
 function useServerWords({ dataOn, everywhere }: Servers, form: ServersForm) {
   const t = useT()
-  const { cpu, memory } = useQuantityFormat()
+  const { cpuRequest, memory } = useQuantityFormat()
   const data = ({ name }: Server) =>
     dataOn != null && t(name === dataOn ? "runsOn.server.data" : "runsOn.server.noData")
   const free = ({ ready, freeCpu, freeMemory }: Server) => {
@@ -363,7 +363,7 @@ function useServerWords({ dataOn, everywhere }: Servers, form: ServersForm) {
     return (
       freeCpu != null &&
       freeMemory != null &&
-      t("runsOn.server.free", cpu(freeCpu), memory(freeMemory))
+      t("runsOn.server.free", cpuRequest(freeCpu), memory(freeMemory))
     )
   }
   return (server: Server): string => {
