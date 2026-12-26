@@ -183,6 +183,10 @@ spec:
 
 要复原这项设置，从文件的 `valuesContent` 中移除这几行再保存。集群会重新应用这个文件，helm-controller 随后升级 Chart，不再带这项设置。文件里的其他设置都会保留。
 
+## 查看服务受到的攻击
+
+服务**概览**的**安全**会写出最近 7 天有几个地址攻击它的域名，以及最近一次攻击做了什么。CrowdSec 从 Traefik 的访问日志得知被攻击的是哪个域名，所以访问日志必须是 JSON 格式。Zeabur 开源版安装的 Traefik 已经设为 JSON；用其他方式安装时，把访问日志的格式设为 `format: json`。不是 JSON 的话就不会有这一行，但封禁中的地址仍然列在**集群** → **安全**。
+
 ## 解除封禁
 
 如果有访客打不开你的网站，可能是被 CrowdSec 封禁了。请到**集群** → **安全**，**拦截攻击**会列出封禁中的地址、封禁原因和解除时间，封禁功能不正常时也会说明。
@@ -229,6 +233,10 @@ Zeabur 开源版从 `https://oss-catalog.zeabur.com/v3/` 下载 Zeabur Catalog�
 ## 常见失败
 
 - 组件页显示权限不足：将页面列出的缺失权限交给集群管理员。
+
+### 让 CrowdSec 能解析访问日志
+
+CrowdSec 从 Traefik 的访问日志中发现攻击，日志必须是 JSON 格式。请把 Traefik chart 的 `accessLog.format` 设为 `json`；v41 之前的 chart，这个设置叫 `logs.access.format`。如果 Traefik 是用 Zeabur 开源版安装的，请看[修改组件的设置值](#修改组件的设置值)；如果是 K3s 或 RKE2 内置的，请看[修改内置组件的设置](#修改内置组件的设置)。
 
 ### 排查安装问题
 

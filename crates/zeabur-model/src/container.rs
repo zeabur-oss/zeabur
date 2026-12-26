@@ -236,6 +236,9 @@ pub enum MountCategory {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Mount {
+    /// A file kept in Files. True when a replica had a file here before the mount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_original: Option<bool>,
     /// The volume's name in the pod spec.
     pub name: String,
     /// Where it is mounted.

@@ -9,7 +9,7 @@ description: 通过私有地址连接同一集群内的服务，将数据库等�
 
 ## 开始前
 
-- 有权限修改项目内的服务。Helm、Argo CD 或 Flux 管理的服务不能在这里开放端口或添加规则，需要在对应工具中修改。
+- 有权限修改项目内的服务。由 Helm、Argo CD 或 Flux 管理的服务，要回到那个工具开放端口、限制能连出的 IP，其他连接规则可以在这里添加。
 - 连接规则需要集群的网络插件（CNI）执行。K3s 内置的控制器支持这些规则。插件不支持时，规则仍能创建，但不会阻止任何连接。
 - 要用原来的号码开放端口，集群需要负载均衡器，例如 K3s 内置的 ServiceLB。没有的话，客户端改走节点端口。
 
@@ -36,7 +36,7 @@ description: 通过私有地址连接同一集群内的服务，将数据库等�
 
 Zeabur 开源版会像 `kubectl expose` 一样，创建与服务同名的 ClusterIP Service：用服务的 `matchLabels` 选择副本，并带上容器声明的每个端口。服务还用 `matchExpressions` 选择副本时，Service 无法照搬，就不能这样添加。
 
-想自己运行的话，展开**改用 kubectl**。只有一个端口的 Deployment 会是 `kubectl expose` 命令，例如：
+也可以用 kubectl。Deployment 只有一个端口时，用 `kubectl expose`，例如：
 
 ```sh
 kubectl -n demo expose deployment web --port=8080
@@ -69,7 +69,7 @@ kubectl -n demo expose deployment web --port=8080
 
 ### 获取地址
 
-列表会新增一个 `LoadBalancer` Service，例如 `db-public-5432`，标注**把 db:5432 开放到互联网**。**负载均衡器**列出地址和端口，例如 `203.0.113.7:5432`，旁边有复制按钮。如果显示**端口 5432 正在等负载均衡器分配地址**，说明负载均衡器仍在处理，或节点上的这个端口已有其他服务占用。集群没有负载均衡器时（例如没装 MetalLB 的 kubeadm），地址永远不会来。这时客户端改连**服务器**下面的地址，例如 `198.51.100.5:31379`：节点端口由集群指定，有负载均衡器才会用 5432。
+列表会新增一个 `LoadBalancer` Service，例如 `db-public-5432`，标注**把 db:5432 开放到互联网**。**负载均衡器**列出地址和端口，例如 `203.0.113.7:5432`，旁边有复制按钮。如果显示**端口 5432 正在等待负载均衡器分配地址**，说明负载均衡器仍在处理，或节点上的这个端口已有其他服务占用。集群没有负载均衡器时（例如没装 MetalLB 的 kubeadm），地址永远不会来。这时客户端改连**服务器**下面的地址，例如 `198.51.100.5:31379`：节点端口由集群指定，有负载均衡器才会用 5432。
 
 </Step>
 </Steps>
@@ -78,7 +78,7 @@ kubectl -n demo expose deployment web --port=8080
 开放的端口前没有密码或 HTTPS 保护，互联网上任何人都能连接，服务需要自行验证连接者的身份。开放数据库时，界面会标注**数据库端口已向集群外开放**。只有项目内的服务需要连接数据库时，改用私有地址。
 </Callout>
 
-ServiceLB 会在每个节点监听外部端口，因此整个集群内同一个外部端口只能开放一次。同一项目内已有服务开放了相同的外部端口时，Zeabur 开源版会拒绝。
+ServiceLB 会在每个节点监听外部端口，因此整个集群内同一个外部端口只能开放一次。同一项目中已有 LoadBalancer Service 使用相同协议开放了同一个外部端口时，Zeabur 开源版会拒绝。
 
 要关闭端口，点击对应 Service 的**关闭**，检查后应用。
 
@@ -97,10 +97,10 @@ ServiceLB 会在每个节点监听外部端口，因此整个集群内同一个�
 规则可以叠加。常见组合是先**隔离这个服务**，再添加**允许来自公开域名的流量**和需要连进来的服务。
 
 <Callout type="warn">
-隔离后，添加**允许来自公开域名的流量**之前，服务的公开域名都无法访问。
+隔离后，要有规则允许，公开域名才能访问。无法访问时，添加**允许来自公开域名的流量**。
 </Callout>
 
-要让隔离的服务连接外部 API，在同一页的**连接规则**中用**限制这个服务能连接到哪里**加入地址，见[限制入站和出站 IP](./ip-limits.mdx)。
+要让隔离的服务连接外部 API，打开**连接规则** → **添加规则** → **限制这个服务能连接到哪里**，开启**只允许连到这些 IP**，再加上 API 的 IP 地址，见[限制入站和出站 IP](./ip-limits.mdx)。
 
 要删除规则，点击规则名称打开它的 YAML，再从 **⋯** 菜单选择**删除**。
 
@@ -131,7 +131,7 @@ spec:
 
 ### 对外端口
 
-Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，不是 TCP 时在后面加上 `-udp` 或 `-sctp`。它复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `app.kubernetes.io/name` 的值是服务名称，删除服务时会一并删除这个 Service。开放 `db` 的 5432 端口：
+Zeabur 开源版开放端口时会创建 `<Service 名称>-public-<端口>`，不是 TCP 时在后面加上 `-udp` 或 `-sctp`。它复制源 Service 的 `selector` 和对应端口，并将类型改为 `LoadBalancer`，同时设置 `allocateLoadBalancerNodePorts: true`，集群默认值不同时也有节点端口。标签 `zeabur.com/service` 表示这个 LoadBalancer Service 属于该服务。删除服务时，默认会一并删除。如果想保留，请在检查变更时取消勾选这个 LoadBalancer Service。开放 `db` 的 5432 端口：
 
 ```yaml
 apiVersion: v1
@@ -141,6 +141,7 @@ metadata:
   namespace: demo
   labels:
     app.kubernetes.io/name: db
+    zeabur.com/service: db
 spec:
   type: LoadBalancer
   allocateLoadBalancerNodePorts: true
@@ -174,7 +175,7 @@ spec:
 
 ### 连接规则
 
-Zeabur 开源版创建的规则都带有 `app.kubernetes.io/managed-by: zeabur` 标签，名称为 `zeabur-<规则>-<服务>`，超过 63 个字符会截断。以下以服务 `api` 为例。
+以下三种规则都带有 `app.kubernetes.io/managed-by: zeabur` 标签，名称为 `zeabur-<规则>-<服务>`，超过 63 个字符会截断。以下以服务 `api` 为例。
 
 **隔离这个服务**：
 
@@ -280,15 +281,15 @@ kubectl -n demo get networkpolicy -l app.kubernetes.io/managed-by=zeabur
 kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- -T 3 http://api:8080
 ```
 
-在 `get service` 的 `TYPE` 列中，只供集群内使用的 Service 是 `ClusterIP`，对外端口是 `LoadBalancer`。`EXTERNAL-IP` 是负载均衡器的地址，`PORT(S)` 冒号后面是节点端口，例如 `5432:31379/TCP`。最后一行从同一项目内的临时副本连接 `api`。`api` 已隔离且未允许 `probe` 时，连接会在 3 秒后超时。从集群外运行 `nc -vz 203.0.113.7 5432`，确认对外端口可以连接。
+在 `get service` 的 `TYPE` 列中，只供集群内使用的 Service 是 `ClusterIP`，对外端口是 `LoadBalancer`。`EXTERNAL-IP` 是负载均衡器的地址，`PORT(S)` 冒号后面是节点端口，例如 `5432:31379/TCP`。最后一行从同一项目内的临时副本连接 `api`。`probe` 和 `api` 在同一个项目，所以**隔离这个服务**不会拦截这条连接。要测试隔离，先确认 `zeabur-isolate-api` 还在。然后把命令中的 `-n demo` 换成其他项目的 Namespace，例如 `-n shop`，再改为连接 `http://api.demo.svc.cluster.local:8080`，会在 3 秒后超时。从集群外运行 `nc -vz 203.0.113.7 5432`，确认对外端口可以连接。
 
 ## 遇到问题
 
 | 界面或结果 | 处理方法 |
 | --- | --- |
-| **web 没有私有地址** | 点击**添加私有地址**，或运行**改用 kubectl** 里的命令。 |
-| 一直显示**端口 5432 正在等负载均衡器分配地址** | 节点上的这个端口已有其他服务占用，或集群没有负载均衡器。在那之前先连**服务器**下面的地址。更换端口，或请管理员检查 ServiceLB，或安装 MetalLB 这类负载均衡器。 |
+| **web 没有私有地址** | 点击**添加私有地址**，或用上面的 `kubectl expose` 命令。 |
+| 一直显示**端口 5432 正在等待负载均衡器分配地址** | 节点上的这个端口已有其他服务占用，或集群没有负载均衡器。在那之前先连**服务器**下面的地址。更换端口，或请管理员检查 ServiceLB，或安装 MetalLB 这类负载均衡器。 |
 | 开放端口时提示已有服务开放了相同端口 | 同一项目内已经开放了这个端口号，先关闭已有的对外端口。 |
 | 隔离后访问公开域名超时 | 添加**允许来自公开域名的流量**。 |
 | 隔离后服务无法连接外部 API | 隔离后只允许连接同一项目内的服务和 DNS。在**连接规则**中用**限制这个服务能连接到哪里**添加外部 API 的地址。 |
-| 添加规则后，连接仍然畅通 | 集群的网络插件不支持 NetworkPolicy。 |
+| 添加规则后，连接仍然畅通 | 还有其他规则允许这条连接，或集群的网络插件不支持 NetworkPolicy。 |

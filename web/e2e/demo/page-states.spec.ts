@@ -274,7 +274,7 @@ test("a database that starts says so once", async ({ page }) => {
     status: { health: "progress", word: "rollingOut" },
   }))
   const main = page.getByRole("main")
-  await expect(main.getByText(/^Starting/)).toHaveCount(1)
+  await expect(main.getByText(/^Rolling out/)).toHaveCount(1)
 })
 
 test("a database whose backups have no storage does not deny the ones listed", async ({ page }) => {
@@ -307,6 +307,7 @@ test("a copy the browser refuses shows its text selected", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Copy name for kubectl" }).click()
   const field = page.getByRole("textbox", { name: "Text to copy" })
   await expect(field).toHaveValue("deployment/web")
+  await expect(page.getByRole("menu")).toHaveCount(0)
   await expect(field).toBeFocused()
   const selected = await field.evaluate((node: HTMLTextAreaElement) =>
     node.value.slice(node.selectionStart, node.selectionEnd),

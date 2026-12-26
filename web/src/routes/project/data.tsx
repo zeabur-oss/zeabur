@@ -8,6 +8,7 @@ import { isStatus, shownData, toProblem, type Schemas } from "@/api/client"
 import { eventsAboutQuery, projectQuery, projectsQuery, whoamiQuery } from "@/api/queries"
 import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows, MissingProject } from "@/components/page"
+import { PageTabsList } from "@/components/page-tabs"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { usePlace } from "@/lib/place"
@@ -17,7 +18,7 @@ import { projectTitle } from "@/model/project"
 import type { Event, Project } from "@/model/service"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 
 const noEvents: Event[] = []
 
@@ -114,10 +115,10 @@ export function DataTabs({
           void navigate({ search: { tab: next === "backups" ? next : undefined } })
         }
       >
-        <TabsList>
+        <PageTabsList ruled>
           <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
           <TabsTrigger value="backups">{t("backups.title")}</TabsTrigger>
-        </TabsList>
+        </PageTabsList>
         {children}
       </Tabs>
     </>

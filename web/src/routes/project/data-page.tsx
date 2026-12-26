@@ -16,7 +16,7 @@ export function DataPage() {
   return (
     <ProjectData project={project}>
       {(data, unreadable) => (
-        <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+        <PageColumn width="content" gap="sm" className="my-6 md:my-8">
           <DataTabs tab={tab} navigate={navigate}>
             <TabsContent value="disks" className="mt-6">
               <div className="flex flex-col gap-6">
