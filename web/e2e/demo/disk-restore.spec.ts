@@ -106,7 +106,7 @@ test("a disk whose backups were stopped is restored with the keys they left", as
   await answer(page, "old-uploads", { schedule: null, keys: { ...keys, exists: false } })
   await page.reload()
   const disk = row(page, /old-uploads/)
-  await expect(disk).toContainText("The Secret old-uploads-backup is gone")
+  await expect(disk).toContainText("The secret old-uploads-backup is gone")
   await expect(disk.getByRole("button", { name: /^Restore/ })).toHaveCount(0)
 })
 

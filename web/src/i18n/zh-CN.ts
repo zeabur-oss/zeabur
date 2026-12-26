@@ -3573,7 +3573,7 @@ export const zhCN: Messages = {
   "clusterBackups.copy.keep": (source) => `原来的项目 ${source} 会继续保留，不需要时请删除。`,
   "clusterBackups.copy.webhooks": (source) => `自动部署和 Git webhook 仍然会发到 ${source}。`,
   "clusterBackups.copy.sameName": (source) =>
-    `${source} 已经不存在，备份会用原来的名称还原。如果应用前又有人创建了同名项目，里面已有的内容会保留，只还原缺少的部分。`,
+    `${source} 已经不存在，所以会用原来的名称还原。应用前如果又有人创建同名的项目，就不会还原。`,
   "clusterBackups.copy.domainsStay": (source, into) =>
     `域名会留在 ${source}，${into} 的服务也可能还在用原项目的地址。还原后，可以到各个服务的页面修改域名和地址。`,
   "clusterBackups.copy.domainsLast": (routes) =>
@@ -4446,10 +4446,10 @@ export const zhCN: Messages = {
   "dbBackups.logFailedSince": (at) => `从 ${at} 起，数据库的变更没有送到存放位置`,
   "dbBackups.logFailed": "数据库的变更没有送到存放位置",
   "dbBackups.runUnread": "无法读取这条备份，无法确认是否成功。",
-  "dbBackups.earlier": "这个备份在之前的存放位置。",
-  "dbBackups.elsewhere": "这个备份在之前的存放位置。把存放位置改回去，就能还原。",
-  "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这个备份。",
-  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这个备份能否还原。",
+  "dbBackups.earlier": "这份备份在之前的存放位置。",
+  "dbBackups.elsewhere": "这份备份在之前的存放位置。把存放位置改回去，就能还原。",
+  "dbBackups.placeUnknown": "没有存放位置的记录，无法还原这份备份。",
+  "dbBackups.placeUntilNext": "之后修改过备份设置，要等下一次备份完成，才能确认这份备份能否还原。",
   "dbBackups.outcome.failed": "备份失败",
   "dbBackups.outcome.partiallyFailed": "只备份了一部分",
   "dbBackups.outcome.running": "正在备份",
@@ -4473,7 +4473,7 @@ export const zhCN: Messages = {
   "restore.happens": "还原时会发生的事",
   "restore.understood": (name) =>
     `我了解${latinStart(name)}${name}${latinEnd(name)}目前的文件会清空`,
-  "restore.dataFrom": (at) => `数据停在${latinStart(at)}${at}`,
+  "restore.dataFrom": (at) => `${at}${latinEnd(at)}时的数据`,
   "restore.mayLeave": "可以先离开这个页面",
   "restore.hide": "隐藏",
   "restore.move": (services) =>
@@ -4484,9 +4484,10 @@ export const zhCN: Messages = {
   "restore.moved": (services, copy) => `${services} 已改用 ${copy}`,
   "restore.originalKept": (name) => `原来的数据仍然保留在 ${name}，确认无误后可以删除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原来的数据`,
-  "restore.db.create": (name, when) => `创建 ${name}，数据停在${latinStart(when)}${when}`,
+  "restore.db.create": (name, when) =>
+    `创建 ${name}，还原${latinStart(when)}${when}${latinEnd(when)}时的数据`,
   "restore.db.earlierKeys": (name) =>
-    `这个备份在之前的存放位置，会用目前的密钥读取。密钥没有权限时还原会失败，${name} 不受影响。`,
+    `这份备份在之前的存放位置，会用目前的密钥读取。密钥没有权限时还原会失败，${name} 不受影响。`,
   "restore.db.unchanged": (name) => `${name} 照常运行，还原不会改动里面的数据`,
   "restore.db.check": "检查数据后，再由你决定要不要切换",
   "restore.db.missing": "这个时间之后写入的数据不会在新数据库里，新数据库的备份也要另外开启。",
@@ -4513,7 +4514,8 @@ export const zhCN: Messages = {
     "新数据库可能是空的。请打开新数据库，确认数据表和最近几条记录都在。确认之前，请保留原来的数据库。",
   "restore.volume.clear": (when) =>
     `清空目前的磁盘，还原${latinStart(when)}${when}${latinEnd(when)}的文件。`,
-  "restore.volume.create": (name, when) => `创建 ${name}，文件停在${latinStart(when)}${when}`,
+  "restore.volume.create": (name, when) =>
+    `创建 ${name}，还原${latinStart(when)}${when}${latinEnd(when)}时的文件`,
   "restore.volume.unchanged": (service) => `${service} 照常运行，还原不会改动现在的文件`,
   "restore.volume.missing": "这个时间之后写入的文件不会在新的磁盘里。",
   "restore.volume.lost": "那个时间点之后新增的文件会删除，之后的修改也会丢失。",
@@ -4535,20 +4537,20 @@ export const zhCN: Messages = {
   "restore.volume.keepsOwn": (service) => `${service} 照常运行，继续使用原来的磁盘`,
   "restore.volume.thenSwitch": (service) => `完成后，由你决定要不要让 ${service} 改用新的磁盘`,
   "restore.volume.thenStart": (service) => `还原完成后，由你启动 ${service}`,
-  "restore.volume.filesFrom": (at) => `文件停在${latinStart(at)}${at}`,
+  "restore.volume.filesFrom": (at) => `${at}${latinEnd(at)}时的文件`,
   "restore.volume.done": (name) => `${name} 已还原完成`,
   "restore.volume.doneOver": (service) => `${service} 的磁盘已还原`,
   "restore.volume.switchThenCheck": (service) =>
     `${service} 仍在使用原来的磁盘。切换后再检查文件，有问题可以切换回来`,
   "restore.volume.onlyOwn": (service) =>
-    `${service} 只能使用自己的磁盘。要换回这份文件，就还原到目前的磁盘`,
+    `${service} 只能使用自己的磁盘。要拿回这些文件，就还原到目前的磁盘`,
   "restore.volume.startThenCheck": (service) => `${service} 还没重新启动。启动后再检查文件`,
   "restore.volume.checkFiles": "检查文件",
   "restore.volume.moveBack": "切换回原来的磁盘",
   "restore.volume.originalKept": (claim) =>
     `检查文件。原来的磁盘 ${claim} 仍然保留，确认无误后可以删除`,
   "restore.volume.earlier": (count, place) => `${count} 个备份在 ${place}，还不能还原`,
-  "restore.volume.keysGone": (secret) => `找不到存放密钥的 Secret ${secret}`,
+  "restore.volume.keysGone": (secret) => `找不到存放密钥的机密变量 ${secret}`,
 
   "db.backup.unmanaged":
     "这个数据库由 MongoDB Controllers for Kubernetes 管理，这套控制器不支持备份 MongoDBCommunity 数据库。请自行备份，例如使用 mongodump。",
@@ -4698,7 +4700,7 @@ export const zhCN: Messages = {
   "db.backup.saidOffRestart": (name) => `关闭备份会让 ${name} 重启。`,
   "db.restore.name": "新数据库名称",
   "db.restore.instant": (local, utc) =>
-    `新数据库的数据停在 ${local}，也就是 UTC ${utc}，之后写入的不会包含。`,
+    `新数据库会还原到 ${local}，也就是 UTC ${utc}，不包含之后写入的数据。`,
   "db.restore.plan": (from, name) => `将 ${from} 的数据还原到新数据库 ${name}`,
   "db.restore.again": (name) => `再次把备份还原到 ${name}`,
   "db.restore.againAction": "再次还原",
