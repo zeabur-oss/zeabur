@@ -32,6 +32,22 @@ pub struct Names {
 }
 
 impl Names {
+    /// The initial MariaDB schedule or one named for a later place.
+    #[must_use]
+    pub fn mariadb_schedule(&self, name: &str) -> bool {
+        name == self.schedule
+            || self
+                .schedule
+                .strip_suffix("scheduled")
+                .and_then(|prefix| name.strip_prefix(prefix))
+                .is_some_and(|suffix| {
+                    suffix.len() == 8
+                        && suffix
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                })
+    }
+
     /// The names for the database `name`.
     #[must_use]
     pub fn of(name: &str) -> Self {
@@ -281,7 +297,12 @@ pub fn store_name(database: &Database) -> Option<String> {
     match database.engine {
         Engine::Postgresql | Engine::Mysql => Some(names.store),
         Engine::Mongodb => Some("backups".to_owned()),
-        Engine::Mariadb => Some(names.schedule),
+        Engine::Mariadb => database
+            .backups
+            .store
+            .as_ref()
+            .filter(|s| names.mariadb_schedule(&s.name))
+            .map(|s| s.name.clone()),
         Engine::Dragonfly => None,
     }
 }
@@ -291,7 +312,8 @@ pub fn store_name(database: &Database) -> Option<String> {
 pub fn own_schedule(database: &Database) -> Option<&Schedule> {
     let names = Names::of(&database.name);
     let name = match database.engine {
-        Engine::Postgresql | Engine::Mariadb => names.schedule,
+        Engine::Postgresql => names.schedule,
+        Engine::Mariadb => store_name(database)?,
         Engine::Mongodb => format!("{}/scheduled", database.name),
         Engine::Mysql => names.store,
         Engine::Dragonfly => return None,
