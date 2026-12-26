@@ -16,7 +16,6 @@ import { useI18n, useT, type Locale, type Translate } from "@/i18n"
 import { formatDayTime, formatTime } from "@/lib/format"
 import { databaseLink } from "@/lib/place"
 import {
-  placeUnknown,
   pointInTime,
   pointServices,
   possibleGap,
@@ -68,8 +67,7 @@ export function DatabaseRestore({
       moments={points.map((p) => ({ id: p.backup, at: p.time }))}
       range={recoveryRange(database)}
       start={start}
-      note={(backup, time) => {
-        if (placeUnknown(database, backup)) return t("restore.db.placeUnknown")
+      note={(_backup, time) => {
         const gap = time && possibleGap(database, time)
         return gap && t(`restore.db.${gap.reason}`, formatDayTime(gap.at, locale))
       }}

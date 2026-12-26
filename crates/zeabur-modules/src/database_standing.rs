@@ -62,10 +62,6 @@ pub struct Standing {
     /// Why a time may not be reachable, for the times before its `completeFrom`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_break: Option<ArchiveBreak>,
-    /// Nothing records where the backups that these times need are. A restore finds them only when
-    /// the database still keeps its backups there.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub any_time_location_unknown: bool,
     /// When the next scheduled backup starts, for a schedule that runs daily or weekly.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_at: Option<Timestamp>,
@@ -227,8 +223,6 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         .find_map(Run::time);
     let recovery_window = backups.recovery_window.as_ref().filter(|_| stored);
     let window = recovery_window.and_then(|w| any_time(w, now));
-    let any_time_location_unknown =
-        window.is_some() && recovery_window.is_some_and(|w| w.location_unknown);
     let finished = read().find(|r| r.outcome != Outcome::Running);
     let stalled = stalled(database.engine, &backups.runs, now);
     let active: Vec<_> = backups
@@ -277,7 +271,6 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         archive_break: recovery_window
             .filter(|_| window.is_some())
             .and_then(|w| w.archive_break),
-        any_time_location_unknown,
         next_at: active
             .iter()
             .filter(|_| in_use)
@@ -422,7 +415,6 @@ mod tests {
             lag_seconds: 300,
             stopped_at: None,
             archive_break: None,
-            location_unknown: false,
         });
         let working = of(&db);
         assert_eq!(working.any_time_from, Some(at("2026-10-20T03:05:00Z")));
