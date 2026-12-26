@@ -47,10 +47,6 @@ export const en = {
   "desktop.firstTitle": "No kubeconfig yet",
   "desktop.firstBody": (path: string) =>
     `Zeabur Desktop reads ${path} by default. Add a kubeconfig file to get started.`,
-  "desktop.colContext": "Context",
-  "desktop.colServer": "Server",
-  "desktop.colUser": "User",
-  "desktop.colStatus": "Status",
   "desktop.count": (n: number) => plural(n, "context", "contexts"),
   "desktop.noResults": (q: string) => `No context matches “${q}”`,
   "desktop.current": "Current",
@@ -60,7 +56,6 @@ export const en = {
   "desktop.authMissingCluster": (name: string) => `Cluster ${name} isn't in this file`,
   "desktop.authFileMissing": (path: string) => `Can't find ${path}`,
   "desktop.open": "Open",
-  "desktop.cancel": "Cancel",
   "desktop.update.check": "Check for updates",
   "desktop.update.checking": "Checking for updates…",
   "desktop.update.available": (version: string) => `Update to ${version}`,
