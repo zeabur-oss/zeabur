@@ -1189,7 +1189,7 @@ mod tests {
 
     #[test]
     fn https_only_gateways_have_no_http_connection() {
-        let gateway = seaweed(&serde_json::json!({}));
+        let mut gateway = seaweed(&serde_json::json!({}));
         let key = [credentials("files-app", "files-app")];
         let read = |s| {
             object_storage(
@@ -1206,7 +1206,6 @@ mod tests {
             .unwrap()
         };
         assert!(read(&gateway).connection.is_some());
-        let mut gateway = gateway.clone();
         gateway.data["spec"]["s3"] =
             serde_json::json!({"replicas":1,"httpsOnly":true,"httpsPort":9443});
         let store = read(&gateway);

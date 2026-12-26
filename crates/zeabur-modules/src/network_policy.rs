@@ -1405,7 +1405,11 @@ mod tests {
         let mut task = workload("task", "task");
         task.labels.clear();
         let db = workload("db", "db");
-        assert!(presets("shop", &task, std::slice::from_ref(&db)).is_empty());
+        assert!(
+            presets("shop", &task, std::slice::from_ref(&db))
+                .first()
+                .is_none()
+        );
         let choices = presets("shop", &db, &[task, workload("web", "web")]);
         let mut sources = choices.iter().filter_map(|p| p.from.as_deref());
         assert!(sources.any(|id| id.ends_with("/web")));
