@@ -92,6 +92,14 @@
         "name": "data-volume-mongo-1"
       },
       "reason": "notSelected"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "logs-volume-mongo-arb-1"
+      },
+      "reason": "notSelected"
     }
   ]
 }

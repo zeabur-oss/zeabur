@@ -225,38 +225,32 @@ fn named_for_seaweed(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>, 
         .collect())
 }
 
-/// The claim templates of the StatefulSets of a `resource` whose claims Kubernetes keeps: the
-/// template's name, and what the StatefulSet's name adds to the object's.
+/// The claim templates of the StatefulSet of a `resource` whose claims Kubernetes keeps. The
+/// StatefulSet has the name of the object.
 ///
 /// - `MariaDB`: `storage`, and `galera` for the configuration of a Galera member.
 /// - `Dragonfly`: `df` for its snapshots, and `tiering` for its data tiering.
-/// - `MongoDBCommunity`: `data-volume` and `logs-volume`, also of its arbiters.
-fn claim_templates(resource: &ResourceRef) -> &'static [(&'static str, &'static str)] {
+/// - `MongoDBCommunity`: `data-volume` and `logs-volume`.
+fn claim_templates(resource: &ResourceRef) -> &'static [&'static str] {
     match (resource.group.as_str(), resource.resource.as_str()) {
-        ("k8s.mariadb.com", "mariadbs") => &[("storage", ""), ("galera", "")],
-        ("dragonflydb.io", "dragonflies") => &[("df", ""), ("tiering", "")],
-        ("mongodbcommunity.mongodb.com", "mongodbcommunity") => &[
-            ("data-volume", ""),
-            ("logs-volume", ""),
-            ("data-volume", "-arb"),
-            ("logs-volume", "-arb"),
-        ],
+        ("k8s.mariadb.com", "mariadbs") => &["storage", "galera"],
+        ("dragonflydb.io", "dragonflies") => &["df", "tiering"],
+        ("mongodbcommunity.mongodb.com", "mongodbcommunity") => &["data-volume", "logs-volume"],
         _ => &[],
     }
 }
 
-/// The claims of `snapshot` that have the name of one that `templates` would make for database
-/// `name`.
-fn named_for_templates(templates: &[(&str, &str)], name: &str, snapshot: &Snapshot) -> Vec<String> {
+/// The claims of `snapshot` that have the name of one that `templates` would make for the
+/// StatefulSet `set`.
+fn named_for_templates(templates: &[&str], set: &str, snapshot: &Snapshot) -> Vec<String> {
     snapshot
         .persistent_volume_claims
         .iter()
-        .filter(|c| zeabur_graph::controller_of(&c.metadata).is_none())
         .filter_map(|c| c.metadata.name.clone())
         .filter(|claim| {
-            templates.iter().any(|(template, suffix)| {
-                created_by_claim_template(claim, template, &format!("{name}{suffix}"))
-            })
+            templates
+                .iter()
+                .any(|template| created_by_claim_template(claim, template, set))
         })
         .collect()
 }
@@ -270,17 +264,23 @@ pub struct DataClaims {
     pub named: Vec<String>,
 }
 
+/// Whether `claim` has the name that a claim template of StatefulSet `set` gives.
+fn of_template(set: &StatefulSet, claim: &str) -> bool {
+    let set_name = set.metadata.name.as_deref().unwrap_or_default();
+    let spec = set.spec.iter();
+    let mut templates = spec.flat_map(|s| s.volume_claim_templates.iter().flatten());
+    templates.any(|t| {
+        let template = t.metadata.name.as_deref().unwrap_or_default();
+        created_by_claim_template(claim, template, set_name)
+    })
+}
+
 /// Whether `claim` comes from a claim template of StatefulSet `set`, for a replica it has or for
 /// one of its `pods`. A claim that a pod mounts and no template made belongs to somebody else.
 fn uses_claim(set: &StatefulSet, pods: &[Pod], claim: &str) -> bool {
-    let set_name = set.metadata.name.as_deref().unwrap_or_default();
     let Some(spec) = &set.spec else {
         return false;
     };
-    let of_template = spec.volume_claim_templates.iter().flatten().any(|t| {
-        let template = t.metadata.name.as_deref().unwrap_or_default();
-        created_by_claim_template(claim, template, set_name)
-    });
     let first = spec.ordinals.as_ref().and_then(|o| o.start).unwrap_or(0);
     // `replicas` is 1 when it is absent.
     let ordinals = first..first.saturating_add(spec.replicas.unwrap_or(1));
@@ -294,7 +294,7 @@ fn uses_claim(set: &StatefulSet, pods: &[Pod], claim: &str) -> bool {
             .filter_map(|v| v.persistent_volume_claim.as_ref())
             .any(|c| c.claim_name == claim)
     };
-    of_template && (of_replica || mounted())
+    of_template(set, claim) && (of_replica || mounted())
 }
 
 /// Whether deleting a `resource` leaves data claims that the plan has to delete itself.
@@ -341,24 +341,24 @@ pub fn data_claims(
             .iter()
             .any(|key| key.kind == "PersistentVolumeClaim" && key.name == claim)
     };
-    let uid = meta.uid;
-    let made: Vec<String> = snapshot
+    let sets: Vec<&StatefulSet> = snapshot
+        .stateful_sets
+        .iter()
+        .filter(|set| made_for(&set.metadata, meta.uid.as_deref(), None))
+        .collect();
+    let (made, others): (Vec<String>, Vec<String>) = snapshot
         .persistent_volume_claims
         .iter()
         .filter(|c| zeabur_graph::controller_of(&c.metadata).is_none())
         .filter_map(|c| c.metadata.name.clone())
         .filter(|claim| !collected(claim))
-        .filter(|claim| {
-            snapshot
-                .stateful_sets
-                .iter()
-                .filter(|set| made_for(&set.metadata, uid.as_deref(), None))
+        .partition(|claim| {
+            sets.iter()
                 .any(|set| uses_claim(set, &snapshot.pods, claim))
-        })
-        .collect();
-    let named = named
+        });
+    let named = others
         .into_iter()
-        .filter(|c| !made.contains(c) && !collected(c))
+        .filter(|claim| named.contains(claim) || sets.iter().any(|set| of_template(set, claim)))
         .collect();
     Ok(DataClaims { made, named })
 }

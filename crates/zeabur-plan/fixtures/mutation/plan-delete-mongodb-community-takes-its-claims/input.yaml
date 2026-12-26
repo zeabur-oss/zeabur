@@ -98,3 +98,10 @@ metadata: {name: data-volume-mongo-1, namespace: demo, resourceVersion: "8"}
 spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 10Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: logs-volume-mongo-arb-1, namespace: demo, resourceVersion: "9"}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
