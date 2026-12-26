@@ -129,7 +129,7 @@ It works like the file manager on your computer:
 - The arrow keys choose a file, `Enter` opens it, `Space` previews it, and `F2` renames it. Cut, copy, paste, select all and undo use the same keys as elsewhere. **Undo** takes back a move or a rename. To remove a copy, delete it.
 - When a name is already in use, you choose to skip the file, keep both, or replace the existing one.
 - The search looks through all folders below the open one.
-- Open a text file to edit it, then click **Save changes**. A folder downloads as a `.tar` file of up to 100 MB.
+- Open a text file to edit it. On a disk, click **Save changes**. For a file from the image or scratch space, see [Keep a file after a restart](#keep-a-file-after-a-restart). A folder downloads as a `.tar` file of up to 100 MB.
 
 A database uses the files on its disk while it runs. Deleting one can stop the database from starting or lose data, so [back up the database](../deploy/databases.mdx) first.
 
@@ -138,11 +138,21 @@ Mounted folders and files are labeled with their type:
 | Type | After the replica is replaced |
 | --- | --- |
 | Disk | Kept |
-| Scratch space | Deleted |
-| Image | Changes stay only in this container and disappear when it restarts |
-| Config file, secret | Kept, and shared by all replicas. They can't be moved, copied or deleted here. Edits are reviewed before they're applied. |
+| Scratch space | Only files saved with **Save and keep** or **Save as a secret** are kept |
+| Image | Only files saved with **Save and keep** or **Save as a secret** are kept |
+| Config file, secret | Kept, and shared by all replicas. Edits are reviewed before they're applied. |
 
 File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't have `tar`, click **Add a debug container** to read volumes through a debug container instead. It can't read files from the image itself.
+
+### Keep a file after a restart
+
+1. In **Files**, open a file from the image or scratch space and edit it. Without a running replica, click **New file**, enter its full path, then paste the contents or choose a file from your computer. Zeabur OSS can't check whether the image already has a file there or whether the path goes through a link.
+2. Click **Save and keep**. For passwords or keys, open the arrow menu and choose **Save as a secret**. To try an edit until the next restart, choose **Change only this replica**. That takes effect immediately without a review.
+3. Review and apply the change. The service replaces replicas according to its rollout settings. Later edits to a kept file also take effect in new replicas. Other files in the folder stay as they are.
+
+The file belongs to root. The program can read it but can't change it. If the program tries to write the file at startup, it may fail to start. Open the file's menu and choose **Restore the original file**, then review the change. Choose **Delete** if there's no known original. You can also undo the change in **Files** when no replica starts.
+
+Use a disk for files larger than 1 MiB or files the program needs to change. If Helm, Argo CD or Flux manages the service, edit the file there.
 
 ## Open a kubectl terminal
 

@@ -14,7 +14,7 @@ mod tests {
     use zeabur_graph::Snapshot;
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::servers::Server;
-    use zeabur_plan::{Change, Fetched, Input, PlanRequest, Write, plan};
+    use zeabur_plan::{Change, Fetched, Input, PlanRequest, Reads, Write, plan};
 
     const ALL: &[&str] = &["Deployment", "StatefulSet", "DaemonSet", "CronJob"];
     const LONG_RUNNING: &[&str] = &["Deployment", "StatefulSet", "DaemonSet"];
@@ -206,6 +206,8 @@ mod tests {
         | Change::SetBuild(_)
         | Change::RemoveBuild { .. }
         // Creates, deletes, actions, and changes that replace what they name as a whole.
+        | Change::KeepFile { .. }
+        | Change::StopKeepingFile { .. }
         | Change::AddDomain(_)
         | Change::RemoveDomain { .. }
         | Change::PageServer(_)
@@ -427,7 +429,11 @@ mod tests {
         } else {
             Vec::new()
         };
-        input.reads.objects = &fetched;
+        let reads = Reads {
+            objects: &fetched,
+            ..Reads::default()
+        };
+        input.reads = &reads;
         let plan = plan(input, &request).map_err(|e| format!("{}: {}", e.code, e.detail))?;
         let operations = plan
             .objects

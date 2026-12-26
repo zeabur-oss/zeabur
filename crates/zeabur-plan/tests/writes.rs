@@ -549,7 +549,7 @@ mod tests {
         plan(
             Input {
                 http_routes: &routes,
-                reads: Reads {
+                reads: &Reads {
                     secret_values: &secret_values,
                     releases: &releases,
                     objects: &fetched,

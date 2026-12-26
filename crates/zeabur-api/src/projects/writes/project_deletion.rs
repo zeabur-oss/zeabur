@@ -90,7 +90,7 @@ pub(super) async fn compute(
     };
     let mut plan = zeabur_plan::plan(
         Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: namespace.as_ref(),
                 deletion: Some(&deletion),
                 reclaim_policies: &reclaim_policies,
@@ -176,7 +176,7 @@ pub(super) async fn compute_force(
     let snapshot = zeabur_graph::Snapshot::default();
     let mut plan = zeabur_plan::plan(
         Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: Some(&namespace),
                 deletion: Some(&deletion),
                 ..Reads::default()

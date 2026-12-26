@@ -8,6 +8,7 @@ import { isStatus, isUnread, type Schemas } from "@/api/client"
 import { crowdSecQuery, queryClient } from "@/api/queries"
 import { allowAddress } from "@/api/zeabur"
 import { useOpenComponent } from "@/components/component-installs"
+import { DocsLink } from "@/components/docs-link"
 import { EmptyLine, NothingFound } from "@/components/empty-page"
 import { FilterField } from "@/components/filter-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -64,11 +65,12 @@ function State({ state }: { state: Schemas.CrowdSec }) {
   const { t, locale } = useI18n()
   const standing = standingOf(state)
   const { lines } = state.reading
+  const canRead = state.reading.state !== "notUnderstood" && state.reading.state !== "stopped"
   return (
     <>
       {standing === "works" ? null : <StandingRow standing={standing} state={state} />}
-      {state.decisions ? <Decisions {...state.decisions} /> : null}
-      {lines > 0 ? (
+      {state.decisions ? <Decisions {...state.decisions} canRead={canRead} /> : null}
+      {canRead && lines > 0 ? (
         <p className="px-5 py-3 type-meta text-secondary">
           {t("crowdsec.visits", new Intl.NumberFormat(locale).format(lines))}
         </p>
@@ -94,13 +96,18 @@ function StandingRow({
       ? t("crowdsec.notBlocking.since", formatAgo(pulled, locale))
       : standing === "unread"
         ? t("crowdsec.unread.why", state.reading.answered, state.reading.nodes)
-        : t(`crowdsec.${standing}.why`)
+        : standing === "notUnderstood"
+          ? t(
+              "crowdsec.notUnderstood.why",
+              new Intl.NumberFormat(locale).format(state.reading.lines),
+            )
+          : t(`crowdsec.${standing}.why`)
   return (
     <Entry
       health={health}
       title={t(`crowdsec.${standing}`)}
       action={
-        waiting.includes(standing) ? null : (
+        waiting.includes(standing) || standing === "notUnderstood" ? null : (
           <Button variant="outline" size="sm" onClick={() => open("crowdsec")}>
             {t("crowdsec.open")}
           </Button>
@@ -108,11 +115,16 @@ function StandingRow({
       }
     >
       <p className="text-pretty text-secondary">{why}</p>
+      {standing === "notUnderstood" ? (
+        <DocsLink page="cluster/components" anchor={t("crowdsec.notUnderstood.docsAnchor")}>
+          {t("crowdsec.notUnderstood.docs")}
+        </DocsLink>
+      ) : null}
     </Entry>
   )
 }
 
-function Decisions({ blocked, attacks, more }: Schemas.Decisions) {
+function Decisions({ blocked, attacks, more, canRead }: Schemas.Decisions & { canRead: boolean }) {
   const t = useT()
   const [q, setQ] = useState("")
   const [latest, setLatest] = useState(false)
@@ -133,7 +145,7 @@ function Decisions({ blocked, attacks, more }: Schemas.Decisions) {
         ) : null}
       </div>
       {latest ? (
-        <Attacks attacks={attacks} />
+        <Attacks attacks={attacks} canRead={canRead} />
       ) : (
         <Blocked blocked={blocked} more={more} q={q} onSearch={setQ} />
       )}
@@ -291,10 +303,13 @@ function Allow({ address, onClose }: { address: string; onClose: () => void }) {
   )
 }
 
-function Attacks({ attacks }: { attacks: Schemas.SeenAttack[] }) {
+function Attacks({ attacks, canRead }: { attacks: Schemas.SeenAttack[]; canRead: boolean }) {
   const { t, locale } = useI18n()
   const reasonText = useReason()
-  if (attacks.length === 0) return <EmptyLine className="px-5">{t("crowdsec.noAttacks")}</EmptyLine>
+  if (attacks.length === 0) {
+    const none = canRead ? "crowdsec.noAttacks" : "crowdsec.notReading"
+    return <EmptyLine className="px-5">{t(none)}</EmptyLine>
+  }
   return (
     <ul className="divide-y divide-v2-border">
       {attacks.map(({ address, scenario, at }, index) => (

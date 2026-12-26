@@ -62,6 +62,8 @@ export interface FileSource {
     file: File,
     options: { replace: boolean; onProgress?: (done: number) => void },
   ) => Promise<unknown>
+  newFile?: (folder: string) => void
+  stopKeeping?: (path: string) => { label: string; restore: boolean; run: () => void } | undefined
   makeFolder: (path: string) => Promise<unknown>
   move: (from: string, to: string, replace: boolean) => Promise<unknown>
   copy: (from: string, to: string, replace: boolean) => Promise<unknown>

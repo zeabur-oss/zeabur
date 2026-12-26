@@ -200,7 +200,7 @@ mod tests {
             .collect();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     secret_values: &secrets,
                     objects: &objects,
                     ..Reads::default()
@@ -652,7 +652,7 @@ mod tests {
             let secrets = BTreeMap::new();
             let result = plan(
                 Input {
-                    reads: Reads { secret_values: &secrets, ..Reads::default() },
+                    reads: &Reads { secret_values: &secrets, ..Reads::default() },
                     ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
                 },
                 &request,

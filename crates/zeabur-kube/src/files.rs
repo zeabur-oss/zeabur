@@ -198,6 +198,17 @@ pub struct Stat {
     pub modified: i64,
 }
 
+/// The owner, group and permission bits of a path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rights {
+    /// The user id of its owner.
+    pub owner: u32,
+    /// The id of its group.
+    pub group: u32,
+    /// Its permission bits, with the special ones.
+    pub mode: u32,
+}
+
 /// One entry of a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -1152,6 +1163,27 @@ pub async fn stat(target: Target<'_>, path: &FilePath) -> Result<Option<Stat>, F
         .next())
 }
 
+/// Who may do what with `path`.
+///
+/// # Errors
+///
+/// When the path does not exist or a command fails.
+pub async fn rights(target: Target<'_>, path: &FilePath) -> Result<Rights, FileError> {
+    let output = succeed(target, &rights_command(path), MAX_ERROR).await?;
+    let printed = String::from_utf8_lossy(&output);
+    parse_rights(&printed).ok_or_else(|| FileError::Protocol(format!("stat printed {printed:?}")))
+}
+
+fn parse_rights(printed: &str) -> Option<Rights> {
+    let (ids, mode) = printed.trim().split_once(' ')?;
+    let (owner, group) = ids.split_once(':')?;
+    Some(Rights {
+        owner: owner.parse().ok()?,
+        group: group.parse().ok()?,
+        mode: u32::from_str_radix(mode, 8).ok()?,
+    })
+}
+
 /// `path` with every link in it resolved.
 ///
 /// # Errors
@@ -1470,15 +1502,16 @@ pub async fn replace<E: std::fmt::Display + Send>(
     let folder = path.parent().unwrap_or_else(FilePath::root);
     let beside = beside(path, "upload")?;
     let name = beside.name().unwrap_or_default().to_owned();
-    let rights = succeed(target, &rights_command(path), MAX_ERROR).await?;
-    let rights = String::from_utf8_lossy(&rights);
-    let (owner, mode) = rights
-        .trim()
-        .split_once(' ')
-        .ok_or_else(|| FileError::Protocol(format!("stat printed {rights:?}")))?;
+    let rights = rights(target, path).await?;
     let written = async {
         upload(target, &folder, &name, size, body).await?;
-        match succeed(target, &owner_command(&beside, owner), 0).await {
+        match succeed(
+            target,
+            &owner_command(&beside, &format!("{}:{}", rights.owner, rights.group)),
+            0,
+        )
+        .await
+        {
             Ok(_)
             | Err(FileError::Failed {
                 failure: Failure::PermissionDenied,
@@ -1486,7 +1519,12 @@ pub async fn replace<E: std::fmt::Display + Send>(
             }) => {}
             Err(error) => return Err(error),
         }
-        succeed(target, &mode_command(&beside, mode), 0).await?;
+        succeed(
+            target,
+            &mode_command(&beside, &format!("{:o}", rights.mode)),
+            0,
+        )
+        .await?;
         succeed(target, &swap_command(&beside, path), 0).await
     }
     .await;

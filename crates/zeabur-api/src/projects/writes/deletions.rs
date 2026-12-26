@@ -107,9 +107,12 @@ pub(super) fn refuse_unread_users(
 /// Whether `changes` delete an object with what goes with it (`owned`): what only a workload
 /// uses, or what Zeabur made for a database.
 pub(super) fn takes_dependents(changes: &[Change]) -> bool {
-    changes
-        .iter()
-        .any(|c| matches!(c, Change::Delete { owned: true, .. }))
+    changes.iter().any(|c| {
+        matches!(
+            c,
+            Change::Delete { owned: true, .. } | Change::StopKeepingFile { .. }
+        )
+    })
 }
 
 /// Refuses (`409`) a reviewed `DELETE` that `fresh`, the plan made again from the same changes
