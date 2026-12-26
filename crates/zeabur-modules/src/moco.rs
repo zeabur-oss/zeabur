@@ -151,13 +151,28 @@ fn app_user(meta: &ObjectMeta) -> Option<AppUser> {
     })
 }
 
-/// The state with the app setup Job: progressing while it runs, failed when it failed.
-fn with_setup(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) {
+/// The state with the cluster's own Jobs. The one that restores a backup into it is not run again
+/// ([`controllers/mysqlcluster_controller.go`][restore-job], `WithBackoffLimit(0)`), and the
+/// conditions do not say that it failed. The app setup: progressing while it runs, failed when it
+/// failed.
+///
+/// [restore-job]: https://github.com/cybozu-go/moco/blob/v0.37.0/controllers/mysqlcluster_controller.go
+fn with_jobs(state: State, name: &str, jobs: &[Job]) -> (State, Option<String>) {
+    let named = |name: &str| {
+        jobs.iter()
+            .find(|j| j.metadata.name.as_deref() == Some(name))
+    };
+    let restore = format!("moco-restore-{name}");
+    if named(&restore).is_some_and(|job| databases::job_condition(job, "Failed").is_some()) {
+        return (
+            State::Failed,
+            Some(format!(
+                "The Job {restore} could not restore the backup. Its logs say why."
+            )),
+        );
+    }
     let setup = format!("{name}-app-setup");
-    let Some(job) = jobs
-        .iter()
-        .find(|j| j.metadata.name.as_deref() == Some(&setup))
-    else {
+    let Some(job) = named(&setup) else {
         return (state, None);
     };
     if databases::job_condition(job, "Complete").is_some() || state != State::Ready {
@@ -412,7 +427,7 @@ pub fn database(
         .map(try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
     let members = spec.replicas.unwrap_or(1);
-    let (state, setup_problem) = with_setup(state(&cluster, members), &name, &jobs);
+    let (state, job_problem) = with_jobs(state(&cluster, members), &name, &jobs);
     let conditions = status.map_or(&[][..], |s| s.conditions.as_slice());
     let healthy = conditions.iter().find(|c| c.kind == "Healthy");
     let mysqld = spec
@@ -457,7 +472,7 @@ pub fn database(
         readiness: Some(readiness_of(&cluster)),
         conditions: crate::conditions(object)?,
         phase: healthy.and_then(|c| c.reason.clone()),
-        message: setup_problem.or_else(|| {
+        message: job_problem.or_else(|| {
             healthy
                 .filter(|c| c.status != ConditionStatus::True)
                 .and_then(|c| filled(c.message.as_ref()))
@@ -573,6 +588,30 @@ mod tests {
             },
             "status": status
         }))
+    }
+
+    #[test]
+    fn a_copy_whose_restore_job_failed_says_so() {
+        use crate::databases::RestoreStage;
+        let copy = cluster(&serde_json::json!({}));
+        let stage = |status: Value| {
+            let job = object(serde_json::json!({
+                "apiVersion": "batch/v1", "kind": "Job",
+                "metadata": {"name": "moco-restore-mysql", "namespace": "shop"},
+                "status": status
+            }));
+            let copy = database("shop", &copy, &[], &[job]);
+            (copy.restored.unwrap().stage, copy.message)
+        };
+        assert_eq!(
+            stage(serde_json::json!({"active": 1})).0,
+            RestoreStage::Restoring
+        );
+        let (failed, message) = stage(serde_json::json!({
+            "failed": 1, "conditions": [{"type": "Failed", "status": "True", "reason": "BackoffLimitExceeded"}]
+        }));
+        assert_eq!(failed, RestoreStage::Failed);
+        assert!(message.unwrap().contains("moco-restore-mysql"));
     }
 
     #[test]
