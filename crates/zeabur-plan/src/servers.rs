@@ -567,9 +567,13 @@ mod tests {
             namespace: "demo".to_owned(),
             ..zeabur_graph::Snapshot::default()
         };
+        let reads = crate::Reads {
+            objects: &objects,
+            ..crate::Reads::default()
+        };
         let planned = |choice| {
             let mut input = crate::Input::new(&snapshot, "2026-10-15T00:00:00Z");
-            input.reads.objects = &objects;
+            input.reads = &reads;
             input.cluster.servers = Some(&nodes);
             crate::plan(
                 input,
