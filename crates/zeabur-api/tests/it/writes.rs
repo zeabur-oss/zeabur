@@ -2034,7 +2034,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert!(deleted_names(&cluster).is_empty());
+        assert_eq!(deleted_names(&cluster), Vec::<String>::new());
     }
 
     /// Given web deleted with flags, when the person may no longer list pods before the apply,
