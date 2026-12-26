@@ -125,8 +125,11 @@ export function Reachability({
         networkPresetsQuery(project, `${service.kind}/${service.name}`),
       )
       const preset = presets.items.find((p) => p.kind === kind && (p.from ?? undefined) === from)
-      if (!preset) return
       setDrawer(undefined)
+      if (!preset) {
+        setProblem(t("reach.noLabels", service.name))
+        return
+      }
       plan({
         title: planTitle(t, kind, service.name, name(from ?? "")),
         changes: [{ op: "create", object: preset.object }],

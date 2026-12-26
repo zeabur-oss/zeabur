@@ -3535,6 +3535,8 @@ export const en = {
   "reach.others": (n: number, s: string) =>
     `${n === 1 ? "Another network rule stays" : `${n} other network rules stay`} as written: ${s}. ${n === 1 ? "It" : "They"} can still decide who reaches a service.`,
   "reach.noRestart": "Nothing restarts",
+  "reach.noLabels": (name: string) =>
+    `Can't add a rule: the Pods of ${name} have no labels, and rules find Pods by label. Add one in the YAML first.`,
   "projectSettings.gib": "GiB",
   "projectSettings.cores": "cores",
   "reach.limited": "Partly",

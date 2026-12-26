@@ -3189,6 +3189,8 @@ export const zhCN: Messages = {
   "reach.others": (n, s) =>
     `另外 ${n} 条网络规则会保持原样：${s}。${n === 1 ? "这条规则" : "这些规则"}仍会影响谁能连接到服务。`,
   "reach.noRestart": "不会重启服务",
+  "reach.noLabels": (name) =>
+    `无法添加规则，因为 ${name} 的 Pod 没有标签，而规则靠标签找到 Pod。请先在 YAML 中加上标签。`,
   "projectSettings.gib": "GiB",
   "projectSettings.cores": "核",
   "reach.limited": "部分允许",

@@ -3197,6 +3197,8 @@ export const zhTW: Messages = {
   "reach.others": (n, s) =>
     `另外 ${n} 條網路規則會維持原樣：${s}。${n === 1 ? "這條規則" : "這些規則"}仍會影響誰能連線到服務。`,
   "reach.noRestart": "不會重新啟動服務",
+  "reach.noLabels": (name) =>
+    `無法新增規則，因為 ${name} 的 Pod 沒有標籤，而規則靠標籤找到 Pod。請先在 YAML 加上標籤。`,
   "projectSettings.gib": "GiB",
   "projectSettings.cores": "核心",
   "reach.limited": "部分允許",
