@@ -1,0 +1,119 @@
+import type { Page } from "@playwright/test"
+import type { Schemas } from "../../src/api/client"
+import { change } from "../api"
+import { expect, test } from "../fixtures"
+
+const shop = "/projects/shop?view=list"
+const table = (page: Page) => page.getByRole("table", { name: "Services" })
+const link = (page: Page, name: string) => table(page).getByRole("link", { name, exact: true })
+const check = (page: Page, name: string) => table(page).getByRole("checkbox", { name, exact: true })
+const item = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true })
+
+test("right click and the keyboard open service actions", async ({ page }) => {
+  await page.goto(shop)
+  const web = link(page, "web")
+  await web.click({ button: "right" })
+  await expect(item(page, "View usage")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await web.press("Shift+F10")
+  await item(page, "Select").press("Enter")
+  await expect(check(page, "web")).toBeChecked()
+  await page.keyboard.press("Escape")
+  await expect(check(page, "web")).not.toBeChecked()
+  await table(page).getByRole("button", { name: "More actions for web" }).press("Enter")
+  await item(page, "View logs").press("Enter")
+  await expect(page).toHaveURL(/web\?.*tab=logs/)
+})
+
+test("a long press in the sidebar leaves the project open", async ({ page }) => {
+  await page.goto(shop)
+  const sidebar = page.getByRole("navigation", { name: "Project sections" })
+  const web = sidebar.getByRole("link", { name: /^web\b/ })
+  await web.dispatchEvent("pointerdown", { pointerType: "touch", clientX: 60, clientY: 250 })
+  await expect(item(page, "View usage")).toBeVisible()
+  await web.dispatchEvent("pointerup", { pointerType: "touch" })
+  await expect(item(page, "Select")).toHaveCount(0)
+  await expect(page).toHaveURL(/shop\?view=list/)
+})
+
+test("shift selects the rows in between and a search counts hidden services", async ({ page }) => {
+  await page.goto("/projects/analytics?view=list")
+  const boxes = table(page).getByRole("checkbox")
+  await boxes.first().click()
+  await boxes.nth(2).click({ modifiers: ["Shift"] })
+  await expect(boxes.nth(1)).toBeChecked()
+  await page
+    .getByRole("searchbox", { name: "Search by name, image, or domain" })
+    .fill("no-such-service")
+  await expect(page.getByText("3 services selected (3 hidden)")).toBeVisible()
+  await page.getByRole("button", { name: "Clear selection" }).click()
+  await expect(page.getByText(/services selected/)).toHaveCount(0)
+})
+
+test("one restart skips the scheduled job and writes both other services", async ({ page }) => {
+  await page.goto(shop)
+  for (const name of ["web", "redis", "nightly-report"]) await check(page, name).click()
+  await link(page, "worker").click({ button: "right" })
+  await expect(item(page, "View usage")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await link(page, "web").click({ button: "right" })
+  await item(page, "Restart").click()
+  const review = page.getByRole("dialog", { name: "Restart services" })
+  await expect(review).toContainText("redis may be down")
+  await expect(review).toContainText("one at a time for web")
+  await expect(review).toContainText("Skipping nightly-report")
+  await expect(review).toContainText("Runs on schedule")
+  const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
+  await review.getByRole("button", { name: "Restart" }).click()
+  const body = (await (await applied).json()) as Schemas.ApplyResponse
+  expect(body.applied.map((a) => a.target.name).sort()).toEqual(["redis", "web"])
+})
+
+test("view only has no selection", async ({ page }) => {
+  await change(page, "getProjectNamespace", ["shop"], (now) => ({ ...now, readOnly: true }))
+  await page.goto(shop)
+  await link(page, "web").click({ button: "right" })
+  await expect(item(page, "Restart")).toBeDisabled()
+  await expect(item(page, "Select")).toHaveCount(0)
+  await expect(table(page).getByRole("checkbox")).toHaveCount(0)
+})
+
+test("a rolling restart goes ahead and an interruption waits for confirmation", async ({
+  page,
+}) => {
+  await page.goto(shop)
+  await link(page, "web").click({ button: "right" })
+  const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
+  await item(page, "Restart").click()
+  const body = (await (await applied).json()) as Schemas.ApplyResponse
+  expect(body.applied.map((a) => a.target.name)).toEqual(["web"])
+  await link(page, "redis").click({ button: "right" })
+  await item(page, "Restart").click()
+  await expect(page.getByRole("dialog", { name: "Restart redis" })).toContainText(
+    "redis may be down",
+  )
+})
+
+test("a new group can be renamed from the sidebar", async ({ page }) => {
+  await page.goto(shop)
+  await check(page, "web").click()
+  await check(page, "worker").click()
+  await page.getByRole("button", { name: "Move to group" }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByRole("radio", { name: "New group" }).click()
+  const save = async (name: string) => {
+    await dialog.getByRole("textbox").fill(name)
+    await dialog.getByRole("button", { name: "Review changes" }).click()
+    const applied = page.waitForResponse("**/api/v1/projects/shop/apply")
+    await dialog.getByRole("button", { name: "Save groups" }).click()
+    const body = (await (await applied).json()) as Schemas.ApplyResponse
+    expect(body.applied.map((a) => a.target.name).sort()).toEqual(["web", "worker"])
+  }
+  await save("front")
+  const sidebar = page.getByRole("navigation", { name: "Project sections" })
+  await sidebar.getByRole("button", { name: "More actions for front", exact: true }).click()
+  await expect(item(page, "Restart")).toBeVisible()
+  await item(page, "Rename group").click()
+  await save("storefront")
+  await expect(sidebar.getByRole("button", { name: "More actions for storefront" })).toBeVisible()
+})

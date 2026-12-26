@@ -98,6 +98,8 @@ Check the application's **Variables** to see where its connections point after i
 
 ![The shop project lists each service’s status and replica count](../images/shots/project-services.avif)
 
+In the project’s **List**, open **⋯** next to a service to **View logs**, **View usage**, or **Open terminal**. Hold ⌘ or Ctrl and click a service name to open it in a new tab.
+
 When checking with kubectl, regular service objects have the label `app.kubernetes.io/name: <service-name>`. For operator-managed databases, the database objects and secrets Zeabur OSS creates have the label `zeabur.com/database: <name>`. In the example below, `db` was replaced with PostgreSQL:
 
 ```sh

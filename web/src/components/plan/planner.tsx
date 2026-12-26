@@ -36,6 +36,8 @@ export interface PlanAsk {
   summary?: Summary
   /** No toast once applied: what follows (a terminal opening) shows it. */
   quiet?: boolean
+  /** A single restart requested from the service list. */
+  restartIfUninterrupted?: boolean
   /** Where the toast's View goes, when the changes do not say. */
   view?: string
   /** What the person ticks to confirm, in place of typing a name; `kept` when the data of the disks it

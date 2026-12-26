@@ -1,14 +1,9 @@
-import {
-  useState,
-  type MouseEvent,
-  type PointerEvent,
-  type ReactNode,
-  type TouchEvent,
-} from "react"
+import { useState, type MouseEvent, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretUpIcon from "~icons/ph/caret-up"
 import DotsIcon from "~icons/ph/dots-three"
 
+import { useLongPress, contextPoint, type Point } from "@/components/point-menu"
 import type { Listed } from "@/api/file-pages"
 import { badName, idOf, stemOf, type Column, type Order } from "@/components/files/entries"
 import { EntryIcon } from "@/components/files/icons"
@@ -22,11 +17,6 @@ import { parentOf } from "@/api/paths"
 import { cn } from "@/lib/utils"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
-
-export interface Point {
-  x: number
-  y: number
-}
 
 /** What the rows of both views need. */
 export interface RowsProps {
@@ -49,46 +39,6 @@ export interface RowsProps {
   /** Nothing when the typing is given up; resolves to why the name cannot be. */
   /** Without a name when the person gives up. */
   onNamed: (entry: Listed, name: string | undefined) => Promise<"taken" | undefined>
-}
-
-const LONG_PRESS = 500
-/** How many pixels a finger held still may drift. */
-const DRIFT = 10
-
-/** A finger held still on a row opens its menu, where the browser sends no `contextmenu`. */
-function useLongPress(open: (point: Point) => void) {
-  const [press] = useState<{
-    timer?: ReturnType<typeof setTimeout>
-    from: Point
-    opened: boolean
-  }>(() => ({ from: { x: 0, y: 0 }, opened: false }))
-  const stop = () => clearTimeout(press.timer)
-  return {
-    /** The click that ends a long press is not a tap. */
-    ended: () => press.opened,
-    handlers: {
-      onPointerDown: (event: PointerEvent) => {
-        press.opened = false
-        if (event.pointerType !== "touch") return
-        const point = { x: event.clientX, y: event.clientY }
-        press.from = point
-        press.timer = setTimeout(() => {
-          press.opened = true
-          open(point)
-        }, LONG_PRESS)
-      },
-      onPointerMove: (event: PointerEvent) => {
-        const { x, y } = press.from
-        if (Math.hypot(event.clientX - x, event.clientY - y) > DRIFT) stop()
-      },
-      onPointerUp: stop,
-      onPointerCancel: stop,
-      // The mouse events made up for the lifted finger would be a press outside the menu.
-      onTouchEnd: (event: TouchEvent) => {
-        if (press.opened) event.preventDefault()
-      },
-    },
-  }
 }
 
 function useRow(props: RowsProps, entry: Listed, index: number) {
@@ -129,9 +79,8 @@ function useRow(props: RowsProps, entry: Listed, index: number) {
         if (!typing) props.onOpen(entry)
       },
       onContextMenu: (event: MouseEvent) => {
-        event.preventDefault()
-        event.stopPropagation()
-        if (!typing) props.onMenu(entry, { x: event.clientX, y: event.clientY })
+        const point = contextPoint(event)
+        if (!typing) props.onMenu(entry, point)
       },
     },
   }

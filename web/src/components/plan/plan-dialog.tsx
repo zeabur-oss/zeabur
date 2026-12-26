@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { Fragment, useRef, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import ArrowsClockwiseIcon from "~icons/ph/arrows-clockwise"
 import CaretLeftIcon from "~icons/ph/caret-left"
@@ -25,6 +25,7 @@ import { bounded, type MountsOf } from "@/components/plan/groups"
 import { ChangedFields } from "@/components/plan/changed-fields"
 import { PlanGroups } from "@/components/plan/groups-view"
 import { KubeWarnings, warnedObject } from "@/components/plan/kube-warnings"
+import { uninterrupted } from "@/components/plan/restart"
 import { carryOut } from "@/components/plan/outcome"
 import type { PlanAsk } from "@/components/plan/planner"
 import type { Open } from "@/components/plan/shell"
@@ -245,21 +246,15 @@ function useServicesNow(project: string) {
   return { podsOf, mountsOf, startOf }
 }
 
-/** The plan of an ask: what it says, and its buttons. */
-function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, bare = false) {
-  const { project, ask: given, reviewed, uncertain, onApplied, hooks } = open
+function useConfirm(
+  { open, onClose, onConfirmed, reopen }: PlanProps,
+  { ask, plan, finished }: ReturnType<typeof useAskedPlan>,
+) {
+  const { project, onApplied, hooks } = open
   const t = useT()
   const { locale } = useI18n()
   const navigate = useNavigate()
-  const { ask, plan, title, finished, offered, choose } = useAskedPlan(project, given)
-  const now = useServicesNow(project)
-  const level = plan.data?.risk.level
-  const { intro, deletion, description } = plan.data ? sayPlan(t, ask, plan.data, now) : {}
-  const grouped = !!description?.facts
-  const light = level === "low" && !grouped
-  const confirmation = useConfirmation(project, ask, plan.data)
-
-  const confirm = () => {
+  return () => {
     const reviewed = plan.data
     if (!reviewed) return
     if (finished) {
@@ -270,7 +265,8 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
     void carryOut({
       project,
       plan: reviewed,
-      ask,
+      // A later “Review again” always waits for confirmation.
+      ask: ask.restartIfUninterrupted ? { ...ask, restartIfUninterrupted: false } : ask,
       t,
       locale,
       view: ask.view ?? destinationOf(project, ask.changes, reviewed, ask.service),
@@ -283,14 +279,30 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
     hooks?.onConfirmed?.()
     ;(onConfirmed ?? onClose)()
   }
-  const refusedAt = plan.isError ? toProblem(plan.error).at : undefined
-  const where = refusedAt && hooks?.where ? hooks.where(refusedAt) : undefined
+}
+
+/** The plan of an ask: what it says, and its buttons. */
+function usePlan(props: PlanProps, bare = false) {
+  const { open, onClose, onRefused } = props
+  const { project, ask: given, reviewed, uncertain } = open
+  const t = useT()
+  const asked = useAskedPlan(project, given)
+  const { ask, plan, title } = asked
+  const confirm = useConfirm(props, asked)
+  const now = useServicesNow(project)
+  const level = plan.data?.risk.level
+  const { intro, deletion, description } = plan.data ? sayPlan(t, ask, plan.data, now) : {}
+  const grouped = !!description?.facts
+  const light = level === "low" && !grouped
+  const confirmation = useConfirmation(project, ask, plan.data)
+
   const cancel = () => {
     if (plan.isError) onRefused?.(toProblem(plan.error))
     onClose()
   }
-  const ready = !plan.isPending && !plan.isFetching && plan.data && description
+  const ready = plan.isSuccess && !plan.isFetching && description
 
+  const immediate = useImmediateRestart(asked, props, confirmation.missing, confirm)
   const conclusion = ready ? (
     <Conclusion
       replanned={sinceReviewed(ask, plan.data, reviewed, uncertain)}
@@ -302,22 +314,48 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
   ) : null
   const content = (
     <>
-      {plan.isPending || plan.isFetching ? (
-        <LoadingRows label={t("plan.planning")} rows={light ? 1 : 3} />
-      ) : plan.isError ? (
-        <RefusedPlan where={where} onShow={cancel}>
-          <RefusedAgain uncertain={uncertain} error={plan.error} ask={ask} reopen={reopen} />
-        </RefusedPlan>
-      ) : description ? (
-        <PlanSays
-          project={project}
-          ask={ask}
-          plan={plan.data}
-          description={description}
-          brief={!!intro}
-          grouped={grouped}
-        />
-      ) : null}
+      <ReviewBody
+        asked={asked}
+        props={props}
+        cancel={cancel}
+        light={light}
+        description={description}
+        brief={!!intro}
+      />
+      <PlanOptions asked={asked} props={props} deletion={deletion} />
+      {plan.data ? confirmation.field(plan.data) : null}
+    </>
+  )
+  const action = (
+    <ApplyButton
+      plan={plan}
+      high={confirmation.high}
+      unconfirmed={confirmation.missing}
+      label={description?.action ?? actionOf(t, ask)}
+      onClick={confirm}
+    />
+  )
+  return { immediate, compact: light || !!intro, title, intro, cancel, conclusion, content, action }
+}
+
+function PlanOptions({
+  asked,
+  props,
+  deletion,
+}: {
+  asked: ReturnType<typeof useAskedPlan>
+  props: PlanProps
+  deletion: ReturnType<typeof projectDeletionOf>
+}) {
+  const { ask, plan, offered, choose } = asked
+  const {
+    open: { project },
+    reopen,
+    onClose,
+  } = props
+  const navigate = useNavigate()
+  return (
+    <>
       <OwnedChoice
         service={deletesService(ask.changes)}
         offered={offered}
@@ -342,19 +380,53 @@ function usePlan({ open, onClose, onConfirmed, reopen, onRefused }: PlanProps, b
           ) : null}
         </>
       ) : null}
-      {plan.data ? confirmation.field(plan.data) : null}
     </>
   )
-  const action = (
-    <ApplyButton
-      plan={plan}
-      high={confirmation.high}
-      unconfirmed={confirmation.missing}
-      label={description?.action ?? actionOf(t, ask)}
-      onClick={confirm}
+}
+
+function ReviewBody({
+  asked,
+  props,
+  cancel,
+  light,
+  description,
+  brief,
+}: {
+  asked: ReturnType<typeof useAskedPlan>
+  props: PlanProps
+  cancel: () => void
+  light: boolean
+  description?: Description
+  brief: boolean
+}) {
+  const t = useT()
+  const { ask, plan } = asked
+  const {
+    open: { project, uncertain },
+    reopen,
+  } = props
+  if (plan.isPending || plan.isFetching)
+    return <LoadingRows label={t("plan.planning")} rows={light ? 1 : 3} />
+  if (plan.isError) {
+    const at = toProblem(plan.error).at
+    const where = at ? props.open.hooks?.where?.(at) : undefined
+    return (
+      <RefusedPlan where={where} onShow={cancel}>
+        <RefusedAgain uncertain={uncertain} error={plan.error} ask={ask} reopen={reopen} />
+      </RefusedPlan>
+    )
+  }
+  if (!description) return null
+  return (
+    <PlanSays
+      project={project}
+      ask={ask}
+      plan={plan.data}
+      description={description}
+      brief={brief}
+      grouped={!!description.facts}
     />
   )
-  return { compact: light || !!intro, title, intro, cancel, conclusion, content, action }
 }
 
 /** Whether the plan loses data that is more than scratch space. */
@@ -464,9 +536,32 @@ function ApplyButton({
   )
 }
 
+function useImmediateRestart(
+  { ask, plan }: ReturnType<typeof useAskedPlan>,
+  { open }: PlanProps,
+  missing: boolean,
+  confirm: () => void,
+) {
+  const ready =
+    plan.isSuccess &&
+    !plan.isFetching &&
+    !missing &&
+    !open.reviewed &&
+    uninterrupted(ask, plan.data)
+  const started = useRef(false)
+  const apply = useEffectEvent(confirm)
+  useEffect(() => {
+    if (!ready || started.current) return
+    started.current = true
+    apply()
+  }, [ready])
+  return ready
+}
+
 export function PlanDialog(props: PlanProps) {
   const t = useT()
-  const { compact, title, intro, cancel, conclusion, content, action } = usePlan(props)
+  const { immediate, compact, title, intro, cancel, conclusion, content, action } = usePlan(props)
+  if (immediate) return null
   const { first } = props.open.ask
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : cancel())}>

@@ -19,7 +19,7 @@ import UploadIcon from "~icons/ph/upload-simple"
 
 import type { Listed } from "@/api/file-pages"
 import { topmost } from "@/components/files/entries"
-import { keys, type Item } from "@/components/files/menus"
+import { type Item } from "@/components/point-menu"
 import type { FileAction, FileSource } from "@/components/files/source"
 import type { Writes } from "@/components/files/use-writes"
 import { useT } from "@/i18n"
@@ -219,4 +219,19 @@ export function useItems({
       }
     },
   }
+}
+
+const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+const cmd = mac ? "⌘" : "Ctrl+"
+
+/** As the keys show them. */
+const keys = {
+  open: "↵",
+  cut: `${cmd}X`,
+  copy: `${cmd}C`,
+  paste: `${cmd}V`,
+  all: `${cmd}A`,
+  undo: `${cmd}Z`,
+  rename: "F2",
+  delete: mac ? "⌘⌫" : "Delete",
 }

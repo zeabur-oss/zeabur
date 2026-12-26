@@ -191,7 +191,7 @@ Zeabur 開源版的寫入不加任何自己的欄位，`kubectl apply` 管理的
 
 ## 確認結果
 
-在 **Kubernetes 物件**按**依種類檢視全部物件**，可以找到新建立的物件。工作負載也會出現在專案的服務列表，**概覽**顯示副本是否就緒。
+在 **Kubernetes 物件**按**依種類檢視全部物件**，可以找到新建立的物件。工作負載也會出現在專案的服務列表，**概覽**顯示副本是否就緒。在專案的**列表**中，也可以按服務旁的 **⋯**，選**編輯 YAML**。
 
 ```sh
 kubectl -n demo get configmap,deployment,service -l app.kubernetes.io/name=hello

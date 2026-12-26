@@ -17,6 +17,9 @@ import StackIcon from "~icons/ph/stack"
 import { databasesQuery, objectStorageQuery, projectQuery, withoutOwnedJobs } from "@/api/queries"
 import { useAddChoices } from "@/components/add/menu"
 import { GateTip } from "@/components/gate"
+import { ServiceMenus, useServiceMenu, useServiceMenus } from "@/components/service-menu"
+import { Button } from "@zeabur-oss/design-system/components/button"
+import DotsIcon from "~icons/ph/dots-three"
 import { ServiceIcon } from "@/components/service-icon"
 import { DockToggle } from "@/components/shell/dock-slot"
 import { GroupButton } from "@/components/shell/service-groups"
@@ -270,7 +273,16 @@ function Services({ project, data }: { project: string; data?: Project }) {
   const databases = reading(useQuery(databasesQuery(project)))
   const roots = data ? projectRoots(data.services, data.owners ?? []) : []
   const groups = groupListed(roots, databases.state === "known" ? databases.data.items : [])
-  if (groups.length > 0) return <ServiceGroups project={project} groups={groups} />
+  if (groups.length > 0)
+    return (
+      <ServiceMenus
+        key={project}
+        project={project}
+        services={data ? withoutOwnedJobs(data).services : []}
+      >
+        <ServiceGroups project={project} groups={groups} />
+      </ServiceMenus>
+    )
   if (!data || databases.state === "loading") return null
   return (
     <p className="px-2 py-1 text-xs text-tertiary">
@@ -337,38 +349,85 @@ function ServiceGroups({ project, groups }: { project: string; groups: ListedGro
           <span>{t("project.ungrouped")}</span>
         )
         return (
-          <SidebarMenu
-            key={group.key}
-            icon={<FolderSimpleIcon aria-hidden="true" />}
-            label={label}
-            badge={
-              <span className="flex shrink-0 items-center gap-1.5 type-nano text-tertiary">
-                {group.items.length}
-                {trouble.length > 0 ? (
-                  <span className="flex items-center gap-1">
-                    <StatusDot health={failing > 0 ? "fail" : "warn"} />
-                    {trouble.length}
-                    <span className="sr-only">
-                      {failing > 0
-                        ? t("overview.failingCount", failing)
-                        : t("overview.degradedCount", trouble.length)}
+          <GroupMenu key={group.key} group={group}>
+            <SidebarMenu
+              icon={<FolderSimpleIcon aria-hidden="true" />}
+              label={label}
+              badge={
+                <span className="flex shrink-0 items-center gap-1.5 type-nano text-tertiary">
+                  {group.items.length}
+                  {trouble.length > 0 ? (
+                    <span className="flex items-center gap-1">
+                      <StatusDot health={failing > 0 ? "fail" : "warn"} />
+                      {trouble.length}
+                      <span className="sr-only">
+                        {failing > 0
+                          ? t("overview.failingCount", failing)
+                          : t("overview.degradedCount", trouble.length)}
+                      </span>
                     </span>
-                  </span>
-                ) : null}
-              </span>
-            }
-            active={active}
-            // Held open by the page shown, a click is not a choice to remember.
-            open={active || (chosen[group.key] ?? group.items.length <= OPEN_GROUP)}
-            onOpenChange={(open) => {
-              if (!active) setChosen((previous) => ({ ...previous, [group.key]: open }))
-            }}
-          >
-            {group.items.map((item) => node(item, true))}
-          </SidebarMenu>
+                  ) : null}
+                </span>
+              }
+              active={active}
+              // Held open by the page shown, a click is not a choice to remember.
+              open={active || (chosen[group.key] ?? group.items.length <= OPEN_GROUP)}
+              onOpenChange={(open) => {
+                if (!active) setChosen((previous) => ({ ...previous, [group.key]: open }))
+              }}
+            >
+              {group.items.map((item) => node(item, true))}
+            </SidebarMenu>
+          </GroupMenu>
         )
       })}
     </>
+  )
+}
+
+function GroupMenu({ group, children }: { group: ListedGroup; children: React.ReactNode }) {
+  const t = useT()
+  const services = group.items.flatMap(({ root }) =>
+    !root ? [] : root.owner ? root.entries.map((e) => e.service) : [root.lead],
+  )
+  const target = { services, group: group.key }
+  const menu = useServiceMenu(target)
+  const { items } = useServiceMenus()
+  if (!services.length || !items(target).length) return <>{children}</>
+  const { onPointerDown, onKeyDown, onContextMenu, onClickCapture, ...rest } = menu.handlers
+  const header = (event: React.SyntheticEvent) =>
+    event.target instanceof Element &&
+    event.target.closest("button") ===
+      event.currentTarget.querySelector(":scope > div > [data-slot=sidebar-menu] > button")
+  return (
+    <div
+      className="relative"
+      {...rest}
+      onClickCapture={(event) => {
+        if (header(event)) onClickCapture(event)
+      }}
+      onPointerDown={(event) => {
+        if (header(event)) onPointerDown(event)
+      }}
+      onKeyDown={(event) => {
+        if (header(event)) onKeyDown(event)
+      }}
+      onContextMenu={(event) => {
+        if (header(event)) onContextMenu(event)
+      }}
+    >
+      <div className="[&>div>button]:pr-9">{children}</div>
+      <Button
+        className="absolute top-1 right-1"
+        variant="ghost"
+        size="icon-xs"
+        aria-haspopup="menu"
+        aria-label={t("notify.more", group.name ?? t("project.ungrouped"))}
+        onClick={menu.button}
+      >
+        <DotsIcon aria-hidden="true" />
+      </Button>
+    </div>
   )
 }
 
@@ -423,12 +482,14 @@ function OwnerRoot({
   const t = useT()
   const place = usePlace()
   const only = entries.length === 1 ? entries[0] : undefined
+  const serviceMenu = useServiceMenu({ services: only ? [only.service] : [] })
   if (only)
     return (
       <SidebarItem
         tone={child ? "child" : "default"}
         render={
           <Link
+            {...serviceMenu.handlers}
             {...serviceLink(project, only.service, {
               tab: place.entry ? undefined : place.tab,
             })}
@@ -496,12 +557,14 @@ function RunRow({
   const t = useT()
   const { locale } = useI18n()
   const place = usePlace()
+  const menu = useServiceMenu({ services: [entry.service] })
   const created = ownerCreatedAt(run)
   return (
     <SidebarItem
       tone="child"
       render={
         <Link
+          {...menu.handlers}
           {...serviceLink(project, entry.service, {
             tab: place.entry ? undefined : place.tab,
           })}
@@ -535,12 +598,14 @@ function ServiceRow({
 }) {
   const place = usePlace()
   const word = useStatusWord()
+  const menu = useServiceMenu({ services: [service] })
   const status = statusOf(service)
   return (
     <SidebarItem
       tone={child ? "child" : "default"}
       render={
         <Link
+          {...menu.handlers}
           {...serviceLink(project, service, {
             tab: place.entry ? undefined : place.tab,
           })}

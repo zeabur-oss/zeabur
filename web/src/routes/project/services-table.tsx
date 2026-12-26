@@ -10,7 +10,10 @@ import { usageQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { DatabaseState } from "@/components/databases"
 import { NothingFound } from "@/components/empty-page"
-import { ServiceIcon } from "@/components/service-icon"
+import DotsIcon from "~icons/ph/dots-three"
+import { ServiceMenus, useServiceMenu } from "@/components/service-menu"
+import { useServiceSelection } from "@/components/service-selection"
+
 import { ServiceStatus, useStatusWord } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -65,17 +68,22 @@ const numberLabels = {
   memory: "cluster.memory",
 } as const satisfies Record<NumberSort, string>
 
-export function ServicesTable({
-  project,
-  data,
-  databases,
-  typed,
-}: {
+interface TableProps {
   project: string
   data: Project
   databases: readonly Database[]
   typed: string
-}) {
+}
+
+export function ServicesTable(props: TableProps) {
+  return (
+    <ServiceMenus key={props.project} project={props.project} services={props.data.services}>
+      <ServiceList {...props} />
+    </ServiceMenus>
+  )
+}
+
+function ServiceList({ project, data, databases, typed }: TableProps) {
   const t = useT()
   const search = route.useSearch()
   const navigate = useNavigate({ from: "/projects/$project" })
@@ -87,24 +95,26 @@ export function ServicesTable({
   const many = all.length > MANY_ROWS
   const { numbers, columns, usage, reading } = useNumbers(project, many, search.sort)
 
-  const offered = !isNumberSort(search.sort) || numbers.includes(search.sort)
-  const sort: RowSort = (offered ? search.sort : undefined) ?? "status"
-  const reversed = offered && search.desc === true
-  const order: Order = { sort, reversed, set }
-  /** The number sorted by when no column shows it. */
-  const underState = isNumberSort(sort) && !columns.includes(sort) ? sort : undefined
-
+  const { order, underState } = orderOf(search, numbers, columns, set)
   // A project too small for the tools has no filter either, whatever its address says.
   const matching = useMatching(data, all, many ? { ...search, q: query } : {})
-  const rows = sortRows(matching, sort, reversed, { network: data, usage })
+  const rows = sortRows(matching, order.sort, order.reversed, { network: data, usage })
 
+  const [expanded, setExpanded] = useState(false)
+  const folded = foldedLength(rows)
+  const shown = expanded ? rows : rows.slice(0, folded)
+  const selection = useServiceSelection(
+    data.services,
+    rows.flatMap((r) => r.service ?? []),
+    shown.flatMap((r) => r.service ?? []),
+  )
   const clear = () => {
     setQuery("")
     set({ q: undefined, status: undefined, type: undefined })
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" onKeyDown={selection.keys}>
       {many ? (
         <Tools
           query={query}
@@ -131,7 +141,11 @@ export function ServicesTable({
         <Listing
           project={project}
           data={data}
-          rows={rows}
+          shown={shown}
+          selection={selection}
+          more={rows.length - folded}
+          expanded={expanded}
+          setExpanded={setExpanded}
           order={order}
           columns={columns}
           cells={(row) => (
@@ -145,6 +159,7 @@ export function ServicesTable({
           )}
         />
       )}
+      {selection.bar}
     </div>
   )
 }
@@ -153,27 +168,32 @@ export function ServicesTable({
 function Listing({
   project,
   data,
-  rows,
+  shown,
+  selection,
+  more,
+  expanded,
+  setExpanded,
   order,
   columns,
   cells,
 }: {
   project: string
   data: Project
-  rows: Row[]
+  shown: Row[]
+  selection: ReturnType<typeof useServiceSelection>
+  more: number
+  expanded: boolean
+  setExpanded: (value: boolean) => void
   order: Order
   columns: NumberSort[]
   cells: (row: Row) => ReactNode
 }) {
   const t = useT()
-  const [expanded, setExpanded] = useState(false)
-  const folded = foldedLength(rows)
-  const shown = expanded ? rows : rows.slice(0, folded)
   return (
     <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
       <div className="relative max-h-frame overflow-auto">
         <table className="w-full table-fixed text-sm" aria-label={t("project.services")}>
-          <thead className="sticky top-0 z-1 bg-card">
+          <thead className="sticky top-0 z-10 bg-card">
             <tr>
               <SortHead order={order} by="name" label={t("data.name")} className="pl-4" />
               <SortHead order={order} by="status" label={t("table.status")} />
@@ -192,6 +212,7 @@ function Listing({
                 label={t("table.domain")}
                 className="pr-4 max-sm:hidden"
               />
+              <th className="w-11 shadow-rule" aria-label={t("service.more")} />
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -201,7 +222,13 @@ function Listing({
                   {cells(row)}
                 </DatabaseLine>
               ) : (
-                <ServiceLine key={rowKey(row)} project={project} data={data} service={row.service}>
+                <ServiceLine
+                  key={rowKey(row)}
+                  project={project}
+                  data={data}
+                  service={row.service}
+                  selection={selection}
+                >
                   {cells(row)}
                 </ServiceLine>
               ),
@@ -209,7 +236,7 @@ function Listing({
           </tbody>
         </table>
       </div>
-      {rows.length > folded ? (
+      {more > 0 ? (
         // The padding leaves room for the focus outline inside the clipped card.
         <div className="border-t p-1">
           <Button
@@ -219,7 +246,7 @@ function Listing({
             aria-expanded={expanded}
             onClick={() => setExpanded(!expanded)}
           >
-            {expanded ? t("services.showFewer") : t("services.showMore", rows.length - folded)}
+            {expanded ? t("services.showFewer") : t("services.showMore", more)}
           </Button>
         </div>
       ) : null}
@@ -508,24 +535,53 @@ function ServiceLine({
   project,
   data,
   service,
+  selection,
   children,
 }: {
   project: string
   data: Project
   service: Service
+  selection: ReturnType<typeof useServiceSelection>
   children: ReactNode
 }) {
+  const t = useT()
+  const row = selection.row(service)
+  const menu = useServiceMenu(row.target)
   return (
-    <tr className="hover:bg-hover">
-      <NameCell
-        link={serviceLink(project, service)}
-        title={service.name}
-        icon={<ServiceIcon service={service} size="sm" />}
-      >
-        {serviceTitle(service)}
-      </NameCell>
+    <tr
+      {...menu.handlers}
+      aria-selected={row.checked}
+      className={cn("group/row relative", row.checked ? "bg-(--brand-soft)" : "hover:bg-hover")}
+    >
+      <td className="py-3 pr-3 pl-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {row.icon}
+          <Link
+            {...serviceLink(project, service)}
+            title={service.name}
+            onClick={row.click}
+            className="min-w-0 font-medium after:absolute after:inset-0 hover:underline"
+          >
+            <span className="block truncate" translate="no">
+              {serviceTitle(service)}
+            </span>
+          </Link>
+        </div>
+      </td>
       {children}
       <DomainCell hosts={domainsOf(data, service).map((d) => d.host)} />
+      <td className="pr-2">
+        <Button
+          className="relative"
+          variant="ghost"
+          size="icon-sm"
+          aria-haspopup="menu"
+          aria-label={t("notify.more", serviceTitle(service))}
+          onClick={menu.button}
+        >
+          <DotsIcon aria-hidden="true" />
+        </Button>
+      </td>
     </tr>
   )
 }
@@ -577,6 +633,18 @@ function DatabaseLine({
       </NameCell>
       {children}
       <DomainCell hosts={[]} />
+      <td />
     </tr>
   )
+}
+
+function orderOf(search: ProjectSearch, numbers: NumberSort[], columns: NumberSort[], set: Patch) {
+  const offered = !isNumberSort(search.sort) || numbers.includes(search.sort)
+  const sort: RowSort = (offered ? search.sort : undefined) ?? "status"
+  const reversed = offered && search.desc === true
+  const order: Order = { sort, reversed, set }
+  /** The number sorted by when no column shows it. */
+  const underState = isNumberSort(sort) && !columns.includes(sort) ? sort : undefined
+
+  return { order, underState }
 }

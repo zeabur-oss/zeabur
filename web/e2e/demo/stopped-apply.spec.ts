@@ -223,3 +223,27 @@ test("a new plan that fails says there is still no way to tell", async ({ page }
     "There is still no way to tell whether the change to Deployment api reached the cluster.",
   )
 })
+
+test("a partial restart names the refused service and the ones still waiting", async ({ page }) => {
+  let missed: string[] = []
+  await page.route("**/api/v1/projects/shop/apply", async (route) => {
+    const { body, applied } = await send(page, route, 1)
+    const [first, second] = body.writes.map((write, i) => written(write, "patch", applied[i]))
+    missed = body.writes.slice(1).map((write) => write.target.name)
+    await refuse(route, 403, "forbidden", {
+      applied: [first],
+      failed: { step: 1, dryRun: false, object: second },
+    })
+  })
+  await page.goto("/projects/shop?view=list")
+  const table = page.getByRole("table", { name: "Services" })
+  for (const name of ["api", "web", "worker"])
+    await table.getByRole("checkbox", { name, exact: true }).click()
+  await page.getByRole("button", { name: "Restart", exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Restart" }).click()
+  const stopped = page.getByRole("dialog", { name: /^Not finished/ })
+  await expect(stopped).toBeVisible()
+  await expect(stopped).toContainText(
+    `Couldn't restart ${new Intl.ListFormat("en").format(missed)}.`,
+  )
+})

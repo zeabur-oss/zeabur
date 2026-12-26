@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from "react"
 
+import { inside, editing } from "@/components/row-selection"
 import type { Listed } from "@/api/file-pages"
 
 /** How long the letters typed to find a name belong together. */
@@ -27,11 +28,6 @@ export interface Keys {
   onBack?: () => void
   onForward?: () => void
 }
-
-const elsewhere = "input, textarea, [contenteditable=true], [role=dialog], [role=menu]"
-
-const inside = (target: EventTarget, places: string) =>
-  target instanceof Element && target.closest(places) !== null
 
 const withCommand = (keys: Keys): Record<string, (() => void) | undefined> => ({
   a: keys.onAll,
@@ -104,7 +100,7 @@ export function useKeys(keys: Keys) {
   }
 
   return (event: KeyboardEvent) => {
-    if (event.nativeEvent.isComposing || inside(event.target, elsewhere)) return
+    if (event.nativeEvent.isComposing || editing(event.target)) return
     const run = (action: (() => void) | undefined) => {
       if (!action) return
       event.preventDefault()

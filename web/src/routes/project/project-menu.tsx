@@ -9,7 +9,8 @@ import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { refusedAmong } from "@/components/refused"
 import { useT } from "@/i18n"
-import { restartAll, restartable } from "@/routes/project/restart"
+import { restartable } from "@/model/service-actions"
+import { restartAll } from "@/components/plan/restart"
 import type { Project } from "@/model/service"
 import { refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import { Activity, Domains, hasDomains } from "@/routes/project/side"
@@ -33,7 +34,7 @@ export function ProjectMenu({
   const events = useProjectEvents(project)
   const routes = refusedAmong(unreadable, refusedPlaces.routes)
   // With the workloads of databases, which restart too.
-  const services = useQuery(projectQuery(project)).data?.services.filter(restartable) ?? []
+  const services = useQuery(projectQuery(project)).data?.services ?? []
   const planner = usePlanner(project)
   const gate = useGates(project)("changeServices")
   const parts: { part: Part; title: string; body: () => ReactNode }[] = [
@@ -69,7 +70,7 @@ export function ProjectMenu({
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent align="end">
-          {services.length > 0 ? (
+          {services.some(restartable) ? (
             <GatedMenuItem gate={gate} onClick={() => planner.plan(restartAll(t, services))}>
               {t("projectSettings.restartAll")}
             </GatedMenuItem>

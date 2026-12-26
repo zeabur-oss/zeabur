@@ -1,4 +1,14 @@
-import { Fragment, useRef, type ComponentType, type SVGProps } from "react"
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent,
+  type TouchEvent,
+  type MouseEvent,
+  type ComponentType,
+  type SVGProps,
+} from "react"
 import { createPortal } from "react-dom"
 
 import {
@@ -9,24 +19,10 @@ import {
   MenuTrigger,
 } from "@zeabur-oss/design-system/components/menu"
 
-const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
-const cmd = mac ? "⌘" : "Ctrl+"
-
-/** As the keys show them. */
-export const keys = {
-  open: "↵",
-  cut: `${cmd}X`,
-  copy: `${cmd}C`,
-  paste: `${cmd}V`,
-  all: `${cmd}A`,
-  undo: `${cmd}Z`,
-  rename: "F2",
-  delete: mac ? "⌘⌫" : "Delete",
-}
-
 export interface Item {
   icon: ComponentType<SVGProps<SVGSVGElement>>
   label: string
+  reason?: string
   keys?: string
   destructive?: boolean
   /** It opens a field that takes the keyboard. */
@@ -44,7 +40,9 @@ export function Items({ groups, onChoose }: { groups: Item[][]; onChoose?: (item
         {group.map((item) => (
           <MenuItem
             key={item.label}
+            disabled={!!item.reason}
             aria-label={item.label}
+            aria-description={item.reason}
             onClick={() => {
               onChoose?.(item)
               item.run()
@@ -54,7 +52,12 @@ export function Items({ groups, onChoose }: { groups: Item[][]; onChoose?: (item
               aria-hidden="true"
               className={item.destructive ? "text-fail-strong" : undefined}
             />
-            <span className={item.destructive ? "text-fail-strong" : undefined}>{item.label}</span>
+            <span className={item.destructive ? "text-fail-strong" : undefined}>
+              {item.label}
+              {item.reason ? (
+                <span className="block max-w-56 type-meta whitespace-normal">{item.reason}</span>
+              ) : null}
+            </span>
             {item.keys ? (
               <span
                 aria-hidden="true"
@@ -120,4 +123,55 @@ export function PointMenu({
     </Menu>,
     document.body,
   )
+}
+export interface Point {
+  x: number
+  y: number
+}
+
+const LONG_PRESS = 500
+/** How many pixels a finger held still may drift. */
+const DRIFT = 10
+
+/** A finger held still on a row opens its menu, where the browser sends no `contextmenu`. */
+export function useLongPress(open: (point: Point) => void) {
+  const [press] = useState<{
+    timer?: ReturnType<typeof setTimeout>
+    from: Point
+    opened: boolean
+  }>(() => ({ from: { x: 0, y: 0 }, opened: false }))
+  const stop = () => clearTimeout(press.timer)
+  useEffect(() => () => clearTimeout(press.timer), [press])
+  return {
+    /** The click that ends a long press is not a tap. */
+    ended: () => press.opened,
+    handlers: {
+      onPointerDown: (event: PointerEvent) => {
+        press.opened = false
+        if (event.pointerType !== "touch") return
+        const point = { x: event.clientX, y: event.clientY }
+        press.from = point
+        press.timer = setTimeout(() => {
+          press.opened = true
+          open(point)
+        }, LONG_PRESS)
+      },
+      onPointerMove: (event: PointerEvent) => {
+        const { x, y } = press.from
+        if (Math.hypot(event.clientX - x, event.clientY - y) > DRIFT) stop()
+      },
+      onPointerUp: stop,
+      onPointerCancel: stop,
+      // The mouse events made up for the lifted finger would be a press outside the menu.
+      onTouchEnd: (event: TouchEvent) => {
+        if (press.opened) event.preventDefault()
+      },
+    },
+  }
+}
+
+export function contextPoint(event: MouseEvent) {
+  event.preventDefault()
+  event.stopPropagation()
+  return { x: event.clientX, y: event.clientY }
 }
