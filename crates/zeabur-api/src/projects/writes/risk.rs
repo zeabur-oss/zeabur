@@ -172,7 +172,6 @@ fn highest(weights: &[Weight]) -> Risk {
     Risk { level, reasons }
 }
 
-#[expect(clippy::too_many_lines, reason = "one arm per change kind")]
 fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
     match change {
         Change::Restart { workload } => {
