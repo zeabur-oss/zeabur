@@ -24,6 +24,7 @@ use zeabur_plan::{Change, PlanRequest, ResourceRef, ServedKind};
 
 use crate::cluster::modules;
 use crate::error::ApiError;
+use crate::projects::database_changes::unread;
 
 /// `request` with the autoscaler changes of the services it creates and deletes; `request`
 /// itself when it has none.
@@ -150,7 +151,8 @@ async fn deleted(
 
 /// A `delete` of each object of `read` that Zeabur made for one of `workloads`; `target` tells
 /// which one it is for. Nothing when the cluster does not serve the kind or the person may not
-/// list or delete it.
+/// list or delete it. One with the label of a workload that does not read fails the plan, which
+/// would leave it behind.
 async fn made_for<T: kube::Resource + DeserializeOwned>(
     cluster: &dyn Cluster,
     project: &str,
@@ -175,15 +177,20 @@ async fn made_for<T: kube::Resource + DeserializeOwned>(
         version: read.version.to_owned(),
         resource: read.resource.to_owned(),
     };
-    Ok(objects
+    let made = objects
+        .iter()
+        .filter(|object| workloads.iter().any(|w| is_ours(&object.metadata, w)))
+        .map(zeabur_modules::try_parsed::<T>)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| unread(e.status()))?;
+    Ok(made
         .iter()
         .filter(|object| {
-            let parsed = zeabur_modules::try_parsed::<T>(object).ok();
-            parsed.as_ref().and_then(&target).is_some_and(|workload| {
-                workloads.contains(&workload) && is_ours(&object.metadata, &workload)
+            target(object).is_some_and(|workload| {
+                workloads.contains(&workload) && is_ours(object.meta(), &workload)
             })
         })
-        .filter_map(|object| object.metadata.name.clone())
+        .filter_map(|object| object.meta().name.clone())
         .map(|name| Change::Delete {
             resource: resource.clone(),
             name,
