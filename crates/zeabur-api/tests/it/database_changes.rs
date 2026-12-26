@@ -480,6 +480,108 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn moving_mariadb_pauses_before_creating_and_reuses_the_old_schedule() {
+        let path = "databases/mariadb/maria/backups/plan";
+        let first = "maria-scheduled";
+        let setup = planned(&cluster(), path, &backups()).await;
+        let mut old = write_to(&setup, "Backup", first)["body"].clone();
+        old["metadata"]["namespace"] = json!("shop");
+
+        let with = |objects: &[Value]| {
+            let mut all = databases();
+            all.extend(objects.iter().cloned().map(object));
+            cluster_with(all)
+        };
+        let mut target = backups();
+        target["bucket"] = json!("second");
+        let moved = planned(&with(std::slice::from_ref(&old)), path, &target).await;
+        assert_eq!(
+            patched(&moved, "Backup", first),
+            BTreeMap::from([("/spec/schedule/suspend".to_owned(), json!(true))])
+        );
+        let schedules = |plan: &Value| -> Vec<String> {
+            writes(plan)
+                .iter()
+                .filter(|o| o["target"]["kind"] == "Backup")
+                .map(|o| o["target"]["name"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let names = schedules(&moved);
+        assert_eq!(names[0], first);
+        let second = &names[1];
+        assert!(second.starts_with("maria-") && second.len() == "maria-12345678".len());
+        let mut new = write_to(&moved, "Backup", second)["body"].clone();
+        assert_eq!(new["metadata"]["labels"]["zeabur.com/database"], "maria");
+        assert_eq!(new["spec"]["storage"]["s3"]["bucket"], "second");
+        assert_eq!(
+            new["spec"]["storage"]["s3"]["secretAccessKeySecretKeyRef"]["name"],
+            "maria-backups-s3"
+        );
+        old["spec"]["schedule"]["suspend"] = json!(true);
+        target["keepDays"] = json!(10);
+        target["time"]["minute"] = json!(60);
+        let stopped = planned(&with(std::slice::from_ref(&old)), path, &target).await;
+        assert_eq!(schedules(&stopped), std::slice::from_ref(second));
+        new["metadata"]["namespace"] = json!("shop");
+        new["spec"]["schedule"]["suspend"] = json!(false);
+
+        let db = with(&[old, new]);
+        let changed = planned(&db, path, &target).await;
+        assert_eq!(schedules(&changed), std::slice::from_ref(second));
+        assert_eq!(
+            patched(&changed, "Backup", second),
+            BTreeMap::from([
+                ("/spec/maxRetention".to_owned(), json!("240h")),
+                ("/spec/schedule/cron".to_owned(), json!("0 1 * * *"))
+            ])
+        );
+        let now = planned(&db, "databases/mariadb/maria/backups/now/plan", NONE).await;
+        assert_eq!(
+            writes(&now)[0]["write"]["body"]["spec"]["storage"]["s3"]["bucket"],
+            "second"
+        );
+        let stop = planned(&db, "databases/mariadb/maria/backups/stop/plan", NONE).await;
+        assert_eq!(
+            patched(&stop, "Backup", second)["/spec/schedule/suspend"],
+            true
+        );
+        let back = planned(&db, path, &backups()).await;
+        assert_eq!(schedules(&back), [second.as_str(), first]);
+        assert_eq!(
+            patched(&back, "Backup", second)["/spec/schedule/suspend"],
+            true
+        );
+        assert_eq!(
+            patched(&back, "Backup", first),
+            BTreeMap::from([("/spec/schedule/suspend".to_owned(), json!(false))])
+        );
+    }
+
+    #[tokio::test]
+    async fn mongodb_waits_for_the_current_spec_and_backup_agent_before_backing_up() {
+        let path = "databases/mongodb/mongo/backups/now/plan";
+        let with = |observed: i64, pbm: &str, ready: i64| {
+            let mut objects = databases();
+            let mongo = objects
+                .iter_mut()
+                .find(|o| o.metadata.name.as_deref() == Some("mongo"))
+                .unwrap();
+            mongo.metadata.generation = Some(2);
+            mongo.data["spec"]["backup"] = json!({"enabled":true, "storages":{"backups":{
+                "type":"s3", "s3":{"bucket":"b","credentialsSecret":"mongo-backups-s3"}
+            }}});
+            mongo.data["status"] = json!({"state":"ready","observedGeneration":observed,
+                "conditions":[{"type":"PBMReady","status":pbm}],
+                "replsets":{"rs0":{"ready":ready,"size":1}}});
+            cluster_with(objects)
+        };
+        planned(&with(2, "True", 1), path, NONE).await;
+        for db in [with(1, "True", 1), with(2, "False", 1), with(2, "True", 0)] {
+            refused(&db, path, NONE, StatusCode::UNPROCESSABLE_ENTITY).await;
+        }
+    }
+
+    #[tokio::test]
     async fn mongodb_backups_are_in_the_clusters_spec() {
         let plan = planned(
             &cluster(),

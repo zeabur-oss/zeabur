@@ -18,19 +18,33 @@
 //! of the same name; without, as one Job. Each Job is one backup. A new `MariaDB` restores one
 //! with `spec.bootstrapFrom`: the closest backup at or before `targetRecoveryTime`
 //! [mdb-backup]. It names the bucket and not the scheduled `Backup`, which counts as complete
-//! only when its last run worked [mdb-complete]. The `Backup` says where backups go now. Where one
+//! when its last run ends [mdb-complete]. The active `Backup` says where backups go now. Where one
 //! went is in the arguments of its Job, `--s3-bucket` and the others [mdb-command].
 //!
+//! A failed Job also counts as complete [mdb-complete]. `reconcileRestore` deletes the
+//! `Restore` and sets `BackupRestored=True` even then [mdb-restore]. A ready copy may be empty.
+//! Keep `bootstrapFrom`: a separate `Restore` runs again if its Job is deleted, overwriting new
+//! data.
+//!
+//! In 26.10.2 the [Restore][mdb-key] and [its Job][mdb-batch] are both named `<MariaDB>-restore`.
+//! The Job has only a backoff limit [mdb-job]. Its `BackoffLimitExceeded` warning stays for about
+//! an hour. Only a later second than the database's creation counts, since names can be reused.
+//!
+//! [mdb-key]: https://github.com/mariadb-operator/mariadb-operator/blob/26.10.2/api/v1alpha1/mariadb_keys.go#L170
+//! [mdb-batch]: https://github.com/mariadb-operator/mariadb-operator/blob/26.10.2/pkg/controller/batch/controller.go#L132-L142
+//! [mdb-job]: https://github.com/mariadb-operator/mariadb-operator/blob/26.10.2/pkg/builder/batch_builder.go#L435-L439
+//! [mdb-restore]: https://github.com/mariadb-operator/mariadb-operator/blob/26.10.2/internal/controller/mariadb_controller.go#L532-L547
 //! [mdb-api]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/api_reference.md
 //! [mdb-backup]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/docs/logical_backup.md
 //! [mdb-command]: https://github.com/mariadb-operator/mariadb-operator/blob/v26.10.1/pkg/command/backup.go
-//! [mdb-complete]: https://github.com/mariadb-operator/mariadb-operator/blob/26.10.2/pkg/condition/complete.go
+//! [mdb-complete]: https://github.com/mariadb-operator/mariadb-operator/blob/26.10.2/pkg/condition/complete.go#L57-L66
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
 pub mod crd;
 pub mod writes;
 
 use k8s_openapi::api::batch::v1::Job;
+use k8s_openapi::api::events::v1::Event;
 #[expect(
     clippy::disallowed_types,
     reason = "a module reads any kind through the generic list path"
@@ -40,9 +54,11 @@ use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 
 use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
-use crate::backups::{Location, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Recorded, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
-use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
+use crate::databases::{
+    self, AppUser, Backups, Connection, Database, Engine, RestoreStage, State, Store,
+};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
 
 /// The `apiVersion` of mariadb-operator's kinds, named in a gap.
@@ -124,26 +140,15 @@ fn state(server: &MariaDB) -> State {
     }
 }
 
-/// A `Backup` of the server, read.
-struct BackupRead {
-    time_zone: Option<String>,
-    name: String,
-    max_retention: Option<String>,
-    /// The cron expression and whether it is suspended.
-    schedule: Option<(String, bool)>,
-    s3: Option<S3>,
-}
-
-impl BackupRead {
-    fn new(name: String, backup: Backup) -> Self {
-        let spec = backup.spec;
-        Self {
-            name,
-            max_retention: filled(spec.max_retention.as_ref()),
-            schedule: spec.schedule.map(|s| (s.cron, s.suspend == Some(true))),
-            time_zone: spec.time_zone,
-            s3: spec.storage.s3,
-        }
+impl Backups {
+    /// The current MariaDB storage, including the keys and CA, for a backup or restore.
+    #[must_use]
+    pub fn mariadb_s3(&self) -> Option<&S3> {
+        self.mariadb
+            .get(&self.store.as_ref()?.name)?
+            .storage
+            .s3
+            .as_ref()
     }
 }
 
@@ -161,21 +166,23 @@ fn endpoint(host: &str, tls: bool) -> String {
 }
 
 /// Where a backup Job with this command line writes.
-fn place(line: &[&str]) -> Option<Location> {
+fn place(line: &[&str]) -> Option<(Location, Option<Recorded>)> {
     let value = |option: &str| {
         let at = line.iter().position(|word| *word == option)?;
         line.get(at + 1).copied().filter(|value| !value.is_empty())
     };
-    Some(Location {
+    let location = Location {
         destination: destination(value("--s3-bucket")?, value("--s3-prefix")),
         endpoint: value("--s3-endpoint").map(|host| endpoint(host, line.contains(&"--s3-tls"))),
-    })
+    };
+    let region = value("--s3-region").map(|region| Recorded::Region(region.to_owned()));
+    Some((location, region))
 }
 
 /// The store a `Backup` writes to.
-fn store_of(backup: &BackupRead, s3: &S3) -> Store {
+fn store_of(backup: &Backup, s3: &S3) -> Store {
     Store {
-        name: backup.name.clone(),
+        name: backup.metadata.name.clone().unwrap_or_default(),
         destination: filled(Some(&s3.bucket))
             .map(|bucket| destination(&bucket, filled(s3.prefix.as_ref()).as_deref())),
         endpoint: filled(Some(&s3.endpoint)).map(|host| {
@@ -187,11 +194,12 @@ fn store_of(backup: &BackupRead, s3: &S3) -> Store {
             .as_ref()
             .and_then(|r| filled(r.name.as_ref())),
         region: filled(s3.region.as_ref()),
-        retention: backup.max_retention.clone(),
-        in_use: !backup
+        retention: filled(backup.spec.max_retention.as_ref()),
+        in_use: backup
+            .spec
             .schedule
             .as_ref()
-            .is_some_and(|(_, suspended)| *suspended),
+            .is_none_or(|schedule| schedule.suspend != Some(true)),
     }
 }
 
@@ -201,7 +209,7 @@ fn backups_of(
     namespace: &str,
     name: &str,
     state: State,
-    backups: &[BackupRead],
+    backups: Vec<Backup>,
     owners: &[String],
     jobs: &[Job],
     errors: Vec<ApiStatus>,
@@ -211,37 +219,50 @@ fn backups_of(
         name: name.to_owned(),
         engine: Some(Engine::Mariadb),
     };
-    let mut schedules: Vec<Schedule> = backups
-        .iter()
-        .filter_map(|b| {
-            let (cron, suspended) = b.schedule.as_ref()?;
+    // A move leaves the earlier schedules paused. Their Jobs still name their original place.
+    let kept = backups.iter().max_by_key(|b| {
+        let schedule = b.spec.schedule.as_ref();
+        let meta = &b.metadata;
+        (
+            schedule.is_some(),
+            schedule.is_some_and(|s| s.suspend != Some(true)),
+            databases::last_write(meta).or_else(|| meta.creation_timestamp.as_ref().map(|t| t.0)),
+            meta.name.as_deref(),
+        )
+    });
+    let schedules = kept
+        .and_then(|b| {
+            let schedule = b.spec.schedule.as_ref()?;
             Some(Schedule {
-                name: format!("{namespace}/{}", b.name),
+                name: format!("{namespace}/{}", b.metadata.name.as_ref()?),
                 provider: MODULE.id.to_owned(),
-                cron: filled(Some(cron))?,
-                paused: *suspended,
-                time_zone: b.time_zone.clone(),
+                cron: filled(Some(&schedule.cron))?,
+                paused: schedule.suspend == Some(true),
+                time_zone: filled(b.spec.time_zone.as_ref()),
                 targets: vec![target.clone()],
-                note: None,
                 ..Schedule::default()
             })
         })
+        .into_iter()
         .collect();
-    schedules.sort_by(|a, b| a.name.cmp(&b.name));
-    let kept = backups
-        .iter()
-        .find(|b| b.schedule.is_some())
-        .or_else(|| backups.first())
-        .and_then(|b| Some((b, b.s3.as_ref()?)));
-    let store = kept.map(|(b, s3)| store_of(b, s3));
+    let store = kept.and_then(|b| Some(store_of(b, b.spec.storage.s3.as_ref()?)));
     let endpoints = backups
         .iter()
-        .filter_map(|b| Some(store_of(b, b.s3.as_ref()?).endpoint))
+        .filter_map(|b| Some(store_of(b, b.spec.storage.s3.as_ref()?).endpoint))
+        .collect();
+    let mariadb = backups
+        .into_iter()
+        .filter(|b| {
+            b.spec.schedule.is_some()
+                || store
+                    .as_ref()
+                    .is_some_and(|s| Some(&s.name) == b.metadata.name.as_ref())
+        })
+        .filter_map(|b| Some((b.metadata.name?, b.spec)))
         .collect();
     let mut runs = databases::job_runs(MODULE.id, &target, jobs, owners, place);
-    let kept_at = store.as_ref().and_then(Store::location);
     for run in &mut runs {
-        run.check_place(kept_at.as_ref());
+        run.check_place();
     }
     let stored = runs.iter().any(Run::stored);
     newest(&mut runs, 20);
@@ -251,7 +272,7 @@ fn backups_of(
             && state == State::Ready,
         endpoints,
         store,
-        mariadb_s3: kept.map(|(_, s3)| s3.clone()),
+        mariadb,
         schedules,
         runs,
         stored,
@@ -309,32 +330,18 @@ fn connection(namespace: &str, name: &str, spec: &MariaDbSpec) -> (Connection, O
     (connection, app)
 }
 
-/// One `MariaDB` as a database, with its `Backup`s and the newest twenty backup Jobs.
-///
-/// The `MariaDB` also stays as read for [`Database::object`], so an edit starts from every field
-/// the server has. A `Backup` of it that does not read is a gap of the backups, named in
-/// `Backups::errors`: what backups can do is not known, and the server still shows.
-///
-/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
-/// kind, so one that does not read is named. A backup that does not read can still say whose it is.
-///
-/// # Errors
-///
-/// When the `MariaDB` or one of its backup Jobs does not read as its kind.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
-    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+    reason = "reads the server's own backups and jobs from generic lists"
 )]
-pub fn database(
+fn read_backups(
     namespace: &str,
-    object: &DynamicObject,
+    name: &str,
+    state: State,
     backups: &[DynamicObject],
     jobs: &[DynamicObject],
-) -> Result<Database, NotReadable> {
-    let server = try_parsed::<MariaDB>(object)?;
-    let spec = &server.spec;
-    let name = object.metadata.name.clone().unwrap_or_default();
+) -> Result<Backups, NotReadable> {
     // Only this server's own backups, so another server's unreadable one does not hide this one.
     let mut readable = Vec::new();
     let mut owners = Vec::new();
@@ -343,11 +350,11 @@ pub fn database(
         b.data
             .pointer("/spec/mariaDbRef/name")
             .and_then(serde_json::Value::as_str)
-            == Some(name.as_str())
+            == Some(name)
     }) {
         let backup = object.metadata.name.clone().unwrap_or_default();
         match try_parsed::<Backup>(object) {
-            Ok(read) => readable.push(BackupRead::new(backup.clone(), read)),
+            Ok(read) => readable.push(read),
             Err(error) => errors.push(ApiStatus::invalid_field(
                 VERSION,
                 "Backup",
@@ -362,6 +369,36 @@ pub fn database(
         .iter()
         .map(try_parsed)
         .collect::<Result<Vec<Job>, _>>()?;
+    Ok(backups_of(
+        namespace, name, state, readable, &owners, &jobs, errors,
+    ))
+}
+
+/// One `MariaDB` as a database, with its `Backup`s and the newest twenty backup Jobs.
+///
+/// The `MariaDB` also stays as read for [`Database::object`], so an edit starts from every field
+/// the server has. A `Backup` of it that does not read is a gap of the backups, named in
+/// `Backups::errors`: what backups can do is not known, and the server still shows.
+///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named. A backup that does not read can still say whose it is.
+///
+/// # Errors
+///
+/// When the `MariaDB` or one of its backup Jobs does not read as its kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes an object of the generic list (`crate::Reading::Objects`) and reads it as its kind"
+)]
+pub fn database(
+    namespace: &str,
+    object: &DynamicObject,
+    backups: &[DynamicObject],
+    jobs: &[DynamicObject],
+) -> Result<Database, NotReadable> {
+    let server = try_parsed::<MariaDB>(object)?;
+    let spec = &server.spec;
+    let name = object.metadata.name.clone().unwrap_or_default();
     let members = spec.replicas.unwrap_or(1);
     let state = state(&server);
     let ready = if state == State::Ready { members } else { 0 };
@@ -417,18 +454,53 @@ pub fn database(
         resources: spec.resources.clone(),
         connection,
         app,
-        backups: backups_of(namespace, &name, state, &readable, &owners, &jobs, errors),
+        backups: read_backups(namespace, &name, state, backups, jobs)?,
         backup_abilities: None,
         shell: None,
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         per_thread_caches: None,
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(&object.metadata, state),
+        restored: databases::restored(&object.metadata, state).map(|mut copy| {
+            if copy.stage == RestoreStage::Restored {
+                copy.stage = RestoreStage::Unknown;
+            }
+            copy
+        }),
         unmanaged: false,
         errors: Vec::new(),
         name,
     })
+}
+
+/// Failures the restore Job can report.
+pub const RESTORE_FAILURES: &str = "regarding.kind=Job,reason=BackoffLimitExceeded,type=Warning";
+
+/// Only an unconfirmed MariaDB copy needs its Job's events.
+#[must_use]
+pub fn needs_restore_events(database: &Database) -> bool {
+    database.engine == Engine::Mariadb
+        && database
+            .restored
+            .as_ref()
+            .is_some_and(|copy| copy.stage == RestoreStage::Unknown)
+}
+
+/// Apply the warnings selected by [`RESTORE_FAILURES`] to an unconfirmed copy.
+pub fn check_restore(database: &mut Database, events: &[Event]) {
+    let Some(created) = database.created_at else {
+        return;
+    };
+    let job = format!("{}-restore", database.name);
+    if let Some(copy) = &mut database.restored
+        && events.iter().any(|event| {
+            event.regarding.as_ref().and_then(|r| r.name.as_ref()) == Some(&job)
+                && zeabur_kube::port::last_seen(event)
+                    .is_some_and(|at| at.as_second() > created.as_second())
+        })
+    {
+        copy.stage = RestoreStage::Failed;
+    }
 }
 
 #[cfg(test)]
@@ -520,6 +592,67 @@ mod tests {
             db.backups.runs[0].restore_from.as_deref(),
             Some("2026-10-20T03:01:00Z")
         );
+    }
+
+    #[test]
+    fn even_backup_restored_true_cannot_confirm_the_data() {
+        use crate::databases::RestoreStage;
+        let stage = |condition: Value| {
+            let server = object(serde_json::json!({
+                "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+                "metadata": {"name": "copy", "annotations": {"zeabur.com/restored-from": "maria"}},
+                "spec": {"storage": {"size": "5Gi"}},
+                "status": {"conditions": [condition, {"type":"BackupRestored","status":"True"}]}
+            }));
+            database("shop", &server, &[], &[]).restored.unwrap().stage
+        };
+        assert_eq!(
+            stage(serde_json::json!({"type":"Ready","status":"False"})),
+            RestoreStage::Restoring
+        );
+        assert_eq!(
+            stage(serde_json::json!({"type":"Stalled","status":"True"})),
+            RestoreStage::Failed
+        );
+        assert_eq!(
+            stage(serde_json::json!({"type":"Ready","status":"True"})),
+            RestoreStage::Unknown
+        );
+    }
+
+    #[test]
+    fn the_live_schedule_wins_then_the_last_paused_one_even_after_a_status_write() {
+        let server = object(serde_json::json!({
+            "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+            "metadata": {"name": "maria"}, "spec": {"storage": {"size": "5Gi"}}
+        }));
+        let schedule = |name: &str, paused: bool, time: &str| {
+            object(serde_json::json!({
+                "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "Backup",
+                "metadata": {"name": name, "managedFields": [{"time": time},
+                    {"time": "2026-10-23T00:00:00Z", "subresource":"status"}]},
+                "spec": {"mariaDbRef":{"name":"maria"}, "schedule":{"cron":"0 3 * * *","suspend":paused},
+                         "storage":{"s3":{"bucket":name,"endpoint":"s3.test"}}}
+            }))
+        };
+        for paused in [false, true] {
+            let a = schedule("maria-scheduled", true, "2026-10-21T00:00:00Z");
+            let b = schedule(
+                "maria-12345678",
+                paused,
+                if paused {
+                    "2026-10-22T00:00:00Z"
+                } else {
+                    "2026-10-20T00:00:00Z"
+                },
+            );
+            let db = database("shop", &server, &[a, b], &[]);
+            let store = db.backups.store.unwrap();
+            assert_eq!(store.name, "maria-12345678");
+            assert_eq!(store.in_use, !paused);
+            assert_eq!(db.backups.schedules.len(), 1);
+            assert_eq!(db.backups.schedules[0].paused, paused);
+        }
     }
 
     #[test]

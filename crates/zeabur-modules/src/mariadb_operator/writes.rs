@@ -4,13 +4,15 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use zeabur_model::kernel::digest::{hex, sha256};
 
 use super::crd::{
     Backup, BackupSpec, BackupStorage, Capabilities, MariaDbRef, PodMetadata, PodSecurityContext,
     S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, SqlJob, SqlJobServer,
     SqlJobSpec, Tls,
 };
-use crate::database_backups::{Names, Target};
+use crate::backups::Location;
+use crate::database_backups::{Names, Target, split_destination};
 use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
 /// The label of a catalogue template's Pods.
@@ -19,45 +21,43 @@ const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 /// The user and group of mariadb-operator's Jobs.
 const USER: i64 = 999;
 
-/// mariadb-operator's S3 storage: the endpoint without its scheme, TLS from it.
-fn storage(
-    bucket: &str,
-    prefix: &str,
-    endpoint: &str,
-    region: &str,
-    secret: &str,
-) -> BackupStorage {
+/// The host of `endpoint`, without its scheme, and TLS to it from the scheme.
+fn host(endpoint: &str) -> (String, bool) {
     let host = endpoint
         .strip_prefix("https://")
         .or_else(|| endpoint.strip_prefix("http://"))
         .unwrap_or(endpoint)
         .trim_end_matches('/');
+    (host.to_owned(), endpoint.starts_with("https://"))
+}
+
+/// mariadb-operator's S3 storage: the endpoint without its scheme, TLS from it.
+fn storage(bucket: &str, prefix: &str, endpoint: &str, region: &str, secret: &str) -> S3 {
+    let (host, tls) = host(endpoint);
     let key = |key: &str| SecretKeySelector {
         name: Some(secret.to_owned()),
         key: Some(key.to_owned()),
     };
-    BackupStorage {
-        s3: Some(S3 {
-            bucket: bucket.to_owned(),
-            prefix: Some(prefix.to_owned()),
-            endpoint: host.to_owned(),
-            region: Some(
-                if region.is_empty() {
-                    "us-east-1"
-                } else {
-                    region
-                }
-                .to_owned(),
-            ),
-            tls: Some(Tls {
-                enabled: Some(endpoint.starts_with("https://")),
-                ca_secret_key_ref: None,
-            }),
-            access_key_id_secret_key_ref: Some(key("AWS_ACCESS_KEY_ID")),
-            secret_access_key_secret_key_ref: Some(key("AWS_SECRET_ACCESS_KEY")),
-            session_token_secret_key_ref: None,
-            ssec: None,
+    S3 {
+        bucket: bucket.to_owned(),
+        prefix: Some(prefix.to_owned()),
+        endpoint: host,
+        region: Some(
+            if region.is_empty() {
+                "us-east-1"
+            } else {
+                region
+            }
+            .to_owned(),
+        ),
+        tls: Some(Tls {
+            enabled: Some(tls),
+            ca_secret_key_ref: None,
         }),
+        access_key_id_secret_key_ref: Some(key("AWS_ACCESS_KEY_ID")),
+        secret_access_key_secret_key_ref: Some(key("AWS_SECRET_ACCESS_KEY")),
+        session_token_secret_key_ref: None,
+        ssec: None,
     }
 }
 
@@ -132,27 +132,72 @@ fn backup_of(database: &str, object: &Json, name: &str, storage: BackupStorage) 
     )
 }
 
-/// The scheduled `Backup` of the database `database`, `object` as written, paused when `suspend`.
+/// Whether this schedule uses Zeabur's name and the database's keys.
 #[must_use]
-pub fn scheduled_backup(database: &str, object: &Json, target: &Target, suspend: bool) -> Backup {
+pub fn own_schedule(names: &Names, name: &str, spec: &BackupSpec) -> bool {
+    let secret = spec
+        .storage
+        .s3
+        .as_ref()
+        .and_then(|s| s.secret_access_key_secret_key_ref.as_ref())
+        .and_then(|r| r.name.as_ref());
+    spec.schedule.is_some() && names.mariadb_schedule(name) && secret == Some(&names.secret)
+}
+
+/// The immutable part of a place, independent of the keys and schedule.
+fn place(s3: &S3) -> String {
+    let tls = s3.tls.as_ref().and_then(|t| t.enabled) == Some(true);
+    let endpoint = super::endpoint(&s3.endpoint, tls);
+    let prefix = s3.prefix.as_deref().unwrap_or_default();
+    let region = s3.region.as_deref().unwrap_or("us-east-1");
+    format!("{endpoint}\0{}\0{prefix}\0{region}", s3.bucket)
+}
+
+/// Reuse a schedule at this place. A new place needs a new `Backup`: storage is immutable.
+#[must_use]
+pub fn scheduled_backup(
+    database: &str,
+    object: &Json,
+    target: &Target,
+    existing: &BTreeMap<String, BackupSpec>,
+) -> Backup {
     let names = Names::of(database);
-    let mut backup = backup_of(
-        database,
-        object,
-        &names.schedule,
-        storage(
-            target.bucket.trim(),
-            &target.folder(database),
-            target.endpoint.trim(),
-            target.region.trim(),
-            &names.secret,
-        ),
+    let storage = storage(
+        target.bucket.trim(),
+        &target.folder(database),
+        target.endpoint.trim(),
+        target.region.trim(),
+        &names.secret,
     );
-    backup.spec.time_zone = Some("Etc/UTC".into());
-    backup.spec.schedule = Some(Schedule {
-        cron: target.time.cron(false),
-        suspend: suspend.then_some(true),
+    let wanted = place(&storage);
+    let here = existing.iter().find(|(name, spec)| {
+        own_schedule(&names, name, spec)
+            && spec
+                .storage
+                .s3
+                .as_ref()
+                .is_some_and(|s3| place(s3) == wanted)
     });
+    let mut backup = if let Some((name, spec)) = here {
+        Backup::new(name, spec.clone())
+    } else {
+        let name = if existing.values().any(|s| s.schedule.is_some()) {
+            let suffix = hex(&sha256(wanted.as_bytes())[..4]);
+            format!("{database}-{suffix}")
+        } else {
+            names.schedule
+        };
+        backup_of(database, object, &name, BackupStorage { s3: Some(storage) })
+    };
+    let schedule = backup.spec.schedule.get_or_insert_with(|| Schedule {
+        cron: String::new(),
+        suspend: None,
+    });
+    schedule.cron = target.time.cron(false);
+    if schedule.suspend == Some(true) {
+        schedule.suspend = Some(false);
+    }
+    backup.spec.time_zone = Some("Etc/UTC".into());
     backup.spec.max_retention = Some(format!("{}h", u64::from(target.keep_days) * 24));
     backup
 }
@@ -230,6 +275,26 @@ pub struct ReplicationEdit {
 struct BootstrapFrom {
     s3: Option<S3>,
     target_recovery_time: String,
+}
+
+/// The bucket of a backup at `place`, with the keys and the CA of `now`, the bucket the server's
+/// backups go to. Its `region` is the one the backup was made
+/// with.
+#[must_use]
+pub fn at_place(now: S3, place: &Location, region: Option<String>) -> S3 {
+    let (bucket, prefix) = split_destination(Some(&place.destination));
+    let (endpoint, tls) = host(place.endpoint.as_deref().unwrap_or_default());
+    S3 {
+        bucket,
+        prefix: (!prefix.is_empty()).then_some(prefix),
+        endpoint,
+        region,
+        tls: Some(Tls {
+            enabled: Some(tls),
+            ca_secret_key_ref: now.tls.and_then(|t| t.ca_secret_key_ref),
+        }),
+        ..now
+    }
 }
 
 /// The spec of the copy that starts from the backup in `s3` that was made at `point`.
@@ -319,9 +384,8 @@ mod tests {
         json!({"spec": {"podMetadata": {"labels": {TEMPLATE_LABEL: "wordpress"}}}})
     }
 
-    #[test]
-    fn a_scheduled_backup_keeps_its_days_and_the_template_label() {
-        let target = Target {
+    fn target() -> Target {
+        Target {
             endpoint: "http://s3.test:8333".to_owned(),
             bucket: "backups".to_owned(),
             path: String::new(),
@@ -331,9 +395,13 @@ mod tests {
             destination: None,
             time: DEFAULT_TIME,
             keep_days: 3,
-        };
-        let spec =
-            to_value(scheduled_backup("db", &object(), &target, false)).unwrap()["spec"].clone();
+        }
+    }
+
+    #[test]
+    fn a_scheduled_backup_keeps_its_days_and_the_template_label() {
+        let backup = scheduled_backup("db", &object(), &target(), &BTreeMap::new());
+        let spec = to_value(backup.spec).unwrap();
         assert_eq!(spec["schedule"], json!({"cron": "0 3 * * *"}));
         assert_eq!(spec["timeZone"], "Etc/UTC");
         assert_eq!(spec["maxRetention"], "72h");
@@ -344,6 +412,73 @@ mod tests {
             spec["podMetadata"],
             json!({"labels": {"app.kubernetes.io/component": "backup", TEMPLATE_LABEL: "wordpress"}})
         );
+    }
+
+    #[test]
+    fn a_move_keeps_the_cronjob_name_within_the_original_limit() {
+        let database = "d".repeat(42);
+        let first = scheduled_backup(&database, &object(), &target(), &BTreeMap::new());
+        let name = first.metadata.name.unwrap();
+        assert_eq!(name.len(), 52);
+        let existing = BTreeMap::from([(name.clone(), first.spec)]);
+        let moved = Target {
+            bucket: "second".to_owned(),
+            ..target()
+        };
+        let next = scheduled_backup(&database, &object(), &moved, &existing)
+            .metadata
+            .name
+            .unwrap();
+        assert_ne!(next, name);
+        assert!(next.len() <= name.len());
+        assert!(Names::of(&database).mariadb_schedule(&next));
+    }
+
+    #[test]
+    fn every_change_of_place_gets_a_distinct_schedule_but_normalized_settings_reuse_it() {
+        let first = scheduled_backup("db", &object(), &target(), &BTreeMap::new());
+        let existing = BTreeMap::from([("db-scheduled".to_owned(), first.spec)]);
+        let name = |target| {
+            scheduled_backup("db", &object(), &target, &existing)
+                .metadata
+                .name
+                .unwrap()
+        };
+        let same = Target {
+            path: "/db/".to_owned(),
+            endpoint: "http://s3.test:8333/".to_owned(),
+            region: "us-east-1".to_owned(),
+            access_key: "new".to_owned(),
+            ..target()
+        };
+        assert_eq!(name(same), "db-scheduled");
+        let mut names = std::collections::BTreeSet::new();
+        for moved in [
+            Target {
+                bucket: "second".to_owned(),
+                ..target()
+            },
+            Target {
+                path: "folder".to_owned(),
+                ..target()
+            },
+            Target {
+                region: "eu-west-1".to_owned(),
+                ..target()
+            },
+            Target {
+                endpoint: "http://other.test:8333".to_owned(),
+                ..target()
+            },
+            Target {
+                endpoint: "https://s3.test:8333".to_owned(),
+                ..target()
+            },
+        ] {
+            let next = name(moved);
+            assert!(Names::of("db").mariadb_schedule(&next));
+            assert!(names.insert(next));
+        }
     }
 
     #[test]

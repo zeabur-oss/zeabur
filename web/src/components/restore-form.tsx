@@ -40,7 +40,7 @@ interface RestoreFormProps {
   /** The database or the service whose volume it is. */
   name: string
   moments: Moment[]
-  /** Where `moments` are, said when `earlier` has some in another place. */
+  /** Where backups go now, said when some are in another place. */
   place?: string
   /** Backups that are shown and can't be chosen. */
   earlier?: MomentPlace[]
@@ -59,7 +59,7 @@ interface RestoreFormProps {
   /** What to know before the chosen backup is restored, or the time when none is chosen. */
   note?: (backup?: string, time?: Date) => string | undefined
   /** What the backups are read with, when that isn't how the service is backed up now. */
-  source?: ReactNode
+  source?: (backup?: Moment) => ReactNode
   /** What happens, in order, for the time in words. */
   steps: (when: string, into: Form["into"], name: string) => string[]
   /** What the restored data will not have. */
@@ -115,7 +115,9 @@ export function RestoreForm(props: RestoreFormProps) {
           earlier={props.earlier}
           range={range}
         />
-        {props.source}
+        {props.source?.(
+          form.mode === "backup" ? moments.find((m) => m.id === form.backup) : undefined,
+        )}
         {note ? <p className="type-body text-secondary">{note}</p> : null}
         {places ? <WhereField places={places} into={form.into} set={set} /> : null}
         {form.into === "new" ? (

@@ -20,6 +20,8 @@ use zeabur_model::{
     Citation, Fix, Gap, GapRule, Message, ObjectReference, Severity, Status, WorkloadRef,
 };
 
+use crate::merge_patch::Json;
+
 /// What a backup covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +79,15 @@ pub struct Location {
     pub endpoint: Option<String>,
 }
 
+/// How a restore reaches the place of a backup, beyond its address, as the operator recorded it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recorded {
+    /// The region in the arguments of a MariaDB backup Job.
+    Region(String),
+    /// `status.s3` of a MongoDB backup, with every setting of the storage.
+    Storage(Json),
+}
+
 /// One backup run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -103,14 +114,18 @@ pub struct Run {
     /// the time MOCO and mariadb-operator restore to. Absent when it cannot be restored yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore_from: Option<String>,
-    /// Where it is, for a backup of a database, from the object of the backup itself. When
-    /// `restoreFrom` is absent, this is not where the database keeps its backups now.
+    /// Where it is, for a backup of a database, from the object of the backup itself. A restore
+    /// reads it there. When `restoreFrom` is absent, this is not where the database keeps its
+    /// backups now, and its operator restores from that place only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
     /// It is a finished backup of a database and nothing says where it is, so it cannot be
     /// restored. Said in the database's own list.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub location_unknown: bool,
+    /// What else its place needs. Not sent.
+    #[serde(skip)]
+    pub recorded: Option<Recorded>,
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectReference>,
@@ -137,18 +152,26 @@ impl Run {
         self.started_at
     }
 
-    /// Takes the restore away from a finished backup that is not known to be at `kept_at`, where
-    /// its database keeps its backups now: a restore reads that place only.
+    /// Takes the restore away from a finished backup that does not say where it is.
+    pub(crate) fn check_place(&mut self) {
+        self.location_unknown = self.outcome == Outcome::Succeeded && self.location.is_none();
+        if self.location_unknown {
+            self.restore_from = None;
+        }
+    }
+
+    /// [`Self::check_place`] for an operator that restores only from `kept_at`, where the database
+    /// keeps its backups now: a backup elsewhere has no restore.
     ///
     /// Without `kept_at` a known place stands: there is nothing to compare it with.
-    pub(crate) fn check_place(&mut self, kept_at: Option<&Location>) {
-        self.location_unknown = self.outcome == Outcome::Succeeded && self.location.is_none();
+    pub(crate) fn check_kept_at(&mut self, kept_at: Option<&Location>) {
+        self.check_place();
         let elsewhere = self
             .location
             .as_ref()
             .zip(kept_at)
             .is_some_and(|(place, kept_at)| place != kept_at);
-        if self.location_unknown || elsewhere {
+        if elsewhere {
             self.restore_from = None;
         }
     }
@@ -656,6 +679,7 @@ mod tests {
             restore_from: None,
             location: None,
             location_unknown: false,
+            recorded: None,
             object: None,
             error: unreadable.then(|| bad(name)),
         };
@@ -692,6 +716,7 @@ mod tests {
             restore_from: None,
             location: None,
             location_unknown: false,
+            recorded: None,
             object: None,
             error: None,
         }

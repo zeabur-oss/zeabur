@@ -4422,6 +4422,7 @@ export const zhTW: Messages = {
   "dbBackups.logFailedSince": (at) => `從 ${at} 起，資料庫的變更沒有送到存放位置`,
   "dbBackups.logFailed": "資料庫的變更沒有送到存放位置",
   "dbBackups.runUnread": "無法讀取這筆備份，無法確認是否成功。",
+  "dbBackups.earlier": "這個備份在之前的存放位置。",
   "dbBackups.elsewhere": "這個備份在之前的存放位置。把存放位置改回去，就能還原。",
   "dbBackups.placeUnknown": "沒有存放位置的紀錄，無法還原這個備份。",
   "dbBackups.placeUntilNext": "之後改過備份設定，要等下一次備份完成，才能確認這個備份能否還原。",
@@ -4460,6 +4461,8 @@ export const zhTW: Messages = {
   "restore.originalKept": (name) => `原本的資料仍然保留在 ${name}，確認無誤後可以刪除`,
   "restore.stillOriginal": (services) => `${services} 仍在使用原本的資料`,
   "restore.db.create": (name, when) => `建立 ${name}，資料停在${latinStart(when)}${when}`,
+  "restore.db.earlierKeys": (name) =>
+    `這個備份在之前的存放位置，會用目前的金鑰讀取。金鑰沒有權限時還原會失敗，${name} 不受影響。`,
   "restore.db.unchanged": (name) => `${name} 照常運作，還原不會動到裡面的資料`,
   "restore.db.check": "檢查資料後，再由你決定要不要切換",
   "restore.db.missing": "這個時間之後寫入的資料不會在新資料庫裡，新資料庫的備份也要另外開啟。",
@@ -4479,8 +4482,11 @@ export const zhTW: Messages = {
   "restore.volume.inUseByOther": (name) => `${name} 正在使用這個磁碟，等它不再使用後就能還原。`,
   "restore.volume.useUnread": "無法確認這個磁碟是否還在使用，所以現在不能還原到這裡。",
   "restore.volume.startAfter": (service) => `${service} 已停止，還原完成後再重新啟動`,
+  "restore.db.mariaFailed": (name) =>
+    `還原試了幾次都沒有成功。${name} 沒有變動。請檢查備份位置的存取金鑰，再還原到新的資料庫。`,
   "restore.db.unknown": (name) => `無法確認 ${name} 裡有還原的資料`,
-  "restore.db.unknownHint": "裡面可能是空的，使用前先檢查資料。",
+  "restore.db.unknownHint":
+    "新資料庫可能是空的。請開啟新資料庫，確認資料表和最近幾筆資料都在。確認之前，請保留原本的資料庫。",
   "restore.volume.clear": (when) =>
     `清空目前的磁碟，還原${latinStart(when)}${when}${latinEnd(when)}的檔案。`,
   "restore.volume.create": (name, when) => `建立 ${name}，檔案停在${latinStart(when)}${when}`,
@@ -4655,7 +4661,9 @@ export const zhTW: Messages = {
   "db.backup.saidNewKeys": (secret) => `取代機密變數 ${secret} 中的存取金鑰。`,
   "db.backup.saidCopyKeys": (secret, destination) =>
     `機密變數 ${secret} 會改存 ${destination} 的存取金鑰。`,
-  "db.backup.moved": (where) => `之前的備份會留在 ${where}。要從那些備份還原，需要用舊的設定。`,
+  "db.backup.moved": (where) => `之前的備份會留在 ${where}。`,
+  "db.backup.movedKeys": "只要目前的金鑰讀得到這些備份，就能直接還原，不必改回原來的設定。",
+  "db.backup.movedCleanup": "MariaDB 會停止清理那裡的舊備份，等你換回原來的位置才會繼續清理。",
   "db.backup.movedList":
     "大約半小時內，之前的備份會從清單消失。要從那些備份還原，先改回舊的存放位置並備份一次，再選擇時間點。",
   "db.backup.movedPitr":
@@ -4678,6 +4686,7 @@ export const zhTW: Messages = {
     `新資料庫會有自己的機密變數 ${into}，內容複製自 ${from}。刪除原資料庫後，新資料庫仍能使用這份機密變數。`,
   "db.restored.incomplete": "這個資料庫可能是空的，或資料不完整，請先不要把服務指向這裡。",
   "db.restored.check": (name) => `確認你的應用程式使用 ${name} 時運作正常。`,
+  "db.restored.removeChecked": (name) => `確認資料無誤後，如果不再需要 ${name}，就可以刪除。`,
   "db.restored.remove": (name) => `不再需要 ${name} 時，把它刪除。`,
   "db.restored.open": (name) => `開啟 ${name}`,
   "db.restored.from": (name, time) => `從 ${name} ${time}的備份還原`,
