@@ -51,7 +51,7 @@ use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Status};
 
 use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
-use crate::backups::{Location, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
@@ -245,7 +245,7 @@ fn destination(bucket: &str, namespace: &str, name: &str) -> String {
 }
 
 /// Where a backup Job with this command line writes.
-fn place(line: &[&str]) -> Option<Location> {
+fn place(line: &[&str]) -> Option<(Location, Option<Recorded>)> {
     let words: Vec<&str> = line
         .iter()
         .copied()
@@ -254,13 +254,14 @@ fn place(line: &[&str]) -> Option<Location> {
     let &["backup", bucket, namespace, name] = words.as_slice() else {
         return None;
     };
-    Some(Location {
+    let location = Location {
         destination: destination(bucket, namespace, name),
         endpoint: line
             .iter()
             .find_map(|word| word.strip_prefix("--endpoint="))
             .map(str::to_owned),
-    })
+    };
+    Some((location, None))
 }
 
 /// The backups of the cluster `name`: the policy it names (or one Zeabur made for it), the last
@@ -336,9 +337,8 @@ fn backups_of(
     ) {
         run.restore_from = Some(time.clone());
     }
-    let kept_at = store.location();
     for run in &mut runs {
-        run.check_place(kept_at.as_ref());
+        run.check_place();
     }
     Backups {
         ready: errors.is_empty() && store.in_use && state == State::Ready,

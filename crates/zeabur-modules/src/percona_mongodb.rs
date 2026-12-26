@@ -45,7 +45,7 @@ use self::crd::{
     PerconaServerMongoDB, PerconaServerMongoDBBackup, PerconaServerMongoDBRestore, S3, Storage,
     User,
 };
-use crate::backups::{Location, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, Backups, Connection, Database, Engine, PerThreadCaches, RestoreFailure,
@@ -169,6 +169,7 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
         restore_from: None,
         location: None,
         location_unknown: false,
+        recorded: None,
         object: None,
     };
     match try_parsed::<PerconaServerMongoDBBackup>(object) {
@@ -186,6 +187,12 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
                     endpoint: filled(s3.endpoint_url.as_ref()),
                 })
             });
+            // As written, so a restore has every setting of the storage.
+            run.recorded = object
+                .data
+                .pointer("/status/s3")
+                .cloned()
+                .map(Recorded::Storage);
             run.restore_from = (run.outcome == Outcome::Succeeded)
                 .then(|| filled(status.destination.as_ref()))
                 .flatten();
@@ -251,9 +258,8 @@ fn backups_of(
         .iter()
         .filter_map(|b| run(b, name, &target))
         .collect();
-    let kept_at = store.as_ref().and_then(Store::location);
     for run in &mut runs {
-        run.check_place(kept_at.as_ref());
+        run.check_place();
     }
     let stored = runs.iter().any(Run::stored);
     let unreadable = runs.iter().any(|r| r.error.is_some());

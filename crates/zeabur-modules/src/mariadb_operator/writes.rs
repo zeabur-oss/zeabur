@@ -10,7 +10,8 @@ use super::crd::{
     S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, SqlJob, SqlJobServer,
     SqlJobSpec, Tls,
 };
-use crate::database_backups::{Names, Target};
+use crate::backups::Location;
+use crate::database_backups::{Names, Target, split_destination};
 use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
 /// The label of a catalogue template's Pods.
@@ -18,6 +19,16 @@ const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 
 /// The user and group of mariadb-operator's Jobs.
 const USER: i64 = 999;
+
+/// The host of `endpoint`, without its scheme, and TLS to it from the scheme.
+fn host(endpoint: &str) -> (String, bool) {
+    let host = endpoint
+        .strip_prefix("https://")
+        .or_else(|| endpoint.strip_prefix("http://"))
+        .unwrap_or(endpoint)
+        .trim_end_matches('/');
+    (host.to_owned(), endpoint.starts_with("https://"))
+}
 
 /// mariadb-operator's S3 storage: the endpoint without its scheme, TLS from it.
 fn storage(
@@ -27,11 +38,7 @@ fn storage(
     region: &str,
     secret: &str,
 ) -> BackupStorage {
-    let host = endpoint
-        .strip_prefix("https://")
-        .or_else(|| endpoint.strip_prefix("http://"))
-        .unwrap_or(endpoint)
-        .trim_end_matches('/');
+    let (host, tls) = host(endpoint);
     let key = |key: &str| SecretKeySelector {
         name: Some(secret.to_owned()),
         key: Some(key.to_owned()),
@@ -40,7 +47,7 @@ fn storage(
         s3: Some(S3 {
             bucket: bucket.to_owned(),
             prefix: Some(prefix.to_owned()),
-            endpoint: host.to_owned(),
+            endpoint: host,
             region: Some(
                 if region.is_empty() {
                     "us-east-1"
@@ -50,7 +57,7 @@ fn storage(
                 .to_owned(),
             ),
             tls: Some(Tls {
-                enabled: Some(endpoint.starts_with("https://")),
+                enabled: Some(tls),
                 ca_secret_key_ref: None,
             }),
             access_key_id_secret_key_ref: Some(key("AWS_ACCESS_KEY_ID")),
@@ -228,6 +235,26 @@ pub struct ReplicationEdit {
 struct BootstrapFrom {
     s3: Option<S3>,
     target_recovery_time: String,
+}
+
+/// The bucket of a backup at `place`, with the keys and the CA of `now`, the bucket the server's
+/// backups go to. Its `region` is the one the backup was made
+/// with.
+#[must_use]
+pub fn at_place(now: S3, place: &Location, region: Option<String>) -> S3 {
+    let (bucket, prefix) = split_destination(Some(&place.destination));
+    let (endpoint, tls) = host(place.endpoint.as_deref().unwrap_or_default());
+    S3 {
+        bucket,
+        prefix: (!prefix.is_empty()).then_some(prefix),
+        endpoint,
+        region,
+        tls: Some(Tls {
+            enabled: Some(tls),
+            ca_secret_key_ref: now.tls.and_then(|t| t.ca_secret_key_ref),
+        }),
+        ..now
+    }
 }
 
 /// The spec of the copy that starts from the backup in `s3` that was made at `point`.

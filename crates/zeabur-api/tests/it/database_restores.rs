@@ -423,7 +423,8 @@ mod tests {
                  "status": {"state": "ready", "destination": "s3://b/mongo/2026",
                             "storageName": "backups", "type": "logical",
                             "s3": {"bucket": "b", "prefix": "mongo", "credentialsSecret": "mongo-backups-s3",
-                                   "insecureSkipTLSVerify": true},
+                                   "insecureSkipTLSVerify": true,
+                                   "serverSideEncryption": {"sseCustomerAlgorithm": "AES256"}},
                             "start": "2026-10-22T03:01:00Z", "completed": "2026-10-22T03:02:00Z"}}
             ]),
             &[("mongo-users", USERS)],
@@ -760,7 +761,7 @@ mod tests {
                               "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}}}}},
                 job("maria-scheduled-1", ("CronJob", "maria-scheduled"),
                     &["backup", "--path", "/backup", "--max-retention", "168h0m0s", "--s3",
-                      "--s3-bucket", "b", "--s3-endpoint", "s3.test", "--s3-tls",
+                      "--s3-bucket", "b", "--s3-endpoint", "s3.test", "--s3-region", "us-east-1", "--s3-tls",
                       "--s3-ca-cert-path", "/etc/pki/ca.crt", "--s3-prefix", "maria"])
             ]),
             &[
@@ -781,7 +782,7 @@ mod tests {
         let copy = &of_kind(&bodies, "MariaDB")["spec"];
         assert_eq!(
             copy["bootstrapFrom"],
-            json!({"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test",
+            json!({"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test", "region": "us-east-1",
                           "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
                           "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}},
                    "targetRecoveryTime": "2026-10-22T03:01:00Z"})
@@ -833,13 +834,14 @@ mod tests {
         assert!(bodies.iter().all(|b| b["kind"] != "ServiceAccount"));
     }
 
-    /// The place comes from the object of the backup itself, so a change of the bucket leaves the
-    /// earlier backups where they are.
+    /// The place comes from the object of the backup itself, so after a change of the bucket the
+    /// copy still reads an earlier backup where it is, with the keys the database has now.
     #[tokio::test]
-    async fn a_backup_is_restored_only_when_it_is_where_the_database_keeps_its_backups() {
+    async fn a_backup_is_restored_from_the_place_it_records() {
         type Change = fn(&mut DynamicObject);
         /// The cluster, the database, its backup and where that is; then the settings changed to
-        /// another place, and the place taken out of the backup's object.
+        /// another place, the place taken out of the backup's object, and what the copy reads: a
+        /// kind, a field of it and its value.
         type Case = (
             fn() -> MemoryCluster,
             &'static str,
@@ -847,6 +849,7 @@ mod tests {
             Value,
             Change,
             Change,
+            (&'static str, &'static str, Value),
         );
         let cases: [Case; 3] = [
             (
@@ -856,7 +859,8 @@ mod tests {
                 json!({"destination": "s3://b/mongo"}),
                 |o| {
                     if let Some(s3) = o.data.pointer_mut("/spec/backup/storages/backups/s3") {
-                        s3["bucket"] = json!("new");
+                        *s3 = json!({"bucket": "new", "region": "eu-west-1",
+                                     "endpointUrl": "https://new.test", "credentialsSecret": "keys-now"});
                     }
                 },
                 |o| {
@@ -864,6 +868,14 @@ mod tests {
                         status.remove("s3");
                     }
                 },
+                (
+                    "PerconaServerMongoDBRestore",
+                    "/spec/backupSource",
+                    json!({"type": "logical", "destination": "s3://b/mongo/2026",
+                           "s3": {"bucket": "b", "prefix": "mongo", "credentialsSecret": "keys-now",
+                                  "insecureSkipTLSVerify": true,
+                                  "serverSideEncryption": {"sseCustomerAlgorithm": "AES256"}}}),
+                ),
             ),
             (
                 mysql,
@@ -872,7 +884,7 @@ mod tests {
                 json!({"destination": "s3://b/moco/shop/mysql", "endpoint": "https://s3.test"}),
                 |o| {
                     if let Some(bucket) = o.data.pointer_mut("/spec/jobConfig/bucketConfig") {
-                        bucket["bucketName"] = json!("new");
+                        *bucket = json!({"bucketName": "new", "endpointURL": "https://new.test"});
                     }
                 },
                 |o| {
@@ -881,6 +893,11 @@ mod tests {
                         container["args"] = json!([]);
                     }
                 },
+                (
+                    "MySQLCluster",
+                    "/spec/restore/jobConfig/bucketConfig",
+                    json!({"bucketName": "b", "endpointURL": "https://s3.test", "usePathStyle": true}),
+                ),
             ),
             (
                 || mariadb("mine"),
@@ -889,7 +906,11 @@ mod tests {
                 json!({"destination": "s3://b/maria", "endpoint": "https://s3.test"}),
                 |o| {
                     if let Some(s3) = o.data.pointer_mut("/spec/storage/s3") {
+                        s3["bucket"] = json!("new");
                         s3["prefix"] = json!("new");
+                        s3["endpoint"] = json!("new.test");
+                        s3["region"] = json!("eu-west-1");
+                        s3["tls"]["enabled"] = json!(false);
                     }
                 },
                 |o| {
@@ -898,9 +919,16 @@ mod tests {
                         container["args"] = json!([]);
                     }
                 },
+                (
+                    "MariaDB",
+                    "/spec/bootstrapFrom/s3",
+                    json!({"bucket": "b", "prefix": "maria", "endpoint": "s3.test", "region": "us-east-1",
+                           "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+                           "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}}),
+                ),
             ),
         ];
-        for (cluster, database, name, place, moved, unrecorded) in cases {
+        for (cluster, database, name, place, moved, unrecorded, reads) in cases {
             let here = cluster();
             let (_, run) = listed(&here, name).await;
             assert_eq!(run["location"], place, "{run}");
@@ -910,16 +938,12 @@ mod tests {
             elsewhere.update(|s| s.dynamic.iter_mut().for_each(moved));
             let (found, run) = listed(&elsewhere, name).await;
             assert_eq!(run["location"], place, "{run}");
-            assert_eq!(run["restoreFrom"], Value::Null, "{run}");
+            assert!(run["restoreFrom"].is_string(), "{run}");
             let standing = &found["backups"]["standing"];
-            assert_eq!(standing["restorableTo"], Value::Null, "{standing}");
-            let (status, body) = draft(&elsewhere, database, backup(name), "copy").await;
-            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-            let destination = place["destination"].as_str().unwrap();
-            assert!(
-                body["detail"].as_str().unwrap().contains(destination),
-                "{body}"
-            );
+            assert!(standing["restorableTo"].is_string(), "{standing}");
+            let (bodies, ..) = created(&elsewhere, database, backup(name)).await;
+            let (kind, field, value) = reads;
+            assert_eq!(of_kind(&bodies, kind).pointer(field), Some(&value));
 
             let unknown = cluster();
             unknown.update(|s| s.dynamic.iter_mut().for_each(unrecorded));

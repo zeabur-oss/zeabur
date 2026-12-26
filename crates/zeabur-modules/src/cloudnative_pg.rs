@@ -677,7 +677,7 @@ pub fn database(
         {
             run.location.clone_from(&kept_at);
         }
-        run.check_place(kept_at.as_ref());
+        run.check_kept_at(kept_at.as_ref());
     }
     let server = barman
         .as_ref()
@@ -931,6 +931,7 @@ fn all_findings(
                     restore_from: None,
                     location: None,
                     location_unknown: false,
+                    recorded: None,
                     object: link,
                     error: Some(error.status()),
                 });
@@ -962,6 +963,7 @@ fn all_findings(
                 .then(|| filled(status.backup_id.as_ref()))
                 .flatten(),
             location_unknown: false,
+            recorded: None,
             location,
             object: link,
             error: None,

@@ -33,7 +33,9 @@ use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 
-use crate::backups::{Findings, Location, Outcome, Run, Schedule, Target, TargetKind, Unread};
+use crate::backups::{
+    Findings, Location, Outcome, Recorded, Run, Schedule, Target, TargetKind, Unread,
+};
 use crate::database_standing::{Abilities, Standing};
 use crate::{Module, Read};
 
@@ -961,7 +963,7 @@ pub(crate) fn job_runs(
     target: &Target,
     jobs: &[Job],
     owners: &[String],
-    place: impl Fn(&[&str]) -> Option<Location>,
+    place: impl Fn(&[&str]) -> Option<(Location, Option<Recorded>)>,
 ) -> Vec<Run> {
     jobs.iter()
         .filter(|job| {
@@ -978,6 +980,7 @@ pub(crate) fn job_runs(
             } else {
                 Outcome::Running
             };
+            let (location, recorded) = command_lines(job).find_map(|line| place(&line)).unzip();
             Run {
                 error: None,
                 name: job.metadata.name.clone().unwrap_or_default(),
@@ -992,8 +995,9 @@ pub(crate) fn job_runs(
                     .and_then(|c| c.message.clone())
                     .filter(|m| !m.is_empty()),
                 restore_from: finished.map(|t| t.to_string()),
-                location: command_lines(job).find_map(|line| place(&line)),
+                location,
                 location_unknown: false,
+                recorded: recorded.flatten(),
                 finished_at: finished,
                 object: None,
             }

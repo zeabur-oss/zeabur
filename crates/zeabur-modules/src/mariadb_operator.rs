@@ -40,7 +40,7 @@ use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 
 use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
-use crate::backups::{Location, Run, Schedule, Target, TargetKind, newest};
+use crate::backups::{Location, Recorded, Run, Schedule, Target, TargetKind, newest};
 use crate::database_standing::Standing;
 use crate::databases::{self, AppUser, Backups, Connection, Database, Engine, State, Store};
 use crate::{Module, NotReadable, Read, filled, try_parsed};
@@ -159,15 +159,17 @@ fn endpoint(host: &str, tls: bool) -> String {
 }
 
 /// Where a backup Job with this command line writes.
-fn place(line: &[&str]) -> Option<Location> {
+fn place(line: &[&str]) -> Option<(Location, Option<Recorded>)> {
     let value = |option: &str| {
         let at = line.iter().position(|word| *word == option)?;
         line.get(at + 1).copied().filter(|value| !value.is_empty())
     };
-    Some(Location {
+    let location = Location {
         destination: destination(value("--s3-bucket")?, value("--s3-prefix")),
         endpoint: value("--s3-endpoint").map(|host| endpoint(host, line.contains(&"--s3-tls"))),
-    })
+    };
+    let region = value("--s3-region").map(|region| Recorded::Region(region.to_owned()));
+    Some((location, region))
 }
 
 /// The store a `Backup` writes to.
@@ -236,9 +238,8 @@ fn backups_of(
         .filter_map(|b| Some(store_of(b, b.s3.as_ref()?).endpoint))
         .collect();
     let mut runs = databases::job_runs(MODULE.id, &target, jobs, owners, place);
-    let kept_at = store.as_ref().and_then(Store::location);
     for run in &mut runs {
-        run.check_place(kept_at.as_ref());
+        run.check_place();
     }
     let stored = runs.iter().any(Run::stored);
     newest(&mut runs, 20);
