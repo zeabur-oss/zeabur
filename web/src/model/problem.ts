@@ -59,6 +59,15 @@ export function isKind(kind: string): kind is Kind {
 /** A problem as read: its kind may be newer than this build knows. */
 type ReadProblem = Omit<Problem, "kind"> & { kind: string }
 
+function explainsInDetail({ kind, denied }: ReadProblem): boolean {
+  return detailExplains.has(kind) || (kind === "forbidden" && denied === undefined)
+}
+
+/** Whether the refusal has a headline and a fix of its own: they say what `detail` says. */
+function saysItself({ kind, summary, fixKey }: ReadProblem, headline?: string): boolean {
+  return headline !== undefined && summary.key !== `problem.summary.${kind}` && !!fixKey
+}
+
 export function problemText(t: Translate, locale: Locale, problem: ReadProblem): ProblemText {
   const kind = problem.kind
   // A problem made in this page, or a kind newer than this build.
@@ -72,12 +81,10 @@ export function problemText(t: Translate, locale: Locale, problem: ReadProblem):
       fix: (problem.fixKey ? writeSentence(t, problem.fixKey) : undefined) ?? problem.fix,
       folded: [],
     }
-  const headline =
-    writeSentence(t, problem.summary) ?? writeSentence(t, { key: `problem.summary.${kind}` })
+  const own = writeSentence(t, problem.summary)
+  const headline = own ?? writeSentence(t, { key: `problem.summary.${kind}` })
   const keyedWhy = problem.why ? writeSentence(t, problem.why) : undefined
-  const refusal = kind === "forbidden"
-  const detailShown =
-    !keyedWhy && (detailExplains.has(kind) || (refusal && problem.denied === undefined))
+  const detailShown = !keyedWhy && !saysItself(problem, own) && explainsInDetail(problem)
   // An unkeyed fix is English only: shown in English, else folded.
   const ownFix = !problem.fixKey && problem.fix !== fixes[`problem.fix.${kind}`]
   const keyedFix = problem.fixKey ? writeSentence(t, problem.fixKey) : undefined
