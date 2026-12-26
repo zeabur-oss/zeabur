@@ -487,7 +487,7 @@ mod tests {
         save(&api, &json!({"op":"remove"})).await;
         cluster
             .inspect(|s| {
-                let blog = s.objects.get("blog").unwrap();
+                let blog = &s.objects["blog"];
                 assert!(
                     blog.secrets
                         .iter()
@@ -798,7 +798,7 @@ mod tests {
         let old = active(&api).await;
         let (_, reviewed) = plan(&api, &rotation()).await;
         cluster.update(|s| {
-            s.namespaces.first_mut().unwrap().metadata.uid = Some("replacement".into())
+            s.namespaces.first_mut().unwrap().metadata.uid = Some("replacement".into());
         });
         assert_eq!(
             apply(&api, &rotation(), &reviewed).await.0,
@@ -1070,7 +1070,7 @@ mod tests {
         cluster.update(|s| {
             s.dynamic.push(serde_json::from_value(json!({
             "apiVersion":"v1","kind":"ServiceAccount","metadata":{"namespace":"blog","name":"bot"}
-        })).unwrap())
+        })).unwrap());
         });
         let body = json!({"op":"set","provider":"anthropic","model":"b","projects":["blog"]});
         assert_eq!(
@@ -1088,7 +1088,7 @@ mod tests {
                         .pointer("/spec/agent/model/auth")
                         .unwrap(),
                     &auth
-                )
+                );
             })
             .unwrap();
         assert_eq!(

@@ -517,9 +517,7 @@ fn docs_build() -> [DynamicObject; 2] {
             "creationTimestamp": "2026-10-23T08:00:00Z"},
         "spec": {"buildRef": "docs", "revision": "3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345",
             "trigger": "poll"},
-        "status": if let Some(stopped) = docs_plan_failed(agent.as_deref()) {
-            stopped
-        } else if agent.is_some() {
+        "status": docs_plan_failed(agent.as_deref()).unwrap_or_else(|| if agent.is_some() {
             json!({"phase": "Succeeded", "startTime": "2026-10-23T08:00:05Z",
                 "completionTime": "2026-10-23T08:02:41Z", "steps": docs_status_steps(),
                 "planSource": "generated", "cacheStats": {"total": 10, "cached": 3},
@@ -539,7 +537,7 @@ fn docs_build() -> [DynamicObject; 2] {
                 "message": "[4/6] RUN npm ci: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"})
         } else {
             json!({"phase": "Building", "startTime": minutes_ago(1)})
-        }
+        })
     });
     [
         serde_json::from_value(build).expect("a Build"),
