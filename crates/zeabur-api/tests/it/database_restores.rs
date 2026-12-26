@@ -282,7 +282,7 @@ mod tests {
     /// `postgresql`, whose backup `pg-1` records that it went to `destination`, or nothing.
     fn recorded(destination: Option<&str>) -> MemoryCluster {
         let cluster = postgresql(true);
-        let parameters = destination.map_or(json!({}), |to| json!({"destinationPath": to}));
+        let parameters = destination.map_or_else(|| json!({}), |to| json!({"destinationPath": to}));
         cluster.update(|s| {
             for o in &mut s.dynamic {
                 if o.metadata.name.as_deref() == Some("pg-1") {
@@ -756,7 +756,17 @@ mod tests {
     #[tokio::test]
     async fn a_backup_is_restored_only_when_it_is_where_the_database_keeps_its_backups() {
         type Change = fn(&mut DynamicObject);
-        let cases: [(fn() -> MemoryCluster, &str, &str, Value, Change, Change); 3] = [
+        /// The cluster, the database, its backup and where that is; then the settings changed to
+        /// another place, and the place taken out of the backup's object.
+        type Case = (
+            fn() -> MemoryCluster,
+            &'static str,
+            &'static str,
+            Value,
+            Change,
+            Change,
+        );
+        let cases: [Case; 3] = [
             (
                 || mongodb(&json!({})),
                 "mongodb/mongo",
