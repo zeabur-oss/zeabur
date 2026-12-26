@@ -44,9 +44,12 @@ test("an admin sees what the test project uses; a Viewer is told it needs more r
     })
     await expect(row).toBeVisible({ timeout: 30_000 })
     await row.getByRole("button", { name: `Services of ${name}` }).click()
-    await expect(
-      row.getByRole("list", { name: "Services" }).getByRole("link", { name: service }),
-    ).toBeVisible({ timeout: 30_000 })
+    const services = row.getByRole("list", { name: "Services" })
+    await expect(services.getByRole("link").first()).toBeVisible({ timeout: 30_000 })
+    // The list starts with the five services that use the most.
+    const more = row.getByRole("button", { name: /^\d+ more$/ })
+    if (await more.isVisible()) await more.click()
+    await expect(services.getByRole("link", { name: service })).toBeVisible()
   })
 
   await test.step("a Viewer of the project sees that usage needs more rights", async () => {
