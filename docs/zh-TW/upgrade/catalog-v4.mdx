@@ -8,10 +8,10 @@ Zeabur 開源版 v0.4.0 改用 Zeabur Catalog v4。有三種情況要自己動�
 | 情況 | 什麼時候做 |
 | --- | --- |
 | [Velero](#velero) 的存放位置寫在元件設定裡 | 升級 Zeabur 開源版之後、更新 Velero 之前 |
-| [SeaweedFS](#seaweedfs) 關閉了**所有專案**選項，又沒有選任何專案 | 升級 Zeabur 開源版之後、更新 SeaweedFS 之前 |
+| [SeaweedFS](#seaweedfs) 關閉了 `rbac.clusterWide`，又沒有在 `watchNamespaces` 選任何專案 | 升級 Zeabur 開源版之後、更新 SeaweedFS 之前 |
 | [自己架設 Zeabur Catalog](#自己架設的-catalog) | 和升級 Zeabur 開源版一起做 |
 
-你需要 `kubectl`、`helm` 和叢集管理員的權限，並在 `bash` 或 `zsh` 裡執行。不想用介面更新 Velero 或 SeaweedFS 的話，還需要和 Zeabur 開源版同一版的 `zeaburctl`。
+你需要 `kubectl`、`helm` 和叢集管理員的權限，並在 `bash` 或 `zsh` 裡執行。如果要直接在伺服器上執行，請先[連上叢集](steps.mdx#連上叢集)。不想用介面更新 Velero 或 SeaweedFS 的話，還需要一台連得到公開 Zeabur Catalog 的電腦，以及和 Zeabur 開源版同一版的 `zeaburctl`。
 
 同一節的指令請在同一個終端機裡依序執行，因為後面的指令會用到前面定義的內容。每一步的檢查都符合，才繼續下一步。這些指令都不會印出金鑰。
 
@@ -57,7 +57,7 @@ kubectl -n velero get backups.velero.io -o custom-columns=NAME:.metadata.name,PH
 
 `backup-key.yaml` 裡是加密所有備份的金鑰。請在叢集以外的地方也存一份，沒有這把金鑰，誰都讀不了備份。
 
-**檢查**：數字是 `44`，而且沒有任何備份的狀態是 `InProgress`。
+**檢查**：數字是 `44`，而且每份備份都已經結束，狀態是 `Completed`、`PartiallyFailed`、`Failed` 或 `FailedValidation`。
 
 - **數字不是 44**：請停下來，這不是備份需要的金鑰。
 - **有備份還沒完成**：等備份結束再繼續。
@@ -88,7 +88,15 @@ kubectl -n velero get backupstoragelocation default
 
 ### 複製金鑰
 
-這一步會把 S3 金鑰和 CA 憑證複製到備份頁使用的兩個 Secret。畫面只會顯示每個值的長度。
+先看存放位置用的是哪一組金鑰：
+
+```sh
+kubectl -n velero get backupstoragelocation default -o jsonpath='{.spec.credential.name}{"\n"}'
+```
+
+如果印出 `zeabur-backup-credentials`，表示有人在**叢集** → **備份**改過存放位置，正確的金鑰已經在那裡。這一步剩下的部分不用做；下一步只要執行定義 `validated` 和 `recheck` 的那幾行，再執行 `recheck`。
+
+不是的話，把 S3 金鑰和 CA 憑證複製到備份頁使用的兩個 Secret。畫面只會顯示每個值的長度。
 
 ```sh
 kubectl -n velero get secret velero-credentials -o jsonpath='{.data.cloud}' | base64 --decode |
@@ -120,7 +128,7 @@ done
   rm cloud
   ```
 
-- **`ca.crt` 的長度是 0**：你的儲存服務用的是公開的憑證。請執行 `kubectl -n velero delete secret zeabur-backup-ca`，並在下一步改寫成 `"caCertRef":null`。
+- **`ca.crt` 的長度是 0**：你的儲存服務不需要 CA 憑證。請執行 `kubectl -n velero delete secret zeabur-backup-ca`，並在下一步改寫成 `"caCertRef":null`。
 
 </Step>
 <Step>
@@ -143,7 +151,7 @@ recheck
 
 如果顯示 `Unavailable`，後面的訊息會寫出原因：
 
-- **`AccessDenied`、`InvalidAccessKeyId` 或 `SignatureDoesNotMatch`**：金鑰不對。請照[複製金鑰](#複製金鑰)的方法，用檔案重新建立 Secret。
+- **`AccessDenied`、`InvalidAccessKeyId` 或 `SignatureDoesNotMatch`**：金鑰不對，或是沒有使用這個 bucket 的權限。金鑰不對的話，請照[複製金鑰](#複製金鑰)的方法，用檔案重新建立 Secret。
 - **`x509`**：CA 不對。
 - **`NoSuchBucket`**：和 `location-before.yaml` 裡的儲存貯體比對。
 
@@ -175,7 +183,7 @@ EOF
 recheck
 ```
 
-儲存服務用公開的憑證時，拿掉 `caCertRef`。用 AWS S3 時，拿掉 `s3Url` 和 `s3ForcePathStyle`。如果 `location-before.yaml` 裡有 `prefix`，也要加上；如果沒有 `customerKeyEncryptionSecret`，這裡也要拿掉。
+儲存服務不需要 CA 憑證時，拿掉 `caCertRef`。用 AWS S3 時，拿掉 `s3Url` 和 `s3ForcePathStyle`。如果 `location-before.yaml` 裡有 `prefix`，也要加上；如果沒有 `customerKeyEncryptionSecret`，這裡也要拿掉。
 
 </Step>
 <Step>
@@ -190,10 +198,6 @@ kubectl apply --server-side --field-manager=zeabur -l catalog.zeabur.com/compone
 ```
 
 `kubectl apply` 只會印出一行 `helmchart.helm.cattle.io/velero serverside-applied`。
-
-<Callout type="warn">
-請保留 `-l catalog.zeabur.com/component=velero`。加上這個標籤，指令就只會套用 `HelmChart`，不會覆寫 `velero-backup-key`。少了這把金鑰，Velero 就無法讀取你的備份。
-</Callout>
 
 接著等更新完成：
 
@@ -210,14 +214,13 @@ helm get all velero -n velero --template 'useSecret={{.Release.Config.credential
 - **最後一行是 `useSecret=true`**：更新沒有執行。先確認 `kubectl apply` 有印出那一行。
 - **`kubectl apply` 回報衝突**：這個欄位是其他工具設定的。先查出是哪個工具，再決定怎麼改。
 - **狀態一直是 `failed`**：用 `kubectl -n kube-system logs job/helm-install-velero --tail=30` 看原因。
-- **金鑰被取代了**：用 `kubectl replace --force -f backup-key.yaml` 放回去，再照[保存目前的內容](#保存目前的內容)確認長度是 `44`。
 
 </Step>
 <Step>
 
 ### 做一次備份，並讀取舊的備份
 
-把 `project` 換成最舊的一份已完成備份（`Completed`）裡有的專案。這些指令會重新備份這個專案，並把最舊備份裡的 ConfigMap 還原到新的 Namespace `check-v4`。因為只還原 ConfigMap，不會多啟動一份服務，也不會動到網域。
+把 `project` 換成最舊的一份已完成備份（`Completed`）裡有的專案。這些指令會重新備份這個專案，並把最舊備份裡的 ConfigMap 還原到新的 Namespace `check-v4`。如果已經有同名的 Namespace，請在後面每個指令裡換成別的名稱。因為只還原 ConfigMap，不會多啟動一份服務，也不會動到網域。
 
 ```sh
 project=my-project
@@ -263,10 +266,11 @@ kubectl -n velero logs deployment/velero --tail=50
 先確認 Velero 已經不再使用舊的 Secret：
 
 ```sh
-kubectl -n velero get deployment velero -o yaml | grep -cE 'velero-credentials|velero-ca'
+{ kubectl -n velero get deployment velero -o yaml; kubectl -n velero get backupstoragelocations.velero.io -o yaml; } |
+  grep -cE 'velero-credentials|velero-ca'
 ```
 
-**檢查**：印出 `0`。如果是其他數字，表示更新還沒完成。請保留 Secret，回到[更新 Velero](#更新-velero)。
+**檢查**：印出 `0`。如果是其他數字，請保留 Secret。可能是更新還沒完成，要回到[更新 Velero](#更新-velero)；也可能是別的存放位置還在用。
 
 再刪除還原出來的內容和兩個舊的 Secret：
 
@@ -288,7 +292,7 @@ recheck
 
 以前要回答兩個問題，Catalog v4 只問一個：哪些專案能用 SeaweedFS。清單留空，就是所有專案。
 
-如果現在關閉了**所有專案**選項，又沒有選任何專案，SeaweedFS 只能在自己的 Namespace 裡使用。更新不會改變這一點，但更新後表單上的清單是空的，看起來會像是所有專案都能用。請在更新前先選好專案，表單才會和實際情況一致。
+如果現在關閉了 `rbac.clusterWide`，又沒有在 `watchNamespaces` 選任何專案，SeaweedFS 只能在自己的 Namespace 裡使用。更新不會改變這一點，但更新後表單上的清單是空的，看起來會像是所有專案都能用。請在更新前先選好專案，表單才會和實際情況一致。
 
 <Steps>
 <Step>
@@ -391,7 +395,7 @@ helm get all zeabur -n zeabur --template '{{.Release.Config.catalog.url}}{{"\n"}
 kubectl -n zeabur get deployment zeabur -o jsonpath='{range .spec.template.spec.containers[*].env[?(@.name=="ZEABUR_CATALOG_URL")]}{.value}{"\n"}{end}'
 ```
 
-如果第一行是以 `/v3/` 結尾的網址，請繼續。如果是 `<no value>`，或 `helm` 回報 `catalog` 是 nil，表示你沒有設定網址，升級後會自動使用正確的網址。
+如果第一行是網址，請繼續。如果是 `<no value>`，或 `helm` 回報 `catalog` 是 nil，表示你沒有設定網址，升級後會自動使用正確的網址。
 
 </Step>
 <Step>

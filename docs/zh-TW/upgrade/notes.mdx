@@ -11,33 +11,35 @@ description: 每一版不相容的變更，以及升級前要先做的事。一�
 
 請照順序做。每一步都寫了哪些叢集需要做，大多數叢集只要做其中幾步。
 
+下面的指令要用叢集管理員的權限執行。如果要直接在伺服器上執行，請先[連上叢集](steps.mdx#連上叢集)。
+
 ### 升級之前
 
-#### 讓管理員繼續只能用安全金鑰登入
+#### 讓管理員只能用安全金鑰登入
 
-只有在**叢集** → **設定**開啟過**只能使用安全金鑰**的叢集要做。這項設定換了名稱，Zeabur Identity 不再讀取舊的名稱。先檢查叢集裡還有沒有舊的設定：
+只有在**叢集** → **設定**開啟過**只能用不會同步的通行密鑰登入**的叢集要做。v0.3 附的 Zeabur Identity 不會讀取這項設定，所以管理員用任何通行密鑰，或是用密碼加上驗證器 App 的驗證碼，還是能登入。先檢查有沒有開啟過：
 
 ```sh
 kubectl -n zeabur-identity get configmap zeabur-identity-settings -o jsonpath='{.data.admin-aal3}{"\n"}' --ignore-not-found
 ```
 
-如果印出 `true`，先確認每位管理員都有安全金鑰，或是只存在單一裝置上的通行密鑰，再執行：
+如果印出 `true`，先確認每位管理員都有安全金鑰，或是只存在單一裝置上的通行密鑰。執行下面的指令之後，沒有的人就不能登入。這個指令會立刻生效，不用等到升級：
 
 ```sh
 kubectl -n zeabur-identity patch configmap zeabur-identity-settings --type merge -p '{"data":{"admin-sign-in":"device-bound-passkey","admin-aal3":null}}'
 ```
 
-沒做這一步，管理員用任何通行密鑰，或是用密碼加上驗證器 App 的驗證碼，也能登入。
+這項設定在 v0.4.0 叫做**只能使用安全金鑰**。
 
 #### 另外保存每個磁碟的備份密碼
 
-只有備份磁碟的叢集要做。磁碟的備份要用 Secret `<磁碟>-backup` 裡的 `RESTIC_PASSWORD` 才能打開。在 v0.3，停止磁碟備份後再重新設定，這個密碼會被換掉，之前的備份就打不開了。v0.4.0 會保留原本的密碼。
+只有正在備份磁碟，或以前備份過的叢集要做。每個磁碟的備份，都要用 Secret 裡的密碼 `RESTIC_PASSWORD` 才能打開。在 v0.3，停止磁碟備份後再重新設定，這個密碼會被換掉，之前的備份就打不開了。v0.4.0 會保留原本的密碼。
 
-先列出排程，以及存放密碼的 Secret：
+先列出專案和 Secret 的名稱。`<磁碟>-backup` 就是那個磁碟的 Secret：
 
 ```sh
-kubectl get schedules.k8up.io -A \
-  -o custom-columns=PROJECT:.metadata.namespace,SCHEDULE:.metadata.name,SECRET:.spec.backend.repoPasswordSecretRef.name
+kubectl get secrets -A \
+  -o go-template='{{range .items}}{{if .data}}{{if .data.RESTIC_PASSWORD}}{{.metadata.namespace}} {{.metadata.name}}{{"\n"}}{{end}}{{end}}{{end}}'
 ```
 
 再逐一印出密碼，存到叢集以外的地方，例如密碼管理工具：
@@ -46,7 +48,7 @@ kubectl get schedules.k8up.io -A \
 kubectl -n <專案> get secret <Secret 名稱> -o jsonpath='{.data.RESTIC_PASSWORD}' | base64 -d; echo
 ```
 
-#### 重新儲存 Velero 和 Zeabur Builder 的設定
+#### 移走 Velero 和 Zeabur Builder 的舊設定
 
 只有用 v0.3.5 或更早的版本，在**叢集** → **元件**安裝過 Velero 或 Zeabur Builder，之後又沒有更新過的叢集要做。這些版本存放設定的地方，v0.4.0 不再讀取。先檢查叢集裡還有沒有舊的設定：
 
@@ -55,17 +57,25 @@ kubectl -n kube-system get helmcharts.helm.cattle.io \
   -o custom-columns='NAME:.metadata.name,OLD SETTINGS:.metadata.annotations.catalog\.zeabur\.com/inputs'
 ```
 
-如果 `velero`、`zot` 或 `builder` 那一行顯示的不是 `<none>`：
+如果 `velero`、`zot` 和 `builder` 都顯示 `<none>` 或沒有列出來，就不用移，從 v0.3.5 也可以直接升級到 v0.4.0。不是的話：
 
-1. 如果目前是 v0.3.5 或更早的版本，先把 Zeabur 開源版升級到 v0.3.15。升級到這個版本時，Helm 不會更新 Zeabur Identity 的 CRD，所以執行 `helm upgrade` 之前要先套用：
+1. 如果目前是 v0.3.5 或更早的版本，先把 Zeabur 開源版升級到 v0.3.15。[留一份快照](steps.mdx#升級前)，再執行：
 
    ```sh
    helm pull oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 --untar
    kubectl apply --server-side --force-conflicts -f zeabur/charts/identity/crds/
+   helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur --version 0.3.15 \
+     --namespace zeabur --reset-then-reuse-values
+   kubectl -n zeabur rollout status deployment/zeabur
+   kubectl -n zeabur-identity rollout status deployment/zeabur-identity
    ```
 
-2. 打開**叢集** → **元件**，在 Velero 的卡片上按**管理**；如果是 `zot` 或 `builder`，就在 Zeabur Builder 的卡片上按。確認設定後按**安裝**。
-3. 再執行一次最前面的檢查指令，這個元件會顯示 `<none>`。
+   如果你自己架設 Zeabur Catalog 鏡像，先放上 `api-v3.tar.gz` 裡的檔案，並在 `helm upgrade` 加上 `--set catalog.url=https://catalog.example.internal/v3/`。
+
+   登入後，確認叢集頁面顯示 v0.3.15。
+
+2. 打開**叢集** → **元件**，找到 Velero 的卡片；如果是 `zot` 或 `builder`，就找 Zeabur Builder 的卡片。按卡片上的按鈕，可能是**套用變更**、**更新到 …** 或**管理**。按了**管理**的話，接著按**修改設定值**，再按**檢查變更**。確認設定後按**安裝**。
+3. 再執行一次檢查的指令，這個元件會顯示 `<none>`。
 
 沒做這一步，下次更新 Velero 時可能會遺失存放位置的設定，也不再備份磁碟裡的檔案。
 
@@ -73,9 +83,11 @@ kubectl -n kube-system get helmcharts.helm.cattle.io \
 
 如果你自己架設 Zeabur Catalog 鏡像，升級時要在同一個指令裡更改網址，請照[自己架設的 Catalog](catalog-v4.mdx#自己架設的-catalog)升級。其他叢集請照[升級 Zeabur 開源版](steps.mdx)升級。
 
-升級完成後，再做下面的步驟。
+兩種做法都要先留快照，最後照[升級後](steps.mdx#升級後)檢查一遍。
 
 ### 升級之後
+
+升級 Zeabur 開源版時，不會一起更新你裝過的元件，例如 Velero、SeaweedFS 和 Zeabur Builder。先做完下面和你的叢集有關的步驟，再到**叢集** → **元件**更新。
 
 #### 更新 Velero 之前，先移走存放位置的設定
 
@@ -83,29 +95,24 @@ kubectl -n kube-system get helmcharts.helm.cattle.io \
 
 #### 選擇哪些專案能用 SeaweedFS
 
-只有關閉了 SeaweedFS 的**所有專案**選項，又沒有選任何專案的叢集要做。更新之後，清單留空就代表所有專案。更新前要怎麼檢查叢集和選擇專案，見 [SeaweedFS](catalog-v4.mdx#seaweedfs)。
+只有在 SeaweedFS 的設定裡關閉了 `rbac.clusterWide`，又沒有在 `watchNamespaces` 選任何專案的叢集要做。更新之後，清單留空就代表所有專案。更新前要怎麼檢查叢集和選擇專案，見 [SeaweedFS](catalog-v4.mdx#seaweedfs)。
 
-#### 把使用者名稱和密碼移出儲存庫網址
+#### 更新 Zeabur Builder
 
-只有從 Git 建置服務的叢集要做。Zeabur Builder 0.4.0 不接受帶有使用者名稱或密碼的網址，例如 `https://name:token@git.example.com/team/web.git`。更新 Zeabur Builder 之前，先檢查網址：
+只有裝了 Zeabur Builder 的叢集要做。請照順序：
 
-```sh
-kubectl get builds.builder.zeabur.com -A \
-  -o custom-columns=PROJECT:.metadata.namespace,BUILD:.metadata.name,URL:.spec.source.git.url
-```
+1. **把使用者名稱和密碼移出儲存庫網址**。Zeabur Builder 0.4.0 不接受帶有使用者名稱或密碼的網址，例如 `https://name:token@git.example.com/team/web.git`。先檢查網址：
 
-如果有這樣的網址，把使用者名稱和密碼改放到 Secret，做法見[建置私有儲存庫](https://oss.zeabur.com/zh-TW/docs/builder/builds/private-repos#使用-credentialsref)。SSH 網址的使用者（例如 `git@`）可以保留。
+   ```sh
+   kubectl get builds.builder.zeabur.com -A \
+     -o custom-columns=PROJECT:.metadata.namespace,BUILD:.metadata.name,URL:.spec.source.git.url
+   ```
 
-#### 保留 AI 建置器
+   如果有這樣的網址，把使用者名稱和密碼改放到 Secret，做法見[建置私有儲存庫](https://oss.zeabur.com/zh-TW/docs/builder/builds/private-repos#使用-credentialsref)。SSH 網址的使用者（例如 `git@`）可以保留。
 
-只有安裝 Zeabur Builder 時設定了 `agent.enabled: true` 的叢集要做。Zeabur Builder 0.4.0 的 Helm chart 不再建立 AI 建置器，而且這個值還在的話，`helm upgrade` 會停下來。要保留現有的 AI 建置器，請照[升級到 v0.4 時保留 AI 建置器](https://oss.zeabur.com/zh-TW/docs/builder/operations/upgrade-ai-builder)更新。
-
-#### 每個 GitHub 帳號的專案清單都要儲存一次
-
-只有用 GitHub App 部署私有儲存庫的叢集要做。開放 GitHub 儲存庫給專案時，現在認的是專案的 UID，不是名稱。完成下面的步驟之前，私有儲存庫的建置會停下來。開放給所有專案的帳號只要做第一步。
-
-1. 把 Zeabur Builder 更新到 0.4.0。如果是 Zeabur 開源版裝的，到**叢集** → **元件**更新；如果是 Helm、Flux 或 Argo CD 裝的，用那個工具更新。
-2. 打開**叢集** → **設定** → **從 GitHub 部署**。帳號顯示「請確認清單並儲存一次」時，按**選擇專案**，確認清單，再按**檢查變更**和**套用**。
+2. **保留 AI 建置器**。只有安裝 Zeabur Builder 時設定了 `agent.enabled: true` 才要做。0.4.0 的 Helm chart 不再建立 AI 建置器，而且這個值還在的話，更新會停下來。請照[升級到 v0.4 時保留 AI 建置器](https://oss.zeabur.com/zh-TW/docs/builder/operations/upgrade-ai-builder)做。如果 Zeabur Builder 是 Zeabur 開源版裝的，那一頁的 `helm upgrade` 改成到**叢集** → **元件**刪除 `agent` 的設定，並在那裡更新。
+3. **把 Zeabur Builder 更新到 0.4.0**。如果是 Zeabur 開源版裝的，到**叢集** → **元件**更新；如果是 Helm、Flux 或 Argo CD 裝的，用那個工具更新。
+4. **每個 GitHub 帳號的專案清單都儲存一次**。只有用 GitHub App 部署私有儲存庫才要做。開放儲存庫給專案時，現在認的是專案的 UID，不是名稱，所以儲存之前，私有儲存庫的建置會停下來。打開**叢集** → **設定** → **從 GitHub 部署**。帳號顯示「請確認清單並儲存一次」時，按**選擇專案**，確認清單，再按**檢查變更**和**套用**。開放給所有專案的帳號不用做。
 
 #### 重新限制誰可以連到日誌儲存服務
 
@@ -115,17 +122,51 @@ kubectl get builds.builder.zeabur.com -A \
 kubectl -n observability get networkpolicy zeabur-log-store --ignore-not-found
 ```
 
-如果有列出來，就刪除：
+如果有列出來，就刪除。如果你自己改過這條規則，改成在規則裡允許 `vmalert` 的副本連線，這一步就完成了。
 
 ```sh
 kubectl -n observability delete networkpolicy zeabur-log-store
 ```
 
-接著到**叢集** → **概覽**，在**建議**按**限制連線**，看過變更後按**套用**。完成之前，叢集裡的任何副本都能連到日誌儲存服務。
+接著到**叢集** → **概覽**，在**建議**按**限制連線**。如果那一列包含不只一個儲存服務，要先按**檢視**。看過變更後按**套用**。完成之前，叢集裡的任何副本都能連到日誌儲存服務。
+
+#### 檢查留存的 MySQL 和 MariaDB 匯出檔
+
+只有留著 v0.3 匯出的 MySQL 或 MariaDB 檔案才要做。那時如果有資料庫讀不到，匯出還是會顯示成功，檔案裡卻少了一部分，甚至全部的資料庫。先列出檔案裡有哪些資料庫：
+
+```sh
+gunzip -c <檔案> | grep '^USE '
+```
+
+如果有缺，就重新匯出一次。
+
+#### 保留匯出元件時的 Secret
+
+只有用 Argo CD 或 Flux 套用 `zeaburctl components export` 匯出檔的叢集要做。匯出檔不再包含密碼和金鑰。換成新的檔案之前，先把舊檔案裡的 Secret 移到另一個檔案。沒有移的話，會刪除 Git 裡已不存在的物件的工具，也會把這些 Secret 刪掉。其中的 `velero-backup-key` 是打開 Velero 備份唯一的金鑰。
+
+#### 重新複製叢集頁面的 ClusterRole
+
+只有用頁面提供的 ClusterRole，讓不是管理員的人打開**叢集**裡的頁面時要做。有些頁面現在要讀取更多資料。如果他們看到頁面列出缺少的權限，請他們按**複製 ClusterRole**，再由管理員套用。
+
+#### 把存放位置的金鑰移出專案
+
+只有把 Namespace `zeabur-s3-destinations` 加成專案的叢集要做。裡面有每個存放位置的金鑰，在這個專案有角色的成員全都看得到。先檢查：
+
+```sh
+kubectl get namespace zeabur-s3-destinations -L zeabur.com/project --ignore-not-found
+```
+
+如果最後一欄是 `true`，就從專案裡移除，並收回成員在裡面的角色。其他東西都不會刪除：
+
+```sh
+kubectl label namespace zeabur-s3-destinations zeabur.com/project-
+kubectl -n zeabur-s3-destinations delete rolebindings -l zeabur.com/member
+kubectl -n zeabur-s3-destinations delete rolebindings -l zeabur.com/api-token
+```
 
 #### 檢查重設過登入的成員還有沒有舊的工作階段
 
-只有在 v0.3 重設過成員的登入，或移除過成員的叢集要做。那時如果有工作階段讀不到，Zeabur 開源版還是會顯示成功，舊的工作階段可能沒有結束。用叢集管理員的權限列出工作階段：
+只有在 v0.3 重設過成員的登入，或移除過成員的叢集要做。那時如果有工作階段讀不到，Zeabur 開源版還是會顯示成功，舊的工作階段可能沒有結束。先列出工作階段：
 
 ```sh
 kubectl -n zeabur-identity get grants.identity.zeabur.com \
@@ -155,15 +196,11 @@ v0.3 建立的物件，有些會留在叢集裡。有下面這些物件的話，
   kubectl delete namespace zeabur-node-shell --ignore-not-found
   ```
 
-- **存放自備憑證的 Secret**：只有和服務的第一個網域一起加入的憑證會這樣。把這個網域改用簽發者的憑證之後，刪除檢查變更時列為保留的 Secret：
+- **存放自備憑證的 Secret**：把網域改用簽發者的憑證時，檢查變更的畫面可能會說這個 Secret 會保留。確認沒有其他網域或服務在用之後，就可以刪除：
 
   ```sh
   kubectl -n <專案> delete secret <Secret 名稱>
   ```
-
-### 移走伺服器上的副本
-
-移走伺服器上的副本前，Zeabur 開源版不再預測每個服務會受到什麼影響，改成列出這台伺服器上有什麼，並可以點**先試跑**讓 Kubernetes 檢查。除非你勾選，移走副本時也不再刪除暫存空間（`emptyDir`）。請看[要先移走副本再維護](../cluster/nodes.mdx#要先移走副本再維護)。
 
 ### 還原 v0.3 的備份
 
