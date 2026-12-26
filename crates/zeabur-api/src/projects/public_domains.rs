@@ -19,13 +19,17 @@ pub(super) struct Found {
     pub(super) unread: Option<Status>,
 }
 
-/// The domains of `project`. A person often may read only its Ingresses, as Kubernetes' `view`
-/// role grants.
-///
-/// # Errors
-///
-/// When its Ingresses or its `HTTPRoute`s could not be read and the others have no domain.
-pub(super) async fn read(cluster: &dyn Cluster, project: &str) -> Result<Found, Status> {
+/// The objects that give a project its public addresses.
+pub(super) struct Entrances {
+    pub(super) ingresses: Vec<Ingress>,
+    pub(super) http_routes: Vec<HttpRoute>,
+    /// Why one of the two could not be read.
+    pub(super) unread: Option<Status>,
+}
+
+/// The Ingresses and `HTTPRoute`s of `project`. A person often may read only its Ingresses, as
+/// Kubernetes' `view` role grants.
+pub(super) async fn entrances(cluster: &dyn Cluster, project: &str) -> Entrances {
     let http_routes = ResourceRef::new(GATEWAY_GROUP, "v1", "httproutes", "HTTPRoute");
     let (ingresses, routes) = futures_util::join!(
         cluster.list::<Ingress>(Some(project)),
@@ -42,13 +46,27 @@ pub(super) async fn read(cluster: &dyn Cluster, project: &str) -> Result<Found, 
         failed = Some(unread(list_of::<Ingress>(Some(project)), error));
         Vec::new()
     });
-    let routes = routes.unwrap_or_else(|error| {
+    let http_routes = routes.unwrap_or_else(|error| {
         let request = list_read(GATEWAY_GROUP, "httproutes", Some(project));
         failed.get_or_insert_with(|| unread(request, error));
         Vec::new()
     });
-    let items = domains(&ingresses, &routes);
-    match failed {
+    Entrances {
+        ingresses,
+        http_routes,
+        unread: failed,
+    }
+}
+
+/// The domains of `project`.
+///
+/// # Errors
+///
+/// When its Ingresses or its `HTTPRoute`s could not be read and the others have no domain.
+pub(super) async fn read(cluster: &dyn Cluster, project: &str) -> Result<Found, Status> {
+    let entrances = entrances(cluster, project).await;
+    let items = domains(&entrances.ingresses, &entrances.http_routes);
+    match entrances.unread {
         Some(error) if items.is_empty() => Err(error),
         unread => Ok(Found { items, unread }),
     }

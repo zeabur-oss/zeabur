@@ -33,6 +33,8 @@ fn the_server_never_reaches_its_own_host_or_the_metadata_service() {
         "::1",
         "fe80::1",
         "::ffff:127.0.0.1",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
         "224.0.0.1",
         "255.255.255.255",
     ] {
@@ -41,7 +43,17 @@ fn the_server_never_reaches_its_own_host_or_the_metadata_service() {
         assert!(allowed(Reach::Any, ip), "{refused}");
     }
     // Registries inside the cluster are on private addresses.
-    for kept in ["10.43.0.10", "192.168.1.5", "104.16.0.1", "2606:4700::1"] {
+    for kept in [
+        "10.43.0.10",
+        "192.168.1.5",
+        "104.16.0.1",
+        "2606:4700::1",
+        "64:ff9b::a00:5",
+        "64:ff9b::6810:1",
+        // Not in the prefix, which is 96 bits long.
+        "64:ff9b::1:a9fe:a9fe",
+        "64:ff9c::a9fe:a9fe",
+    ] {
         assert!(allowed(Reach::Public, kept.parse().unwrap()), "{kept}");
     }
 }
@@ -154,13 +166,13 @@ fn through(proxy: SocketAddr, no_proxy: &str) -> Proxies {
     Proxies::all(&format!("http://{proxy}"), no_proxy)
 }
 
-fn resolving_to(ip: &'static str) -> connect::Resolver {
+fn resolving_to(ip: &'static str) -> Resolver {
     Arc::new(move |_host, port| {
         Box::pin(async move { Ok(vec![SocketAddr::new(ip.parse().unwrap(), port)]) })
     })
 }
 
-fn client(reach: Reach, proxies: Proxies, resolve: connect::Resolver) -> Https {
+fn client(reach: Reach, proxies: Proxies, resolve: Resolver) -> Https {
     let connector = connector_with(reach, &tls(None).unwrap(), proxies).resolving(resolve);
     Https {
         client: pooled(connector, IDLE),
@@ -285,10 +297,16 @@ fn local_destinations_are_never_proxied() {
         "0.0.0.0",
         "169.254.1.1",
         "::ffff:127.0.0.1",
+        "64:ff9b::7f00:1",
     ] {
         assert!(connect::is_local(local), "{local}");
     }
-    for remote in ["registry.test", "10.43.0.10", "104.16.0.1"] {
+    for remote in [
+        "registry.test",
+        "10.43.0.10",
+        "104.16.0.1",
+        "64:ff9b::a00:5",
+    ] {
         assert!(!connect::is_local(remote), "{remote}");
     }
 }
@@ -331,6 +349,7 @@ async fn forbidden_literal_targets_are_refused_before_the_proxy_is_asked() {
         "https://169.254.169.254/latest/",
         "https://[::1]/",
         "https://[::ffff:169.254.169.254]/",
+        "https://[64:ff9b::a9fe:a9fe]/",
         "https://[fe80::1]/",
     ] {
         let error = get(&https, url).await.unwrap_err();
@@ -359,7 +378,7 @@ async fn the_next_address_is_tried_when_the_first_one_does_not_connect() {
         SocketAddr::from(([127, 0, 0, 1], closed_port)),
         live_address,
     ];
-    let resolve: connect::Resolver = Arc::new(move |_host, _port| {
+    let resolve: Resolver = Arc::new(move |_host, _port| {
         let addresses = addresses.clone();
         Box::pin(async move { Ok(addresses) })
     });
@@ -373,7 +392,7 @@ async fn the_next_checked_address_is_asked_of_the_proxy_when_the_first_is_refuse
     let target = zeabur_test_support::tls::serve().await;
     let (proxy, seen) = fake_proxy_refusing_first(target).await;
     let tls = tls(Some(zeabur_test_support::tls::ca_a().as_bytes())).unwrap();
-    let resolve: connect::Resolver = Arc::new(|_host, port| {
+    let resolve: Resolver = Arc::new(|_host, port| {
         Box::pin(async move {
             Ok(vec![
                 SocketAddr::new("203.0.113.7".parse().unwrap(), port),
@@ -500,4 +519,301 @@ async fn a_download_is_refused_off_https_or_after_too_many_redirects() {
         endless.ends_with(&format!("redirects more than {REDIRECTS} times")),
         "{endless}"
     );
+}
+
+/// A resolver whose names have these addresses; another name does not resolve.
+fn names(known: &'static [(&'static str, &'static [&'static str])]) -> Resolver {
+    Arc::new(move |host, port| {
+        let found = known.iter().find(|(name, _)| *name == host);
+        let answer = found.map_or_else(
+            || Err(std::io::Error::other("no such name")),
+            |(_, addresses)| {
+                Ok(addresses
+                    .iter()
+                    .map(|ip| SocketAddr::new(ip.parse().unwrap(), port))
+                    .collect())
+            },
+        );
+        Box::pin(async move { answer })
+    })
+}
+
+/// The addresses the client that asks sites connects to for `host`, served on `served`.
+async fn site_targets(host: &str, resolve: Resolver, served: &[&str]) -> Vec<String> {
+    let served = served.iter().map(|&s| s.to_owned()).collect();
+    connector_with(Reach::Public, &tls(None).unwrap(), Proxies::none())
+        .resolving(resolve)
+        .served_on(served)
+        .targets(host, 443)
+        .await
+        .map_or_default(|found| found.iter().map(|a| a.ip().to_string()).collect())
+}
+
+const NOWHERE: [String; 0] = [];
+
+const PRIVATE: [&str; 11] = [
+    "10.0.0.5",
+    "172.16.0.5",
+    "192.168.1.5",
+    "100.64.0.1",
+    "100.127.255.254",
+    "fd00::5",
+    "fc00::5",
+    "::ffff:10.0.0.5",
+    "::ffff:100.64.0.1",
+    "64:ff9b::a00:5",
+    "64:ff9b::6440:1",
+];
+
+#[tokio::test]
+async fn a_site_on_a_private_address_is_reached_only_where_it_is_served() {
+    for address in PRIVATE {
+        let found = || resolving_to(address);
+        assert_eq!(
+            site_targets("web.test", found(), &[]).await,
+            NOWHERE,
+            "{address}"
+        );
+        let elsewhere = ["10.0.0.6", "203.0.113.7", "fd00::6"];
+        assert_eq!(
+            site_targets("web.test", found(), &elsewhere).await,
+            NOWHERE,
+            "{address}"
+        );
+        assert_eq!(
+            site_targets("web.test", found(), &[address]).await,
+            [address]
+        );
+        // The URL can name the address itself.
+        assert_eq!(site_targets(address, found(), &[]).await, NOWHERE);
+        assert_eq!(site_targets(address, found(), &[address]).await, [address]);
+    }
+}
+
+/// With DNS64 the site's name has the NAT64 form, and the status has the IPv4 address.
+#[tokio::test]
+async fn the_forms_of_an_ipv4_address_are_one_address_and_the_connection_keeps_its_own() {
+    let forms = ["10.0.0.5", "::ffff:10.0.0.5", "64:ff9b::a00:5"];
+    for address in forms {
+        for served in forms {
+            assert_eq!(
+                site_targets("web.test", resolving_to(address), &[served]).await,
+                [address],
+                "{served}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_public_address_is_reached_wherever_the_site_is_served() {
+    for address in [
+        "203.0.113.7",
+        "100.63.255.255",
+        "100.128.0.1",
+        "172.32.0.1",
+        "2606:4700::1",
+        "64:ff9b::cb00:7107",
+    ] {
+        assert_eq!(
+            site_targets("web.test", resolving_to(address), &[]).await,
+            [address]
+        );
+    }
+}
+
+#[tokio::test]
+async fn of_a_public_and_a_private_address_only_the_public_one_is_used() {
+    let both = || names(&[("web.test", &["10.0.0.5", "203.0.113.7", "169.254.169.254"])]);
+    assert_eq!(site_targets("web.test", both(), &[]).await, ["203.0.113.7"]);
+    assert_eq!(
+        site_targets("web.test", both(), &["10.0.0.5"]).await,
+        ["10.0.0.5", "203.0.113.7"]
+    );
+}
+
+#[tokio::test]
+async fn a_name_a_site_is_served_on_counts_with_its_addresses() {
+    let resolve = || {
+        names(&[
+            ("web.test", &["10.0.0.5"]),
+            ("lb.test", &["10.0.0.4", "10.0.0.5"]),
+            ("other.test", &["10.0.0.6"]),
+        ])
+    };
+    assert_eq!(
+        site_targets("web.test", resolve(), &["lb.test"]).await,
+        ["10.0.0.5"]
+    );
+    for served in ["other.test", "gone.test"] {
+        assert_eq!(
+            site_targets("web.test", resolve(), &[served]).await,
+            NOWHERE,
+            "{served}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_address_the_server_never_reaches_is_refused_although_a_status_names_it() {
+    for address in [
+        "127.0.0.1",
+        "169.254.169.254",
+        "0.0.0.0",
+        "::1",
+        "fe80::1",
+        "::ffff:127.0.0.1",
+        "::ffff:169.254.169.254",
+        "64:ff9b::7f00:1",
+        "64:ff9b::a9fe:a9fe",
+        "224.0.0.1",
+        "255.255.255.255",
+    ] {
+        for served in [address, "web.test"] {
+            assert_eq!(
+                site_targets("web.test", resolving_to(address), &[served]).await,
+                NOWHERE,
+                "{address}"
+            );
+        }
+    }
+}
+
+async fn ask(sites: &Sites, url: &str, served: &[&str]) -> Result<u16, Unanswered> {
+    let served = served.iter().map(|&s| s.to_owned()).collect();
+    sites
+        .ask(url.parse().unwrap(), served)
+        .await
+        .map(|answered| answered.status)
+}
+
+#[tokio::test]
+async fn behind_a_proxy_the_tunnel_is_asked_for_a_checked_address_only() {
+    let target = zeabur_test_support::tls::serve().await;
+    let (proxy, seen) = fake_proxy(200, Some(target)).await;
+    let tls = tls(Some(zeabur_test_support::tls::ca_a().as_bytes())).unwrap();
+    let sites = Sites::resolving(
+        Reach::Public,
+        &tls,
+        through(proxy, ""),
+        resolving_to("10.0.0.5"),
+    );
+    let url = "https://registry.test/";
+    assert_eq!(ask(&sites, url, &[]).await, Err(Unanswered::NotAllowed));
+    assert!(seen.lock().unwrap().is_empty(), "the proxy was not asked");
+    assert_eq!(ask(&sites, url, &["10.0.0.5"]).await, Ok(200));
+    let head = seen.lock().unwrap().remove(0);
+    assert!(head.starts_with("CONNECT 10.0.0.5:443 HTTP/1.1"), "{head}");
+}
+
+/// DNS rebinding: the name has a public address when it is checked and a private one after.
+#[tokio::test]
+async fn a_second_dns_answer_does_not_lead_to_a_private_address() {
+    let target = zeabur_test_support::tls::serve().await;
+    let (proxy, seen) = fake_proxy(200, Some(target)).await;
+    let tls = tls(Some(zeabur_test_support::tls::ca_a().as_bytes())).unwrap();
+    let asked = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let resolve: Resolver = Arc::new(move |_host, port| {
+        let again = asked.swap(true, std::sync::atomic::Ordering::SeqCst);
+        let ip: IpAddr = if again { "10.0.0.5" } else { "203.0.113.7" }
+            .parse()
+            .unwrap();
+        Box::pin(async move { Ok(vec![SocketAddr::new(ip, port)]) })
+    });
+    let sites = Sites::resolving(Reach::Public, &tls, through(proxy, ""), resolve);
+    let url = "https://registry.test/";
+    assert_eq!(ask(&sites, url, &[]).await, Ok(200));
+    // The name now has the private address only.
+    assert_eq!(ask(&sites, url, &[]).await, Err(Unanswered::NotAllowed));
+    let heads = seen.lock().unwrap().clone();
+    assert!(
+        heads.iter().all(|h| h.starts_with("CONNECT 203.0.113.7:")),
+        "{heads:?}"
+    );
+}
+
+#[tokio::test]
+async fn on_a_persons_own_computer_a_site_is_reached_anywhere() {
+    let target = zeabur_test_support::tls::serve().await;
+    let tls = tls(Some(zeabur_test_support::tls::ca_a().as_bytes())).unwrap();
+    let sites = Sites::resolving(Reach::Any, &tls, Proxies::none(), resolving_to("127.0.0.1"));
+    let url = format!("https://registry.test:{}/", target.port());
+    assert_eq!(ask(&sites, &url, &[]).await, Ok(200));
+}
+
+#[tokio::test]
+async fn a_site_that_does_not_answer_has_a_reason() {
+    let sites = |tls| Sites::resolving(Reach::Any, &tls, Proxies::none(), names(&[]));
+    let target = zeabur_test_support::tls::serve().await;
+    let untrusting = sites(tls(None).unwrap());
+    assert_eq!(
+        ask(&untrusting, &format!("https://{target}/"), &[]).await,
+        Err(Unanswered::Certificate)
+    );
+    assert_eq!(
+        ask(&untrusting, "https://gone.test/", &[]).await,
+        Err(Unanswered::Other)
+    );
+    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = closed.local_addr().unwrap();
+    drop(closed);
+    let url = format!("http://{address}/");
+    assert_eq!(ask(&untrusting, &url, &[]).await, Err(Unanswered::Refused));
+}
+
+fn site_behind(proxy: SocketAddr) -> Sites {
+    let address = resolving_to("203.0.113.7");
+    Sites::resolving(
+        Reach::Public,
+        &tls(None).unwrap(),
+        through(proxy, ""),
+        address,
+    )
+}
+
+#[tokio::test]
+async fn a_proxy_that_is_down_or_refuses_the_tunnel_is_not_the_site_failing() {
+    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let down = closed.local_addr().unwrap();
+    drop(closed);
+    let (refusing, _) = fake_proxy(502, None).await;
+    for proxy in [down, refusing] {
+        assert_eq!(
+            ask(&site_behind(proxy), "http://web.test/", &[]).await,
+            Err(Unanswered::Proxy)
+        );
+    }
+    // What comes through an open tunnel is of the site.
+    let (open, _) = fake_proxy(200, None).await;
+    assert_eq!(
+        ask(&site_behind(open), "http://web.test/", &[]).await,
+        Err(Unanswered::Other)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_proxy_that_does_not_open_the_tunnel_in_time_is_not_the_site_timing_out() {
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let proxy = silent.local_addr().unwrap();
+    assert_eq!(
+        ask(&site_behind(proxy), "http://web.test/", &[]).await,
+        Err(Unanswered::Proxy)
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_site_that_takes_the_request_and_says_nothing_times_out() {
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", silent.local_addr().unwrap());
+    let sites = Sites::resolving(Reach::Any, &tls(None).unwrap(), Proxies::none(), names(&[]));
+    assert_eq!(ask(&sites, &url, &[]).await, Err(Unanswered::Timeout));
+}
+
+#[tokio::test]
+async fn a_redirect_of_a_site_is_its_answer() {
+    let address = redirecting().await;
+    let tls = tls(Some(zeabur_test_support::tls::ca_a().as_bytes())).unwrap();
+    let sites = Sites::resolving(Reach::Any, &tls, Proxies::none(), names(&[]));
+    let url = format!("https://{address}/to/file");
+    assert_eq!(ask(&sites, &url, &[]).await, Ok(302));
 }

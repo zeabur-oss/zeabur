@@ -1094,6 +1094,25 @@ export const requestsQuery = (
     refetchInterval: range === "1h" ? 30_000 : false,
   })
 
+/** One request to the service's public address. It opens someone's site, so it is not repeated. */
+export const siteResponseQuery = (project: string, kind: string, name: string) =>
+  queryOptions({
+    queryKey: ["project", project, "response", kind, name],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceResponse(project, kind.toLowerCase(), name, { signal }),
+    staleTime: 60_000,
+    retry: false,
+  })
+
+/** The attacks on the project's hosts. The read runs a command in a Pod and can take seconds. */
+export const projectAttacksQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "attacks"],
+    queryFn: async ({ signal }) => await zeabur.getProjectAttacks(project, { signal }),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+
 /** The requests Traefik sent to a service, one by one. Read again only when asked, so the list does
  * not move while someone reads it. */
 export const requestLogQuery = (

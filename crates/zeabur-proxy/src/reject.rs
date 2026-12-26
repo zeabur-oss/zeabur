@@ -60,6 +60,9 @@ pub enum Reject {
     /// kube-apiserver could not answer the access review in time.
     #[error("kube-apiserver did not answer the access review")]
     Unavailable,
+    /// The name of the backend's Service does not resolve, so there is no such Service.
+    #[error("the backend is not installed")]
+    NoBackend,
     /// The backend failed or did not answer in time.
     #[error("the backend did not answer")]
     Backend,
@@ -71,7 +74,7 @@ impl Reject {
     pub const fn status(self) -> StatusCode {
         match self {
             Self::NoToken | Self::Unauthenticated => StatusCode::UNAUTHORIZED,
-            Self::UnknownBackend => StatusCode::NOT_FOUND,
+            Self::UnknownBackend | Self::NoBackend => StatusCode::NOT_FOUND,
             Self::Method
             | Self::Path
             | Self::UnknownParameter
@@ -110,6 +113,7 @@ impl Reject {
             Self::InvalidFilter => "invalid_filter",
             Self::Forbidden => "forbidden",
             Self::Unavailable => "unavailable",
+            Self::NoBackend => "no_backend",
             Self::Backend => "backend",
         }
     }

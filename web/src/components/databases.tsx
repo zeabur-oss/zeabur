@@ -9,27 +9,11 @@ import { dbWord, type Database } from "@/model/databases"
 
 export const useDatabases = (project: string) => useQuery(databasesQuery(project))
 
-export function DatabaseState({
-  database,
-  size = "sm",
-  counts = false,
-}: {
-  database: Database
-  size?: "sm" | "md"
-  /** The ready count after the word, as a service's header shows it. */
-  counts?: boolean
-}) {
+export function DatabaseState({ database }: { database: Database }) {
   const t = useT()
   const word = t(dbWord(database.status))
-  if (counts)
-    return (
-      <StatusPill health={database.status.health} size={size}>
-        {word}
-        <span className="opacity-70">{`${database.ready}/${database.members}`}</span>
-      </StatusPill>
-    )
   return (
-    <StatusPill health={database.status.health} size={size}>
+    <StatusPill health={database.status.health} size="sm">
       {database.status.word === "ready" || database.members <= 1
         ? word
         : `${word}${t("common.sep")}${t("db.membersReady", database.ready, database.members)}`}
