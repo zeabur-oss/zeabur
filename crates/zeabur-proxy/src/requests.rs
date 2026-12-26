@@ -261,7 +261,7 @@ impl Backend for Requests {
             ("end", end.to_string()),
         ];
         if query.endpoint == Endpoint::List {
-            params.push(("limit", limits.limit(query.limit).to_string()));
+            params.push(("limit", limits.limit(query.limit)?.to_string()));
         }
         Ok(Upstream::new(QUERY_PATH, params))
     }
@@ -373,10 +373,28 @@ mod tests {
     }
 
     #[test]
+    fn requests_require_a_limit_within_the_configured_maximum() {
+        let query = parse("namespace=shop&services=web&limit=100").unwrap();
+        let authorized =
+            Authorized::new::<Requests>(query, Grant::for_tests("shop", Requests::RESOURCE))
+                .unwrap();
+        let limits = LogsLimits {
+            max_limit: 50,
+            ..LogsLimits::default()
+        };
+        assert_eq!(
+            Requests::build(&authorized, &limits, now())
+                .unwrap_err()
+                .status(),
+            http::StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[test]
     fn the_query_names_the_namespace_and_the_services() {
         let query = parse(
             "namespace=shop&services=web,web-old&status=5xx&search=POST+/api&slowerThan=500\
-             &start=2026-12-25T11:00:00Z&limit=5000",
+             &start=2026-12-25T11:00:00Z&limit=1000",
         )
         .unwrap();
         assert_eq!(

@@ -166,7 +166,10 @@ async fn list_routes(
 ) -> Result<Listed<HttpRoute>, ClusterError> {
     match objects::list_raw(client, resource, Some(namespace), &ListParams::default()).await {
         Ok(list) => Ok(Listed::new(read_routes(&list)?, Vec::new())),
-        Err(error) => refused(error, resource.listed_in(Some(namespace))),
+        Err(error) => match objects::absent_or_not_installed::<()>(client, resource, error).await {
+            Ok(_) => Ok(Listed::new(Vec::new(), Vec::new())),
+            Err(error) => refused(error, resource.listed_in(Some(namespace))),
+        },
     }
 }
 
@@ -464,7 +467,7 @@ async fn workloads(
 }
 
 /// `objects`, unless nothing at all could be read: then kube-apiserver's first refusal.
-fn all_refused(
+pub(crate) fn all_refused(
     objects: NamespaceObjects,
     readable: usize,
 ) -> Result<NamespaceObjects, ClusterError> {
@@ -629,7 +632,10 @@ impl Cluster for UserClient {
         pod: &'a str,
         options: &'a LogOptions,
     ) -> Answer<'a, LogLines> {
-        Box::pin(log_lines(self.kube(), namespace, pod, options, true))
+        bounded(
+            self.deadline,
+            log_lines(self.kube(), namespace, pod, options, true),
+        )
     }
 
     fn exec<'a>(
@@ -638,7 +644,7 @@ impl Cluster for UserClient {
         pod: &'a str,
         request: &'a ExecRequest,
     ) -> Answer<'a, ExecSession> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(pod)?;
             let params = AttachParams::interactive_tty().container(&request.container);
@@ -692,9 +698,11 @@ impl Cluster for UserClient {
                 .stdin(true)
                 .stdout(false)
                 .stderr(false);
-            let mut process = Api::<Pod>::namespaced(self.kube().clone(), namespace)
-                .exec(pod, command.to_vec(), &params)
-                .await?;
+            let pods = Api::<Pod>::namespaced(self.kube().clone(), namespace);
+            let mut process = within(self.deadline, async {
+                Ok(pods.exec(pod, command.to_vec(), &params).await?)
+            })
+            .await?;
             let status = process
                 .take_status()
                 .ok_or_else(|| ClusterError::Decode("the exec stream has no status".to_owned()))?;
@@ -715,7 +723,7 @@ impl Cluster for UserClient {
         container: &'a str,
         command: &'a [String],
     ) -> Answer<'a, ExecStream> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(pod)?;
             let params = AttachParams::default()
@@ -754,7 +762,7 @@ impl Cluster for UserClient {
         pod: &'a str,
         port: u16,
     ) -> Answer<'a, tokio::io::DuplexStream> {
-        Box::pin(async move {
+        bounded(self.deadline, async move {
             names::namespace(namespace)?;
             names::name(pod)?;
             let mut forwarder = Api::<Pod>::namespaced(self.kube().clone(), namespace)
@@ -1072,6 +1080,93 @@ fn proxy_path(service: &ServicePort, path_and_query: &str) -> Result<String, Clu
 mod tests {
     use super::*;
 
+    #[tokio::test(start_paused = true)]
+    async fn info_and_stream_opening_observe_the_cluster_deadline() {
+        let server = tower::service_fn(|_: http::Request<kube::client::Body>| {
+            std::future::pending::<Result<http::Response<kube::client::Body>, std::io::Error>>()
+        });
+        let client = UserClient {
+            client: kube::Client::new(server, "default"),
+            name: None,
+            deadline: crate::DEADLINE,
+        };
+        let check = async {
+            assert!(matches!(
+                client.zeabur_info().await,
+                Err(crate::ConnectError::Read(_))
+            ));
+            let request = ExecRequest {
+                container: "web".to_owned(),
+                command: vec!["sh".to_owned()],
+            };
+            let command = &request.command;
+            let errors = [
+                client
+                    .follow_pod_logs("shop", "web", &LogOptions::default())
+                    .await
+                    .err(),
+                client.exec("shop", "web", &request).await.err(),
+                client.run("shop", "web", "web", command, &[]).await.err(),
+                client.stream("shop", "web", "web", command).await.err(),
+                client.port_forward("shop", "web", 80).await.err(),
+            ];
+            for error in errors {
+                assert!(
+                    matches!(error, Some(ClusterError::Transport(_))),
+                    "{error:?}"
+                );
+            }
+        };
+        tokio::time::timeout(7 * client.deadline, check)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn route_refusals_depend_on_gateway_discovery() {
+        let resource =
+            ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
+        for installed in [false, true] {
+            let server = tower::service_fn(
+                move |request: http::Request<kube::client::Body>| async move {
+                    let (code, body) = match request.uri().path() {
+                        "/apis/gateway.networking.k8s.io/v1" if installed => (
+                            200,
+                            serde_json::json!({
+                                "groupVersion": "gateway.networking.k8s.io/v1",
+                                "resources": [{"name":"httproutes","singularName":"httproute","namespaced":true,"kind":"HTTPRoute","verbs":["list"]}]
+                            }),
+                        ),
+                        "/apis/gateway.networking.k8s.io/v1" => (
+                            404,
+                            serde_json::json!({"code":404,"status":"Failure","reason":"NotFound"}),
+                        ),
+                        "/apis/gateway.networking.k8s.io/v1/namespaces/shop/httproutes" => (
+                            403,
+                            serde_json::json!({"code":403,"status":"Failure","reason":"Forbidden"}),
+                        ),
+                        path => panic!("{path}"),
+                    };
+                    Ok::<_, std::io::Error>(
+                        http::Response::builder()
+                            .status(code)
+                            .body(kube::client::Body::from(body.to_string().into_bytes()))
+                            .unwrap(),
+                    )
+                },
+            );
+            let client = kube::Client::new(server, "default");
+            let (_, refused) = list_routes(&client, &resource, "shop")
+                .await
+                .unwrap()
+                .partial();
+            assert_eq!(
+                refused.first().map(|r| r.status.code),
+                installed.then_some(403)
+            );
+        }
+    }
+
     fn log_client(broken: bool) -> UserClient {
         use hyper::body::{Bytes, Frame};
         let server = tower::service_fn(move |_: http::Request<kube::client::Body>| async move {
@@ -1095,7 +1190,7 @@ mod tests {
         }
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn snapshot_and_follow_keep_lines_with_invalid_utf8() {
         let client = log_client(false);
         let options = LogOptions::default();
@@ -1105,6 +1200,7 @@ mod tests {
             .follow_pod_logs("shop", "web", &options)
             .await
             .unwrap();
+        tokio::time::advance(2 * client.deadline).await;
         assert_eq!(
             lines.try_collect::<Vec<_>>().await.unwrap(),
             ["started", "雪�!", "", "finished"]

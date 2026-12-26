@@ -504,7 +504,11 @@ function Unread({
     <EmptyPage
       framed
       icon={WarningIcon}
-      title={t("logs.historyUnavailable")}
+      title={t(
+        log.source.via === "zeabur-proxy" && error.code === 400
+          ? "logs.proxyRejected"
+          : "logs.historyUnavailable",
+      )}
       text={
         <span className="font-mono break-words" translate="no">
           {error.details ? error.message : `${log.source.service}: ${error.message}`}

@@ -103,6 +103,7 @@ pub(crate) async fn fetch(source: Source<'_>, path: &str, encoded: &str) -> Resu
             match answer.status {
                 200 => String::from_utf8(answer.body)
                     .map_err(|error| Missed::Failed(Status::from_code(502, error.to_string()))),
+                400 => Err(Missed::Failed(Status::from_code(400, detail(&answer.body)))),
                 404 => Err(Missed::NoProxyBackend),
                 502 => Err(Missed::ProxyBackendDown(detail(&answer.body))),
                 403 => Err(Missed::Failed(proxy_refused(

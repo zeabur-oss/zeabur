@@ -380,7 +380,7 @@ mod tests {
 
     #[tokio::test]
     async fn requests_are_not_known_when_the_projects_services_did_not_read() {
-        for (broken, code) in [(false, 403), (true, 503)] {
+        for broken in [false, true] {
             let (app, _, memory) = app(|_| vector(&json!([])));
             with_web(&memory);
             memory.update(|s| {
@@ -391,8 +391,12 @@ mod tests {
                 }
             });
             let (status, body) = send(&app, "GET", REQUESTS, None).await;
+            if broken {
+                assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+                continue;
+            }
             assert_eq!(status, StatusCode::OK, "{body}");
-            assert_eq!(body["points"]["error"]["code"], code, "{body}");
+            assert_eq!(body["points"]["error"]["code"], 403, "{body}");
         }
     }
 }

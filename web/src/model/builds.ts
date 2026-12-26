@@ -8,22 +8,27 @@ export type BuildStep = Schemas.BuildStep
 export type BuildPhase = Schemas.BuildPhase
 export type PhaseState = Schemas.PhaseState
 
-/**
- * An image's repository as a registry names it: no tag or digest, Docker Hub's host and
- * `library/` spelt out, lower case.
- */
-export function repositoryOf(image: string): string {
-  let name = image.trim().toLowerCase()
+/** The registry and repository, without the tag or digest. */
+export function imageParts(image: string) {
+  let name = image.trim()
   const at = name.indexOf("@")
   if (at >= 0) name = name.slice(0, at)
   const slash = name.lastIndexOf("/")
   const colon = name.lastIndexOf(":")
   if (colon > slash) name = name.slice(0, colon)
   const [first = "", ...rest] = name.split("/")
-  const host =
-    rest.length > 0 && (first.includes(".") || first.includes(":") || first === "localhost")
-  if (host) return first === "index.docker.io" ? `docker.io/${rest.join("/")}` : name
-  return rest.length === 0 ? `docker.io/library/${name}` : `docker.io/${name}`
+  const host = first.toLowerCase()
+  if (rest.length && (host.includes(".") || host.includes(":") || host === "localhost")) {
+    return { registry: host === "index.docker.io" ? "docker.io" : host, path: rest.join("/") }
+  }
+  return { registry: "docker.io", path: name }
+}
+
+/** A Build and its containers compare repositories with Docker Hub's defaults spelt out. */
+export function repositoryOf(image: string): string {
+  const { registry, path } = imageParts(image)
+  const prefix = registry === "docker.io" && !path.includes("/") ? "library/" : ""
+  return `${registry}/${prefix}${path.toLowerCase()}`
 }
 
 export const digestOf = (image: string) => image.match(/@(sha256:[0-9a-f]{64})$/)?.[1]

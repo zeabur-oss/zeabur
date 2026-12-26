@@ -84,7 +84,10 @@ impl Clusters {
                 .as_ref()
                 .map_or_else(ServiceError::connection, |_| Connection::Connected),
         );
-        let running = started.map_err(|e| e.to_string())?;
+        let running = started.map_err(|error| match error {
+            ServiceError::Kubeconfig(zeabur_local::ConnectError::Proxy) => "proxy-url".to_owned(),
+            other => other.to_string(),
+        })?;
         let url = running.url().to_owned();
         let targets = self.targets.lock().unwrap_or_else(PoisonError::into_inner);
         if lookup(&targets, label).is_none_or(|(now, _)| now != id) {
@@ -210,6 +213,40 @@ mod tests {
         clusters.set_target("cluster-a", target);
         assert!(id(&clusters).is_some());
         assert_ne!(id(&clusters), first);
+    }
+
+    #[test]
+    fn a_proxy_context_returns_the_localized_error_key() {
+        let file =
+            std::env::temp_dir().join(format!("zeabur-proxy-context-{}", std::process::id()));
+        std::fs::write(
+            &file,
+            "apiVersion: v1
+kind: Config
+contexts:
+- name: shop
+  context: {cluster: dev}
+clusters:
+- name: dev
+  cluster: {server: 'https://dev.example', proxy-url: 'http://proxy.example:3128'}
+",
+        )
+        .unwrap();
+        let clusters = Clusters::default();
+        clusters.set_target(
+            "cluster-a",
+            Target {
+                file: file.clone(),
+                context: "shop".to_owned(),
+            },
+        );
+        let result = tauri::async_runtime::block_on(clusters.start(
+            "cluster-a",
+            &ChildEnv::default(),
+            Arc::new(NoTerminal),
+        ));
+        std::fs::remove_file(file).unwrap();
+        assert_eq!(result.unwrap_err(), "proxy-url");
     }
 
     #[test]

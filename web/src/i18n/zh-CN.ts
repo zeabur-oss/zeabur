@@ -1349,6 +1349,7 @@ export const zhCN: Messages = {
     "项目的开发者有这项权限，在项目的 Namespace 中有 Kubernetes view 角色的人也有。查看者无法读取日志。",
   "logs.historyProxyHint":
     "Zeabur 开源版以你的身份通过 Kubernetes API 读取日志存储服务。能这样读取的人可以看到所有项目的日志，所以通常只有管理员有这项权限。",
+  "logs.proxyRejected": "Zeabur Proxy 拒绝了这个查询",
   "logs.historyUnavailable": "日志存储服务没有响应",
   "logs.source": "显示内容",
   "logs.source.app": "应用程序",

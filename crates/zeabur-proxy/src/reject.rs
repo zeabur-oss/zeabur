@@ -39,6 +39,9 @@ pub enum Reject {
     /// `limit` is not a positive integer.
     #[error("limit must be a positive integer")]
     InvalidLimit,
+    /// The requested page exceeds the configured limit.
+    #[error("The proxy accepts a limit of at most {0}.")]
+    LimitExceeded(u32),
     /// `step` is not a whole number of seconds from 1, or makes too many points.
     #[error("step must be whole seconds from 1, with at most 11000 points in the range")]
     InvalidStep,
@@ -77,6 +80,7 @@ impl Reject {
             | Self::InvalidNamespace
             | Self::InvalidTime
             | Self::InvalidLimit
+            | Self::LimitExceeded(_)
             | Self::InvalidStep
             | Self::InvalidQuery
             | Self::InvalidFilter => StatusCode::BAD_REQUEST,
@@ -100,7 +104,7 @@ impl Reject {
             Self::MissingNamespace => "missing_namespace",
             Self::InvalidNamespace => "invalid_namespace",
             Self::InvalidTime => "invalid_time",
-            Self::InvalidLimit => "invalid_limit",
+            Self::InvalidLimit | Self::LimitExceeded(_) => "invalid_limit",
             Self::InvalidStep => "invalid_step",
             Self::InvalidQuery => "invalid_query",
             Self::InvalidFilter => "invalid_filter",
