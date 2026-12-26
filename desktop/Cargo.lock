@@ -7055,6 +7055,7 @@ dependencies = [
  "zeabur-graph",
  "zeabur-kube",
  "zeabur-model",
+ "zeabur-registry",
 ]
 
 [[package]]
