@@ -7,7 +7,7 @@ test("a deployment is named by its change, and Compare lists the settings that d
   await page.goto("/projects/shop/services/Deployment/web?tab=deployments")
   const rows = page.getByRole("region", { name: "Deployments" }).getByRole("listitem")
   await expect(rows.nth(0)).toContainText("Image updated")
-  await expect(rows.nth(1)).toContainText("2 variables changed, Health check changed")
+  await expect(rows.nth(1)).toContainText("2 variables changed, health check changed")
   await expect(rows.nth(2)).toContainText("First deployment")
   await expect(rows.nth(0)).toContainText("in use")
   await expect(rows.nth(0).getByRole("button")).toHaveCount(0)

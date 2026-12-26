@@ -61,32 +61,21 @@ export function SourceRow(props: Props) {
   )
 }
 
-export function ChooseSource({
-  project,
-  service,
-  choice,
-  rebuild = false,
-}: Props & { rebuild?: boolean }) {
+export function ChooseSource({ project, service, choice }: Props) {
   const t = useT()
   const gate = useGate(project, "changeServices")
-  const build = useGate(project, "build")
   const [open, setOpen] = useState(false)
-  if (service.provenance.tool || !gate.open || (rebuild && !build.open)) return null
+  if (service.provenance.tool || !gate.open) return null
   return (
     <>
-      <Button
-        variant={rebuild ? "secondary" : "outline"}
-        size={rebuild ? undefined : "sm"}
-        onClick={() => setOpen(true)}
-      >
-        {t(rebuild ? "builds.rebuild" : choice.build ? "builds.changeChoice" : "builds.choose")}
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+        {t(choice.build ? "builds.changeChoice" : "builds.choose")}
       </Button>
       {open ? (
         <SourceDialog
           project={project}
           service={service}
           choice={choice}
-          rebuild={rebuild}
           close={() => setOpen(false)}
         />
       ) : null}
@@ -164,9 +153,9 @@ function useChoice({ project, service, choice, rebuild, close }: DialogProps, se
   return { plan, save, ready: !plan.isFetching && !save.isPending ? plan.data : undefined }
 }
 
-type DialogProps = Props & { rebuild: boolean; close: () => void }
+type DialogProps = Props & { rebuild?: boolean; close: () => void }
 
-function SourceDialog(props: DialogProps) {
+export function SourceDialog(props: DialogProps) {
   const { project, service, choice, rebuild, close } = props
   const t = useT()
   const [selected, select] = useState("")

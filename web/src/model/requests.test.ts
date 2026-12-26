@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
-import { requestSeries, requestState, stoppedAt, type ServiceRequests } from "@/model/requests"
+import {
+  allFailed,
+  requestSeries,
+  requestState,
+  stoppedAt,
+  type ServiceRequests,
+} from "@/model/requests"
 import { service } from "@/test/fixtures"
 
 const END = "2026-10-14T08:00:00Z"
@@ -82,4 +88,10 @@ test("counting has stopped only once it is later than a minute usually shows up"
   expect(stoppedAt(answer())).toBeUndefined()
   const lastCounted = "2026-10-14T07:20:00Z"
   expect(stoppedAt(answer({ lastCounted }))).toBe(lastCounted)
+})
+
+test("only a site that failed every request had none that succeeded", () => {
+  expect(allFailed({ requests: 1061, serverErrors: 1061 })).toBe(true)
+  expect(allFailed({ requests: 100_000, serverErrors: 99_999 })).toBe(false)
+  expect(allFailed({ requests: 0, serverErrors: 0 })).toBe(false)
 })

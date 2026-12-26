@@ -9,6 +9,7 @@ import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot, useStatusWord } from "@/components/status"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
+import { cn } from "@/lib/utils"
 import { edgesOf, isDomainEdge, neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
 import { needsAttention, serviceId, statusOf, type Project, type Service } from "@/model/service"
@@ -29,7 +30,7 @@ const relationsOf = ({ service, edges }: Pick<Relations, "service" | "edges">) =
     service,
   )
 
-/** What the service connects to, with the state of one in trouble, and what connects to it. */
+/** What the service connects to, with its state, and what connects to it. */
 export function RelatedFacts(relations: Relations) {
   const t = useT()
   const { upstream, downstream } = relationsOf(relations)
@@ -57,15 +58,15 @@ function Names({
     .map((edge) => otherEnd(edge, direction, services))
     .map(({ id, service: other }) => {
       const status = other && direction === "out" ? statusOf(other) : undefined
-      return { id, other, trouble: status && needsAttention(status) ? status : undefined }
+      return { id, other, status, trouble: status !== undefined && needsAttention(status) }
     })
-    .toSorted((a, b) => Number(!!b.trouble) - Number(!!a.trouble))
+    .toSorted((a, b) => Number(b.trouble) - Number(a.trouble))
   const rest = others.length - SHOWN
   return (
     <OverviewFact label={label}>
       <FactValue>
         <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-          {others.slice(0, SHOWN).map(({ id, other, trouble }) => (
+          {others.slice(0, SHOWN).map(({ id, other, status, trouble }) => (
             <span key={id} className="flex max-w-full min-w-0 items-center gap-2">
               {other ? (
                 <Link
@@ -81,10 +82,10 @@ function Names({
                   {id}
                 </span>
               )}
-              {trouble ? (
+              {status ? (
                 <span className="flex shrink-0 items-center gap-1.5">
-                  <StatusDot health={trouble.health} />
-                  {word(trouble)}
+                  <StatusDot health={status.health} />
+                  <span className={cn(!trouble && "sr-only")}>{word(status)}</span>
                 </span>
               ) : null}
             </span>

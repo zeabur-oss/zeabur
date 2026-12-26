@@ -20,6 +20,9 @@ const DEADLINE: Duration = Duration::from_secs(30);
 /// The most bytes of an answer read, as Zeabur Proxy allows.
 const MAX_BODY: usize = 16 << 20;
 
+/// A name that every cluster's DNS has. When it does not resolve either, the DNS is down.
+const ALWAYS_THERE: &str = "kubernetes.default.svc";
+
 /// What a read at the Service's address gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Read {
@@ -72,7 +75,11 @@ impl Direct {
         };
         let host = format!("{}.{}.svc", service.name, service.namespace);
         if let Err(error) = tokio::net::lookup_host((host.as_str(), port)).await {
-            return Read::NoService(format!("{host}: {error}"));
+            let message = format!("{host}: {error}");
+            return match tokio::net::lookup_host((ALWAYS_THERE, port)).await {
+                Ok(_) => Read::NoService(message),
+                Err(_) => Read::Failed(message),
+            };
         }
         let request = match Request::get(format!("http://{host}:{port}{path_and_query}"))
             .header(header::ACCEPT, "application/json")

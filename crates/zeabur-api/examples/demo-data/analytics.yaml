@@ -1663,7 +1663,7 @@ metadata:
   uid: deployment-uploader
   namespace: analytics
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app: uploader
@@ -1690,7 +1690,6 @@ spec:
               cpu: 100m
               memory: 128Mi
 status:
-  availableReplicas: 1
   conditions:
     - lastTransitionTime: now-2d
       message: Deployment has minimum availability.
@@ -1703,9 +1702,6 @@ status:
       status: "True"
       type: Progressing
   observedGeneration: 3
-  readyReplicas: 1
-  replicas: 1
-  updatedReplicas: 1
 ---
 apiVersion: apps/v1
 kind: ReplicaSet
@@ -4218,37 +4214,6 @@ status:
     - image: example
       imageID: ""
       name: replay
-      ready: true
-      restartCount: 0
-      state:
-        running: {}
-  phase: Running
----
-apiVersion: v1
-kind: Pod
-metadata:
-  creationTimestamp: now-1d2h53m
-  labels:
-    app: uploader
-    pod-template-hash: 7d4c9
-  name: uploader-7d4c9-240x
-  namespace: analytics
-  ownerReferences:
-    - apiVersion: apps/v1
-      kind: ReplicaSet
-      name: uploader-7d4c9
-      uid: replicaset-uploader-7d4c9
-      controller: true
-spec:
-  containers:
-    - image: example
-      name: uploader
-  nodeName: vps-3
-status:
-  containerStatuses:
-    - image: example
-      imageID: ""
-      name: uploader
       ready: true
       restartCount: 0
       state:

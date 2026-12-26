@@ -43,11 +43,16 @@ export function Trend({ pick, ...props }: TrendProps) {
   return (
     <>
       <Suspense
-        fallback={<Skeleton className="h-44 w-full" aria-label={t("usage.loadingChart")} />}
+        fallback={
+          <Skeleton
+            className={props.look === "plain" ? "h-45 w-full" : "h-44 w-full"}
+            aria-label={t("usage.loadingChart")}
+          />
+        }
       >
         {pick ? <PickableChart {...props} pick={pick} /> : <TrendChart {...props} />}
       </Suspense>
-      {props.legend === false ? null : <Legend {...props} />}
+      {props.legend === false || props.look === "plain" ? null : <Legend {...props} />}
     </>
   )
 }

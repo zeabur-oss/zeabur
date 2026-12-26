@@ -177,3 +177,47 @@ spec:
         - name: secret
           secret:
             secretName: keeper-secret
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: image-file
+  namespace: zeabur-e2e-files
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: image-file
+  template:
+    metadata:
+      labels:
+        app: image-file
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: ["sh", "-c", "exec sleep 86400"]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: startup-writer
+  namespace: zeabur-e2e-files
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: startup-writer
+  template:
+    metadata:
+      labels:
+        app: startup-writer
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37
+          command: ["sh", "-c", "echo startup:x:1999: >> /etc/group || exit 1; exec sleep 86400"]

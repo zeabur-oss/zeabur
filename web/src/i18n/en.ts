@@ -81,6 +81,13 @@ export const en = {
   "common.dot": ", ",
   "common.gap": " ",
   /** Whole sentences, one after another. */
+  /** What changed, each a phrase that can stand alone. */
+  "common.changes": (changes: string[]) =>
+    changes
+      .map((change, i) =>
+        i > 0 ? change.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase()) : change,
+      )
+      .join(", "),
   "common.clauses": (clauses: string[]) => clauses.join(", "),
   "common.sentences": (sentences: (string | undefined)[]) => sentences.filter(Boolean).join(" "),
   "common.list": (items: string[]) => new Intl.ListFormat("en").format(items),
@@ -1011,6 +1018,8 @@ export const en = {
   "service.tabs": "Service sections",
   "service.copyName": "Copy name for kubectl",
   "service.more": "More",
+  "service.open": "Open website",
+  "service.noDomain": "No public domain",
   "service.moreTabs": "Show more tabs",
   "service.delete": "Delete service",
   "service.notFound": "This service doesn't exist",
@@ -1241,17 +1250,23 @@ export const en = {
   "builds.emptyLog": "No output.",
   "overview.status": "Status",
   "overview.lastStopped": (ago: string) => `Last stopped ${ago}`,
-  "overview.waitingSince": (ago: string) => `Created ${ago}, not started yet`,
+  "overview.waitingFor": (time: string) => `Waiting for ${time}`,
   "overview.domainsFailed": "Couldn't read the domains",
-  "overview.restarted": (n: number) => (n === 1 ? "Restarted once." : `Restarted ${n} times.`),
+  "overview.restarted": (n: number) => (n === 1 ? "Restarted once" : `Restarted ${n} times`),
   "overview.why": "Why and what to do",
   "overview.causeUnknown": "No cause found yet.",
+  "overview.stopsUnexplained": "The program stops after it starts. No cause found yet.",
+  "overview.visitorsSee": "Visitors see an error page.",
+  "overview.noneReady": "No replica is ready.",
+  "overview.domainSays": (address: string, state: string) => `${address}: ${state}`,
   "overview.seeDiagnosis": "See the diagnosis",
   "failure.title": "Diagnosis",
-  "failure.justBefore": (change: string, minutes: number) =>
-    minutes < 1
-      ? `${change} less than a minute before this started`
-      : `${change} ${plural(minutes, "minute", "minutes")} before this started`,
+  "failure.startedAfter": (change: string, minutes?: number) =>
+    minutes === undefined
+      ? `${change}, and errors began after that.`
+      : minutes < 1
+        ? `${change}, and errors began within a minute.`
+        : `${change}, and errors began ${plural(minutes, "minute", "minutes")} later.`,
   "failure.nothingBefore": "No change on record in the hour before this started.",
   "failure.changes": "Changes before this started",
   "failure.checks": "What was checked",
@@ -1263,45 +1278,82 @@ export const en = {
   "failure.historyOff": "Not kept: log history isn't turned on.",
   "failure.fixNoLogs":
     "Have the app write its error to the log before it stops. If a change above could explain this, undo it.",
-  "overview.managed": (tool: string) => `Managed by ${tool}`,
   "overview.seeAll": "See all",
   "overview.updateImage": "Update image",
-  "overview.updates": "Its state updates by itself",
-  "overview.seeConnection": "See connection details",
   "overview.connection": "Connection details",
   "overview.replicasReady": (ready: number, desired: number) =>
     ready === desired
       ? plural(ready, "replica ready", "replicas ready")
       : `${ready} of ${plural(desired, "replica", "replicas")} ready`,
-  "overview.lastDeployment": "Last deployment",
   "overview.lastLines": "Latest logs",
   "overview.lastLinesFailed": "Couldn't read the logs.",
   "overview.lastLinesNone": "No output.",
   "usage.see": "See usage",
   "recent.title": "Recent history",
-  "recent.deployments": "Deployments",
   "recent.deployed": "Deployed",
+  "recent.current": "Current version",
   "recent.deploymentsFailed": "Couldn't read the deployment history.",
-  "recent.deploymentsSince": (date: string) =>
-    `The cluster keeps deployments only from ${date} on.`,
-  "recent.noDeployments": (range: string) => `No deployments in the last ${range}`,
-  "recent.noReleases": "The cluster has no record of this service's deployments",
   "recent.noSamples": (range: string) => `No measurements in the last ${range}`,
-  "recent.samplesSince": (time: string) =>
-    `Restarts, memory, and CPU are recorded from ${time} on.`,
-  "recent.inAll": (n: number) => `${plural(n, "restart", "restarts")} in all`,
-  "recent.oomTimes": (n: number) => `${n} out of memory`,
-  "recent.latest": "Latest values",
   "recent.now": "Now",
-  "recent.laneLabel": (what: string, range: string, value: string) =>
-    `${what} over the last ${range}, now ${value}`,
-  "recent.storeFailed": "Couldn't read the history of restarts, memory, and CPU.",
-  "recent.lastStopOnly": "Only the last restart of each container is known.",
-  "recent.nothing": "No deployments or restarts yet",
   "recent.wentBack":
     "It went back to an earlier deployment. The cluster doesn't record when that happened.",
-  "recent.restarted": (pod: string) => `${pod} restarted`,
+  "recent.restarted": "A replica restarted",
+  "recent.keepsStopping": (n: number) =>
+    `Stops after it starts, restarted ${n === 1 ? "once" : `${n} times`}`,
+  "recent.recovered": "running again",
+  "recent.canGoBack": "Previous version. You can roll back to it.",
+  "recent.uploaded": "Folder uploaded",
+  "recent.commit": (sha?: string) => `Deployed ${sha ?? "a build"}`,
+  "recent.runsFailed": "Couldn't read the runs.",
   "recent.exitCode": (code: number) => `Exit code ${code}`,
+  "numbers.title": "Key numbers",
+  "numbers.site": "Website",
+  "numbers.waiting": "Waiting work",
+  "numbers.ready": "Ready replicas",
+  "numbers.duration": "Duration",
+  "numbers.diskSize": "Disk size",
+  "numbers.count": (n: string) => n,
+  "numbers.last": (range: string) => `Last ${range}`,
+  "numbers.minutes": (n: number) => `${n} minutes`,
+  "numbers.noneSucceeded": "No successful requests",
+  "numbers.failures": (n: number, range: string) =>
+    `${plural(n, "failure", "failures")} in the last ${range}`,
+  "numbers.failed": (n: string) => `${n} failed`,
+  "numbers.perMinute": (n: string) => `${n}/min`,
+  "numbers.sinceStart": "Since this version started",
+  "numbers.perReplica": (n: string) => `About ${n} per replica`,
+  "numbers.upTo": (n: string) => `Up to ${n}`,
+  "numbers.of": (whole: string) => `of ${whole}`,
+  "numbers.ofServerDisk": (whole: string) => `of the server's ${whole}`,
+  "numbers.measured": (ago?: string) => `Measured ${ago ?? "just now"}`,
+  "numbers.answered": (status: number) => `answered ${status}`,
+  "numbers.siteAnswered": (site: string, status: number) => `${site} answered ${status}`,
+  "numbers.homeAnswered": (site: string, status: number) =>
+    `the home page of ${site} answered ${status}`,
+  "numbers.status": (status: number) => `HTTP ${status}`,
+  "numbers.errorPage": (site: string, ago?: string) =>
+    `Measured ${ago ?? "just now"}. ${site} shows an error page.`,
+  "numbers.errorPageShort": "Visitors see an error page",
+  "numbers.notReached": "Couldn't reach it from the cluster",
+  "numbers.fromCluster": (url: string) =>
+    `Couldn't reach ${url} from the cluster, so there is no response time. Some clusters can't reach their own public address.`,
+  "numbers.unread": "Couldn't read",
+  "numbers.storeFailed": "The metrics store didn't respond",
+  "numbers.usageFailed": "metrics-server didn't respond",
+  "numbers.notAtZero": "Not measured at 0 replicas",
+  "numbers.usually": (time: string) => `Usually about ${time}`,
+  "numbers.left": (time: string) => `In ${time}`,
+  "numbers.asOf": (time: string) => `As of ${time}`,
+  "details.title": "Service details",
+  "details.kubernetesName": "Kubernetes name",
+  "details.managedBy": "Managed by",
+  "details.deployed": (when: string) => `Deployed ${when}`,
+  "details.uploaded": "Folder uploaded from a computer",
+  "details.contentUpdated": "content updated",
+  "details.variablesChanged": "Changed variables",
+  "details.variablesAdded": "Added variables",
+  "details.variablesRemoved": "Removed variables",
+  "details.otherChanges": "Other changes",
   "overview.image": "Image",
   "explain.replicas":
     "How many copies of the program run at the same time. With two or more, the others keep serving when one fails.",
@@ -1315,7 +1367,6 @@ export const en = {
   "overview.someReady": (ready: number, desired: number) =>
     `${ready} of ${plural(desired, "replica", "replicas")} ready`,
   "overview.warnings": "Warnings",
-  "overview.recentWarnings": (n: number) => plural(n, "recent warning", "recent warnings"),
   "uptime.missing": "Checking a domain needs one more component in the cluster.",
   "uptime.notRunning": "Prometheus Blackbox Exporter isn't running, so no domain is checked.",
   "uptime.refused": (why: string) => `VictoriaMetrics didn't accept this check: ${why}`,
@@ -2082,6 +2133,11 @@ export const en = {
   "crowdsec.notReading": "New attacks may go unnoticed",
   "crowdsec.notReading.why":
     "CrowdSec's log reader isn't running on every server that runs Traefik, so requests on those servers go unchecked.",
+  "crowdsec.notUnderstood": "CrowdSec can't understand Traefik's access log",
+  "crowdsec.notUnderstood.why": (n: string) =>
+    `CrowdSec read ${n} ${n === "1" ? "line" : "lines"} and understood none, so new attacks go unnoticed. Set the format of Traefik's access log to JSON.`,
+  "crowdsec.notUnderstood.docs": "How to change the log format",
+  "crowdsec.notUnderstood.docsAnchor": "make-the-access-log-readable-for-crowdsec",
   "crowdsec.notBlocking": "New blocks don't take effect",
   "crowdsec.notBlocking.why": "Traefik isn't set up to ask CrowdSec whom to block.",
   "crowdsec.notBlocking.since": (ago: string) =>
@@ -2108,6 +2164,12 @@ export const en = {
   "crowdsec.commentHint": "Optional. For example, whose address it is.",
   "crowdsec.allowed": (address: string) => `${address} can connect within a minute`,
   "crowdsec.attacks": "Latest attacks",
+  "crowdsec.hostBlocked": (n: number, host: string) =>
+    `Blocked ${plural(n, "address", "addresses")} that attacked ${host}`,
+  "crowdsec.hostRecorded": (n: number, host: string) =>
+    `${plural(n, "address", "addresses")} attacked ${host}, recorded but not blocked`,
+  "crowdsec.latestOf": (ago: string, why: string) => `Latest ${ago}: ${why}.`,
+  "crowdsec.countedSince": (time: string) => `Counted since ${time}.`,
   "crowdsec.reasonNamed": (words: string, name: string) => `${words} (${name})`,
   "crowdsec.reason.exploit": "Tried a known vulnerability",
   "crowdsec.reason.passwords": "Tried many passwords",
@@ -3546,6 +3608,11 @@ export const en = {
     plural(n, "low-severity vulnerability", "low-severity vulnerabilities"),
   "findings.vulnerabilities.unknown": (n: number) =>
     plural(n, "unrated vulnerability", "unrated vulnerabilities"),
+  "findings.happened": (ago: string, n: number) => `${ago}, ${n === 1 ? "once" : `${n} times`}.`,
+  "findings.others": (n: number) =>
+    `${plural(n, "other suspicious action", "other suspicious actions")}.`,
+  "findings.canFix": (list: string) => `${list} with a fix`,
+  "findings.notFixable": (n: number) => `${n} more ${n === 1 ? "has" : "have"} no fix yet.`,
   "findings.first.behavior": "Suspicious actions found",
   "findings.first.behavior.next": "Check whether you or a teammate did this.",
   "findings.first.secrets": "The image contains secrets",
@@ -4390,7 +4457,7 @@ export const en = {
   "add.composeFinding.dockerSocket": (source: string) =>
     `${source} isn't mounted: the Docker socket controls the whole server, and servers may not run Docker.`,
   "add.composeFinding.hostPath": (source: string, target: string) =>
-    `${source} isn't mounted at ${target}: the source path is on the Docker host. After import, put the files on a disk or in a config file.`,
+    `${source} is on the Docker host. After import, open Files on the service to add a config file at ${target}. Use a disk for other data.`,
   "add.composeFinding.healthcheck":
     "healthcheck is left out: the check tests whether the first port accepts connections. Change the check in Settings.",
   "add.composeFinding.build": (image: string) =>
@@ -4594,7 +4661,6 @@ export const en = {
   "db.notInstalled": (engine: string) => `${engine} isn't installed in this cluster.`,
   "db.notFound": "This database isn't in the project",
   "db.state.ready": "Running",
-  "db.state.progressing": "Starting",
   "db.state.degraded": "Degraded",
   "db.state.failed": "Failing",
   "db.state.paused": "Paused",
@@ -4950,8 +5016,8 @@ export const en = {
   "db.backup.ended.failed": "Backup failed",
   "db.backup.ended.running": "Backup running",
   "db.backup.ended.unknown": "Backup not confirmed",
+  "db.seeBackups": "See backups",
   "db.backupsFailed": "Couldn't read the backups.",
-  "db.noBackupsIn": (range: string) => `No backups in the last ${range}`,
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",
   "db.backup.getBucket": "No S3 bucket yet? Get one from Cloudflare R2 or Backblaze B2",
@@ -5064,6 +5130,8 @@ export const en = {
   "db.backup.schedule": "Schedule",
   "db.backup.unscheduled": "No schedule",
   "db.backup.stalled": "Stalled",
+  "db.backup.unfinished": (ago: string) => `The backup started ${ago} hasn't finished`,
+  "db.backup.failedAgo": (ago: string) => `The backup ${ago} failed`,
   "db.backup.stalledNote":
     "Running for over an hour, so it may be stuck. The next backup doesn't start until it ends or is removed.",
   "db.backup.remove": "Remove",
@@ -5473,7 +5541,8 @@ export const en = {
     `You can no longer sign in with ${name}. Your other passkeys keep working.`,
   "passkey.removeOther": (name: string, member: string) =>
     `${member} can no longer sign in with ${name}.`,
-  "passkey.sessionsStay": "Sessions it already started keep working until they end.",
+  "members.sessionsEnd":
+    "Sessions that last used this sign-in method end now. Apps may still have access for up to 10 minutes.",
   "passkey.removeAction": "Remove passkey",
   "linked.kind": "Linked account",
   "linked.remove": "Unlink",
@@ -6161,6 +6230,8 @@ export const en = {
   "scaling.range": (least: string, most: string) =>
     least === most ? least : `Changes between ${least} and ${most}`,
   "scaling.removed": "The replica count above then applies at all times",
+  "scaling.byQueue": (source: string, least: string, most: string) =>
+    `By the queue length in ${source}, ${least} to ${most}`,
   "scaling.stopped":
     "0 for now. The service starts during its scheduled hours or when there's work.",
   "scaling.state.pending": "Not in effect yet",
@@ -6204,15 +6275,18 @@ export const en = {
   "tasks.manual": "Started by hand",
   "tasks.next": "Next run",
   "tasks.last": "Last run",
-  "tasks.willNotRun": "It doesn't run on its own",
   "tasks.ended.running": "still running",
   "tasks.ended.succeeded": "succeeded",
   "tasks.ended.failed": "failed",
   "tasks.pause": "Pause schedule",
   "tasks.resume": "Resume schedule",
+  "tasks.nextAt": (at: string) => `Next run ${at}`,
   "tasks.nextPaused": "None while it is paused",
   "tasks.nextUnknown": "Unknown",
   "tasks.noneYet": "It hasn't run yet",
+  "tasks.lasted": (seconds: number) =>
+    seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`,
+  "tasks.see": "See runs",
   "tasks.took": (seconds: number) =>
     seconds < 60 ? `took ${seconds}s` : `took ${Math.floor(seconds / 60)}m ${seconds % 60}s`,
   "tasks.lastRuns": (n: number) => `Last ${n} runs`,
@@ -6825,6 +6899,48 @@ export const en = {
   "files.view.list": "List",
   "files.view.icons": "Icons",
   "files.add": "New",
+  "files.keep": "Save and keep",
+  "files.keepHint": "Use this version after a restart too",
+  "files.moreSaves": "More ways to save",
+  "files.saveSecret": "Save as a secret",
+  "files.secretHint": "For a file with a password or key. It's kept too",
+  "files.once": "Change only this replica",
+  "files.onceHint": "Takes effect now, lost after a restart",
+  "files.restore": "Restore the original file",
+  "files.restoreReview": (path: string) =>
+    `Remove the saved copy of ${path}. New replicas use the file from the image again.`,
+  "files.deleteReview": (path: string) =>
+    `Stop keeping ${path}. If the image has a file there, it will be visible again.`,
+  "files.keepTitle": (path: string) => `Keep ${path}`,
+  "files.keepReview": (name: string, path: string) =>
+    `${name} will use this version of ${path} even after a restart.`,
+  "files.readOnlyReview": (original: boolean) =>
+    `The file will belong to root. The program can't change it and may fail to start if it tries. ${original ? "You can restore the original file" : "You can delete the file"} in Files.`,
+  "files.passwordReview": "If the file contains a password or key, choose Save as a secret.",
+  "files.unknownReview":
+    "Without a running replica, Zeabur OSS can't tell whether the image has a file here or whether the path goes through a link.",
+  "files.noReplica": "You can add a file now. Browse the other files once a replica starts.",
+  "files.newHint": "Enter the full path, including the file name.",
+  "files.newFile.next": "Continue",
+  "files.fromComputer": "Choose a file from your computer",
+  "files.unpick": "Type the contents instead",
+  "files.keepManaged": (tool: string) =>
+    `${tool} manages this service. To keep a file, change it in ${tool}.`,
+  "files.notHere": (path: string) => `This replica hasn't picked up ${path} yet.`,
+  "sentence.files.file_too_large": () => "Can't keep files larger than 1 MiB.",
+  "sentence.files.file_too_large.fix": () => "Put this file on a disk.",
+  "sentence.files.file_mounted": () => "Another file or disk already uses this path.",
+  "sentence.files.file_mounted.fix": () => "Choose a different path.",
+  "sentence.files.file_absolute": () => "Enter a full file path starting with /.",
+  "sentence.files.file_absolute.fix": () => "Include the file name, as in /app/settings.json.",
+  "sentence.files.file_parent": () => "Can't use .. in the path.",
+  "sentence.files.file_parent.fix": () => "Enter the full path from the root folder.",
+  "sentence.files.file_link": () => "Can't keep a folder, a link or a file inside a linked folder.",
+  "sentence.files.file_link.fix": () => "Use the file's real path.",
+  "sentence.files.file_taken": () => "Another file in this project would be overwritten.",
+  "sentence.files.file_taken.fix": () => "Choose another path to keep both files.",
+  "sentence.files.file_encoding": () => "Couldn't read the file contents.",
+  "sentence.files.file_encoding.fix": () => "Choose the file again.",
   "files.newFile": "New file",
   "files.newFolder": "New folder",
   "files.uploadFiles": "Upload files",
@@ -6946,7 +7062,7 @@ export const en = {
   "files.changedMeanwhile":
     "The file changed after you opened it. Copy your text, then cancel to see the file as it is now.",
   "files.note.readOnly": "read-only",
-  "files.note.image": "Changes here are lost on restart, so keep important files on a disk",
+  "files.note.image": "Choose Save and keep to use an edited file after a restart",
   "files.note.emptyDir": "Files here are deleted when the replica is replaced",
   "files.note.other": "These files come from another type of mount",
   "files.stoppedTitle": (replica: string) => `Replica ${replica} isn't running`,

@@ -162,12 +162,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn one_parsed_line_is_enough() {
+        let cluster = cluster(true, true, 145, &Timestamp::now().to_string());
+        for (parsed, expected) in [(0, "notUnderstood"), (1, "works")] {
+            let metrics = json!({"acquisition": {"traefik": {"reads": 145, "parsed": parsed}}});
+            cluster.update(|s| {
+                s.stream_output
+                    .insert(METRICS.to_owned(), metrics.to_string().into_bytes());
+            });
+            assert_eq!(state(&cluster).await.1["reading"]["state"], expected);
+        }
+    }
+
+    fn add_traefik(s: &mut State, node: &str) {
+        let traefik = s.objects.get_mut("traefik").unwrap();
+        let mut second = traefik.pods[0].clone();
+        second.metadata.name = Some("traefik-2".to_owned());
+        second.spec.as_mut().unwrap().node_name = Some(node.to_owned());
+        traefik.pods.push(second);
+    }
+
+    #[tokio::test]
+    async fn only_one_of_two_agents_parses_a_line() {
+        let cluster = cluster(true, true, 1, &Timestamp::now().to_string());
+        cluster.update(|s| {
+            add_traefik(s, "b");
+            let second = pod("crowdsec-agent-2", "agent", "b", true);
+            s.objects.get_mut("crowdsec").unwrap().pods[2] =
+                serde_json::from_value(second).unwrap();
+            let metrics = json!({"acquisition": {"traefik": {"reads": 145}}});
+            s.stream_output.insert(
+                METRICS.replace("agent-1", "agent-2"),
+                metrics.to_string().into_bytes(),
+            );
+        });
+        assert_eq!(state(&cluster).await.1["reading"]["state"], "works");
+    }
+
+    #[tokio::test]
     async fn every_agent_is_asked_and_the_answer_says_how_many_did() {
         let agents: Vec<_> = (1..=13).map(|n| (n, format!("node-{n}"))).collect();
         let cluster = cluster(true, true, 1, &Timestamp::now().to_string());
         let answer = |pod: i32| {
             let command = format!("crowdsec/agent-{pod} cscli metrics show acquisition -o json");
-            let metrics = json!({"acquisition": {"traefik": {"reads": 1}}});
+            let metrics = json!({"acquisition": {"traefik": {"reads": 1, "parsed": 1}}});
             (command, metrics.to_string().into_bytes())
         };
         cluster.update(|s| {
@@ -219,13 +257,7 @@ mod tests {
     #[tokio::test]
     async fn a_traefik_without_an_agent_on_its_node_is_not_read() {
         let cluster = cluster(true, true, 42, &Timestamp::now().to_string());
-        cluster.update(|s| {
-            let traefik = s.objects.get_mut("traefik").unwrap();
-            let mut second = traefik.pods[0].clone();
-            second.metadata.name = Some("traefik-2".to_owned());
-            second.spec.as_mut().unwrap().node_name = Some("c".to_owned());
-            traefik.pods.push(second);
-        });
+        cluster.update(|s| add_traefik(s, "c"));
         assert_eq!(state(&cluster).await.1["reading"]["state"], "stopped");
     }
 
