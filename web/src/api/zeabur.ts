@@ -872,6 +872,19 @@ export const DataKind = {
 } as const
 
 /**
+ * Text or base64-encoded file contents.
+ */
+export type FileContent =
+  | {
+      /** UTF-8 text. */
+      text: string
+    }
+  | {
+      /** Binary content in standard base64. */
+      base64: string
+    }
+
+/**
  * The kinds of route object.
  */
 export type RouteKind = (typeof RouteKind)[keyof typeof RouteKind]
@@ -2058,6 +2071,28 @@ export type Change =
       name: string
       op: "data"
     }
+  | {
+      /** The container that reads it. */
+      container: string
+      /** The file's bytes. */
+      content: FileContent
+      op: "keepFile"
+      /** Its absolute path. */
+      path: string
+      /** Keep it in a Secret. */
+      secret: boolean
+      /** The service. */
+      workload: WorkloadRef
+    }
+  | {
+      /** The container that reads it. */
+      container: string
+      op: "stopKeepingFile"
+      /** Its absolute path. */
+      path: string
+      /** The service. */
+      workload: WorkloadRef
+    }
   | (AddDomainChange & {
       op: "addDomain"
     })
@@ -2655,6 +2690,14 @@ export type S3Keys = {
  * `uid` of an object an earlier write makes.
  */
 export type Fill =
+  | {
+      /**
+       * Index in the request.
+       * @minimum 0
+       */
+      change: number
+      type: "keptFile"
+    }
   | {
       type: "deployKey"
     }
@@ -7424,6 +7467,11 @@ export type Mount = {
    * @nullable
    */
   claimName?: string | null
+  /**
+   * A file kept in Files. True when a replica had a file here before the mount.
+   * @nullable
+   */
+  keptOriginal?: boolean | null
   /**
    * The volume source kind (`PersistentVolumeClaim`, `ConfigMap`, `Secret`, `Projected`,
    * `DownwardAPI`, `EmptyDir`, `Ephemeral`, `Other`), or `Unknown` when no volume has the

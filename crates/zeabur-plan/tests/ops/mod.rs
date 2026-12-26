@@ -547,7 +547,7 @@ impl FixtureOp for Plan {
                 snapshot: &snapshot,
                 http_routes: &routes,
                 now: &params.now,
-                reads: Reads {
+                reads: &Reads {
                     secret_values: &secret_values,
                     releases: &releases,
                     objects: &objects,

@@ -4383,7 +4383,7 @@ export const en = {
   "add.composeFinding.dockerSocket": (source: string) =>
     `${source} isn't mounted: the Docker socket controls the whole server, and servers may not run Docker.`,
   "add.composeFinding.hostPath": (source: string, target: string) =>
-    `${source} isn't mounted at ${target}: the source path is on the Docker host. After import, put the files on a disk or in a config file.`,
+    `${source} is on the Docker host. After import, open Files on the service to add a config file at ${target}. Use a disk for other data.`,
   "add.composeFinding.healthcheck":
     "healthcheck is left out: the check tests whether the first port accepts connections. Change the check in Settings.",
   "add.composeFinding.build": (image: string) =>
@@ -6819,6 +6819,48 @@ export const en = {
   "files.view.list": "List",
   "files.view.icons": "Icons",
   "files.add": "New",
+  "files.keep": "Save and keep",
+  "files.keepHint": "Use this version after a restart too",
+  "files.moreSaves": "More ways to save",
+  "files.saveSecret": "Save as a secret",
+  "files.secretHint": "For a file with a password or key. It's kept too",
+  "files.once": "Change only this replica",
+  "files.onceHint": "Takes effect now, lost after a restart",
+  "files.restore": "Restore the original file",
+  "files.restoreReview": (path: string) =>
+    `Remove the saved copy of ${path}. New replicas use the file from the image again.`,
+  "files.deleteReview": (path: string) =>
+    `Stop keeping ${path}. If the image has a file there, it will be visible again.`,
+  "files.keepTitle": (path: string) => `Keep ${path}`,
+  "files.keepReview": (name: string, path: string) =>
+    `${name} will use this version of ${path} even after a restart.`,
+  "files.readOnlyReview": (original: boolean) =>
+    `The file will belong to root. The program can't change it and may fail to start if it tries. ${original ? "You can restore the original file" : "You can delete the file"} in Files.`,
+  "files.passwordReview": "If the file contains a password or key, choose Save as a secret.",
+  "files.unknownReview":
+    "Without a running replica, Zeabur OSS can't tell whether the image has a file here or whether the path goes through a link.",
+  "files.noReplica": "You can add a file now. Browse the other files once a replica starts.",
+  "files.newHint": "Enter the full path, including the file name.",
+  "files.newFile.next": "Continue",
+  "files.fromComputer": "Choose a file from your computer",
+  "files.unpick": "Type the contents instead",
+  "files.keepManaged": (tool: string) =>
+    `${tool} manages this service. To keep a file, change it in ${tool}.`,
+  "files.notHere": (path: string) => `This replica hasn't picked up ${path} yet.`,
+  "sentence.files.file_too_large": () => "Can't keep files larger than 1 MiB.",
+  "sentence.files.file_too_large.fix": () => "Put this file on a disk.",
+  "sentence.files.file_mounted": () => "Another file or disk already uses this path.",
+  "sentence.files.file_mounted.fix": () => "Choose a different path.",
+  "sentence.files.file_absolute": () => "Enter a full file path starting with /.",
+  "sentence.files.file_absolute.fix": () => "Include the file name, as in /app/settings.json.",
+  "sentence.files.file_parent": () => "Can't use .. in the path.",
+  "sentence.files.file_parent.fix": () => "Enter the full path from the root folder.",
+  "sentence.files.file_link": () => "Can't keep a folder, a link or a file inside a linked folder.",
+  "sentence.files.file_link.fix": () => "Use the file's real path.",
+  "sentence.files.file_taken": () => "Another file in this project would be overwritten.",
+  "sentence.files.file_taken.fix": () => "Choose another path to keep both files.",
+  "sentence.files.file_encoding": () => "Couldn't read the file contents.",
+  "sentence.files.file_encoding.fix": () => "Choose the file again.",
   "files.newFile": "New file",
   "files.newFolder": "New folder",
   "files.uploadFiles": "Upload files",
@@ -6940,7 +6982,7 @@ export const en = {
   "files.changedMeanwhile":
     "The file changed after you opened it. Copy your text, then cancel to see the file as it is now.",
   "files.note.readOnly": "read-only",
-  "files.note.image": "Changes here are lost on restart, so keep important files on a disk",
+  "files.note.image": "Choose Save and keep to use an edited file after a restart",
   "files.note.emptyDir": "Files here are deleted when the replica is replaced",
   "files.note.other": "These files come from another type of mount",
   "files.stoppedTitle": (replica: string) => `Replica ${replica} isn't running`,

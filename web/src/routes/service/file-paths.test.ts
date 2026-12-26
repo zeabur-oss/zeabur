@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   allowedAt,
+  canKeep,
   keyOf,
   outOfReach,
   packs,
@@ -50,6 +51,14 @@ describe("where the files open", () => {
     const debug = files({ workingDir: "/app", reader: { kind: "debugContainer", via: "debug-1" } })
     expect(startFolder(debug, false)).toBe("/data")
   })
+})
+
+test("only an image or scratch space offers to keep a file", () => {
+  expect(canKeep(mount("/"))).toBe(true)
+  expect(canKeep(mount("/tmp", { kind: "emptyDir" }))).toBe(true)
+  for (const kind of ["claim", "configMap", "secret", "other"] as const)
+    expect(canKeep(mount("/data", { kind }))).toBe(false)
+  expect(canKeep(undefined)).toBe(false)
 })
 
 test("a file of a ConfigMap is one of its keys", () => {
