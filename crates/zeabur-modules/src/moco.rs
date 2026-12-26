@@ -316,6 +316,7 @@ fn backups_of(
             .then(|| store.endpoint.clone())
             .into_iter()
             .collect(),
+        mariadb_s3: None,
         store: Some(store),
         schedules,
         runs,

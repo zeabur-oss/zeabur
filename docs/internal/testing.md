@@ -45,7 +45,7 @@ In `web/e2e/full` (a cluster with Zeabur Identity, real people and roles):
 | `terminal.spec.ts` | a person cannot reach another person's tools pod |
 | `usage.spec.ts` | a Viewer who may not list every pod is told it needs more rights |
 | `image.spec.ts` | deploying an image and deleting it leaves none of what it made |
-| `databases.spec.ts` | a Developer creates and backs up a database; a Viewer cannot back it up or read its password |
+| `databases.spec.ts` | a Developer creates and backs up a database of each engine, and the database restored from the backup has the row written before it; a Viewer cannot back it up or read its password |
 | `git.spec.ts`, `upload.spec.ts` | deploying from Git and from an uploaded folder reach a running service |
 | `git-private.spec.ts` | a deploy key opens a private repository and taking it off is reported (needs `E2E_PRIVATE_GIT_REPO`) |
 

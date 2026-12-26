@@ -41,6 +41,15 @@ finish() {
     done
     kubectl -n "$namespace" logs deploy/zeabur --tail=200 >&2 || true
     kubectl -n zeabur-identity logs deploy/zeabur-identity --tail=200 >&2 || true
+    # The database operators of the full profile: what they say of a backup or a restore.
+    for operator in cnpg-system psmdb-operator moco-system mariadb-operator; do
+      for pod in $(kubectl -n "$operator" get pods -o name 2>/dev/null); do
+        echo "--- $operator $pod" >&2
+        kubectl -n "$operator" logs "$pod" --all-containers --since=30m 2>&1 |
+          rg -i 'error|restor' | tail -n 80 | cut -c1-600 >&2 || true
+      done
+    done
+    kubectl get mariadbs,restores.k8s.mariadb.com -A -o yaml >&2 2>/dev/null || true
     for context in "$state"/results/*/error-context.md; do
       [[ -f "$context" ]] && cat "$context" >&2
     done

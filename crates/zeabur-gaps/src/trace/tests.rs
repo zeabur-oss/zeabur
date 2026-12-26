@@ -120,17 +120,19 @@ fn a_certificate_that_is_not_ready_and_a_port_the_service_lacks_fail_their_hops(
 }
 
 #[test]
-fn private_addresses_recognize_native_sidecar_ports() {
+fn a_private_address_finds_its_target_port_by_name_and_protocol() {
     for (app_declares_ports, target, protocol, expected) in [
         (true, json!("http"), None, HopStatus::Ok),
         (true, json!("http"), Some("UDP"), HopStatus::Ok),
-        (true, json!("http"), Some("SCTP"), HopStatus::Ok),
+        (true, json!("http"), Some("SCTP"), HopStatus::Failed),
         (true, json!("smtp"), None, HopStatus::Ok),
         (true, json!("smtp"), Some("UDP"), HopStatus::Failed),
         (false, json!("dns"), Some("UDP"), HopStatus::Ok),
         (false, json!("dns"), Some("SCTP"), HopStatus::Failed),
         (false, json!("setup"), None, HopStatus::Failed),
-        (true, json!(2525), None, HopStatus::Failed),
+        (true, json!(2525), None, HopStatus::Ok),
+        (true, json!(2525), Some("UDP"), HopStatus::Unknown),
+        (true, json!(3000), None, HopStatus::Unknown),
         (false, json!(3000), None, HopStatus::Unknown),
         (false, json!(null), None, HopStatus::Unknown),
     ] {
@@ -161,9 +163,9 @@ fn private_addresses_recognize_native_sidecar_ports() {
             .find(|h| h.step == HopStep::TargetPort)
             .unwrap();
         assert_eq!(hop.status, expected, "{target}/{protocol:?}");
-        if target == "http" {
+        if target == "http" && expected == HopStatus::Ok {
             let ports = if protocol == Some("UDP") {
-                "http (8080), smtp (2525), http (8083)"
+                "http (8080), smtp (2525), http (8083/UDP)"
             } else {
                 "http (8080), smtp (2525)"
             };

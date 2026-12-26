@@ -6,9 +6,9 @@
 //! ([`zeabur_modules::database_restore`]); the original does not change.
 //!
 //! The backup holds some passwords of the original (MongoDB's system users, MySQL's app user,
-//! MariaDB's `root`), so the new database gets a Secret of its own with the same values. The
-//! draft names the Secret and its keys, and the apply reads the values as the person: they never
-//! travel through the browser.
+//! MariaDB's `root` and app user), so the new database gets Secrets of its own with the same
+//! values. The draft names each Secret and its keys, and the apply reads the values as the person:
+//! they never travel through the browser.
 
 use std::collections::BTreeMap;
 
@@ -23,7 +23,7 @@ use zeabur_modules::backups::Location;
 use zeabur_modules::database_restore::{KeptSecret, NoPoint, Point, copy};
 use zeabur_modules::database_standing::standing;
 use zeabur_modules::databases::Engine;
-use zeabur_plan::{Change, Draft, Random, RandomEncoding, SecretValues};
+use zeabur_plan::{Change, Draft, SecretValues};
 
 use super::database_changes::{find_with_backups, labelled, unread};
 use super::volume_backups::{internal, missing, refused};
@@ -103,20 +103,8 @@ pub(crate) async fn restore(
     let new = form.name.as_str();
     let made = copy(&database, &project, new, &point).map_err(|e| internal("new database", &e))?;
     let mut changes = Vec::new();
-    if let Some(kept) = &made.kept {
+    for kept in &made.kept {
         changes.push(kept_secret(cluster, &project, new, kept).await?);
-    }
-    if let Some(secret) = made.password {
-        let password = Random {
-            bytes: 18,
-            encoding: RandomEncoding::Base64url,
-        };
-        changes.push(Change::Create {
-            object: empty_secret(new, secret)?,
-            yaml: None,
-            generate: BTreeMap::from([("password".to_owned(), password)]),
-            copy_from: None,
-        });
     }
     changes.extend(made.objects.into_iter().map(|object| Change::Create {
         object,

@@ -130,6 +130,40 @@ test("each engine offers only what its operator can do", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Any time" })).toHaveCount(0)
 })
 
+test("a time that may not be reachable says so, and can still be tried", async ({ page }) => {
+  await page.route("**/api/v1/projects/lab/databases", async (route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as Schemas.ProjectDatabases
+    const standing: Partial<Schemas.DatabaseBackupStanding> = {
+      anyTimeFrom: "2026-10-20T03:00:00Z",
+      restorableTo: "2026-10-28T10:00:00Z",
+      archiveBreak: {
+        reason: "primaryChanged",
+        at: "2026-10-24T20:00:00Z",
+        completeFrom: "2026-10-25T10:00:00Z",
+      },
+    }
+    const items = list.items.map((db): Schemas.Database => {
+      const { backups } = db
+      return db.name === "pg"
+        ? { ...db, backups: { ...backups, standing: { ...backups.standing, ...standing } } }
+        : db
+    })
+    await route.fulfill({ response, json: { ...list, items } })
+  })
+  await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
+  await backups(page).getByRole("button", { name: "Restore", exact: true }).click()
+  const form = page.getByRole("dialog", { name: "Restore pg" })
+  const gap = form.getByText("may not be backed up")
+  const start = form.getByRole("button", { name: "Start restore" })
+  await form.getByRole("textbox", { name: "Restore to when" }).fill("2026-10-23T12:00:05")
+  await expect(gap).toBeVisible()
+  await expect(start).toBeEnabled()
+  await form.getByRole("textbox", { name: "Restore to when" }).fill("2026-10-27T12:00:05")
+  await expect(gap).toHaveCount(0)
+  await expect(start).toBeEnabled()
+})
+
 test("a restored database says who still reads the original only once that is known", async ({
   page,
 }) => {

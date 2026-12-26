@@ -7,16 +7,16 @@ use serde::{Deserialize, Serialize};
 
 use super::crd::{
     Backup, BackupSpec, BackupStorage, Capabilities, MariaDbRef, PodMetadata, PodSecurityContext,
-    S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, Tls,
+    S3, Schedule, SeccompProfile, SecretKeySelector, SecurityContext, SqlJob, SqlJobServer,
+    SqlJobSpec, Tls,
 };
 use crate::database_backups::{Names, Target};
-use crate::databases::Store;
 use crate::merge_patch::{Json, Object, SizeEdit, set, spec_of};
 
 /// The label of a catalogue template's Pods.
 const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 
-/// The user and group of mariadb-operator's backup Jobs.
+/// The user and group of mariadb-operator's Jobs.
 const USER: i64 = 999;
 
 /// mariadb-operator's S3 storage: the endpoint without its scheme, TLS from it.
@@ -51,9 +51,12 @@ fn storage(
             ),
             tls: Some(Tls {
                 enabled: Some(endpoint.starts_with("https://")),
+                ca_secret_key_ref: None,
             }),
             access_key_id_secret_key_ref: Some(key("AWS_ACCESS_KEY_ID")),
             secret_access_key_secret_key_ref: Some(key("AWS_SECRET_ACCESS_KEY")),
+            session_token_secret_key_ref: None,
+            ssec: None,
         }),
     }
 }
@@ -87,6 +90,28 @@ fn backup_pods(object: &Json) -> PodMetadata {
     PodMetadata { labels }
 }
 
+fn restricted_pod() -> PodSecurityContext {
+    PodSecurityContext {
+        run_as_non_root: Some(true),
+        run_as_user: Some(USER),
+        run_as_group: Some(USER),
+        fs_group: Some(USER),
+        fs_group_change_policy: Some("OnRootMismatch".to_owned()),
+        seccomp_profile: Some(SeccompProfile {
+            type_: "RuntimeDefault".to_owned(),
+        }),
+    }
+}
+
+fn restricted_container() -> SecurityContext {
+    SecurityContext {
+        allow_privilege_escalation: Some(false),
+        capabilities: Some(Capabilities {
+            drop: vec!["ALL".to_owned()],
+        }),
+    }
+}
+
 /// A `Backup` of the database `database`, `object` as written, named `name`, its Pods restricted.
 fn backup_of(database: &str, object: &Json, name: &str, storage: BackupStorage) -> Backup {
     Backup::new(
@@ -100,22 +125,8 @@ fn backup_of(database: &str, object: &Json, name: &str, storage: BackupStorage) 
             storage,
             compression: Some("gzip".to_owned()),
             pod_metadata: Some(backup_pods(object)),
-            pod_security_context: Some(PodSecurityContext {
-                run_as_non_root: Some(true),
-                run_as_user: Some(USER),
-                run_as_group: Some(USER),
-                fs_group: Some(USER),
-                fs_group_change_policy: Some("OnRootMismatch".to_owned()),
-                seccomp_profile: Some(SeccompProfile {
-                    type_: "RuntimeDefault".to_owned(),
-                }),
-            }),
-            security_context: Some(SecurityContext {
-                allow_privilege_escalation: Some(false),
-                capabilities: Some(Capabilities {
-                    drop: vec!["ALL".to_owned()],
-                }),
-            }),
+            pod_security_context: Some(restricted_pod()),
+            security_context: Some(restricted_container()),
         },
     )
 }
@@ -144,28 +155,10 @@ pub fn scheduled_backup(database: &str, object: &Json, target: &Target, suspend:
     backup
 }
 
-/// One `Backup` of the database `database`, `object` as written, now, named `name`, to `store`.
+/// One `Backup` of the database `database`, `object` as written, now, named `name`, to `s3`.
 #[must_use]
-pub fn backup(database: &str, object: &Json, store: Option<&Store>, name: &str) -> Backup {
-    let (bucket, prefix) =
-        crate::database_backups::split_destination(store.and_then(|s| s.destination.as_deref()));
-    let secret = store
-        .and_then(|s| s.secret_name.clone())
-        .unwrap_or_else(|| Names::of(database).secret);
-    backup_of(
-        database,
-        object,
-        name,
-        storage(
-            &bucket,
-            &prefix,
-            store
-                .and_then(|s| s.endpoint.as_deref())
-                .unwrap_or_default(),
-            store.and_then(|s| s.region.as_deref()).unwrap_or_default(),
-            &secret,
-        ),
-    )
+pub fn backup(database: &str, object: &Json, s3: Option<&S3>, name: &str) -> Backup {
+    backup_of(database, object, name, BackupStorage { s3: s3.cloned() })
 }
 
 /// The fields of a `MariaDB`'s spec Zeabur edits; the others stay as they are.
@@ -233,14 +226,14 @@ pub struct ReplicationEdit {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct BootstrapFrom {
-    backup_ref: MariaDbRef,
+    s3: Option<S3>,
     target_recovery_time: String,
 }
 
-/// The spec of the copy that starts from the `Backup` `backup` as it was at `point`.
+/// The spec of the copy that starts from the backup in `s3` that was made at `point`.
 ///
-/// The dump holds the original's `root` password, which the copy reads from the Secret `root`; the
-/// app user's is in `app`.
+/// The dump holds the original's users with their passwords: the copy reads `root`'s from the
+/// Secret `root` and the app user's from `app`, under the original's keys.
 ///
 /// # Errors
 ///
@@ -248,32 +241,56 @@ struct BootstrapFrom {
 pub fn restore(
     spec: &mut ClusterEdit,
     (root, app): (String, String),
-    backup: &str,
+    s3: Option<S3>,
     point: &str,
 ) -> Result<(), serde_json::Error> {
     spec.rest.remove("suspend");
-    if let Some(password) = &mut spec.root_password_secret_key_ref {
-        password.name = Some(root);
-        password.generate = Some(false);
-    }
-    if let Some(password) = &mut spec.password_secret_key_ref {
-        *password = PasswordEdit {
-            name: Some(app),
-            key: Some("password".to_owned()),
-            generate: Some(false),
-            rest: Object::new(),
-        };
+    for (password, secret) in [
+        (&mut spec.root_password_secret_key_ref, root),
+        (&mut spec.password_secret_key_ref, app),
+    ] {
+        if let Some(password) = password {
+            password.name = Some(secret);
+            password.generate = Some(false);
+        }
     }
     set(
         &mut spec.rest,
         "bootstrapFrom",
         &BootstrapFrom {
-            backup_ref: MariaDbRef {
-                name: backup.to_owned(),
-            },
+            s3,
             target_recovery_time: point.to_owned(),
         },
     )
+}
+
+/// The `SqlJob` that makes the copy `name` use the users of the backup it started from.
+///
+/// The restore writes them into the server's tables, which the server reads only at its start or
+/// on `FLUSH PRIVILEGES`. Until then it knows no app user and the operator cannot set one up.
+/// `object` is the original as written, and `spec` the copy's.
+///
+/// None when `root` has no password: a `SqlJob` needs one.
+#[must_use]
+pub fn load_users(name: &str, object: &Json, spec: &ClusterEdit) -> Option<SqlJob> {
+    let password = spec.root_password_secret_key_ref.as_ref()?;
+    Some(SqlJob::new(
+        &format!("{name}-load-users"),
+        SqlJobSpec {
+            maria_db_ref: SqlJobServer {
+                name: Some(name.to_owned()),
+            },
+            username: "root".to_owned(),
+            password_secret_key_ref: SecretKeySelector {
+                name: password.name.clone(),
+                key: password.key.clone(),
+            },
+            sql: Some("FLUSH PRIVILEGES;".to_owned()),
+            pod_metadata: Some(backup_pods(object)),
+            pod_security_context: Some(restricted_pod()),
+            security_context: Some(restricted_container()),
+        },
+    ))
 }
 
 /// The database with `members`, replicating when more than one, `resources` when given, and
@@ -328,22 +345,18 @@ mod tests {
 
     #[test]
     fn a_backup_now_goes_where_the_backups_go() {
-        let store = Store {
-            name: "db-scheduled".to_owned(),
-            destination: Some("s3://backups/db".to_owned()),
-            endpoint: Some("https://s3.test".to_owned()),
-            secret_name: Some("db-backups-s3".to_owned()),
-            region: Some("eu".to_owned()),
-            retention: None,
-            in_use: true,
-        };
+        let s3: S3 = serde_json::from_value(json!({
+            "bucket": "backups", "prefix": "db", "endpoint": "s3.test", "region": "eu",
+            "tls": {"enabled": true, "caSecretKeyRef": {"name": "own-ca", "key": "ca.crt"}},
+            "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+            "secretAccessKeySecretKeyRef": {"name": "own", "key": "secret"}
+        }))
+        .unwrap();
         let spec =
-            to_value(backup("db", &object(), Some(&store), "db-20261023-010203")).unwrap()["spec"]
+            to_value(backup("db", &object(), Some(&s3), "db-20261023-010203")).unwrap()["spec"]
                 .clone();
         assert_eq!(spec["mariaDbRef"], json!({"name": "db"}));
-        assert_eq!(spec["storage"]["s3"]["bucket"], "backups");
-        assert_eq!(spec["storage"]["s3"]["region"], "eu");
-        assert_eq!(spec["storage"]["s3"]["tls"], json!({"enabled": true}));
+        assert_eq!(spec["storage"]["s3"], to_value(&s3).unwrap());
         assert!(spec.get("schedule").is_none());
     }
 }

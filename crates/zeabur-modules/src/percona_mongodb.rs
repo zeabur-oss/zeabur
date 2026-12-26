@@ -262,6 +262,7 @@ fn backups_of(
                     .and_then(|s3| filled(s3.endpoint_url.as_ref()))
             })
             .collect(),
+        mariadb_s3: None,
         store,
         schedules,
         runs,

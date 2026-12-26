@@ -14024,6 +14024,37 @@ components:
         username:
           type: string
           description: The user name.
+    DatabaseArchiveBreak:
+      type: object
+      description: |-
+        The last event that can leave a gap in a database's log archive. The provider does not say
+        whether there is one. With a gap, a restore to a time behind it fails, and the backups still
+        restore.
+      required:
+      - reason
+      - at
+      properties:
+        at:
+          type: string
+          format: date-time
+          description: When.
+        completeFrom:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When the first backup after it finished. The log has no gap from here on. Absent until
+            there is one.
+        reason:
+          $ref: "#/components/schemas/DatabaseArchiveBreakReason"
+          description: What happened.
+    DatabaseArchiveBreakReason:
+      type: string
+      description: What can leave a gap in a database's log archive.
+      enum:
+      - primaryChanged
+      - scheduleChanged
     DatabaseArchiveFailure:
       type: object
       description: Why a database cannot archive its write-ahead log.
@@ -14093,6 +14124,11 @@ components:
           description: |-
             Nothing records where the backups that these times need are. A restore finds them only when
             the database still keeps its backups there.
+        archiveBreak:
+          oneOf:
+          - $ref: "#/components/schemas/DatabaseArchiveBreak"
+            description: Why a time may not be reachable, for the times before its `completeFrom`.
+          - type: "null"
         errors:
           type: array
           items:
