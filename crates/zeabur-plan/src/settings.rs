@@ -1300,7 +1300,7 @@ fn replaced_shape(stored: &Value, patch: &Value, at: &str) -> Option<String> {
 }
 
 /// The pod spec's pointer, from one of its containers'.
-fn spec_of(container_pointer: &str) -> String {
+pub(crate) fn spec_of(container_pointer: &str) -> String {
     container_pointer
         .rsplit_once("/containers/")
         .map_or_else(String::new, |(spec, _)| spec.to_owned())

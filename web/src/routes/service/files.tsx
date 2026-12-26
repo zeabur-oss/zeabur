@@ -21,6 +21,7 @@ export function FilesTab({
   return (
     <PodFiles
       project={project}
+      service={service}
       nameOf={(pod) => shortPodName(service, pod)}
       pods={service.pods}
       containersOf={(pod) => pod.containers.filter((c) => main.size === 0 || main.has(c))}

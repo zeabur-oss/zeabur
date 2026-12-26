@@ -150,7 +150,7 @@ mod tests {
         let kinds = [kind("builder.zeabur.com", "Build", "builds")];
         let planned = plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     objects: &objects,
                     ..Reads::default()
                 },
@@ -335,7 +335,7 @@ mod tests {
         let known_hosts = github_host_keys();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     known_hosts: &known_hosts,
                     ..Reads::default()
                 },
@@ -913,7 +913,7 @@ mod tests {
         let known_hosts = github_host_keys();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     objects: &objects,
                     known_hosts: &known_hosts,
                     ..Reads::default()

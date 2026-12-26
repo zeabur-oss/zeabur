@@ -9,7 +9,7 @@ description: 用私有位址連到同叢集的服務，把資料庫這類不走 
 
 ## 開始前
 
-- 有權修改專案裡的服務。由 Helm、Argo CD 或 Flux 管理的服務不能從這裡開放連接埠或加規則，要回到那個工具修改。
+- 有權修改專案裡的服務。由 Helm、Argo CD 或 Flux 管理的服務，要回到那個工具開放連接埠、限制能連出的 IP，其他連線規則可以在這裡加。
 - 連線規則要靠叢集的網路外掛（CNI）執行。K3s 內建的控制器支援，外掛不支援時規則建得起來，但不會擋任何連線。
 - 要用原本的號碼開放連接埠，叢集要有負載平衡器，例如 K3s 內建的 ServiceLB。沒有的話，用戶端改走節點連接埠。
 
@@ -36,7 +36,7 @@ description: 用私有位址連到同叢集的服務，把資料庫這類不走 
 
 Zeabur 開源版會像 `kubectl expose` 一樣，建立和服務同名的 ClusterIP Service：用服務的 `matchLabels` 挑選副本，並帶上容器宣告的每個連接埠。服務還用 `matchExpressions` 挑選副本時，Service 沒辦法照抄，就不能這樣新增。
 
-想自己執行的話，打開**改用 kubectl**。只有一個連接埠的 Deployment 會是 `kubectl expose` 指令，例如：
+也可以用 kubectl。Deployment 只有一個連接埠時，用 `kubectl expose`，例如：
 
 ```sh
 kubectl -n demo expose deployment web --port=8080
@@ -69,7 +69,7 @@ kubectl -n demo expose deployment web --port=8080
 
 ### 拿到位址
 
-列表會多一個 `LoadBalancer` Service，例如 `db-public-5432`，標著**把 db:5432 開放到網際網路**。**負載平衡器**列出位址和連接埠，例如 `203.0.113.7:5432`，旁邊有複製按鈕。顯示**連接埠 5432 正在等負載平衡器分配位址**時，負載平衡器還在處理，或節點上這個連接埠已經有別的服務在用。叢集沒有負載平衡器時（例如沒裝 MetalLB 的 kubeadm），位址永遠不會來。這時用戶端改連**伺服器**底下的位址，例如 `198.51.100.5:31379`：節點連接埠由叢集指定，要有負載平衡器才會用 5432。
+列表會多一個 `LoadBalancer` Service，例如 `db-public-5432`，標著**把 db:5432 開放到網際網路**。**負載平衡器**列出位址和連接埠，例如 `203.0.113.7:5432`，旁邊有複製按鈕。顯示**連接埠 5432 正在等待負載平衡器分配位址**時，負載平衡器還在處理，或節點上這個連接埠已經有別的服務在用。叢集沒有負載平衡器時（例如沒裝 MetalLB 的 kubeadm），位址永遠不會來。這時用戶端改連**伺服器**底下的位址，例如 `198.51.100.5:31379`：節點連接埠由叢集指定，要有負載平衡器才會用 5432。
 
 </Step>
 </Steps>
@@ -78,7 +78,7 @@ kubectl -n demo expose deployment web --port=8080
 開放的連接埠前面沒有密碼或 HTTPS，網際網路上任何人都連得到，服務要自己檢查連線的是誰。開放資料庫時，畫面會標**資料庫連接埠已對叢集外開放**。只有專案裡的服務要連資料庫時，改用私有位址。
 </Callout>
 
-ServiceLB 會在每個節點監聽外部連接埠，所以整個叢集裡同一個外部連接埠只能開放一次。同專案已經有服務開放了同一個外部連接埠時，Zeabur 開源版會拒絕。
+ServiceLB 會在每個節點監聽外部連接埠，所以整個叢集裡同一個外部連接埠只能開放一次。同專案已有 LoadBalancer Service 用相同協定開放同一個外部連接埠時，Zeabur 開源版會拒絕。
 
 要關閉，在那個 Service 按**關閉**，檢查後套用。
 
@@ -97,10 +97,10 @@ ServiceLB 會在每個節點監聽外部連接埠，所以整個叢集裡同一�
 規則可以疊加。常見的組合是先**隔離這個服務**，再加**允許來自公開網域的流量**和需要連進來的服務。
 
 <Callout type="warn">
-隔離後，加上**允許來自公開網域的流量**之前，服務的公開網域都連不上。
+隔離後，要有規則允許，公開網域才連得上。連不上時，加上**允許來自公開網域的流量**。
 </Callout>
 
-要讓隔離的服務連到外部 API，在同一頁的**連線規則**用**限制這個服務能連線到哪裡**加上位址，見[限制能連入和連出的 IP](./ip-limits.mdx)。
+要讓隔離的服務連到外部 API，到**連線規則** → **新增規則** → **限制這個服務能連線到哪裡**，開啟**只允許連到這些 IP**，再加上 API 的 IP 位址，見[限制能連入和連出的 IP](./ip-limits.mdx)。
 
 要刪除規則，點規則名稱開啟它的 YAML，再從 **⋯** 選單選**刪除**。
 
@@ -131,7 +131,7 @@ spec:
 
 ### 對外連接埠
 
-Zeabur 開源版開放連接埠時建立 `<Service 名稱>-public-<連接埠>`，不是 TCP 時在後面加上 `-udp` 或 `-sctp`。它複製來源 Service 的 `selector` 和那個連接埠，類型改成 `LoadBalancer`，並設 `allocateLoadBalancerNodePorts: true`，叢集預設不同時也有節點連接埠。標籤 `app.kubernetes.io/name` 是服務名稱，刪除服務時會一起刪掉。開放 `db` 的 5432：
+Zeabur 開源版開放連接埠時建立 `<Service 名稱>-public-<連接埠>`，不是 TCP 時在後面加上 `-udp` 或 `-sctp`。它複製來源 Service 的 `selector` 和那個連接埠，類型改成 `LoadBalancer`，並設 `allocateLoadBalancerNodePorts: true`，叢集預設不同時也有節點連接埠。標籤 `zeabur.com/service` 表示這個 LoadBalancer Service 屬於該服務。刪除服務時，預設會一起刪除。想保留的話，在檢查變更時取消勾選這個 LoadBalancer Service。開放 `db` 的 5432：
 
 ```yaml
 apiVersion: v1
@@ -141,6 +141,7 @@ metadata:
   namespace: demo
   labels:
     app.kubernetes.io/name: db
+    zeabur.com/service: db
 spec:
   type: LoadBalancer
   allocateLoadBalancerNodePorts: true
@@ -174,7 +175,7 @@ spec:
 
 ### 連線規則
 
-Zeabur 開源版建立的規則都帶 `app.kubernetes.io/managed-by: zeabur` 標籤，名稱是 `zeabur-<規則>-<服務>`，超過 63 個字元會截斷。以下以服務 `api` 為例。
+以下三種規則都帶 `app.kubernetes.io/managed-by: zeabur` 標籤，名稱是 `zeabur-<規則>-<服務>`，超過 63 個字元會截斷。以下以服務 `api` 為例。
 
 **隔離這個服務**：
 
@@ -280,15 +281,15 @@ kubectl -n demo get networkpolicy -l app.kubernetes.io/managed-by=zeabur
 kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- -T 3 http://api:8080
 ```
 
-`get service` 的 `TYPE` 欄，只給叢集內用的 Service 是 `ClusterIP`，對外連接埠是 `LoadBalancer`。`EXTERNAL-IP` 是負載平衡器的位址，`PORT(S)` 冒號後面是節點連接埠，例如 `5432:31379/TCP`。最後一行從同專案一個臨時的副本連到 `api`。`api` 隔離了而且沒有允許 `probe` 時，會在 3 秒後逾時。從叢集外用 `nc -vz 203.0.113.7 5432` 確認對外連接埠連得上。
+`get service` 的 `TYPE` 欄，只給叢集內用的 Service 是 `ClusterIP`，對外連接埠是 `LoadBalancer`。`EXTERNAL-IP` 是負載平衡器的位址，`PORT(S)` 冒號後面是節點連接埠，例如 `5432:31379/TCP`。最後一行從同專案一個臨時的副本連到 `api`。`probe` 和 `api` 在同一個專案，所以**隔離這個服務**不會擋這條連線。要測試隔離，先確認 `zeabur-isolate-api` 還在。接著把指令中的 `-n demo` 換成其他專案的 Namespace，例如 `-n shop`，再改連 `http://api.demo.svc.cluster.local:8080`，會在 3 秒後逾時。從叢集外用 `nc -vz 203.0.113.7 5432` 確認對外連接埠連得上。
 
 ## 遇到問題
 
 | 畫面或結果 | 接著處理 |
 | --- | --- |
-| **web 沒有私有位址** | 按**新增私有位址**，或執行**改用 kubectl** 裡的指令。 |
-| 一直顯示**連接埠 5432 正在等負載平衡器分配位址** | 節點上這個連接埠已經有別的服務在用，或叢集沒有負載平衡器。在那之前先連**伺服器**底下的位址。換一個連接埠，或請管理員確認 ServiceLB，或安裝 MetalLB 這類負載平衡器。 |
+| **web 沒有私有位址** | 按**新增私有位址**，或用上面的 `kubectl expose` 指令。 |
+| 一直顯示**連接埠 5432 正在等待負載平衡器分配位址** | 節點上這個連接埠已經有別的服務在用，或叢集沒有負載平衡器。在那之前先連**伺服器**底下的位址。換一個連接埠，或請管理員確認 ServiceLB，或安裝 MetalLB 這類負載平衡器。 |
 | 開放連接埠時回覆已有服務開放同一個連接埠 | 同專案已經開放了這個連接埠號碼，先關閉那一個。 |
 | 隔離後公開網域逾時 | 加上**允許來自公開網域的流量**。 |
 | 隔離後服務連不到外部 API | 隔離只允許連到同專案和 DNS。在**連線規則**用**限制這個服務能連線到哪裡**加上外部 API 的位址。 |
-| 加了規則，連線卻照樣通 | 叢集的網路外掛不支援 NetworkPolicy。 |
+| 加了規則，連線卻照樣通 | 還有其他規則允許這條連線，或叢集的網路外掛不支援 NetworkPolicy。 |

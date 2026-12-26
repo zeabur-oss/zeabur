@@ -10,6 +10,8 @@ mod tests {
 
     use axum::Router;
     use axum::http::StatusCode;
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
     use serde_json::{Value, json};
     use tokio::sync::Semaphore;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
@@ -65,6 +67,166 @@ mod tests {
 
     async fn post(app: Router, uri: &str, body: &Value) -> (StatusCode, Value) {
         send(&app, "POST", uri, Some(body)).await
+    }
+
+    fn keep_file(path: &str, text: &str) -> Value {
+        json!({"op":"keepFile","workload":{"kind":"Deployment","name":"web"},
+            "container":"app","path":path,"content":{"text":text},"secret":true})
+    }
+
+    #[tokio::test]
+    async fn a_secret_file_is_filled_only_at_apply() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        for value in ["private-value", "new-private-value"] {
+            let planned = crate::support::planned_and_applied(
+                &app,
+                "shop",
+                json!([keep_file("/token", value)]),
+            )
+            .await;
+            let answer = planned.to_string();
+            assert!(!answer.contains(value));
+            assert!(!answer.contains(&STANDARD.encode(value)));
+            assert!(!answer.contains(&STANDARD.encode("private-value")));
+            assert!(
+                cluster
+                    .inspect(|s| s
+                        .secret_values
+                        .values()
+                        .any(|v| v.get("file").is_some_and(|b| b == value.as_bytes())))
+                    .unwrap()
+            );
+        }
+        let mut invalid = keep_file("/token", "");
+        invalid["content"] = json!({"base64":"bad-private-value"});
+        let (status, error) = post(
+            app.clone(),
+            "/api/v1/projects/shop/plan",
+            &json!({"changes":[invalid]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(!error.to_string().contains("private-value"));
+        let stop = json!({"op":"stopKeepingFile","workload":{"kind":"Deployment","name":"web"},
+            "container":"app","path":"/token"});
+        crate::support::planned_and_applied(&app, "shop", json!([stop])).await;
+        assert!(cluster.inspect(|s| s.secret_values.is_empty()).unwrap());
+    }
+
+    #[tokio::test]
+    async fn saving_again_replaces_replicas_and_unmounting_spares_a_shared_file() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let mut change = keep_file("/config", "original");
+        change["secret"] = json!(false);
+        let created = crate::support::planned_and_applied(&app, "shop", json!([change])).await;
+        let name = created["objects"][0]["target"]["name"].as_str().unwrap();
+        let bytes = vec![255; 1024 * 1024];
+        change["content"] = json!({"base64":STANDARD.encode(&bytes)});
+        crate::support::planned_and_applied(&app, "shop", json!([change])).await;
+        let stop = json!({"op":"stopKeepingFile","workload":{"kind":"Deployment","name":"web"},
+            "container":"app","path":"/config"});
+        let review = plan(&app, &json!({"changes":[stop]})).await;
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let map = objects
+                .config_maps
+                .iter()
+                .find(|m| m.metadata.name.as_deref() == Some(name))
+                .unwrap();
+            assert_eq!(map.binary_data.as_ref().unwrap()["file"].0, bytes);
+            assert!(!map.data.as_ref().is_some_and(|d| d.contains_key("file")));
+            let template = &objects.deployments[0].spec.as_ref().unwrap().template;
+            assert!(
+                template
+                    .metadata
+                    .as_ref()
+                    .unwrap()
+                    .annotations
+                    .as_ref()
+                    .unwrap()
+                    .contains_key("kubectl.kubernetes.io/restartedAt")
+            );
+            let mut other = deployment("worker", &json!({}));
+            other
+                .spec
+                .as_mut()
+                .unwrap()
+                .template
+                .spec
+                .as_mut()
+                .unwrap()
+                .containers[0]
+                .env_from =
+                Some(serde_json::from_value(json!([{"configMapRef":{"name":name}}])).unwrap());
+            objects.deployments.push(other);
+        });
+        let (status, problem) = post(
+            app.clone(),
+            "/api/v1/projects/shop/apply",
+            &apply_body(&json!([stop]), &review),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        crate::support::planned_and_applied(&app, "shop", json!([stop])).await;
+        cluster
+            .inspect(|s| {
+                let objects = &s.objects["shop"];
+                assert!(
+                    objects
+                        .config_maps
+                        .iter()
+                        .any(|m| m.metadata.name.as_deref() == Some(name))
+                );
+                let spec = objects.deployments[0]
+                    .spec
+                    .as_ref()
+                    .unwrap()
+                    .template
+                    .spec
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(spec.volumes.as_deref().unwrap_or_default(), []);
+                assert_eq!(
+                    spec.containers[0]
+                        .volume_mounts
+                        .as_deref()
+                        .unwrap_or_default(),
+                    []
+                );
+            })
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_foreign_config_file_is_left_alone() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let change = json!({"op":"keepFile","workload":{"kind":"Deployment","name":"web"},
+            "container":"app","path":"/app.ini","content":{"text":"new"},"secret":false});
+        let body = json!({"changes":[change]});
+        let uri = "/api/v1/projects/shop/plan";
+        let (status, answer) = post(app.clone(), uri, &body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let name = answer
+            .pointer("/objects/0/target/name")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned();
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().config_maps.push(
+                serde_json::from_value(
+                    json!({"metadata":{"name":name,"namespace":"shop"},"data":{"file":"mine"}}),
+                )
+                .unwrap(),
+            );
+        });
+        let (status, answer) = post(app, uri, &body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{answer}");
+        assert!(answer.to_string().contains("file_taken"));
+        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
     }
 
     fn rename(workload: &str, name: &str) -> Value {

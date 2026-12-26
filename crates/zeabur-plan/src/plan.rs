@@ -61,7 +61,7 @@ pub struct Input<'a> {
     /// The time the plan is made, RFC 3339; the restart annotation's value.
     pub now: &'a str,
     /// What the API read or checked for the request's changes.
-    pub reads: Reads<'a>,
+    pub reads: &'a Reads<'a>,
     /// What the API knows of the cluster.
     pub cluster: ClusterInputs<'a>,
     /// Zeabur's settings a plan writes into objects.
@@ -71,6 +71,8 @@ pub struct Input<'a> {
 /// What the API read or checked for the request's changes.
 #[derive(Debug, Clone, Copy)]
 pub struct Reads<'a> {
+    /// Permissions observed in a replica, by change index.
+    pub file_modes: &'a BTreeMap<usize, i32>,
     /// The objects the request edits as YAML or deletes, as read.
     pub objects: &'a [Fetched],
     /// The values of the Secrets the request edits as YAML, by name, where the person could read
@@ -100,27 +102,32 @@ pub struct Reads<'a> {
     pub made: Option<&'a crate::made::MadeReads>,
 }
 
+static NO_SECRET_VALUES: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
+static NO_RELEASES: BTreeMap<WorkloadRef, Vec<Release>> = BTreeMap::new();
+static NO_ISSUERS: BTreeMap<String, IssuerRead> = BTreeMap::new();
+static NO_CERTIFICATES: BTreeMap<String, CheckedCertificate> = BTreeMap::new();
+static NO_TEXTS: BTreeMap<String, String> = BTreeMap::new();
+static NO_MODES: BTreeMap<usize, i32> = BTreeMap::new();
+
+/// Nothing read.
+static NOTHING_READ: Reads<'static> = Reads {
+    file_modes: &NO_MODES,
+    objects: &[],
+    secret_values: &NO_SECRET_VALUES,
+    releases: &NO_RELEASES,
+    reclaim_policies: &NO_TEXTS,
+    namespace: None,
+    deletion: None,
+    issuers: &NO_ISSUERS,
+    certificates: &NO_CERTIFICATES,
+    known_hosts: &NO_TEXTS,
+    made: None,
+};
+
 impl Default for Reads<'_> {
     /// Nothing read.
     fn default() -> Self {
-        static NO_SECRET_VALUES: BTreeMap<String, BTreeMap<String, Vec<u8>>> = BTreeMap::new();
-        static NO_RELEASES: BTreeMap<WorkloadRef, Vec<Release>> = BTreeMap::new();
-        static NO_RECLAIM_POLICIES: BTreeMap<String, String> = BTreeMap::new();
-        static NO_ISSUERS: BTreeMap<String, IssuerRead> = BTreeMap::new();
-        static NO_CERTIFICATES: BTreeMap<String, CheckedCertificate> = BTreeMap::new();
-        static NO_KNOWN_HOSTS: BTreeMap<String, String> = BTreeMap::new();
-        Self {
-            objects: &[],
-            secret_values: &NO_SECRET_VALUES,
-            releases: &NO_RELEASES,
-            reclaim_policies: &NO_RECLAIM_POLICIES,
-            namespace: None,
-            deletion: None,
-            issuers: &NO_ISSUERS,
-            certificates: &NO_CERTIFICATES,
-            known_hosts: &NO_KNOWN_HOSTS,
-            made: None,
-        }
+        NOTHING_READ
     }
 }
 
@@ -198,7 +205,7 @@ impl<'a> Input<'a> {
             snapshot,
             http_routes: &[],
             now,
-            reads: Reads::default(),
+            reads: &NOTHING_READ,
             cluster: ClusterInputs::default(),
             settings: PlanSettings::default(),
         }
@@ -410,6 +417,7 @@ pub(crate) struct Merge {
 /// [k8s-secret]: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/secret-v1/
 #[derive(Debug, Default)]
 pub(crate) struct KeyChanges {
+    file: bool,
     /// The keys set, with their values as the person entered them.
     set: BTreeMap<String, String>,
     /// The keys removed.
@@ -445,6 +453,9 @@ impl KeyChanges {
         let mut operations = Vec::new();
         if !self.set.is_empty() {
             operations.push(add("/stringData", json!(self.set)));
+        }
+        if self.file {
+            operations.push(add("/data/file", json!(files::placeholder())));
         }
         operations.extend(self.removed.iter().map(|k| remove(&pointer(&["data", k]))));
         operations.extend(self.unmarked.iter().map(|p| remove(p)));
@@ -674,6 +685,18 @@ impl<'a> Planner<'a> {
                 container,
                 changes,
             } => self.env(workload, container.as_deref(), changes),
+            Change::KeepFile {
+                workload,
+                container,
+                path,
+                content,
+                secret,
+            } => self.keep_file(workload, container, path, content, *secret, index),
+            Change::StopKeepingFile {
+                workload,
+                container,
+                path,
+            } => self.stop_keeping_file(workload, container, path),
             Change::Data {
                 kind,
                 name,
@@ -1331,6 +1354,7 @@ fn restarted_at(object: &Value, metadata: &[&str], now: &str) -> Vec<Value> {
 mod data;
 mod domains;
 mod environment;
+mod files;
 
 #[cfg(test)]
 mod class_tests {

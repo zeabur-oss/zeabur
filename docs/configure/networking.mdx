@@ -9,7 +9,7 @@ The service's **Networking** tab covers three things: **Private addresses** list
 
 ## Before you start
 
-- You need permission to modify services in the project. For services managed by Helm, Argo CD, or Flux, use that tool to expose ports or add rules instead.
+- You need permission to modify services in the project. For services managed by Helm, Argo CD, or Flux, use that tool to expose ports or limit outgoing IP addresses. You can add other connection rules here.
 - Connection rules depend on the cluster's network plugin (CNI) to enforce them. K3s's built-in controller supports them. If the plugin doesn't, you can still create rules, but they block nothing.
 - Exposing a port on its own number requires a load balancer, such as K3s's built-in ServiceLB. Without one, clients connect through a node port instead.
 
@@ -36,7 +36,7 @@ A background service that only makes outgoing connections doesn't need a private
 
 Zeabur OSS creates a ClusterIP Service named like the service, as `kubectl expose` does: it selects the service's replicas by its `matchLabels` and carries every port the containers declare. A service that also selects its replicas with `matchExpressions` can't get one this way, since a Service can't repeat them.
 
-To run it yourself, open **Use kubectl instead**. For a Deployment with one port, it's a `kubectl expose` command, for example:
+You can also do it with kubectl. For a Deployment with one port, use `kubectl expose`, for example:
 
 ```sh
 kubectl -n demo expose deployment web --port=8080
@@ -69,7 +69,7 @@ Click **Review changes**, confirm the changes, and apply them.
 
 ### Get the address
 
-The list shows a new `LoadBalancer` Service, such as `db-public-5432`, with **Opens db:5432 to the internet**. **Load balancer** shows the address and port, such as `203.0.113.7:5432`, with a copy button next to it. If it shows **Port 5432 waits for an address from the load balancer**, the load balancer is still processing the request, or another service is already using that port on the node. On a cluster with no load balancer, such as kubeadm without MetalLB, the address never comes. Clients then connect to an address under **On the servers**, such as `198.51.100.5:31379`: the cluster chose the node port, and only a load balancer gives port 5432.
+The list shows a new `LoadBalancer` Service, such as `db-public-5432`, with **Opens db:5432 to the internet**. **Load balancer** shows the address and port, such as `203.0.113.7:5432`, with a copy button next to it. If it shows **Port 5432 is waiting for a load balancer address**, the load balancer is still processing the request, or another service is already using that port on the node. On a cluster with no load balancer, such as kubeadm without MetalLB, the address never comes. Clients then connect to an address under **On the servers**, such as `198.51.100.5:31379`: the cluster chose the node port, and only a load balancer gives port 5432.
 
 </Step>
 </Steps>
@@ -78,13 +78,13 @@ The list shows a new `LoadBalancer` Service, such as `db-public-5432`, with **Op
 Public ports have no password or HTTPS protection in front of them. Anyone on the internet can connect, so the service must authenticate incoming connections itself. When you expose a database, the interface labels it **Database port open outside the cluster**. If only services in the project need to connect to the database, use a private address instead.
 </Callout>
 
-ServiceLB listens on the external port on every node, so an external port can only be exposed once across the cluster. Zeabur OSS rejects the change if another service in the same project already exposes that external port.
+ServiceLB listens on the external port on every node, so an external port can only be exposed once across the cluster. Zeabur OSS rejects the change if another LoadBalancer Service in the same project already exposes that external port using the same protocol.
 
 To close a port, click **Close** on its Service, review the change, and apply it.
 
 ## Restrict incoming and outgoing connections with connection rules
 
-The top of **Connection rules** states who can currently connect, such as **web only accepts connections from 1 service**. Below it, the **Allow in** and **Allow out** rows list which connections are allowed, partially allowed, or blocked. If the project has no rules, all connections are allowed.
+The top of **Connection rules** states who can currently connect, such as **web accepts only 1 service**. Below it, the **Allow in** and **Allow out** rows list which connections are allowed, partially allowed, or blocked. If the project has no rules, all connections are allowed.
 
 Click **Add rule** and choose a type:
 
@@ -97,10 +97,10 @@ Click **Add rule** and choose a type:
 Rules are additive. A common setup is to **Isolate this service** first, then add **Allow traffic from public domains** and the services that need to connect.
 
 <Callout type="warn">
-After isolation, the service's public domains stay unreachable until you add **Allow traffic from public domains**.
+After isolation, public domains work only if a rule allows them. If they stop working, add **Allow traffic from public domains**.
 </Callout>
 
-To let an isolated service connect to an external API, add the address with **Limit where this service can connect** under **Connection rules** on the same page. See [Restrict incoming and outgoing IP addresses](./ip-limits.mdx).
+To let an isolated service connect to an external API, go to **Connection rules** → **Add rule** → **Limit where this service can connect**, turn on **Only allow connections to these addresses**, and add the API's IP address. See [Restrict incoming and outgoing IP addresses](./ip-limits.mdx).
 
 To delete a rule, click its name to open its YAML, then choose **Delete** from the **⋯** menu.
 
@@ -131,7 +131,7 @@ The `selector` must match the Deployment's replica labels.
 
 ### Public ports
 
-When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, with `-udp` or `-sctp` at the end when the port isn't TCP. It copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `app.kubernetes.io/name` label holds the service name, so this Service is deleted along with the service. To expose port 5432 on `db`:
+When Zeabur OSS exposes a port, it creates `<Service name>-public-<port>`, with `-udp` or `-sctp` at the end when the port isn't TCP. It copies the source Service's `selector` and that port, and sets the type to `LoadBalancer` with `allocateLoadBalancerNodePorts: true`, so the port also has a node port when the cluster's default differs. The `zeabur.com/service` label links the LoadBalancer Service to the workload. Deleting the workload also deletes the LoadBalancer Service by default. To keep it, deselect it during review. To expose port 5432 on `db`:
 
 ```yaml
 apiVersion: v1
@@ -141,6 +141,7 @@ metadata:
   namespace: demo
   labels:
     app.kubernetes.io/name: db
+    zeabur.com/service: db
 spec:
   type: LoadBalancer
   allocateLoadBalancerNodePorts: true
@@ -174,7 +175,7 @@ spec:
 
 ### Connection rules
 
-All rules Zeabur OSS creates have the label `app.kubernetes.io/managed-by: zeabur` and a name in the form `zeabur-<rule>-<service>`, truncated to 63 characters if needed. The examples below use the service `api`.
+The three preset rules below have the label `app.kubernetes.io/managed-by: zeabur` and a name in the form `zeabur-<rule>-<service>`, truncated to 63 characters if needed. The examples below use the service `api`.
 
 **Isolate this service**:
 
@@ -280,15 +281,15 @@ kubectl -n demo get networkpolicy -l app.kubernetes.io/managed-by=zeabur
 kubectl -n demo run probe --rm -it --restart=Never --image=busybox:1.37 -- wget -qO- -T 3 http://api:8080
 ```
 
-In the `TYPE` column of `get service`, a Service only for the cluster is `ClusterIP`, and a public port is `LoadBalancer`. `EXTERNAL-IP` is the load balancer's address, and `PORT(S)` shows the node port after the colon, such as `5432:31379/TCP`. The last command connects to `api` from a temporary replica in the same project. If `api` is isolated and doesn't allow `probe`, the connection times out after 3 seconds. From outside the cluster, use `nc -vz 203.0.113.7 5432` to check that the public port is reachable.
+In the `TYPE` column of `get service`, a Service only for the cluster is `ClusterIP`, and a public port is `LoadBalancer`. `EXTERNAL-IP` is the load balancer's address, and `PORT(S)` shows the node port after the colon, such as `5432:31379/TCP`. The last command connects to `api` from a temporary replica in the same project. **Isolate this service** still allows this connection, because `probe` runs in the same project. To test isolation, make sure `zeabur-isolate-api` is still in place. Then replace `-n demo` with another project's namespace, such as `-n shop`, and connect to `http://api.demo.svc.cluster.local:8080`: the connection times out after 3 seconds. From outside the cluster, use `nc -vz 203.0.113.7 5432` to check that the public port is reachable.
 
 ## Troubleshooting
 
 | What you see | What to do next |
 | --- | --- |
-| **web has no private address** | Click **Add a private address**, or run the command under **Use kubectl instead**. |
-| **Port 5432 waits for an address from the load balancer** doesn't go away | Another service is already using that port on the node, or the cluster has no load balancer. Connect through an address under **On the servers** meanwhile. Choose another port, or ask an administrator to check ServiceLB or install a load balancer such as MetalLB. |
+| **web has no private address** | Click **Add a private address**, or use the `kubectl expose` command above. |
+| **Port 5432 is waiting for a load balancer address** doesn't go away | Another service is already using that port on the node, or the cluster has no load balancer. Connect through an address under **On the servers** meanwhile. Choose another port, or ask an administrator to check ServiceLB or install a load balancer such as MetalLB. |
 | Exposing a port returns a message that another service already exposes the same port | That port number is already exposed in the same project. Close the existing one first. |
 | Public domains time out after isolation | Add **Allow traffic from public domains**. |
 | A service can't connect to an external API after isolation | Isolation only allows connections within the same project and to DNS. Add the external API's address with **Limit where this service can connect** under **Connection rules**. |
-| Connections still work after adding a rule | The cluster's network plugin doesn't support NetworkPolicy. |
+| Connections still work after adding a rule | Another rule still allows the connection, or the cluster's network plugin doesn't support NetworkPolicy. |
