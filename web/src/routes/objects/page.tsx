@@ -1,9 +1,11 @@
-// A project's Kubernetes objects by the service they belong to: the services, then the map of one,
-// then the YAML of an object. The list by kind stays for a person who looks for a kind.
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, useBlocker } from "@tanstack/react-router"
+import CubeIcon from "~icons/ph/cube"
 
+import { isUnread } from "@/api/client"
 import { placementQuery } from "@/api/queries"
+import { EmptyPage } from "@/components/empty-page"
+import { Problem } from "@/components/problem"
 import { LeaveDialog } from "@/components/leave-dialog"
 import { useT } from "@/i18n"
 import { parseObjectKey, parseRefKey, type Ref } from "@/lib/objects"
@@ -11,7 +13,6 @@ import { keyOf, type Placement } from "@/model/object-map"
 import { useObjectEdits } from "@/routes/objects/edits"
 import { ObjectEditor } from "@/routes/objects/editor"
 import { KindsPage } from "@/routes/objects/kinds"
-import { MapPage } from "@/routes/objects/map-page"
 import { rootOf, useRoots, type Roots } from "@/routes/objects/roots"
 import { ServicesPage } from "@/routes/objects/services"
 
@@ -47,7 +48,12 @@ export function ObjectsPage() {
         />
       )
     }
-    if (asked) return <MapPage project={project} root={asked} roots={roots} placement={placement} />
+    if (asked)
+      return isUnread(placement) ? (
+        <Problem error={placement.error} />
+      ) : (
+        <EmptyPage icon={CubeIcon} title={t("objects.gone", asked.name)} />
+      )
     if (search.view === "kinds") return <KindsPage />
     return <ServicesPage project={project} roots={roots} placement={placement} />
   }
@@ -68,9 +74,17 @@ export function ObjectsPage() {
 /** What an object opened by its own link belongs to: the first root of its own, or for a replica
  * the one that runs it. */
 function belongsTo(placement: Placement | undefined, key: string, roots: Roots): Ref | undefined {
-  const placed = placement?.objects.find((o) => keyOf(o) === key)
+  const address = parseObjectKey(key)
+  const placed = placement?.objects.find(
+    (o) =>
+      keyOf(o) === key ||
+      (address?.resource === o.object.kind &&
+        address.group === o.object.group &&
+        address.name === o.object.name),
+  )
   const root = placed?.roots.find(({ kind }) => kind !== "volume")
   if (root) return root.object
-  const address = parseObjectKey(key)
-  return address?.resource === "pods" ? rootOf(roots, address.name)?.ref : undefined
+  return address && (address.resource === "pods" || address.resource === "Pod")
+    ? rootOf(roots, address.name)?.ref
+    : undefined
 }

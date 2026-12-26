@@ -332,7 +332,7 @@ test("a database's settings lead to its objects, and ask before edits are lost",
   await main.getByRole("link", { name: "Open YAML" }).click()
   await leaving.getByRole("button", { name: "Discard and leave" }).click()
   await expect(page.getByRole("heading", { level: 1, name: "Kubernetes objects" })).toBeVisible()
-  await expect(main.getByRole("link", { name: /\bCluster\b/ }).first()).toBeVisible()
+  await expect(main.getByRole("textbox", { name: "YAML of Cluster/orders" })).toBeVisible()
 })
 
 test("a database's settings keep an edit behind another tab, and not on another database", async ({

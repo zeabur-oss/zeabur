@@ -43,7 +43,7 @@ export type YamlProblem = {
 )
 
 /** Only a missing object: it can be made after the change. */
-export const isWarning = (problem: YamlProblem) => problem.type === "missingObject"
+export const isYamlWarning = (problem: YamlProblem) => problem.type === "missingObject"
 
 /** The names of the project's objects of each kind; a kind that was not read is absent. */
 export type ObjectNames = Partial<Record<NamedKind, readonly string[]>>

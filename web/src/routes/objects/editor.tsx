@@ -5,25 +5,26 @@ import { useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useMemo, useRef } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
-import { kindSchemaQuery, objectQuery, type ObjectAddress } from "@/api/queries"
+import { kindSchemaQuery, objectQuery, projectQuery, type ObjectAddress } from "@/api/queries"
 import type { Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { RefusedSome } from "@/components/refused"
 import type { LineMark, YamlEditorHandle } from "@/components/yaml-editor"
 import { useT, type Translate } from "@/i18n"
 import { objectKey as keyOfAddress, refId, type Ref } from "@/lib/objects"
-import { objectLink, objectsLink } from "@/lib/place"
+import { objectLink } from "@/lib/place"
 import type { KindSchema } from "@/model/kind-schema"
 import type { ObjectEdit } from "@/model/object-edits"
-import { keyOf, listedOf, mapOf, type Box, type Placed, type Placement } from "@/model/object-map"
-import { isWarning, type YamlProblem } from "@/model/yaml-check"
+import { keyOf, type Placed, type Placement } from "@/model/object-map"
+import type { Route } from "@/model/service"
+import { isYamlWarning, type YamlProblem } from "@/model/yaml-check"
 import { ObjectMenu, readOnlyResources, useObjectGates } from "@/routes/objects/actions"
 import { Back } from "@/routes/objects/back"
-import { Beside, EditBadge } from "@/routes/objects/beside"
-import { boxView } from "@/routes/objects/box-words"
+import { Beside } from "@/routes/objects/beside"
 import { EditBar } from "@/routes/objects/edit-bar"
 import type { ObjectEdits, RefusedEdit } from "@/routes/objects/edits"
-import { Notices } from "@/routes/objects/notices"
+import { Notices, ReadOnly } from "@/routes/objects/notices"
 import { PodSelect } from "@/routes/objects/pod-select"
 import { Relation } from "@/routes/objects/relation"
 import type { Root, Roots } from "@/routes/objects/roots"
@@ -34,7 +35,6 @@ import {
   typeName,
   type ObjectWords,
 } from "@/routes/objects/words"
-import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
@@ -66,7 +66,7 @@ function useShown(asked: Asked) {
   const objectKey = keyOfAddress({ ...address, resource })
   const placed = placement?.objects.find((o) => keyOf(o) === objectKey)
   return {
-    shown: { ...asked, objectKey },
+    shown: { ...asked, address: { ...address, resource }, objectKey },
     object,
     gates,
     placed,
@@ -74,10 +74,23 @@ function useShown(asked: Asked) {
   }
 }
 
+function Title({ project, known }: { project: string; known?: Root }) {
+  const t = useT()
+  return (
+    <div className="flex flex-col gap-1 md:mb-3 md:gap-3">
+      <Back link={known?.link ?? { to: "/projects/$project/objects", params: { project } }}>
+        {known?.title ?? t("objects.back")}
+      </Back>
+      <PageHeader title={t("project.entry.objects")} />
+    </div>
+  )
+}
+
 export function ObjectEditor(asked: Asked) {
   const { project, root, roots, edits } = asked
   const { shown, object, gates, placed, editable } = useShown(asked)
-  const { objectKey } = shown
+  const { objectKey, placement, address } = shown
+  const routes = useQuery(projectQuery(project)).data?.routes
   const t = useT()
   const navigate = useNavigate()
   const editor = useRef<YamlEditorHandle | undefined>(undefined)
@@ -95,48 +108,93 @@ export function ObjectEditor(asked: Asked) {
     wanted.current = undefined
   }
   return (
-    <PageColumn gap="md" className="@container mt-4 mb-16 md:mt-6">
-      <div className="flex flex-col gap-3">
-        <Back
-          link={
-            root
-              ? objectsLink(project, root)
-              : { to: "/projects/$project/objects", params: { project } }
-          }
-        >
-          {t("objects.back")}
-        </Back>
-        <Header
-          shown={shown}
-          placed={placed}
-          rootName={known?.title ?? root?.name}
-          object={object.data}
-          deleteGate={gates.delete}
-        />
-      </div>
-      <div className="flex flex-col gap-6 @3xl:flex-row @3xl:items-start">
-        <Others shown={shown} known={known} />
-        <div className="flex min-w-0 flex-1 flex-col gap-4">
+    <PageColumn gap="sm" className="my-3 min-h-0 flex-1 md:my-6">
+      <Title project={project} known={known} />
+      {placement ? <RefusedSome errors={placement.errors} /> : null}
+      <div className="flex min-h-0 flex-1 flex-col overflow-clip rounded-lg border bg-card has-[.cm-focused]:border-ring objects:flex-row">
+        {root && placement ? (
+          <Beside
+            project={project}
+            root={root}
+            known={known}
+            routes={routes}
+            placement={placement}
+            current={podIn(known, address) ?? objectKey}
+            edits={edits}
+          />
+        ) : null}
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
           {object.isPending ? (
-            <LoadingRows label={t("common.loading")} rows={10} />
+            <LoadingRows label={t("common.loading")} rows={6} />
           ) : isUnread(object) ? (
-            <Problem error={object.error} />
+            <div className="flex-1 overflow-auto p-4">
+              <Problem error={object.error} />
+            </div>
           ) : (
             <Yaml
               shown={shown}
               known={known}
               placed={placed}
               object={object.data}
+              routes={routes}
               editable={editable}
-              gate={gates.edit}
+              deleteGate={gates.delete}
               onEditor={onEditor}
             />
           )}
-          {object.isPending || editable ? null : <DiscardOne edits={edits} objectKey={objectKey} />}
-          <EditBar edits={edits} objectKey={objectKey} editor={editor} onGoTo={goTo} />
-        </div>
+          <Footer
+            shown={shown}
+            placed={placed}
+            editable={editable}
+            object={object}
+            gate={gates.edit}
+            editor={editor}
+            goTo={goTo}
+          />
+        </section>
       </div>
     </PageColumn>
+  )
+}
+
+function Footer({
+  shown,
+  placed,
+  editable,
+  object,
+  gate,
+  editor,
+  goTo,
+}: {
+  shown: Shown
+  placed?: Placed
+  editable: boolean
+  object: UseQueryResult<Schemas.ObjectDocument>
+  gate: Gate
+  editor: React.RefObject<YamlEditorHandle | undefined>
+  goTo: (key: string, line: number) => void
+}) {
+  const { objectKey, placement, root, edits } = shown
+  return (
+    <footer className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-t px-3 py-1.5 text-xs text-secondary md:px-4">
+      {object.data && !editable ? (
+        <ReadOnly {...shown} placed={placed} object={object.data} gate={gate} />
+      ) : null}
+      {!editable && !object.isPending ? <DiscardOne edits={edits} objectKey={objectKey} /> : null}
+      {edits.list.length ? (
+        <EditBar edits={edits} objectKey={objectKey} editor={editor} onGoTo={goTo} />
+      ) : editable && placement && object.data ? (
+        <Relation
+          placement={placement}
+          of={{
+            group: shown.address.group,
+            kind: object.data.origin.kind,
+            name: shown.address.name,
+          }}
+          root={root}
+        />
+      ) : null}
+    </footer>
   )
 }
 
@@ -165,56 +223,6 @@ function DiscardOne({ edits, objectKey }: { edits: ObjectEdits; objectKey: strin
   )
 }
 
-function Header({
-  shown: { project, objectKey, address, placement, root, edits },
-  placed,
-  rootName,
-  object,
-  deleteGate,
-}: {
-  shown: Shown
-  placed?: Placed
-  rootName?: string
-  object?: Schemas.ObjectDocument
-  deleteGate: Gate
-}) {
-  const t = useT()
-  const words = wordsOf(t, { placement, placed, address, rootName, object })
-  const onDeleted = () => edits.drop(objectKey)
-  const menu = { project, address, root, deleteGate, onDeleted }
-  return (
-    <PageHeader
-      title={words.title}
-      description={words.why || undefined}
-      actions={object ? <ObjectMenu {...menu} object={object} /> : undefined}
-    />
-  )
-}
-
-/** The other objects of the same service. */
-function Others({
-  shown: { project, objectKey, address, placement, root, edits },
-  known,
-}: {
-  shown: Shown
-  known?: Root
-}) {
-  const t = useT()
-  if (!root || !placement) return null
-  return (
-    <div className="min-w-0 @3xl:w-56 @3xl:shrink-0">
-      <Beside
-        project={project}
-        root={root}
-        name={known?.title ?? root.name}
-        views={besides(t, project, placement, root, known)}
-        current={podIn(known, address) ?? objectKey}
-        edits={edits}
-      />
-    </div>
-  )
-}
-
 /** The list has one entry for all replicas, which stands for the one that is open. */
 const podIn = (root: Root | undefined, { resource, name }: ObjectAddress) =>
   resource === "pods" && root?.pods.includes(name) ? `core/v1/pods/${root.pods[0]}` : undefined
@@ -227,35 +235,20 @@ function wordsOf(
     address,
     rootName,
     object,
+    routes,
   }: {
     placement?: Placement
     placed?: Placed
     address: ObjectAddress
     rootName?: string
+    routes?: Route[]
     object?: Schemas.ObjectDocument
   },
 ): ObjectWords {
   if (address.resource === "pods" && address.group === "")
     return { title: t("objects.replica"), why: rootName ? t("objects.partOf", rootName) : "" }
-  if (placement && placed) return objectWords(t, placement, placed, rootName)
+  if (placement && placed) return objectWords(t, placement, placed, rootName, routes)
   return { title: object?.origin.kind ?? address.name, why: "" }
-}
-
-/** The boxes of the map in one column, with each object of a group for itself. */
-function besides(
-  t: Translate,
-  project: string,
-  placement: Placement,
-  ref: Ref,
-  root: Root | undefined,
-) {
-  return listedOf(mapOf(placement, ref))
-    .flatMap((box): Box[] =>
-      box.type === "group"
-        ? box.members.map((placed) => ({ id: refId(placed.object), type: "object", placed }))
-        : [box],
-    )
-    .map((box) => boxView(t, box, { project, placement, ref, root }))
 }
 
 function marksOf(
@@ -267,7 +260,7 @@ function marksOf(
     line: problem.line,
     from: problem.from,
     to: problem.to,
-    tone: isWarning(problem) ? "warn" : "fail",
+    tone: isYamlWarning(problem) ? "warn" : "fail",
     message: problemWords(t, problem).is,
   }))
   return refused
@@ -276,38 +269,60 @@ function marksOf(
 }
 
 const none: YamlProblem[] = []
+function useMarks(edits: ObjectEdits, objectKey: string) {
+  const t = useT()
+  const problems = edits.problems[objectKey] ?? none
+  const refused = edits.refused?.key === objectKey ? edits.refused : undefined
+  return useMemo(() => marksOf(t, problems, refused), [t, problems, refused])
+}
 
 const apiVersionOf = ({ group, version }: ObjectAddress) =>
   group ? `${group}/${version}` : version
 
-/** The object by name, and what ties it to the others. */
 function YamlHeader({
-  shown: { project, objectKey, address, placement, root, edits },
+  shown,
   known,
-  of,
-  editable,
+  object,
+  words,
+  deleteGate,
 }: {
   shown: Shown
   known?: Root
-  of: Ref
-  editable: boolean
+  object: Schemas.ObjectDocument
+  words: ObjectWords
+  deleteGate: Gate
 }) {
-  const t = useT()
+  const { project, address, root, edits, objectKey } = shown
+  const ref = object.origin
   return (
-    <header className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-v2-border px-4 py-2">
-      {known && address.resource === "pods" && known.pods.length > 1 ? (
-        <PodSelect project={project} root={known} pod={address.name} />
-      ) : (
-        <h2 className="min-w-0 truncate font-mono text-xs text-secondary" translate="no">
-          {label(of)}
+    <header className="flex items-center gap-3 border-b px-3 py-2 md:px-4 md:py-3">
+      <div className="min-w-0 flex-1">
+        <h2 className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-semibold">
+          {words.title}
+          {known && address.resource === "pods" && known.pods.length > 1 ? (
+            <PodSelect project={project} root={known} pod={address.name} />
+          ) : (
+            <code
+              className="truncate font-mono text-xs font-normal text-secondary"
+              title={label(ref)}
+              translate="no"
+            >
+              {label(ref)}
+            </code>
+          )}
         </h2>
-      )}
-      {editable ? (
-        <EditBadge edits={edits} object={objectKey} />
-      ) : (
-        <Badge variant="secondary">{t("objects.viewOnly")}</Badge>
-      )}
-      {placement ? <Relation placement={placement} of={of} root={root} /> : null}
+        {words.why ? (
+          <p className="mt-1 text-xs wrap-anywhere text-secondary">{words.why}</p>
+        ) : null}
+      </div>
+      <ObjectMenu
+        project={project}
+        address={address}
+        object={object}
+        root={root}
+        deleteGate={deleteGate}
+        onDeleted={() => edits.drop(objectKey)}
+      />
     </header>
   )
 }
@@ -318,7 +333,8 @@ function Yaml({
   placed,
   object,
   editable,
-  gate,
+  deleteGate,
+  routes,
   onEditor,
 }: {
   shown: Shown
@@ -326,20 +342,27 @@ function Yaml({
   placed?: Placed
   object: Schemas.ObjectDocument
   editable: boolean
-  gate: Gate
+  deleteGate: Gate
+  routes?: Route[]
   onEditor: (handle: YamlEditorHandle) => void
 }) {
   const t = useT()
   const { project, objectKey, address, placement, root, roots, edits } = shown
+  const words = wordsOf(t, {
+    placement,
+    placed,
+    address,
+    rootName: known?.title ?? root?.name,
+    object,
+    routes,
+  })
   const { kind } = object.origin
   const apiVersion = apiVersionOf(address)
   const schema = useQuery({ ...kindSchemaQuery(apiVersion, kind), enabled: editable })
   const edit = edits.edits[objectKey]
   const base = edit?.base ?? object.yaml
   const ref = { group: address.group, kind, name: address.name }
-  const problems = edits.problems[objectKey] ?? none
-  const refused = edits.refused?.key === objectKey ? edits.refused : undefined
-  const marks = useMemo(() => marksOf(t, problems, refused), [t, problems, refused])
+  const marks = useMarks(edits, objectKey)
   const editOf = (text: string): ObjectEdit => ({
     key: objectKey,
     address: { ...address, resource: object.resource },
@@ -349,8 +372,14 @@ function Yaml({
     text,
   })
   return (
-    <section className="min-w-0 overflow-clip rounded-lg border border-v2-border bg-card focus-within:border-ring">
-      <YamlHeader shown={shown} known={known} of={ref} editable={editable} />
+    <>
+      <YamlHeader
+        shown={shown}
+        known={known}
+        object={object}
+        words={words}
+        deleteGate={deleteGate}
+      />
       <Notices
         project={project}
         object={object}
@@ -360,10 +389,9 @@ function Yaml({
         root={root}
         roots={roots}
         editable={editable}
-        gate={gate}
         unchecked={editable && schema.isError}
       />
-      <Suspense fallback={<Skeleton variant="card" className="h-96 w-full" />}>
+      <Suspense fallback={<Skeleton variant="card" className="min-h-0 flex-1" />}>
         <YamlEditor
           key={`${objectKey} ${edits.generation} ${editable} ${base}`}
           initial={edit?.text ?? base}
@@ -381,6 +409,6 @@ function Yaml({
           onReady={onEditor}
         />
       </Suspense>
-    </section>
+    </>
   )
 }

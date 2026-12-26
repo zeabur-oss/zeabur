@@ -10,6 +10,7 @@
 /* Markup carries no arbitrary values (shadcn/lint no-arbitrary-values); each variable here makes
    its utility (`grid-cols-event`). */
 @theme {
+  --breakpoint-objects: 40.0625rem;
   --container-content: 60rem;
   --grid-template-columns-side-nav: 10rem minmax(0, 1fr);
   --grid-template-columns-pairs: auto 1fr;

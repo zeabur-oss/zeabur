@@ -3,7 +3,7 @@ title: Create and edit objects with YAML
 description: Paste YAML in a project to create any Kubernetes object, or edit or delete the objects a service is made of.
 ---
 
-Use YAML for settings the forms don't cover. On the project's **Kubernetes objects** page, click **Create** and paste YAML to create a ConfigMap, Deployment, Service, or any custom resource the cluster provides. To change an existing object, select the service it belongs to, select the object on the map, and edit its YAML. Every write opens a review screen before you confirm and apply it.
+Use YAML for settings the forms don't cover. On the project's **Kubernetes objects** page, click **Create** and paste YAML to create a ConfigMap, Deployment, Service, or any custom resource the cluster provides. To change an existing object, select the service it belongs to, choose the object in the list, and edit its YAML. Every write opens a review screen before you confirm and apply it.
 
 ## Before you start
 
@@ -124,13 +124,13 @@ If the connection drops before the cluster answers, the object is marked **May h
 
 ## View objects
 
-The **Kubernetes objects** page starts with the project's services, databases, and object storage. Select one to see the objects it's made of. The top row follows traffic from the domain and the private address to the replicas. Below it are the settings, secrets, and disks in use, and a line shows which object uses which. To open the same map from the **Settings** of a service, database, or object storage, select **Open YAML** on the **YAML** row.
+On the project's **Kubernetes objects** page, choose a service, database, or object store. You can also go to its **Settings** and select **Open YAML** on the **YAML** row. A service opens with its **Run settings** in the editor.
 
-![The objects of the api service, from two domains through the private address and the run settings to 3 replicas, with shared and secret variables below and two objects marked as missing](../images/shots/objects-map.avif)
+![The objects of the api service beside its run settings, with a related field below the editor](../images/shots/objects-map.avif)
 
-Objects with a dashed border, such as replicas, are created automatically and are read-only. **Doesn't exist** means that a setting names an object that isn't in the project.
+Choose an object under **Traffic**, **Running**, **Variables and files**, or **Data** to see its YAML on the right. On a phone, use the menu above the editor. A domain lists the hosts it serves, with its HTTPS certificate indented below it. **Doesn't exist** means a setting refers to an object missing from the project.
 
-Select an object to open its YAML. Its header names the field that connects it to another object, such as `spec.selector`. If other services use the object too, the page lists them, because a change affects them as well. To see an object's status and **Conditions**, choose **Show status** from the **⋯** menu.
+The bar below the editor shows which field connects the object to another one, such as `spec.selector`. If you only have permission to view the object, or the system created it automatically, the bar explains why you can't edit it. If other services use the object too, the page lists them, because a change affects them as well. To see an object's status and **Conditions**, choose **Show status** from the **⋯** menu.
 
 Objects that no service uses are under **Not part of any service**, each with the reason, such as **no service uses it**. To see everything in the namespace, select **See all objects by kind**, then use **Filter objects** to find an object by name. Turn on **Generated** to see objects that other objects made, such as the ReplicaSets of a Deployment. Their owner is shown, for example **Managed by Deployment**.
 
@@ -145,7 +145,7 @@ A secret's YAML shows its values under `data` in base64, as Kubernetes stores th
 
 Open the object and type in the editor. It shows the current configuration in the cluster, and changes are written as entered. Point at a field's name to see what it's for. As you type, the editor suggests fields, values, and the names of objects in the project.
 
-A mistake is marked on its line, with the reason below the editor: a field that doesn't exist, a value of the wrong type, or a required field that's missing. If a similar field exists, select **Change to replicas** to correct it. A name that points to a ConfigMap, secret, or Service that isn't in the project is only a warning, and you can still apply the change.
+The dot in the list shows the object's state in the cluster. If the YAML has a mistake, **Has errors** replaces the name. The line and the bar below the editor show the problem, such as a field that doesn't exist, a value of the wrong type, or a required field that's missing. If a similar field exists, select **Change to minReadySeconds** to correct it. A name that points to a ConfigMap, secret, or Service that isn't in the project is only a warning, and you can still apply the change.
 
 ![The api Deployment with minReadySeconds missing its last letter: the line is red, and a button below corrects it](../images/shots/objects-edit.avif)
 
