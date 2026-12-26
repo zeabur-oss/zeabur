@@ -325,6 +325,41 @@ pub struct HttpRouteRulesMatches {
     /// `path`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<HttpRouteRulesMatchesPath>,
+    /// `headers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers: Option<Vec<HttpRouteRulesMatchesNamed>>,
+    /// `queryParams`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub query_params: Option<Vec<HttpRouteRulesMatchesNamed>>,
+    /// `method`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+}
+
+impl HttpRouteRulesMatches {
+    /// The path, `/` when the match names none.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        let path = self.path.as_ref().and_then(|p| p.value.as_deref());
+        path.unwrap_or("/")
+    }
+
+    /// Whether each request for the path matches, whatever its method, headers and query.
+    #[must_use]
+    pub fn takes_every_request(&self) -> bool {
+        self.headers.iter().flatten().next().is_none()
+            && self.query_params.iter().flatten().next().is_none()
+            && self.method.is_none()
+    }
+}
+
+/// A header or a query parameter that a match asks for (`HTTPHeaderMatch`,
+/// `HTTPQueryParamMatch`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRouteRulesMatchesNamed {
+    /// `name`.
+    pub name: String,
 }
 
 /// `path` of a match (`HTTPPathMatch`).

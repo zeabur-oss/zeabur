@@ -182,13 +182,6 @@ mod tests {
                 ],
                 "http://example.test/docs/",
             ),
-            (
-                vec![
-                    (host, "/api", "Prefix", "api"),
-                    (host, "/api", "Exact", "web"),
-                ],
-                "http://example.test/api",
-            ),
         ] {
             let found = url(vec![ingress("web", &rules, &[])]).await;
             assert_eq!(found.as_deref(), Some(expected), "{rules:?}");
@@ -206,10 +199,69 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_path_that_only_reaches_another_service_is_not_asked() {
-        let ours = ingress("web", &[("example.test", "/api", "Prefix", "web")], &[]);
-        let theirs = ingress("api", &[("example.test", "/api", "Exact", "api")], &[]);
-        assert_eq!(url(vec![ours, theirs]).await, None);
+    async fn a_path_that_another_service_has_too_is_not_asked() {
+        for (ours, theirs) in [
+            ("Prefix", "Exact"),
+            ("Exact", "Prefix"),
+            ("Prefix", "Prefix"),
+        ] {
+            let ours = ingress("web", &[("example.test", "/api", ours, "web")], &[]);
+            let theirs = ingress("api", &[("example.test", "/api/", theirs, "api")], &[]);
+            assert_eq!(url(vec![ours, theirs]).await, None);
+        }
+    }
+
+    /// The URL that is asked for `web` with an `HTTPRoute` of these rules.
+    async fn url_of_rules(rules: Value) -> Option<String> {
+        let mut route = http_route("True");
+        route["spec"]["rules"] = rules;
+        let route = zeabur_model::http_route::HttpRoute::from_value(route).unwrap();
+        let cluster = cluster(|o| o.http_routes = vec![route]);
+        let (_, body) = get(&cluster, Stub::new(ANSWERED)).await;
+        body["url"].as_str().map(str::to_owned)
+    }
+
+    /// The request has no header, query or other method, and Zeabur does not know what a pattern
+    /// matches.
+    #[tokio::test]
+    async fn an_http_route_is_asked_only_for_a_path_that_every_request_reaches() {
+        let to = |service: &str, matched: Value| json!({"matches": [matched], "backendRefs": [{"name": service, "port": 80}]});
+        let path = |kind: &str, value: &str| json!({"path": {"type": kind, "value": value}});
+        let header = json!([{"name": "env", "value": "canary"}]);
+        let root = "https://registry.test/";
+        for asks_for in [
+            json!({"headers": header}),
+            json!({"queryParams": header}),
+            json!({"method": "POST"}),
+        ] {
+            for other in ["api", "web"] {
+                let rules = json!([to("web", asks_for.clone()), to(other, json!({}))]);
+                assert_eq!(url_of_rules(rules).await, None, "{asks_for} {other}");
+            }
+        }
+        let pattern = path("RegularExpression", "/.*");
+        for (rules, expected) in [
+            (json!([to("web", json!({}))]), Some(root)),
+            (json!([to("web", pattern.clone())]), None),
+            (json!([to("web", json!({})), to("api", pattern)]), None),
+            (
+                json!([
+                    to("web", path("PathPrefix", "/")),
+                    to("api", path("PathPrefix", "/api"))
+                ]),
+                Some(root),
+            ),
+            (
+                json!([{"backendRefs": [{"name": "web", "port": 80}, {"name": "api", "port": 80}]}]),
+                None,
+            ),
+        ] {
+            assert_eq!(
+                url_of_rules(rules.clone()).await.as_deref(),
+                expected,
+                "{rules}"
+            );
+        }
     }
 
     #[tokio::test]

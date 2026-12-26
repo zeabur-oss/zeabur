@@ -17,9 +17,9 @@ use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_model::adapters::gateway::intersects;
 use zeabur_model::gateway::Gateway;
 use zeabur_model::http_route::{
-    ConditionStatus, HttpRoute, HttpRouteExt as _, ParentKey, accepted,
+    ConditionStatus, HttpRoute, HttpRouteExt as _, HttpRouteRulesMatches, ParentKey, accepted,
 };
-use zeabur_model::{Project, Route, RouteRule, Service, WorkloadKind, id};
+use zeabur_model::{Route, RouteRule, Service, WorkloadKind, id};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -109,8 +109,7 @@ pub(crate) async fn get(
         .iter()
         .find(|s| s.workload.kind == kind && s.workload.name == name)
         .ok_or_else(|| not_found(&project, kind.as_str(), &name))?;
-    let address = Address::of(&read.document.project, service)
-        .ok_or_else(|| no_address(&read.document, &name))?;
+    let address = Address::of(&read, service).ok_or_else(|| no_address(&read.document, &name))?;
     let entrance = Entrance::of(cluster.as_ref(), &read, &address).await;
     let sites = state.sites.as_ref().ok_or_else(|| {
         Problem::new(
@@ -185,7 +184,8 @@ struct Address<'a> {
 }
 
 impl<'a> Address<'a> {
-    fn of(project: &'a Project, service: &Service) -> Option<Self> {
+    fn of(read: &'a ProjectRead, service: &Service) -> Option<Self> {
+        let project = &read.document.project;
         let routes = || {
             project
                 .routes
@@ -200,16 +200,45 @@ impl<'a> Address<'a> {
                 if host.starts_with('*') || redirects(route, host) {
                     return None;
                 }
-                let address = |path| Self { route, host, path };
-                if serves(project, service, host, "/") {
-                    return Some(address("/"));
-                }
-                let found = address(path_of(rule));
-                (names_path(route, rule)
-                    && serves(project, service, host, found.path)
-                    && found.uri(true).is_ok())
-                .then_some(found)
+                ["/", path_of(rule)]
+                    .into_iter()
+                    .filter(|_| names_path(route, rule))
+                    .map(|path| Self { route, host, path })
+                    .find(|found| found.reaches_only(read, service) && found.uri(true).is_ok())
             })
+    }
+
+    /// Whether every request for the address reaches `service`. Which of several rules for a path
+    /// takes a request depends on what else they ask for and on what serves them, so a path that
+    /// another service has too, or a pattern of it may match, is none.
+    fn reaches_only(&self, read: &ProjectRead, service: &Service) -> bool {
+        let is_path = |path: &str| path.trim_end_matches('/') == self.path.trim_end_matches('/');
+        let is_one = |rule: &RouteRule| service.endpoint_names.contains(&rule.service);
+        let rules = || {
+            read.document
+                .project
+                .routes
+                .iter()
+                .flat_map(|route| route.rules.iter().map(move |rule| (route, rule)))
+                .filter(|(_, rule)| rule.host.as_deref() == Some(self.host))
+        };
+        let has_it = rules()
+            .any(|(route, rule)| is_one(rule) && names_path(route, rule) && is_path(path_of(rule)));
+        let shared = rules().any(|(route, rule)| {
+            !is_one(rule) && (is_path(path_of(rule)) || !names_path(route, rule))
+        });
+        let every_request = read
+            .http_routes
+            .iter()
+            .filter(|route| {
+                let mut hosts = route.spec.hostnames.iter().flatten();
+                hosts.any(|host| host == self.host)
+            })
+            .flat_map(|route| route.spec.rules.iter().flatten())
+            .flat_map(|rule| rule.matches.iter().flatten())
+            .filter(|asked| is_path(asked.path()))
+            .all(HttpRouteRulesMatches::takes_every_request);
+        has_it && !shared && every_request
     }
 
     fn uri(&self, https: bool) -> Result<Uri, http::Error> {
@@ -229,29 +258,6 @@ fn redirects(route: &Route, host: &str) -> bool {
             .redirects
             .iter()
             .any(|r| r.host.as_deref() == Some(host))
-}
-
-/// Whether a request for `path`, the path of a rule, on `host` reaches `service`. An `Exact` path
-/// takes precedence over a prefix, and a prefix is the same with and without a `/` at its end.
-fn serves(project: &Project, service: &Service, host: &str, path: &str) -> bool {
-    let rules = || {
-        project
-            .routes
-            .iter()
-            .flat_map(|route| &route.rules)
-            .filter(|rule| rule.host.as_deref() == Some(host))
-    };
-    let is_exact = |rule: &RouteRule| rule.path_type.as_deref() == Some("Exact");
-    let exact = |rule: &&RouteRule| is_exact(rule) && path_of(rule) == path;
-    let prefix = |rule: &&RouteRule| {
-        !is_exact(rule) && path_of(rule).trim_end_matches('/') == path.trim_end_matches('/')
-    };
-    let is_one = |rule: &RouteRule| service.endpoint_names.contains(&rule.service);
-    if rules().any(|rule| exact(&rule)) {
-        rules().filter(exact).any(is_one)
-    } else {
-        rules().filter(prefix).any(is_one)
-    }
 }
 
 fn path_of(rule: &RouteRule) -> &str {
