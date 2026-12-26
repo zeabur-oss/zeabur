@@ -1695,6 +1695,10 @@ fn state() -> State {
                     "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
                         "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000002",
                         "controller": true}]},
+                "spec": {"template": {"spec": {"restartPolicy": "Never", "containers": [{
+                    "name": "backup", "image": "ghcr.io/cybozu-go/moco-backup:0.37.0",
+                    "args": ["backup", "--threads=2", "--endpoint=https://s3.example.com",
+                        "--use-path-style", "lab-backups", "lab", "mysql"]}]}}},
                 "status": {"startTime": "2026-10-26T03:00:00Z", "completionTime": "2026-10-26T03:00:44Z"}
             })),
             from(json!({
@@ -1703,6 +1707,10 @@ fn state() -> State {
                     "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
                         "name": "moco-backup-mysql", "uid": "00000000-0000-0000-0000-000000000002",
                         "controller": true}]},
+                "spec": {"template": {"spec": {"restartPolicy": "Never", "containers": [{
+                    "name": "backup", "image": "ghcr.io/cybozu-go/moco-backup:0.37.0",
+                    "args": ["backup", "--threads=2", "--endpoint=https://s3.example.com",
+                        "--use-path-style", "lab-backups", "lab", "mysql"]}]}}},
                 "status": {"startTime": "2026-10-22T03:00:00Z", "completionTime": "2026-10-22T03:00:41Z"}
             })),
             from(json!({

@@ -103,12 +103,12 @@ pub struct Run {
     /// the time MOCO and mariadb-operator restore to. Absent when it cannot be restored yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore_from: Option<String>,
-    /// Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
-    /// not where the database keeps its backups now. Absent when it is not recorded.
+    /// Where it is, for a backup of a database, from the object of the backup itself. When
+    /// `restoreFrom` is absent, this is not where the database keeps its backups now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub location: Option<Location>,
-    /// It finished, and nothing records where it is. A restore finds it only when the database
-    /// still keeps its backups there.
+    /// It is a finished backup of a database and nothing says where it is, so it cannot be
+    /// restored. Said in the database's own list.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub location_unknown: bool,
     /// The provider's object, when this run is one: a K8up, Velero or CloudNativePG `Backup`.
@@ -135,6 +135,22 @@ impl Run {
     #[must_use]
     pub const fn time(&self) -> Option<Timestamp> {
         self.started_at
+    }
+
+    /// Takes the restore away from a finished backup that is not known to be at `kept_at`, where
+    /// its database keeps its backups now: a restore reads that place only.
+    ///
+    /// Without `kept_at` a known place stands: there is nothing to compare it with.
+    pub(crate) fn check_place(&mut self, kept_at: Option<&Location>) {
+        self.location_unknown = self.outcome == Outcome::Succeeded && self.location.is_none();
+        let elsewhere = self
+            .location
+            .as_ref()
+            .zip(kept_at)
+            .is_some_and(|(place, kept_at)| place != kept_at);
+        if self.location_unknown || elsewhere {
+            self.restore_from = None;
+        }
     }
 
     /// It left a backup in its store: it succeeded, or some items failed.

@@ -8731,14 +8731,14 @@ components:
           oneOf:
           - $ref: "#/components/schemas/BackupLocation"
             description: |-
-              Where it is, for a finished CloudNativePG backup. When `restoreFrom` is absent, this is
-              not where the database keeps its backups now. Absent when it is not recorded.
+              Where it is, for a backup of a database, from the object of the backup itself. When
+              `restoreFrom` is absent, this is not where the database keeps its backups now.
           - type: "null"
         locationUnknown:
           type: boolean
           description: |-
-            It finished, and nothing records where it is. A restore finds it only when the database
-            still keeps its backups there.
+            It is a finished backup of a database and nothing says where it is, so it cannot be
+            restored. Said in the database's own list.
         message:
           type:
           - string
@@ -14144,11 +14144,6 @@ components:
           description: |-
             Any time from this one to `restorable_to` can be restored; absent when only the times of
             backups can.
-        anyTimeLocationUnknown:
-          type: boolean
-          description: |-
-            Nothing records where the backups that these times need are. A restore finds them only when
-            the database still keeps its backups there.
         archiveBreak:
           oneOf:
           - $ref: "#/components/schemas/DatabaseArchiveBreak"

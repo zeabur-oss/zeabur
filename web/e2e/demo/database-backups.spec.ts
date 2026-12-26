@@ -87,9 +87,7 @@ test("backups that could not be read do not read as no backup", async ({ page })
   await expect(backups(page).getByRole("button", { name: /Start backups|Set up/ })).toHaveCount(0)
 })
 
-test("a backup elsewhere is not offered, and one of an unknown place says what may happen", async ({
-  page,
-}) => {
+test("a backup elsewhere or of an unknown place says so and is not offered", async ({ page }) => {
   await page.route("**/api/v1/projects/lab/databases", async (route) => {
     const response = await route.fetch()
     const list = (await response.json()) as Schemas.ProjectDatabases
@@ -99,7 +97,11 @@ test("a backup elsewhere is not offered, and one of an unknown place says what m
       restoreFrom: undefined,
       location: { destination: "s3://old-bucket/pg" },
     })
-    Object.assign(unknown ?? {}, { location: undefined, locationUnknown: true })
+    Object.assign(unknown ?? {}, {
+      restoreFrom: undefined,
+      location: undefined,
+      locationUnknown: true,
+    })
     await route.fulfill({ response, json: list })
   })
   await page.goto("/projects/lab/databases/postgresql/pg?tab=backups")
@@ -107,13 +109,8 @@ test("a backup elsewhere is not offered, and one of an unknown place says what m
     page.getByRole("main").getByRole("listitem").filter({ hasText: text })
   await expect(row("s3://old-bucket/pg")).toContainText("earlier storage location")
   await expect(row("s3://old-bucket/pg").getByRole("button")).toHaveCount(0)
-  await row("Oct 24")
-    .getByRole("button", { name: /^Restore the backup of/ })
-    .click()
-  const form = page.getByRole("dialog")
-  await expect(form).toContainText("Can't tell where the backup is stored")
-  await form.getByText("Any time", { exact: true }).click()
-  await expect(form).not.toContainText("Can't tell where the backup is stored")
+  await expect(row("Oct 24")).toContainText("Nothing records where this backup is stored")
+  await expect(row("Oct 24").getByRole("button")).toHaveCount(0)
 })
 
 test("each engine offers only what its operator can do", async ({ page }) => {

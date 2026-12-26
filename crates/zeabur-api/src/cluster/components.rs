@@ -119,9 +119,9 @@ use zeabur_model::adapters::provenance::{
     HELM_RELEASE_NAME_ANNOTATION, HELM_RELEASE_NAMESPACE_ANNOTATION,
 };
 use zeabur_model::readiness::{self, Status as ReadyStatus};
-use zeabur_modules::cloudnative_pg::crd::ClusterImageCatalog;
+use zeabur_modules::cloudnative_pg::crd::{self as cnpg, ClusterImageCatalog};
 use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
-use zeabur_modules::try_parsed;
+use zeabur_modules::{try_parsed, try_parsed_all};
 
 use super::catalog::Catalog;
 use super::{require_admin, store_disks};
@@ -1271,10 +1271,11 @@ async fn dragonfly_restarts(
         .await
         .map_err(|e| ApiError::from(e.into_problem("Dragonfly databases")))?
         .unwrap_or_default();
+    let stores =
+        try_parsed_all::<Dragonfly>(&stores).map_err(|e| read_failed(e, "Dragonfly databases"))?;
     let mut databases: Vec<_> = stores
-        .iter()
-        .filter_map(|object| {
-            let store = try_parsed::<Dragonfly>(object).ok()?;
+        .into_iter()
+        .filter_map(|store| {
             if store
                 .spec
                 .image
@@ -1295,11 +1296,11 @@ async fn dragonfly_restarts(
 }
 
 /// Changes to a Dragonfly operator default or a PostgreSQL image catalog roll the
-/// databases following that image. Databases with explicit images stay pinned.
-#[expect(clippy::disallowed_types, reason = "component objects of any kind")]
+/// databases following that image. Databases with explicit images stay pinned. A database that
+/// does not read fails the plan, which could not say whether it restarts.
 async fn restarts(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<ComponentWarning>, ApiError> {
     let mut warnings = Vec::new();
-    let mut clusters: Option<Vec<DynamicObject>> = None;
+    let mut clusters: Option<Vec<cnpg::Cluster>> = None;
     for step in &plan.steps {
         for write in &step.writes {
             let Some(place) = &write.place else {
@@ -1341,8 +1342,8 @@ async fn restarts(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<ComponentWar
                 None => cluster
                     .list_objects(&CLUSTERS.resource(), None)
                     .await
-                    .map_err(|e| ApiError::from(e.into_problem("PostgreSQL clusters")))?
-                    .unwrap_or_default(),
+                    .and_then(|found| try_parsed_all(&found.unwrap_or_default()))
+                    .map_err(|e| read_failed(e, "PostgreSQL clusters"))?,
             };
             let databases = rollouts(&place.name, &now.spec, &next.spec, &listed);
             clusters = Some(listed);

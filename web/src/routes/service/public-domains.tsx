@@ -49,7 +49,7 @@ export function PublicDomains(props: Props) {
   const states = useDomainStates(project, service, entries, shown && !idle)
   const { trace } = states
   const hint = (host: string) => (
-    <DnsHint host={host} records={trace.data?.ingressRecords ?? []} suffixes={suffixes} />
+    <DnsHint host={host} records={trace.data?.ingressRecords} suffixes={suffixes} />
   )
   if (idle && refused.length > 0) return <RefusedKinds errors={refused} />
   return (

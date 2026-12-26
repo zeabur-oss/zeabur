@@ -24,6 +24,7 @@ use zeabur_plan::{Change, PlanRequest, ResourceRef, ServedKind};
 
 use crate::cluster::modules;
 use crate::error::ApiError;
+use crate::projects::database_changes::unread;
 
 /// `request` with the autoscaler changes of the services it creates and deletes; `request`
 /// itself when it has none.
@@ -138,22 +139,37 @@ async fn deleted(
     if workloads.is_empty() {
         return Ok(Vec::new());
     }
-    let mut out =
-        made_for::<VerticalPodAutoscaler>(cluster, project, &workloads, &AUTOSCALERS, target)
-            .await?;
+    let mut out = made_for::<VerticalPodAutoscaler>(
+        cluster,
+        project,
+        request,
+        &workloads,
+        &AUTOSCALERS,
+        target,
+    )
+    .await?;
     out.extend(
-        made_for::<ScaledObject>(cluster, project, &workloads, &SCALED_OBJECTS, keda::target)
-            .await?,
+        made_for::<ScaledObject>(
+            cluster,
+            project,
+            request,
+            &workloads,
+            &SCALED_OBJECTS,
+            keda::target,
+        )
+        .await?,
     );
     Ok(out)
 }
 
 /// A `delete` of each object of `read` that Zeabur made for one of `workloads`; `target` tells
 /// which one it is for. Nothing when the cluster does not serve the kind or the person may not
-/// list or delete it.
+/// list or delete it. One with the label of a workload that does not read fails the plan, which
+/// would leave it behind, unless `request` deletes it itself.
 async fn made_for<T: kube::Resource + DeserializeOwned>(
     cluster: &dyn Cluster,
     project: &str,
+    request: &PlanRequest,
     workloads: &[WorkloadRef],
     read: &Read,
     target: impl Fn(&T) -> Option<WorkloadRef>,
@@ -175,15 +191,27 @@ async fn made_for<T: kube::Resource + DeserializeOwned>(
         version: read.version.to_owned(),
         resource: read.resource.to_owned(),
     };
-    Ok(objects
+    let deleted = |object: Option<&String>| {
+        request.changes.iter().any(|change| {
+            matches!(change, Change::Delete { resource: of, name, .. }
+                if *of == resource && object == Some(name))
+        })
+    };
+    let made = objects
+        .iter()
+        .filter(|object| !deleted(object.metadata.name.as_ref()))
+        .filter(|object| workloads.iter().any(|w| is_ours(&object.metadata, w)))
+        .map(zeabur_modules::try_parsed::<T>)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| unread(e.status()))?;
+    Ok(made
         .iter()
         .filter(|object| {
-            let parsed = zeabur_modules::try_parsed::<T>(object).ok();
-            parsed.as_ref().and_then(&target).is_some_and(|workload| {
-                workloads.contains(&workload) && is_ours(&object.metadata, &workload)
+            target(object).is_some_and(|workload| {
+                workloads.contains(&workload) && is_ours(object.meta(), &workload)
             })
         })
-        .filter_map(|object| object.metadata.name.clone())
+        .filter_map(|object| object.meta().name.clone())
         .map(|name| Change::Delete {
             resource: resource.clone(),
             name,
