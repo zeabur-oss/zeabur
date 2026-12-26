@@ -103,6 +103,13 @@ mod tests {
         )
     }
 
+    fn proxy_finds_no_store(_: &str) -> ProxyAnswer {
+        json_answer(
+            404,
+            &json!({"code": "no_backend", "detail": "the backend is not installed"}),
+        )
+    }
+
     fn store_missing(_: &str) -> Result<Value, Status> {
         Err(Status::new(
             404,
@@ -223,6 +230,14 @@ mod tests {
         let (_, body) = send(&app, "GET", &history("shop"), None).await;
         assert_eq!(body["samples"]["error"]["code"], 404, "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
+    }
+
+    /// Dana may not look for the store, and learns from the proxy that there is none.
+    #[tokio::test]
+    async fn a_developer_learns_that_there_is_no_store() {
+        let (app, ..) = app(proxy_finds_no_store);
+        let (_, body) = send(&app, "GET", &history("shop"), None).await;
+        assert_eq!(body["samples"]["error"]["code"], 404, "{body}");
     }
 
     /// A project `shop` whose Deployment `web` is selected by the Service `storefront`.

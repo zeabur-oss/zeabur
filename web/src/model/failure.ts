@@ -1,9 +1,21 @@
 // What is known of a failure whose cause is not, as the server found it.
 import type { Schemas } from "@/api/client"
 
-/** Whole minutes from a change to the failure after it. */
-export const minutesBefore = (change: string, failure: string) =>
+const minutesFrom = (change: string, failure: string) =>
   Math.floor((Date.parse(failure) - Date.parse(change)) / 60_000)
+
+/** The change the failure came right after, and the whole minutes between them. The cluster keeps
+ * only the last stop of a container, so after more stops the minutes are not known. */
+export function changeBefore(
+  { justBefore, changes, since }: Schemas.ServiceFailure,
+  restarts: number,
+) {
+  const [newest] = changes
+  if (justBefore !== "changed" || !newest || !since) return undefined
+  // A deployment also counts as an edit of the settings; the image says more.
+  const change = changes.find((c) => c.images?.length && minutesFrom(c.at, newest.at) < 1) ?? newest
+  return { change, minutes: restarts > 1 ? undefined : minutesFrom(change.at, since) }
+}
 
 const topics = ["logs", "config", "memory", "node"] as const
 

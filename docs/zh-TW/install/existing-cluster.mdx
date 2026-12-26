@@ -24,14 +24,14 @@ Kubernetes 是在一台或多台主機上執行容器的開源系統，Zeabur �
 
 ## 開始之前
 
-- **一個 Kubernetes 叢集**，版本 1.30 以上，以及能管理它的 kubeconfig。kubeconfig 是 `kubectl` 連到叢集用的設定檔。
-- **一個 Ingress controller**，而且是叢集預設的 IngressClass，例如 K3s 和 RKE2 內建的 Traefik。80 和 443 埠要能從網際網路連進來，Let's Encrypt 才能檢查網址、核發憑證。
+- **一個 Kubernetes 叢集**，版本 1.34 以上，以及能管理它的 kubeconfig。kubeconfig 是 `kubectl` 連到叢集用的設定檔。
+- **一個 Ingress controller**，而且是叢集預設的 IngressClass，例如 K3s 和 RKE2 內建的 Traefik。80 和 443 埠要能從網際網路連進來，Let's Encrypt 才能檢查網址、核發憑證。安裝時加入的 ClusterIssuer 搭配 Traefik 使用；用其他 controller 時，請自己建立一個，再[設定它的名稱](#遇到問題)。網際網路連不到叢集時，見[在沒有對外公開的伺服器上安裝](#在沒有對外公開的伺服器上安裝)。
 - **電腦上的工具**：`kubectl`、Helm 4 和 `zeabur-identityctl`。
 - **要安裝的版本**。下面用 `<version>` 代表版本。請用這份文件對應的版本，也就是 [CHANGELOG](../../../CHANGELOG.md) 最上面的標題，例如 `0.3.0` 或 `0.3.0-beta.2`，開頭不加 `v`。照範例一律加上 `--version`。chart 發布在 `oci://ghcr.io/zeabur-oss/charts/zeabur`，預設映像檔固定在同一版的 digest。版本和驗證方式見[發行檔與驗證](../reference/releases.mdx)。
 
-Kubernetes 要 1.30 以上，是因為 chart 預設會建立專案成員的角色，並用 `ValidatingAdmissionPolicy` 限制開發者能改的 Namespace 欄位。這個 API 從 1.30 起正式提供。Namespace 是 Kubernetes 用來分組的單位，Zeabur 開源版的每個專案就是一個 Namespace。
+Kubernetes 要 1.34 以上，因為更舊的版本讀不懂讓 kube-apiserver 信任 Zeabur Identity 的設定（`apiserver.config.k8s.io/v1` 的 `AuthenticationConfiguration`）。Namespace 是 Kubernetes 用來分組的單位，Zeabur 開源版的每個專案就是一個 Namespace。
 
-KubeSolo 不會執行 NetworkPolicy，Zeabur 會提醒你專案的網路隔離規則無法生效。其他叢集若使用不執行 NetworkPolicy 的網路外掛，請在 `kube-system` 命名空間加上註解 `zeabur.com/network-policy-enforcement: "disabled"`，讓 Zeabur 顯示相同警告。這個註解只會顯示警告。啟用連線規則並確認專案已隔離後，請移除註解。
+KubeSolo 不會執行 NetworkPolicy，Zeabur 開源版會提醒你專案的網路隔離規則無法生效。其他叢集若使用不執行 NetworkPolicy 的網路外掛，請在 Namespace `kube-system` 加上註解 `zeabur.com/network-policy-enforcement: "disabled"`，讓 Zeabur 開源版顯示相同警告。這個註解只會顯示警告。啟用連線規則並確認專案已隔離後，請移除註解。
 
 ## 安裝 Zeabur 開源版
 
@@ -55,13 +55,13 @@ DOMAIN=203.0.113.10.sslip.io
 
 ### 讓叢集信任登入
 
-Zeabur 開源版用每個人自己的登入權杖操作叢集，所以 kube-apiserver 要接受 Zeabur Identity 發的權杖。在 K3s 上，下面的指令會印出設定和存放位置：
+Zeabur 開源版用每個人自己的登入權杖操作叢集，所以 kube-apiserver 要接受 Zeabur Identity 發的權杖。在 K3s 和 RKE2 上，下面的指令會印出設定和存放位置：
 
 ```sh
 zeabur-identityctl kube-config --issuer "https://identity.$DOMAIN" --distro k3s --discovery public
 ```
 
-RKE2 改用 `--distro rke2`。在每個伺服器節點照印出的步驟做。下一步裝好 Zeabur Identity 後，叢集就會開始接受權杖。
+在每台控制平面伺服器照印出的步驟做。其他叢集改用 `--distro generic`，再用 `--authentication-config` 把檔案交給 kube-apiserver。雲端供應商代管的叢集，請用供應商提供的 OpenID Connect 登入設定。下一步裝好 Zeabur Identity 後，叢集就會開始接受權杖。
 
 </Step>
 <Step>
@@ -93,7 +93,7 @@ Zeabur 開源版用 helm-controller 安裝元件，K3s 和 RKE2 都內建。其�
 
 ### 建立管理員帳號
 
-打開上一步的連結，建立通行密鑰。安裝完後，憑證可能要等一分鐘。瀏覽器警告憑證有問題時，稍等一下再重新整理。
+打開上一步的連結，按**建立通行密鑰**。安裝完後，憑證可能要等一分鐘。瀏覽器警告憑證有問題時，稍等一下再重新整理。
 
 通行密鑰存好後，頁面會連到 Zeabur 開源版。打開它，用通行密鑰登入。管理員帳號有整個叢集的權限，Zeabur 開源版這邊不用另外設定。
 
@@ -132,12 +132,97 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 可以用逗號列出多個應用程式網域，預設用第一個。之後也能在**叢集** → **設定** → **新服務的網址**修改，那裡會檢查 DNS 紀錄並列出要新增的紀錄，做法見[設定 DNS 紀錄](../configure/dns.mdx)。用自己的網域又留空 `domains.suffixes` 時，要手填完整網域。新服務的憑證由 `domains.clusterIssuer` 指定的 ClusterIssuer 核發，預設是 `letsencrypt`。
 
+## 在沒有對外公開的伺服器上安裝
+
+Let's Encrypt 沒辦法檢查網際網路連不到的伺服器，所以改用你自己的 CA 簽發憑證。請用專門為此建立的 CA，不要用公司的根 CA，因為 CA 的金鑰會放進叢集，開發者也能用它申請憑證。先準備好 PEM 格式的 CA 憑證 `ca.crt` 和金鑰 `ca.key`。
+
+如果你的網域使用公開的 DNS，也可以繼續用 Let's Encrypt，改為檢查 DNS 紀錄。這時第二步的 ClusterIssuer 都填 `letsencrypt-dns`，不用建立 ConfigMap，也不用設定 `issuer.caBundle.configMap`；第三步改為[建立 DNS-01 簽發者](../configure/domains.mdx#建立萬用字元網域的簽發者)，並略過最後一步。
+
+下面的步驟取代[安裝 Zeabur 開源版](#安裝-zeabur-開源版)的前四步。叢集仍然要能連到網際網路，才能下載要安裝的內容。
+
+<Steps>
+<Step>
+
+### 選好指向伺服器的網域
+
+把 `DOMAIN` 設成 `<IP>.sslip.io`，`<IP>` 填伺服器的私有 IP 位址，例如 `192.168.1.10.sslip.io`。有些路由器和 DNS 伺服器會擋掉解析成私有 IP 位址的結果，這時改在自己的 DNS 新增 `zeabur.<網域>` 和 `identity.<網域>`，再使用這個網域。叢集裡的 Pod，以及每台要開啟 Zeabur 開源版的電腦，都要能解析這兩個名稱。
+
+</Step>
+<Step>
+
+### 用自己的 CA 安裝
+
+在 Zeatend 裝好的伺服器上，先執行 `export KUBECONFIG=/etc/rancher/k3s/k3s.yaml`。把 CA 憑證交給 Zeabur 開源版，讓它信任 Zeabur Identity，並指定下一步要建立的 ClusterIssuer：
+
+```sh
+kubectl create namespace zeabur
+kubectl -n zeabur create configmap identity-ca --from-file=ca.crt=ca.crt
+helm install zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+  --version <version> \
+  --namespace zeabur \
+  --set global.domain="$DOMAIN" \
+  --set ingress.clusterIssuer=private-ca \
+  --set identity.ingress.clusterIssuer=private-ca \
+  --set domains.clusterIssuer=private-ca \
+  --set issuer.caBundle.configMap=identity-ca
+```
+
+K3s 和 RKE2 以外的叢集，還要加上 `--set helmController.enabled=true`，原因見[用 Helm 安裝](#用-helm-安裝)。`helm install` 印出的連結要留著。
+
+</Step>
+<Step>
+
+### 建立 ClusterIssuer
+
+等 cert-manager 裝好，再把 CA 交給它。接著 cert-manager 就會簽發兩個網址的憑證：
+
+```sh
+kubectl -n zeabur wait --for=condition=complete job/zeabur-components --timeout=15m &&
+  kubectl -n cert-manager create secret tls private-ca --cert=ca.crt --key=ca.key &&
+  kubectl apply -f - <<'EOF'
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: private-ca
+spec:
+  ca:
+    secretName: private-ca
+EOF
+```
+
+叢集原本就有 cert-manager 時，略過第一行指令，並改用它所在的 Namespace。`kubectl get certificate -A` 裡的 `zeabur-tls` 和 `zeabur-identity-tls` 都顯示 `True` 後，再繼續下一步。
+
+</Step>
+<Step>
+
+### 讓 kube-apiserver 連到 Zeabur Identity
+
+不要加 `--discovery public`。這樣 kube-apiserver 會從叢集內部連到 Zeabur Identity，指令也會把需要的 CA 寫進設定：
+
+```sh
+zeabur-identityctl kube-config --issuer "https://identity.$DOMAIN" --distro k3s
+```
+
+在每台控制平面伺服器照印出的步驟做。K3s 和 RKE2 以外的叢集改用 `--distro generic`。用 Zeatend 時，改為執行[讓叢集信任登入](one-command.mdx#讓叢集信任登入)的那段指令，並拿掉 `--discovery public`。
+
+</Step>
+<Step>
+
+### 讓電腦信任 CA
+
+把 `ca.crt` 加進作業系統或瀏覽器信任的憑證。瀏覽器只會在憑證受信任的頁面建立通行密鑰。
+
+</Step>
+</Steps>
+
+最後開啟 `helm install` 印出的連結，[建立管理員帳號](#建立管理員帳號)。
+
 ## 遇到問題
 
 | 看到的狀況 | 先檢查 |
 | --- | --- |
 | 瀏覽器打不開 Zeabur 開源版 | 先確認 `kubectl -n zeabur rollout status deployment/zeabur` 成功，再核對 DNS、Ingress class，以及 80 和 443 埠是否開放。 |
-| 瀏覽器警告憑證有問題，好幾分鐘都沒消失 | 執行 `kubectl get certificate -A`。憑證一直沒就緒，通常是 Let's Encrypt 連不到 80 埠，或 sslip.io 網域裡的 IP 不是公開 IP。 |
+| 瀏覽器警告憑證有問題，好幾分鐘都沒消失 | 執行 `kubectl get certificate -A`。憑證一直沒就緒，通常是 Let's Encrypt 連不到 80 埠，或 sslip.io 網域裡的 IP 不是公開 IP。網際網路連不到叢集時，見[在沒有對外公開的伺服器上安裝](#在沒有對外公開的伺服器上安裝)。 |
 | `kubectl -n zeabur get job zeabur-components` 顯示 `Failed` | Zeabur 開源版已經裝好，但後續設定沒有完成。`kubectl -n zeabur logs job/zeabur-components --all-containers` 會顯示原因。記錄說 ClusterRoleBinding was not deleted 時，cert-manager 已經裝好，執行 `kubectl delete clusterrolebinding zeabur-components` 就完成了。其他情況下，查看日誌，確認哪一步失敗，或是安裝是否逾時。排除原因後[重新執行 `zeabur-components`](#重新執行-zeabur-components)。 |
 | `kubectl -n zeabur get job zeabur-components` 一直是 `Running`，`kubectl -n kube-system get jobs` 也沒有 `helm-install-cert-manager` | 叢集沒有在跑 helm-controller。執行 [`helm upgrade` 指令](#讓新服務有公開網址)，把其中的 `--set` 那行換成 `--set helmController.enabled=true`。升級不會執行 `zeabur-components`，所以接著要[重新執行一次](#重新執行-zeabur-components)。 |
 | 在 KubeSolo 上，`kubectl -n kube-system get jobs` 的 `helm-install-` Job 一直是 `Suspended` | KubeSolo 的 admission webhook 會改動每個新的 Job，helm-controller 就把它暫停。用 zeatend 設定的主機已經處理好。其他主機每次啟動 KubeSolo 後，從 MutatingWebhookConfiguration `webhook.kubesolo.io` 的規則拿掉 `jobs`，再刪掉暫停的 Job。 |
@@ -209,6 +294,8 @@ Zeabur 開源版拒絕連線的目標和沒有代理時相同。Registry 或備�
 這個設定不影響提供記錄與指標的 Zeabur Proxy（`proxy.*`）。以 Identity 登入和呼叫 Kubernetes API 都不經過代理。如果代理會檢查 TLS，也要信任代理的 CA，見[信任私有 CA](#信任私有-ca)。
 
 ## 用 GitOps 管理 chart
+
+使用隨附的 Zeabur Identity 時，`helm upgrade` 會先執行 Job 更新 Identity 的 CRD，再更新伺服器。Argo CD 會自行套用 CRD。若你自行套用 YAML，請先套用新版 CRD，再套用 Deployment。若要自行管理 CRD，請設定 `identity.crds.upgrade=false`。
 
 Zeabur 開源版用一把金鑰簽署檢查過的變更，透過 Zeabur Identity 登入時則用一組用戶端密碼。chart 在首次安裝時建立這兩樣，之後用 `helm upgrade` 升級會讀回同一份。Argo CD 或 `helm template` 不連叢集就產生 manifest，每次都會換新的。金鑰換了，已檢查、還沒套用的變更就會失效；用戶端密碼換了，Zeabur 開源版重新啟動前都無法登入。這時先建立固定的金鑰和用戶端密碼：
 

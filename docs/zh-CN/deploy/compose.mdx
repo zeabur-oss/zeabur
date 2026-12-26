@@ -81,7 +81,7 @@ Compose 的 `ports` 不会直接开放节点的主机端口。对于需要对外
 | `entrypoint`、`command` | 使用普通镜像的服务会保留容器命令和参数。替换为 operator 管理的服务后，由 operator 启动。例如，Redis 的 `redis-server --appendonly yes` 不会传给 Dragonfly。 |
 | 数据服务的 `ports` | 替换为 operator 管理后，使用新服务的私有连接。MinIO 的 `9000` 和管理界面端口 `9001` 不会沿用，应用改为连接 SeaweedFS S3 端点。 |
 | 命名卷 | 每个服务的每个挂载都会创建独立的 1 GiB 卷，不迁移原有数据。多个服务共享同名卷的关系也会拆开。后续能否扩容，取决于存储类。 |
-| 主机路径、Docker socket | 不会挂载。原来通过主机目录提供的配置文件或数据，需要另行放入卷或配置文件。 |
+| 主机路径、Docker socket | 不会挂载。导入后，打开服务的[文件](../configure/logs-terminal.mdx#重启后继续使用修改过的文件)，按容器内的路径新建配置文件。其他数据请迁移到磁盘。 |
 | `depends_on` | 启动前等待依赖服务的 TCP 端口可以连接。对于无法识别端口的依赖服务，不会等待。 |
 | `healthcheck` | 跳过原检查，改用第一个端口的 TCP 连接作为就绪检查，导入后可到**设置**调整。 |
 | UDP 端口 | 跳过。导入时创建的 Kubernetes Service 仅支持 TCP。 |

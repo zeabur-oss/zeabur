@@ -185,6 +185,10 @@ Replace `10.0.0.0/8` with your load balancer's addresses. On RKE2, set `metadata
 
 To undo this setting, remove its lines from `valuesContent` in the file and save it. The cluster applies the file again, and helm-controller upgrades the chart without the setting. The other settings in the file stay.
 
+## See attacks on a service
+
+**Security** on a service's **Overview** says how many addresses CrowdSec caught attacking its domains in the last 7 days, and what the latest attack was. CrowdSec learns the domain from Traefik's access log, which must be in JSON. The Traefik that Zeabur OSS installs writes JSON. If you installed Traefik another way, set `format: json` for its access log. Without it, this line is missing; the blocked addresses are still on **Cluster** → **Security**.
+
 ## Unblock an address
 
 If a visitor can't open your site, CrowdSec may have blocked them. Open **Cluster** → **Security**. **Block attacks** lists the blocked addresses with the reason and when each block ends, and says so when blocking doesn't work.
@@ -231,6 +235,10 @@ The URL must start with `https://`. The catalog only says which charts and image
 ## Common failures
 
 - The components page reports insufficient permissions: Give the cluster administrator the list of missing permissions shown on the page.
+
+### Make the access log readable for CrowdSec
+
+CrowdSec finds attacks in Traefik's access log and can only read it as JSON. In the values of Traefik's chart, set `accessLog.format` to `json`. In chart versions before v41, the name is `logs.access.format`. If Zeabur OSS installed Traefik, follow [Change a component's values](#change-a-components-values). If K3s or RKE2 installed it, follow [Change settings of built-in components](#change-settings-of-built-in-components).
 
 ### Troubleshoot an installation
 
