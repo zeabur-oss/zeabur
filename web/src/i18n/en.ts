@@ -4810,6 +4810,8 @@ export const en = {
   "dbBackups.elsewhere":
     "This backup is in an earlier storage location. Switch back to it to restore the backup.",
   "dbBackups.placeUnknown": "Nothing records where this backup is stored, so it can't be restored.",
+  "dbBackups.placeUntilNext":
+    "The backup settings changed after this backup. Once the next backup finishes, you can see whether this one can be restored.",
   "dbBackups.outcome.failed": "Backup failed",
   "dbBackups.outcome.partiallyFailed": "Backed up only in part",
   "dbBackups.outcome.running": "Backing up",

@@ -4362,6 +4362,8 @@ export const zhTW: Messages = {
   "dbBackups.runUnread": "無法讀取這筆備份，無法確認是否成功。",
   "dbBackups.elsewhere": "這個備份在之前的存放位置。把存放位置改回去，就能還原。",
   "dbBackups.placeUnknown": "沒有存放位置的紀錄，無法還原這個備份。",
+  "dbBackups.placeUntilNext":
+    "備份之後改過備份設定。下一次備份完成後，才能確認這個備份能不能還原。",
   "dbBackups.outcome.failed": "備份失敗",
   "dbBackups.outcome.partiallyFailed": "只備份了一部分",
   "dbBackups.outcome.running": "正在備份",

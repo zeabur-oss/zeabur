@@ -96,6 +96,11 @@ pub(crate) async fn restore(
              its backups in another place. Set its backups to that place again, then restore it.",
             endpoint.as_deref().unwrap_or("the default endpoint")
         )),
+        NoPoint::PlaceUnknown if engine == Engine::Postgresql => refused(format!(
+            "The backup settings of database {name} changed after this backup, so it isn't known \
+             whether the backup is still where they point. Once the next backup of the database \
+             has finished, Zeabur OSS checks again."
+        )),
         NoPoint::PlaceUnknown => refused(format!(
             "Nothing records where this backup of database {name} is stored, so Zeabur OSS can't \
              restore it."

@@ -499,7 +499,7 @@ function RunRow({ project, database, onOpen, run }: TabProps & { run: Schemas.Ba
     <ListRow
       tone={stalled ? "warn" : TONE[run.outcome]}
       title={title}
-      sub={<RunNote run={run} stalled={stalled} />}
+      sub={<RunNote run={run} engine={database.engine} stalled={stalled} />}
     >
       {stalled ? <RemoveBackup project={project} database={database} run={run} /> : null}
       {restorable ? (
@@ -518,7 +518,15 @@ function RunRow({ project, database, onOpen, run }: TabProps & { run: Schemas.Ba
   )
 }
 
-function RunNote({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean }) {
+function RunNote({
+  run,
+  engine,
+  stalled,
+}: {
+  run: Schemas.BackupRun
+  engine: Schemas.Database["engine"]
+  stalled: boolean
+}) {
   const t = useT()
   if (run.error)
     return isRefused(run.error) ? (
@@ -530,7 +538,8 @@ function RunNote({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean })
       </>
     )
   if (stalled) return t("db.backup.stalledNote")
-  if (run.locationUnknown) return t("dbBackups.placeUnknown")
+  if (run.locationUnknown)
+    return t(engine === "postgresql" ? "dbBackups.placeUntilNext" : "dbBackups.placeUnknown")
   if (run.outcome === "succeeded")
     return run.location && !run.restoreFrom ? (
       <>

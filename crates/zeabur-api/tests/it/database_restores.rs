@@ -323,6 +323,52 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     }
 
+    /// A write that changed only how long backups are kept looks like one that changed the place.
+    /// The next backup reports the oldest one in the place it went to.
+    #[tokio::test]
+    async fn an_earlier_postgresql_backup_is_restored_once_the_next_one_shows_that_it_is_there() {
+        for (next, oldest, known) in [
+            ("failed", "2026-10-20T03:05:00Z", false),
+            ("completed", "2026-10-20T03:05:00Z", true),
+            ("completed", "2026-10-22T03:05:00Z", false),
+        ] {
+            let cluster = recorded(None);
+            cluster.update(|s| {
+                for o in &mut s.dynamic {
+                    match o.metadata.name.as_deref() {
+                        Some("pg-backups") => {
+                            o.metadata.managed_fields = serde_json::from_value(json!([
+                                {"manager": "zeabur", "operation": "Update",
+                                 "time": "2026-10-21T12:00:00Z"}
+                            ]))
+                            .unwrap();
+                            o.data["status"]["serverRecoveryWindow"]["pg-2025"]
+                                ["firstRecoverabilityPoint"] = json!(oldest);
+                        }
+                        Some("pg-2") => {
+                            o.data["status"] = json!({
+                                "phase": next, "backupId": "20261022T030000",
+                                "startedAt": "2026-10-22T03:00:00Z",
+                                "stoppedAt": "2026-10-22T03:05:00Z"
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            let (_, run) = listed(&cluster, "pg-1").await;
+            assert_eq!(run["restoreFrom"].is_string(), known, "{next}: {run}");
+            let (status, body) = draft(&cluster, "postgresql/pg", backup("pg-1"), "copy").await;
+            if known {
+                assert_eq!(status, StatusCode::OK, "{body}");
+            } else {
+                assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+                let detail = body["detail"].as_str().unwrap();
+                assert!(detail.contains("next backup"), "{detail}");
+            }
+        }
+    }
+
     /// The operator's object says nothing. Only a store that nobody has written since the backup
     /// began shows that the backup is still where the store points.
     #[tokio::test]

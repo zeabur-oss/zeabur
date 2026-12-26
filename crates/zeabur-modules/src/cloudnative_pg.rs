@@ -42,9 +42,15 @@
 //! before it stay in the store: the times end that lag before the failure.
 //!
 //! No object of the operator says where a backup is. Zeabur writes it into the plugin parameters of
-//! the backups it sets up (see `writes`). A backup without them is where the `ObjectStore` points
-//! only when it began after the last write to that object. Otherwise its place is not known, and it
-//! is not restored. The times above need the newest backup to be where the `ObjectStore` points.
+//! the backups it sets up (see `writes`). The times above need the newest backup to be where the
+//! `ObjectStore` points. A backup that records no place is there in two cases. Otherwise its place
+//! is not known, and it is not restored.
+//!
+//! - It began after the last write to the `ObjectStore`.
+//! - The newest backup is there, and this one is not older than the oldest one there
+//!   (`firstRecoverabilityPoint`). The plugin deletes the `Backup`s that it does not find where the
+//!   `ObjectStore` points, by default every half hour [barman-cloud-maintenance]. So a write that
+//!   changed only how long backups are kept hides the earlier ones until the next backup.
 //!
 //! No object says whether a segment is missing in the middle. A failure that ends leaves no gap by
 //! itself: PostgreSQL keeps a segment and tries again until it is archived [pg-archiving]. Two
@@ -72,6 +78,7 @@
 //! [cnpg-services]: https://cloudnative-pg.io/documentation/current/service_management/
 //! [barman-cloud-usage]: https://cloudnative-pg.io/plugin-barman-cloud/docs/usage/
 //! [barman-cloud-api]: https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.15.1/api/v1/objectstore_types.go
+//! [barman-cloud-maintenance]: https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.15.1/internal/cnpgi/instance/retention.go
 //! [cnpg-archiver]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/pkg/management/postgres/archiver/archiver.go
 //! [cnpg-startup]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/internal/management/controller/instance_startup.go
 //! [pg-archiving]: https://www.postgresql.org/docs/18/continuous-archiving.html
@@ -670,14 +677,15 @@ pub fn database(
         time.zip(store_written)
             .is_some_and(|(time, written)| time > written)
     };
-    for run in &mut found.runs {
-        if run.outcome == Outcome::Succeeded
-            && run.location.is_none()
-            && since_written(run.started_at)
-        {
+    let keep_here = |run: &mut Run| {
+        if run.outcome == Outcome::Succeeded && run.location.is_none() {
             run.location.clone_from(&kept_at);
         }
-        run.check_place(kept_at.as_ref());
+    };
+    for run in &mut found.runs {
+        if since_written(run.started_at) {
+            keep_here(run);
+        }
     }
     let server = barman
         .as_ref()
@@ -701,6 +709,20 @@ pub fn database(
             |run| run.location.is_some() && run.location == kept_at,
         )
     });
+    // An older backup that is still an object is there too, from the oldest one there on.
+    let oldest = window_store
+        .and_then(|s| s.window(&server)?.first_recoverability_point.as_ref())
+        .map(|t| t.0);
+    for run in &mut found.runs {
+        if run
+            .finished_at
+            .zip(oldest)
+            .is_some_and(|(finished, oldest)| finished >= oldest)
+        {
+            keep_here(run);
+        }
+        run.check_place(kept_at.as_ref());
+    }
     let recovery_window = recovery_window(
         &Archive {
             name: &name,
