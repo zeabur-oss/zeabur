@@ -75,6 +75,7 @@ import {
 } from "@/routes/search"
 import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
+import { restartable } from "@/routes/project/restart"
 import { FilesTab, type FilePlace } from "@/routes/service/files"
 import { NetworkingTab } from "@/routes/service/networking"
 import { RelatedServices } from "@/routes/service/related"
@@ -249,9 +250,6 @@ function ServiceView({
   const setRequests = (change: RequestSearch) =>
     void navigate({ search: (now) => ({ ...now, ...change }), replace: true })
   const unreadable = data.errors
-  const refusedPods = refusedAmong(unreadable, ["pods"])
-  const restartable =
-    service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
   const draft = useDraftState()
   const pending = usePresence<HTMLDivElement>(draft.count > 0 || draft.blocked !== undefined)
   const reviewer = usePlanner(project, draft.applied, true)
@@ -288,7 +286,7 @@ function ServiceView({
         },
       ],
     })
-  const restart = restartable
+  const restart = restartable(service)
     ? () =>
         planner.plan({
           title: t("title.restart", service.name),
@@ -374,12 +372,15 @@ function ServiceView({
         />
       </div>
     ),
-    files: () =>
-      !service.pods.length && refusedPods.length ? (
-        <UnreadKinds errors={refusedPods} />
-      ) : (
-        <FilesTab project={project} service={service} at={at} onGo={openFiles} />
-      ),
+    files: () => (
+      <FilesTab
+        project={project}
+        service={service}
+        refused={refusedAmong(unreadable, ["pods"])}
+        at={at}
+        onGo={openFiles}
+      />
+    ),
     settings: () => (
       <SettingsTab
         project={project}

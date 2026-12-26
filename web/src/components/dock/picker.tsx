@@ -5,7 +5,7 @@ import HardDrivesIcon from "~icons/ph/hard-drives"
 import StackIcon from "~icons/ph/stack"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
-import { unreadWhy, isUnread } from "@/api/client"
+import { unreadWhy, isUnread, type Schemas } from "@/api/client"
 import { databasesQuery, nodesQuery, projectQuery, toolsQuery } from "@/api/queries"
 import { ConnectRow, RowText } from "@/components/dock/row"
 import { ToolsPods } from "@/components/dock/tabs"
@@ -114,7 +114,6 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
   const view = useQuery(projectQuery(project))
   const databases = useQuery(databasesQuery(project))
   const tools = useTools(project)
-  const refusedPods = refusedAmong(view.data?.errors ?? [], ["pods"])
   const places = terminalPlaces(view.data, databases.data?.items ?? [])
   const { choice, choose } = useChoice(places, !!tools, servers)
   if (view.isPending)
@@ -138,10 +137,13 @@ function ProjectPicker({ project, servers }: { project: string; servers: boolean
         {[view, databases]
           .map(unreadWhy)
           .map((error, i) => (error ? <Problem key={i} error={error} /> : null))}
-        {choice?.kind === "place" && !choice.place.pods.length && refusedPods.length ? (
-          <UnreadKinds errors={refusedPods} />
-        ) : choice || view.data ? (
-          <Chosen project={project} choice={choice} tools={tools?.pods ?? []} />
+        {choice || view.data ? (
+          <Chosen
+            project={project}
+            choice={choice}
+            tools={tools?.pods}
+            errors={view.data?.errors}
+          />
         ) : null}
       </PlacePanel>
     </>
@@ -153,16 +155,20 @@ type ToolsPod = { name: string; ready: boolean; stopsAt?: string | null }
 function Chosen({
   project,
   choice,
-  tools,
+  tools = [],
+  errors = [],
 }: {
   project: string
   choice: Choice
-  tools: ToolsPod[]
+  tools?: ToolsPod[]
+  errors?: Schemas.Status[]
 }) {
   const t = useT()
   if (!choice) return <EmptyPage icon={StackIcon} title={t("project.noServices")} framed />
   if (choice.kind === "servers") return <Servers />
   if (choice.kind === "kubectl") return <Kubectl project={project} pods={tools} />
+  const refused = refusedAmong(errors, ["pods"])
+  if (!choice.place.pods.length && refused.length) return <UnreadKinds errors={refused} />
   return <Replicas project={project} place={choice.place} />
 }
 

@@ -114,7 +114,7 @@ export default function UseSharedDrawer({
     variable: one.variable,
     key: one.key,
   })
-  const disabled = !name || (mode === "one" && (!!one.unread || !one.key))
+  const disabled = !name || one.missing
   const review = () => {
     setTried(true)
     if (disabled || !change) return
@@ -231,6 +231,8 @@ function useOneKey(project: string, kind: Kind, name: string, wanted: boolean) {
   return {
     keys,
     unread,
+    /** It is wanted, and there is none to use. */
+    missing: wanted && (!!unread || !picked),
     key: picked,
     setKey,
     variable: (variable ?? picked ?? "").trim(),

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { reading } from "@/api/client"
+import { reading, type Reading, type Schemas } from "@/api/client"
 import { databasesQuery, objectStorageQuery, projectQuery } from "@/api/queries"
 import { AdoptButton } from "@/components/adopt"
 import { GateTip, useGates } from "@/components/gate"
@@ -29,27 +29,34 @@ export function StopProject({ project }: { project: string }) {
   )
 }
 
+/** What of a list did not read. A component that isn't installed has nothing to read. */
+function missingOf<T>(
+  read: Reading<T>,
+  name: string,
+  errors: (data: T) => (Schemas.Status | null | undefined)[],
+): string[] {
+  if (read.state !== "known") return read.state === "failed" ? [name] : []
+  return errors(read.data).flatMap((e) =>
+    e && !isNotInstalled(e) ? [resourceName(e) || name] : [],
+  )
+}
+
 /** Pause also names what keeps running. A database's backup permissions do not affect that list. */
 function usePause(project: string) {
   const t = useT()
   const workloads = reading(useQuery(projectQuery(project)))
   const databases = reading(useQuery(databasesQuery(project)))
   const objects = reading(useQuery(objectStorageQuery(project)))
-  const view = workloads.state === "known" ? workloads.data : undefined
-  const missing = refusedAmong(view?.errors ?? [], pauseKinds).map(resourceName)
-  if (workloads.state === "failed") missing.push(t("project.services"))
-  if (databases.state === "failed") missing.push(t("db.title"))
-  if (objects.state === "failed") missing.push(t("s3.title"))
-  if (databases.state === "known")
-    for (const { error } of databases.data.operators)
-      if (error && !isNotInstalled(error)) missing.push(resourceName(error) || t("db.title"))
-  if (objects.state === "known" && objects.data.error && !isNotInstalled(objects.data.error))
-    missing.push(resourceName(objects.data.error) || t("s3.title"))
+  const missing = [
+    ...missingOf(workloads, t("project.services"), (d) => refusedAmong(d.errors, pauseKinds)),
+    ...missingOf(databases, t("db.title"), (d) => d.operators.map((o) => o.error)),
+    ...missingOf(objects, t("s3.title"), (d) => [d.error]),
+  ]
   const stores =
     databases.state === "known" && objects.state === "known"
       ? [...databases.data.items, ...objects.data.items].map((s) => s.name)
       : undefined
-  return { view, stores, missing }
+  return { view: workloads.state === "known" ? workloads.data : undefined, stores, missing }
 }
 
 function PauseRow({ project }: { project: string }) {
