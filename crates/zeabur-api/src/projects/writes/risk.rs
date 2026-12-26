@@ -194,6 +194,7 @@ fn weigh_one(change: &Change, interrupted: &[&WorkloadRef]) -> Weight {
         | Change::BuildLimits { .. }
         | Change::WarnRestricted
         | Change::SkipSuggestion { .. }
+        | Change::ChooseBuild { .. }
         | Change::Rebuild { .. }
         | Change::UploadToken { .. } => weight(RiskLevel::Low),
         Change::Data { changes, .. } if changes.iter().any(|edit| edit.op == "remove") => {

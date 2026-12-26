@@ -22,6 +22,44 @@ mod tests {
     use crate::support::{TestApi, grant_offered_role, refused_requests};
     use crate::velero::run_velero;
 
+    #[tokio::test]
+    async fn coverage_reads_velero_once_for_all_projects() {
+        let cluster = velero(vec![
+            schedule(),
+            object(json!({
+                "apiVersion": "velero.io/v1", "kind": "Backup",
+                "metadata": {"name": "now", "namespace": "velero"},
+                "spec": {"includedNamespaces": ["shop"]},
+                "status": {"phase": "InProgress"}
+            })),
+        ]);
+        cluster.update(|s| {
+            for name in ["blog", "shop"] {
+                s.namespaces.push(namespace(
+                    name,
+                    &json!({zeabur_core::names::LABEL_PROJECT: name}),
+                ));
+            }
+        });
+        let recorded = zeabur_kube::recording::Recording::new(cluster);
+        let (status, body) = send(
+            &TestApi::new(&recorded).router(),
+            "GET",
+            "/api/v1/cluster/backups/projects",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["running"], true, "{body}");
+        for call in [
+            "serves velero.io/v1",
+            "list_objects schedules.velero.io velero",
+            "list_objects backups.velero.io velero",
+        ] {
+            assert_eq!(recorded.tally().get(call), Some(&1), "{call}");
+        }
+    }
+
     const SECRET_KEY: &str = "very-secret-access-key";
 
     fn served() -> Vec<ServedResource> {
@@ -1818,6 +1856,10 @@ mod tests {
         );
         let (status, gaps) = send(&app, "GET", "/api/v1/projects/shop/gaps", None).await;
         assert_eq!(status, StatusCode::OK, "{gaps}");
+        let (status, live) = send(&app, "GET", "/api/v1/cluster/backups/projects", None).await;
+        assert_eq!(status, StatusCode::OK, "{live}");
+        assert_eq!(live["items"][0]["scheduled"], true, "{live}");
+        assert_eq!(live["items"][0]["errors"][0]["code"], 409, "{live}");
     }
 
     /// Velero's resources without its server: Velero is not installed.

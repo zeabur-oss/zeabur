@@ -26,6 +26,7 @@ import { DomainWhy } from "@/routes/service/domain-why"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 interface Props {
+  shown: boolean
   project: string
   service: Service
   host?: string
@@ -66,7 +67,7 @@ export function DomainStatus(props: Props) {
     down: {
       health: "fail",
       word: t("trace.unreachable"),
-      since: url ? <DownFor project={project} url={url} /> : null,
+      since: props.shown && url ? <DownFor project={project} url={url} /> : null,
       actions: <LogsLink {...props} />,
     },
     address: {
@@ -82,7 +83,7 @@ export function DomainStatus(props: Props) {
         <OverviewState {...cards[lead]} />
         {check ? <DomainTrouble check={check} /> : null}
         {check && (setup || state.dnsOpen) ? <Dns {...props} check={check} /> : null}
-        {url ? <Measured project={project} url={url} /> : null}
+        {props.shown && url ? <Measured project={project} url={url} /> : null}
       </div>
     </OverviewCard>
   )
@@ -109,7 +110,7 @@ function Dns({ host, check, suffixes, state }: Props & { check: Schemas.DomainCh
 function DownFor({ project, url }: { project: string; url: string }) {
   const t = useT()
   const { locale } = useI18n()
-  const last = useQuery(uptimeHistoryQuery(project, url, "7d")).data?.outages[0]
+  const last = useQuery(uptimeHistoryQuery(project, url, "7d", true)).data?.outages[0]
   if (!last || last.end) return null
   const why = reasonWords(t, last.reason)
   if (!last.start) return t("domainPage.downWeek", why)
@@ -194,7 +195,7 @@ function LogsLink({ project, service }: Props) {
 function Measured({ project, url }: { project: string; url: string }) {
   const t = useT()
   const { locale } = useI18n()
-  const domain = useQuery(uptimeQuery(project, [url])).data?.domains[0]
+  const domain = useQuery(uptimeQuery(project, [url], true)).data?.domains[0]
   const measured = domain?.measured
   if (!domain?.check || !measured) return null
   return (

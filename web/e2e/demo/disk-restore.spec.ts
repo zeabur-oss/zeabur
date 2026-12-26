@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
+import * as api from "../api"
 import { expect, test } from "../fixtures"
 import { planAndApply } from "../full/members.ts"
 
@@ -32,9 +33,10 @@ async function answer(page: Page, claim: string, says: Partial<Schemas.VolumeRes
     schedule: `${claim}-backup`,
     ...says,
   }
-  const path = `**/api/v1/projects/shop/volumes/${claim}/restores`
-  await page.unroute(path)
-  await page.route(path, (route) => route.fulfill({ json: read }))
+  await api.change(page, "listVolumeRestores", ["shop", { claims: claim }], ({ items }) => ({
+    items: items.map((item) => (item.claim === claim ? { claim, read } : item)),
+  }))
+  await api.answer(page, "getVolumeRestores", ["shop", claim], read)
 }
 
 const main = (page: Page) => page.getByRole("main")
@@ -137,6 +139,7 @@ test("a service that only uses its own disk gets the same backup restored over i
   })
   await page.goto("/projects/shop/data?tab=backups")
   const restores = main(page).getByRole("region", { name: "Restore" })
+  await expect(restores).toContainText("redis-copy is restored")
   await expect(restores).toContainText("redis can only use its own disk")
   await expect(restores.getByRole("button", { name: "Switch redis" })).toHaveCount(0)
   await restores.getByRole("button", { name: "Restore to the current disk" }).click()

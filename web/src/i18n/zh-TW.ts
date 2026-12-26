@@ -1018,6 +1018,17 @@ export const zhTW: Messages = {
     "每次建置都會請模型重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
   "builds.deploy": "部署最新映像檔",
   "builds.incomplete": "建置紀錄不完整，服務狀態可能未反映最新的建置結果。",
+  "builds.choose": "選擇來源",
+  "builds.changeChoice": "改用其他來源",
+  "builds.chooseTitle": (name) => `選擇 ${name} 的來源`,
+  "builds.several": (n) => `有 ${n} 個來源會建置這個映像檔`,
+  "builds.chooseHint": (n) =>
+    `有 ${n} 個來源會建置這個服務的映像檔。之後「重新建置」都會使用你選的來源。`,
+  "builds.useSource": "使用這個來源",
+  "builds.useRebuild": "用這個來源重新建置",
+  "builds.builtAgo": (ago) => `${ago}建置`,
+  "builds.alsoPushes": "推送到同一個映像檔倉庫",
+  "confirm.chooseBuild": (container, build) => `用 ${build} 建置 ${container}。`,
   "builds.rebuild": "重新建置",
   "builds.word.waitingUpload": "等待上傳",
   "builds.waitingUpload": (service) => `上傳資料夾或壓縮檔後，${service} 就會開始建置。`,
@@ -5338,6 +5349,7 @@ export const zhTW: Messages = {
     p.name ? `修改 ${p.name} 會超過專案的用量上限。` : "這會超過專案的用量上限。",
   "sentence.problem.summary.policy-denied": (p) =>
     p.name ? `叢集中的政策不允許修改 ${p.name}。` : "叢集中的政策不允許這項變更。",
+  "sentence.problem.why.log-range": () => "請選擇不超過七天的時間範圍。",
   "sentence.problem.why.quota-exceeded": (p) =>
     p.resource
       ? `專案用量上限 ${p.quota} 允許 ${p.resource} 最多 ${p.hard}，目前已用 ${p.used}。`
@@ -5514,6 +5526,8 @@ export const zhTW: Messages = {
   "stopBuilding.action": "停止從原始程式碼建置",
   "stopBuilding.note": (service) =>
     `${service} 會繼續執行目前的映像檔，推送後不再自動更新。映像檔倉庫中已有的映像檔會保留。`,
+  "stopBuilding.noteOthers": (service) =>
+    `${service} 會繼續執行目前的映像檔。其他來源也會推送到同一個映像檔倉庫，之後仍可能更新這個服務。`,
   "buildOptions.hint": "Zeabur Builder 從儲存庫的哪個位置建置，以及只在建置時能讀取的變數。",
   "buildOptions.none": "還沒有建置變數，可在下方加入 KEY=value。",
   "buildOptions.fromSecret": (secret) => `值在機密變數 ${secret}`,

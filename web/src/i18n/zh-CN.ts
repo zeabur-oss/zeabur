@@ -1018,6 +1018,17 @@ export const zhCN: Messages = {
     "每次构建都会请模型重写 Dockerfile，并消耗 token。关闭时沿用已保存的 Dockerfile。",
   "builds.deploy": "部署最新镜像",
   "builds.incomplete": "构建记录不完整，服务状态可能未反映最新的构建结果。",
+  "builds.choose": "选择来源",
+  "builds.changeChoice": "改用其他来源",
+  "builds.chooseTitle": (name) => `为 ${name} 选择来源`,
+  "builds.several": (n) => `有 ${n} 个来源会构建这个镜像`,
+  "builds.chooseHint": (n) =>
+    `有 ${n} 个来源会构建这个服务的镜像。之后“重新构建”都会使用你选择的来源。`,
+  "builds.useSource": "使用这个来源",
+  "builds.useRebuild": "用这个来源重新构建",
+  "builds.builtAgo": (ago) => `${ago}构建`,
+  "builds.alsoPushes": "推送到同一个镜像仓库",
+  "confirm.chooseBuild": (container, build) => `使用 ${build} 构建 ${container}。`,
   "builds.rebuild": "重新构建",
   "builds.word.waitingUpload": "等待上传",
   "builds.waitingUpload": (service) => `上传文件夹或压缩包后，${service} 就会开始构建。`,
@@ -5323,6 +5334,7 @@ export const zhCN: Messages = {
     p.name ? `修改 ${p.name} 会超过项目的用量上限。` : "这会超过项目的用量上限。",
   "sentence.problem.summary.policy-denied": (p) =>
     p.name ? `集群中的策略不允许修改 ${p.name}。` : "集群中的策略不允许这项变更。",
+  "sentence.problem.why.log-range": () => "请选择不超过七天的时间范围。",
   "sentence.problem.why.quota-exceeded": (p) =>
     p.resource
       ? `项目用量上限 ${p.quota} 允许 ${p.resource} 最多 ${p.hard}，目前已用 ${p.used}。`
@@ -5498,6 +5510,8 @@ export const zhCN: Messages = {
   "stopBuilding.action": "停止从源代码构建",
   "stopBuilding.note": (service) =>
     `${service} 会继续运行当前的镜像，推送后不再自动更新。镜像仓库里已有的镜像会保留。`,
+  "stopBuilding.noteOthers": (service) =>
+    `${service} 会继续运行当前的镜像。其他来源也会推送到同一个镜像仓库，之后仍可能更新这个服务。`,
   "buildOptions.hint": "Zeabur Builder 从仓库的哪个位置构建，以及只在构建时能读取的变量。",
   "buildOptions.none": "还没有构建变量，可在下方加入 KEY=value。",
   "buildOptions.fromSecret": (secret) => `值在机密变量 ${secret}`,
