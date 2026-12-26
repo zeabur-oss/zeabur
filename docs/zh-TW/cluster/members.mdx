@@ -123,13 +123,13 @@ description: 傳一個設定連結給成員，讓他用通行密鑰登入，只�
 
 | 看到的狀況 | 怎麼處理 |
 | --- | --- |
-| **沒有安裝 Zeabur Identity** | 請叢集管理員安裝 Zeabur Identity，或在啟動 Zeabur 開源版時指定 Zeabur Identity 所在的 Namespace。 |
+| **沒有安裝 Zeabur Identity** | 請叢集管理員確認 Zeabur Identity 已安裝在 `zeabur-identity` 這個 Namespace。 |
 | 畫面說 Zeabur 開源版不知道 Zeabur Identity 的網址 | 以 `--issuer-url` 啟動 Zeabur 開源版。 |
 | 畫面說 Zeabur Identity 目前不接受設定連結 | 以 `--invitations` 執行 Zeabur Identity。 |
-| **安裝 Zeabur 開源版時沒有啟用成員角色** | 用 `memberRoles.enabled=true` 升級 Chart，或把這位成員設為管理員。完整的權限對照見[權限](../reference/permissions.mdx)。 |
+| **安裝時沒有開啟成員角色** | 用 `memberRoles.enabled=true` 升級 Chart，或把這位成員設為管理員。完整的權限對照見[權限](../reference/permissions.mdx)。 |
 | 不能變更自己的權限、重設或移除自己 | 請另一位管理員處理。自己的備用通行密鑰可以從帳號頁新增。 |
 | 畫面說變更已過期 | 重新按**檢查變更**。 |
-| 對方登入後看不到專案 | 在**成員**確認他那一列列出了專案和角色。沒有的話，點開他，在那個專案旁選角色。 |
+| 對方登入後看不到專案 | 在**成員**點開這位成員，在**權限**確認他在這個專案的角色。沒有的話，選一個並儲存。 |
 
 ## 用 kubectl 做同樣的事
 
