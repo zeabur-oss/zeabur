@@ -386,6 +386,21 @@ mod tests {
         assert_eq!(now["system"], json!([]), "nothing changes for the system");
 
         cluster.update(|s| {
+            let orders = s
+                .dynamic
+                .iter_mut()
+                .find(|o| o.metadata.name.as_deref() == Some("orders"));
+            orders.unwrap().data["spec"]["updateStrategy"] = json!({"type": "OnDelete"});
+        });
+        let by_hand = plan(&app, none.clone()).await;
+        assert_eq!(by_hand["stranded"], json!([orders]));
+        assert_eq!(
+            by_hand["replaced"],
+            json!([{"workload": api, "stops": true}]),
+            "orders runs on until its next restart"
+        );
+
+        cluster.update(|s| {
             s.forbidden_resources
                 .extend(["persistentvolumes".to_owned()]);
         });

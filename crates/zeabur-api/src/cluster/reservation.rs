@@ -574,14 +574,16 @@ pub(crate) async fn plan(
     let changes = changes(&now.services, &chosen, &tainted.own, &taints)?;
     let mut writes = Vec::new();
     let mut replaced: Vec<ReplacedService> = Vec::new();
+    let mut edited: BTreeSet<NodeWorkload> = BTreeSet::new();
     for (workload, write, stops) in edit(cluster, changes.edits).await? {
+        edited.extend(write.is_some().then(|| workload.clone()));
         writes.extend(write);
         replaced.extend(stops.map(|stops| ReplacedService { workload, stops }));
     }
     writes.extend(node_write(&name, &tainted.node, &taints));
     let was_reserved = tainted.taints.iter().any(|t| reserves(t, &tainted.own));
     let left_out: BTreeSet<&NodeWorkload> = if was_reserved {
-        replaced.iter().map(|service| &service.workload).collect()
+        edited.iter().collect()
     } else {
         now.services.keys().collect()
     };
