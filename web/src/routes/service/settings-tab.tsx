@@ -13,7 +13,6 @@ import {
   ReadOnlySettings,
   SettingRow,
   SettingRows,
-  SettingsGroup,
   useReadOnly,
 } from "@/components/setting-rows"
 import { YamlRow } from "@/components/yaml-row"
@@ -25,7 +24,10 @@ import { buildsOf } from "@/model/builds"
 import { isTask, type Network, type Service } from "@/model/service"
 import { serviceSettingsSections } from "@/modules/service-settings"
 import { refusedPlaces } from "@/routes/project/data"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 
 // One chunk for the rows: a chunk of its own for each moves shared code onto the first page load.
 const rows = () => import("@/routes/service/settings")
@@ -72,43 +74,51 @@ function Settings({ project, service, network, unreadable, onDelete }: Props) {
     <ReadOnlySettings value={!!managed || !gate.open}>
       {managed ? <ManagedNote tool={managed} /> : <GateNote gate={gate} />}
       <Source project={project} service={service} />
-      <SettingsGroup title={t(task ? "settings.group.resources" : "settings.group.compute")}>
-        <SettingRows id="compute">
-          <ComputeRows project={project} service={service} />
-        </SettingRows>
-      </SettingsGroup>
+      <Section title={t(task ? "settings.group.resources" : "settings.group.compute")}>
+        <Card>
+          <SettingRows id="compute">
+            <ComputeRows project={project} service={service} />
+          </SettingRows>
+        </Card>
+      </Section>
       {task ? null : (
-        <SettingsGroup title={t("form.health")}>
-          <SettingRows id="health-checks">
-            <HealthCheckRows project={project} service={service} network={network} />
-          </SettingRows>
-        </SettingsGroup>
+        <Section title={t("form.health")}>
+          <Card>
+            <SettingRows id="health-checks">
+              <HealthCheckRows project={project} service={service} network={network} />
+            </SettingRows>
+          </Card>
+        </Section>
       )}
-      <SettingsGroup title={t("settings.group.storage")}>
-        <SettingRows id="storage">
-          <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.claims)} />
-          <GatedSettings project={project} action="changeStorage">
-            <StorageRows project={project} service={service} />
-          </GatedSettings>
-        </SettingRows>
-        <Schedules project={project} service={service} />
-      </SettingsGroup>
-      <StorageBackups project={project} service={service} />
-      <SettingsGroup title={t("settings.group.run")}>
-        {/* A Job's pod template can't change. */}
-        {service.kind === "Job" ? null : (
-          <SettingRows id="security">
-            {task ? null : <StartCommandRow project={project} service={service} />}
-            {serviceSettingsSections
-              .filter((s) => s.applies(service))
-              .map(({ module, Section }) => (
-                <Section key={module} project={project} service={service} />
-              ))}
-            <SecurityRow project={project} service={service} />
+      <Section title={t("settings.group.storage")}>
+        <Card>
+          <SettingRows id="storage">
+            <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.claims)} />
+            <GatedSettings project={project} action="changeStorage">
+              <StorageRows project={project} service={service} />
+            </GatedSettings>
           </SettingRows>
-        )}
-        <YamlRow project={project} root={workloadRef(service)} />
-      </SettingsGroup>
+          <Schedules project={project} service={service} />
+        </Card>
+      </Section>
+      <StorageBackups project={project} service={service} />
+      <Section title={t("settings.group.run")}>
+        <Card>
+          {/* A Job's pod template can't change. */}
+          {service.kind === "Job" ? null : (
+            <SettingRows id="security">
+              {task ? null : <StartCommandRow project={project} service={service} />}
+              {serviceSettingsSections
+                .filter((s) => s.applies(service))
+                .map(({ module, Section }) => (
+                  <Section key={module} project={project} service={service} />
+                ))}
+              <SecurityRow project={project} service={service} />
+            </SettingRows>
+          )}
+          <YamlRow project={project} root={workloadRef(service)} />
+        </Card>
+      </Section>
       <NameAndDeletion service={service} onDelete={onDelete} />
     </ReadOnlySettings>
   )
@@ -144,10 +154,12 @@ function Source({ project, service }: { project: string; service: Service }) {
     </SettingRows>
   )
   return (
-    <SettingsGroup title={t("settings.group.source")}>
-      {/* Keyed, so the drawer that connects a source stays open when its first Build arrives. */}
-      {built ? [build, image] : [image, updates, isTask(service.kind) ? null : build]}
-    </SettingsGroup>
+    <Section title={t("settings.group.source")}>
+      <Card>
+        {/* Keyed, so the drawer that connects a source stays open when its first Build arrives. */}
+        {built ? [build, image] : [image, updates, isTask(service.kind) ? null : build]}
+      </Card>
+    </Section>
   )
 }
 
@@ -175,26 +187,28 @@ function NameAndDeletion({ service, onDelete }: { service: Service; onDelete: ()
   const { t, locale } = useI18n()
   const readOnly = useReadOnly()
   return (
-    <SettingsGroup title={t(readOnly ? "settings.group.name" : "settings.group.nameAndDelete")}>
-      <SettingRows id="display-name">
-        <DisplayNameRow key={service.displayName} service={service} />
-      </SettingRows>
-      {service.createdAt ? (
-        <ReadOnlySettings value>
-          <SettingRow
-            label={t("settings.createdAt")}
-            value={formatDate(service.createdAt, locale)}
-          />
-        </ReadOnlySettings>
-      ) : null}
-      {readOnly ? null : (
-        <SettingRow label={t("service.delete")} hint={t("settings.deleteHint")}>
-          <Button variant="secondary-destructive" size="sm" onClick={onDelete}>
-            {t("service.delete")}
-          </Button>
-        </SettingRow>
-      )}
-    </SettingsGroup>
+    <Section title={t(readOnly ? "settings.group.name" : "settings.group.nameAndDelete")}>
+      <Card>
+        <SettingRows id="display-name">
+          <DisplayNameRow key={service.displayName} service={service} />
+        </SettingRows>
+        {service.createdAt ? (
+          <ReadOnlySettings value>
+            <SettingRow
+              label={t("settings.createdAt")}
+              value={formatDate(service.createdAt, locale)}
+            />
+          </ReadOnlySettings>
+        ) : null}
+        {readOnly ? null : (
+          <SettingRow label={t("service.delete")} hint={t("settings.deleteHint")}>
+            <Button variant="secondary-destructive" onClick={onDelete}>
+              {t("service.delete")}
+            </Button>
+          </SettingRow>
+        )}
+      </Card>
+    </Section>
   )
 }
 

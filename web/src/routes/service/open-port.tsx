@@ -45,7 +45,6 @@ function ExternalPortField({
       errors={invalid ? [t("add.problem.port.invalid")] : []}
     >
       <Input
-        size="sm"
         mono
         inputMode="numeric"
         autoComplete="off"
@@ -100,15 +99,10 @@ export default function OpenPortDrawer({
       description={t("ports.about")}
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("edit.cancel")}
           </Button>
-          <Button
-            size="sm"
-            variant={database ? "destructive" : "default"}
-            disabled={!choice || invalid}
-            onClick={review}
-          >
+          <Button disabled={!choice || invalid} onClick={review}>
             {t("edit.review")}
           </Button>
         </div>
@@ -123,17 +117,11 @@ export default function OpenPortDrawer({
       >
         <ExposureAlert name={service.name} database={database} />
         {choices.length === 0 ? (
-          <p className="type-meta text-muted-foreground">{t("ports.allOpen")}</p>
+          <p className="type-meta text-secondary">{t("ports.allOpen")}</p>
         ) : (
           <>
             <FormField label={t("ports.port")}>
-              <Select
-                size="sm"
-                translate="no"
-                value={chosen}
-                onValueChange={setChosen}
-                items={choices}
-              />
+              <Select translate="no" value={chosen} onValueChange={setChosen} items={choices} />
             </FormField>
             <ExternalPortField
               value={externalText}

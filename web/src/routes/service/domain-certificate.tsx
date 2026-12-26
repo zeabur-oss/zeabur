@@ -165,7 +165,6 @@ function IssuerField({ choice, host }: { choice: Choice; host: string }) {
     <FormField label={t("domainCert.issuer")} errors={errors}>
       {choice.listed.length > 0 ? (
         <Select
-          size="sm"
           className="w-full"
           value={choice.issuer}
           onValueChange={(value) => choice.setIssuer(String(value))}
@@ -173,7 +172,6 @@ function IssuerField({ choice, host }: { choice: Choice; host: string }) {
         />
       ) : (
         <Input
-          size="sm"
           mono
           value={choice.issuer}
           autoComplete="off"

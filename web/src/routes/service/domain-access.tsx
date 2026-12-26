@@ -154,7 +154,6 @@ function RedirectFields({
         errors={errors}
       >
         <Input
-          size="sm"
           mono
           value={target.shown}
           placeholder={example}

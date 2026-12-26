@@ -17,7 +17,7 @@ import { useAddressState } from "@/components/route-trace"
 import { useI18n, useSentence, useT } from "@/i18n"
 import { formatDuration } from "@/lib/format"
 import { serviceLink } from "@/lib/place"
-import { needsDns } from "@/model/domains"
+import { domainCheckLabel, needsDns } from "@/model/domains"
 import type { Service } from "@/model/service"
 import { waitingWords } from "@/routes/service/addresses"
 import { answeredWords, millisecondsOf, reasonWords } from "@/routes/service/check-words"
@@ -33,6 +33,7 @@ interface Props {
   url?: string
   owner?: Schemas.Route
   state: DomainState
+  unread: boolean
   suffixes?: string[]
 }
 
@@ -70,7 +71,7 @@ export function DomainStatus(props: Props) {
     },
     address: {
       health,
-      word: said?.text ?? t("domain.checking"),
+      word: said?.text ?? t(domainCheckLabel(state.loading, props.unread)),
       since: <Since {...props} health={health} setup={setup} />,
       actions: setup ? null : <Action {...props} health={health} />,
     },
@@ -90,7 +91,7 @@ export function DomainStatus(props: Props) {
 function Dns({ host, check, suffixes, state }: Props & { check: Schemas.DomainCheck }) {
   if (!host) return null
   return (
-    <div className="border-t border-main p-4">
+    <div className="border-t border-rule p-4">
       <DnsBlock
         id="domain-dns"
         host={host}
@@ -169,7 +170,7 @@ function Action({ project, service, host, state, health }: Props & { health: str
   if (route && problem && fixable(problem, route))
     return <NextFix d={problem} project={project} service={service} route={route} />
   // A certificate being issued ends by itself.
-  if (!route || !host || health === "progress") return null
+  if (state.loading || !host || health === "progress") return null
   return (
     <Button variant="secondary" disabled={checking} onClick={() => onCheck(host)}>
       {checking ? t("domain.checking") : t("domain.checkAgain")}

@@ -92,7 +92,7 @@ export function PodFiles(props: PodFilesProps) {
   const running = pods.find((p) => podRuns(p) && p.name !== pod.name)
   return (
     <>
-      <Container
+      <SelectedContainer
         keeping={keeping}
         key={`${pod.name}/${container}`}
         {...props}
@@ -281,7 +281,7 @@ function locationOf(
   return { folder, path, go, places }
 }
 
-function Container(
+function SelectedContainer(
   props: PodFilesProps & {
     keeping?: Keeping
     pod: string
@@ -424,7 +424,7 @@ function Unreachable({
       <ul className="flex flex-col items-center gap-1">
         {places.map((place) => (
           <li key={place.key}>
-            <Button variant="ghost" size="sm" onClick={place.onOpen}>
+            <Button variant="ghost" onClick={place.onOpen}>
               {place.key}
             </Button>
           </li>
@@ -503,7 +503,7 @@ function Reachable({
         .map((m) => (
           <div key={m.mountPath} className="flex flex-wrap items-center gap-2 pb-2 text-sm">
             <span className="wrap-anywhere">{t("files.notHere", m.mountPath)}</span>
-            <Button variant="outline" size="sm" onClick={keeping.stop(m.mountPath)?.run}>
+            <Button variant="secondary" onClick={keeping.stop(m.mountPath)?.run}>
               {keeping.stop(m.mountPath)?.label}
             </Button>
           </div>

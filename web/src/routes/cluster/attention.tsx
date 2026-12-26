@@ -2,15 +2,15 @@
 // skew, nodes that take no new replicas, components behind. Each item says what happens because of
 // it and what to do; the same outcome on many nodes is one item. The cluster page lists them under
 // the problems, and Home counts them.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { StatusDot } from "@/components/status"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { capabilitiesQuery, clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ServersLink } from "@/components/cluster-problem"
-import { Entry } from "@/components/section"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useSentence, useT, type Sentence, type Translate } from "@/i18n"
 import { healthRank, type Health } from "@/model/service"
@@ -146,7 +146,7 @@ export function componentsBehind(
           }))
         : undefined,
     link: (
-      <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
+      <Link to="/cluster/components" className={buttonVariants({ variant: "secondary" })}>
         {t("settings.components")}
       </Link>
     ),
@@ -328,30 +328,36 @@ function useClusterAttention(): Attention {
 export function AttentionEntry({ item }: { item: ClusterItem }) {
   const t = useT()
   return (
-    <Entry health={item.health} title={item.text} action={item.link}>
-      {item.detail ? <p className="text-pretty text-secondary">{item.detail}</p> : null}
-      {item.members ? (
-        <Collapsible>
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("cluster.showMembers", item.members.length)}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <ul className="mt-1 flex max-h-60 flex-col overflow-y-auto type-meta">
-              {item.members.map((member) => (
-                <li key={member.key} className="flex min-w-0 items-baseline gap-2 py-0.5">
-                  <span className="min-w-0 truncate" translate="no" title={member.label}>
-                    {member.label}
-                  </span>
-                  {member.note ? (
-                    <span className="shrink-0 text-secondary">{member.note}</span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </CollapsibleContent>
-        </Collapsible>
-      ) : null}
-    </Entry>
+    <ListRow
+      leading={<StatusDot health={item.health} />}
+      title={item.text}
+      actions={item.link}
+      description={
+        <div className="flex flex-col gap-0.5">
+          {item.detail ? <p className="text-pretty text-secondary">{item.detail}</p> : null}
+          {item.members ? (
+            <Collapsible>
+              <CollapsibleTrigger variant="disclosure">
+                {t("cluster.showMembers", item.members.length)}
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <ul className="mt-1 flex max-h-60 flex-col overflow-y-auto type-meta">
+                  {item.members.map((member) => (
+                    <li key={member.key} className="flex min-w-0 items-baseline gap-2 py-0.5">
+                      <span className="min-w-0 truncate" translate="no" title={member.label}>
+                        {member.label}
+                      </span>
+                      {member.note ? (
+                        <span className="shrink-0 text-secondary">{member.note}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </CollapsibleContent>
+            </Collapsible>
+          ) : null}
+        </div>
+      }
+    />
   )
 }

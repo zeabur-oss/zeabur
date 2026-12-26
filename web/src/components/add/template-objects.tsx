@@ -1,5 +1,5 @@
-import CaretRightIcon from "~icons/ph/caret-right"
-import { lazy, Suspense, useState, type ReactNode } from "react"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { lazy, Suspense, useState } from "react"
 import { applyOperations, operations, fieldPointer } from "@/model/template-patch"
 import { parseDocument, stringify } from "yaml"
 import { Segmented } from "@/components/bits"
@@ -120,12 +120,14 @@ export function TemplateObjects({ project, target, draft, overrides, id, onDone 
       {active ? (
         <>
           {draft.conflicts.includes(active.key) && (
-            <details>
-              <summary>{t("add.previousYaml")}</summary>
-              <pre className="overflow-auto" translate="no">
-                {overrides[active.key].text}
-              </pre>
-            </details>
+            <Collapsible>
+              <CollapsibleTrigger>{t("add.previousYaml")}</CollapsibleTrigger>
+              <CollapsibleContent>
+                <pre className="overflow-auto" translate="no">
+                  {overrides[active.key].text}
+                </pre>
+              </CollapsibleContent>
+            </Collapsible>
           )}
           <PatchMode
             active={active}
@@ -145,7 +147,6 @@ export function TemplateObjects({ project, target, draft, overrides, id, onDone 
                 {active.key}
               </span>
               <Button
-                size="sm"
                 type="button"
                 variant="ghost"
                 disabled={!!problem}
@@ -180,26 +181,35 @@ function ServiceFields({
   return (
     <>
       {has("storage") && (
-        <section className="flex flex-col gap-3">
-          <h3 className="text-sm font-medium">{t("tab.storage")}</h3>
+        <Section level={3} title={t("tab.storage")}>
           {entries.map((entry) => (
             <Storage key={entry.key} entry={entry} storage={storage} open={open} />
           ))}
-        </section>
+        </Section>
       )}
       {has("compute") && (
-        <SettingsGroup title={t("form.compute")}>
-          {entries.map((entry) => (
-            <Fields key={entry.key} entry={entry} section="compute" />
-          ))}
-        </SettingsGroup>
+        <Collapsible>
+          <CollapsibleTrigger>{t("form.compute")}</CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="flex flex-col gap-4 pt-3">
+              {entries.map((entry) => (
+                <Fields key={entry.key} entry={entry} section="compute" />
+              ))}
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       )}
       {has("advanced") && (
-        <SettingsGroup title={t("add.advanced")}>
-          {entries.map((entry) => (
-            <Fields key={entry.key} entry={entry} section="advanced" />
-          ))}
-        </SettingsGroup>
+        <Collapsible>
+          <CollapsibleTrigger>{t("add.advanced")}</CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="flex flex-col gap-4 pt-3">
+              {entries.map((entry) => (
+                <Fields key={entry.key} entry={entry} section="advanced" />
+              ))}
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
       )}
       {entries
         .filter((e) => !e.fields.some((f) => f.kind === "storage"))
@@ -242,13 +252,12 @@ function ObjectActions({ entry, open }: { entry: Editor; open: (key: string) => 
       <span className="type-meta break-all" translate="no">
         {entry.key.split("/").slice(-2).join("/")}
       </span>
-      <Button type="button" size="sm" variant="ghost" onClick={() => open(entry.key)}>
+      <Button type="button" variant="ghost" onClick={() => open(entry.key)}>
         {t("add.editYaml")}
       </Button>
       {(entry.text !== entry.original || entry.pins.length > 0) && (
         <Button
           type="button"
-          size="sm"
           variant="ghost"
           onClick={() => {
             entry.change(entry.original)
@@ -261,20 +270,6 @@ function ObjectActions({ entry, open }: { entry: Editor; open: (key: string) => 
     </div>
   )
 }
-function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Collapsible>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {title}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="flex flex-col gap-4 pt-3">{children}</div>
-      </CollapsibleContent>
-    </Collapsible>
-  )
-}
-
 function Volume({
   entry,
   field,
@@ -299,7 +294,7 @@ function Volume({
     return <StorageClassField label={label} storage={storage} value={selected} onChange={write} />
   return (
     <FormField label={label}>
-      <Input size="sm" value={selected ?? ""} onChange={(e) => write(e.target.value)} />
+      <Input value={selected ?? ""} onChange={(e) => write(e.target.value)} />
     </FormField>
   )
 }
@@ -307,15 +302,19 @@ function Volume({
 function Fields({ entry, section }: { entry: Editor; section: "compute" | "advanced" }) {
   const fields = entry.fields.filter((f) => sectionFor(f) === section)
   if (!fields.length) return null
-  return (
-    <section className="flex flex-col gap-3">
-      {section === "compute" && <h4 className="text-sm font-medium">{entry.title}</h4>}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {fields.map((field) => (
-          <ObjectField key={field.path.join(".")} entry={entry} field={field} />
-        ))}
-      </div>
-    </section>
+  const controls = (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {fields.map((field) => (
+        <ObjectField key={field.path.join(".")} entry={entry} field={field} />
+      ))}
+    </div>
+  )
+  return section === "compute" ? (
+    <Section level={4} title={entry.title}>
+      {controls}
+    </Section>
+  ) : (
+    controls
   )
 }
 
@@ -336,13 +335,7 @@ function ObjectField({ entry, field }: { entry: Editor; field: Field }) {
     <div className="flex flex-col gap-1">
       <FormField label={(prefix ?? "") + fieldLabel(t, field)}>
         {kind === "replicas" ? (
-          <Input
-            size="sm"
-            type="number"
-            min={0}
-            value={value}
-            onChange={(e) => write(e.target.value)}
-          />
+          <Input type="number" min={0} value={value} onChange={(e) => write(e.target.value)} />
         ) : (
           <AmountInput
             value={value}
@@ -363,23 +356,22 @@ function PinSetting({ entry, field }: { entry: Editor; field: Field }) {
   const fixed = entry.pins.includes(path) || current !== original
   if (!fixed && current == null) return null
   return (
-    <button
-      type="button"
-      className="type-meta self-start text-secondary hover:underline"
+    <Button
+      variant="ghost"
+      className="-ms-3 self-start"
       onClick={() => {
         entry.pin(path, !fixed)
         if (fixed) entry.write(field, original == null ? "" : String(original))
       }}
     >
       {fixed ? t("add.followTemplate") : t("add.pinValue")}
-    </button>
+    </Button>
   )
 }
 function StructuredInput({ value, write }: { value: string; write: (s: string) => void }) {
   const [draft, setDraft] = useState<string>()
   return (
     <Input
-      size="sm"
       value={draft ?? value}
       placeholder={value || "{}"}
       onChange={(event) => {
@@ -437,7 +429,7 @@ function PatchMode({
           }}
         />
         {patch !== undefined && problem && (
-          <Button type="button" size="sm" variant="ghost" onClick={() => setPatch(undefined)}>
+          <Button type="button" variant="ghost" onClick={() => setPatch(undefined)}>
             {t("edit.cancel")}
           </Button>
         )}

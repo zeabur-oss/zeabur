@@ -52,7 +52,5 @@ export function ServiceIcon({
 }) {
   const Glyph = glyphs[glyphKey(service)] ?? GearSixIcon
   const glyph = size === "sm" ? "size-3.5" : size === "lg" ? "size-5" : "size-4"
-  return (
-    <Glyph aria-hidden="true" className={cn("shrink-0 text-muted-foreground", glyph, className)} />
-  )
+  return <Glyph aria-hidden="true" className={cn("shrink-0 text-secondary", glyph, className)} />
 }

@@ -103,7 +103,7 @@ function NameAndPassword({
     return (
       <div className="flex flex-wrap items-center gap-2">
         <span className="type-body text-secondary">{t("domainAccess.passwordSet")}</span>
-        <Button variant="outline" size="xs" onClick={() => onChange({ ...form, changing: true })}>
+        <Button variant="secondary" onClick={() => onChange({ ...form, changing: true })}>
           {t("domainAccess.change")}
         </Button>
       </div>
@@ -112,7 +112,6 @@ function NameAndPassword({
     <>
       <FormField label={t("domainAccess.username")} errors={[errors.username]}>
         <Input
-          size="sm"
           mono
           value={form.username}
           autoComplete="off"
@@ -127,7 +126,6 @@ function NameAndPassword({
       >
         <div className="flex items-center gap-2">
           <Input
-            size="sm"
             mono
             className="min-w-0 flex-1"
             value={form.password}
@@ -137,7 +135,6 @@ function NameAndPassword({
           />
           <Button
             variant="secondary"
-            size="sm"
             onClick={() => onChange({ ...form, password: randomPassword() })}
           >
             {t("domainAccess.random")}

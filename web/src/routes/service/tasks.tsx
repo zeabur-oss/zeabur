@@ -2,17 +2,17 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 
-import { projectQuery } from "@/api/queries"
 import type { Schemas } from "@/api/client"
+import { projectQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { saidEdit, useHold, type SaidEdit } from "@/components/plan/draft"
-import { useEdit } from "@/components/plan/use-edit"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
+import { useEdit } from "@/components/plan/use-edit"
 import { refusedAmong, UnreadKinds } from "@/components/refused"
-import { StartFields } from "@/components/start-fields"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
+import { StartFields } from "@/components/start-fields"
 import { useT, type Translate } from "@/i18n"
 import { describeCron } from "@/lib/cron"
 import { serviceLink } from "@/lib/place"
@@ -28,9 +28,11 @@ import {
 import { ContainerField } from "@/routes/service/container-field"
 import { startSaid, StartWords } from "@/routes/service/start-command"
 import { TaskWhen, zoned } from "@/routes/service/task-runs"
-import { CardRow } from "@zeabur-oss/design-system/components/card"
+
 import { Input } from "@zeabur-oss/design-system/components/input"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
 
 type Concurrency = Schemas.TaskConcurrency
 
@@ -60,12 +62,14 @@ export function TaskRows({ project, service }: { project: string; service: Servi
         <SettingButton onClick={() => setAdding(true)}>{t("tasks.add")}</SettingButton>
       </SettingRow>
       {tasks.map((task) => (
-        <CardRow
+        <ListRow
+          as="div"
           key={task.name}
-          label={
+          title={
             <Link
               {...serviceLink(project, task)}
-              className="type-mono outline-none hover:underline focus-visible:underline"
+              data-slot="row-link"
+              className={listRowLinkVariants({ className: "type-mono hover:underline" })}
               translate="no"
             >
               {task.name}
@@ -172,7 +176,6 @@ function ScheduleTaskDrawer({
           errors={shown(problems.schedule)}
         >
           <Input
-            size="sm"
             mono
             value={schedule}
             autoComplete="off"
@@ -181,7 +184,6 @@ function ScheduleTaskDrawer({
         </FormField>
         <FormField label={t("tasks.zone")} hint={t("tasks.zoneHint")}>
           <Input
-            size="sm"
             mono
             value={zone}
             placeholder="Etc/UTC"
@@ -190,7 +192,7 @@ function ScheduleTaskDrawer({
           />
         </FormField>
         <FormField label={t("tasks.name")} errors={shown(problems.name)}>
-          <TrimmedInput size="sm" mono value={name} autoComplete="off" onValue={setName} />
+          <TrimmedInput mono value={name} autoComplete="off" onValue={setName} />
         </FormField>
         <ContainerField containers={containers} value={container} onChange={setContainer} />
         <RunFields
@@ -372,7 +374,6 @@ function ScheduleFields({
         errors={shown(problems.schedule)}
       >
         <Input
-          size="sm"
           mono
           value={values.schedule}
           autoComplete="off"
@@ -381,7 +382,6 @@ function ScheduleFields({
       </FormField>
       <FormField label={t("tasks.zone")} hint={t("tasks.zoneHint")}>
         <Input
-          size="sm"
           mono
           value={values.zone}
           placeholder="Etc/UTC"
@@ -422,7 +422,6 @@ function RunFields({
   const keep = (key: "keepSucceeded" | "keepFailed") => (
     <FormField label={t(`tasks.${key}`)} errors={shown(problems[key])}>
       <TrimmedInput
-        size="sm"
         inputMode="numeric"
         value={values[key]}
         onValue={(value) => onChange(key, value)}
@@ -433,7 +432,6 @@ function RunFields({
     <>
       <FormField label={t("tasks.overlap")}>
         <Select
-          size="sm"
           value={values.concurrency}
           onValueChange={(value) => onChange("concurrency", value)}
           items={(["forbid", "allow", "replace"] as const).map((value) => ({

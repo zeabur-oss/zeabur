@@ -69,7 +69,7 @@ export function GitHubAppPlanDialog({
             </Alert>
           ) : null}
           {data.writes.some((w) => w.target.kind === "Secret") ? (
-            <p className="type-meta text-muted-foreground">{t("githubApp.plan.keysHidden")}</p>
+            <p className="type-meta text-secondary">{t("githubApp.plan.keysHidden")}</p>
           ) : null}
           <PlanDiffs writes={data.writes} />
         </>

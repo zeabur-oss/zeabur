@@ -1,3 +1,4 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useNavigate, useRouter } from "@tanstack/react-router"
 import { useId, useState, type ReactNode } from "react"
@@ -49,7 +50,7 @@ import {
   serviceNameProblem,
   suggestedHost,
 } from "@/model/image-service"
-import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
+import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { providerState, type ProviderState } from "@/lib/status"
@@ -322,7 +323,7 @@ function problemsOf(
 }
 
 const Note = ({ children }: { children: ReactNode }) => (
-  <p className="type-meta text-muted-foreground">{children}</p>
+  <p className="type-meta text-secondary">{children}</p>
 )
 
 /** The env files the Compose file names, and `.env` when a variable it interpolates is unset. */
@@ -386,16 +387,13 @@ function Services({
   const t = useT()
   const allManaged = choices.managed.size === offered
   return (
-    <div className="flex flex-col gap-2">
-      <SectionLabel className="mb-1">
-        {t("add.composeServices", conversion.services.length)}
-      </SectionLabel>
+    <Section title={t("add.composeServices", conversion.services.length)}>
       {offered > 1 ? (
         <Toggle checked={allManaged} onChange={onAll}>
           {t("add.composeManagedAll", offered)}
         </Toggle>
       ) : null}
-      <Card variant="list">
+      <Card>
         {conversion.services.map((service) => (
           <ServiceRow
             key={service.name}
@@ -421,7 +419,7 @@ function Services({
       {imageServices(conversion, choices).length > 0 ? (
         <Note>{t("add.composeSecurity")}</Note>
       ) : null}
-    </div>
+    </Section>
   )
 }
 
@@ -447,13 +445,13 @@ function ServiceRow({
   const runs = image !== "" && !managed
   return (
     <CardRow
-      align="start"
+      className="sm:items-start"
       label={
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <span className="type-mono" translate="no">
             {service.name}
           </span>
-          <span className="min-w-0 truncate type-meta text-muted-foreground" translate="no">
+          <span className="min-w-0 truncate type-meta text-secondary" translate="no">
             {image}
           </span>
         </span>
@@ -509,7 +507,7 @@ function Counterpart({
         <>
           <span>{t("add.composeManagedHint", image)}</span>
           {diffs.length > 0 ? (
-            <ul className="flex list-disc flex-col gap-1 pl-5 type-meta text-muted-foreground">
+            <ul className="flex list-disc flex-col gap-1 pl-5 type-meta text-secondary">
               {diffs.map((d) => (
                 <li key={d.kind}>{differenceText(t, d, offer.engine)}</li>
               ))}
@@ -533,7 +531,7 @@ function Toggle({
   const id = useId()
   return (
     <span className="flex items-center gap-2">
-      <Switch id={id} size="sm" checked={checked} onCheckedChange={onChange} />
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
       <Label htmlFor={id}>{children}</Label>
     </span>
   )
@@ -558,7 +556,6 @@ function PublicDomain({
       </Toggle>
       {host === undefined ? null : (
         <TrimmedInput
-          size="sm"
           mono
           inputMode="url"
           aria-label={t("deploy.public")}
@@ -588,7 +585,7 @@ function ServiceFacts({ service }: { service: ComposeService }) {
     ...mentions(t, service),
   ].filter(Boolean)
   return lines.map((line) => (
-    <span key={line} className="type-meta text-muted-foreground">
+    <span key={line} className="type-meta text-secondary">
       {line}
     </span>
   ))

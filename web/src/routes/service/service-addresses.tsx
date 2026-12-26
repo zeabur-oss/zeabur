@@ -11,9 +11,12 @@ import { useT } from "@/i18n"
 import { addressRows, isOutside, reachableOutside, type AddressRow } from "@/model/port-addresses"
 import { isOpened, portName } from "@/model/public-ports"
 import type { Endpoint, OpenedPort, Service } from "@/model/service"
-import { Group, GroupAction, GroupRow } from "@/components/group"
+
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 
 const OpenPort = lazy(() => import("@/routes/service/open-port"))
 
@@ -56,54 +59,59 @@ export function ServiceAddresses({
       <div className="flex min-w-0 flex-col gap-3">
         {refused}
         {endpoints.length === 0 && empty === null ? null : (
-          <Group
+          <Section
             id="net-services"
             title={t("addr.title")}
             action={
               <GateTip gate={gate}>
-                <GroupAction
+                <Button
+                  variant="secondary"
                   disabled={openable.length === 0 || managed}
                   onClick={() => setOpening(true)}
                 >
                   {t("ports.open")}
-                  <CaretRightIcon aria-hidden="true" className="size-3.5" />
-                </GroupAction>
+                  <CaretRightIcon aria-hidden="true" />
+                </Button>
               </GateTip>
             }
           >
-            {endpoints.length === 0 ? (
-              empty
-            ) : (
-              <ul className="divide-y divide-main">
-                {inside.flatMap((e) =>
-                  e.ports.map((p) => (
-                    <PortRows
-                      key={`${e.name}/${p.port}/${p.transport}`}
-                      endpoint={e}
-                      port={p}
-                      outside={false}
-                    />
-                  )),
-                )}
-              </ul>
-            )}
-          </Group>
+            <Card>
+              {endpoints.length === 0 ? (
+                empty
+              ) : (
+                <ul className="divide-y divide-rule">
+                  {inside.flatMap((e) =>
+                    e.ports.map((p) => (
+                      <PortRows
+                        key={`${e.name}/${p.port}/${p.transport}`}
+                        endpoint={e}
+                        port={p}
+                        outside={false}
+                      />
+                    )),
+                  )}
+                </ul>
+              )}
+            </Card>
+          </Section>
         )}
       </div>
       {open.length > 0 ? (
-        <Group id="net-open" title={t("addr.openTitle")}>
-          <ul className="divide-y divide-main">
-            {open.map((e) => (
-              <OpenService
-                key={e.name}
-                endpoint={e}
-                database={!!service.dataStore}
-                onClose={managed ? undefined : close}
-                gate={gate}
-              />
-            ))}
-          </ul>
-        </Group>
+        <Section id="net-open" title={t("addr.openTitle")}>
+          <Card>
+            <ul className="divide-y divide-rule">
+              {open.map((e) => (
+                <OpenService
+                  key={e.name}
+                  endpoint={e}
+                  database={!!service.dataStore}
+                  onClose={managed ? undefined : close}
+                  gate={gate}
+                />
+              ))}
+            </ul>
+          </Card>
+        </Section>
       ) : null}
       {opening ? (
         <Suspense fallback={null}>
@@ -135,32 +143,39 @@ function OpenService({
   const t = useT()
   return (
     <li className="flex min-w-0 flex-col">
-      <div className="flex min-w-0 items-center gap-3 px-4 pt-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="truncate text-sm font-medium text-main" translate="no">
-            {e.name}
-          </span>
-          {database ? (
-            <Badge variant="fail">
-              <WarningIcon aria-hidden="true" data-icon="inline-start" />
-              {t("ports.databaseOpen")}
-            </Badge>
-          ) : null}
-          {e.opens ? (
-            <span className="type-body text-secondary" translate="no">
-              {t("addr.opens", `${e.opens.service}:${portName(e.opens.port, e.opens.protocol)}`)}
+      <ListRow
+        as="div"
+        title={
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="truncate text-sm font-medium text-main" translate="no">
+              {e.name}
             </span>
-          ) : null}
-        </div>
-        {e.opens && onClose ? <CloseButton endpoint={e} onClose={onClose} gate={gate} /> : null}
-      </div>
+            {database ? (
+              <Badge variant="fail">
+                <WarningIcon aria-hidden="true" data-icon="inline-start" />
+                {t("ports.databaseOpen")}
+              </Badge>
+            ) : null}
+            {e.opens ? (
+              <span className="type-body text-secondary" translate="no">
+                {t("addr.opens", `${e.opens.service}:${portName(e.opens.port, e.opens.protocol)}`)}
+              </span>
+            ) : null}
+          </div>
+        }
+        actions={
+          e.opens && onClose ? <CloseButton endpoint={e} onClose={onClose} gate={gate} /> : null
+        }
+      />
       <ul>
         {e.ports.map((p) => (
           <PortRows key={`${p.port}/${p.transport}`} endpoint={e} port={p} outside />
         ))}
       </ul>
       {e.ports.some((p) => p.nodePort) ? (
-        <p className="px-4 pb-3 text-xs text-secondary">{t("addr.nodeHint")}</p>
+        <CardBody>
+          <p className="type-meta text-secondary">{t("addr.nodeHint")}</p>
+        </CardBody>
       ) : null}
     </li>
   )
@@ -181,8 +196,7 @@ function CloseButton({
   return (
     <GateTip gate={gate}>
       <Button
-        variant="ghost"
-        size="xs"
+        variant="secondary-destructive"
         onClick={() => onClose(opens)}
         aria-label={t("ports.close", portName(e.ports[0]?.port ?? opens.port, opens.protocol))}
       >
@@ -220,16 +234,17 @@ function AddressLines({ row, protocol }: { row: AddressRow; protocol?: string })
     </>
   )
   if (row.pending)
-    return (
-      <li>
-        <GroupRow title={t(row.pending.message, row.pending.port)} sub={who} />
-      </li>
-    )
+    return <ListRow title={t(row.pending.message, row.pending.port)} description={who} />
   return row.addresses.map((address) => (
-    <li key={address}>
-      <GroupRow mono title={address} sub={who}>
-        <CopyButton value={address} of={address} />
-      </GroupRow>
-    </li>
+    <ListRow
+      key={address}
+      title={
+        <span className="type-mono" translate="no">
+          {address}
+        </span>
+      }
+      description={who}
+      actions={<CopyButton value={address} of={address} />}
+    />
   ))
 }

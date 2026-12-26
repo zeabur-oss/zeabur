@@ -1,5 +1,5 @@
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
 import type { ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 import WarningCircleIcon from "~icons/ph/warning-circle"
 
 import { ApiError, toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
@@ -82,7 +82,7 @@ function Failure({
   // The problem's type names a page that explains its rule (RFC 9457, section 3.1.1).
   const page = isKind(body.kind) && body.type.startsWith("/problems/") ? body.type : undefined
   return (
-    <Alert variant="problem" role="alert">
+    <Alert variant="destructive" role="alert">
       <WarningCircleIcon aria-hidden="true" />
       <AlertTitle>{text.headline}</AlertTitle>
       <AlertDescription>
@@ -103,7 +103,7 @@ function Failure({
                   href={page}
                   target="_blank"
                   rel="noopener"
-                  className="w-fit text-xs text-foreground underline underline-offset-2"
+                  className="w-fit text-xs text-main underline underline-offset-2"
                 >
                   {t("problem.about")}
                   <span className="sr-only"> {t("common.newTab")}</span>
@@ -149,18 +149,18 @@ export function Layers({
   return (
     <div className="flex flex-col gap-1.5">
       {why ? (
-        <div className="text-muted-foreground" lang={whyLang}>
+        <div className="text-secondary" lang={whyLang}>
           {why}
         </div>
       ) : null}
       {quote ? (
-        <blockquote className="border-l-2 pl-3 text-foreground" lang="en" translate="no">
+        <blockquote className="border-l-2 pl-3 text-main" lang="en" translate="no">
           {quote}
         </blockquote>
       ) : null}
       {also}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="min-w-0 flex-1 basis-60 text-foreground">
+        <div className="min-w-0 flex-1 basis-60 text-main">
           <span className="font-medium">
             {fixLead ?? `${t("problem.whatToDo")}${t("common.colon")}`}
           </span>
@@ -197,7 +197,6 @@ function Fold({
   return (
     <Collapsible>
       <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
         {label}
         {extra}
       </CollapsibleTrigger>
@@ -220,28 +219,37 @@ function Evidence({
   fields: Schemas.StatusCause[]
 }) {
   return (
-    <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 font-mono text-xs">
+    <Facts>
       {evidence.map((e) => (
-        <div key={origin(e)} className="contents">
-          <dt className="text-foreground" translate="no">
-            {e.value ?? "—"}
-          </dt>
-          <dd className="break-all text-muted-foreground" translate="no">
+        <Fact
+          key={origin(e)}
+          label={
+            <span className="text-main" translate="no">
+              {e.value ?? "—"}
+            </span>
+          }
+        >
+          <span className="break-all text-secondary" translate="no">
             {origin(e)}
-          </dd>
-        </div>
+          </span>
+        </Fact>
       ))}
       {fields.map((f) => (
-        <div key={f.field} className="contents" data-field={f.field}>
-          <dt className="text-foreground" translate="no">
-            {f.field}
-          </dt>
-          <dd className="break-words text-muted-foreground" lang="en" translate="no">
+        <Fact
+          key={f.field}
+          data-field={f.field}
+          label={
+            <span className="text-main" translate="no">
+              {f.field}
+            </span>
+          }
+        >
+          <span className="break-words text-secondary" lang="en" translate="no">
             {f.message ?? f.reason}
-          </dd>
-        </div>
+          </span>
+        </Fact>
       ))}
-    </dl>
+    </Facts>
   )
 }
 
@@ -251,15 +259,14 @@ export type RawRow = readonly [string, string] | readonly [string, string, strin
 export function Raw({ rows }: { rows: readonly RawRow[] }) {
   if (rows.length === 0) return null
   return (
-    <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 font-mono text-xs text-foreground">
+    <Facts>
       {rows.map(([label, value, lang]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="break-words" lang={lang} translate="no">
+        <Fact key={label} label={<span className="text-secondary">{label}</span>}>
+          <span className="break-words" lang={lang} translate="no">
             {value}
-          </dd>
-        </div>
+          </span>
+        </Fact>
       ))}
-    </dl>
+    </Facts>
   )
 }

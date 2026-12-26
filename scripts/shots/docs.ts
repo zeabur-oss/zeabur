@@ -3,9 +3,16 @@
 // each locale's docs folder, light only: docs/images/shots/<id>.avif for English,
 // docs/zh-TW/images/shots/<id>.avif for a translation. A page links its locale's image by a
 // relative path, such as ../images/shots/<id>.avif.
-// Selectors never use visible text: it changes with the locale.
+// Prefer structural selectors. Match localized names in all three languages.
 import type { Locator, Page } from "@playwright/test"
 import { expect, test } from "./fixtures.ts"
+
+const dialog = '[data-slot="dialog-content"]'
+const drawer = '[data-slot="drawer"]'
+const advanceDrawer = (page: Page) =>
+  page.locator(`${drawer} [data-slot="dialog-footer"] button:visible`).last().click()
+// Section puts its ID on the heading.
+const section = (id: string) => `section[aria-labelledby="${id}"]`
 
 // Zeabur pages, from the demo.
 test("git-builds", async ({ page, shot }) => {
@@ -27,8 +34,8 @@ test("project-services", async ({ page, shot }) => {
 })
 test("existing-namespaces", async ({ page, shot }) => {
   await page.goto("/projects", { waitUntil: "networkidle" })
-  await expect(page.locator('section[aria-labelledby="projects-other"] li').first()).toBeVisible()
-  await shot({ clip: 'section[aria-labelledby="projects-other"]' })
+  await expect(page.locator(`${section("projects-other")} table tbody tr`).first()).toBeVisible()
+  await shot({ clip: section("projects-other") })
 })
 test("database-overview", async ({ page, shot }) => {
   await page.goto("/projects/shop/databases/postgresql/orders", { waitUntil: "networkidle" })
@@ -39,8 +46,10 @@ test("database-connection", async ({ page, shot }) => {
   await page.goto("/projects/shop/databases/postgresql/orders?tab=connection", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('#connected-services a[href*="tab=variables"]')).toBeVisible()
-  await expect(page.locator("#connection-details dd").first()).toBeVisible()
+  await expect(
+    page.locator(`${section("connected-services")} a[href*="tab=variables"]`),
+  ).toBeVisible()
+  await expect(page.locator(`${section("connection-details")} dd`).first()).toBeVisible()
   await shot({ clip: "main" })
 })
 test("object-storage", async ({ page, shot }) => {
@@ -73,7 +82,7 @@ test("service-networking", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator("#net-public")).toBeVisible()
+  await expect(page.locator(section("net-public"))).toBeVisible()
   await shot({ clip: "main" })
 })
 test.describe(() => {
@@ -102,12 +111,16 @@ test("notify-channel-add", async ({ page, shot }) => {
   await page.goto("/cluster/settings#cluster-notifications", { waitUntil: "networkidle" })
   await expect(page.locator('#cluster-notifications [data-slot="card"]')).toBeVisible()
   await page.locator("#cluster-notifications button").first().click()
-  await page.locator('[data-slot="dialog-content"] input[maxlength="30"]').fill("ops-slack")
+  await page.locator(`${drawer} input[maxlength="30"]`).fill("ops-slack")
   await page
-    .locator('[data-slot="dialog-content"] input[type="password"]')
+    .locator(`${drawer} input[type="password"]`)
     .fill("https://hooks.slack.com/services/T0000/B0000/XXXXXXXX")
-  await page.locator('[data-slot="dialog-content"] label[for$="-node-not-ready"]').click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  const event = page
+    .locator(drawer)
+    .getByRole("checkbox", { name: /^(Server not ready|伺服器未就緒|服务器未就绪)$/ })
+  await event.check()
+  await expect(event).toBeChecked()
+  await shot({ clip: drawer })
 })
 test("notify-channels", async ({ page, shot }) => {
   await page.goto("/cluster/settings#cluster-notifications", { waitUntil: "networkidle" })
@@ -121,8 +134,6 @@ test("members-list", async ({ page, shot }) => {
   await shot({ clip: "main" })
 })
 // API tokens (docs/zh-TW/reference/api-tokens.mdx).
-const dialog = '[data-slot="dialog-content"]'
-const footerButton = `${dialog} > div:last-child button:last-child`
 test("api-tokens-list", async ({ page, shot }) => {
   await page.goto("/members/tokens", { waitUntil: "networkidle" })
   await expect(page.locator("main section li").first()).toBeVisible()
@@ -132,28 +143,31 @@ test.describe(() => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/members/tokens", { waitUntil: "networkidle" })
     await page.locator('[data-slot="page-header"] [data-slot="button"]').click()
-    await page.locator(`${dialog} input`).first().fill("deploy-shop")
-    await page.locator(`${dialog} input[type="search"]`).fill("shop")
-    await page.locator(`${dialog} ul [data-slot="select-trigger"]`).first().click()
+    await page.locator(`${drawer} input`).first().fill("deploy-shop")
+    await page.locator(`${drawer} input[type="search"]`).fill("shop")
+    await page.locator(`${drawer} ul [data-slot="select-trigger"]`).first().click()
     // No access is first, then Developer.
     await page.locator('[role="option"]:visible').nth(1).click()
   })
   test("api-token-create", async ({ page, shot }) => {
     await expect(page.locator('[role="option"]:visible')).toHaveCount(0)
-    await shot({ clip: dialog })
+    await shot({ clip: drawer })
   })
   test("api-token-shown", async ({ page, shot }) => {
-    await page.locator(footerButton).click()
-    await page.locator(footerButton).click()
-    await expect(page.locator(`${dialog} pre`)).toBeVisible()
-    await shot({ clip: dialog })
+    await advanceDrawer(page)
+    await expect(page.locator(`${drawer} button:text-is("YAML")`)).toBeVisible()
+    await advanceDrawer(page)
+    await expect(page.locator(`${drawer} pre`)).toBeVisible()
+    await shot({ clip: drawer })
   })
 })
 test("members-reset", async ({ page, shot }) => {
   await page.goto("/members", { waitUntil: "networkidle" })
   await page.locator("main button", { hasText: "Carol Lin" }).click()
-  // Reset sign-in is the last row of the sign-in list.
-  await page.locator(`${dialog} section:last-of-type [data-slot="button"]`).last().click()
+  await page
+    .locator(drawer)
+    .getByRole("button", { name: /^(Reset sign-in|重設登入|重置登录)$/ })
+    .click()
   // It opens over the drawer.
   await shot({ clip: `${dialog}[data-nested]` })
 })
@@ -161,37 +175,37 @@ test.describe(() => {
   test.beforeEach(async ({ page }) => {
     await page.goto("/members", { waitUntil: "networkidle" })
     await page.locator('[data-slot="page-header"] [data-slot="button"]').click()
-    await page.locator(`${dialog} input[translate="no"]`).fill("erin")
+    await page.locator(`${drawer} input[translate="no"]`).fill("erin")
     // No access is first, then Developer and Viewer.
     for (const [project, role] of [
       ["blog", 2],
       ["shop", 1],
     ] as const) {
-      await page.locator(`${dialog} li`, { hasText: project }).getByRole("combobox").click()
+      await page.locator(`${drawer} li`, { hasText: project }).getByRole("combobox").click()
       await page.locator('[role="option"]:visible').nth(role).click()
       await expect(page.locator('[role="option"]:visible')).toHaveCount(0)
     }
   })
-  const next = `${dialog} [data-slot="dialog-footer"] button:last-child`
   test("members-invite", async ({ page, shot }) => {
     await page
-      .locator(`${dialog} input[data-slot="input"]:not([translate]):not([type])`)
+      .locator(drawer)
+      .getByRole("textbox", { name: /^(Display name|顯示名稱|显示名称)/ })
       .fill("Erin Huang")
-    await shot({ clip: dialog })
+    await shot({ clip: drawer })
   })
   test("members-invite-review", async ({ page, shot }) => {
-    await page.locator(next).click()
-    await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
-    await shot({ clip: dialog })
+    await advanceDrawer(page)
+    await expect(page.locator(`${drawer} button:text-is("YAML")`)).toBeVisible()
+    await shot({ clip: drawer })
   })
   test.describe(() => {
     test.use({ fresh: true })
     test("members-invite-link", async ({ page, shot }) => {
-      await page.locator(next).click()
-      await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
-      await page.locator(next).click()
-      await expect(page.locator(`${dialog} [data-slot="copy-input"]`)).toBeVisible()
-      await shot({ clip: dialog, blank: `${dialog} [data-slot="copy-input"] input` })
+      await advanceDrawer(page)
+      await expect(page.locator(`${drawer} button:text-is("YAML")`)).toBeVisible()
+      await advanceDrawer(page)
+      await expect(page.locator(`${drawer} [data-slot="copy-input"]`)).toBeVisible()
+      await shot({ clip: drawer, blank: `${drawer} [data-slot="copy-input"] input` })
     })
   })
 })
@@ -199,8 +213,8 @@ test.describe(() => {
 test("s3-destination-add", async ({ page, shot }) => {
   await page.goto("/cluster/backups", { waitUntil: "networkidle" })
   await expect(page.locator("#s3-destinations")).toBeVisible()
-  await page.locator('#s3-destinations [data-slot="section-header"] button').click()
-  const inputs = page.locator('[role="dialog"] form input')
+  await page.locator("#s3-destinations button").click()
+  const inputs = page.locator(`${drawer} form input`)
   await inputs.nth(0).fill("b2-archive")
   await inputs.nth(1).fill("https://s3.us-west-004.backblazeb2.com")
   await inputs.nth(2).fill("acme-archive")
@@ -208,80 +222,94 @@ test("s3-destination-add", async ({ page, shot }) => {
   await inputs.nth(4).fill("us-west-004")
   await inputs.nth(5).fill("004a1b2c3d4e5f6000000000a")
   await inputs.nth(6).fill("K004demo-secret-key")
-  await shot({ clip: '[role="dialog"]' })
+  await shot({ clip: drawer })
 })
+const edit = /^(Edit|編輯|编辑)$/
 test("s3-destination-keys", async ({ page, shot }) => {
   await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#s3-destinations li")).toBeVisible()
-  await page.locator("#s3-destinations li button").first().click()
-  const inputs = page.locator('[role="dialog"] form input')
-  await inputs.nth(5).fill("7d1f0c9e2b4a6c8e0f1a3b5c7d9e1f20")
-  await inputs.nth(6).fill("demo-new-secret-key")
-  await page.locator('[role="dialog"] button').last().click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  const row = page.getByRole("listitem").filter({ hasText: "r2-backups" })
+  await row.getByRole("button", { name: edit }).click()
+  const form = page.locator(drawer)
+  await form
+    .getByLabel(/^(Access key ID|存取金鑰 ID|访问密钥 ID)$/)
+    .fill("7d1f0c9e2b4a6c8e0f1a3b5c7d9e1f20")
+  await form
+    .getByLabel(/^(Secret access key|私密存取金鑰|私密访问密钥)$/)
+    .fill("demo-new-secret-key")
+  await advanceDrawer(page)
+  await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
+  await shot({ clip: dialog })
 })
-test("backup-location-form", async ({ page, shot }) => {
+async function editBackup(page: Page, label: RegExp) {
   await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#backup-location")).toBeVisible()
-  await page.locator('#backup-location [data-slot="section-header"] button').click()
-  await page.locator('#backup-location [data-slot="select-trigger"]').click()
-  await page.locator('[role="option"]:not([aria-selected="true"])').first().click()
-  await shot({ clip: "#backup-location" })
+  const row = page.getByRole("listitem").filter({ hasText: label })
+  await row.getByRole("button", { name: edit }).click()
+  await expect(page.locator(`${drawer} form`)).toBeVisible()
+}
+const locationLabel = /Where backups go|備份存放位置|备份存放位置/
+test("backup-location-form", async ({ page, shot }) => {
+  await editBackup(page, locationLabel)
+  await page.locator(drawer).getByRole("combobox").click()
+  await page.getByRole("option", { name: /r2-backups/ }).click()
+  await shot({ clip: drawer })
 })
 test("backup-location", async ({ page, shot }) => {
-  await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#backup-location")).toBeVisible()
-  await shot({ clip: "#backup-location" })
+  await editBackup(page, locationLabel)
+  const details = `${drawer} [data-slot="card"]:has(dl)`
+  await expect(page.locator(details)).toBeVisible()
+  await shot({ clip: details })
 })
 test("backup-schedule-form", async ({ page, shot }) => {
-  await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#backup-schedule")).toBeVisible()
-  await page.locator('#backup-schedule [data-slot="section-header"] button').last().click()
-  await shot({ clip: "#backup-schedule" })
+  await editBackup(page, /^(Schedule|排程|定时)/)
+  await shot({ clip: drawer })
 })
 test("backup-list", async ({ page, shot }) => {
   await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#backup-list")).toBeVisible()
-  await shot({ clip: "#backup-list" })
+  await expect(page.locator("#backup-history li").first()).toBeVisible()
+  await shot({ clip: "#backup-history" })
 })
-test("backup-restore", async ({ page, shot }) => {
+async function restoreFromBackup(page: Page, project: "shop" | "wiki") {
   await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#backup-list")).toBeVisible()
-  await page.locator("#backup-list li:nth-child(3) button[aria-expanded]").first().click()
-  await page.locator('#backup-list li:has(form) [data-slot="select-trigger"]').click()
-  await page.locator('[role="option"]:not([aria-selected="true"])').first().click()
-  await shot({ clip: "#backup-list li:has(form)" })
+  const history = page.locator("#backup-history")
+  await history.locator('[data-slot="collapsible-trigger"]').click()
+  await history.locator('li button[aria-haspopup="menu"]').last().click()
+  await page
+    .getByRole("menuitem", { name: /^(Restore from this backup|從這份備份還原|从这份备份还原)$/ })
+    .click()
+  const form = page.locator(drawer)
+  await form.getByRole("combobox").first().click()
+  const name = project === "shop" ? /^shop$/ : /^wiki( \(deleted\)|（已刪除）|（已删除）)$/
+  await page.getByRole("option", { name }).click()
+  await expect(form.getByRole("combobox").first()).toContainText(name)
+  await expect(form.getByRole("textbox")).toHaveCount(project === "shop" ? 1 : 0)
+  const start = form.getByRole("button", { name: /^(Start restore|開始還原|开始还原)$/ })
+  await expect(start).toBeEnabled()
+  return start
+}
+test("backup-restore", async ({ page, shot }) => {
+  await restoreFromBackup(page, "shop")
+  await shot({ clip: drawer })
 })
 test("backup-restore-deleted", async ({ page, shot }) => {
-  await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#backup-list")).toBeVisible()
-  await page.locator("#backup-list li:nth-child(3) button[aria-expanded]").first().click()
-  await expect(page.locator('#backup-list li form[aria-busy="false"]')).toBeVisible()
-  await page.locator('#backup-list li:has(form) [data-slot="select-trigger"]').click()
-  await page.locator('[role="option"]:last-child').click()
-  await shot({ clip: "#backup-list li:has(form)" })
+  await restoreFromBackup(page, "wiki")
+  await shot({ clip: drawer })
 })
 test("backup-restore-plan", async ({ page, shot }) => {
-  await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#backup-list")).toBeVisible()
-  await page.locator("#backup-list li:nth-child(3) button[aria-expanded]").first().click()
-  await page.locator('#backup-list li:has(form) [data-slot="select-trigger"]').click()
-  await page.locator('[role="option"]:not([aria-selected="true"])').first().click()
-  await page.locator('#backup-list li:has(form) button[type="submit"]').click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  const start = await restoreFromBackup(page, "shop")
+  await start.click()
+  await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
+  await shot({ clip: dialog })
 })
 test("backup-attach", async ({ page, shot }) => {
   await page.goto("/cluster/backups", { waitUntil: "networkidle" })
-  await expect(page.locator("#restore-list")).toBeVisible()
-  await page.locator('#restore-list [data-testid="attach-domains"]').click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  const restored = page.getByRole("region", { name: /^(Restore|還原|还原)$/ })
+  await expect(restored).toBeVisible()
+  await restored.getByTestId("attach-domains").click()
+  await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
+  await shot({ clip: dialog })
 })
 // The certificate and redirect panels of one domain (docs/zh-TW/configure/domains.mdx).
 const domainPage = "/projects/shop/services/Deployment/web?tab=networking&domain=shop.example.com"
-const drawer = '[data-slot="dialog-content"]'
 /** Open the panel of one of the domain's settings from its row. */
 const openSetting = async (page: Page, setting: string) => {
   await page.goto(domainPage, { waitUntil: "networkidle" })
@@ -292,7 +320,7 @@ const openSetting = async (page: Page, setting: string) => {
 const reviewMaintenance = async (page: Page) => {
   await openSetting(page, "maintenance")
   await expect(page.locator(`${drawer} textarea`)).toBeVisible()
-  await page.locator('[data-slot="dialog-footer"] button:last-child').click()
+  await advanceDrawer(page)
   await page.locator('[data-slot="draft-bar"] button:last-child').click()
 }
 test("domain-cert", async ({ page, shot }) => {
@@ -307,7 +335,7 @@ test("domain-access", async ({ page, shot }) => {
 test("domain-pages-open", async ({ page, shot }) => {
   await page.goto(domainPage, { waitUntil: "networkidle" })
   await expect(page.getByTestId("domain-maintenance")).toBeEnabled()
-  await shot({ clip: "#domain-pages" })
+  await shot({ clip: section("domain-pages") })
 })
 test("domain-pages-maintenance", async ({ page, shot }) => {
   await openSetting(page, "maintenance")
@@ -317,21 +345,21 @@ test("domain-pages-maintenance", async ({ page, shot }) => {
 })
 test("domain-pages-review", async ({ page, shot }) => {
   await reviewMaintenance(page)
-  await expect(page.locator(`${drawer}:has-text("shop.example.com")`)).toBeVisible()
-  await shot({ clip: drawer })
+  await expect(page.locator(`${dialog}:has-text("shop.example.com")`)).toBeVisible()
+  await shot({ clip: dialog })
 })
 test.describe(() => {
   test.use({ fresh: true })
   test("domain-maintenance-on", async ({ page, shot }) => {
     await reviewMaintenance(page)
-    await expect(page.locator(`${drawer} button:text-is("YAML")`)).toBeVisible()
-    await page.locator(`${drawer} > div:last-child button:last-child`).click()
-    await expect(page.locator(drawer)).toBeHidden()
+    await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
+    await page.locator(`${dialog} > div:last-child button:last-child`).click()
+    await expect(page.locator(dialog)).toBeHidden()
     await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
       waitUntil: "networkidle",
     })
     await expect(page.locator('[data-testid="in-maintenance"]')).toBeVisible()
-    await shot({ clip: "#net-public" })
+    await shot({ clip: section("net-public") })
   })
 })
 // First project and an image (docs/zh-TW/get-started/first-project.mdx, deploy/image.mdx).
@@ -347,13 +375,16 @@ test("project-new", async ({ page, shot }) => {
 test("project-details", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
   await page.locator('main button[data-slot="button"]').first().click()
-  await expect(page.locator('[data-slot="dialog-content"] textarea')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await expect(page.locator(`${drawer} textarea`)).toBeVisible()
+  await shot({ clip: drawer })
 })
 test("project-network", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  await page.locator('main a[href="/cluster/backups"]').waitFor()
-  await shot({ clip: 'main section:has(a[href="/cluster/backups"])' })
+  const advanced = page.getByRole("region", { name: /^(Advanced|進階|高级)$/ })
+  await expect(
+    advanced.getByText(/^(Connections from other projects|來自其他專案的連線|来自其他项目的连接)$/),
+  ).toBeVisible()
+  await shot({ clip: section((await advanced.getAttribute("aria-labelledby"))!) })
 })
 test("shared-variables-use", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
@@ -361,8 +392,8 @@ test("shared-variables-use", async ({ page, shot }) => {
   })
   await page.getByRole("button", { name: /^(More options|更多選項|更多选项)$/ }).click()
   await page.locator('[data-testid="use-shared"]').click()
-  await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await expect(page.locator(drawer)).toBeVisible()
+  await shot({ clip: drawer })
 })
 test("image-form", async ({ page, shot }) => {
   await page.goto("/projects/edge/create/image", { waitUntil: "networkidle" })
@@ -402,8 +433,9 @@ test("compose-services", async ({ page, shot }) => {
     .fill(
       'services:\n  web:\n    image: ghcr.io/acme/web:1.4\n    ports: ["3000:3000"]\n    environment:\n      DATABASE_URL: postgres://app:secret@db:5432/app\n    depends_on: [db]\n  db:\n    image: postgres:17\n    environment:\n      POSTGRES_USER: app\n      POSTGRES_PASSWORD: secret\n      POSTGRES_DB: app\n    volumes: [pgdata:/var/lib/postgresql/data]\nvolumes:\n  pgdata: {}\n',
     )
-  await expect(page.locator('main form [data-slot="section-label"]')).toBeVisible()
-  await shot({ clip: 'main form div:has(> [data-slot="section-label"])' })
+  const services = 'main form section[data-slot="section"]:has([data-slot="card-row"])'
+  await expect(page.locator(`${services} [data-slot="card-row"]`)).toHaveCount(2)
+  await shot({ clip: services })
 })
 // Databases and object storage (docs/zh-TW/deploy/databases.mdx, object-storage.mdx).
 test("database-form", async ({ page, shot }) => {
@@ -420,13 +452,13 @@ test("object-storage-key", async ({ page, shot }) => {
   await page.goto("/projects/lab/object-storage/files?tab=connection", {
     waitUntil: "networkidle",
   })
-  const keys = page.locator("#s3-keys")
+  const keys = page.locator(section("s3-keys"))
   await expect(keys.locator("li").first()).toBeVisible()
-  await keys.locator('[data-slot="container-header"] button').click()
-  await page.locator('[data-slot="dialog-content"] input').first().fill("backup")
-  await page.locator('[data-slot="dialog-content"] [role="combobox"]').last().click()
+  await keys.locator(":scope > header button").click()
+  await page.locator(`${drawer} input`).first().fill("backup")
+  await page.locator(`${drawer} [role="combobox"]`).last().click()
   await page.locator('[role="option"]').last().click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await shot({ clip: drawer })
 })
 // A service's settings (docs/zh-TW/deploy/cron-jobs.mdx, configure/variables.mdx, volumes.mdx, domains.mdx).
 test("cron-job-form", async ({ page, shot }) => {
@@ -435,10 +467,11 @@ test("cron-job-form", async ({ page, shot }) => {
   })
   await expect(page.locator("#tasks button")).toBeVisible()
   await page.locator("#tasks button").click()
-  await page.locator('[data-slot="dialog-content"] input').first().fill("npm run cleanup")
-  await page.locator('[data-slot="dialog-content"] input').nth(2).fill("Asia/Taipei")
-  await page.locator('[data-slot="dialog-content"] input').nth(3).fill("nightly-cleanup")
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  const form = page.locator(drawer)
+  await form.getByPlaceholder("npm run cleanup").fill("npm run cleanup")
+  await form.getByPlaceholder("Etc/UTC").fill("Asia/Taipei")
+  await form.getByRole("textbox", { name: /^(Name|名稱|名称)$/ }).fill("nightly-cleanup")
+  await shot({ clip: drawer })
 })
 test("variables-edit", async ({ page, shot }) => {
   await addVariable(page, "CACHE_TTL", "300")
@@ -470,25 +503,25 @@ test("volume-add", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await page.locator("#storage button").first().click()
-  await page.locator('[data-slot="dialog-content"] input').first().fill("/data")
-  await page.locator('[data-slot="dialog-content"] [role=radio]').first().click()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await page.locator(`${drawer} input`).first().fill("/data")
+  await page.locator(`${drawer} [role=radio]`).first().click()
+  await shot({ clip: drawer })
 })
 test("domain-add", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('#net-public [data-slot="container-header"] button')).toBeVisible()
-  await page.locator('#net-public [data-slot="container-header"] button').click()
+  await expect(page.locator(`${section("net-public")} > header button`)).toBeVisible()
+  await page.locator(`${section("net-public")} > header button`).click()
   await page.locator("[role=dialog] form input").first().fill("app.example.com")
-  await shot({ clip: "#net-public" })
+  await shot({ clip: dialog })
 })
 test("domain-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('#net-public [data-slot="container-header"] button')).toBeVisible()
-  await page.locator('#net-public [data-slot="container-header"] button').click()
+  await expect(page.locator(`${section("net-public")} > header button`)).toBeVisible()
+  await page.locator(`${section("net-public")} > header button`).click()
   await page.locator("[role=dialog] form input").first().fill("app.example.com")
   await page.locator('[role=dialog] form button[type="submit"]').click()
   await page.locator('[data-slot="draft-bar"] button:last-child').click()
@@ -557,7 +590,7 @@ test.describe(() => {
   test("image-updates-off-review", async ({ page, shot }) => {
     await pickImageUpdates(page)
     await reviewDraft(page)
-    await page.locator('[data-slot="dialog-content"] > div:last-child button:last-child').click()
+    await page.locator(`${dialog} > div:last-child button:last-child`).click()
     await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0)
     await page.reload({ waitUntil: "networkidle" })
     const policy = page.locator('#updates [data-slot="select-trigger"]').first()
@@ -600,35 +633,36 @@ test("service-security", async ({ page, shot }) => {
   await shot({ clip: settingsGroup("security") })
 })
 // Group services in the sidebar (docs/zh-TW/configure/service-settings.mdx).
-const groupDialog = '[data-slot="dialog-content"]'
+const groupRegion = (page: Page, name: string) =>
+  page.locator(dialog).getByRole("region", { name, exact: true })
 const groupRow = (page: Page, name: string) =>
   page.locator(
-    `${groupDialog} [aria-roledescription="draggable"]:has([translate="no"]:text-is("${name}"))`,
+    `${dialog} [aria-roledescription="draggable"]:has([translate="no"]:text-is("${name}"))`,
   )
 async function newGroup(page: Page, name: string) {
   await page.goto("/projects/shop", { waitUntil: "networkidle" })
   await page.locator('[data-testid="group-services"]').click()
-  await page.locator(`${groupDialog} [data-testid="group-new"]`).click()
-  await page.locator(`${groupDialog} form input`).fill(name)
-  await page.locator(`${groupDialog} form button[type="submit"]`).click()
-  await expect(page.locator(`${groupDialog} section[aria-label="${name}"]`)).toBeVisible()
+  await page.locator(`${dialog} [data-testid="group-new"]`).click()
+  await page.locator(`${dialog} form input`).fill(name)
+  await page.locator(`${dialog} form button[type="submit"]`).click()
+  await expect(groupRegion(page, name)).toBeVisible()
 }
 async function dragInto(page: Page, name: string, group: string) {
   const from = (await groupRow(page, name).boundingBox())!
-  const to = (await page.locator(`${groupDialog} section[aria-label="${group}"]`).boundingBox())!
+  const to = (await groupRegion(page, group).boundingBox())!
   await page.mouse.move(from.x + 24, from.y + from.height / 2)
   await page.mouse.down()
   await page.mouse.move(from.x + 24, from.y + from.height / 2 + 12, { steps: 4 })
   await page.mouse.move(from.x + 24, to.y + to.height / 2, { steps: 8 })
   await page.mouse.up()
-  const section = page.locator(`${groupDialog} section[aria-label="${group}"]`)
+  const section = groupRegion(page, group)
   await expect(section.locator(`[translate="no"]:text-is("${name}")`)).toBeVisible()
 }
 test("service-groups", async ({ page, shot }) => {
   await newGroup(page, "storefront")
   await dragInto(page, "api", "storefront")
   await dragInto(page, "web", "storefront")
-  await shot({ clip: groupDialog })
+  await shot({ clip: dialog })
 })
 test.describe(() => {
   test.use({ fresh: true })
@@ -638,19 +672,22 @@ test.describe(() => {
     await dragInto(page, "web", "storefront")
     // dnd-kit stops every click for 50 ms after a pointer drag ends; nothing on the page shows it.
     await page.waitForTimeout(100)
-    await page.locator(`${groupDialog} > div:last-child button:last-child`).click()
-    await expect(page.locator(`${groupDialog} button:text-is("YAML")`)).toBeVisible()
-    await page.locator(`${groupDialog} > div:last-child button:last-child`).click()
+    await page.locator(`${dialog} > div:last-child button:last-child`).click()
+    await expect(page.locator(`${dialog} button:text-is("YAML")`)).toBeVisible()
+    await page.locator(`${dialog} > div:last-child button:last-child`).click()
     const services = '[data-slot="sidebar-section"]:has([data-testid="group-services"])'
     await expect(page.locator(`${services} [translate="no"]:text-is("storefront")`)).toBeVisible()
-    await expect(page.locator(groupDialog)).toHaveCount(0)
+    await expect(page.locator(dialog)).toHaveCount(0)
     await shot({ clip: services })
   })
 })
 test("restart-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("main button").nth(1).click()
+  await page
+    .locator("main header")
+    .getByRole("button", { name: /^(Restart|重新啟動|重启)$/ })
+    .click()
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -659,9 +696,11 @@ test("release-compare", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  const first = "section[aria-labelledby=deployments-title] li:last-child"
-  await page.locator(first).locator("button").first().click()
-  await shot({ clip: first })
+  const release = `${section("deployments")} li:last-child`
+  const compare = page.locator(release).getByRole("button", { name: /^(Compare|比較|比较)$/ })
+  await compare.click()
+  await expect(compare).toHaveAttribute("aria-expanded", "true")
+  await shot({ clip: release })
 })
 test("rollback-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=deployments", {
@@ -669,8 +708,8 @@ test("rollback-review", async ({ page, shot }) => {
   })
   await expect(page.locator("main h1")).toBeVisible()
   await page
-    .locator("section[aria-labelledby=deployments-title] li:last-child button")
-    .last()
+    .locator(`${section("deployments")} li:last-child`)
+    .getByRole("button", { name: /^(Roll back to this version|回滾到這個版本|回滚到这个版本)$/ })
     .click()
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
@@ -684,7 +723,13 @@ test("service-requests", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=logs&source=requests&status=5xx", {
     waitUntil: "networkidle",
   })
-  await page.locator("main li > button").first().click()
+  const request = page
+    .getByRole("list", { name: /^(Requests|請求|请求)$/ })
+    .getByRole("listitem")
+    .first()
+    .locator("button[aria-expanded]")
+  await request.click()
+  await expect(request).toHaveAttribute("aria-expanded", "true")
   await shot({ clip: "main" })
 })
 test("service-usage", async ({ page, shot }) => {
@@ -786,16 +831,12 @@ test("ip-limit-out-review", async ({ page, shot }) => {
   await expect(page.locator("main h1")).toBeVisible()
   await page.locator('[data-testid="reach-add"]').click()
   await page.locator('[data-testid="limit-out"]').click()
-  await expect(page.locator('[data-slot="dialog-content"]')).toBeVisible()
-  await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
-  await page.locator('[data-slot="dialog-content"] textarea').fill("203.0.113.10\n198.51.100.0/24")
-  await page
-    .locator(
-      '[data-slot="dialog-content"] button[type="submit"], [data-slot="dialog-footer"] button:last-child',
-    )
-    .click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]' })
+  await expect(page.locator(drawer)).toBeVisible()
+  await page.locator(`${drawer} [data-slot="switch"]`).first().click()
+  await page.locator(`${drawer} textarea`).fill("203.0.113.10\n198.51.100.0/24")
+  await advanceDrawer(page)
+  await expect(page.locator(`${drawer} button:text-is("YAML")`)).toBeVisible()
+  await shot({ clip: drawer })
 })
 test("project-delete-review", async ({ page, shot }) => {
   await page.goto("/projects/blog/settings", { waitUntil: "networkidle" })
@@ -828,9 +869,11 @@ test("cluster-settings", async ({ page, shot }) => {
 })
 test("home-problems", async ({ page, shot }) => {
   await page.goto("/", { waitUntil: "networkidle" })
-  await expect(page.locator("#home-problems")).toBeVisible()
+  const problems =
+    'main section:is([aria-label="Needs attention"], [aria-label="需要處理"], [aria-label="需要处理"])'
+  await expect(page.locator(problems).getByRole("listitem").first()).toBeVisible()
   await expect(page.locator("#home-projects")).toBeVisible()
-  await shot({ clip: "main", until: "section:has(#home-problems)" })
+  await shot({ clip: "main", until: problems })
 })
 test("service-problem", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/worker", { waitUntil: "networkidle" })

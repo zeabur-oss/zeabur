@@ -30,7 +30,7 @@ export function InstallAlert({
         <p>{text}</p>
         <div className="flex flex-wrap gap-2">
           {components.map((c) => (
-            <Button key={c.id} variant="outline" size="xs" onClick={() => open(c.id)}>
+            <Button key={c.id} variant="secondary" onClick={() => open(c.id)}>
               {t("installer.installTitle", c.name)}
             </Button>
           ))}

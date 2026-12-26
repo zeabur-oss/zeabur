@@ -7,13 +7,13 @@ import UsersThreeIcon from "~icons/ph/users-three"
 import type { Schemas } from "@/api/client"
 import { membersQuery } from "@/api/members"
 import { EmptyPage } from "@/components/empty-page"
-import { PageTabsList } from "@/components/page-tabs"
+
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
-import { Tabs, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
+import { Tabs, TabsTrigger, TabsList } from "@zeabur-oss/design-system/components/tabs"
 
 const paths = { members: "/members", tokens: "/members/tokens" } as const
 
@@ -42,17 +42,19 @@ export function MembersFrame({
       className="flex flex-col"
     >
       <header className="pt-6 md:pt-8">
-        <PageColumn gap="sm">
-          <PageHeader title={t("members.title")} actions={data ? action(data) : undefined} />
-          <PageTabsList label={t("members.tabs")} ruled>
-            <TabsTrigger value="members">{t("members.title")}</TabsTrigger>
-            <TabsTrigger value="tokens">{t("apiTokens.title")}</TabsTrigger>
-          </PageTabsList>
+        <PageColumn>
+          <div className="flex flex-col gap-3">
+            <PageHeader title={t("members.title")} actions={data ? action(data) : undefined} />
+            <TabsList aria-label={t("members.tabs")} ruled>
+              <TabsTrigger value="members">{t("members.title")}</TabsTrigger>
+              <TabsTrigger value="tokens">{t("apiTokens.title")}</TabsTrigger>
+            </TabsList>
+          </div>
         </PageColumn>
       </header>
-      <PageColumn gap="lg" className="mt-6 mb-12">
+      <PageColumn className="mt-6 mb-12">
         {isPending ? (
-          <Skeleton variant="card" className="h-50" />
+          <Skeleton className="h-50" />
         ) : data ? (
           children(data)
         ) : (
@@ -76,16 +78,16 @@ export function RowFrame({
   action: ReactNode
 }) {
   return (
-    <div className="relative grid min-h-14 grid-cols-invitation-phone items-center gap-x-4 gap-y-0.5 px-5 py-2.5 type-body hover:bg-v2-surface-hover md:grid-cols-person">
+    <div className="relative grid min-h-14 grid-cols-invitation-phone items-center gap-x-3 gap-y-0.5 md:gap-x-4 px-5 py-2.5 type-body hover:bg-hover md:grid-cols-person">
       {who}
-      <span className="flex min-w-0 flex-col text-main max-md:order-last max-md:col-span-2 max-md:pl-10 max-md:type-meta max-md:text-secondary">
+      <span className="flex min-w-0 flex-col text-main max-md:order-last max-md:col-span-2 max-md:col-start-2 max-md:type-meta max-md:text-secondary">
         {rights.map((line) => (
           <span key={line} className="truncate" title={line}>
             {line}
           </span>
         ))}
       </span>
-      <span className="flex min-w-0 flex-col gap-0.5 text-secondary max-md:order-last max-md:col-span-2 max-md:pl-10 max-md:type-meta">
+      <span className="flex min-w-0 flex-col gap-0.5 text-secondary max-md:order-last max-md:col-span-2 max-md:col-start-2 max-md:type-meta">
         {state}
       </span>
       <span className="flex justify-end">{action}</span>
@@ -108,7 +110,7 @@ export function RowName({
   onOpen: () => void
 }) {
   return (
-    <span className="flex min-w-0 items-center gap-3">
+    <span className="flex min-w-0 items-center gap-3 max-md:contents">
       {icon}
       <span className="flex min-w-0 flex-col">
         <span className="flex min-w-0 items-baseline gap-1.5">

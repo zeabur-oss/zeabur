@@ -37,7 +37,7 @@ export function ComponentAction({
     )
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" onClick={() => open(id)}>
+      <Button variant="secondary" onClick={() => open(id)}>
         {children}
       </Button>
       {beside}

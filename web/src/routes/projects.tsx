@@ -33,7 +33,7 @@ function NoProjects({ denied }: { denied: boolean }) {
 function HiddenProjects({ count }: { count: number }) {
   const t = useT()
   if (count === 0) return null
-  return <p className="type-meta text-muted-foreground">{t("projects.hidden", count)}</p>
+  return <p className="type-meta text-secondary">{t("projects.hidden", count)}</p>
 }
 
 export function ProjectsPage() {
@@ -47,7 +47,7 @@ export function ProjectsPage() {
   const adopted = items.filter((p) => p.adopted)
 
   return (
-    <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
+    <PageColumn className="mt-6 mb-12 md:mt-8">
       <PageHeader
         title={t("projects.title")}
         actions={
@@ -57,7 +57,7 @@ export function ProjectsPage() {
         }
       />
       {projects.isPending ? (
-        <Skeleton variant="card" className="h-50" />
+        <Skeleton className="h-50" />
       ) : isUnread(projects) ? (
         isStatus(projects.error, 403) ? (
           <EmptyPage

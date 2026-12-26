@@ -10,15 +10,15 @@ const keyLine = /^(\s*(?:- )?)([^\s:#][^:#]*?)(:)(\s.*|$)/
 
 /** One line of YAML with its key muted. */
 function Line({ text }: { text: string }) {
-  if (/^\s*#/.test(text)) return <span className="text-muted-foreground">{text}</span>
+  if (/^\s*#/.test(text)) return <span className="text-secondary">{text}</span>
   const match = text.match(keyLine)
   if (!match) return <span>{text}</span>
   const [, lead, name, colon, rest] = match
   return (
     <>
       {lead}
-      <span className="text-muted-foreground">{name}</span>
-      <span className="text-muted-foreground">{colon}</span>
+      <span className="text-secondary">{name}</span>
+      <span className="text-secondary">{colon}</span>
       {rest}
     </>
   )
@@ -40,10 +40,7 @@ export function YamlBlock({
   const rows = yaml.replace(/\n$/, "").split("\n")
   const marked = highlight ? new RegExp(`^\\s*${escape(highlight)}:`) : undefined
   return (
-    <figure
-      aria-label={label}
-      className={cn("relative min-w-0 rounded-lg border bg-muted/30", className)}
-    >
+    <figure aria-label={label} className={cn("relative min-w-0 rounded-md bg-muted/30", className)}>
       <CopyButton value={yaml} className="absolute top-2 right-2 z-10" />
       <pre className="mr-11 overflow-x-auto py-3 font-mono text-xs leading-5" translate="no">
         <code className="flex w-max min-w-full flex-col">
@@ -94,7 +91,7 @@ export function DiffBlock({
   const t = useT()
   return (
     <pre
-      className="overflow-x-auto rounded-lg border bg-muted/30 py-2 font-mono text-xs leading-5"
+      className="overflow-x-auto rounded-md bg-muted/30 py-2 font-mono text-xs leading-5"
       translate="no"
       aria-label={label}
     >
@@ -102,7 +99,7 @@ export function DiffBlock({
         {lines.map((line, index) =>
           line === null ? (
             // oxlint-disable-next-line react/no-array-index-key -- lines are positional
-            <span key={index} className="px-3 text-muted-foreground select-none">
+            <span key={index} className="px-3 text-secondary select-none">
               ⋯
             </span>
           ) : (

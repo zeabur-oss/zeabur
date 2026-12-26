@@ -1,7 +1,18 @@
+import { EmptyLine } from "@/components/empty-page"
 // Preparing a server for work on its machine: whether its replicas stay or move, and what is on it.
 // A move is `kubectl drain` in the cluster's kubectl terminal.
+import {
+  CollapsibleTrigger,
+  CollapsibleContent,
+  Collapsible,
+} from "@zeabur-oss/design-system/components/collapsible"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { FoldedRows, FoldedNames } from "@/components/folded"
+import { StatusDot } from "@/components/status"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useEffect, useId, useState, type ReactNode } from "react"
+import { useEffect, useId, useState } from "react"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { clusterToolsQuery } from "@/api/cluster-tools"
@@ -18,7 +29,6 @@ import { LoadingRows } from "@/components/page"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
-import { Entry, FoldedNames, FoldedRows, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { openClusterKubectl } from "@/lib/dock"
 import { store } from "@/lib/stores"
@@ -118,7 +128,7 @@ export function MaintainDrawer({
       onClose={onClose}
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
           {moving ? (
@@ -131,7 +141,6 @@ export function MaintainDrawer({
             />
           ) : (
             <Button
-              size="sm"
               disabled={!plan.data || plan.isFetching}
               loading={keep.isPending}
               onClick={() => plan.data && keep.mutate(plan.data)}
@@ -229,11 +238,10 @@ function MoveButtons({
           {t("maint.move.allowFirst")}
         </p>
       ) : null}
-      <Button variant="outline" size="sm" disabled={blocked} onClick={onDryRun}>
+      <Button variant="secondary" disabled={blocked} onClick={onDryRun}>
         {t("maint.dryRun")}
       </Button>
       <Button
-        size="sm"
         disabled={blocked || !drain.data || refused || !validTimeout(options.timeout)}
         aria-describedby={refused ? "move-refused" : undefined}
         onClick={onMove}
@@ -258,31 +266,14 @@ function WhileOff({ node, warnings }: { node: string; warnings: Schemas.Maintena
   )
   if (!text) return null
   return (
-    <Sheet>
-      <Entry health="warn" title={t(unread ? "maint.warn.serversNotChecked" : "maint.off")}>
-        <p className="text-pretty text-secondary">{text}</p>
-      </Entry>
-    </Sheet>
-  )
-}
-
-function DrawerSection({
-  title,
-  action,
-  children,
-}: {
-  title: string
-  action?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <section aria-label={title} className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-h-8 items-center justify-between gap-3">
-        <h3 className="text-sm font-medium text-main">{title}</h3>
-        {action}
-      </div>
-      {children}
-    </section>
+    <Card>
+      <ListRow
+        as="div"
+        leading={<StatusDot health="warn" />}
+        title={t(unread ? "maint.warn.serversNotChecked" : "maint.off")}
+        description={<p className="text-pretty text-secondary">{text}</p>}
+      />
+    </Card>
   )
 }
 
@@ -311,23 +302,25 @@ function OnServer({
   const named = new Set([...told, ...scratch, ...single])
   const others = services.filter((s) => !named.has(s))
   return (
-    <DrawerSection title={t("maint.affects")}>
+    <Section level={3} title={t("maint.affects")}>
       {drain.isPending ? (
         <LoadingRows label={t("maint.checking")} rows={3} />
       ) : isUnread(drain) ? (
         <Problem error={drain.error} />
       ) : (
         <>
-          <Sheet>
+          <Card>
             <FoldedRows
               items={told}
               limit={SERVICES_SHOWN}
               keyOf={({ workload: w }) => `${w.namespace}/${w.kind}/${w.name}`}
             >
               {(service) => (
-                <Entry health="warn" title={<Name of={service.workload} />}>
-                  <Facts node={node} service={service} />
-                </Entry>
+                <ListRow
+                  leading={<StatusDot health="warn" />}
+                  title={<Name of={service.workload} />}
+                  description={<Facts node={node} service={service} />}
+                />
               )}
             </FoldedRows>
             <Deletion
@@ -347,18 +340,21 @@ function OnServer({
               onAllow={(on) => onChange({ ...options, force: on })}
             />
             {others.length > 0 ? (
-              <Entry health="idle" title={t("maint.others", others.length)}>
-                <FoldedNames names={others.map(nameOf)} shown={0} />
-              </Entry>
+              <ListRow
+                as="div"
+                leading={<StatusDot health="idle" />}
+                title={t("maint.others", others.length)}
+                description={<FoldedNames names={others.map(nameOf)} shown={0} />}
+              />
             ) : null}
             {services.length === 0 && drain.data.errors.length === 0 ? (
-              <p className="px-5 py-4 type-body text-secondary">{t("maint.affects.none")}</p>
+              <EmptyLine>{t("maint.affects.none")}</EmptyLine>
             ) : null}
-          </Sheet>
+          </Card>
           <UnreadKinds errors={drain.data.errors} />
         </>
       )}
-    </DrawerSection>
+    </Section>
   )
 }
 
@@ -381,14 +377,21 @@ function Deletion({
   const id = useId()
   if (services.length === 0) return null
   return (
-    <Entry health="warn" title={title}>
-      <p className="text-pretty text-secondary">{why}</p>
-      <FoldedNames names={services.map(nameOf)} />
-      <div className="mt-1 flex items-start gap-2">
-        <Checkbox id={id} checked={allowed} onCheckedChange={(on) => onAllow(on === true)} />
-        <Label htmlFor={id}>{label}</Label>
-      </div>
-    </Entry>
+    <ListRow
+      as="div"
+      leading={<StatusDot health="warn" />}
+      title={title}
+      description={
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-pretty text-secondary">{why}</p>
+          <FoldedNames names={services.map(nameOf)} />
+          <div className="mt-1 flex items-start gap-2">
+            <Checkbox id={id} checked={allowed} onCheckedChange={(on) => onAllow(on === true)} />
+            <Label htmlFor={id}>{label}</Label>
+          </div>
+        </div>
+      }
+    />
   )
 }
 
@@ -426,58 +429,55 @@ function DrainCommand({
   onFill: () => void
 }) {
   const t = useT()
-  const [open, setOpen] = useState(false)
   const timeoutOk = validTimeout(options.timeout)
   return (
-    <DrawerSection
-      title={t("maint.command")}
-      action={
-        <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {t("maint.options")}
-        </Button>
-      }
-    >
-      <Command text={drainCommand(node.name, options)} />
-      <p className="type-meta text-pretty text-secondary">
-        {t("maint.dryRun.hint", node.cordoned)}
-      </p>
-      {open ? (
-        <div className="flex flex-col gap-4">
-          <div className="flex items-start gap-2">
-            <Checkbox
-              id="drain-daemonsets"
-              checked={options.ignoreDaemonsets}
-              onCheckedChange={(on) => onChange({ ...options, ignoreDaemonsets: on === true })}
-            />
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor="drain-daemonsets">{t("maint.drain.ignoreDaemonsets")}</Label>
-              <code className="type-meta text-secondary" translate="no">
-                --ignore-daemonsets
-              </code>
+    <Collapsible>
+      <Section
+        level={3}
+        title={t("maint.command")}
+        action={<CollapsibleTrigger>{t("maint.options")}</CollapsibleTrigger>}
+      >
+        <Command text={drainCommand(node.name, options)} />
+        <p className="type-meta text-pretty text-secondary">
+          {t("maint.dryRun.hint", node.cordoned)}
+        </p>
+        <CollapsibleContent>
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start gap-2">
+              <Checkbox
+                id="drain-daemonsets"
+                checked={options.ignoreDaemonsets}
+                onCheckedChange={(on) => onChange({ ...options, ignoreDaemonsets: on === true })}
+              />
+              <div className="flex flex-col gap-0.5">
+                <Label htmlFor="drain-daemonsets">{t("maint.drain.ignoreDaemonsets")}</Label>
+                <code className="type-meta text-secondary" translate="no">
+                  --ignore-daemonsets
+                </code>
+              </div>
             </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="drain-timeout">{t("maint.drain.timeout")}</Label>
+              <Input
+                id="drain-timeout"
+                className="w-32"
+                placeholder="5m"
+                value={options.timeout}
+                aria-invalid={!timeoutOk}
+                onChange={(event) => onChange({ ...options, timeout: event.target.value.trim() })}
+              />
+            </div>
+            <Button
+              variant="secondary"
+              className="self-start"
+              disabled={!timeoutOk}
+              onClick={onFill}
+            >
+              {t("maint.drain.open")}
+            </Button>
           </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="drain-timeout">{t("maint.drain.timeout")}</Label>
-            <Input
-              id="drain-timeout"
-              className="w-32"
-              placeholder="5m"
-              value={options.timeout}
-              aria-invalid={!timeoutOk}
-              onChange={(event) => onChange({ ...options, timeout: event.target.value.trim() })}
-            />
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            disabled={!timeoutOk}
-            onClick={onFill}
-          >
-            {t("maint.drain.open")}
-          </Button>
-        </div>
-      ) : null}
-    </DrawerSection>
+        </CollapsibleContent>
+      </Section>
+    </Collapsible>
   )
 }

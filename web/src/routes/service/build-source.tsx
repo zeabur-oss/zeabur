@@ -31,7 +31,7 @@ import {
 import type { Service } from "@/model/service"
 import { newRequest, startUpload } from "@/model/upload"
 import { folderMethod, uploadSourceChange } from "@/model/upload-service"
-import { UploadAction } from "@/routes/service/builds"
+import { RepositoryName, UploadAction } from "@/routes/service/builds"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -80,10 +80,15 @@ function SourceSummary({ build, why }: { build?: Build; why?: string }) {
   return (
     <>
       {build?.gitUrl ? (
-        <span className="flex min-w-0 items-center gap-3 type-mono text-main" translate="no">
-          <span className="truncate">{build.gitUrl}</span>
+        <span
+          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 type-mono text-main"
+          translate="no"
+        >
+          <span className="truncate">
+            <RepositoryName url={build.gitUrl} />
+          </span>
           {branch ? (
-            <span className="inline-flex shrink-0 items-center gap-1">
+            <span className="inline-flex min-w-0 items-center gap-1 wrap-anywhere">
               <GitBranchIcon aria-hidden="true" className="size-3.5" />
               {branch}
             </span>
@@ -110,13 +115,7 @@ function SourceActions({
   const t = useT()
   return (
     <div className="flex flex-wrap gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={disabled}
-        onClick={() => onOpen("git")}
-      >
+      <Button type="button" variant="secondary" disabled={disabled} onClick={() => onOpen("git")}>
         <GitBranchIcon aria-hidden="true" data-icon="inline-start" />
         {t(build?.gitUrl ? "buildSource.changeGit" : "gitSource.open")}
       </Button>
@@ -125,8 +124,7 @@ function SourceActions({
       ) : (
         <Button
           type="button"
-          variant="outline"
-          size="sm"
+          variant="secondary"
           disabled={disabled}
           onClick={() => onOpen("folder")}
         >
@@ -154,7 +152,6 @@ function ContainerField({
   return (
     <FormField label={t("gitSource.container")}>
       <Select
-        size="sm"
         value={value}
         onValueChange={(next) => onChange(next as string)}
         items={main.map((c) => ({ value: c.name, label: c.name }))}
@@ -181,7 +178,6 @@ function MethodSelect({
   return (
     <FormField label={t("add.field.method")} hint={t(`${source}.methodHint.${value}`)}>
       <Select
-        size="sm"
         value={value}
         onValueChange={(method) => onChange(method as BuildMethod)}
         items={methods.map((m) => ({ value: m, label: t(`add.method.${m}`) }))}
@@ -272,9 +268,7 @@ function Connect({
         {...drawer}
         footer={
           <div className="flex justify-end">
-            <Button size="sm" onClick={onClose}>
-              {t("gitSource.done")}
-            </Button>
+            <Button onClick={onClose}>{t("gitSource.done")}</Button>
           </div>
         }
       >

@@ -1,4 +1,7 @@
+import { tableHeaderVariants } from "@zeabur-oss/design-system/variants/table"
 // Who can use one project: its members and its API tokens.
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState } from "react"
@@ -20,7 +23,7 @@ import { TokenRow } from "@/components/members/token-row"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedSome, UnreadList, Unusable } from "@/components/refused"
-import { ColumnNames, FoldedRows, Section, Sheet } from "@/components/section"
+import { FoldedRows } from "@/components/folded"
 import { useT } from "@/i18n"
 import { listItems, unreadError } from "@/lib/status"
 import { cn } from "@/lib/utils"
@@ -43,12 +46,12 @@ export function ProjectMembersPage() {
   const { data, isPending, error } = useQuery(membersQuery)
   const [open, setOpen] = useState<Open>()
   return (
-    <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+    <PageColumn width="content" className="my-6 md:my-8">
       <div className="flex flex-col gap-2">
         <Link
           to="/projects/$project/settings"
           params={{ project }}
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2 self-start")}
+          className={cn(buttonVariants({ variant: "ghost" }), "-ms-3 self-start")}
         >
           <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
           {t("project.entry.settings")}
@@ -84,7 +87,7 @@ function Add({ data, onAdd }: { data: Schemas.MembersView; onAdd: () => void }) 
   if (!data.installed || !data.projectRoles || unreadError(data.items)) return null
   return (
     <GateTip gate={manageGate(data)}>
-      <Button size="sm" onClick={onAdd}>
+      <Button onClick={onAdd}>
         <UserPlusIcon aria-hidden="true" data-icon="inline-start" />
         {t("projectMembers.add")}
       </Button>
@@ -114,31 +117,38 @@ function People({
       <RefusedSome errors={data.errors} />
       <Unusable errors={data.errors} />
       <section aria-label={t("members.title")}>
-        <Sheet>
+        <Card>
           {unread ? (
-            <div className="px-5 py-3">
+            <CardBody>
               <UnreadList error={unread} />
-            </div>
+            </CardBody>
           ) : (
             <>
-              <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
+              <div
+                className={tableHeaderVariants({
+                  className:
+                    "hidden min-h-10 items-center gap-x-4 px-5 type-meta text-secondary md:grid md:grid-cols-person",
+                })}
+              >
                 <span>{t("members.column.name")}</span>
                 <span>{t("projectMembers.role")}</span>
                 <span>{t("members.column.lastSignIn")}</span>
-              </ColumnNames>
+              </div>
               <FoldedRows items={people} limit={SHOWN} keyOf={({ member }) => member.username}>
                 {({ member, role }) => (
-                  <MemberRow
-                    member={member}
-                    rights={[t(role === "admin" ? "members.role.admin" : `roles.${role}`)]}
-                    links={links && linksOf(member, links)}
-                    onOpen={() => onOpen({ kind: "person", member })}
-                  />
+                  <li>
+                    <MemberRow
+                      member={member}
+                      rights={[t(role === "admin" ? "members.role.admin" : `roles.${role}`)]}
+                      links={links && linksOf(member, links)}
+                      onOpen={() => onOpen({ kind: "person", member })}
+                    />
+                  </li>
                 )}
               </FoldedRows>
             </>
           )}
-        </Sheet>
+        </Card>
       </section>
     </>
   )
@@ -160,29 +170,38 @@ function Tokens({
   const manage = gateOf("changeApiTokens", data.canManageTokens, "cluster").open
   return (
     <Section id="project-tokens" title={t("projectMembers.tokens")}>
-      {unread ? (
-        <div className="px-5 py-3">
-          <UnreadList error={unread} />
-        </div>
-      ) : (
-        <>
-          <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
-            <span>{t("apiTokens.name")}</span>
-            <span>{t("projectMembers.role")}</span>
-            <span>{t("apiTokens.column.expiry")}</span>
-          </ColumnNames>
-          <FoldedRows items={tokens} limit={SHOWN} keyOf={({ token }) => token.name}>
-            {({ token, role }) => (
-              <TokenRow
-                token={token}
-                rights={[t(`roles.${role}`)]}
-                manage={manage}
-                onOpen={() => onOpen({ kind: "token", token })}
-              />
-            )}
-          </FoldedRows>
-        </>
-      )}
+      <Card>
+        {unread ? (
+          <CardBody>
+            <UnreadList error={unread} />
+          </CardBody>
+        ) : (
+          <>
+            <div
+              className={tableHeaderVariants({
+                className:
+                  "hidden min-h-10 items-center gap-x-4 px-5 type-meta text-secondary md:grid md:grid-cols-person",
+              })}
+            >
+              <span>{t("apiTokens.name")}</span>
+              <span>{t("projectMembers.role")}</span>
+              <span>{t("apiTokens.column.expiry")}</span>
+            </div>
+            <FoldedRows items={tokens} limit={SHOWN} keyOf={({ token }) => token.name}>
+              {({ token, role }) => (
+                <li>
+                  <TokenRow
+                    token={token}
+                    rights={[t(`roles.${role}`)]}
+                    manage={manage}
+                    onOpen={() => onOpen({ kind: "token", token })}
+                  />
+                </li>
+              )}
+            </FoldedRows>
+          </>
+        )}
+      </Card>
     </Section>
   )
 }

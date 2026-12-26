@@ -3,7 +3,7 @@ import { expect, test } from "../fixtures"
 
 test("a namespace that is not a project opens, and says how to add it", async ({ page }) => {
   await page.goto("/projects")
-  const others = page.getByRole("list", { name: "Other services in the cluster" })
+  const others = page.getByRole("table", { name: "Other services in the cluster" })
   await others.getByRole("link", { name: "intranet" }).click()
   const main = page.getByRole("main")
   const sections = page.getByRole("navigation", { name: "Project sections" })
@@ -53,7 +53,7 @@ test("a system namespace opens, and cannot be added", async ({ page }) => {
   await page.goto("/projects")
   await page.getByRole("switch", { name: "Show system components" }).click()
   await page
-    .getByRole("list", { name: "Other services in the cluster" })
+    .getByRole("table", { name: "Other services in the cluster" })
     .getByRole("link", { name: "kube-system" })
     .click()
   await expect(page.getByRole("main")).toContainText("System components")
@@ -66,7 +66,7 @@ test("a system namespace opens, and cannot be added", async ({ page }) => {
 
 test("Zeabur's own namespaces and its components are system components", async ({ page }) => {
   await page.goto("/projects")
-  const others = page.getByRole("list", { name: "Other services in the cluster" })
+  const others = page.getByRole("table", { name: "Other services in the cluster" })
   await expect(others.getByRole("link", { name: "intranet" })).toBeVisible()
   for (const name of ["zeabur-s3-destinations", "observability"])
     await expect(others.getByRole("link", { name })).toHaveCount(0)

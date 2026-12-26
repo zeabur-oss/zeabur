@@ -56,7 +56,7 @@ export function OwnedChoice({
   return (
     <fieldset className="mt-4 flex flex-col gap-2" disabled={disabled}>
       <legend className="type-label">{t(service ? "plan.ownedChoice" : "plan.namedDisks")}</legend>
-      <p className="type-meta text-muted-foreground">
+      <p className="type-meta text-secondary">
         {t(service ? "plan.ownedChoiceHint" : "plan.namedDisksHint")}
       </p>
       <ul className="flex flex-col gap-1.5">
@@ -71,14 +71,12 @@ export function OwnedChoice({
                 onCheckedChange={(on) => onChoose(toggled(offered, object, on === true))}
               />
               <Label htmlFor={id} className="min-w-0 flex-1">
-                <span className="text-muted-foreground">{kindName(t, object.kind)}</span>{" "}
+                <span className="text-secondary">{kindName(t, object.kind)}</span>{" "}
                 <span className="font-mono break-all" translate="no">
                   {object.name}
                 </span>
                 {object.kind === "PersistentVolumeClaim" ? (
-                  <span className="type-meta text-muted-foreground">
-                    {t("plan.ownedChoiceData")}
-                  </span>
+                  <span className="type-meta text-secondary">{t("plan.ownedChoiceData")}</span>
                 ) : null}
               </Label>
             </li>

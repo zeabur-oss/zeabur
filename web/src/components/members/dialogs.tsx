@@ -40,15 +40,13 @@ export function ConfirmDialog({
   return (
     <Frame
       title={title}
-      wide={consequence !== undefined}
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
           <Button
-            size="sm"
             variant={consequence !== undefined ? "destructive" : "default"}
             loading={mutation.isPending}
             onClick={() => mutation.mutate()}
@@ -60,7 +58,7 @@ export function ConfirmDialog({
     >
       {consequence ? <Consequence>{consequence}</Consequence> : null}
       {lines.map((line) => (
-        <p key={line} className={consequence ? "text-muted-foreground" : undefined}>
+        <p key={line} className={consequence ? "text-secondary" : undefined}>
           {line}
         </p>
       ))}

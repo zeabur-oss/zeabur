@@ -11,6 +11,7 @@ import { isUnread, toProblem, type Schemas } from "@/api/client"
 import { capabilitiesQuery, refresh, requestLogQuery } from "@/api/queries"
 import { Segmented } from "@/components/bits"
 import { EmptyPage, NothingFound } from "@/components/empty-page"
+import { FilterField } from "@/components/filter-field"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { useI18n, useT } from "@/i18n"
@@ -33,10 +34,12 @@ import { ranges, type Range } from "@/model/usage"
 import { ComponentAction } from "@/routes/service/component-action"
 import { useDuration, useRequestTimes } from "@/routes/service/request-format"
 import { RequestHead, RequestRow } from "@/routes/service/request-row"
+
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Input } from "@zeabur-oss/design-system/components/input"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
+import { Table } from "@zeabur-oss/design-system/components/table"
 
 type Change = (change: RequestSearch) => void
 
@@ -92,8 +95,13 @@ export function RequestLog({
   const why = whyNoRequests(search, service, capabilities)
   const unrecorded = isUnrecorded(log.data, why)
   return (
-    <div className="flex min-h-105 flex-1 flex-col overflow-hidden rounded-xl border border-v2-border bg-card">
-      <div className="flex flex-wrap items-center gap-2 border-b border-main p-3">
+    <Card
+      className="flex min-h-105 flex-1 flex-col"
+      footer={
+        unread ? undefined : <Footer log={log.data} busy={log.isFetching} onRefresh={newest} />
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2 p-3">
         {picker}
         {unread || unrecorded ? null : <Filters search={search} onSearch={onSearch} />}
       </div>
@@ -118,10 +126,9 @@ export function RequestLog({
             stale={log.isPlaceholderData}
             onMore={more}
           />
-          <Footer log={log.data} busy={log.isFetching} onRefresh={newest} />
         </>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -152,7 +159,6 @@ function TimePicker({ search, onSearch }: { search: RequestSearch; onSearch: Cha
   }
   return (
     <Select
-      size="sm"
       aria-label={t("requests.time")}
       value={from && to ? "point" : range}
       onValueChange={(value) => {
@@ -168,7 +174,6 @@ function DurationPicker({ search, onSearch }: { search: RequestSearch; onSearch:
   const duration = useDuration()
   return (
     <Select
-      size="sm"
       aria-label={t("usage.latency")}
       value={String(search.slowerThan ?? "any")}
       onValueChange={(value) =>
@@ -214,14 +219,12 @@ function SearchText({
     return () => window.clearTimeout(timer)
   })
   return (
-    <Input
-      type="search"
-      size="sm"
+    <FilterField
+      wide
       value={text}
       maxLength={170}
-      onChange={(event) => setTyped({ ...typed, text: event.target.value })}
-      aria-label={t("requests.search")}
-      placeholder={t("requests.search")}
+      onChange={(text) => setTyped({ ...typed, text })}
+      label={t("requests.search")}
       className="min-w-36 flex-1"
     />
   )
@@ -258,7 +261,7 @@ function StatusBar({
       </span>
     )
   return (
-    <div className="flex shrink-0 overflow-x-auto border-b border-main px-3 py-2">
+    <div className="flex shrink-0 overflow-x-auto px-3 py-2">
       <Segmented
         label={t("requests.status")}
         value={search.status ?? "all"}
@@ -334,24 +337,26 @@ function Listed({
     <div
       aria-busy={stale}
       className={cn(
-        "min-h-0 flex-1 basis-0 overflow-y-auto max-lg:basis-auto",
+        "flex min-h-0 flex-1 basis-0 flex-col max-lg:basis-auto",
         stale && "opacity-60",
       )}
     >
-      <RequestHead dated={dated} />
-      <ul aria-label={t("usage.requests")} className="divide-y divide-main">
-        {requests.map((request) => (
-          <RequestRow
-            key={`${request.startedAt} ${request.clientAddress} ${request.method} ${request.host}${request.path}`}
-            request={request}
-            dated={dated}
-          />
-        ))}
-      </ul>
+      <div role="list" aria-label={t("usage.requests")} className="flex min-h-0 flex-1 flex-col">
+        <Table role="presentation" scrollClassName="min-h-0" className="table-fixed max-sm:block">
+          <RequestHead dated={dated} />
+          {requests.map((request) => (
+            <RequestRow
+              key={`${request.startedAt} ${request.clientAddress} ${request.method} ${request.host}${request.path}`}
+              request={request}
+              dated={dated}
+            />
+          ))}
+        </Table>
+      </div>
       {log.truncated ? (
-        <div className="flex justify-center border-t border-main p-3 text-sm text-secondary">
+        <div className="flex justify-center border-t border-rule p-3 text-sm text-secondary">
           {log.limit < MOST ? (
-            <Button variant="outline" size="sm" onClick={() => onMore(log)} disabled={stale}>
+            <Button variant="secondary" onClick={() => onMore(log)} disabled={stale}>
               {t("requests.earlier")}
             </Button>
           ) : (
@@ -375,12 +380,12 @@ function Footer({
   const t = useT()
   const count = listItems(log?.requests)?.length
   return (
-    <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-x-3 border-t border-main px-3 py-1 text-xs text-secondary tabular-nums">
+    <div className="flex w-full flex-wrap items-center gap-x-3 text-xs text-secondary tabular-nums">
       {count === undefined ? null : (
         <span>{t(log?.truncated ? "requests.latest" : "requests.count", count)}</span>
       )}
       <span>{t("requests.onlyDomains")}</span>
-      <Button variant="ghost" size="xs" className="ml-auto" onClick={onRefresh} disabled={busy}>
+      <Button variant="ghost" className="ml-auto" onClick={onRefresh} disabled={busy}>
         <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
         {t("logs.refresh")}
       </Button>
@@ -425,7 +430,7 @@ function NoRequests({
         >
           <Link
             {...serviceLink(project, service, { tab: "networking" })}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            className={buttonVariants({ variant: "secondary" })}
           >
             {t("usage.setDomain")}
           </Link>
@@ -494,7 +499,7 @@ function Unread({
           what={t("requests.whatRead")}
           missing={[`get ${resourceOf(error)}`]}
         >
-          <p className="type-meta text-muted-foreground">
+          <p className="type-meta text-secondary">
             {t(log.source.via === "zeabur-proxy" ? "logs.historyRoles" : "logs.historyProxyHint")}
           </p>
         </Refused>
@@ -511,7 +516,7 @@ function Unread({
         </span>
       }
     >
-      <Button variant="outline" size="sm" onClick={onRetry}>
+      <Button variant="secondary" onClick={onRetry}>
         {t("logs.refresh")}
       </Button>
     </EmptyPage>

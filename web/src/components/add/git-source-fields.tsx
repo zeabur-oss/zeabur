@@ -107,7 +107,6 @@ export function RepositoryFields({ git, shown }: { git: GitSourceState; shown: S
           errors={shown(problems.branch, () => t("add.problem.branch"))}
         >
           <Input
-            size="sm"
             mono
             value={form.branch}
             placeholder={git.readByApp?.defaultBranch ?? t("add.branchDefault")}
@@ -244,7 +243,6 @@ function TokenFields({
     <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
       <FormField label={t("add.registryUser")}>
         <Input
-          size="sm"
           value={username}
           autoComplete="off"
           onChange={(event) => onUsername(event.target.value)}
@@ -252,7 +250,6 @@ function TokenFields({
       </FormField>
       <FormField label={t("add.token")} hint={hint} errors={errors}>
         <Input
-          size="sm"
           type="password"
           value={token}
           autoComplete="new-password"
@@ -302,7 +299,7 @@ function DeployKeyFields({
     onSuccess: ({ hostKeys }, lines) => onChecked({ host, knownHosts: lines, hostKeys }),
   })
   if (repo.pinnedHostKeys)
-    return <p className="pt-2 type-meta text-muted-foreground">{t("add.deployKeyLater")}</p>
+    return <p className="pt-2 type-meta text-secondary">{t("add.deployKeyLater")}</p>
   return (
     <div className="flex flex-col gap-2 pt-2">
       <div className="flex flex-col gap-1.5">
@@ -316,8 +313,7 @@ function DeployKeyFields({
         ) : (
           <Button
             type="button"
-            variant="outline"
-            size="sm"
+            variant="secondary"
             className="self-start"
             disabled={check.isPending || knownHosts.trim() === ""}
             onClick={() => check.mutate(knownHosts)}
@@ -329,7 +325,7 @@ function DeployKeyFields({
           <p className="text-xs leading-4 text-destructive">{t("add.problem.deployKey")}</p>
         ) : null}
       </div>
-      <p className="type-meta text-muted-foreground">{t("add.deployKeyLater")}</p>
+      <p className="type-meta text-secondary">{t("add.deployKeyLater")}</p>
       {check.isError ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{toProblem(check.error).detail}</AlertDescription>
@@ -381,7 +377,7 @@ function HostKeys({ hostKeys }: { hostKeys: CheckedHost["hostKeys"] }) {
           </li>
         ))}
       </ul>
-      <p className="type-meta text-muted-foreground">{t("add.hostKeysCheck")}</p>
+      <p className="type-meta text-secondary">{t("add.hostKeysCheck")}</p>
     </div>
   )
 }
@@ -414,14 +410,14 @@ export function AddDeployKey({
       ) : (
         <LoadingRows label={t("add.deployKeyPublic")} rows={1} />
       )}
-      <p className="flex flex-wrap items-baseline gap-x-2 type-meta text-muted-foreground">
+      <p className="flex flex-wrap items-baseline gap-x-2 type-meta text-secondary">
         {t("add.deployKeyAdd")}
         {page ? (
           <a
             href={page}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-1 text-foreground hover:underline"
+            className="inline-flex items-center gap-1 text-main hover:underline"
           >
             {t("add.deployKeyOpen", host === "github.com" ? "GitHub" : "GitLab")}
             <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />

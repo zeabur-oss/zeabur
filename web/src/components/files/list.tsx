@@ -106,7 +106,7 @@ function useRow(props: RowsProps, entry: Listed, index: number) {
         ? "bg-(--brand-soft) ring-1 ring-(--violet-accent) ring-inset"
         : chosen
           ? "bg-(--brand-soft)"
-          : "hover:bg-v2-surface-hover",
+          : "hover:bg-hover",
       props.cut.includes(idOf(entry)) && "opacity-50",
     ),
     handlers: {
@@ -183,7 +183,6 @@ function NameBox({
         onFocus={(event) =>
           event.currentTarget.setSelectionRange(0, stemOf(entry.name, entry.folder).length)
         }
-        size="sm"
         mono
         aria-label={t("files.newName")}
         aria-invalid={wrong ? true : undefined}
@@ -201,7 +200,7 @@ function NameBox({
           if (event.key === "Enter") void finish(text)
           if (event.key === "Escape") void finish(undefined)
         }}
-        className="h-7 w-full max-w-72"
+        className="w-full max-w-72"
       />
       {wrong ? (
         <span role="alert" className="text-xs text-fail-strong">
@@ -217,8 +216,8 @@ function MoreButton({ props, entry }: { props: RowsProps; entry: Listed }) {
   return (
     <span className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
       <Button
-        variant="muted"
-        size="icon-xs"
+        variant="ghost"
+        icon
         tabIndex={-1}
         aria-haspopup="menu"
         aria-label={t("files.actionsFor", entry.name)}
@@ -259,7 +258,10 @@ function Head({
       <button
         type="button"
         onClick={() => onOrder({ by, down: on && !order.down })}
-        className={cn("inline-flex h-8 items-center gap-1 hover:text-main", on && "text-main")}
+        className={cn(
+          "inline-flex h-control items-center gap-1 hover:text-main",
+          on && "text-main",
+        )}
       >
         {children}
         {on ? <Caret aria-hidden="true" className="size-3" /> : null}
@@ -268,7 +270,7 @@ function Head({
   )
 }
 
-function ListRow({ props, entry, index }: { props: RowsProps; entry: Listed; index: number }) {
+function FileRow({ props, entry, index }: { props: RowsProps; entry: Listed; index: number }) {
   const t = useT()
   const { locale } = useI18n()
   const size = useSize()
@@ -308,7 +310,7 @@ function ListRow({ props, entry, index }: { props: RowsProps; entry: Listed; ind
       >
         {entry.size === undefined ? null : size(entry.size)}
       </span>
-      <span role="gridcell" className="-mr-1 w-7 shrink-0">
+      <span role="gridcell" className="-mr-1 w-control shrink-0">
         <MoreButton props={props} entry={entry} />
       </span>
     </div>
@@ -367,7 +369,7 @@ export function Rows({
     <>
       <div
         role="row"
-        className="sticky top-0 z-1 flex items-center gap-4 border-b border-main bg-card px-4 text-xs text-secondary"
+        className="sticky top-0 z-1 flex items-center gap-4 border-b border-rule bg-card px-4 text-xs text-secondary"
       >
         <Head by="name" order={order} onOrder={onOrder} className="min-w-0 flex-1">
           {t("files.name")}
@@ -383,13 +385,13 @@ export function Rows({
         <Head by="size" order={order} onOrder={onOrder} className="w-16 shrink-0 text-right">
           {t("files.size")}
         </Head>
-        <span role="columnheader" className="-mr-1 w-7 shrink-0">
+        <span role="columnheader" className="-mr-1 w-control shrink-0">
           <span className="sr-only">{t("files.actions")}</span>
         </span>
       </div>
       <div role="rowgroup" className="flex flex-col p-1.5">
         {props.rows.map((entry, index) => (
-          <ListRow key={idOf(entry)} props={props} entry={entry} index={index} />
+          <FileRow key={idOf(entry)} props={props} entry={entry} index={index} />
         ))}
       </div>
     </>

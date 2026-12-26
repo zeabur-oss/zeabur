@@ -19,7 +19,6 @@ export function ContainerField({
   return (
     <FormField label={label ?? t("tasks.container")}>
       <Select
-        size="sm"
         translate="no"
         value={value}
         onValueChange={onChange}

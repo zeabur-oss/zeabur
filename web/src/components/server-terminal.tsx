@@ -14,7 +14,7 @@ export function ServerTerminal({
 }: {
   server: string
   compact?: boolean
-  variant: "ghost" | "outline"
+  variant: "ghost" | "secondary"
 }) {
   const t = useT()
   const open = useOpenTerminal()
@@ -24,7 +24,7 @@ export function ServerTerminal({
     <Tooltip content={t("nodeShell.action")}>
       <Button
         variant={variant}
-        size={compact ? "icon-sm" : "sm"}
+        icon={compact}
         aria-label={t("nodeShell.actionOn", server)}
         loading={opening}
         onClick={() => open.server(server)}

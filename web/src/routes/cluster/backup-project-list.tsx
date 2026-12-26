@@ -1,11 +1,13 @@
 // Every project, deleted ones too: the newest time it can be restored to, the data no backup
 // holds, and Restore. A table, and on a narrow screen rows with the same facts.
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import FolderIcon from "~icons/ph/folder-simple"
 
-import { GateTip, type Gate } from "@/components/gate"
-import { ListRow } from "@/components/list-row"
+import type { Gate } from "@/components/gate"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
@@ -14,17 +16,14 @@ import type { Health } from "@/model/service"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableHeader,
   TableRow,
 } from "@zeabur-oss/design-system/components/table"
-import { toneDot } from "@zeabur-oss/design-system/variants/tone"
 
 interface Props {
   rows: ProjectRow[]
@@ -73,15 +72,14 @@ function Name({ row, icon }: { row: ProjectRow; icon?: boolean }) {
           <span className="min-w-0 truncate" translate="no">
             {row.project}
           </span>
-          <Badge size="sm" variant="idle">
-            {t("clusterBackups.table.deleted")}
-          </Badge>
+          <Badge variant="idle">{t("clusterBackups.table.deleted")}</Badge>
         </>
       ) : (
         <Link
           to="/projects/$project"
           params={{ project: row.project }}
-          className="min-w-0 truncate hover:underline"
+          data-slot={icon ? undefined : "row-link"}
+          className={icon ? "min-w-0 truncate hover:underline" : listRowLinkVariants()}
           translate="no"
         >
           {row.project}
@@ -97,18 +95,16 @@ function Restore({
   onRestore,
 }: Pick<Props, "gate" | "onRestore"> & { row: ProjectRow }) {
   const t = useT()
-  if (row.points.length === 0) return null
+  if (!gate.open || row.points.length === 0) return null
   return (
-    <GateTip gate={gate}>
-      <Button
-        variant="ghost"
-        size="sm"
-        aria-label={t("restore.title", row.project)}
-        onClick={() => onRestore(row)}
-      >
-        {t("restore.action")}
-      </Button>
-    </GateTip>
+    <Button
+      variant="ghost"
+      className="-me-3"
+      aria-label={t("restore.title", row.project)}
+      onClick={() => onRestore(row)}
+    >
+      {t("restore.action")}
+    </Button>
   )
 }
 
@@ -122,14 +118,13 @@ export function ProjectList({
   const t = useT()
   const words = useWords(stopped)
   return (
-    <section aria-label={t("clusterBackups.table.title")} className="flex flex-col gap-3">
-      <SectionHeader title={t("clusterBackups.table.title")} />
+    <Section title={t("clusterBackups.table.title")}>
       {rows.length === 0 ? (
         <p className="type-meta text-secondary">{t("clusterBackups.table.empty")}</p>
       ) : (
         <>
-          <TableContainer className="max-lg:hidden">
-            <Table variant="ruled">
+          <Card className="max-lg:hidden">
+            <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>{t("clusterBackups.table.name")}</TableHead>
@@ -165,16 +160,16 @@ export function ProjectList({
                 ))}
               </TableBody>
             </Table>
-          </TableContainer>
-          <Card variant="list" className="lg:hidden">
-            <ul className="flex flex-col divide-y divide-main">
+          </Card>
+          <Card className="lg:hidden">
+            <ul>
               {rows.map((row) => (
                 <ListRow
                   key={row.project}
-                  tone={health(row, stopped) as keyof typeof toneDot}
+                  leading={<StatusDot health={health(row, stopped)} />}
                   title={<Name row={row} />}
-                  sub={
-                    <span className="flex flex-col">
+                  description={
+                    <span className="flex flex-col gap-0.5">
                       <span>
                         {row.restorableTo
                           ? t("clusterBackups.table.canRestoreTo", words.at(row))
@@ -183,18 +178,20 @@ export function ProjectList({
                       {row.missing.length > 0 ? (
                         <span>{t("clusterBackups.table.without", words.missing(row) ?? "")}</span>
                       ) : null}
+                      {row.unread && (row.restorableTo || row.points.length > 0) ? (
+                        <span>{t("clusterBackups.table.coverageUnknown")}</span>
+                      ) : null}
                       <span className="text-warn-strong">{words.failing(row)}</span>
                     </span>
                   }
-                >
-                  <Restore row={row} gate={gate} onRestore={onRestore} />
-                </ListRow>
+                  actions={<Restore row={row} gate={gate} onRestore={onRestore} />}
+                />
               ))}
             </ul>
           </Card>
         </>
       )}
       {children}
-    </section>
+    </Section>
   )
 }

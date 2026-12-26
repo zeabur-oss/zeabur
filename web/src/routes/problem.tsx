@@ -2,6 +2,7 @@
 // dereferenced, it SHOULD provide human-readable documentation for the problem type"). One short
 // page per kind, in the reader's language: the rule behind it, what to do, and where Kubernetes
 // documents the rule. A problem's raw layer links here.
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { getRouteApi } from "@tanstack/react-router"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
@@ -68,23 +69,20 @@ export function ProblemPage() {
   return (
     <article className="flex max-w-2xl flex-col gap-6 px-4 py-6 pb-16 md:px-8">
       <header className="flex flex-col gap-1">
-        <span className="type-meta text-muted-foreground">{t("problemPage.label")}</span>
+        <span className="type-meta text-secondary">{t("problemPage.label")}</span>
         <h1 className="type-title">{t(`problem.title.${kind}`)}</h1>
-        <code className="type-meta text-muted-foreground" translate="no">
+        <code className="type-meta text-secondary" translate="no">
           /problems/{kind}
         </code>
       </header>
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium">{t("problemPage.rule")}</h2>
+      <Section level={2} title={t("problemPage.rule")}>
         <p className="text-sm leading-relaxed">{t(`problemPage.rule.${kind}`)}</p>
-      </section>
-      <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-medium">{t("problem.whatToDo")}</h2>
+      </Section>
+      <Section level={2} title={t("problem.whatToDo")}>
         <p className="text-sm leading-relaxed">{t(`problem.fix.${kind}`)}</p>
-      </section>
+      </Section>
       {links.length > 0 ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-medium">{t("problemPage.kubernetes")}</h2>
+        <Section level={2} title={t("problemPage.kubernetes")}>
           <ul className="flex flex-col gap-1 text-sm">
             {links.map((link) => (
               <li key={link.href}>
@@ -101,7 +99,7 @@ export function ProblemPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       ) : null}
     </article>
   )

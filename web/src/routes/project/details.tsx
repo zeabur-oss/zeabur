@@ -1,3 +1,4 @@
+import { IconBox } from "@zeabur-oss/design-system/components/icon-box"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
@@ -10,7 +11,7 @@ import { projectGlyphs } from "@/components/project-icon"
 import { useT } from "@/i18n"
 import { projectIcons, type ProjectIconName } from "@/model/project"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
+import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
@@ -30,25 +31,28 @@ export function ProjectDetails({
   const [open, setOpen] = useState(false)
   const Icon = projectGlyphs[namespace.icon ?? "folder"]
   return (
-    <Card variant="list">
-      <div className="flex items-center gap-4 p-4">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-main">
-          <Icon aria-hidden="true" className="size-5 text-secondary" />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-base font-semibold wrap-anywhere text-main">
-            {namespace.displayName || namespace.name}
-          </span>
-          <span className="text-xs wrap-anywhere text-secondary">
-            {namespace.description || t("projectSettings.noDescription")}
-          </span>
-        </div>
+    <Card>
+      <CardRow
+        label={
+          <div className="flex items-center gap-3">
+            <IconBox>
+              <Icon />
+            </IconBox>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span>{namespace.displayName || namespace.name}</span>
+              <span className="font-normal text-secondary">
+                {namespace.description || t("projectSettings.noDescription")}
+              </span>
+            </span>
+          </div>
+        }
+      >
         {readOnly ? null : (
-          <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+          <Button variant="secondary" onClick={() => setOpen(true)}>
             {t("projectSettings.edit")}
           </Button>
         )}
-      </div>
+      </CardRow>
       {open ? <DetailsDrawer namespace={namespace} onClose={() => setOpen(false)} /> : null}
     </Card>
   )
@@ -133,8 +137,6 @@ function DetailsDrawer({
             aria-label={t("projectSettings.icon")}
             value={[icon]}
             onValueChange={(next) => setIcon(projectIcons.find((id) => id === next[0]) ?? icon)}
-            variant="outline"
-            className="flex-wrap"
           >
             {projectIcons.map((id) => {
               const Glyph = projectGlyphs[id]
@@ -144,7 +146,6 @@ function DetailsDrawer({
                   value={id}
                   aria-label={t(`icon.${id}`)}
                   title={t(`icon.${id}`)}
-                  variant="outline"
                 >
                   <Glyph aria-hidden="true" />
                 </ToggleGroupItem>

@@ -1,3 +1,6 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 
@@ -7,7 +10,7 @@ import { projectsQuery } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
 import { useProjectMention } from "@/components/members/member-plan"
 import { Problem } from "@/components/problem"
-import { Sheet } from "@/components/section"
+
 import { useT } from "@/i18n"
 import {
   accessGains,
@@ -51,7 +54,7 @@ function ProjectLabel({ name, title }: { name: string; title: string }) {
       <span className="truncate" translate="no">
         {title}
       </span>
-      <span className="truncate font-mono type-meta text-muted-foreground" translate="no">
+      <span className="truncate font-mono type-meta text-secondary" translate="no">
         {name}
       </span>
     </span>
@@ -182,7 +185,7 @@ export function ProjectPicker({
   const [query, setQuery] = useState("")
   const [first] = useState(() => new Set(chosen.keys()))
   const [others, setOthers] = useState(false)
-  if (projects.isPending) return <Skeleton variant="card" className="h-24" />
+  if (projects.isPending) return <Skeleton className="h-24" />
   if (isUnread(projects)) return <Problem error={projects.error} />
   const names = grantableProjects(projects.data.items, held, others)
   const title = (name: string) =>
@@ -199,14 +202,13 @@ export function ProjectPicker({
   }
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <dl className="flex flex-col gap-1 type-meta">
+      <Facts>
         {roles.map(({ value, label, hint }) => (
-          <div key={value} className="flex gap-3">
-            <dt className="shrink-0 font-medium text-main">{label}</dt>
-            <dd className="min-w-0 text-secondary">{hint}</dd>
-          </div>
+          <Fact key={value} label={label}>
+            {hint}
+          </Fact>
         ))}
-      </dl>
+      </Facts>
       {names.length === 0 ? (
         <p className="text-secondary">{t("roles.noProjects")}</p>
       ) : (
@@ -214,30 +216,29 @@ export function ProjectPicker({
           {pickerHasFilter(names.length) ? (
             <FilterField value={query} onChange={setQuery} label={t("roles.filter")} wide />
           ) : null}
-          <ul
-            aria-label={t("roles.projects")}
-            className="max-h-96 divide-y divide-v2-border overflow-y-auto rounded-xl border border-v2-border bg-card"
-          >
-            {shown.length === 0 ? (
-              <li className="px-4 py-3 text-secondary">{t("roles.noMatch")}</li>
-            ) : (
-              shown.map((name) => (
-                <li key={name} className="flex min-h-11 min-w-0 items-center gap-3 px-4 py-1.5">
-                  <span className="flex min-w-0 flex-1">
-                    <ProjectLabel name={name} title={title(name)} />
-                  </span>
-                  <Select
-                    size="sm"
-                    className="w-28 shrink-0"
-                    items={[{ value: NO_ACCESS, label: t("roles.noAccess") }, ...roles]}
-                    value={chosen.get(name) ?? NO_ACCESS}
-                    onValueChange={(role) => pick(name, role)}
-                    aria-label={t("roles.roleIn", title(name))}
+          <Card>
+            <ul aria-label={t("roles.projects")} className="max-h-96 overflow-y-auto">
+              {shown.length === 0 ? (
+                <li className="px-4 py-3 text-secondary">{t("roles.noMatch")}</li>
+              ) : (
+                shown.map((name) => (
+                  <ListRow
+                    key={name}
+                    title={<ProjectLabel name={name} title={title(name)} />}
+                    actions={
+                      <Select
+                        className="w-28 shrink-0"
+                        items={[{ value: NO_ACCESS, label: t("roles.noAccess") }, ...roles]}
+                        value={chosen.get(name) ?? NO_ACCESS}
+                        onValueChange={(role) => pick(name, role)}
+                        aria-label={t("roles.roleIn", title(name))}
+                      />
+                    }
                   />
-                </li>
-              ))
-            )}
-          </ul>
+                ))
+              )}
+            </ul>
+          </Card>
           {chosen.size === 0 ? <p className="type-meta text-secondary">{none}</p> : null}
         </>
       )}
@@ -255,7 +256,7 @@ function ShowOthers({ hidden, onShow }: { hidden: number; onShow: () => void }) 
   const t = useT()
   if (hidden === 0) return null
   return (
-    <Button variant="link" size="xs" className="self-start" onClick={onShow}>
+    <Button variant="ghost" className="-ms-3 self-start" onClick={onShow}>
       {t("roles.showOthers", hidden)}
     </Button>
   )
@@ -339,17 +340,16 @@ export function ProjectRoles({ projects }: { projects: readonly ProjectGrant[] }
   const t = useT()
   const title = useProjectTitle()
   return (
-    <Sheet>
-      <ul className="divide-y divide-v2-border">
+    <Card>
+      <ul className="divide-y divide-rule">
         {projects.map(({ project, role }) => (
-          <li key={project} className="flex min-h-11 items-center gap-3 px-4 py-1.5">
-            <span className="flex min-w-0 flex-1">
-              <ProjectLabel name={project} title={title(project)} />
-            </span>
-            <span className="text-secondary">{t(`roles.${role}`)}</span>
-          </li>
+          <ListRow
+            key={project}
+            title={<ProjectLabel name={project} title={title(project)} />}
+            actions={<span className="text-secondary">{t(`roles.${role}`)}</span>}
+          />
         ))}
       </ul>
-    </Sheet>
+    </Card>
   )
 }

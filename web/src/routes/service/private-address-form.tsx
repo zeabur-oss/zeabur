@@ -37,7 +37,7 @@ export function PrivateAddressForm(props: PrivateAddressProps) {
   const exposure = exposureOf(props.service)
   if (exposure.can) return <PrivateAddressFields {...props} />
   return exposure.why === "expressions" ? (
-    <p className="mt-2 type-meta text-muted-foreground">{t("net.privateExpressions")}</p>
+    <p className="mt-2 type-meta text-secondary">{t("net.privateExpressions")}</p>
   ) : null
 }
 
@@ -88,17 +88,12 @@ function ImagePortOffer({
   if (ports.length === 0) return null
   return (
     <div className="mt-3 flex w-full flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span className="type-meta text-muted-foreground">
+      <span className="type-meta text-secondary">
         {t("net.imageDeclares", ports.length, t("common.list", ports.map(String)))}
       </span>
       {ports.map((p) => (
         <Managed key={p} tool={managed} gate={gate}>
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={managed !== undefined}
-            onClick={() => onPick(p)}
-          >
+          <Button variant="secondary" disabled={managed !== undefined} onClick={() => onPick(p)}>
             {t("net.addImagePort", p)}
           </Button>
         </Managed>
@@ -151,7 +146,6 @@ function PrivateAddressFields({
         <div className="flex flex-wrap items-end gap-2">
           <FormField label={t("net.privatePort")} className="w-28">
             <TrimmedInput
-              size="sm"
               mono
               inputMode="numeric"
               placeholder="8080"
@@ -160,12 +154,12 @@ function PrivateAddressFields({
             />
           </FormField>
           <Managed tool={managed} gate={gate}>
-            <Button type="submit" size="xs" disabled={!valid || managed !== undefined}>
+            <Button type="submit" disabled={!valid || managed !== undefined}>
               {t("net.addPrivate")}
             </Button>
           </Managed>
         </div>
-        <p className="type-meta text-muted-foreground">{t("net.privatePortHint")}</p>
+        <p className="type-meta text-secondary">{t("net.privatePortHint")}</p>
         {failure ? <Problem error={failure} /> : null}
         {offerDomain ? <DomainOffer checked={domain} onChange={setDomain} /> : null}
       </form>

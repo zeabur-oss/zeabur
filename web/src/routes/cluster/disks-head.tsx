@@ -1,12 +1,13 @@
 // What stands over the disks of the cluster: the servers that run out of space, as the server
 // diagnoses them, and the room of each server.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
 import { useQuery } from "@tanstack/react-query"
 
 import { isUnread, type Schemas } from "@/api/client"
 import { nodesQuery } from "@/api/queries"
-import { GroupRow } from "@/components/group"
 import { Problem } from "@/components/problem"
-import { FoldedRows, Section } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { useSentence, useT, type Sentence } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -57,20 +58,22 @@ export function DiskWarnings({
   const found = groups.flatMap((group) => diskWarning(group) ?? [])
   if (found.length === 0) return null
   return (
-    <Card variant="list">
+    <Card>
       {found.map(({ key, health, server, cause, why }) => (
-        <GroupRow
+        <ListRow
+          as="div"
           key={key}
-          lead={<StatusDot health={health} className="shrink-0" />}
+          leading={<StatusDot health={health} className="shrink-0" />}
           title={write(cause)}
-          sub={write(why)}
-        >
-          {choose && server !== undefined ? (
-            <Button variant="outline" size="sm" onClick={() => choose(server)}>
-              {t("disk.cluster.view", server)}
-            </Button>
-          ) : null}
-        </GroupRow>
+          description={write(why)}
+          actions={
+            choose && server !== undefined ? (
+              <Button variant="secondary" onClick={() => choose(server)}>
+                {t("disk.cluster.view", server)}
+              </Button>
+            ) : null
+          }
+        />
       ))}
     </Card>
   )
@@ -105,27 +108,30 @@ export function ServerRooms({ servers }: { servers: ServerDisk[] }) {
   if (servers.length === 0) return null
   return (
     <Section id="disk-servers" title={t("cluster.nodes")}>
-      <FoldedRows items={servers} limit={SHOWN} keyOf={(server) => server.name}>
-        {({ name, disk, health }) => (
-          <GroupRow
-            lead={<StatusDot health={health} className="shrink-0" />}
-            title={<span translate="no">{name}</span>}
-            sub={
-              disk
-                ? t(
-                    "disk.cluster.use",
-                    memory(disk.capacityBytes - disk.availableBytes),
-                    memory(disk.capacityBytes),
-                  )
-                : undefined
-            }
-          >
-            <span className="type-body text-secondary tabular-nums">
-              {disk ? t("disk.cluster.left", memory(disk.availableBytes)) : "—"}
-            </span>
-          </GroupRow>
-        )}
-      </FoldedRows>
+      <Card>
+        <FoldedRows items={servers} limit={SHOWN} keyOf={(server) => server.name}>
+          {({ name, disk, health }) => (
+            <ListRow
+              leading={<StatusDot health={health} className="shrink-0" />}
+              title={<span translate="no">{name}</span>}
+              description={
+                disk
+                  ? t(
+                      "disk.cluster.use",
+                      memory(disk.capacityBytes - disk.availableBytes),
+                      memory(disk.capacityBytes),
+                    )
+                  : undefined
+              }
+              actions={
+                <span className="type-body text-secondary tabular-nums">
+                  {disk ? t("disk.cluster.left", memory(disk.availableBytes)) : "—"}
+                </span>
+              }
+            />
+          )}
+        </FoldedRows>
+      </Card>
     </Section>
   )
 }

@@ -11,12 +11,7 @@ import { Ago } from "@/components/bits"
 import { useI18n, useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
 import { problemText } from "@/model/problem"
-import {
-  Alert,
-  AlertAction,
-  AlertDescription,
-  AlertTitle,
-} from "@zeabur-oss/design-system/components/alert"
+import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 const RETRY = 15_000
@@ -89,7 +84,17 @@ export function UnreachableBanner() {
   const text = problemText(t, locale, problem)
   const cause = text.why ?? problem.detail
   return (
-    <Alert variant="problem" role="alert">
+    <Alert
+      variant="destructive"
+      role="alert"
+      action={
+        <>
+          <Button variant="secondary" onClick={state.retry} disabled={state.retrying}>
+            {t("common.retry")}
+          </Button>
+        </>
+      }
+    >
       <PlugsIcon aria-hidden="true" />
       <AlertTitle>
         {local
@@ -116,11 +121,6 @@ export function UnreachableBanner() {
           {local ? text.fix : t("problem.fix.unavailable")}
         </p>
       </AlertDescription>
-      <AlertAction>
-        <Button variant="outline" size="sm" onClick={state.retry} disabled={state.retrying}>
-          {t("common.retry")}
-        </Button>
-      </AlertAction>
     </Alert>
   )
 }
@@ -128,5 +128,5 @@ export function UnreachableBanner() {
 /** In place of a section the cluster did not answer for; the banner on top says why. */
 export function NotRead() {
   const t = useT()
-  return <p className="type-meta text-muted-foreground">{t("cluster.notRead")}</p>
+  return <p className="type-meta text-secondary">{t("cluster.notRead")}</p>
 }

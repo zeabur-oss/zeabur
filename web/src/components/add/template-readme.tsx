@@ -84,7 +84,7 @@ function Inline({ inline }: { inline: ReadmeInline }) {
           href={inline.href}
           target="_blank"
           rel="noreferrer noopener"
-          className="text-main underline underline-offset-2 hover:text-foreground"
+          className="text-main underline underline-offset-2 hover:text-main"
         >
           <Inlines content={inline.content} />
         </a>

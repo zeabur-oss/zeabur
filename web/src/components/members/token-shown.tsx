@@ -106,7 +106,6 @@ function Address({
     >
       <TrimmedInput
         ref={ref}
-        size="sm"
         mono
         value={value}
         autoComplete="off"
@@ -139,18 +138,17 @@ function KubeconfigShown({
         // It scrolls, so the keyboard must reach it.
         tabIndex={0}
         aria-label={t("apiTokens.shown.kubeconfig")}
-        className="max-h-80 overflow-auto rounded-lg border bg-muted/30 p-3 font-mono text-xs leading-5"
+        className="max-h-80 overflow-auto rounded-md bg-muted/30 p-3 font-mono text-xs leading-5"
         translate="no"
       >
         {kubeconfig}
       </pre>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={onIncomplete ?? (() => void copy(kubeconfig, onCopied))}>
+        <Button onClick={onIncomplete ?? (() => void copy(kubeconfig, onCopied))}>
           {t(copied ? "common.copied" : "apiTokens.shown.copyKubeconfig")}
         </Button>
         <Button
-          size="sm"
-          variant="outline"
+          variant="secondary"
           onClick={
             onIncomplete ??
             (() => {

@@ -1,5 +1,7 @@
 // What the settings of a database and of an object store share: the disk, the name and deletion,
 // and the bar that holds the edits.
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import { useBlocker } from "@tanstack/react-router"
 import type { ReactNode } from "react"
@@ -19,7 +21,6 @@ import {
   SettingDrawer,
   SettingRow,
   SettingRows,
-  SettingsGroup,
   useReadOnly,
 } from "@/components/setting-rows"
 import { kindWord, useGrowth, useStorage } from "@/components/storage-class"
@@ -99,42 +100,44 @@ export function DiskGroup({
   const reason = fixed ?? (growth.fixed ? growth.description : undefined)
   const lines = [t("disk.about", said), reason, note].filter(Boolean)
   return (
-    <SettingsGroup title={t("disk.title")}>
-      <SettingRows id="storage">
-        <SettingRow
-          label={t("disk.fact.room")}
-          hint={
-            readOnly
-              ? undefined
-              : lines.map((line) => (
-                  <span key={line} className="block">
-                    {line}
-                  </span>
-                ))
-          }
-          value={t("disk.about", said)}
-        >
-          {reason ? null : (
-            <SettingButton
-              label={`${t("common.edit")} ${t("disk.title")}`}
-              onClick={() => setOpen(true)}
-            >
-              {t("common.edit")}
-            </SettingButton>
-          )}
-        </SettingRow>
-      </SettingRows>
-      {open ? (
-        <SizeDrawer
-          label={label}
-          asked={owned.storage}
-          storageClass={growth.storageClass}
-          value={value}
-          onChange={onChange}
-          onClose={() => setOpen(false)}
-        />
-      ) : null}
-    </SettingsGroup>
+    <Section title={t("disk.title")}>
+      <Card>
+        <SettingRows id="storage">
+          <SettingRow
+            label={t("disk.fact.room")}
+            hint={
+              readOnly
+                ? undefined
+                : lines.map((line) => (
+                    <span key={line} className="block">
+                      {line}
+                    </span>
+                  ))
+            }
+            value={t("disk.about", said)}
+          >
+            {reason ? null : (
+              <SettingButton
+                label={`${t("common.edit")} ${t("disk.title")}`}
+                onClick={() => setOpen(true)}
+              >
+                {t("common.edit")}
+              </SettingButton>
+            )}
+          </SettingRow>
+        </SettingRows>
+        {open ? (
+          <SizeDrawer
+            label={label}
+            asked={owned.storage}
+            storageClass={growth.storageClass}
+            value={value}
+            onChange={onChange}
+            onClose={() => setOpen(false)}
+          />
+        ) : null}
+      </Card>
+    </Section>
   )
 }
 
@@ -209,24 +212,26 @@ export function NameAndDeletion({
   const readOnly = useReadOnly()
   const deletes = remove !== undefined && !readOnly
   return (
-    <SettingsGroup title={t(deletes ? "settings.group.nameAndDelete" : "settings.group.name")}>
-      <SettingRows id="display-name">
-        <NameRow renaming={renaming} value={name} onChange={onName} />
-      </SettingRows>
-      {createdAt ? (
-        <ReadOnlySettings value>
-          <SettingRow label={t("settings.createdAt")} value={formatDate(createdAt, locale)} />
-        </ReadOnlySettings>
-      ) : null}
-      {children}
-      {deletes ? (
-        <SettingRow label={remove.label} hint={remove.hint}>
-          <Button variant="secondary-destructive" size="sm" onClick={remove.onDelete}>
-            {remove.label}
-          </Button>
-        </SettingRow>
-      ) : null}
-    </SettingsGroup>
+    <Section title={t(deletes ? "settings.group.nameAndDelete" : "settings.group.name")}>
+      <Card>
+        <SettingRows id="display-name">
+          <NameRow renaming={renaming} value={name} onChange={onName} />
+        </SettingRows>
+        {createdAt ? (
+          <ReadOnlySettings value>
+            <SettingRow label={t("settings.createdAt")} value={formatDate(createdAt, locale)} />
+          </ReadOnlySettings>
+        ) : null}
+        {children}
+        {deletes ? (
+          <SettingRow label={remove.label} hint={remove.hint}>
+            <Button variant="secondary-destructive" onClick={remove.onDelete}>
+              {remove.label}
+            </Button>
+          </SettingRow>
+        ) : null}
+      </Card>
+    </Section>
   )
 }
 
@@ -268,10 +273,10 @@ export function EditBar({
         blocked={blocked}
         actions={
           <>
-            <Button variant="ghost" size="sm" onClick={onDiscard}>
+            <Button variant="ghost" onClick={onDiscard}>
               {t("draft.discard")}
             </Button>
-            <Button size="sm" onClick={onReview} disabled={blocked !== undefined}>
+            <Button onClick={onReview} disabled={blocked !== undefined}>
               {t("draft.review")}
             </Button>
           </>

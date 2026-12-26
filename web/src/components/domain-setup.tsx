@@ -1,5 +1,5 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
-import CaretRightIcon from "~icons/ph/caret-right"
 import CheckIcon from "~icons/ph/check"
 import CopyIcon from "~icons/ph/copy"
 
@@ -109,10 +109,7 @@ function CertificateTrouble({
       ) : null}
       {certificate.message ? (
         <Collapsible defaultOpen={failed}>
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("domain.cert.says")}
-          </CollapsibleTrigger>
+          <CollapsibleTrigger variant="disclosure">{t("domain.cert.says")}</CollapsibleTrigger>
           <CollapsibleContent>
             <p className="pt-1 type-meta break-words text-secondary" lang="en" translate="no">
               {certificate.message}
@@ -148,11 +145,11 @@ export function DnsBlock({
   if (dns.as === "name") return null
   const { title, hint } = dnsStep(t, dns, host, wildcardFor(host, suffixes))
   return (
-    <div
+    <Card
       id={id}
       role="group"
       aria-label={t("domain.dnsOf", host)}
-      className="divide-y divide-main overflow-hidden rounded-lg border border-main"
+      className="@container scroll-mt-6"
     >
       <div className="flex flex-col gap-1 px-4 py-3">
         <p className="text-sm font-medium text-main">{title}</p>
@@ -177,11 +174,11 @@ export function DnsBlock({
               ? t("domain.result.stillMissing")
               : dnsResult(t, dns)}
         </p>
-        <Button size="sm" variant="secondary" disabled={checking} onClick={onCheck}>
+        <Button variant="secondary" disabled={checking} onClick={onCheck}>
           {t("domain.checkAgain")}
         </Button>
       </div>
-    </div>
+    </Card>
   )
 }
 
@@ -189,8 +186,8 @@ export function DnsBlock({
 function RecordCells({ record, was }: { record: DnsRecord; was?: string[] }) {
   const t = useT()
   return (
-    <dl className="grid divide-y divide-main sm:grid-cols-dns-record sm:divide-x sm:divide-y-0">
-      <div className="flex gap-3 px-4 py-3 sm:flex-col sm:gap-1">
+    <dl className="grid divide-y divide-rule @2xl:grid-cols-dns-record @2xl:divide-x @2xl:divide-y-0">
+      <div className="flex gap-3 px-4 py-3 @2xl:flex-col @2xl:gap-1">
         <dt className={cellLabel}>{t("domain.record.type")}</dt>
         <dd className="type-mono leading-5 text-main" translate="no">
           {record.type}
@@ -202,14 +199,14 @@ function RecordCells({ record, was }: { record: DnsRecord; was?: string[] }) {
   )
 }
 
-const cellLabel = "w-10 shrink-0 text-xs leading-5 text-secondary sm:w-auto"
+const cellLabel = "w-10 shrink-0 text-xs leading-5 text-secondary @2xl:w-auto"
 
 function CopyCell({ label, value, was }: { label: string; value: string; was?: string[] }) {
   const t = useT()
   const { copied, copy } = useCopied()
   return (
-    <div className="group relative flex min-w-0 items-start gap-3 px-4 py-3 transition-colors hover:bg-v2-surface-hover">
-      <div className="flex min-w-0 flex-1 gap-3 sm:flex-col sm:gap-1">
+    <div className="group relative flex min-w-0 items-start gap-3 px-4 py-3 transition-colors hover:bg-hover">
+      <div className="flex min-w-0 flex-1 gap-3 @2xl:flex-col @2xl:gap-1">
         <dt className={cellLabel}>{label}</dt>
         <dd className="min-w-0 leading-5 wrap-anywhere">
           <span className="type-mono text-main" translate="no">
@@ -222,10 +219,11 @@ function CopyCell({ label, value, was }: { label: string; value: string; was?: s
           ) : null}
         </dd>
       </div>
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        icon={!copied}
         aria-label={t("domain.record.copy", label)}
-        className="flex shrink-0 items-center gap-1 self-center text-xs text-secondary group-hover:text-main after:absolute after:inset-0"
+        className="static self-center after:absolute after:inset-0"
         onClick={() => void copy(value)}
       >
         {copied ? (
@@ -236,7 +234,7 @@ function CopyCell({ label, value, was }: { label: string; value: string; was?: s
         ) : (
           <CopyIcon aria-hidden="true" className="size-4" />
         )}
-      </button>
+      </Button>
     </div>
   )
 }
@@ -301,7 +299,7 @@ export function CheckAgain({ checking, onCheck }: { checking?: boolean; onCheck:
   const t = useT()
   return (
     <div>
-      <Button size="xs" variant="outline" disabled={checking} onClick={onCheck}>
+      <Button variant="secondary" disabled={checking} onClick={onCheck}>
         <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
         {checking ? t("domain.checking") : t("domain.checkAgain")}
       </Button>

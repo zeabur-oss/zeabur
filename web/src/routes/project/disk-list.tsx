@@ -1,4 +1,6 @@
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
 // One list of disks: a table, and on a narrow screen rows with the same actions.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import DatabaseIcon from "~icons/ph/database"
@@ -7,7 +9,6 @@ import HardDriveIcon from "~icons/ph/hard-drive"
 import { useDiskDeletion } from "@/components/disks/deletion"
 import { missingCopies, placeWords, useRoom } from "@/components/disks/words"
 import { useGate } from "@/components/gate"
-import { GroupRow } from "@/components/group"
 import { ServiceIcon } from "@/components/service-icon"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
@@ -20,7 +21,6 @@ import {
   Table,
   TableBody,
   TableCell,
-  TableContainer,
   TableHead,
   TableHeader,
   TableRow,
@@ -62,8 +62,8 @@ export function DiskList<D extends ListedDisk>({ disks, at, onOpen, ...list }: D
   })
   return (
     <>
-      <TableContainer className="max-lg:hidden">
-        <Table variant="ruled">
+      <Card className="max-lg:hidden">
+        <Table>
           <TableHeader>
             <TableRow>
               <TableHead>{t("data.name")}</TableHead>
@@ -87,8 +87,8 @@ export function DiskList<D extends ListedDisk>({ disks, at, onOpen, ...list }: D
             ))}
           </TableBody>
         </Table>
-      </TableContainer>
-      <Card variant="list" className="lg:hidden">
+      </Card>
+      <Card className="lg:hidden">
         {rows.map(({ key, ...row }) => (
           <DiskItem key={key} {...row} />
         ))}
@@ -147,20 +147,20 @@ function DiskItem(props: OneProps) {
   const { shown, shared, label } = props
   const room = useRoom()(shown.disk)
   return (
-    <GroupRow
-      lead={shared ? undefined : <StatusDot health={room.health} className="shrink-0" />}
+    <ListRow
+      as="div"
+      leading={shared ? undefined : <StatusDot health={room.health} className="shrink-0" />}
       title={
         <span className="flex items-center gap-2">
-          <DiskName {...props} />
+          <DiskName {...props} rowLink />
           <WithoutPod shown={shown} />
         </span>
       }
-      sub={
+      description={
         shared ? <SharedSub shown={shown} label={label} /> : <RoomSub shown={shown} label={label} />
       }
-    >
-      <DiskAction {...props} />
-    </GroupRow>
+      actions={<DiskAction {...props} />}
+    />
   )
 }
 
@@ -207,7 +207,7 @@ function DiskIcon({ shown }: { shown: ListedDisk }) {
 }
 
 /** The name, which opens what uses the disk. */
-function DiskName({ project, shown, nameOf }: OneProps) {
+function DiskName({ project, shown, nameOf, rowLink }: OneProps & { rowLink?: boolean }) {
   const name = nameOf(shown)
   const link =
     shown.kind === "database"
@@ -216,7 +216,12 @@ function DiskName({ project, shown, nameOf }: OneProps) {
         ? serviceLink(project, shown.users[0], { tab: "storage" })
         : undefined
   return link ? (
-    <Link {...link} className="font-medium wrap-anywhere hover:underline" translate="no">
+    <Link
+      {...link}
+      data-slot={rowLink ? "row-link" : undefined}
+      className={rowLink ? listRowLinkVariants() : "font-medium wrap-anywhere hover:underline"}
+      translate="no"
+    >
       {name}
     </Link>
   ) : (
@@ -228,7 +233,7 @@ function DiskName({ project, shown, nameOf }: OneProps) {
 
 const WithoutPod = ({ shown }: { shown: ListedDisk }) => {
   const t = useT()
-  return withoutPod(shown) ? <Badge variant="secondary">{t("disk.withoutPod")}</Badge> : null
+  return withoutPod(shown) ? <Badge>{t("disk.withoutPod")}</Badge> : null
 }
 
 /** Under the name: the folder a service keeps on it, or the claims of a database. */
@@ -303,7 +308,12 @@ function ProjectAction(props: OneProps) {
 
 function OpenDisk({ shown, nameOf, onOpen, word }: OneProps & { word: string }) {
   return (
-    <Button variant="ghost" size="sm" aria-label={`${word} ${nameOf(shown)}`} onClick={onOpen}>
+    <Button
+      variant="ghost"
+      className="-me-3"
+      aria-label={`${word} ${nameOf(shown)}`}
+      onClick={onOpen}
+    >
       {word}
     </Button>
   )
@@ -315,8 +325,7 @@ function RemoveDisk({ project, claim }: { project: string; claim: string }) {
   return (
     <>
       <Button
-        variant="ghost"
-        size="sm"
+        variant="secondary-destructive"
         aria-label={`${t("data.delete")} ${claim}`}
         onClick={deletion.start}
       >

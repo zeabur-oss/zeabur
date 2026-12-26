@@ -17,36 +17,13 @@ import { importedKeys, overriddenBy, type ImportedKey } from "@/model/imported-k
 import { useVariables } from "@/routes/service/variable-context"
 import { GivenRow, Line, Name, Value, VariableRow } from "@/routes/service/variable-row"
 import { Masked, PendingMark, SecretToggle, sourceWords } from "@/routes/service/variable-sources"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Container } from "@zeabur-oss/design-system/components/container"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Menu, MenuContent, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 
-export function Group({
-  id,
-  title,
-  action,
-  children,
-}: {
-  id?: string
-  title: ReactNode
-  action?: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <Container
-      id={id}
-      variant="list"
-      className="scroll-mt-4"
-      title={<h3 className="min-w-0 truncate">{title}</h3>}
-      titleAction={action}
-    >
-      {children}
-    </Container>
-  )
-}
-
 const Rows = ({ children }: { children: ReactNode }) => (
-  <ul className="flex flex-col divide-y divide-main">{children}</ul>
+  <ul className="flex flex-col divide-y divide-rule">{children}</ul>
 )
 
 /** Rows under the name of each container, when the service has several. */
@@ -81,7 +58,7 @@ export function OwnGroup({ rows }: { rows: EnvRow[] }) {
   const added = shown.filter((row) => !row.was)
   const stored = shown.filter((row) => row.was)
   return (
-    <Group title={t("vars.envGroup")}>
+    <Card title={<h3>{t("vars.envGroup")}</h3>}>
       {added.length > 0 ? (
         <Rows>
           {added.map((row) => (
@@ -99,7 +76,7 @@ export function OwnGroup({ rows }: { rows: EnvRow[] }) {
           <NothingFound title={t("vars.noMatch")} query={query} onClear={clearQuery} framed />
         )
       ) : null}
-    </Group>
+    </Card>
   )
 }
 
@@ -115,7 +92,7 @@ function NoVariables() {
       framed
     >
       {mayAdd ? (
-        <Button variant="outline" size="sm" onClick={() => editor.add()}>
+        <Button variant="secondary" onClick={() => editor.add()}>
           {t("vars.add")}
         </Button>
       ) : null}
@@ -157,15 +134,16 @@ export function ObjectFrame({
   const secret = kind === "Secret"
   const edit = t(secret ? "vars.editSecret" : "vars.editConfig")
   return (
-    <Group
+    <Card
+      className="scroll-mt-6"
       id={`vars-${kind.toLowerCase()}-${name}`}
       title={
-        <>
+        <h3>
           {kindName(t, kind)} <span translate="no">{name}</span>
-        </>
+        </h3>
       }
       action={
-        <span className="-my-1 flex items-center gap-1">
+        <>
           {secret ? (
             <SecretToggle
               name={name}
@@ -178,7 +156,6 @@ export function ObjectFrame({
           ) : null}
           <Button
             variant="ghost"
-            size="xs"
             aria-label={`${edit} ${name}`}
             onClick={() => openObject({ kind, name })}
           >
@@ -186,7 +163,7 @@ export function ObjectFrame({
             <span className="max-sm:sr-only">{edit}</span>
           </Button>
           <StopMenu group={group} planner={planner} />
-        </span>
+        </>
       }
     >
       {items.length > 0 ? (
@@ -207,7 +184,7 @@ export function ObjectFrame({
           )}
         </ByContainer>
       ) : null}
-    </Group>
+    </Card>
   )
 }
 
@@ -245,9 +222,7 @@ function StopMenu({
   return (
     <Menu>
       <MenuTrigger
-        render={
-          <Button variant="muted" size="icon-xs" aria-label={t("connect.actionsFor", name)} />
-        }
+        render={<Button variant="ghost" icon aria-label={t("connect.actionsFor", name)} />}
       >
         <DotsThreeIcon aria-hidden="true" />
       </MenuTrigger>
@@ -299,7 +274,11 @@ function ImportedRows({
   if (!keys)
     return (
       <Line
-        name={<span className="type-body">{t("vars.keys", imported.keyCount ?? 0)}</span>}
+        name={
+          <span className="type-body">
+            {imported.keyCount == null ? t("vars.keysUnknown") : t("vars.keys", imported.keyCount)}
+          </span>
+        }
         value={null}
         actions={pending}
       />
@@ -349,10 +328,10 @@ export function SystemGroup({ items }: { items: { container: string; env: Schema
   const shown = items.filter(({ env }) => matches(env.name))
   if (shown.length === 0) return null
   return (
-    <Group id="vars-system" title={t("vars.fromCluster")}>
+    <Card className="scroll-mt-6" id="vars-system" title={<h3>{t("vars.fromCluster")}</h3>}>
       <ByContainer items={shown}>
         {(item) => <GivenRow key={`${item.container}/${item.env.name}`} {...item} />}
       </ByContainer>
-    </Group>
+    </Card>
   )
 }

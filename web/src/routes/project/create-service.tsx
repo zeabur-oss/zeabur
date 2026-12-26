@@ -1,10 +1,11 @@
 // Every way to deploy a service, with one search over them. Choosing one opens its form.
+import { ActionTile } from "@zeabur-oss/design-system/components/action-tile"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { unreadWhy } from "@/api/client"
+import { shownData, unreadWhy } from "@/api/client"
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import { EntryTile, useChoose } from "@/components/add/entry-tile"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
@@ -25,11 +26,11 @@ import {
 } from "@/model/app-templates"
 import { pasted, type Pasted } from "@/model/pasted"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
-import { Input } from "@zeabur-oss/design-system/components/input"
+import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
+import { SearchInput } from "@/components/search-input"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import { Section } from "@zeabur-oss/design-system/components/section"
 
 const route = getRouteApi("/projects/$project/create")
 
@@ -40,7 +41,7 @@ export function CreateServicePage() {
   const deleting = useDeletion(project)
   if (deleting) return <ProjectDeleting key={project} project={project} />
   return (
-    <PageColumn width="content" gap="lg" className="my-6 md:my-8">
+    <PageColumn width="content" className="my-6 md:my-8">
       <PageHeader title={t("project.entry.create")} />
       {!choices ? (
         <LoadingRows label={t("common.loading")} rows={4} />
@@ -88,8 +89,7 @@ function Ways({
           if (target) choose(target, address.start)?.()
         }}
       >
-        <Input
-          type="search"
+        <SearchInput
           value={query}
           aria-label={t("createService.search")}
           placeholder={t("createService.search")}
@@ -161,30 +161,54 @@ function Found({
   const services = found.filter((entry) => entry.group === "service")
   const data = found.filter((entry) => entry.group !== "service")
   const nothing =
-    found.length === 0 && !unread && templates.items.length === 0 && !templates.waiting
+    found.length === 0 &&
+    !unread &&
+    !templates.error &&
+    templates.items.length === 0 &&
+    !templates.waiting
   return (
     <>
       {services.length > 0 ? (
-        <Group id="create-code" title={t("createService.code")}>
+        <Section id="create-code" title={t("createService.code")}>
           <ClosedNote entries={services} />
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {services.map((entry) => (
               <EntryTile key={entry.what} entry={entry} onClick={choose(entry)} />
             ))}
           </div>
-        </Group>
+        </Section>
       ) : null}
       <DataGroup project={project} entries={data} unread={unread} />
-      {templates.items.length > 0 || templates.error ? (
-        <Group id="create-apps" title={t("createService.apps")} count={templates.items.length}>
-          {templates.error ? <Problem error={templates.error} /> : null}
-          <Apps project={project} items={templates.items} open={mayDeploy} />
-        </Group>
-      ) : null}
+      <TemplateGroup project={project} templates={templates} query={query} mayDeploy={mayDeploy} />
       <p role="status" className="type-body text-secondary empty:hidden">
         {nothing ? t("createService.nothing", query) : null}
       </p>
     </>
+  )
+}
+
+function TemplateGroup({
+  project,
+  templates,
+  query,
+  mayDeploy,
+}: {
+  project: string
+  templates: ReturnType<typeof useFoundTemplates>
+  query: string
+  mayDeploy: boolean
+}) {
+  const t = useT()
+  if (!templates.items.length && !templates.error && (query || templates.waiting)) return null
+  return (
+    <Section
+      id="create-apps"
+      title={t("createService.apps")}
+      count={templates.error ? undefined : templates.items.length}
+    >
+      {templates.error ? <Problem error={templates.error} /> : null}
+      <Apps project={project} items={templates.items} open={mayDeploy} />
+    </Section>
   )
 }
 
@@ -202,7 +226,7 @@ function DataGroup({
   const choose = useChoose(project)
   if (entries.length === 0 && !unread) return null
   return (
-    <Group id="create-data" title={t("add.group.data")}>
+    <Section id="create-data" title={t("add.group.data")}>
       <ClosedNote entries={entries} />
       {unread ? <Problem error={unread} /> : null}
       <Cards>
@@ -218,7 +242,7 @@ function DataGroup({
           </ChoiceCard>
         ))}
       </Cards>
-    </Group>
+    </Section>
   )
 }
 
@@ -227,7 +251,7 @@ function useFoundTemplates(query: string) {
   const t = useT()
   const { locale } = useI18n()
   const read = useQuery(templatesQuery)
-  const items = listed(read.data?.items ?? [])
+  const items = listed(shownData(read)?.items ?? [])
   const found = filterTemplates(items, query, locale)
   const all = t("add.template").toLowerCase().includes(query.toLowerCase())
   return {
@@ -290,25 +314,6 @@ function Apps({ project, items, open }: { project: string; items: AppTemplate[];
   )
 }
 
-function Group({
-  id,
-  title,
-  count,
-  children,
-}: {
-  id: string
-  title: string
-  count?: number
-  children: ReactNode
-}) {
-  return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <SectionHeader id={id} title={title} count={count} />
-      {children}
-    </section>
-  )
-}
-
 const Cards = ({ children }: { children: ReactNode }) => (
   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
 )
@@ -323,9 +328,6 @@ function ClosedNote({ entries }: { entries: AddEntry[] }) {
   const closed = entries.find((entry) => !entry.gate.open)
   return closed ? <GateNote gate={closed.gate} /> : null
 }
-
-const choiceCard =
-  "flex min-w-0 items-center gap-3 rounded-lg border border-main bg-card px-4 py-3 text-left transition-colors hover:bg-v2-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
 
 /** Opens a page (`to`) or a form (`onClick`); closed without either. */
 function ChoiceCard({
@@ -342,48 +344,40 @@ function ChoiceCard({
   children: ReactNode
 }) {
   const content = (
-    <>
+    <span className="flex w-full min-w-0 items-center gap-3">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 self-start">
         <span className="text-sm font-medium text-main">{title}</span>
         {children}
       </span>
       <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-tertiary" />
-    </>
+    </span>
   )
   return to ? (
-    <Link {...to} data-testid={testid} className={choiceCard}>
+    <ActionTile render={<Link {...to} />} data-testid={testid}>
       {content}
-    </Link>
+    </ActionTile>
   ) : (
-    <button
-      type="button"
-      data-testid={testid}
-      disabled={!onClick}
-      onClick={onClick}
-      className={choiceCard}
-    >
+    <ActionTile data-testid={testid} disabled={!onClick} onClick={onClick}>
       {content}
-    </button>
+    </ActionTile>
   )
 }
 
 function FromYaml({ project }: { project: string }) {
   const t = useT()
   return (
-    <Card variant="list">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="text-sm font-medium text-main">{t("createService.yaml")}</h2>
-          <p className="type-meta text-secondary">{t("createService.yamlHint")}</p>
-        </div>
-        <Link
-          to="/projects/$project/create/yaml"
-          params={{ project }}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          {t("createService.yamlOpen")}
-        </Link>
-      </div>
-    </Card>
+    <Section title={t("createService.yaml")}>
+      <Card>
+        <CardRow label={t("createService.yamlHint")}>
+          <Link
+            to="/projects/$project/create/yaml"
+            params={{ project }}
+            className={buttonVariants({ variant: "secondary" })}
+          >
+            {t("createService.yamlOpen")}
+          </Link>
+        </CardRow>
+      </Card>
+    </Section>
   )
 }

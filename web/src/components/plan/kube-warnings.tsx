@@ -1,5 +1,3 @@
-import CaretRightIcon from "~icons/ph/caret-right"
-
 import type { Schemas } from "@/api/client"
 import { bounded } from "@/components/plan/groups"
 import { StatusDot } from "@/components/status"
@@ -110,7 +108,6 @@ export function KubeWarnings({
       <Collapsible defaultOpen={note.open} className="min-w-0">
         <p>{note.text}</p>
         <CollapsibleTrigger variant="disclosure" className="mt-1">
-          <CaretRightIcon aria-hidden="true" />
           {t("plan.kubeWarnings")}
         </CollapsibleTrigger>
         <CollapsibleContent>

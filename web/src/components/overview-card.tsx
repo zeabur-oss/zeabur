@@ -1,3 +1,4 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
 // The first card of an Overview: how it stands and what to do, then its facts, one line each.
 import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -13,11 +14,7 @@ import { cn } from "@/lib/utils"
 import type { Health } from "@/model/service"
 
 export function OverviewCard({ children }: { children: ReactNode }) {
-  return (
-    <section className="min-w-0 overflow-hidden rounded-lg border border-main bg-card">
-      {children}
-    </section>
-  )
+  return <Card>{children}</Card>
 }
 
 /** One of the cards under the numbers: its name, what stands beside it, and its rows. */
@@ -36,22 +33,22 @@ export function OverviewPart({
   children: ReactNode
 }) {
   return (
-    <section
+    <Card
+      role="region"
       id={id}
       aria-labelledby={`${id}-title`}
-      className={cn(
-        "flex min-w-0 scroll-mt-4 flex-col overflow-hidden rounded-lg border border-main bg-card",
-        className,
-      )}
+      className={cn("flex scroll-mt-6 flex-col", className)}
     >
-      <header className="flex min-h-11 items-center justify-between gap-4 px-5 pt-2">
-        <h3 id={`${id}-title`} className="min-w-0 truncate text-sm font-medium text-main">
-          {title}
-        </h3>
-        {aside ? <div className="flex shrink-0 text-xs text-secondary">{aside}</div> : null}
-      </header>
-      <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-    </section>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex min-h-11 items-center justify-between gap-4 px-5 pt-2">
+          <h3 id={`${id}-title`} className="min-w-0 truncate text-sm font-medium text-main">
+            {title}
+          </h3>
+          {aside ? <div className="flex shrink-0 text-xs text-secondary">{aside}</div> : null}
+        </header>
+        <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+      </div>
+    </Card>
   )
 }
 
@@ -100,7 +97,7 @@ export function OverviewFacts({ children }: { children: ReactNode }) {
   return (
     <dl
       className={cn(
-        "divide-y divide-main border-t border-main first:border-t-0 empty:hidden",
+        "divide-y divide-rule border-t border-rule first:border-t-0 empty:hidden",
         labelled[locale].list,
       )}
     >
@@ -157,7 +154,7 @@ export function LineButton({
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-main transition-colors hover:bg-v2-surface-hover"
+      className="-mx-1.5 flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-main transition-colors hover:bg-hover"
     >
       {children}
       <CaretRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-secondary" />

@@ -69,7 +69,6 @@ export function Lifetime({
   return (
     <FormField label={t("apiTokens.lifetime")} hint={t("apiTokens.lifetimeHint")}>
       <Select
-        size="sm"
         className="w-full"
         items={LIFETIMES.map((seconds) => ({
           value: String(seconds),

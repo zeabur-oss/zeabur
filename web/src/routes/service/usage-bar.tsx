@@ -6,23 +6,14 @@ export function UsageBar({
   request,
   limit,
   label,
-  size = "md",
 }: {
   used?: number
   request?: number
   limit?: number
   label: string
-  size?: "sm" | "md"
 }) {
   const bar = usageBar({ used, request, limit })
   return (
-    <Meter
-      value={bar.share}
-      mark={bar.mark}
-      tone={bar.tone}
-      size={size}
-      unbounded={!limit}
-      label={label}
-    />
+    <Meter value={bar.share} mark={bar.mark} tone={bar.tone} unbounded={!limit} label={label} />
   )
 }

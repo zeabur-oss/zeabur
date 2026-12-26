@@ -1,3 +1,4 @@
+import { Alert, AlertTitle, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 // The drawer that restores a project from a backup into a new project while the original runs, or
 // under its own name once the original is gone, both without domains. Its plan follows.
 import { useQuery } from "@tanstack/react-query"
@@ -11,7 +12,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { Steps } from "@/components/restore-form"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { StatusDot } from "@/components/status"
+
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
 import { chosenPoint, rowsOfBackup, type ProjectRow } from "@/model/cluster-backup-page"
@@ -172,7 +173,6 @@ function ProjectField({ choices, row, set }: Restoring) {
   return (
     <FormField label={t("clusterBackups.restoreFrom")}>
       <Select
-        size="sm"
         className="w-full"
         translate="no"
         value={row?.project ?? ""}
@@ -234,7 +234,6 @@ function PointField({
   return (
     <FormField label={t("restore.when")} errors={gone ? [t("clusterBackups.form.backupGone")] : []}>
       <Select
-        size="sm"
         className="w-full"
         value={backup}
         onValueChange={onPick}
@@ -272,15 +271,9 @@ function NotBack({ row, point }: { row: ProjectRow; point: Schemas.ProjectRestor
     point.partial ? { title: t("clusterBackups.form.partial"), body: undefined } : undefined,
   ].filter((note) => note !== undefined)
   return notes.map((note) => (
-    <div
-      key={note.title}
-      className="flex flex-col gap-1 rounded-md border border-main px-3 py-2.5 type-body"
-    >
-      <span className="flex items-center gap-2 font-medium text-main">
-        <StatusDot health="warn" />
-        {note.title}
-      </span>
-      {note.body ? <span className="text-secondary">{note.body}</span> : null}
-    </div>
+    <Alert key={note.title} variant="warn">
+      <AlertTitle>{note.title}</AlertTitle>
+      {note.body ? <AlertDescription>{note.body}</AlertDescription> : null}
+    </Alert>
   ))
 }

@@ -1,3 +1,4 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
 import CaretLeftIcon from "~icons/ph/caret-left"
 
@@ -103,7 +104,7 @@ function PlanBody({
       ) : (
         <>
           {lines.map((line, i) => (
-            <p key={line} className={i > 0 || consequence ? "text-muted-foreground" : undefined}>
+            <p key={line} className={i > 0 || consequence ? "text-secondary" : undefined}>
               {line}
             </p>
           ))}
@@ -138,19 +139,18 @@ function PlanFooter({
       onReplan={() => void plan.refetch()}
       back={
         onBack ? (
-          <Button variant="outline" size="sm" onClick={onBack}>
+          <Button variant="secondary" onClick={onBack}>
             <CaretLeftIcon aria-hidden="true" data-icon="inline-start" />
             {t("plan.back")}
           </Button>
         ) : (
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
         )
       }
     >
       <Button
-        size="sm"
         variant={destructive ? "destructive" : "default"}
         disabled={!ready || writesShown(plan).length === 0}
         loading={applying}
@@ -171,7 +171,7 @@ export function MemberPlan({
 }: PlanWords & { title: string; change: MemberChange; onClose: () => void }) {
   const step = useMemberPlan(change, words, onClose)
   return (
-    <Frame title={title} wide onClose={onClose} footer={step?.footer}>
+    <Frame title={title} onClose={onClose} footer={step?.footer}>
       {step?.body}
     </Frame>
   )
@@ -244,23 +244,28 @@ function Written({ write }: { write: Schemas.ClusterWrite }) {
   const label = stateOf(t, write)
   const shown = write.beforeYaml != null || write.afterYaml != null
   return (
-    <section aria-label={name} className="flex min-w-0 flex-col gap-2">
-      <header className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
-        <span className="min-w-0 font-mono text-sm font-medium break-all" translate="no">
-          {name}
-        </span>
-        {namespace ? (
-          <span className="type-meta text-muted-foreground" translate="no">
-            {t("members.plan.in", mention(namespace))}
+    <Card
+      role="region"
+      aria-label={name}
+      title={
+        <header className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <span className="min-w-0 font-mono text-sm font-medium break-all" translate="no">
+            {name}
           </span>
-        ) : null}
-        <span className="type-meta text-muted-foreground">{label}</span>
-      </header>
+          {namespace ? (
+            <span className="type-meta text-secondary" translate="no">
+              {t("members.plan.in", mention(namespace))}
+            </span>
+          ) : null}
+          <span className="type-meta text-secondary">{label}</span>
+        </header>
+      }
+    >
       {shown ? (
         <YamlDiff before={write.beforeYaml ?? ""} after={write.afterYaml ?? ""} />
       ) : (
-        <p className="type-meta text-muted-foreground">{t("members.plan.notShown")}</p>
+        <p className="type-meta text-secondary">{t("members.plan.notShown")}</p>
       )}
-    </section>
+    </Card>
   )
 }

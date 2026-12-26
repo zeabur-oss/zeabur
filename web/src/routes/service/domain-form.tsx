@@ -135,12 +135,12 @@ export function HostDialog({
             </div>
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+            <Button type="button" variant="ghost" onClick={onCancel}>
               {t("edit.cancel")}
             </Button>
             <form.Subscribe selector={(s) => isHost(s.values.host)}>
               {(valid) => (
-                <Button type="submit" size="sm" disabled={!valid}>
+                <Button type="submit" disabled={!valid}>
                   <ReviewWord />
                 </Button>
               )}
@@ -180,9 +180,7 @@ function GatewayChoice({
           items={[{ value: "", label: t("net.viaIngress") }, ...items]}
         />
       </FormField>
-      {value ? (
-        <span className="type-meta text-muted-foreground">{t("net.gatewayHttps")}</span>
-      ) : null}
+      {value ? <span className="type-meta text-secondary">{t("net.gatewayHttps")}</span> : null}
     </div>
   )
 }

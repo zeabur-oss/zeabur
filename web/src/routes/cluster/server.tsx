@@ -1,4 +1,7 @@
 // One server: what is wrong with it, how full it is, what runs on it, and the facts about it.
+import { Fact, Facts } from "@zeabur-oss/design-system/components/facts"
+import { CardBody, Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { serverState } from "@/components/server-state"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
@@ -9,7 +12,6 @@ import { isUnread, reading, type Schemas } from "@/api/client"
 import { clusterProblemsQuery, nodesQuery, upgradesQuery } from "@/api/queries"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { LoadingRows } from "@/components/page"
-import { Fact, Facts, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
 import { UnreachableBanner } from "@/components/unreachable"
 import { useSentence, useT } from "@/i18n"
@@ -27,10 +29,9 @@ import {
 } from "@/model/node-health"
 import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
-import { Section } from "@/routes/cluster/section"
 import { AddServer } from "@/routes/cluster/server-add"
 import {
-  CopyAddress,
+  AddressFact,
   fullTone,
   managesCluster,
   NotMeasured,
@@ -58,11 +59,11 @@ export function ServerPage() {
   const nodes = useQuery(nodesQuery)
   const node = nodes.data?.items.find((n) => n.name === server)
   return (
-    <PageColumn gap="lg" className="my-6 md:my-8">
+    <PageColumn className="my-6 md:my-8">
       <div className="flex flex-col gap-2">
         <Link
           to="/cluster"
-          className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2 self-start")}
+          className={cn(buttonVariants({ variant: "ghost" }), "-ms-3 self-start")}
         >
           <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
           {t("shell.cluster")}
@@ -94,22 +95,28 @@ function State({ node }: { node: NodeView }) {
 
 function Server({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const t = useT()
+  const stopped = node.conditions.some((c) => c.type === "Ready" && c.status === "Unknown")
   return (
     <>
       <Wrong node={node} data={data} />
       {node.cordoned ? <MaintenanceUnread node={node.name} /> : null}
       <div className="flex flex-col gap-3">
+        {stopped && (node.usage || node.disk) ? (
+          <p className="type-meta text-secondary">{t("server.lastReported")}</p>
+        ) : null}
         <Room node={node} />
         {memoryPressure(node) ? (
           <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
         ) : null}
         <Notes data={data} />
       </div>
-      <RunningServices server={node.name} />
+      <RunningServices server={node.name} stopped={stopped} />
       <ServerSettings node={node} servers={data.items} />
-      <Section id="server-system" title={t("node.system")}>
-        <SystemFacts node={node} />
-      </Section>
+      <div id="server-system" className="scroll-mt-6">
+        <Section id="server-system-title" title={t("node.system")}>
+          <SystemFacts node={node} />
+        </Section>
+      </div>
     </>
   )
 }
@@ -132,20 +139,25 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
   const maintenance = node.issues.find(isMaintenance)
   if (problems.length + items.length === 0 && !maintenance && !unchecked) return null
   return (
-    <Sheet>
+    <Card>
       {problems.map((problem) => (
         <ClusterProblem key={problem.id} problem={problem} on="server" />
       ))}
-      {items.map((item) => (
-        <AttentionEntry key={item.key} item={{ ...item, link: <AddServer nodes={data.items} /> }} />
-      ))}
+      <ul>
+        {items.map((item) => (
+          <AttentionEntry
+            key={item.key}
+            item={{ ...item, link: <AddServer nodes={data.items} /> }}
+          />
+        ))}
+      </ul>
       {maintenance ? <Maintenance node={node} issue={maintenance} /> : null}
       {unchecked ? (
-        <div className="px-5 py-3">
+        <CardBody>
           <ProblemsUnchecked />
-        </div>
+        </CardBody>
       ) : null}
-    </Sheet>
+    </Card>
   )
 }
 
@@ -155,26 +167,32 @@ function Room({ node }: { node: NodeView }) {
   const placed = podsOf(node.requests)
   const most = podsOf(node.allocatable)
   return (
-    <StatGroup className="grid-cols-2 sm:grid-cols-2 lg:grid-cols-4">
-      {ROOMS.map((room) => {
-        const fill = nodeFill(node, room)
-        return (
-          <Stat
-            key={room}
-            label={t(`cluster.${room}`)}
-            value={
-              fill ? <span className={fullTone(fill)}>{text.share(fill)}</span> : <NotMeasured />
-            }
-            hint={fill ? text.amounts(room, fill) : undefined}
-          />
-        )
-      })}
-      <Stat
-        label={t("cluster.pods")}
-        value={placed ?? <NotMeasured />}
-        hint={most ? t("node.atMost", most) : undefined}
-      />
-    </StatGroup>
+    <Card>
+      <StatGroup className="grid-cols-2 sm:grid-cols-2 lg:grid-cols-4">
+        {ROOMS.map((room) => {
+          const fill = nodeFill(node, room)
+          return (
+            <Stat
+              key={room}
+              label={t(`cluster.${room}`)}
+              value={
+                fill ? (
+                  <span className={fullTone(room, fill)}>{text.share(fill)}</span>
+                ) : (
+                  <NotMeasured />
+                )
+              }
+              hint={fill ? text.amounts(room, fill) : undefined}
+            />
+          )
+        })}
+        <Stat
+          label={t("cluster.pods")}
+          value={placed ?? <NotMeasured />}
+          hint={most ? t("node.atMost", most) : undefined}
+        />
+      </StatGroup>
+    </Card>
   )
 }
 
@@ -182,7 +200,7 @@ function SystemFacts({ node }: { node: NodeView }) {
   const t = useT()
   const skew = useQuery(upgradesQuery).data?.skew.find((s) => s.node === node.name)
   return (
-    <Sheet>
+    <Card>
       <Facts>
         <MemoryFact node={node} />
         <ReservedFact node={node} />
@@ -198,7 +216,7 @@ function SystemFacts({ node }: { node: NodeView }) {
               <span
                 className={cn(
                   "block type-meta",
-                  skew.unsupported ? "text-fail-strong" : "text-warn-strong",
+                  skew.unsupported ? "text-fail-strong" : "text-secondary",
                 )}
               >
                 {skew.unsupported ? t("cluster.skewUnsupported") : t("cluster.skewMixed")}
@@ -214,11 +232,9 @@ function SystemFacts({ node }: { node: NodeView }) {
             </span>
           </span>
         </Fact>
-        <Fact label={t("node.address")}>
-          {node.internalIp ? <CopyAddress address={node.internalIp} /> : <NotMeasured />}
-        </Fact>
+        <AddressFact address={node.internalIp} />
       </Facts>
-    </Sheet>
+    </Card>
   )
 }
 
@@ -236,11 +252,7 @@ function MemoryFact({ node }: { node: NodeView }) {
   return (
     <Fact label={t("node.memory.parts")}>
       <div className="flex min-w-0 flex-1 flex-col gap-2 py-1">
-        <MeterStack
-          size="sm"
-          parts={parts}
-          label={shown.map(({ text }) => text).join(t("common.sep"))}
-        />
+        <MeterStack parts={parts} label={shown.map(({ text }) => text).join(t("common.sep"))} />
         <ul aria-hidden="true" className="flex flex-wrap gap-x-4 gap-y-0.5 type-meta">
           {shown.map(({ part, text }, i) => (
             <li key={part} className="flex items-center gap-1.5">

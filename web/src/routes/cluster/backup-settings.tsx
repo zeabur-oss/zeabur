@@ -1,10 +1,15 @@
 // The settings as one list: schedules, the notice of a failure, and the storage locations.
+import {
+  CollapsibleTrigger,
+  CollapsibleContent,
+  Collapsible,
+} from "@zeabur-oss/design-system/components/collapsible"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
 import { ObjectName } from "@/components/backups"
-import { GateTip, type Gate } from "@/components/gate"
+import type { Gate } from "@/components/gate"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { UnreadList } from "@/components/refused"
 import { Schedule } from "@/components/schedule"
@@ -33,8 +38,7 @@ import {
 } from "@/routes/cluster/backup-schedule"
 import { S3DestinationRows } from "@/routes/cluster/s3-destinations"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
+import { CardBody, CardRow, Card } from "@zeabur-oss/design-system/components/card"
 
 type Data = Schemas.ClusterBackups
 
@@ -53,10 +57,9 @@ interface SettingsProps {
 export function Settings(props: SettingsProps) {
   const t = useT()
   return (
-    <section aria-label={t("clusterBackups.settings.title")} className="flex flex-col gap-3">
-      <SectionHeader title={t("clusterBackups.settings.title")} />
-      <Card variant="list">
-        <ul className="flex flex-col divide-y divide-main">
+    <Section title={t("clusterBackups.settings.title")}>
+      <Card>
+        <ul>
           <ScheduleRow {...props} />
           <OtherScheduleRows data={props.data} />
           <NoticeRow data={props.data} />
@@ -64,39 +67,16 @@ export function Settings(props: SettingsProps) {
           <S3DestinationRows />
         </ul>
       </Card>
-      <details>
-        <summary className="cursor-pointer type-meta font-medium text-secondary hover:text-main">
-          {t("clusterBackups.settings.method")}
-        </summary>
-        <div className="mt-3">
-          <BackupCoverage data={props.data} />
-        </div>
-      </details>
+      <Collapsible>
+        <CollapsibleTrigger>{t("clusterBackups.settings.method")}</CollapsibleTrigger>
+        <CollapsibleContent keepMounted>
+          <div className="mt-3">
+            <BackupCoverage data={props.data} />
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
       <Drawers {...props} />
-    </section>
-  )
-}
-
-function Row({
-  lead,
-  title,
-  sub,
-  children,
-}: {
-  lead?: ReactNode
-  title: ReactNode
-  sub: ReactNode
-  children?: ReactNode
-}) {
-  return (
-    <li className="flex min-h-14 min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
-      {lead}
-      <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-        <span className="type-body font-medium wrap-anywhere text-main">{title}</span>
-        <div className="type-meta wrap-anywhere text-secondary">{sub}</div>
-      </div>
-      {children ? <div className="ml-auto flex shrink-0 items-center gap-1">{children}</div> : null}
-    </li>
+    </Section>
   )
 }
 
@@ -138,17 +118,20 @@ function ScheduleRow(props: SettingsProps) {
   const unread = unreadError(data.schedules)
   if (unread)
     return (
-      <li className="px-4 py-2.5">
-        <UnreadList error={unread} />
+      <li>
+        <CardBody>
+          <UnreadList error={unread} />
+        </CardBody>
       </li>
     )
   return (
-    <Row
-      title={t("clusterBackups.schedule")}
-      sub={schedule ? <ScheduleWith schedule={schedule} /> : missing}
+    <CardRow
+      as="li"
+      label={t("clusterBackups.schedule")}
+      description={schedule ? <ScheduleWith schedule={schedule} /> : missing}
     >
       <ScheduleActions {...props} />
-    </Row>
+    </CardRow>
   )
 }
 
@@ -166,56 +149,47 @@ function ScheduleWith({ schedule }: { schedule: Schemas.VeleroSchedule }) {
   )
 }
 
-function BackUpNow({ gate, onPlan }: Pick<SettingsProps, "gate" | "onPlan">) {
+function BackUpNow({ onPlan }: Pick<SettingsProps, "onPlan">) {
   const t = useT()
   return (
-    <GateTip gate={gate}>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() =>
-          onPlan({ op: "backupNow" }, t("clusterBackups.plan.now"), t("clusterBackups.now"))
-        }
-      >
-        {t("clusterBackups.now")}
-      </Button>
-    </GateTip>
+    <Button
+      variant="ghost"
+      onClick={() =>
+        onPlan({ op: "backupNow" }, t("clusterBackups.plan.now"), t("clusterBackups.now"))
+      }
+    >
+      {t("clusterBackups.now")}
+    </Button>
   )
 }
 
 function ScheduleActions({ data, gate, onEdit, onPlan, runNow }: SettingsProps) {
   const t = useT()
   const schedule = mainSchedule(data)
+  if (!gate.open) return null
   if (!schedule) {
     if (locationSetup(data) === "none" || scheduleSetup(data) !== "none") return null
     return (
-      <GateTip gate={gate}>
-        <Button size="sm" variant="secondary" onClick={() => onEdit("schedule")}>
-          {t("clusterBackups.step.addSchedule")}
-        </Button>
-      </GateTip>
+      <Button variant="secondary" onClick={() => onEdit("schedule")}>
+        {t("clusterBackups.step.addSchedule")}
+      </Button>
     )
   }
   const action = schedule.paused ? "resume" : "pause"
   return (
     <>
-      {runNow ? <BackUpNow gate={gate} onPlan={onPlan} /> : null}
-      <GateTip gate={gate}>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() =>
-            onPlan({ op: "pause", paused: !schedule.paused }, t(`clusterBackups.plan.${action}`))
-          }
-        >
-          {t(`clusterBackups.${action}`)}
-        </Button>
-      </GateTip>
-      <GateTip gate={gate}>
-        <Button size="sm" variant="secondary" onClick={() => onEdit("schedule")}>
-          {t("clusterBackups.edit")}
-        </Button>
-      </GateTip>
+      {runNow ? <BackUpNow onPlan={onPlan} /> : null}
+      <Button
+        variant="ghost"
+        onClick={() =>
+          onPlan({ op: "pause", paused: !schedule.paused }, t(`clusterBackups.plan.${action}`))
+        }
+      >
+        {t(`clusterBackups.${action}`)}
+      </Button>
+      <Button variant="secondary" onClick={() => onEdit("schedule")}>
+        {t("clusterBackups.edit")}
+      </Button>
     </>
   )
 }
@@ -224,16 +198,17 @@ function ScheduleActions({ data, gate, onEdit, onPlan, runNow }: SettingsProps) 
 function OtherScheduleRows({ data }: { data: Data }) {
   const t = useT()
   return otherSchedules(data).map((s) => (
-    <Row
+    <CardRow
+      as="li"
       key={s.name}
-      title={
+      label={
         <span translate="no">
           <ObjectName link={s.object}>
             {s.zeabur ? s.name : t("clusterBackups.other", s.name)}
           </ObjectName>
         </span>
       }
-      sub={
+      description={
         s.error ? (
           <span className="text-fail-strong" translate="no">
             {reasonOf(s.error)}
@@ -255,9 +230,10 @@ function NoticeRow({ data }: { data: Data }) {
   const t = useT()
   const { notice } = data
   return (
-    <Row
-      title={t("clusterBackups.settings.notice")}
-      sub={
+    <CardRow
+      as="li"
+      label={t("clusterBackups.settings.notice")}
+      description={
         notice.state === "told"
           ? t("clusterBackups.settings.noticeTold", t("common.list", notice.channels))
           : t(
@@ -267,10 +243,10 @@ function NoticeRow({ data }: { data: Data }) {
             )
       }
     >
-      <Link to="/cluster/settings" className={buttonVariants({ size: "sm", variant: "secondary" })}>
+      <Link to="/cluster/settings" className={buttonVariants({ variant: "secondary" })}>
         {t("clusterBackups.settings.setNotice")}
       </Link>
-    </Row>
+    </CardRow>
   )
 }
 
@@ -279,8 +255,10 @@ function LocationRows({ data, gate, onEdit }: SettingsProps) {
   const unread = unreadError(data.locations)
   if (unread)
     return (
-      <li className="px-4 py-2.5">
-        <UnreadList error={unread} />
+      <li>
+        <CardBody>
+          <UnreadList error={unread} />
+        </CardBody>
       </li>
     )
   const main = mainLocation(data)
@@ -292,18 +270,21 @@ function LocationRows({ data, gate, onEdit }: SettingsProps) {
           key={l.name}
           data={data}
           location={l}
-          gate={gate}
-          onEdit={l.name === main?.name ? () => onEdit("location") : undefined}
+          onEdit={gate.open && l.name === main?.name ? () => onEdit("location") : undefined}
         />
       ))}
       {locationSetup(data) === "none" ? (
-        <Row title={t("clusterBackups.location")} sub={t("clusterBackups.needLocation")}>
-          <GateTip gate={gate}>
-            <Button size="sm" variant="secondary" onClick={() => onEdit("location")}>
+        <CardRow
+          as="li"
+          label={t("clusterBackups.location")}
+          description={t("clusterBackups.needLocation")}
+        >
+          {gate.open ? (
+            <Button variant="secondary" onClick={() => onEdit("location")}>
               {t("clusterBackups.step.addLocation")}
             </Button>
-          </GateTip>
-        </Row>
+          ) : null}
+        </CardRow>
       ) : null}
     </>
   )
@@ -322,31 +303,32 @@ function locationState(
 function LocationRow({
   data,
   location,
-  gate,
   onEdit,
 }: {
   data: Data
   location: Schemas.VeleroLocation
-  gate: Gate
   onEdit: (() => void) | undefined
 }) {
   const t = useT()
   const badge = location.error ? undefined : locationBadge(t, location)
   const state = locationState(location, badge)
   return (
-    <Row
-      lead={<StatusDot health={badge?.health ?? "fail"} />}
-      title={<span translate="no">{locationName(data, location)}</span>}
-      sub={[t("clusterBackups.location"), state].filter(Boolean).join(t("common.sep"))}
+    <CardRow
+      as="li"
+      label={
+        <span className="flex items-center gap-2">
+          <StatusDot health={badge?.health ?? "fail"} />
+          <span translate="no">{locationName(data, location)}</span>
+        </span>
+      }
+      description={[t("clusterBackups.location"), state].filter(Boolean).join(t("common.sep"))}
     >
       {onEdit ? (
-        <GateTip gate={gate}>
-          <Button size="sm" variant="secondary" onClick={onEdit}>
-            {t("clusterBackups.edit")}
-          </Button>
-        </GateTip>
+        <Button variant="secondary" onClick={onEdit}>
+          {t("clusterBackups.edit")}
+        </Button>
       ) : null}
-    </Row>
+    </CardRow>
   )
 }
 

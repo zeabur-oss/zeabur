@@ -16,12 +16,10 @@ export function PlanDialogPending({ title, onClose }: { title: string; onClose: 
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("plan.cancel")}
           </Button>
-          <Button size="sm" disabled>
-            {t("plan.apply")}
-          </Button>
+          <Button disabled>{t("plan.apply")}</Button>
         </>
       }
     >

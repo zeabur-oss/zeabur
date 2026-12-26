@@ -198,7 +198,7 @@ function Places({
         />
       ))}
       {kubectl || servers ? (
-        <div className="flex flex-col gap-0.5 border-main not-first:mt-1.5 not-first:border-t not-first:pt-2">
+        <div className="flex flex-col gap-0.5 border-rule not-first:mt-1.5 not-first:border-t not-first:pt-2">
           {servers ? (
             <ServersItem current={current === SERVERS} onChoose={() => onChoose(SERVERS)} />
           ) : null}
@@ -224,7 +224,7 @@ function PlaceList({ children }: { children: ReactNode }) {
   return (
     <nav
       aria-label={t("dock.places")}
-      className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-main p-2 @xl:w-60"
+      className="flex w-36 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-rule p-2 @xl:w-60"
     >
       {children}
     </nav>
@@ -297,7 +297,7 @@ function Item({
       type="button"
       aria-current={current ? "true" : undefined}
       onClick={onChoose}
-      className="flex min-h-9 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm text-main transition-colors hover:bg-v2-surface-hover aria-current:bg-v2-surface-active aria-current:font-medium"
+      className="flex min-h-9 w-full shrink-0 items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm text-main transition-colors hover:bg-hover aria-current:bg-selected aria-current:font-medium"
     >
       {icon}
       <span className="min-w-0 flex-1 truncate" translate="no">
@@ -325,7 +325,7 @@ function PlaceItem({
         place.service ? (
           <ServiceIcon service={place.service} />
         ) : (
-          <DatabaseIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          <DatabaseIcon aria-hidden="true" className="size-4 shrink-0 text-secondary" />
         )
       }
       current={current}

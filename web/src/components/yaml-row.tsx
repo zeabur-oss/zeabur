@@ -12,10 +12,7 @@ export function YamlRow({ project, root }: { project: string; root: Ref }) {
   return (
     <ReadOnlySettings value={false}>
       <SettingRow label="YAML" hint={t("yaml.rowHint")}>
-        <Link
-          {...objectsLink(project, root)}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
+        <Link {...objectsLink(project, root)} className={buttonVariants({ variant: "secondary" })}>
           {t("yaml.open")}
         </Link>
       </SettingRow>

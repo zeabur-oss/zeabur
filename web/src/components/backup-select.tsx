@@ -35,7 +35,6 @@ export function BackupSelect(props: BackupSelectProps) {
   return (
     <FormField label={label}>
       <Select
-        size="sm"
         className="w-full"
         value={value}
         onValueChange={onValue}
@@ -61,7 +60,7 @@ function PlacedBackups({ label, moments, place, earlier, value, onValue }: Backu
         <MenuTrigger
           id={id}
           aria-labelledby={`${id}-label ${id}`}
-          render={<Button variant="secondary" size="sm" className="w-full justify-between" />}
+          render={<Button variant="secondary" className="w-full justify-between" />}
         >
           <span className="min-w-0 truncate">{chosen && wordsOf(chosen)}</span>
           <CaretDownIcon className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />

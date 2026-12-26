@@ -151,6 +151,7 @@ export function GatedMenuItem({
   disabled,
   testid,
   className,
+  tone,
   onClick,
   render,
   children,
@@ -161,6 +162,7 @@ export function GatedMenuItem({
   disabled?: boolean
   testid?: string
   className?: string
+  tone?: "destructive"
   onClick?: () => void
   render?: ReactElement
   children: ReactNode
@@ -172,6 +174,7 @@ export function GatedMenuItem({
         data-testid={testid}
         disabled={disabled}
         className={className}
+        tone={tone}
         onClick={onClick}
         render={render}
       >
@@ -210,7 +213,7 @@ export function GateNote({ gate: g }: { gate: Gate }) {
   const reason = useGateReason()(g)
   if (!reason) return null
   return (
-    <p className="flex items-center gap-2 type-meta text-muted-foreground">
+    <p className="flex items-center gap-2 type-meta text-secondary">
       <LockSimpleIcon aria-hidden="true" className="size-3.5 shrink-0" />
       {reason}
     </p>

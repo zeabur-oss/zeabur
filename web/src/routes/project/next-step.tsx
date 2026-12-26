@@ -16,18 +16,20 @@ export function NextStep({ project }: { project: string }) {
   const viewer = useAddChoices(project)?.none === true
   const stores = reading(useQuery(objectStorageQuery(project)))
   return (
-    <PageColumn gap="md" className="mb-12">
-      <EmptyPage
-        icon={StackIcon}
-        title={t("project.noServices")}
-        text={viewer ? t("add.viewer.ask") : t("project.noServicesBody")}
-      >
-        {viewer ? null : <CreateServiceButton project={project} />}
-      </EmptyPage>
-      {stores.state === "failed" ? <Problem error={stores.error} /> : null}
-      {stores.state === "known" && stores.data.items.length > 0 ? (
-        <ObjectStorageSection project={project} />
-      ) : null}
+    <PageColumn className="mb-12">
+      <div className="flex flex-col gap-4">
+        <EmptyPage
+          icon={StackIcon}
+          title={t("project.noServices")}
+          text={viewer ? t("add.viewer.ask") : t("project.noServicesBody")}
+        >
+          {viewer ? null : <CreateServiceButton project={project} />}
+        </EmptyPage>
+        {stores.state === "failed" ? <Problem error={stores.error} /> : null}
+        {stores.state === "known" && stores.data.items.length > 0 ? (
+          <ObjectStorageSection project={project} />
+        ) : null}
+      </div>
     </PageColumn>
   )
 }

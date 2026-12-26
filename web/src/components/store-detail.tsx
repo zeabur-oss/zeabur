@@ -1,52 +1,30 @@
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Button } from "@zeabur-oss/design-system/components/button"
 // Parts of the pages of what an operator runs: databases and object storage.
-import { type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { EventList } from "@/components/events"
 import { useT } from "@/i18n"
 import { isWarning, type Event } from "@/model/service"
-import { Container } from "@zeabur-oss/design-system/components/container"
 
 export function Warnings({ events, onEvents }: { events: Event[]; onEvents: () => void }) {
   const t = useT()
   const warnings = events.filter(isWarning)
   if (warnings.length === 0) return null
   return (
-    <Container
+    <Section
       title={t("overview.warnings")}
-      titleAction={
-        <button
-          type="button"
-          onClick={onEvents}
-          className="flex items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
-        >
+      action={
+        <Button variant="ghost" className="-me-3" type="button" onClick={onEvents}>
           {t("common.all")}
           <CaretRightIcon className="size-3.5" aria-hidden="true" />
-        </button>
+        </Button>
       }
-      variant="list"
     >
-      <div className="px-4">
+      <Card>
         <EventList events={warnings} limit={3} compact plain />
-      </div>
-    </Container>
-  )
-}
-
-/** Rows in a card, labels and values at the summary card's facts' x. */
-export function CardRows({ children }: { children: ReactNode }) {
-  return (
-    <dl className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card">
-      {children}
-    </dl>
-  )
-}
-
-export function CardRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 items-center gap-x-4 px-4 py-1.5">
-      <dt className="w-fact-label shrink-0 type-meta text-muted-foreground">{label}</dt>
-      <dd className="flex min-h-8 min-w-0 flex-1 items-center gap-2">{children}</dd>
-    </div>
+      </Card>
+    </Section>
   )
 }

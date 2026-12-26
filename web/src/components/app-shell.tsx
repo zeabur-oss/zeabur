@@ -18,7 +18,7 @@ import { ProjectUpdates } from "@/components/project-updates"
 import { TerminalCommandDialog } from "@/components/terminal-command"
 import { useT } from "@/i18n"
 import { usePlace } from "@/lib/place"
-import { usePageTitle } from "@/lib/title"
+import { usePageTitle } from "@/model/title"
 import { mobileNav, palette } from "@/lib/stores"
 import { useTheme } from "@/theme"
 import { Logo } from "@zeabur-oss/design-system/components/brand"
@@ -85,11 +85,11 @@ export function AppShell() {
           </FramePanel>
         </AppFrame>
         <Dialog open={mobileOpen} onOpenChange={(open) => mobileNav.set(open)}>
-          <DialogContent variant="sheet" className="flex flex-col" aria-describedby={undefined}>
+          <DialogContent className="flex flex-col" aria-describedby={undefined}>
             <DialogTitle className="sr-only">{t("shell.menu")}</DialogTitle>
             <Button
-              variant="muted"
-              size="icon-sm"
+              variant="ghost"
+              icon
               onClick={() => mobileNav.set(false)}
               className="absolute top-5 right-3 z-10"
               aria-label={t("common.close")}
@@ -121,21 +121,16 @@ export function AppShell() {
 function PhoneBar() {
   const t = useT()
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-main bg-card px-3 md:hidden">
-      <Button
-        variant="muted"
-        size="icon-sm"
-        onClick={() => mobileNav.set(true)}
-        aria-label={t("shell.menu")}
-      >
+    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-card px-3 md:hidden">
+      <Button variant="ghost" icon onClick={() => mobileNav.set(true)} aria-label={t("shell.menu")}>
         <ListIcon aria-hidden="true" />
       </Button>
-      <Link to="/" className="flex h-7 items-center rounded-md" aria-label="Zeabur">
+      <Link to="/" className="flex h-control items-center rounded-md" aria-label="Zeabur">
         <Logo className="h-5" aria-hidden="true" />
       </Link>
       <Button
-        variant="muted"
-        size="icon-sm"
+        variant="ghost"
+        icon
         className="ml-auto"
         onClick={() => palette.set(true)}
         aria-label={t("shell.search")}

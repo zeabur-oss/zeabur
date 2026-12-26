@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import BugIcon from "~icons/ph/bug-beetle"
-import CaretRightIcon from "~icons/ph/caret-right"
 import KeyIcon from "~icons/ph/key"
 import ShieldCheckIcon from "~icons/ph/shield-check"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
@@ -58,7 +57,7 @@ export function ServiceSecurity({
   if (!worst && !attacked && secrets.length + serious.length === 0 && !unread) return null
   return (
     <OverviewPart id="security" title={t("findings.title")}>
-      <ul className="divide-y divide-main">
+      <ul className="divide-y divide-rule">
         {worst ? (
           <Did alert={worst} others={alerts.filter((a) => a.recent).length - 1} action={view} />
         ) : null}
@@ -199,15 +198,7 @@ function Attacked({
           ? t("crowdsec.hostBlocked", blocked, host)
           : t("crowdsec.hostRecorded", recorded, host)
       }
-      action={
-        <Link
-          to="/cluster/security"
-          className="flex shrink-0 items-center gap-0.5 rounded text-xs font-medium text-secondary hover:text-main"
-        >
-          {t("common.view")}
-          <CaretRightIcon className="size-3.5" aria-hidden="true" />
-        </Link>
-      }
+      action={<More render={<Link to="/cluster/security" />}>{t("common.view")}</More>}
     >
       {t("common.sentences", [
         t("crowdsec.latestOf", formatAgo(latest.at, locale), why),

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { getRouteApi, Navigate, useBlocker } from "@tanstack/react-router"
 import CubeIcon from "~icons/ph/cube"
 
@@ -6,15 +6,16 @@ import { isUnread } from "@/api/client"
 import { placementQuery } from "@/api/queries"
 import { EmptyPage } from "@/components/empty-page"
 import { Problem } from "@/components/problem"
+import { UnreadKinds } from "@/components/refused"
 import { LeaveDialog } from "@/components/leave-dialog"
 import { useT } from "@/i18n"
-import { parseObjectKey, parseRefKey, type Ref } from "@/lib/objects"
+import { parseObjectKey, parseRefKey, refId, type Ref } from "@/lib/objects"
 import { objectLink } from "@/lib/place"
 import { keyOf, type Placement } from "@/model/object-map"
 import { useObjectEdits } from "@/routes/objects/edits"
 import { ObjectEditor } from "@/routes/objects/editor"
 import { KindsPage } from "@/routes/objects/kinds"
-import { rootOf, useRoots, type Roots } from "@/routes/objects/roots"
+import { rootOf, rootUnread, useRoots, type Root, type Roots } from "@/routes/objects/roots"
 import { ServicesPage } from "@/routes/objects/services"
 
 const route = getRouteApi("/projects/$project/objects")
@@ -55,12 +56,7 @@ export function ObjectsPage() {
         </>
       )
     }
-    if (asked)
-      return isUnread(placement) ? (
-        <Problem error={placement.error} />
-      ) : (
-        <EmptyPage icon={CubeIcon} title={t("objects.gone", asked.name)} />
-      )
+    if (asked) return <NoObjects of={asked} root={roots.get(refId(asked))} placement={placement} />
     if (search.view === "kinds") return <KindsPage />
     return <ServicesPage project={project} roots={roots} placement={placement} />
   }
@@ -75,6 +71,26 @@ export function ObjectsPage() {
         </LeaveDialog>
       ) : null}
     </>
+  )
+}
+
+/** A service named without an object: nothing of it was found, or a list of it could not be read. */
+function NoObjects({
+  of,
+  root,
+  placement,
+}: {
+  of: Ref
+  root?: Root
+  placement: UseQueryResult<Placement>
+}) {
+  const t = useT()
+  if (isUnread(placement)) return <Problem error={placement.error} />
+  const errors = (placement.data?.errors ?? []).filter((error) => rootUnread(error, of, root))
+  return errors.length > 0 ? (
+    <UnreadKinds errors={errors} />
+  ) : (
+    <EmptyPage icon={CubeIcon} title={t("objects.gone", of.name)} />
   )
 }
 

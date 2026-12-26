@@ -1,3 +1,4 @@
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { reading, type Reading } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState } from "react"
@@ -109,7 +110,6 @@ function EngineOption({
     return (
       <FormField label={t("connect.bucket")}>
         <Select
-          size="sm"
           value={bucketOf(database, choice) ?? ""}
           translate="no"
           onValueChange={(bucket) => onChange({ ...choice, bucket })}
@@ -157,37 +157,34 @@ function ConnectFields({
             {t("connect.services")}
           </span>
           {targets.length === 0 ? (
-            <p className="type-meta text-muted-foreground">{t("connect.noTargets")}</p>
+            <p className="type-meta text-secondary">{t("connect.noTargets")}</p>
           ) : (
-            <ul
-              aria-labelledby={`${id}-services`}
-              className="max-h-56 divide-y divide-main overflow-y-auto rounded-lg border border-main"
-            >
-              {targets.map((s) => {
-                const key = keyOf(s)
-                const already = connected(s, database)
-                return (
-                  <li key={key} className="flex h-10 min-w-0 items-center gap-2.5 px-3">
-                    <Checkbox
-                      id={`${id}-${key}`}
-                      checked={already || choice.picked.includes(key)}
-                      disabled={already}
-                      onCheckedChange={(on) => onChange(toggled(choice, key, on))}
-                    />
-                    <Label htmlFor={`${id}-${key}`} className="min-w-0 flex-1">
-                      <span className="truncate type-mono" translate="no">
-                        {s.name}
-                      </span>
-                    </Label>
-                    {already ? (
-                      <span className="type-meta text-muted-foreground">
-                        {t("connect.already")}
-                      </span>
-                    ) : null}
-                  </li>
-                )
-              })}
-            </ul>
+            <Card>
+              <ul aria-labelledby={`${id}-services`} className="max-h-56 overflow-y-auto">
+                {targets.map((s) => {
+                  const key = keyOf(s)
+                  const already = connected(s, database)
+                  return (
+                    <li key={key} className="flex h-10 min-w-0 items-center gap-2.5 px-3">
+                      <Checkbox
+                        id={`${id}-${key}`}
+                        checked={already || choice.picked.includes(key)}
+                        disabled={already}
+                        onCheckedChange={(on) => onChange(toggled(choice, key, on))}
+                      />
+                      <Label htmlFor={`${id}-${key}`} className="min-w-0 flex-1">
+                        <span className="truncate type-mono" translate="no">
+                          {s.name}
+                        </span>
+                      </Label>
+                      {already ? (
+                        <span className="type-meta text-secondary">{t("connect.already")}</span>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            </Card>
           )}
         </div>
       )}
@@ -241,7 +238,6 @@ export function ConnectionVariables({
         }
       >
         <TrimmedInput
-          size="sm"
           mono
           value={name}
           autoComplete="off"
@@ -259,7 +255,7 @@ export function ConnectionVariables({
               className="flex flex-col gap-x-4 gap-y-0.5 border-t border-rule py-2 sm:flex-row"
             >
               {picked.length > 1 || named ? (
-                <span className="shrink-0 type-meta text-muted-foreground sm:w-32" translate="no">
+                <span className="shrink-0 type-meta text-secondary sm:w-32" translate="no">
                   {s.name}
                 </span>
               ) : null}
@@ -271,9 +267,7 @@ export function ConnectionVariables({
             </li>
           ))}
         </ul>
-        <p className="type-meta text-muted-foreground">
-          {connectNote(t, database, name, choice.extras)}
-        </p>
+        <p className="type-meta text-secondary">{connectNote(t, database, name, choice.extras)}</p>
       </div>
     </>
   )
@@ -361,11 +355,10 @@ function DatabaseField({
   return (
     <>
       {usable.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("connect.noDatabases")}</p>
+        <p className="type-meta text-secondary">{t("connect.noDatabases")}</p>
       ) : (
         <FormField label={t("connect.database")}>
           <Select
-            size="sm"
             value={database?.name ?? ""}
             translate="no"
             onValueChange={(name) => {
@@ -377,7 +370,7 @@ function DatabaseField({
         </FormField>
       )}
       {unusable.map((d) => (
-        <p key={d.name} className="type-meta text-muted-foreground">
+        <p key={d.name} className="type-meta text-secondary">
           {t("connect.noApp", d.name)}
         </p>
       ))}
@@ -423,10 +416,10 @@ export function ConnectDrawer({
       }
       footer={
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {t("edit.cancel")}
           </Button>
-          <Button size="sm" disabled={fresh.length === 0} onClick={review}>
+          <Button disabled={fresh.length === 0} onClick={review}>
             {t("edit.review")}
           </Button>
         </div>
@@ -450,7 +443,7 @@ export function ConnectDrawer({
           />
         )}
         {service && database && connected(service, database) ? (
-          <p className="type-meta text-muted-foreground">{t("connect.readBy", database.name)}</p>
+          <p className="type-meta text-secondary">{t("connect.readBy", database.name)}</p>
         ) : null}
         {database ? (
           <ConnectFields

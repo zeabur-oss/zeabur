@@ -4,7 +4,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { configReloadQuery } from "@/api/queries"
@@ -68,10 +67,7 @@ function How({ named, state }: { named: string[]; state: ReturnType<typeof reloa
   const t = useT()
   return (
     <Collapsible>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("reload.how")}
-      </CollapsibleTrigger>
+      <CollapsibleTrigger variant="disclosure">{t("reload.how")}</CollapsibleTrigger>
       <CollapsibleContent>
         <div className="flex max-w-prose flex-col gap-1 pt-1">
           <p>{t("reload.mechanism")}</p>

@@ -59,14 +59,14 @@ export function RevealValue({ value, reveal: { secret, reveal, hide, revealGate 
       {value !== undefined ? (
         <>
           <CopyText value={() => value} label={t("common.copy")} />
-          <Button variant="ghost" size="xs" onClick={hide}>
+          <Button variant="ghost" onClick={hide}>
             <EyeSlashIcon aria-hidden="true" data-icon="inline-start" />
             {t("db.hide")}
           </Button>
         </>
       ) : (
         <GateTip gate={revealGate}>
-          <Button variant="ghost" size="xs" loading={secret?.pending} onClick={() => void reveal()}>
+          <Button variant="ghost" loading={secret?.pending} onClick={() => void reveal()}>
             <EyeIcon aria-hidden="true" data-icon="inline-start" />
             {t("db.reveal")}
           </Button>

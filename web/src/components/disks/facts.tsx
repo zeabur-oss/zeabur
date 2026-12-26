@@ -1,3 +1,4 @@
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
 import type { ReactNode } from "react"
 
 import { failureWords, missingCopies, placeWords, useRoom } from "@/components/disks/words"
@@ -6,15 +7,8 @@ import { useT } from "@/i18n"
 import type { Disk } from "@/model/disk"
 import type { MissingReason } from "@/model/volume-use"
 
-export const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex gap-4 py-2">
-    <dt className="w-24 shrink-0 text-secondary">{label}</dt>
-    <dd className="min-w-0 flex-1 wrap-anywhere text-main">{children}</dd>
-  </div>
-)
-
 const Second = ({ children }: { children: ReactNode }) => (
-  <span className="block text-secondary">{children}</span>
+  <span className="w-full text-secondary">{children}</span>
 )
 
 /** What is known about one disk, the same on every page that opens it. */
@@ -35,7 +29,7 @@ export function DiskFacts({
   const { room, health, detail, note } = useRoom()(disk)
   const replicas = disk.claims.length
   return (
-    <dl className="divide-y divide-v2-border border-y border-v2-border type-body">
+    <Facts>
       <Fact label={t("disk.fact.room")}>
         <span className="flex items-baseline gap-2">
           <StatusDot health={health} className="shrink-0" />
@@ -62,6 +56,6 @@ export function DiskFacts({
         </Fact>
       ) : null}
       {children}
-    </dl>
+    </Facts>
   )
 }

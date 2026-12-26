@@ -117,7 +117,7 @@ function Hidden({ onShow }: { onShow: () => void }) {
   const t = useT()
   return (
     <EmptyPage framed icon={LockIcon} title={t("files.contentsHidden")}>
-      <Button variant="outline" size="sm" onClick={onShow}>
+      <Button variant="secondary" onClick={onShow}>
         <EyeIcon aria-hidden="true" />
         {t("files.showContents")}
       </Button>
@@ -148,7 +148,7 @@ function NoValue({
       icon={FileIcon}
       title={name ? t("files.keyElsewhere", name) : t("files.noPreview")}
     >
-      <Button variant="outline" size="sm" onClick={onEdit}>
+      <Button variant="secondary" onClick={onEdit}>
         {name ? t("files.edit", name) : t("files.replace")}
       </Button>
     </EmptyPage>

@@ -4,18 +4,18 @@ import PauseCircleIcon from "~icons/ph/pause-circle"
 import PlayIcon from "~icons/ph/play"
 import PlayCircleIcon from "~icons/ph/play-circle"
 
-import { taskRunsQuery } from "@/api/queries"
 import { reading, type Reading, isUnread, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
+import { taskRunsQuery } from "@/api/queries"
 import type { Act } from "@/components/act"
-import { EmptyLine } from "@/components/empty-page"
 import { Ago } from "@/components/bits"
+import { EmptyLine } from "@/components/empty-page"
+import { FoldedRows } from "@/components/folded"
 import { useGate } from "@/components/gate"
 import type { Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { FoldedRows } from "@/components/section"
 import { Schedule } from "@/components/schedule"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -23,8 +23,12 @@ import { capitalized, formatDay, formatDayTime, formatDuration } from "@/lib/for
 import { podLogsLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
-import { Group } from "@/components/group"
+
 import { Badge } from "@zeabur-oss/design-system/components/badge"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type Run = Schemas.TaskRun
@@ -38,7 +42,7 @@ export function TaskWhen({ schedule }: { schedule: Schemas.TaskSchedule }) {
   return (
     <span className="flex flex-wrap items-center gap-x-2">
       <Schedule cron={zoned(schedule.cron, schedule.timeZone)} />
-      {schedule.suspended ? <Badge variant="secondary">{t("tasks.paused")}</Badge> : null}
+      {schedule.suspended ? <Badge>{t("tasks.paused")}</Badge> : null}
     </span>
   )
 }
@@ -181,22 +185,24 @@ export function TaskRuns({ project, service }: { project: string; service: Servi
   const t = useT()
   const runs = useQuery(taskRunsQuery(project, service.name))
   return (
-    <Group id="runs" title={t("tasks.runs")}>
-      {runs.isPending ? (
-        <div className="px-4 py-3">
-          <LoadingRows label={t("common.loading")} rows={2} />
-        </div>
-      ) : isUnread(runs) ? (
-        <div className="px-4 py-3">
-          <Problem error={runs.error} />
-        </div>
-      ) : (
-        <>
-          <RunList project={project} service={service} runs={runs.data.runs} />
-          <KeptRuns service={service} runs={runs.data.runs} />
-        </>
-      )}
-    </Group>
+    <Section id="runs" title={t("tasks.runs")}>
+      <Card>
+        {runs.isPending ? (
+          <CardBody>
+            <LoadingRows label={t("common.loading")} rows={2} />
+          </CardBody>
+        ) : isUnread(runs) ? (
+          <CardBody>
+            <Problem error={runs.error} />
+          </CardBody>
+        ) : (
+          <>
+            <RunList project={project} service={service} runs={runs.data.runs} />
+            <KeptRuns service={service} runs={runs.data.runs} />
+          </>
+        )}
+      </Card>
+    </Section>
   )
 }
 
@@ -206,9 +212,11 @@ function KeptRuns({ service, runs }: { service: Service; runs: Run[] }) {
   const { schedule } = service
   if (!schedule || runs.length === 0 || runs.length >= BARS) return null
   return (
-    <p className="px-4 py-3 type-meta text-secondary">
-      {t("tasks.kept", schedule.keepSucceeded, schedule.keepFailed)}
-    </p>
+    <CardBody>
+      <p className="type-meta text-secondary">
+        {t("tasks.kept", schedule.keepSucceeded, schedule.keepFailed)}
+      </p>
+    </CardBody>
   )
 }
 
@@ -310,27 +318,31 @@ function RunRow({
   const t = useT()
   const pod = run.pods.at(-1)
   return (
-    <div className="flex min-w-0 items-center gap-2.5 px-4 py-2.5">
-      <StatusDot health={runHealth(run)} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+    <ListRow
+      leading={<StatusDot health={runHealth(run)} />}
+      title={
         <span className="flex min-w-0 items-center gap-2 type-body">
           <span className="font-medium">{t(`tasks.run.${run.status}`)}</span>
-          {run.manual ? <Badge variant="secondary">{t("tasks.manual")}</Badge> : null}
+          {run.manual ? <Badge>{t("tasks.manual")}</Badge> : null}
         </span>
-        <span className="truncate type-meta text-muted-foreground" translate="no">
+      }
+      description={
+        <span className="block truncate" translate="no">
           {run.name}
         </span>
-      </span>
-      <Ago iso={run.startedAt} className="shrink-0 type-meta text-muted-foreground" />
-      {pod && logs ? (
-        <Link
-          {...podLogsLink(project, service, pod)}
-          className="shrink-0 type-meta text-secondary outline-none hover:text-main focus-visible:underline"
-          aria-label={t("pod.logsOf", pod)}
-        >
-          {t("tab.logs")}
-        </Link>
-      ) : null}
-    </div>
+      }
+      meta={<Ago iso={run.startedAt} />}
+      actions={
+        pod && logs ? (
+          <Link
+            {...podLogsLink(project, service, pod)}
+            className={buttonVariants({ variant: "ghost", className: "-me-3" })}
+            aria-label={t("pod.logsOf", pod)}
+          >
+            {t("tab.logs")}
+          </Link>
+        ) : null
+      }
+    />
   )
 }

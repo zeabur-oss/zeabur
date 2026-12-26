@@ -296,7 +296,7 @@ function Toolbar({ asText, onAsText }: { asText: boolean; onAsText: (asText: boo
         <OptionsMenu />
         {mayConnect ? <ConnectButton gate={change} onClick={() => setConnecting(true)} /> : null}
         <ManagedTip tool={tool} gate={change}>
-          <Button size="sm" disabled={tool !== undefined} onClick={() => addRow(editor, onAsText)}>
+          <Button disabled={tool !== undefined} onClick={() => addRow(editor, onAsText)}>
             <PlusIcon aria-hidden="true" data-icon="inline-start" />
             {t("vars.add")}
           </Button>
@@ -324,9 +324,7 @@ function OptionsMenu() {
   return (
     <>
       <Menu>
-        <MenuTrigger
-          render={<Button variant="outline" size="icon-sm" aria-label={t("vars.options")} />}
-        >
+        <MenuTrigger render={<Button variant="secondary" icon aria-label={t("vars.options")} />}>
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent align="end">
@@ -413,14 +411,14 @@ function RestartAlert({ planner }: { planner: ReturnType<typeof usePlanner> }) {
             {t("env.pendingRestartDetail", pending.pod)}
           </span>
           <ManagedTip tool={tool} gate={change}>
-            <Button variant="outline" size="sm" disabled={tool !== undefined} onClick={restart}>
+            <Button variant="secondary" disabled={tool !== undefined} onClick={restart}>
               {title}
             </Button>
           </ManagedTip>
           {restarts && !service.configReload?.auto ? (
             <Button
               variant="ghost"
-              size="sm"
+              className="-me-3"
               render={<Link {...serviceLink(project, service, { tab: "compute" })} />}
             >
               {t("env.restartByItself")}

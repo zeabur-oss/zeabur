@@ -1,4 +1,5 @@
 // A database's Connection tab: the services that use it, and how to reach it.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { CopyButton } from "@/components/bits"
 import {
   CodeLine,
@@ -13,7 +14,6 @@ import {
   Step,
   WithSecret,
 } from "@/components/connection"
-import { GroupRow } from "@/components/group"
 import { Problem } from "@/components/problem"
 import { useReveal } from "@/components/reveal"
 import { StatusDot } from "@/components/status"
@@ -78,13 +78,12 @@ function InCluster({
   return (
     <>
       {open ? (
-        <div className="border-b border-main">
-          <GroupRow
-            lead={<StatusDot health="warn" />}
-            title={t("db.noPassword")}
-            sub={t("db.noPasswordHint")}
-          />
-        </div>
+        <ListRow
+          as="div"
+          leading={<StatusDot health="warn" />}
+          title={t("db.noPassword")}
+          description={t("db.noPasswordHint")}
+        />
       ) : null}
       <Details>
         {open ? <Plain label={t("db.uri")} value={uri()} /> : null}

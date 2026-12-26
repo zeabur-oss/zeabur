@@ -10,20 +10,18 @@ export function CopyText({
   value,
   label,
   primary = false,
-  size = "sm",
 }: {
   value: () => string | Promise<string | Copy>
   label: string
   /** The one thing the reader can do, such as handing a cluster's problem to its administrator. */
   primary?: boolean
-  size?: "sm" | "default"
 }) {
   const t = useT()
   const { copied, copy } = useCopied()
   return (
     <Button
       variant={primary ? "default" : "ghost"}
-      size={size}
+
       onClick={async () => {
         const made = await value()
         if (typeof made === "string") await copy(made)

@@ -16,7 +16,6 @@ import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { domainPlace, needsDns, type DomainEntry } from "@/model/domains"
 import { stagedSettings, type DomainEdit, type stagedDomains } from "@/model/draft"
-import type { UptimeState } from "@/model/uptime"
 import {
   endpointsOf,
   routesOf,
@@ -25,9 +24,13 @@ import {
   type PublicRoute,
   type Service,
 } from "@/model/service"
+import type { UptimeState } from "@/model/uptime"
 import { waitingWords } from "@/routes/service/addresses"
 import type { DomainState } from "@/routes/service/domain-states"
+
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { listRowLinkVariants } from "@zeabur-oss/design-system/variants/list-row"
 
 type RowProps = DomainState & {
   entry: DomainEntry
@@ -62,18 +65,23 @@ function SettledRow(props: RowProps) {
       className={cn("min-w-0", host && entrance(createdKey.domain(host)))}
       data-host={host}
     >
-      <div className="relative flex min-h-14 min-w-0 items-center gap-3 px-4 py-2.5 transition-colors hover:bg-v2-surface-hover">
-        <StatusDot health={props.uptime === "down" ? "fail" : state.health} />
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <DomainLink {...props} />
+      <ListRow
+        as="div"
+        leading={<StatusDot health={props.uptime === "down" ? "fail" : state.health} />}
+        title={<DomainLink {...props} />}
+        description={
           <p className="flex flex-wrap gap-x-3 text-xs text-secondary">
             <span role="status">{state.text}</span>
             <Marks {...props} />
           </p>
-        </div>
-        {dns ? <DnsToggle host={host} open={dnsOpen} onDns={onDns} controls={id} /> : null}
-        <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-secondary" />
-      </div>
+        }
+        actions={
+          <>
+            {dns ? <DnsToggle host={host} open={dnsOpen} onDns={onDns} controls={id} /> : null}
+            <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-secondary" />
+          </>
+        }
+      />
       {dns && dnsOpen ? <Dns {...props} id={id} check={dns} /> : null}
     </li>
   )
@@ -85,7 +93,8 @@ function DomainLink({ entry, entries, project, service }: RowProps) {
   return (
     <Link
       {...serviceLink(project, service, { tab: "networking", ...domainPlace(entry, entries) })}
-      className="text-sm font-medium wrap-anywhere text-main after:absolute after:inset-0"
+      data-slot="row-link"
+      className={listRowLinkVariants()}
       translate={entry.host ? "no" : undefined}
     >
       {entry.host ?? t("net.anyHost")}
@@ -115,8 +124,7 @@ function DnsToggle({
   return (
     <Button
       variant="ghost"
-      size="sm"
-      className="relative"
+      className="relative -me-3"
       aria-expanded={open}
       aria-controls={open ? controls : undefined}
       onClick={() => onDns(!open)}
@@ -266,10 +274,7 @@ export function PendingDomain({ edit }: { edit: DomainEdit }) {
 function PendingRow({ change, children }: { change: Schemas.Change; children: ReactNode }) {
   const draft = useDraft()
   return (
-    <li className="flex min-h-14 min-w-0 items-center justify-between gap-3 px-4 py-2.5">
-      {children}
-      <UndoButton onUndo={() => draft?.unstage([change])} />
-    </li>
+    <ListRow title={children} actions={<UndoButton onUndo={() => draft?.unstage([change])} />} />
   )
 }
 
@@ -277,7 +282,7 @@ function PendingRow({ change, children }: { change: Schemas.Change; children: Re
 export function UndoButton({ onUndo, of }: { onUndo: () => void; of?: string }) {
   const t = useT()
   return (
-    <Button variant="ghost" size="sm" onClick={onUndo}>
+    <Button variant="ghost" onClick={onUndo}>
       <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />
       {t("vars.undo")}
       {of ? <span className="sr-only"> {of}</span> : null}
@@ -304,7 +309,7 @@ function PendingHost({
   const { word, tone } = pendingLook[state]
   return (
     <span className="flex min-w-0 items-center gap-1.5 text-sm">
-      <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <GlobeIcon className="size-3.5 shrink-0 text-secondary" aria-hidden="true" />
       <span
         className={cn("truncate font-medium", state === "removed" && "text-tertiary line-through")}
         title={was ? `${was} → ${host}` : host}

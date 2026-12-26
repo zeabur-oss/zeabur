@@ -74,15 +74,15 @@ function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named
             {object.target.kind}/{object.target.name}
           </span>
           {object.before ? null : (
-            <span className="type-meta text-muted-foreground">{t("plan.create")}</span>
+            <span className="type-meta text-secondary">{t("plan.create")}</span>
           )}
           {object.write.type === "delete" ? (
-            <span className="type-meta text-muted-foreground">{t("plan.delete")}</span>
+            <span className="type-meta text-secondary">{t("plan.delete")}</span>
           ) : null}
         </header>
       ) : null}
       {owned.length > 0 ? (
-        <p className="type-meta text-muted-foreground">
+        <p className="type-meta text-secondary">
           {t("plan.owners")}
           {t("common.colon")}
           <span className="font-mono" translate="no">

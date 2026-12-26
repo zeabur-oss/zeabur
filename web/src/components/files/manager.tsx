@@ -296,7 +296,7 @@ function Troubles({ writes }: { writes: Writes }) {
       {writes.problem ? (
         <div className="flex flex-col items-start gap-2">
           <Problem problem={writes.problem} />
-          <Button variant="ghost" size="xs" onClick={writes.dismiss}>
+          <Button variant="ghost" onClick={writes.dismiss}>
             {t("common.close")}
           </Button>
         </div>

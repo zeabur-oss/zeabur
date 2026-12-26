@@ -21,6 +21,8 @@
     "ui/no-banned-class": "error",
     "ui/no-kube-heading": "error",
     "ui/no-middle-dot": "error",
+    "ui/no-own-control-height": "error",
+    "ui/no-own-frame": "error",
     "ui/no-translation-key-suffix": "error",
     "shadcn/no-restyle": [
       "error",

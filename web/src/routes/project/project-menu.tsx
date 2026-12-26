@@ -1,4 +1,5 @@
 // The project page's menu: restart all services, and the lists the page does not show.
+import { RefreshItem } from "@/components/freshness"
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
@@ -9,6 +10,7 @@ import { DisabledMenuItem, GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { refusedAmong, resourceName } from "@/components/refused"
 import { useT } from "@/i18n"
+import { PHONE, useMedia } from "@/lib/media"
 import { restartAll, restartable } from "@/routes/project/restart"
 import type { Project } from "@/model/service"
 import { refusedPlaces, restartKinds, useProjectEvents } from "@/routes/project/data"
@@ -23,20 +25,23 @@ export function ProjectMenu({
   project,
   data,
   unreadable,
+  updatedAt,
 }: {
   project: string
   data: Project
   unreadable: Schemas.Status[]
+  updatedAt: number
 }) {
   const t = useT()
+  const phone = useMedia(PHONE)
   const [open, setOpen] = useState<Part>()
   const events = useProjectEvents(project)
   const routes = refusedAmong(unreadable, refusedPlaces.routes)
   // With the workloads of databases, which restart too.
   const view = reading(useQuery(projectQuery(project)))
   const services = view.state === "known" ? view.data.services.filter(restartable) : []
-  const missing = refusedAmong(unreadable, restartKinds).map(resourceName)
-  if (view.state === "failed") missing.push(t("projectSettings.unreadServices"))
+  const missing = new Set(refusedAmong(unreadable, restartKinds).map((e) => resourceName(t, e)))
+  if (view.state === "failed") missing.add(t("projectSettings.unreadServices"))
   const planner = usePlanner(project)
   const gate = useGates(project)("changeServices")
   const parts: { part: Part; title: string; body: () => ReactNode }[] = [
@@ -66,15 +71,14 @@ export function ProjectMenu({
   return (
     <>
       <Menu>
-        <MenuTrigger
-          render={<Button variant="outline" size="icon-sm" aria-label={t("project.menu")} />}
-        >
+        <MenuTrigger render={<Button variant="secondary" icon aria-label={t("project.menu")} />}>
           <DotsThreeIcon aria-hidden="true" />
         </MenuTrigger>
         <MenuContent align="end">
-          {missing.length ? (
+          {phone ? <RefreshItem project={project} updatedAt={updatedAt} /> : null}
+          {missing.size ? (
             <DisabledMenuItem
-              reason={t("projectSettings.restartUnread", t("common.list", missing))}
+              reason={t("projectSettings.restartUnread", t("common.list", [...missing]))}
             >
               {t("projectSettings.restartAll")}
             </DisabledMenuItem>
@@ -97,7 +101,6 @@ export function ProjectMenu({
         }}
         title={shown?.title}
         closeLabel={t("common.close")}
-        size="xl"
       >
         {shown?.body()}
       </Drawer>

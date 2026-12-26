@@ -26,18 +26,12 @@
   --grid-template-columns-server-services: minmax(0, 2fr) minmax(0, 2fr) 5rem 5rem;
   --grid-template-columns-server-services-narrow: minmax(0, 1fr) auto;
   --grid-template-columns-component: minmax(0, 5fr) minmax(0, 3fr) 5rem 7.5rem;
-  --grid-template-columns-project: minmax(0, 5fr) minmax(0, 4fr) 6rem 6rem 7rem;
-  --grid-template-columns-project-plain: minmax(0, 5fr) minmax(0, 4fr) 7rem;
-  --grid-template-columns-project-phone: minmax(0, 1fr) 4.75rem 3.75rem;
-  --grid-template-columns-other: minmax(0, 1fr) 6rem 6rem 1.25rem;
-  --grid-template-columns-other-phone: minmax(0, 1fr) 4.5rem 4.5rem 1rem;
-  --grid-template-columns-other-plain: minmax(0, 1fr) 1.25rem;
   --grid-template-columns-usage: 11rem minmax(0, 1fr) 5.5rem 3rem 1.25rem;
   --grid-template-columns-usage-phone: minmax(0, 1fr) auto 3rem 1.25rem;
   --grid-template-columns-member: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 2fr) 8rem 4.5rem;
   --grid-template-columns-person: minmax(0, 4fr) minmax(0, 3fr) minmax(0, 4fr) 5rem;
   --grid-template-columns-member-phone: minmax(0, 1fr) auto auto;
-  --grid-template-columns-invitation-phone: minmax(0, 1fr) auto;
+  --grid-template-columns-invitation-phone: auto minmax(0, 1fr) auto;
   --grid-template-columns-record: 4rem minmax(0, 1fr) minmax(0, 1fr);
   --grid-template-columns-record-phone: 4rem minmax(0, 1fr);
   --grid-template-columns-dns-record: 7rem minmax(0, 1fr) minmax(0, 1fr);
@@ -122,40 +116,6 @@
   grid-template-columns: fit-content(9rem) minmax(0, 1fr);
   column-gap: calc(var(--spacing) * 4);
 }
-/* The design system's segmented tabs as page tabs: words on the page, the chosen one underlined. Its
-   parts are found by their slots, since the package has no such variant. */
-@utility page-tabs {
-  & [data-slot="tabs-list"] {
-    gap: calc(var(--spacing) * 6);
-    height: calc(var(--spacing) * 10.25);
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    @media (width < 40rem) {
-      gap: calc(var(--spacing) * 3.5);
-    }
-    [data-compact] & {
-      gap: calc(var(--spacing) * 3.5);
-    }
-  }
-  & [data-slot="tabs-trigger"] {
-    height: 100%;
-    padding-inline: 0;
-    border-radius: var(--radius-sm);
-    outline-offset: -2px;
-  }
-  & [data-slot="tabs-indicator"] {
-    top: auto;
-    bottom: 0;
-    height: 2px;
-    translate: var(--active-tab-left) 0;
-    border: 0;
-    border-radius: 0;
-    background: var(--brand);
-    box-shadow: none;
-  }
-}
 /* Centres a size-4 inline box on 0.4em above the baseline: the middle of both the ideographic
    em box and Latin capitals, where `middle` (half the x-height) sits low beside Chinese. */
 @utility align-glyph-middle {
@@ -173,9 +133,10 @@ html [data-sonner-toast][data-styled="true"] [data-description] {
 /* A capsule that grows into the card above it and shrinks back: one surface, so the card folds into
    the capsule. --closed-w is the capsule's width, --open-h the card's height. */
 @utility morph-motion {
+  --face-height: calc(var(--spacing-control) - 2px);
   width: var(--closed-w, auto);
-  height: 2.25rem;
-  border-radius: 1.125rem;
+  height: var(--spacing-control);
+  border-radius: var(--radius-md);
   transition-property: width, height, box-shadow;
   transition-duration: var(--transition-duration-fast);
   transition-timing-function: var(--ease-site);

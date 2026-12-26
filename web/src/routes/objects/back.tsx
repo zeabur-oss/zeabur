@@ -6,10 +6,7 @@ import { cn } from "@/lib/utils"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
 export const Back = ({ link, children }: { link: LinkProps; children: ReactNode }) => (
-  <Link
-    {...link}
-    className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "-ml-2 self-start")}
-  >
+  <Link {...link} className={cn(buttonVariants({ variant: "ghost" }), "-ms-3 self-start")}>
     <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
     {children}
   </Link>

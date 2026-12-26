@@ -146,8 +146,8 @@ test("the cluster page shows the cluster itself, and its components on their own
 
   await page.getByRole("tab", { name: "Components" }).click()
   await expect(page).toHaveURL(/\/cluster\/components$/)
-  const installed = page.getByRole("list", { name: "Installed" })
-  await expect(installed.getByRole("listitem").first()).toContainText(
+  const installed = page.getByRole("table", { name: "Installed" }).locator("tbody")
+  await expect(installed.getByRole("row").first()).toContainText(
     /Installed|Running|Stopped working|Install not finished|Update available|Changes to apply/,
   )
   await page.goBack()
@@ -1145,7 +1145,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
   const other = env("ZEABUR_E2E_ADOPT")
   test.skip(!other, "ZEABUR_E2E_ADOPT is not set")
   await page.goto("/projects")
-  const others = page.getByRole("list", { name: "Other services in the cluster" })
+  const others = page.getByRole("table", { name: "Other services in the cluster" })
   await others.getByRole("link", { name: other }).click()
   const sections = page.getByRole("navigation", { name: "Project sections" })
   await expect(sections).toContainText("Not added")

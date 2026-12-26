@@ -9,26 +9,27 @@ type NodeView = Schemas.NodeView
 
 export const nodeReady = (node: NodeView) => !node.issues.some(({ kind }) => kind === "notReady")
 
-/** The server's state in a few words: what is wrong with it, worst first. */
+/** The worst thing about the server in a few words. Its page lists the others. */
 export function serverState(t: Translate, node: NodeView): { health: Health; words: string } {
   const [worst] = node.issues
   if (!worst) return { health: "ok", words: t("node.word.ok") }
-  const words = node.issues.map((issue) => {
-    switch (issue.kind) {
-      case "notReady":
-        return node.conditions.some((c) => c.type === "Ready" && c.status === "Unknown")
-          ? t("status.unknown")
-          : t("node.word.notReady")
-      case "draining":
-        return t("node.drainingLeft", node.movablePods ?? 0)
-      case "reservedMemory":
-      case "reservedCpu":
-        return t("node.word.noRoom")
-      default:
-        return t(`node.word.${issue.kind}`)
-    }
-  })
-  return { health: worst.health, words: t("node.words", [...new Set(words)]) }
+  return { health: worst.health, words: issueWord(t, node, worst.kind) }
+}
+
+function issueWord(t: Translate, node: NodeView, kind: NodeView["issues"][number]["kind"]) {
+  switch (kind) {
+    case "notReady":
+      return node.conditions.some((c) => c.type === "Ready" && c.status === "Unknown")
+        ? t("status.unknown")
+        : t("node.word.notReady")
+    case "draining":
+      return t("node.drainingLeft", node.movablePods ?? 0)
+    case "reservedMemory":
+    case "reservedCpu":
+      return t("node.word.noRoom")
+    default:
+      return t(`node.word.${kind}`)
+  }
 }
 
 export function ServerState({ node, className }: { node: NodeView; className?: string }) {

@@ -1,11 +1,8 @@
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { useT } from "@/i18n"
-import { cn } from "@/lib/utils"
-
-const line = "flex min-h-9 min-w-0 flex-1 items-center gap-3 rounded-md px-2.5 py-1.5 text-left"
-
 /** Something a terminal can open in; without `onConnect` it only says what it is. */
 export function ConnectRow({
   onConnect,
@@ -19,24 +16,27 @@ export function ConnectRow({
 }) {
   const t = useT()
   return (
-    <div className="flex items-center gap-1">
-      {onConnect ? (
-        <button
-          type="button"
-          onClick={onConnect}
-          className={cn(line, "transition-colors hover:bg-v2-surface-hover")}
-        >
-          {children}
-          <span className="ml-auto flex shrink-0 items-center gap-1 text-xs font-medium text-secondary">
-            {t("dock.connect")}
-            <CaretRightIcon aria-hidden="true" className="size-3.5" />
-          </span>
-        </button>
-      ) : (
-        <div className={line}>{children}</div>
-      )}
-      {action}
-    </div>
+    <ListRow
+      as="div"
+      actions={action}
+      title={
+        onConnect ? (
+          <button
+            type="button"
+            onClick={onConnect}
+            className="flex w-full items-center gap-3 text-left after:absolute after:inset-0 hover:text-main"
+          >
+            {children}
+            <span className="ml-auto flex shrink-0 items-center gap-1 text-xs font-medium text-secondary">
+              {t("dock.connect")}
+              <CaretRightIcon aria-hidden="true" className="size-3.5" />
+            </span>
+          </button>
+        ) : (
+          children
+        )
+      }
+    />
   )
 }
 

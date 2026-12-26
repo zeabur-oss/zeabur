@@ -8,17 +8,17 @@ import UploadSimpleIcon from "~icons/ph/upload-simple"
 import { isUnread, shownData, toProblem, unreadWhy } from "@/api/client"
 import { buildsQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
-import { CopyField } from "@/components/copy-field"
 import { useGitRepository } from "@/components/add/git-repository"
 import { CopyButton } from "@/components/bits"
+import { CopyField } from "@/components/copy-field"
 import { FormField } from "@/components/form-field"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { incompleteBuilds } from "@/components/refused"
-import { Entry } from "@/components/section"
+import { StatusDot } from "@/components/status"
 import { UploadFolderDrawer, UploadProgress } from "@/components/upload-folder"
-import { listItems } from "@/lib/status"
 import { useT, type Translate } from "@/i18n"
+import { listItems } from "@/lib/status"
 import {
   buildErrors,
   branchOf,
@@ -35,9 +35,11 @@ import {
 import { imageTag, isTask, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
 import { Row } from "@/routes/service/deployment-row"
+
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
@@ -79,7 +81,7 @@ export function SourceSection({
   const { branch, title, digest } = sourceOf(t, build)
   return (
     <section aria-label={several ? `${t("part.build")} ${container}` : t("part.build")}>
-      <Card variant="list">
+      <Card title={several ? <h3 translate="no">{container}</h3> : undefined}>
         <SourceTrouble
           project={project}
           service={service}
@@ -90,7 +92,6 @@ export function SourceSection({
         <Row
           title={title}
           facts={[
-            several ? container : null,
             branch,
             digest,
             isTask(service.kind)
@@ -101,7 +102,7 @@ export function SourceSection({
           actions={
             <span className="flex flex-wrap items-center justify-end gap-1">
               {isTask(service.kind) ? null : (
-                <Button variant="ghost" size="sm" onClick={() => onTab("build")}>
+                <Button variant="ghost" onClick={() => onTab("build")}>
                   {t("builds.settings")}
                 </Button>
               )}
@@ -110,7 +111,7 @@ export function SourceSection({
               ) : null}
               {waiting ? null : (
                 <GateTip gate={gate}>
-                  <Button variant="secondary" size="sm" onClick={rebuild}>
+                  <Button variant="secondary" onClick={rebuild}>
                     {t("builds.rebuild")}
                   </Button>
                 </GateTip>
@@ -141,15 +142,25 @@ export function SourceSection({
   )
 }
 
+export function RepositoryName({ url }: { url: string }) {
+  return (
+    <span className="type-mono" title={url} translate="no">
+      {url.replace(/^https?:\/\//, "")}
+    </span>
+  )
+}
+
 /** The repository or the uploaded folder, and the branch or the digest of what was built. */
 function sourceOf(t: Translate, build: Build) {
   if (build.archive)
     return { title: t("builds.sourceUpload"), digest: shortSha(build.archiveDigest) }
   const branch = branchOf(build)
   return {
-    title: (
-      <span className="type-mono" title={build.gitUrl ?? undefined} translate="no">
-        {build.gitUrl?.replace(/^https?:\/\//, "") ?? build.name}
+    title: build.gitUrl ? (
+      <RepositoryName url={build.gitUrl} />
+    ) : (
+      <span className="type-mono" translate="no">
+        {build.name}
       </span>
     ),
     branch: branch ? t("builds.onBranch", branch) : t("builds.defaultBranch"),
@@ -176,7 +187,6 @@ function Newest({
   const button = (
     <Button
       variant={current === false ? "default" : "secondary"}
-      size="sm"
       disabled={!!managed}
       onClick={() => onDeploy(latestImage)}
     >
@@ -227,16 +237,25 @@ function SourceTrouble({
   const progress = <UploadProgress project={project} build={build.name} />
   if (waiting)
     return (
-      <Entry health="progress" title={t("builds.word.waitingUpload")}>
-        <p className="text-secondary">{t("builds.waitingUpload", service.name)}</p>
-        {progress}
-      </Entry>
+      <ListRow
+        as="div"
+        leading={<StatusDot health="progress" />}
+        title={t("builds.word.waitingUpload")}
+        description={
+          <>
+            <p className="text-secondary">{t("builds.waitingUpload", service.name)}</p>
+            {progress}
+          </>
+        }
+      />
     )
   return (
     <>
       <NotBuildable project={project} build={build} latest={latest} />
-      {build.suspended ? <Entry health="warn" title={t("builds.suspended")} /> : null}
-      <div className="px-5 pb-4 empty:hidden">{progress}</div>
+      {build.suspended ? (
+        <ListRow as="div" leading={<StatusDot health="warn" />} title={t("builds.suspended")} />
+      ) : null}
+      <CardBody className="empty:hidden">{progress}</CardBody>
     </>
   )
 }
@@ -256,14 +275,21 @@ function NotBuildable({
   if (!trouble) return null
   const { as, refused, message } = trouble
   return (
-    <Entry health={troubleTone[as]} title={t(troubleWord[as])}>
-      {refused ? <Refused project={project} build={build} kind={refused} /> : null}
-      {message ? (
-        <p className="wrap-anywhere text-secondary" lang="en" translate="no">
-          {message}
-        </p>
-      ) : null}
-    </Entry>
+    <ListRow
+      as="div"
+      leading={<StatusDot health={troubleTone[as]} />}
+      title={t(troubleWord[as])}
+      description={
+        <>
+          {refused ? <Refused project={project} build={build} kind={refused} /> : null}
+          {message ? (
+            <p className="wrap-anywhere text-secondary" lang="en" translate="no">
+              {message}
+            </p>
+          ) : null}
+        </>
+      }
+    />
   )
 }
 
@@ -292,10 +318,10 @@ function DeployKeyPageLink({ url }: { url: string }) {
       href={page}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex items-center gap-1 self-start text-sm text-foreground hover:underline"
+      className={buttonVariants({ variant: "ghost", className: "-ms-3 self-start" })}
     >
       {t("add.deployKeyOpen", repo.host === "github.com" ? "GitHub" : "GitLab")}
-      <ArrowSquareOutIcon aria-hidden="true" className="size-3.5" />
+      <ArrowSquareOutIcon aria-hidden="true" />
     </a>
   )
 }
@@ -325,8 +351,7 @@ function Refused({
           </FormField>
         ) : (
           <Button
-            variant="outline"
-            size="sm"
+            variant="secondary"
             className="self-start"
             disabled={show.isPending}
             onClick={() => show.mutate()}
@@ -361,11 +386,7 @@ export function UploadAction({
   return (
     <>
       <GateTip gate={gate}>
-        <Button
-          variant={primary ? "default" : "outline"}
-          size="sm"
-          onClick={() => setUploading(true)}
-        >
+        <Button variant={primary ? "default" : "secondary"} onClick={() => setUploading(true)}>
           <UploadSimpleIcon aria-hidden="true" data-icon="inline-start" />
           {t("builds.upload")}
         </Button>

@@ -93,7 +93,7 @@ function Generated({
     placement && made && key ? (
       <Link
         {...objectLink(project, key, root ?? maker)}
-        className={buttonVariants({ variant: "outline", size: "xs" })}
+        className={buttonVariants({ variant: "secondary" })}
       >
         {t("objects.goTo", objectWords(t, placement, made, name).title)}
       </Link>
@@ -107,7 +107,7 @@ function Generated({
 }
 
 const Notice = ({ children }: { children: ReactNode }) => (
-  <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-v2-border bg-surface-frame px-4 py-2 text-xs text-secondary">
+  <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule bg-plane px-4 py-2 text-xs text-secondary">
     <p className="min-w-0 flex-1">{children}</p>
   </div>
 )

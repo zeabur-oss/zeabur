@@ -1,7 +1,11 @@
+import { StatusDot } from "@/components/status"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Fact, Facts } from "@zeabur-oss/design-system/components/facts"
 // The product behind a component: who installed it, its version, memory and licence.
 import type { Schemas } from "@/api/client"
 import { DocsLink } from "@/components/docs-link"
-import { Entry, Fact, Facts, Sheet } from "@/components/section"
+
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { type ComponentEntry, notHere } from "@/model/component-list"
@@ -21,7 +25,7 @@ export function ComponentFacts({ entry }: { entry: ComponentEntry }) {
   const { component, installed } = entry
   const installation = installed?.installation
   return (
-    <Sheet>
+    <Card>
       <Facts>
         {installation ? <InstallationFacts installation={installation} /> : null}
         {component.memory ? (
@@ -39,7 +43,7 @@ export function ComponentFacts({ entry }: { entry: ComponentEntry }) {
         ) : null}
         {installation ? <Evidence entry={entry} /> : null}
       </Facts>
-    </Sheet>
+    </Card>
   )
 }
 
@@ -129,24 +133,26 @@ export function ManagedElsewhere({ installation }: { installation: Schemas.Insta
       ? t("components.notOurs")
       : t("components.byHelm", managedBy ?? t(sources[source]))
   return (
-    <Sheet>
-      <Entry
-        health="idle"
+    <Card>
+      <ListRow
+        as="div"
+        leading={<StatusDot health="idle" />}
         title={title}
-        action={
+        actions={
           bundled ? (
             <DocsLink page="cluster/components" anchor={t("components.packagedAnchor")}>
               {t("components.howToChange")}
             </DocsLink>
           ) : null
         }
-      >
-        <p className="text-pretty text-secondary">
-          {bundled
-            ? t("components.bundledNext", packagedChart ?? undefined)
-            : t("components.helmNext")}
-        </p>
-      </Entry>
-    </Sheet>
+        description={
+          <p className="text-pretty text-secondary">
+            {bundled
+              ? t("components.bundledNext", packagedChart ?? undefined)
+              : t("components.helmNext")}
+          </p>
+        }
+      />
+    </Card>
   )
 }

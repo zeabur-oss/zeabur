@@ -1,3 +1,6 @@
+import { Button } from "@zeabur-oss/design-system/components/button"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card, CardBody } from "@zeabur-oss/design-system/components/card"
 // The page of a form that deploys: the fields on the left, what they make and the button beside
 // them, stacked in that order on a narrow screen.
 import type { ReactNode } from "react"
@@ -16,11 +19,12 @@ export function DeployLayout({ aside, children }: { aside: ReactNode; children: 
 }
 
 export const FieldCard = ({ children }: { children: ReactNode }) => (
-  <div className="flex min-w-0 flex-col gap-5 rounded-xl border border-v2-border bg-card p-5">
-    {children}
-  </div>
+  <Card>
+    <CardBody>
+      <div className="flex flex-col gap-5">{children}</div>
+    </CardBody>
+  </Card>
 )
-
 export interface Made {
   name: string
   detail: string
@@ -36,31 +40,23 @@ export function WillBeCreated({
 }) {
   const t = useT()
   return (
-    <section
-      aria-labelledby="will-be-created"
-      className="overflow-hidden rounded-xl border border-v2-border bg-card"
-    >
-      <h2
-        id="will-be-created"
-        className="border-b border-v2-border bg-v2-surface-hover px-5 py-2.5 type-body font-medium text-secondary"
-      >
-        {t("deploy.willBeCreated")}
-      </h2>
-      <ul className="divide-y divide-v2-border">
-        {items.map((item) => (
-          <li key={item.name} className="flex flex-col gap-0.5 px-5 py-3">
-            <span className="text-sm font-medium wrap-anywhere text-main" translate="no">
-              {item.name}
-            </span>
-            <span className="type-body text-secondary">{item.detail}</span>
-          </li>
+    <section aria-labelledby="will-be-created">
+      <Card title={<h2 id="will-be-created">{t("deploy.willBeCreated")}</h2>}>
+        <ul>
+          {items.map((item) => (
+            <ListRow
+              key={item.name}
+              title={<span translate="no">{item.name}</span>}
+              description={item.detail}
+            />
+          ))}
+        </ul>
+        {notes.map((note) => (
+          <CardBody key={note}>
+            <p className="type-body text-secondary">{note}</p>
+          </CardBody>
         ))}
-      </ul>
-      {notes.map((note) => (
-        <p key={note} className="border-t border-v2-border px-5 py-3 type-body text-secondary">
-          {note}
-        </p>
-      ))}
+      </Card>
     </section>
   )
 }
@@ -70,8 +66,8 @@ export const quietLink = "type-body text-secondary hover:text-main"
 
 export function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className={quietLink}>
+    <Button variant="ghost" className="-ms-3" onClick={onClick}>
       {children}
-    </button>
+    </Button>
   )
 }

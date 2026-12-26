@@ -1,6 +1,10 @@
 // Who can use a server: every service, or only the ones ticked. The form is the drawer's first
 // step; the second says what the change does before anything is written. Opening a server to every
 // service does not wait for the list of services.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { FoldedNames } from "@/components/folded"
+import { StatusDot } from "@/components/status"
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useState } from "react"
 
@@ -11,7 +15,6 @@ import { PlanDiffs } from "@/components/cluster-plan"
 import { LoadingRows } from "@/components/page"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { Problem } from "@/components/problem"
-import { Entry, FoldedNames, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import {
   isChanged,
@@ -113,11 +116,10 @@ function Review({
       onClose={onClose}
       footer={
         <div className="flex items-center justify-between gap-2">
-          <Button variant="ghost" size="sm" onClick={onBack}>
+          <Button variant="ghost" onClick={onBack}>
             {t("plan.back")}
           </Button>
           <Button
-            size="sm"
             disabled={!ready}
             loading={apply.isPending}
             onClick={() => plan.data && apply.mutate(plan.data)}
@@ -166,7 +168,7 @@ function Consequences({
   const stopping = new Set(replaced.map((service) => workloadKey(service.workload)))
   const names = (services: Schemas.ReplacedService[]) => services.map((s) => s.workload)
   return (
-    <Sheet>
+    <Card>
       <Effect
         warn
         services={stranded?.filter((service) => stopping.has(workloadKey(service))) ?? []}
@@ -180,9 +182,14 @@ function Consequences({
         why={t("reserve.strandedLater.why", node)}
       />
       {stranded ? null : (
-        <Entry health="warn" title={t("reserve.disksUnread")}>
-          <p className="text-pretty text-secondary">{t("reserve.disksUnread.why", node)}</p>
-        </Entry>
+        <ListRow
+          as="div"
+          leading={<StatusDot health="warn" />}
+          title={t("reserve.disksUnread")}
+          description={
+            <p className="text-pretty text-secondary">{t("reserve.disksUnread.why", node)}</p>
+          }
+        />
       )}
       <Effect
         warn
@@ -212,7 +219,7 @@ function Consequences({
         title={(n) => t("reserve.still", n)}
         why={t("reserve.still.why")}
       />
-    </Sheet>
+    </Card>
   )
 }
 
@@ -229,9 +236,16 @@ function Effect({
 }) {
   if (services.length === 0) return null
   return (
-    <Entry health={warn ? "warn" : "idle"} title={title(services.length)}>
-      <p className="text-pretty text-secondary">{why}</p>
-      <FoldedNames names={services.map(workloadName)} />
-    </Entry>
+    <ListRow
+      as="div"
+      leading={<StatusDot health={warn ? "warn" : "idle"} />}
+      title={title(services.length)}
+      description={
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-pretty text-secondary">{why}</p>
+          <FoldedNames names={services.map(workloadName)} />
+        </div>
+      }
+    />
   )
 }

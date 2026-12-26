@@ -6,16 +6,11 @@ import CaretUpDownIcon from "~icons/ph/caret-up-down"
 import type { Schemas } from "@/api/client"
 import { networkPresetsQuery, queryClient } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
-import { StatusPill } from "@/components/status"
-import { Group, GroupAction, GroupRow } from "@/components/group"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Drawer } from "@zeabur-oss/design-system/components/drawer"
-import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { GateTip, useGate, useHereGate } from "@/components/gate"
+import type { PlanAsk } from "@/components/plan/planner"
+import { StatusPill } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
 import { objectKey } from "@/lib/objects"
-import { cn } from "@/lib/utils"
-import type { PlanAsk } from "@/components/plan/planner"
 import {
   byRules,
   filterPeers,
@@ -30,6 +25,27 @@ import {
 } from "@/model/reach"
 import type { Health, Service } from "@/model/service"
 
+import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@zeabur-oss/design-system/components/collapsible"
+import { Drawer } from "@zeabur-oss/design-system/components/drawer"
+import { Facts, Fact } from "@zeabur-oss/design-system/components/facts"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@zeabur-oss/design-system/components/table"
+
 type Access = Schemas.NetworkPolicyAccess
 
 const EgressLimitDrawer = lazy(() => import("@/routes/service/egress-limit-drawer"))
@@ -39,7 +55,7 @@ const health: Record<Access, Health> = { allowed: "ok", limited: "warn", blocked
 function AccessPill({ access, children }: { access: Access; children?: ReactNode }) {
   const t = useT()
   return (
-    <StatusPill health={health[access]} size="sm">
+    <StatusPill health={health[access]}>
       {t(`reach.${access}`)}
       {children}
     </StatusPill>
@@ -84,7 +100,7 @@ function SharedRules({ project, via }: { project: string; via: string[] }) {
   const t = useT()
   if (via.length === 0) return null
   return (
-    <p className="type-meta text-muted-foreground">
+    <p className="type-meta text-secondary">
       {t("reach.via")}
       {t("common.colon")}
       <RuleLinks project={project} via={via} />
@@ -140,9 +156,6 @@ export function Reachability({
   const closed = summary.groups.filter((g) => g.access !== "allowed").flatMap((g) => g.peers)
   const rules = reach.selectedBy
   const via = showsRules(policies)
-  const row =
-    "flex flex-wrap items-start gap-x-3 gap-y-1.5 border-t border-rule py-2.5 first:border-t-0"
-  const label = "w-28 shrink-0 pt-0.5 font-medium text-main max-sm:w-full"
   const toggle = (access: Access) => {
     if (narrow()) setDrawer(access)
     else setOpen((was) => (was === access ? undefined : access))
@@ -150,23 +163,23 @@ export function Reachability({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <Group
+      <Section
         id="net-rules"
         title={t("reach.title")}
         count={rules.length > 0 ? t("reach.rulesApply", rules.length) : undefined}
         action={
           !gate.open ? (
             <GateTip gate={gate}>
-              <GroupAction>
+              <Button variant="secondary">
                 {t("reach.addPolicy")}
-                <CaretRightIcon aria-hidden="true" className="size-3.5" />
-              </GroupAction>
+                <CaretRightIcon aria-hidden="true" />
+              </Button>
             </GateTip>
           ) : (
             <Menu>
-              <MenuTrigger render={<GroupAction data-testid="reach-add" />}>
+              <MenuTrigger render={<Button variant="secondary" data-testid="reach-add" />}>
                 {t("reach.addPolicy")}
-                <CaretRightIcon aria-hidden="true" className="size-3.5" />
+                <CaretRightIcon aria-hidden="true" />
               </MenuTrigger>
               <MenuContent className="w-72">
                 <MenuItem onClick={() => void choose("isolate")}>{t("reach.isolate")}</MenuItem>
@@ -182,93 +195,98 @@ export function Reachability({
           )
         }
       >
-        {summary.open ? (
-          <>
-            <GroupRow title={t("reach.in")} sub={t("reach.anyIn")} />
-            <GroupRow title={t("reach.out")} sub={t("reach.anyOut")} />
-          </>
-        ) : (
-          <div className="px-4 py-1.5 text-sm">
-            <div className={row}>
-              <span className={cn(label, "max-sm:hidden")}>{t("reach.policies")}</span>
-              <span className="flex min-w-0 flex-1 flex-wrap gap-1.5 max-sm:hidden">
-                {rules.map((policy) => (
-                  <code key={policy} className="rounded bg-muted px-1">
-                    <RuleLink project={project} name={policy} />
-                  </code>
-                ))}
-              </span>
-              <button
-                type="button"
-                className="flex w-full items-center justify-between gap-2 text-left sm:hidden"
-                onClick={() => setDrawer("rules")}
-              >
-                {t("reach.rules", rules.length)}
-                <CaretRightIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-              </button>
-            </div>
-            <div className={row}>
-              <span className={label}>{t("reach.in")}</span>
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <p className="text-main">{leadSentence(t, service.name, leadOf(reach))}</p>
-                {summary.groups.map((group) =>
-                  summary.few ? (
-                    <FewGroup
-                      key={group.access}
-                      group={group}
-                      project={via ? project : undefined}
-                    />
-                  ) : (
-                    <div key={group.access} className="flex flex-col gap-2">
-                      <GroupButton
-                        group={group}
-                        expanded={open === group.access}
-                        onClick={() => toggle(group.access)}
-                      />
-                      {open === group.access ? (
-                        <GroupTable
+        <Card>
+          {summary.open ? (
+            <>
+              <CardRow label={t("reach.in")} description={t("reach.anyIn")} />
+              <CardRow label={t("reach.out")} description={t("reach.anyOut")} />
+            </>
+          ) : (
+            <>
+              <Facts className="max-sm:hidden">
+                <Fact label={t("reach.policies")}>
+                  {rules.map((policy) => (
+                    <code key={policy} className="rounded bg-muted px-1">
+                      <RuleLink project={project} name={policy} />
+                    </code>
+                  ))}
+                </Fact>
+              </Facts>
+              <ListRow
+                as="div"
+                className="sm:hidden"
+                title={
+                  <Button variant="ghost" className="-ms-3" onClick={() => setDrawer("rules")}>
+                    {t("reach.rules", rules.length)}
+                    <CaretRightIcon aria-hidden="true" />
+                  </Button>
+                }
+              />
+              <Facts>
+                <Fact label={t("reach.in")}>
+                  <div className="flex min-w-0 flex-1 flex-col gap-1">
+                    <p className="text-main">{leadSentence(t, service.name, leadOf(reach))}</p>
+                    {summary.groups.map((group) =>
+                      summary.few ? (
+                        <FewGroup
+                          key={group.access}
                           group={group}
                           project={via ? project : undefined}
-                          onAllow={group.access === "allowed" ? undefined : allow}
                         />
-                      ) : null}
-                    </div>
-                  ),
-                )}
-                <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1">
-                  <span className="flex items-center gap-1.5">
-                    {t("reach.fromDomains")}
-                    <AccessPill access={reach.fromIngressController} />
+                      ) : (
+                        <Collapsible
+                          key={group.access}
+                          open={open === group.access}
+                          onOpenChange={() => toggle(group.access)}
+                        >
+                          <CollapsibleTrigger variant="row">
+                            <GroupLabel group={group} />
+                          </CollapsibleTrigger>
+                          <CollapsibleContent>
+                            <GroupTable
+                              group={group}
+                              project={via ? project : undefined}
+                              onAllow={group.access === "allowed" ? undefined : allow}
+                            />
+                          </CollapsibleContent>
+                        </Collapsible>
+                      ),
+                    )}
+                    <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1">
+                      <span className="flex items-center gap-1.5">
+                        {t("reach.fromDomains")}
+                        <AccessPill access={reach.fromIngressController} />
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        {t("reach.otherProjects")}
+                        <AccessPill access={reach.fromOtherNamespaces} />
+                      </span>
+                    </span>
+                  </div>
+                </Fact>
+                <Fact label={t("reach.out")}>
+                  <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+                    <span className="flex items-center gap-1.5">
+                      {t("reach.dns")}
+                      <AccessPill access={reach.toDns} />
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      {t("reach.outside")}
+                      <AccessPill access={reach.toOutside} />
+                    </span>
+                    <EgressLimit
+                      name={service.name}
+                      limit={egress.limit}
+                      managed={Boolean(service.provenance.tool)}
+                      onEdit={egress.open}
+                    />
                   </span>
-                  <span className="flex items-center gap-1.5">
-                    {t("reach.otherProjects")}
-                    <AccessPill access={reach.fromOtherNamespaces} />
-                  </span>
-                </span>
-              </div>
-            </div>
-            <div className={row}>
-              <span className={label}>{t("reach.out")}</span>
-              <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-                <span className="flex items-center gap-1.5">
-                  {t("reach.dns")}
-                  <AccessPill access={reach.toDns} />
-                </span>
-                <span className="flex items-center gap-1.5">
-                  {t("reach.outside")}
-                  <AccessPill access={reach.toOutside} />
-                </span>
-                <EgressLimit
-                  name={service.name}
-                  limit={egress.limit}
-                  managed={Boolean(service.provenance.tool)}
-                  onEdit={egress.open}
-                />
-              </span>
-            </div>
-          </div>
-        )}
-      </Group>
+                </Fact>
+              </Facts>
+            </>
+          )}
+        </Card>
+      </Section>
       {summary.open ? null : <p className="text-xs text-secondary">{t("reach.cni")}</p>}
       {egress.drawer}
       {problem ? <p className="type-meta text-fail">{problem}</p> : null}
@@ -313,12 +331,12 @@ function ReachDrawer({
     <Drawer
       open={drawer !== undefined}
       onOpenChange={(next) => (next ? undefined : onClose())}
-      size="md"
+
       closeLabel={t("common.close")}
       title={view?.title}
     >
       {view?.kind === "rules" ? (
-        <ul className="flex flex-col divide-y divide-v2-border">
+        <ul className="flex flex-col divide-y divide-rule">
           {rules.map((policy) => (
             <li key={policy} className="truncate py-2.5">
               <RuleLink project={project} name={policy} />
@@ -402,13 +420,12 @@ function EgressLimit({
   if (!limit) return null
   return (
     <span className="flex w-full flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="type-meta break-words text-muted-foreground">
+      <span className="type-meta break-words text-secondary">
         {limit.length > 0 ? t("ip.out.only", t("common.list", limit)) : t("ip.out.none")}
       </span>
       <GateTip gate={gate}>
         <Button
-          variant="outline"
-          size="xs"
+          variant="secondary"
           disabled={managed}
           aria-label={t("ip.editOut", name)}
           onClick={onEdit}
@@ -464,7 +481,7 @@ function FewGroup({ group, project }: { group: PeerGroup; project?: string }) {
               {part.peers.map((p) => p.name).join(", ")}
             </span>
             {project && part.via.length > 0 ? (
-              <span className="type-meta text-muted-foreground">
+              <span className="type-meta text-secondary">
                 {t("reach.via")}
                 {t("common.colon")}
                 <RuleLinks project={project} via={part.via} />
@@ -477,24 +494,11 @@ function FewGroup({ group, project }: { group: PeerGroup; project?: string }) {
   )
 }
 
-function GroupButton({
-  group,
-  expanded,
-  onClick,
-}: {
-  group: PeerGroup
-  expanded: boolean
-  onClick: () => void
-}) {
+function GroupLabel({ group }: { group: PeerGroup }) {
   const t = useT()
   const { names, more } = namesShown(group)
   return (
-    <button
-      type="button"
-      aria-expanded={expanded}
-      onClick={onClick}
-      className="-mx-2 flex min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-v2-surface-hover aria-expanded:bg-v2-surface-hover"
-    >
+    <>
       <AccessPill access={group.access}>
         <span className="tabular-nums">{group.peers.length}</span>
       </AccessPill>
@@ -503,18 +507,10 @@ function GroupButton({
           {names.join(", ")}
         </span>
         {names.length > 0 && more > 0 ? (
-          <span className="shrink-0 type-meta text-muted-foreground">{t("reach.more", more)}</span>
+          <span className="shrink-0 type-meta text-secondary">{t("reach.more", more)}</span>
         ) : null}
       </span>
-      <span className="flex-1 sm:hidden" />
-      <CaretRightIcon
-        className={cn(
-          "size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform",
-          expanded && "sm:rotate-90",
-        )}
-        aria-hidden="true"
-      />
-    </button>
+    </>
   )
 }
 
@@ -541,63 +537,57 @@ function GroupTable({
     <div className="mb-2 flex flex-col gap-2">
       {project && shared ? <SharedRules project={project} via={shared} /> : null}
       <FilterField value={query} onChange={setQuery} label={t("reach.filter")} />
-      <div className="max-h-90 overflow-y-auto rounded-lg border border-v2-border">
-        <table className="w-full text-sm" aria-label={t(`reach.${group.access}`)}>
-          <thead className="sticky top-0 z-raised border-b border-v2-border bg-card">
-            <tr>
-              <th className="px-3 py-1.5 text-left type-meta font-medium text-muted-foreground">
-                <button
-                  type="button"
-                  aria-pressed={descending}
-                  onClick={() => setDescending((d) => !d)}
-                  className="inline-flex items-center gap-1 rounded hover:text-foreground"
-                >
-                  {t("reach.service")}
-                  <CaretUpDownIcon className="size-3" aria-hidden="true" />
-                </button>
-              </th>
+      <Table scrollClassName="max-h-90" aria-label={t(`reach.${group.access}`)}>
+        <TableHeader sticky>
+          <TableRow>
+            <TableHead>
+              <Button
+                variant="ghost"
+                type="button"
+                aria-pressed={descending}
+                onClick={() => setDescending((d) => !d)}
+              >
+                {t("reach.service")}
+                <CaretUpDownIcon aria-hidden="true" />
+              </Button>
+            </TableHead>
+            {column ? <TableHead>{t("reach.via")}</TableHead> : null}
+            {onAllow ? (
+              <TableHead>
+                <span className="sr-only">{t("table.actions")}</span>
+              </TableHead>
+            ) : null}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {sorted.map((peer) => (
+            <TableRow key={peer.id}>
+              <TableCell className="max-w-0" translate="no">
+                <span className="block truncate font-mono">{peer.name}</span>
+              </TableCell>
               {column ? (
-                <th className="px-3 py-1.5 text-left type-meta font-medium text-muted-foreground">
-                  {t("reach.via")}
-                </th>
+                <TableCell>
+                  <RuleLinks project={column} via={peer.via} />
+                </TableCell>
               ) : null}
               {onAllow ? (
-                <th className="px-3 py-1.5">
-                  <span className="sr-only">{t("table.actions")}</span>
-                </th>
+                <TableCell className="w-px text-right">
+                  <GateTip gate={gate}>
+                    <Button variant="ghost" className="-me-3" onClick={() => onAllow(peer)}>
+                      {t("reach.allow")}
+                    </Button>
+                  </GateTip>
+                </TableCell>
               ) : null}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-v2-border">
-            {sorted.map((peer) => (
-              <tr key={peer.id}>
-                <td className="max-w-0 truncate px-3 py-1.5 font-mono text-xs" translate="no">
-                  {peer.name}
-                </td>
-                {column ? (
-                  <td className="px-3 py-1.5 text-muted-foreground">
-                    <RuleLinks project={column} via={peer.via} />
-                  </td>
-                ) : null}
-                {onAllow ? (
-                  <td className="w-px px-3 py-1 text-right">
-                    <GateTip gate={gate}>
-                      <Button variant="ghost" size="xs" onClick={() => onAllow(peer)}>
-                        {t("reach.allow")}
-                      </Button>
-                    </GateTip>
-                  </td>
-                ) : null}
-              </tr>
-            ))}
-            {sorted.length === 0 ? (
-              <tr>
-                <td className="px-3 py-2 text-xs text-muted-foreground">{t("reach.noMatch")}</td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+            </TableRow>
+          ))}
+          {sorted.length === 0 ? (
+            <TableRow>
+              <TableCell>{t("reach.noMatch")}</TableCell>
+            </TableRow>
+          ) : null}
+        </TableBody>
+      </Table>
     </div>
   )
 }
@@ -623,32 +613,37 @@ function PeerList({
     <div className="flex flex-col gap-3">
       {project && shared ? <SharedRules project={project} via={shared} /> : null}
       <FilterField value={query} onChange={setQuery} label={t("reach.filter")} wide />
-      <ul className="flex flex-col divide-y divide-v2-border">
+      <ul className="flex flex-col divide-y divide-rule">
         {shown.map((peer) => (
-          <li key={peer.id} className="flex min-h-10 items-center gap-2 py-1">
-            <span className="flex min-w-0 flex-1 flex-col">
+          <ListRow
+            key={peer.id}
+            title={
               <span className="truncate font-mono text-sm" translate="no">
                 {peer.name}
               </span>
-              {each && peer.via.length > 0 ? (
-                <span className="type-meta text-muted-foreground">
+            }
+            description={
+              each && peer.via.length > 0 ? (
+                <span className="type-meta text-secondary">
                   {t("reach.via")}
                   {t("common.colon")}
                   <RuleLinks project={each} via={peer.via} />
                 </span>
-              ) : null}
-            </span>
-            {onAllow ? (
-              <GateTip gate={gate}>
-                <Button variant="outline" size="xs" onClick={() => onAllow(peer)}>
-                  {t("reach.allow")}
-                </Button>
-              </GateTip>
-            ) : null}
-          </li>
+              ) : null
+            }
+            actions={
+              onAllow ? (
+                <GateTip gate={gate}>
+                  <Button variant="secondary" onClick={() => onAllow(peer)}>
+                    {t("reach.allow")}
+                  </Button>
+                </GateTip>
+              ) : null
+            }
+          />
         ))}
         {shown.length === 0 ? (
-          <li className="py-2 text-sm text-muted-foreground">{t("reach.noMatch")}</li>
+          <li className="py-2 text-sm text-secondary">{t("reach.noMatch")}</li>
         ) : null}
       </ul>
     </div>

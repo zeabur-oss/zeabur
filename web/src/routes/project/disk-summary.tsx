@@ -1,8 +1,8 @@
 // The line over the disks: the ones that are full, or the room of the one server they all share.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
 import { Link } from "@tanstack/react-router"
 
 import { useClusterAdmin } from "@/components/gate"
-import { GroupRow } from "@/components/group"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -46,18 +46,16 @@ function FullDisks({
   const names = t("common.list", full.map(nameOf))
   const hint = out ? t("data.fullHint") : t("data.almostFullHint")
   return (
-    <Card variant="list">
-      <GroupRow
-        lead={<StatusDot health="fail" />}
+    <Card>
+      <ListRow
+        as="div"
+        leading={<StatusDot health="fail" />}
         title={out ? t("data.full", names) : t("data.almostFull", names)}
-        sub={next ? hint : t("data.cannotExpand", hint)}
-      >
-        {next ? (
-          <Button size="sm" onClick={() => onExpand(next.key)}>
-            {t("data.expand")}
-          </Button>
-        ) : null}
-      </GroupRow>
+        description={next ? hint : t("data.cannotExpand", hint)}
+        actions={
+          next ? <Button onClick={() => onExpand(next.key)}>{t("data.expand")}</Button> : null
+        }
+      />
     </Card>
   )
 }
@@ -68,30 +66,32 @@ function ServerRoom({ disks, server }: { disks: ProjectDisk[]; server: string })
   const admin = useClusterAdmin()
   const fill = disks.find(({ disk }) => disk.fill)?.disk.fill
   return (
-    <Card variant="list">
-      <GroupRow
-        lead={<StatusDot health={fill?.health ?? "idle"} />}
+    <Card>
+      <ListRow
+        as="div"
+        leading={<StatusDot health={fill?.health ?? "idle"} />}
         title={
           fill
             ? t("data.serverLeft", memory(fill.capacityBytes - fill.takenBytes))
             : t("data.serverShared", server)
         }
-        sub={
+        description={
           fill
             ? t("data.serverUse", memory(fill.takenBytes), memory(fill.capacityBytes))
             : undefined
         }
-      >
-        {admin ? (
-          <Link
-            to="/cluster/servers/$server"
-            params={{ server }}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            {t("data.viewServer")}
-          </Link>
-        ) : null}
-      </GroupRow>
+        actions={
+          admin ? (
+            <Link
+              to="/cluster/servers/$server"
+              params={{ server }}
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              {t("data.viewServer")}
+            </Link>
+          ) : null
+        }
+      />
     </Card>
   )
 }

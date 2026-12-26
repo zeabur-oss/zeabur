@@ -1,4 +1,5 @@
 // How the cluster's administrators sign in, which Zeabur Identity keeps.
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
@@ -10,8 +11,6 @@ import { accountQuery } from "@/api/members"
 import { setQueryData, signInSettingQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { FormField } from "@/components/form-field"
-import { GroupRow } from "@/components/group"
-import { SettingsGroup } from "@/components/setting-rows"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { signInChange } from "@/model/sign-in"
@@ -44,18 +43,20 @@ export function SignIn() {
     }
   }
   return (
-    <SettingsGroup title={t("clusterSettings.signIn")}>
-      <SettingLine
-        id="settings-sign-in"
-        title={t("clusterSettings.admins")}
-        now={unread ?? now()}
-        drawer={
-          setting && !unread && mayChange(setting)
-            ? (close) => <SignInDrawer setting={setting} onClose={close} />
-            : undefined
-        }
-      />
-    </SettingsGroup>
+    <Section title={t("clusterSettings.signIn")}>
+      <Card>
+        <SettingLine
+          id="settings-sign-in"
+          title={t("clusterSettings.admins")}
+          now={unread ?? now()}
+          drawer={
+            setting && !unread && mayChange(setting)
+              ? (close) => <SignInDrawer setting={setting} onClose={close} />
+              : undefined
+          }
+        />
+      </Card>
+    </Section>
   )
 }
 
@@ -87,7 +88,7 @@ function SignInDrawer({ setting, onClose }: { setting: Setting; onClose: () => v
         fixed={keys}
         onChange={(teams) => setChose({ ...chose, teams })}
       />
-      <Card variant="list">
+      <Card>
         <CardRow
           label={t("clusterSettings.keysOnly")}
           description={t("clusterSettings.keysOnly.hint")}
@@ -152,13 +153,17 @@ function KeptNote({ setting }: { setting: Setting }) {
 function NoKeyYet() {
   const t = useT()
   const url = useQuery(accountQuery).data?.manageSignInUrl
-  const look = buttonVariants({ size: "sm", variant: "outline" })
+  const look = buttonVariants({ variant: "secondary" })
   return (
-    <Card variant="list">
-      <GroupRow
-        title={t("clusterSettings.noKey")}
-        sub={t("clusterSettings.noKey.why")}
-        lead={<StatusDot health="warn" />}
+    <Card>
+      <CardRow
+        label={
+          <span className="flex items-center gap-2">
+            {<StatusDot health="warn" />}
+            {t("clusterSettings.noKey")}
+          </span>
+        }
+        description={t("clusterSettings.noKey.why")}
       >
         {url ? (
           <a href={url} target="_blank" rel="noreferrer" className={look}>
@@ -171,7 +176,7 @@ function NoKeyYet() {
             {t("clusterSettings.noKey.add")}
           </Link>
         )}
-      </GroupRow>
+      </CardRow>
     </Card>
   )
 }

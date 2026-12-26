@@ -1,9 +1,10 @@
 // How far each project restore is, and what is left to do after it.
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { StatusDot } from "@/components/status"
 import { Link } from "@tanstack/react-router"
 
 import type { Schemas } from "@/api/client"
 import { GateTip, type Gate } from "@/components/gate"
-import { ListRow } from "@/components/list-row"
 import { HideButton, RestoreRows, useShownRestores } from "@/components/restore-rows"
 import { useI18n, useT } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
@@ -73,9 +74,9 @@ function Running({ restore, backup }: RestoreProps) {
   const from = useFrom(backup)
   return (
     <ListRow
-      tone={restore.outcome === "running" ? "progress" : "idle"}
+      leading={<StatusDot health={restore.outcome === "running" ? "progress" : "idle"} />}
       title={t("clusterBackups.done.running", projectOf(restore))}
-      sub={[from, t("restore.mayLeave")].filter(Boolean).join(t("common.sep"))}
+      description={[from, t("restore.mayLeave")].filter(Boolean).join(t("common.sep"))}
     />
   )
 }
@@ -85,12 +86,11 @@ function Failed({ restore, backup, onHide }: RestoreProps) {
   const from = useFrom(backup)
   return (
     <ListRow
-      tone="fail"
+      leading={<StatusDot health="fail" />}
       title={t("clusterBackups.done.failed", projectOf(restore))}
-      sub={restore.reason ?? (restore.error ? reasonOf(restore.error) : from)}
-    >
-      <HideButton onHide={onHide} />
-    </ListRow>
+      description={restore.reason ?? (restore.error ? reasonOf(restore.error) : from)}
+      actions={<HideButton onHide={onHide} />}
+    />
   )
 }
 
@@ -102,21 +102,24 @@ function Done({ restore, backup, gate, onPlan, onHide }: RestoreProps) {
   return (
     <>
       <ListRow
-        tone={whole ? "ok" : "warn"}
+        leading={<StatusDot health={whole ? "ok" : "warn"} />}
         title={t("clusterBackups.done.title", project)}
-        sub={[from, whole ? "" : t("clusterBackups.done.partial")]
+        description={[from, whole ? "" : t("clusterBackups.done.partial")]
           .filter(Boolean)
           .join(t("common.sep"))}
-      >
-        <HideButton onHide={onHide} />
-        <Link
-          to="/projects/$project"
-          params={{ project }}
-          className={buttonVariants({ size: "sm", variant: "secondary" })}
-        >
-          {t("clusterBackups.openCopy")}
-        </Link>
-      </ListRow>
+        actions={
+          <>
+            <HideButton onHide={onHide} />
+            <Link
+              to="/projects/$project"
+              params={{ project }}
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              {t("clusterBackups.openCopy")}
+            </Link>
+          </>
+        }
+      />
       <Left restore={restore} gate={gate} onPlan={onPlan} />
     </>
   )
@@ -131,48 +134,49 @@ function Left({ restore, gate, onPlan }: { restore: Restore; gate: Gate; onPlan:
     return (
       <>
         <ListRow
-          tone="idle"
+          leading={<StatusDot health="idle" />}
           title={t("clusterBackups.done.cron")}
-          sub={t("clusterBackups.done.cronBody")}
+          description={t("clusterBackups.done.cronBody")}
         />
         <ListRow
-          tone="idle"
+          leading={<StatusDot health="idle" />}
           title={t("clusterBackups.done.domains", next.copyOf)}
-          sub={t("clusterBackups.done.domainsBody", projectOf(restore))}
-        >
-          <Link
-            to="/projects/$project"
-            params={{ project: next.copyOf }}
-            className={buttonVariants({ size: "sm", variant: "secondary" })}
-          >
-            {t("clusterBackups.openOriginal")}
-          </Link>
-        </ListRow>
+          description={t("clusterBackups.done.domainsBody", projectOf(restore))}
+          actions={
+            <Link
+              to="/projects/$project"
+              params={{ project: next.copyOf }}
+              className={buttonVariants({ variant: "secondary" })}
+            >
+              {t("clusterBackups.openOriginal")}
+            </Link>
+          }
+        />
       </>
     )
   const { attach } = next
   return (
     <ListRow
-      tone="idle"
+      leading={<StatusDot health="idle" />}
       title={t("clusterBackups.done.domainsGone")}
-      sub={t("clusterBackups.done.domainsGoneBody")}
-    >
-      <GateTip gate={gate}>
-        <Button
-          size="sm"
-          variant="secondary"
-          data-testid="attach-domains"
-          onClick={() =>
-            onPlan(
-              attach,
-              t("clusterBackups.attach.title", attach.namespace),
-              t("clusterBackups.attach.action"),
-            )
-          }
-        >
-          {t("clusterBackups.attach.action")}
-        </Button>
-      </GateTip>
-    </ListRow>
+      description={t("clusterBackups.done.domainsGoneBody")}
+      actions={
+        <GateTip gate={gate}>
+          <Button
+            variant="secondary"
+            data-testid="attach-domains"
+            onClick={() =>
+              onPlan(
+                attach,
+                t("clusterBackups.attach.title", attach.namespace),
+                t("clusterBackups.attach.action"),
+              )
+            }
+          >
+            {t("clusterBackups.attach.action")}
+          </Button>
+        </GateTip>
+      }
+    />
   )
 }

@@ -1,3 +1,9 @@
+import { tableHeadVariants, tableHeaderVariants } from "@zeabur-oss/design-system/variants/table"
+import { ListRow } from "@zeabur-oss/design-system/components/list-row"
+import { CardBody, Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
+import { StatusDot } from "@/components/status"
 import { useState } from "react"
 import UserPlusIcon from "~icons/ph/user-plus"
 import UsersThreeIcon from "~icons/ph/users-three"
@@ -17,7 +23,6 @@ import { MembersFrame, NotInstalled, RowFrame } from "@/components/members/page"
 import { PersonDrawer } from "@/components/members/person"
 import { Problem } from "@/components/problem"
 import { RefusedSome, UnreadList, Unusable } from "@/components/refused"
-import { ColumnNames, Entry, FoldedRows, Section, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import { listItems, unreadError } from "@/lib/status"
 import {
@@ -52,7 +57,6 @@ export function MembersPage() {
         data.installed && !unreadError(data.items) ? (
           <GateTip gate={manageGate(data)}>
             <Button
-              size="sm"
               disabled={linkState(data.setupLinks) !== "ready"}
               onClick={() => setOpen({ kind: "invite" })}
             >
@@ -122,11 +126,11 @@ function MembersBody({
   if (unread)
     return (
       <section aria-label={t("members.everyone")}>
-        <Sheet>
-          <div className="px-5 py-3">
+        <Card>
+          <CardBody>
             <UnreadList error={unread} />
-          </div>
-        </Sheet>
+          </CardBody>
+        </Card>
       </section>
     )
   const items = listItems(data.items) ?? []
@@ -144,9 +148,11 @@ function MembersBody({
       <Unusable errors={data.errors} />
       {linksError ? (
         <Section id="members-pending" title={t("members.pending")}>
-          <div className="px-5 py-3">
-            <UnreadList error={linksError} />
-          </div>
+          <Card>
+            <CardBody>
+              <UnreadList error={linksError} />
+            </CardBody>
+          </Card>
         </Section>
       ) : null}
     </>
@@ -167,11 +173,11 @@ function NeedLink({
 }) {
   if (members.length === 0) return null
   return (
-    <Sheet>
+    <Card>
       <FoldedRows items={members} limit={NEED_LINK_SHOWN} keyOf={(m) => m.username}>
         {(member) => <NeedsLink member={member} manage={manage} onOpen={onOpen} />}
       </FoldedRows>
-    </Sheet>
+    </Card>
   )
 }
 
@@ -188,14 +194,13 @@ function NeedsLink({
   const name = memberName(member)
   const create = useNewLink((link) => onOpen({ kind: "link", link, name }))
   return (
-    <Entry
-      health="warn"
+    <ListRow
+      leading={<StatusDot health="warn" />}
       title={t("members.needsLink", name)}
-      action={
+      actions={
         <GateTip gate={manage}>
           <Button
-            size="sm"
-            variant="outline"
+            variant="secondary"
             loading={create.isPending}
             onClick={() => create.mutate(member.username)}
           >
@@ -203,10 +208,13 @@ function NeedsLink({
           </Button>
         </GateTip>
       }
-    >
-      <p className="text-secondary">{t("members.newLinkSend")}</p>
-      {create.isError ? <Problem error={create.error} /> : null}
-    </Entry>
+      description={
+        <>
+          <p className="text-secondary">{t("members.newLinkSend")}</p>
+          {create.isError ? <Problem error={create.error} /> : null}
+        </>
+      }
+    />
   )
 }
 
@@ -239,31 +247,39 @@ function MemberList({
       ) : null}
       <section aria-label={t("members.everyone")}>
         {shown.length > 0 ? (
-          <Sheet>
-            <ColumnNames className="hidden gap-x-4 md:grid md:grid-cols-person">
+          <Card>
+            <div
+              className={tableHeaderVariants({
+                className: tableHeadVariants({
+                  className: "hidden items-center gap-x-4 md:grid md:grid-cols-person",
+                }),
+              })}
+            >
               <span>{t("members.column.name")}</span>
               <span>{t("members.column.rights")}</span>
               <span>{t("members.column.lastSignIn")}</span>
-            </ColumnNames>
+            </div>
             <FoldedRows
               items={shown}
               limit={MEMBERS_SHOWN}
               keyOf={(row) => ("member" in row ? row.member.username : row.stranger.name)}
             >
-              {(row) =>
-                "member" in row ? (
-                  <MemberRow
-                    member={row.member}
-                    rights={rights(row.member)}
-                    links={links && linksOf(row.member, links)}
-                    onOpen={() => onOpen({ kind: "person", member: row.member })}
-                  />
-                ) : (
-                  <StrangerRow invitation={row.stranger} />
-                )
-              }
+              {(row) => (
+                <li>
+                  {"member" in row ? (
+                    <MemberRow
+                      member={row.member}
+                      rights={rights(row.member)}
+                      links={links && linksOf(row.member, links)}
+                      onOpen={() => onOpen({ kind: "person", member: row.member })}
+                    />
+                  ) : (
+                    <StrangerRow invitation={row.stranger} />
+                  )}
+                </li>
+              )}
             </FoldedRows>
-          </Sheet>
+          </Card>
         ) : query ? (
           <NothingFound title={t("members.noMatch", query.trim())} onClear={() => setQuery("")} />
         ) : (
@@ -280,8 +296,8 @@ function StrangerRow({ invitation }: { invitation: Invitation }) {
   return (
     <RowFrame
       who={
-        <span className="flex min-w-0 items-center gap-3">
-          <Avatar size="sm" shape="circle" name={invitation.username} />
+        <span className="flex min-w-0 items-center gap-3 max-md:contents">
+          <Avatar shape="circle" name={invitation.username} />
           <span className="truncate text-sm font-medium text-main" translate="no">
             {invitation.username}
           </span>

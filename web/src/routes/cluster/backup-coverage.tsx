@@ -1,4 +1,14 @@
 // Cluster → Backups: which data is backed up by what, and whether that tool is there.
+import {
+  TableBody,
+  TableCell,
+  TableRow,
+  TableHeader,
+  TableHead,
+  Table,
+} from "@zeabur-oss/design-system/components/table"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 
@@ -9,7 +19,6 @@ import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { providerOf } from "@/model/cluster-backups"
 import type { Health } from "@/model/service"
-import { Section } from "@/routes/cluster/section"
 import { isNotInstalled, isRefused } from "@/lib/status"
 
 export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
@@ -19,67 +28,73 @@ export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
   const velero =
     data && !isNotInstalled(data.error) && !unfinished(veleroProvider) ? data.verdict : undefined
   return (
-    <Section id="backup-coverage" title={t("clusterBackups.coverage.title")}>
-      <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
-        <table className="w-full text-left">
-          <thead className="max-sm:sr-only">
-            <tr className="border-b border-v2-border type-meta text-muted-foreground">
-              <th scope="col" className="px-5 py-2 font-normal sm:w-1/5">
-                {t("clusterBackups.coverage.data")}
-              </th>
-              <th scope="col" className="px-5 py-2 font-normal">
-                {t("clusterBackups.coverage.method")}
-              </th>
-              <th scope="col" className="px-5 py-2 font-normal sm:w-1/4">
-                {t("clusterBackups.coverage.status")}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-v2-border">
-            <Row
-              data={t("clusterBackups.coverage.databases")}
-              method={t("clusterBackups.coverage.databasesMethod")}
-              status={<Plain>{t("clusterBackups.coverage.perDatabase")}</Plain>}
-            />
-            <Row
-              data={t("clusterBackups.coverage.volumes")}
-              method={t("clusterBackups.coverage.volumesMethod")}
-              status={<Tool provider={providerOf(data?.providers, "k8up")} />}
-            />
-            <Row
-              data={t("clusterBackups.coverage.project")}
-              method={t("clusterBackups.coverage.projectMethod")}
-              status={
-                velero ? (
-                  <Dot health={velero.health}>
-                    {t(`clusterBackups.verdict.${velero.state as "ok"}`)}
-                  </Dot>
-                ) : (
-                  <Tool provider={veleroProvider} />
-                )
-              }
-            />
-          </tbody>
-        </table>
-      </div>
-    </Section>
+    <div id="backup-coverage" className="scroll-mt-6">
+      <Section id="backup-coverage-title" title={t("clusterBackups.coverage.title")}>
+        <Card>
+          <Table className="text-left">
+            <TableHeader className="max-sm:sr-only">
+              <TableRow>
+                <TableHead className="whitespace-normal sm:w-1/5">
+                  {t("clusterBackups.coverage.data")}
+                </TableHead>
+                <TableHead className="whitespace-normal">
+                  {t("clusterBackups.coverage.method")}
+                </TableHead>
+                <TableHead className="whitespace-normal sm:w-1/4">
+                  {t("clusterBackups.coverage.status")}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              <Row
+                data={t("clusterBackups.coverage.databases")}
+                method={t("clusterBackups.coverage.databasesMethod")}
+                status={<Plain>{t("clusterBackups.coverage.perDatabase")}</Plain>}
+              />
+              <Row
+                data={t("clusterBackups.coverage.volumes")}
+                method={t("clusterBackups.coverage.volumesMethod")}
+                status={<Tool provider={providerOf(data?.providers, "k8up")} />}
+              />
+              <Row
+                data={t("clusterBackups.coverage.project")}
+                method={t("clusterBackups.coverage.projectMethod")}
+                status={
+                  velero ? (
+                    <Dot health={velero.health}>
+                      {t(`clusterBackups.verdict.${velero.state as "ok"}`)}
+                    </Dot>
+                  ) : (
+                    <Tool provider={veleroProvider} />
+                  )
+                }
+              />
+            </TableBody>
+          </Table>
+        </Card>
+      </Section>
+    </div>
   )
 }
 
 function Row({ data, method, status }: { data: string; method: string; status: ReactNode }) {
   return (
-    <tr className="align-top max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:px-5 max-sm:py-3">
-      <th scope="row" className="type-body font-medium text-main sm:px-5 sm:py-3">
-        {data}
-      </th>
-      <td className="type-meta text-muted-foreground sm:px-5 sm:py-3">{method}</td>
-      <td className="type-meta text-main sm:px-5 sm:py-3">{status}</td>
-    </tr>
+    <TableRow className="align-top max-sm:flex max-sm:flex-col">
+      <TableHead scope="row" className="whitespace-normal align-top">
+        <span className="normal-case tracking-normal text-main">{data}</span>
+      </TableHead>
+      <TableCell className="whitespace-normal align-top">
+        <span className="type-meta text-secondary">{method}</span>
+      </TableCell>
+      <TableCell className="whitespace-normal align-top">
+        <span className="type-meta text-main">{status}</span>
+      </TableCell>
+    </TableRow>
   )
 }
 
 function Plain({ children }: { children: ReactNode }) {
-  return <span className="text-muted-foreground">{children}</span>
+  return <span className="text-secondary">{children}</span>
 }
 
 function Dot({ health, children }: { health: Health; children: ReactNode }) {

@@ -1,3 +1,7 @@
+import { CardBody, Card } from "@zeabur-oss/design-system/components/card"
+import { Section } from "@zeabur-oss/design-system/components/section"
+import { FoldedRows } from "@/components/folded"
+import { PageState } from "@/components/page-state"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
@@ -11,7 +15,6 @@ import { EmptyPage } from "@/components/empty-page"
 import { LoadingRows } from "@/components/page"
 import { NewProjectButton } from "@/components/new-project"
 import { Problem } from "@/components/problem"
-import { FoldedRows, PageState, Section, Sheet } from "@/components/section"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { ServiceProblem } from "@/components/problem-row"
 import { StatusDot } from "@/components/status"
@@ -20,9 +23,9 @@ import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
-import { cn } from "@/lib/utils"
+
 import { compareProjects, otherNamespaces, projectTitle, readable } from "@/model/project"
-import { failedReads, homeRows, homeState, uncheckedNotes } from "@/model/home"
+import { failedReads, homeRows, homeState, uncheckedNotes, uncheckedProjects } from "@/model/home"
 import type { HomeFacts, HomeRow } from "@/model/home"
 import { ProjectCards, RECENT, useProjectsUsage } from "@/components/project-card"
 import { AttentionEntry, type ClusterItem } from "@/routes/cluster/attention"
@@ -30,7 +33,6 @@ import { Forbidden } from "@/routes/cluster/forbidden"
 import { useNotices } from "@/routes/home-notices"
 import { byRoom, HomeServers, SERVERS_SHOWN } from "@/routes/home-servers"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 type ProjectItem = Schemas.ProjectSummary
@@ -48,7 +50,7 @@ export function HomePage() {
   const reach = useReachability()
   useRemembered()
   return (
-    <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
+    <PageColumn className="mt-6 mb-12 md:mt-8">
       {reach.down ? (
         <>
           <PageHeader title={t("home.title")} />
@@ -79,7 +81,7 @@ function Answers() {
   const t = useT()
   const projects = useQuery({ ...projectsQuery, refetchOnWindowFocus: "always" })
   const adopted = projects.data ? adoptedIn(projects.data) : []
-  const problems = useProblems()
+  const problems = useProblems(adopted)
   const reading = useFirstRead(projects.isPending || problems.pending)
   return (
     <>
@@ -133,18 +135,17 @@ function RecentProjects({ projects }: { projects: ProjectItem[] }) {
   const t = useT()
   const { usage } = useProjectsUsage()
   return (
-    <section aria-labelledby="home-projects" className="flex flex-col gap-3">
-      <SectionHeader
-        id="home-projects"
-        title={t("home.recent")}
-        action={
-          <Link to="/projects" className="type-body text-secondary hover:text-main hover:underline">
-            {t("home.allProjects", projects.length)}
-          </Link>
-        }
-      />
+    <Section
+      id="home-projects"
+      title={t("home.recent")}
+      action={
+        <Link to="/projects" className="type-body text-secondary hover:text-main hover:underline">
+          {t("home.allProjects", projects.length)}
+        </Link>
+      }
+    >
       <ProjectCards projects={recentOf(projects)} label={t("home.recent")} usage={usage} recent />
-    </section>
+    </Section>
   )
 }
 
@@ -164,7 +165,7 @@ function FirstProject({ list: { items, canCreate } }: { list: Schemas.ProjectLis
           <Link
             to="/projects"
             hash="other-services"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
+            className={buttonVariants({ variant: "secondary" })}
           >
             {t("home.otherServices")}
           </Link>
@@ -206,10 +207,9 @@ function LastKnown() {
       </p>
       <div className="flex flex-col gap-8 opacity-60 grayscale">
         {projects.length > 0 ? (
-          <section aria-labelledby="home-projects" className="flex flex-col gap-3">
-            <SectionHeader id="home-projects" title={t("home.recent")} />
+          <Section id="home-projects" title={t("home.recent")}>
             <ProjectCards projects={projects} label={t("home.recent")} recent />
-          </section>
+          </Section>
         ) : null}
         <HomeServers nodes={servers} />
       </div>
@@ -224,7 +224,7 @@ interface Problems extends HomeFacts {
   list: HomeRow<ClusterItem>[]
 }
 
-function useProblems(): Problems {
+function useProblems(adopted: ProjectItem[]): Problems {
   const notices = useNotices()
   const read = useServerProblems()
   const { list, stopping } = homeRows(read.items, notices.items)
@@ -233,7 +233,7 @@ function useProblems(): Problems {
     list,
     stopping,
     others: list.length - stopping,
-    unchecked: read.unchecked,
+    unchecked: uncheckedProjects(adopted, read.unchecked),
     partial: read.partial || notices.partial,
   }
 }
@@ -249,7 +249,7 @@ function useServerProblems() {
   return {
     items: found.filter((p) => verdict(p.diagnosis) === "problem"),
     pending: isPending || found.some((p) => verdict(p.diagnosis) === "checking"),
-    unchecked: data?.unchecked?.length ?? 0,
+    unchecked: data?.unchecked,
     partial: isError || failedReads(data?.errors),
   }
 }
@@ -288,20 +288,27 @@ function ProblemsSection({ problems, adopted }: { problems: Problems; adopted: P
   if (problems.list.length === 0) return <Unchecked problems={problems} />
   return (
     <section aria-label={t("attention.title")}>
-      <Sheet>
+      <Card>
         <FoldedRows items={problems.list} limit={PROBLEMS_SHOWN} keyOf={(p) => p.key}>
           {(row) =>
             "item" in row ? (
               <AttentionEntry item={row.item} />
             ) : row.problem.project ? (
-              <ServiceProblem problem={row.problem} title={titleOf(adopted, row.problem.project)} />
+              <li>
+                <ServiceProblem
+                  problem={row.problem}
+                  title={titleOf(adopted, row.problem.project)}
+                />
+              </li>
             ) : (
-              <ClusterProblem problem={row.problem} on="home" />
+              <li>
+                <ClusterProblem problem={row.problem} on="home" />
+              </li>
             )
           }
         </FoldedRows>
         <Unchecked problems={problems} inset />
-      </Sheet>
+      </Card>
     </section>
   )
 }
@@ -311,13 +318,13 @@ function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean })
   const t = useT()
   const { projects, partial } = uncheckedNotes(problems)
   if (projects === 0 && !partial) return null
-  return (
-    <ul className={cn("flex flex-col gap-1 type-meta text-secondary", inset && "px-5 py-3")}>
+  const notes = (
+    <ul className="flex flex-col gap-1 type-meta text-secondary">
       {projects > 0 ? (
         <li className="flex items-center gap-2">
           <StatusDot health="idle" />
           {t("home.unchecked", projects)}
-          <Link to="/projects" className="text-foreground hover:underline">
+          <Link to="/projects" className="text-main hover:underline">
             {t("shell.projects")}
           </Link>
         </li>
@@ -329,4 +336,5 @@ function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean })
       ) : null}
     </ul>
   )
+  return inset ? <CardBody>{notes}</CardBody> : notes
 }
