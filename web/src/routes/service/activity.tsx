@@ -27,8 +27,10 @@ interface Shown {
 export function ServiceActivity({ project, service, onTab, className }: Shown) {
   const t = useT()
   const releases = useQuery(releasesQuery(project, service.kind, service.name))
-  const items = shownData(releases)?.items ?? []
-  const words = useDeploymentWords(project, service)
+  const { items = [], repositories = {} } = shownData(releases) ?? {}
+  const { builds } = useServiceBuilds(project, service)
+  const words = useDeploymentWords(builds, repositories)
+  const missing = builds.incomplete && service.buildSources ? t("builds.incomplete") : undefined
   const failing = statusOf(service).health === "fail"
   const stops = useStops(project, service, service.pods, { failing })
   const back = useGoBack(project, service).plan?.changes.find((c) => c.op === "rollback")
@@ -52,7 +54,7 @@ export function ServiceActivity({ project, service, onTab, className }: Shown) {
       className={className}
       items={[...stops, ...deployments]}
       loading={releases.isPending}
-      failed={isUnread(releases) ? t("recent.deploymentsFailed") : undefined}
+      failed={isUnread(releases) ? t("recent.deploymentsFailed") : missing}
       note={wentBack(items) ? t("recent.wentBack") : undefined}
       action={<More onClick={() => onTab("deployments")}>{t("deployments.see")}</More>}
     />
@@ -68,14 +70,17 @@ function versions(older: Schemas.WorkloadRelease | undefined, release: Schemas.W
 }
 
 /** What a deployment changed; one of a new build names its commit or that a folder was uploaded. */
-function useDeploymentWords(project: string, service: Service) {
+function useDeploymentWords(
+  builds: ReturnType<typeof useServiceBuilds>["builds"],
+  repositories: Record<string, string>,
+) {
   const t = useT()
   const write = useSentence()
   const words = useReleaseWords()
-  const { builds, built } = useServiceBuilds(project, service)
   return (release: Schemas.WorkloadRelease): string => {
-    const known = built.map(({ build }) => build)
-    const run = release.images.flatMap((image) => madeBy(image, known, builds.runs) ?? [])[0]
+    const run = release.images.flatMap(
+      (image) => madeBy(image, builds.candidates, builds.runs, repositories) ?? [],
+    )[0]
     const changed = release.changed ?? []
     const image = changed.find(({ key }) => key === "release.changed.image")
     if (!run || !(image || changed.some(({ key }) => key === "release.changed.first")))

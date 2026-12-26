@@ -20,7 +20,7 @@ use zeabur_builder_api::cluster_builder::{Credential, Planner};
 pub use zeabur_builder_api::common::SecretKeyRef;
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, annotations, labels};
-use zeabur_model::adapters::images::{repository, tag};
+use zeabur_model::adapters::images::tag;
 use zeabur_model::readiness::{self, Condition as SentCondition, GenericStatus, Readiness};
 use zeabur_model::{Health, placement};
 
@@ -516,7 +516,9 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
             .output
             .as_ref()
             .and_then(|o| filled(o.image.as_ref()))
-            .or_else(|| latest_image.as_deref().map(|i| repository(i).to_owned())),
+            .or_else(|| latest_image.clone())
+            .as_deref()
+            .map(zeabur_graph::builds::repository),
         git_url,
         git_ref: git.and_then(|g| filled(Some(&g.git_ref))),
         resolved_ref: filled(status.resolved_ref.as_ref()),
@@ -619,20 +621,6 @@ pub fn runs_latest(image: &str, build: &ZeaburBuilderBuild) -> bool {
     tag(image).is_some() && tag(image) == tag(latest)
 }
 
-/// The `Build` whose repository `image` is in.
-#[must_use]
-pub fn build_of<'a>(
-    image: &str,
-    builds: &'a [ZeaburBuilderBuild],
-) -> Option<&'a ZeaburBuilderBuild> {
-    builds.iter().find(|build| {
-        build
-            .repository
-            .as_deref()
-            .is_some_and(|wanted| repository(image).eq_ignore_ascii_case(wanted))
-    })
-}
-
 /// The reason a service shows when the build of its image failed.
 pub const BUILD_FAILED: &str = "BuildFailed";
 
@@ -644,24 +632,17 @@ pub const BUILD_FAILED: &str = "BuildFailed";
 /// `Build` is not ready or has a lasting [`ZeaburBuilderProblem`]. A `Build` that waits for its
 /// folder to be uploaded has not failed.
 ///
-/// Before the first image the service is building, or has failed with [`BUILD_FAILED`], and its
-/// diagnoses go, as the build causes them. After it, a failed build is told of an otherwise well
-/// service with [`BUILD_FAILED`] too: a warning while the earlier image still serves.
+/// Only a service waiting on the pending image with no ready replicas takes the build's status
+/// and drops its diagnoses. A failed build warns while the earlier image still serves.
 pub fn built_image<'a>(
     service: &mut zeabur_model::Service,
     builds: &'a [ZeaburBuilderBuild],
     runs: &[ZeaburBuilderRun],
 ) -> Option<&'a ZeaburBuilderBuild> {
-    let found = builds.iter().find(|build| {
-        build.repository.as_deref().is_some_and(|wanted| {
-            service.containers.iter().any(|c| {
-                c.image
-                    .as_deref()
-                    .is_some_and(|image| repository(image).eq_ignore_ascii_case(wanted))
-            })
-        })
-    });
-    let build = found?;
+    let (container, build) = service.containers.iter().find_map(|c| {
+        let name = service.build_sources.get(&c.name)?.build.as_deref()?;
+        Some((c, builds.iter().find(|b| b.name == name)?))
+    })?;
     let newest = runs.iter().find(|run| run.build == build.name);
     let running = newest.is_some_and(|run| {
         !matches!(
@@ -683,9 +664,14 @@ pub fn built_image<'a>(
         reason: Some(BUILD_FAILED.to_owned()),
         cause: Some(zeabur_model::PodCause::BuildFailed),
     };
-    if build.latest_image.is_some() {
+    let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
+    let pending = container.image.as_deref().is_some_and(|image| {
+        !image.contains('@')
+            && tag(image) == Some(zeabur_graph::builds::PENDING_TAG)
+            && build.repository.as_deref() == Some(zeabur_graph::builds::repository(image).as_str())
+    });
+    if build.latest_image.is_some() || serving || !pending {
         if failed && service.status.health != Health::Fail {
-            let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
             let health = if serving { Health::Warn } else { Health::Fail };
             service.status = build_failed(health, zeabur_model::StatusWord::RolloutStuck);
         }
@@ -715,6 +701,7 @@ pub fn built_image<'a>(
 #[cfg(test)]
 mod tests {
     use zeabur_kube::DynamicObject;
+    use zeabur_model::adapters::images::repository;
     use zeabur_model::readiness::Reason;
 
     use super::*;

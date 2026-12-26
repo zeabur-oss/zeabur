@@ -664,10 +664,23 @@ impl Planner<'_> {
         let operations = match before {
             Some(before) if after.is_empty() => vec![test(&path, json!(before)), remove(&path)],
             Some(before) => vec![test(&path, json!(before)), replace(&path, json!(after))],
-            None if current.pointer("/metadata/annotations").is_some() => {
-                vec![add(&path, json!(after))]
+            None => {
+                let mut ops = Vec::new();
+                let annotations = "/metadata/annotations";
+                if let Some(map) = current.pointer(annotations) {
+                    ops.push(test(annotations, map.clone()));
+                    ops.push(add(&path, json!(after)));
+                } else {
+                    // JSON Patch cannot test for an absent map.
+                    if current.pointer("/metadata/generation").is_some()
+                        && let Some(version) = current.pointer("/metadata/resourceVersion")
+                    {
+                        ops.push(test("/metadata/resourceVersion", version.clone()));
+                    }
+                    ops.push(add(annotations, json!({ key: after })));
+                }
+                ops
             }
-            None => vec![add("/metadata/annotations", json!({ key: after }))],
         };
         self.patch(index, operations)
     }

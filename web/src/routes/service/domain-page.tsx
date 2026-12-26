@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
@@ -10,7 +9,6 @@ import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
-import { traceQuery } from "@/api/queries"
 import { DnsHint } from "@/components/domain-setup"
 import { useGate, useGateReason } from "@/components/gate"
 import { Group } from "@/components/group"
@@ -107,6 +105,7 @@ export function DomainPage(props: Props) {
         </Group>
       ) : null}
       <DomainStatus
+        shown={props.shown}
         project={project}
         service={service}
         host={host}
@@ -117,6 +116,7 @@ export function DomainPage(props: Props) {
       />
       {url && host ? (
         <DomainCheck
+          shown={props.shown}
           project={project}
           host={host}
           url={url}
@@ -148,11 +148,10 @@ type MenuProps = Props & {
 }
 
 function PageMenu(props: MenuProps) {
-  const { project, service, host, owner, state, suffixes, plan } = props
+  const { service, host, owner, state, suffixes, plan } = props
   const t = useT()
   const [renaming, setRenaming] = useState(false)
   const navigate = page.useNavigate()
-  const trace = useQuery(traceQuery(project, service.kind, service.name))
   const workload = { kind: service.kind, name: service.name }
   // The draft bar on Networking is where the edit waits.
   const toList = () => void navigate({ search: { tab: "networking" }, hash: "" })
@@ -202,7 +201,7 @@ function PageMenu(props: MenuProps) {
         <HostDialog
           value={host}
           hint={(typed) => (
-            <DnsHint host={typed} records={trace.data?.ingressRecords} suffixes={suffixes} />
+            <DnsHint host={typed} records={state.ingressRecords} suffixes={suffixes} />
           )}
           onCancel={() => setRenaming(false)}
           onReview={(to) => {
