@@ -63,22 +63,6 @@ pub struct Module {
     pub http: &'static [HttpApi],
 }
 
-impl Module {
-    /// The group versions whose presence in discovery means the component is installed: those
-    /// of the resources it reads.
-    #[must_use]
-    pub fn group_versions(&self) -> Vec<String> {
-        let mut out: Vec<String> = self
-            .reads
-            .iter()
-            .map(|r| r.resource().api_version())
-            .collect();
-        out.sort();
-        out.dedup();
-        out
-    }
-}
-
 /// A resource a module reads, and where.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Read {
