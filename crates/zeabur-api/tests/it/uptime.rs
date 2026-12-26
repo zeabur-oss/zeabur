@@ -357,6 +357,16 @@ mod tests {
                 expected != StatusCode::OK,
                 "{answer}"
             );
+
+            // The request may delete the check itself.
+            let mut both = request.clone();
+            both["changes"].as_array_mut().unwrap().push(
+                json!({"op": "delete", "name": odd, "resource":
+                {"group": "operator.victoriametrics.com", "version": "v1beta1",
+                 "resource": "vmprobes"}}),
+            );
+            let (status, answer) = send(&app, "POST", path, Some(&both)).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
         }
     }
 

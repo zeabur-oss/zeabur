@@ -241,6 +241,16 @@ mod tests {
         );
         let (status, planned) = plan("api").await;
         assert_eq!(status, StatusCode::OK, "{planned}");
+
+        // The request may delete the autoscaler itself.
+        let both = json!({"changes": [
+            {"op": "delete", "name": "web", "owned": true,
+             "resource": {"group": "apps", "version": "v1", "resource": "deployments"}},
+            {"op": "delete", "name": "web", "resource":
+             {"group": "autoscaling.k8s.io", "version": "v1", "resource": "verticalpodautoscalers"}},
+        ]});
+        let (status, planned) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&both)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
     }
 
     /// Given a person who may read autoscalers but not delete them, when `web` is deleted with

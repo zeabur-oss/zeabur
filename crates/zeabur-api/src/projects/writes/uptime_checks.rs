@@ -43,7 +43,17 @@ pub(super) async fn follow(
         Ok(Reading::NotInstalled(_) | Reading::Refused(_)) => return Ok(Vec::new()),
         Err(error) => return Err(ApiError::from(error.into_problem("the VMProbes"))),
     };
-    let checks = checks(&probes)?;
+    // The request may delete or change a check itself.
+    let written = |name: &str| {
+        plan.objects
+            .iter()
+            .any(|o| o.target.kind == PROBES.kind && o.target.name == name)
+    };
+    let checks = checks(
+        probes
+            .iter()
+            .filter(|probe| !probe.metadata.name.as_deref().is_some_and(written)),
+    )?;
     if checks.is_empty() {
         return Ok(Vec::new());
     }
@@ -54,16 +64,10 @@ pub(super) async fn follow(
     let hosts = plan
         .unrouted_hosts(&routes.ingresses, &routes.http_routes)
         .map_err(plan_problem)?;
-    let written = |name: &str| {
-        plan.objects
-            .iter()
-            .any(|o| o.target.kind == PROBES.kind && o.target.name == name)
-    };
     let may_create = may(cluster, "create", project).await;
     let mut out = Vec::new();
     for check in &checks {
-        // The request may delete or change the check itself.
-        if written(&check.name) || !check.url.host_str().is_some_and(|h| hosts.contains(h)) {
+        if !check.url.host_str().is_some_and(|h| hosts.contains(h)) {
             continue;
         }
         out.push(Change::Delete {
@@ -133,9 +137,9 @@ pub(super) fn delete_last(plan: &mut Plan) {
     clippy::disallowed_types,
     reason = "takes the generic list (`Reading::Objects`) and reads each as a VMProbe"
 )]
-fn checks(probes: &[DynamicObject]) -> Result<Vec<Check>, ApiError> {
+fn checks<'a>(probes: impl IntoIterator<Item = &'a DynamicObject>) -> Result<Vec<Check>, ApiError> {
     probes
-        .iter()
+        .into_iter()
         .filter(|object| follows_domain(&object.metadata))
         .map(|object| zeabur_modules::try_parsed(object).map(|probe| Check::of(&probe)))
         .filter_map(Result::transpose)
