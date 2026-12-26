@@ -255,6 +255,22 @@ mod tests {
                 json!([{"backendRefs": [{"name": "web", "port": 80}, {"name": "api", "port": 80}]}]),
                 None,
             ),
+            (
+                json!([{"backendRefs": [{"name": "web", "port": 80}, {"name": "web", "namespace": "shared", "port": 80}]}]),
+                None,
+            ),
+            (
+                json!([{"backendRefs": [{"name": "web", "port": 80}, {"name": "web", "group": "example.test", "kind": "Bucket"}]}]),
+                None,
+            ),
+            (
+                json!([{"backendRefs": [{"name": "web", "port": 80, "weight": 5}, {"name": "api", "port": 80, "weight": 0}]}]),
+                Some(root),
+            ),
+            (
+                json!([{"backendRefs": [{"name": "web", "port": 80}, {"name": "web", "namespace": "shop", "port": 8080}]}]),
+                Some(root),
+            ),
         ] {
             assert_eq!(
                 url_of_rules(rules.clone()).await.as_deref(),

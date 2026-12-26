@@ -157,19 +157,21 @@ test.describe("without a metrics store, the site answers", () => {
   test("200", async ({ page }) => {
     await page.goto(web)
     await expect(place(page, "Response time")).toContainText(/\d+ ms/)
-    await expect(place(page, "Response time")).toContainText("Measured just now")
+    await expect(place(page, "Response time")).toContainText(
+      /Measured just now.*\S+\.\S+ answered 200/,
+    )
   })
 
   test("404, which is no fault", async ({ page }) => {
     await page.goto("/projects/blog/services/Deployment/web")
-    await expect(place(page, "Response time")).toContainText("answered 404")
+    await expect(place(page, "Response time")).toContainText(/\S+\.\S+ answered 404/)
     await expect(place(page, "Response time")).toContainText(/\d+ ms/)
   })
 
   test("502, which visitors see", async ({ page }) => {
     await page.goto("/projects/analytics/services/Deployment/dashboard")
     await expect(place(page, "Website")).toContainText("HTTP 502")
-    await expect(place(page, "Website")).toContainText("Visitors see an error page")
+    await expect(place(page, "Website")).toContainText(/\S+\.\S+ shows an error page/)
   })
 
   test("nothing in time, which says only that the cluster couldn't reach it", async ({ page }) => {

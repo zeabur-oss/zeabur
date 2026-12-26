@@ -15583,6 +15583,9 @@ export const SiteFailure = {
 /**
  * What a service's public address answered.
  *
+ * It is the answer of `url`. A proxy in front of the cluster, or a route that Zeabur does not see,
+ * may answer in place of the service.
+ *
  * Without `status` and `failed`, nothing was measured: Zeabur does not connect to its address, the
  * proxy that Zeabur uses did not, or Zeabur does not know whether it is served over HTTPS.
  */

@@ -452,23 +452,25 @@ function useAnswer() {
     { status, seconds, url }: { status: number; seconds?: number | null; url: string },
     at: number,
   ): Omit<Figure, "id"> => {
+    const { host, pathname } = new URL(url)
+    const site = pathname === "/" ? host : host + pathname
     if (isErrorPage(status))
       return {
         label: t("numbers.site"),
         value: t("numbers.status", status),
-        note: t("numbers.errorPage", ago(at)),
+        note: t("numbers.errorPage", site, ago(at)),
+        short: t("numbers.errorPageShort"),
         tone: "fail",
       }
-    const home = status === 404 && new URL(url).pathname === "/"
-    const said = t("numbers.answered", status)
+    const home = status === 404 && pathname === "/"
     return {
       label: t("usage.latency"),
       value: seconds == null ? t("numbers.status", status) : duration(seconds),
       note: t("common.clauses", [
         t("numbers.measured", ago(at)),
-        home ? t("numbers.homeAnswered", status) : said,
+        t(home ? "numbers.homeAnswered" : "numbers.siteAnswered", site, status),
       ]),
-      short: said,
+      short: t("numbers.answered", status),
     }
   }
   return { measured, answered }

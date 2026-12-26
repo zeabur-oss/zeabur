@@ -1201,9 +1201,11 @@ export const zhCN: Messages = {
   "numbers.ofServerDisk": (whole) => `服务器磁盘共 ${whole}`,
   "numbers.measured": (ago) => `${ago ?? "刚刚"}测量`,
   "numbers.answered": (status) => `响应 ${status}`,
-  "numbers.homeAnswered": (status) => `首页响应 ${status}`,
+  "numbers.siteAnswered": (site, status) => `${site} 响应 ${status}`,
+  "numbers.homeAnswered": (site, status) => `${site} 的首页响应 ${status}`,
   "numbers.status": (status) => `响应 ${status}`,
-  "numbers.errorPage": (ago) => `${ago ?? "刚刚"}测量，访客会看到错误页面`,
+  "numbers.errorPage": (site, ago) => `${ago ?? "刚刚"}测量，${site} 显示错误页面`,
+  "numbers.errorPageShort": "访客会看到错误页面",
   "numbers.notReached": "无法从集群访问",
   "numbers.fromCluster": (url) =>
     `无法从集群访问 ${url}，所以没有响应时间。有些集群无法访问自己的公开地址。`,

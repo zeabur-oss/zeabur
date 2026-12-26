@@ -1315,10 +1315,13 @@ export const en = {
   "numbers.ofServerDisk": (whole: string) => `of the server's ${whole}`,
   "numbers.measured": (ago?: string) => `Measured ${ago ?? "just now"}`,
   "numbers.answered": (status: number) => `answered ${status}`,
-  "numbers.homeAnswered": (status: number) => `the home page answered ${status}`,
+  "numbers.siteAnswered": (site: string, status: number) => `${site} answered ${status}`,
+  "numbers.homeAnswered": (site: string, status: number) =>
+    `the home page of ${site} answered ${status}`,
   "numbers.status": (status: number) => `HTTP ${status}`,
-  "numbers.errorPage": (ago?: string) =>
-    `Measured ${ago ?? "just now"}. Visitors see an error page.`,
+  "numbers.errorPage": (site: string, ago?: string) =>
+    `Measured ${ago ?? "just now"}. ${site} shows an error page.`,
+  "numbers.errorPageShort": "Visitors see an error page",
   "numbers.notReached": "Couldn't reach it from the cluster",
   "numbers.fromCluster": (url: string) =>
     `Couldn't reach ${url} from the cluster, so there is no response time. Some clusters can't reach their own public address.`,

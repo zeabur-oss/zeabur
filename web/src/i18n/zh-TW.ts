@@ -1202,9 +1202,11 @@ export const zhTW: Messages = {
   "numbers.ofServerDisk": (whole) => `伺服器磁碟共 ${whole}`,
   "numbers.measured": (ago) => `${ago ?? "剛剛"}測量`,
   "numbers.answered": (status) => `回應 ${status}`,
-  "numbers.homeAnswered": (status) => `首頁回應 ${status}`,
+  "numbers.siteAnswered": (site, status) => `${site} 回應 ${status}`,
+  "numbers.homeAnswered": (site, status) => `${site} 的首頁回應 ${status}`,
   "numbers.status": (status) => `回應 ${status}`,
-  "numbers.errorPage": (ago) => `${ago ?? "剛剛"}測量，訪客會看到錯誤頁面`,
+  "numbers.errorPage": (site, ago) => `${ago ?? "剛剛"}測量，${site} 顯示錯誤頁面`,
+  "numbers.errorPageShort": "訪客會看到錯誤頁面",
   "numbers.notReached": "無法從叢集連線",
   "numbers.fromCluster": (url) =>
     `無法從叢集連線到 ${url}，所以沒有回應時間。有些叢集無法連線到自己的公開位址。`,

@@ -17,7 +17,7 @@ use zeabur_kube::{Cluster, ResourceRef};
 use zeabur_model::adapters::gateway::intersects;
 use zeabur_model::gateway::Gateway;
 use zeabur_model::http_route::{
-    ConditionStatus, HttpRoute, HttpRouteExt as _, HttpRouteRulesMatches, ParentKey, accepted,
+    ConditionStatus, HttpRoute, HttpRouteExt as _, ParentKey, accepted, forwards, is_local_service,
 };
 use zeabur_model::{Route, RouteRule, Service, WorkloadKind, id};
 
@@ -48,6 +48,9 @@ impl Sites for zeabur_http::Sites {
 }
 
 /// What a service's public address answered.
+///
+/// It is the answer of `url`. A proxy in front of the cluster, or a route that Zeabur does not see,
+/// may answer in place of the service.
 ///
 /// Without `status` and `failed`, nothing was measured: Zeabur does not connect to its address, the
 /// proxy that Zeabur uses did not, or Zeabur does not know whether it is served over HTTPS.
@@ -208,37 +211,24 @@ impl<'a> Address<'a> {
             })
     }
 
-    /// Whether every request for the address reaches `service`. Which of several rules for a path
-    /// takes a request depends on what else they ask for and on what serves them, so a path that
-    /// another service has too, or a pattern of it may match, is none.
+    /// Whether every request for the address reaches `service`, as far as the project's routes
+    /// tell. Which of several rules for a path takes a request depends on what else they ask for
+    /// and on what serves them, so a path that anything else has too, or a pattern of it may match,
+    /// is none.
     fn reaches_only(&self, read: &ProjectRead, service: &Service) -> bool {
         let is_path = |path: &str| path.trim_end_matches('/') == self.path.trim_end_matches('/');
-        let is_one = |rule: &RouteRule| service.endpoint_names.contains(&rule.service);
-        let rules = || {
-            read.document
-                .project
-                .routes
-                .iter()
-                .flat_map(|route| route.rules.iter().map(move |rule| (route, rule)))
-                .filter(|(_, rule)| rule.host.as_deref() == Some(self.host))
-        };
-        let has_it = rules()
-            .any(|(route, rule)| is_one(rule) && names_path(route, rule) && is_path(path_of(rule)));
-        let shared = rules().any(|(route, rule)| {
-            !is_one(rule) && (is_path(path_of(rule)) || !names_path(route, rule))
-        });
-        let every_request = read
-            .http_routes
-            .iter()
-            .filter(|route| {
-                let mut hosts = route.spec.hostnames.iter().flatten();
-                hosts.any(|host| host == self.host)
+        let mut takers: Vec<Taker<'_>> = Vec::new();
+        for ingress in &read.snapshot.ingresses {
+            takers.extend(Taker::of_ingress(ingress, self.host, service));
+        }
+        for route in &read.http_routes {
+            takers.extend(Taker::of_http_route(route, self.host, service));
+        }
+        takers.retain(|taker| taker.path.is_none_or(is_path));
+        takers.iter().any(|taker| taker.path.is_some())
+            && takers.iter().all(|taker| {
+                taker.is_service && (taker.path.is_none() || taker.takes_every_request)
             })
-            .flat_map(|route| route.spec.rules.iter().flatten())
-            .flat_map(|rule| rule.matches.iter().flatten())
-            .filter(|asked| is_path(asked.path()))
-            .all(HttpRouteRulesMatches::takes_every_request);
-        has_it && !shared && every_request
     }
 
     fn uri(&self, https: bool) -> Result<Uri, http::Error> {
@@ -258,6 +248,75 @@ fn redirects(route: &Route, host: &str) -> bool {
             .redirects
             .iter()
             .any(|r| r.host.as_deref() == Some(host))
+}
+
+/// What takes requests for a host: a path of an Ingress, or a match of an `HTTPRoute`. It is read
+/// from the object, because a [`Route`] leaves out what isn't a service of the project.
+struct Taker<'a> {
+    /// `None` for a pattern.
+    path: Option<&'a str>,
+    /// Whether it asks for nothing but the path.
+    takes_every_request: bool,
+    /// Whether it sends requests to the service and to nothing else.
+    is_service: bool,
+}
+
+impl<'a> Taker<'a> {
+    fn of_ingress(
+        ingress: &'a Ingress,
+        host: &str,
+        service: &Service,
+    ) -> impl Iterator<Item = Self> {
+        let rules = ingress.spec.iter().flat_map(|spec| spec.rules.iter());
+        rules
+            .flatten()
+            .filter(move |rule| rule.host.as_deref() == Some(host))
+            .flat_map(|rule| rule.http.iter().flat_map(|http| &http.paths))
+            .map(|path| Self {
+                path: Some(
+                    path.path
+                        .as_deref()
+                        .filter(|p| !p.is_empty())
+                        .unwrap_or("/"),
+                ),
+                takes_every_request: true,
+                is_service: path
+                    .backend
+                    .service
+                    .as_ref()
+                    .is_some_and(|backend| service.endpoint_names.contains(&backend.name)),
+            })
+    }
+
+    fn of_http_route(route: &'a HttpRoute, host: &str, service: &Service) -> Vec<Self> {
+        let mut takers = Vec::new();
+        if !route.spec.hostnames.iter().flatten().any(|h| h == host) {
+            return takers;
+        }
+        for rule in route.spec.rules.iter().flatten() {
+            let mut backends = rule.backend_refs.iter().flatten().filter(|b| forwards(b));
+            let is_service = backends.clone().next().is_some()
+                && backends.all(|b| {
+                    let name = b.name.as_ref();
+                    is_local_service(b, route.metadata.namespace.as_deref())
+                        && name.is_some_and(|name| service.endpoint_names.contains(name))
+                });
+            let matches = rule.matches.as_deref().unwrap_or_default();
+            if matches.is_empty() {
+                takers.push(Self {
+                    path: Some("/"),
+                    takes_every_request: true,
+                    is_service,
+                });
+            }
+            takers.extend(matches.iter().map(|m| Self {
+                path: m.path(),
+                takes_every_request: m.takes_every_request(),
+                is_service,
+            }));
+        }
+        takers
+    }
 }
 
 fn path_of(rule: &RouteRule) -> &str {
