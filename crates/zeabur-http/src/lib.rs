@@ -368,7 +368,8 @@ pub const fn allowed(reach: Reach, ip: IpAddr) -> bool {
 /// does not rest on the translator.
 ///
 /// [rfc6052]: https://www.rfc-editor.org/rfc/rfc6052
-pub(crate) const fn counted(ip: IpAddr) -> IpAddr {
+#[must_use]
+pub const fn counted(ip: IpAddr) -> IpAddr {
     let ip = ip.to_canonical();
     if let IpAddr::V6(v6) = ip
         && let [0, 0x64, 0xFF, 0x9B, 0, 0, 0, 0, 0, 0, 0, 0, a, b, c, d] = v6.octets()

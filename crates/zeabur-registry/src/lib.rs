@@ -407,12 +407,10 @@ fn internal(host: &str) -> bool {
     if host == "localhost" || host.ends_with(".localhost") {
         return true;
     }
-    let ip = match host.parse::<IpAddr>() {
-        Ok(IpAddr::V6(v6)) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
-        Ok(ip) => ip,
-        Err(_) => return false,
+    let Ok(ip) = host.parse::<IpAddr>() else {
+        return false;
     };
-    match ip {
+    match zeabur_http::counted(ip) {
         IpAddr::V4(v4) => {
             v4.is_loopback() || v4.is_link_local() || v4.is_private() || v4.is_unspecified()
         }
@@ -1003,6 +1001,7 @@ mod tests {
             "https://[fe80::1]/token",
             "https://[fd00::1]/token",
             "https://[::ffff:127.0.0.1]/token",
+            "https://[64:ff9b::a9fe:a9fe]/token",
         ];
         for realm in realms {
             let header = format!("Bearer realm=\"{realm}\",service=\"registry.test\"");
