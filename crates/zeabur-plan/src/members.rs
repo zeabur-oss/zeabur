@@ -730,7 +730,6 @@ mod tests {
     #[test]
     fn projects_are_names_each_given_once() {
         assert!(check(&[grant("Shop", ProjectRole::Viewer)]).is_err());
-        assert!(check(&[grant("zeabur-node-shell", ProjectRole::Viewer)]).is_err());
         assert!(check(&[grant(API_TOKENS_NAMESPACE, ProjectRole::Viewer)]).is_err());
         let refused = check(&[grant("zeabur-s3-destinations", ProjectRole::Viewer)]).unwrap_err();
         assert!(refused.contains("the keys of S3 destinations"), "{refused}");

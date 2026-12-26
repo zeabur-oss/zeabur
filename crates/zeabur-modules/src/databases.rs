@@ -167,7 +167,7 @@ const SERVICE_ACCOUNTS: Read = Read {
 /// Each is labelled `zeabur.com/database` with the database's name: passwords and keys, the
 /// ServiceAccount and Job MOCO's backups and app user run as, where backups go, their schedules,
 /// runs and restores.
-pub static MADE: [Read; 11] = [
+pub static MADE: [Read; 12] = [
     SECRETS,
     SERVICE_ACCOUNTS,
     JOBS,
@@ -177,6 +177,7 @@ pub static MADE: [Read; 11] = [
     crate::moco::BACKUP_POLICIES,
     crate::mariadb_operator::BACKUPS,
     crate::mariadb_operator::RESTORES,
+    crate::mariadb_operator::SQL_JOBS,
     crate::percona_mongodb::BACKUPS,
     crate::percona_mongodb::RESTORES,
 ];
@@ -433,6 +434,10 @@ pub struct Backups {
     /// when no store could be read. Not sent: deleting a project reads it.
     #[serde(skip)]
     pub endpoints: Vec<Option<String>>,
+    /// The bucket as the `Backup` of a MariaDB has it, with its keys and its CA: a backup now and
+    /// a copy take it from here. Not sent.
+    #[serde(skip)]
+    pub mariadb_s3: Option<crate::mariadb_operator::crd::S3>,
     /// The schedules that back it up.
     pub schedules: Vec<Schedule>,
     /// Its backups, newest first.
@@ -492,8 +497,38 @@ pub struct RecoveryWindow {
     pub lag_seconds: u64,
     /// When archiving began to fail: the newest time is counted from then, not from now.
     pub stopped_at: Option<Timestamp>,
+    /// The last event after `earliest_at` that can leave a gap in the log.
+    pub archive_break: Option<ArchiveBreak>,
     /// Nothing records where the newest backup is, so these may be times of another location.
     pub location_unknown: bool,
+}
+
+/// The last event that can leave a gap in a database's log archive. The provider does not say
+/// whether there is one. With a gap, a restore to a time behind it fails, and the backups still
+/// restore.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseArchiveBreak)]
+pub struct ArchiveBreak {
+    /// What happened.
+    pub reason: ArchiveBreakReason,
+    /// When.
+    pub at: Timestamp,
+    /// When the first backup after it finished. The log has no gap from here on. Absent until
+    /// there is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub complete_from: Option<Timestamp>,
+}
+
+/// What can leave a gap in a database's log archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseArchiveBreakReason)]
+pub enum ArchiveBreakReason {
+    /// Another instance became the primary: what the old one had not archived may be lost.
+    PrimaryChanged,
+    /// The backup schedule was edited: while backups are off, nothing is archived.
+    ScheduleChanged,
 }
 
 /// How far a restore into a new database is.
@@ -537,6 +572,19 @@ pub struct Restored {
     /// When the backup was taken.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub taken_at: Option<Timestamp>,
+}
+
+/// A terminal in a database: the engine's own shell, signed in where the container holds a
+/// password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseShell {
+    /// The member that takes writes when it is known, else the first.
+    pub pod: String,
+    /// The server's container.
+    pub container: String,
+    /// The command, one argument each.
+    pub command: Vec<String>,
 }
 
 /// One database cluster.
@@ -631,6 +679,9 @@ pub struct Database {
     /// What Zeabur can do with its backups; absent when it does not back the database up.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup_abilities: Option<Abilities>,
+    /// Where a terminal opens in it, and what runs there.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell: Option<DatabaseShell>,
     /// When it was created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<Timestamp>,
@@ -662,7 +713,85 @@ pub struct Database {
     pub errors: Vec<Status>,
 }
 
+/// Signs `mongosh` in with the users Secret that the Percona Operator mounts in each member.
+const PERCONA_SHELL: &str = "mongosh \
+    -u \"$(cat /etc/users-secret/MONGODB_DATABASE_ADMIN_USER)\" \
+    -p \"$(cat /etc/users-secret/MONGODB_DATABASE_ADMIN_PASSWORD)\" \
+    --authenticationDatabase admin";
+
 impl Database {
+    /// The terminal of this database, for a cluster Zeabur could read.
+    #[must_use]
+    pub fn terminal(&self) -> DatabaseShell {
+        let name = &self.name;
+        let community = self.provider == crate::mongodb_kubernetes::MODULE.id;
+        let (first, container, command) = match self.engine {
+            Engine::Postgresql => {
+                let database = self.connection.database.as_deref().unwrap_or("app");
+                (format!("{name}-1"), "postgres", vec!["psql", database])
+            }
+            Engine::Mongodb if community => {
+                return DatabaseShell {
+                    pod: format!("{name}-0"),
+                    container: "mongod".to_owned(),
+                    command: self.community_shell(),
+                };
+            }
+            Engine::Mongodb => (
+                format!("{name}-rs0-0"),
+                "mongod",
+                vec!["bash", "-c", PERCONA_SHELL],
+            ),
+            // MOCO's container holds no password, so `mysql` asks for `moco-writable`'s.
+            Engine::Mysql => (
+                format!("moco-{name}-0"),
+                "mysqld",
+                vec!["mysql", "-h", "127.0.0.1", "-u", "moco-writable", "-p"],
+            ),
+            Engine::Mariadb => (
+                format!("{name}-0"),
+                "mariadb",
+                vec![
+                    "bash",
+                    "-c",
+                    "MYSQL_PWD=\"$MARIADB_ROOT_PASSWORD\" exec mariadb -u root",
+                ],
+            ),
+            Engine::Dragonfly => (
+                format!("{name}-0"),
+                "dragonfly",
+                vec![
+                    "sh",
+                    "-c",
+                    "REDISCLI_AUTH=\"$DFLY_requirepass\" exec redis-cli",
+                ],
+            ),
+        };
+        DatabaseShell {
+            pod: self.primary.clone().unwrap_or(first),
+            container: container.to_owned(),
+            command: command.into_iter().map(str::to_owned).collect(),
+        }
+    }
+
+    /// `mongosh` in a `MongoDBCommunity`'s member. No user's password is mounted there, so the
+    /// person signs in with `db.auth()`. With TLS, the operator mounts its CA as the only file in
+    /// `/var/lib/tls/ca/`; the member's certificate does not name localhost.
+    fn community_shell(&self) -> Vec<String> {
+        let port = self.connection.port;
+        let options = self.connection.options.as_deref().unwrap_or_default();
+        if options.split('&').any(|option| option == "tls=true") {
+            let mongosh = format!(
+                "exec mongosh --port {port} --tls --tlsCAFile /var/lib/tls/ca/*.pem \
+                 --tlsAllowInvalidHostnames"
+            );
+            return vec!["bash".to_owned(), "-c".to_owned(), mongosh];
+        }
+        ["mongosh", "--port", &port.to_string()]
+            .map(str::to_owned)
+            .to_vec()
+    }
+
     /// A row for `object`, which `provider` could not read because of `error`.
     ///
     /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
@@ -726,6 +855,7 @@ impl Database {
             app: None,
             backups: Backups::default(),
             backup_abilities: None,
+            shell: None,
             created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
             per_thread_caches: None,
             object: written(object),

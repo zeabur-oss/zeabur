@@ -70,8 +70,10 @@
               }
             },
             "bootstrapFrom": {
-              "backupRef": {
-                "name": "shop-scheduled"
+              "s3": {
+                "bucket": "backups",
+                "prefix": "shop",
+                "endpoint": "s3.test"
               },
               "targetRecoveryTime": "2026-10-22T03:01:00Z"
             }

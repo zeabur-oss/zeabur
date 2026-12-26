@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test"
 
 import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
+import { planAndApply } from "../full/members.ts"
 
 const main = (page: Page) => page.getByRole("main")
 
@@ -28,6 +29,11 @@ test("the backups of a project are a tab with an address, and each row has one a
   )
 })
 
+const k8up = (kind: string, name: string, spec: object) => ({
+  op: "create",
+  object: { apiVersion: "k8up.io/v1", kind, metadata: { name }, spec },
+})
+
 test("a stored backup of a disk no service uses restores into a new disk", async ({ page }) => {
   await page.route(/\/api\/v1\/projects\/shop\/backups$/, async (route) => {
     const response = await route.fetch()
@@ -37,22 +43,39 @@ test("a stored backup of a disk no service uses restores into a new disk", async
     )
     await route.fulfill({ response, json: { ...read, coverage } })
   })
-  await page.route("**/api/v1/projects/shop/volumes/old-uploads/restores", async (route) => {
-    const stored: Schemas.VolumeRestores = {
-      schedule: "old-uploads-backup",
-      snapshots: [{ id: "a1b2", takenAt: "2026-10-26T02:00:00Z" }],
-      restores: [],
-      errors: [],
-    }
-    await route.fulfill({ json: stored })
-  })
   await page.goto("/projects/shop/data?tab=backups")
+  const stored = await planAndApply(page, "shop", [
+    k8up("Schedule", "old-uploads-backup", {
+      backend: {
+        repoPasswordSecretRef: { name: "old-uploads-backup", key: "RESTIC_PASSWORD" },
+        s3: { endpoint: "https://s3.test", bucket: "backups" },
+      },
+      backup: { schedule: "0 3 * * *" },
+    }),
+    k8up("Snapshot", "a1b2c3d4", {
+      id: "a1b2c3d4",
+      date: "2026-10-26T02:00:00Z",
+      repository: "s3:https://s3.test/backups",
+      paths: ["/data/old-uploads"],
+    }),
+  ])
+  expect(stored.status, JSON.stringify(stored.body)).toBe(200)
+
+  await page.reload()
   await main(page).getByRole("button", { name: "Restore old-uploads" }).click()
   const form = page.getByRole("dialog", { name: "Restore old-uploads" })
   await expect(form.getByRole("radio", { name: /current/i })).toBeDisabled()
   await expect(form).toContainText("Can't tell which service to stop first")
   await expect(form).not.toContainText("No service uses this disk")
-  await expect(form.getByRole("button", { name: "Start restore" })).toBeEnabled()
+  const name = await form.getByRole("textbox").inputValue()
+  await form.getByRole("button", { name: "Start restore" }).click()
+  const plan = page.getByRole("dialog", { name: "New disk from a backup point of old-uploads" })
+  await plan.getByRole("button", { name: "Start restore" }).click()
+  await expect(plan).toHaveCount(0)
+
+  await page.reload()
+  await expect(main(page)).toContainText(`Creating ${name}`)
+  await expect(main(page).getByRole("row", { name })).toContainText("No Pod using it")
 })
 
 test("backups that could not be read do not read as no backup", async ({ page }) => {

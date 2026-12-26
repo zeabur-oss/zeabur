@@ -39,6 +39,8 @@ pub struct GatewayListener {
     /// The hostname it serves; absent serves every hostname.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hostname: Option<String>,
+    /// Its protocol, such as `HTTPS`; an implementation can add its own.
+    pub protocol: String,
     /// Which routes may attach; absent is routes of the Gateway's namespace, of any kind the
     /// protocol allows.
     #[serde(default, skip_serializing_if = "Option::is_none")]

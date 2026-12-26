@@ -116,9 +116,9 @@ fn cite(title: &str, url: &str) -> Citation {
 ///   With no entry, or every entry refused, nothing serves the route; a missing or `Unknown`
 ///   `Accepted` is not a refusal, and a missing Gateway is the cause that is reported instead. Only
 ///   entries for a Gateway `spec.parentRefs` names now count
-///   ([`HttpRouteExt::gateway_parent_statuses`]). A condition whose `observedGeneration` is older
-///   than `metadata.generation` is "out of date with respect to the current state of the instance"
-///   [k8s-condition], and is read as it stands.
+///   ([`HttpRouteExt::gateway_parent_statuses`]). A condition whose `observedGeneration` is not
+///   `metadata.generation` is "out of date with respect to the current state of the instance"
+///   [k8s-condition], and is no refusal.
 /// - **No parent.** A route with no `parentRefs` attaches to nothing
 ///   (`gap.danglingRoute.noParent`).
 ///
@@ -387,7 +387,7 @@ impl DanglingRoute {
         };
         let refused: Vec<&str> = parents
             .iter()
-            .filter_map(|p| accepted(p).filter(|c| c.status == ConditionStatus::False))
+            .filter_map(|p| accepted(route, p).filter(|c| c.status == ConditionStatus::False))
             .map(|c| c.reason.as_deref().unwrap_or_default())
             .collect();
         if !parents.is_empty() && refused.len() < parents.len() {

@@ -653,7 +653,12 @@ pub(crate) async fn now(
         ),
         Engine::Mariadb => created(
             &labelled(
-                mariadb_operator::writes::backup(name, &database.object, store, &backup),
+                mariadb_operator::writes::backup(
+                    name,
+                    &database.object,
+                    database.backups.mariadb_s3.as_ref(),
+                    &backup,
+                ),
                 name,
             ),
             "Backup",

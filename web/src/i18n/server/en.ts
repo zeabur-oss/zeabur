@@ -110,7 +110,7 @@ export const serverEn = {
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `A route sends traffic to ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} by name, but only a private address (Service) with that name can receive it.` : `${p.from ?? ""} sends traffic to ${p.service ?? ""} by name, but only a private address (Service) with that name can receive it.`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
-    "A private address forwards to the port it names; a named port must be one the containers declare.",
+    "A private address forwards to the port it names; a named port must be one the containers declare for the same protocol.",
   "sentence.diagnosis.routeNotAccepted.why": () =>
     "A domain's entry point must accept the route and find the address it names before requests go through.",
   "sentence.diagnosis.unreachable.fix.noService": () =>
@@ -487,7 +487,7 @@ export const serverEn = {
   "sentence.trace.certificate.secretMissing": (p: P) =>
     `${p.route ?? ""} reads the certificate for ${p.host ?? ""} from secret ${p.secret ?? ""}, which isn't in the project; the controller may serve a default certificate that Zeabur can't check.`,
   "sentence.trace.route.noStatus": (p: P) =>
-    `Nothing has written ${p.route ?? ""}'s status yet, so Zeabur can't tell whether it's in effect.`,
+    `The controller hasn't reported on the latest version of ${p.route ?? ""} yet, so Zeabur can't tell whether it's in effect.`,
   "sentence.trace.route.ok": (p: P) =>
     `${p.route ?? ""} is in effect: its controller wrote an address into its status.`,
   "sentence.trace.route.accepted": (p: P) => `A Gateway accepted ${p.route ?? ""}.`,
@@ -512,7 +512,7 @@ export const serverEn = {
   "sentence.trace.targetPort.mismatch": (p: P) =>
     `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}.`,
   "sentence.trace.targetPort.undeclared": (p: P) =>
-    `The containers declare no ports, so whether they listen where ${p.endpoint ?? ""} sends is unknown.`,
+    `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which the containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}. A program can still listen there, so Zeabur can't tell whether connections get through.`,
   "sentence.trace.targetPort.ok": (p: P) =>
     `${p.endpoint ?? ""} sends to a port the containers declare.`,
   "sentence.trace.ready.scaledToZero": (p: P) => `${p.service ?? ""} is scaled to 0 replicas.`,

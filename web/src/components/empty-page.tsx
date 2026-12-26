@@ -81,6 +81,13 @@ export function NothingFound({
 }
 
 /** One section with nothing in it, among others that have something. */
-export function EmptyLine({ children }: { children: ReactNode }) {
-  return <p className="px-4 py-3 type-body text-secondary">{children}</p>
+export function EmptyLine({
+  className,
+  children,
+}: {
+  /** The padding of the section's rows, where it is another. */
+  className?: string
+  children: ReactNode
+}) {
+  return <p className={cn("px-4 py-3 type-body text-secondary", className)}>{children}</p>
 }

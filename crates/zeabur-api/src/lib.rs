@@ -61,6 +61,7 @@ pub mod local;
 pub mod measure;
 pub mod members;
 pub mod notifications;
+pub mod own_terminal;
 pub mod page;
 pub mod pods;
 pub mod problems;
@@ -71,6 +72,7 @@ pub mod resolve;
 pub mod resources;
 mod role_yaml;
 pub mod rules;
+pub mod security;
 pub mod services;
 pub mod settings;
 pub mod timeline;
@@ -204,10 +206,7 @@ macro_rules! handlers {
             cluster::templates::list,
             cluster::templates::get,
             cluster::templates::readme,
-            cluster::node_shells::list,
-            cluster::node_shells::plan,
-            cluster::node_shells::apply,
-            cluster::node_shells::terminal,
+            own_terminal::open,
             cluster::tools::status,
             cluster::tools::plan,
             cluster::tools::apply,
@@ -217,7 +216,7 @@ macro_rules! handlers {
             cluster::admin_asks::terminal_access,
             cluster::maintenance::plan,
             cluster::maintenance::apply,
-            cluster::maintenance::drain::preview,
+            cluster::maintenance::drain::read,
             cluster::node_manifest::get,
             cluster::node_labels::plan,
             cluster::node_labels::apply,
@@ -237,7 +236,7 @@ macro_rules! handlers {
             cluster::events,
             cluster::events_head,
             alerts::cluster,
-            vulnerabilities::cluster,
+            security::cluster,
             gaps::cluster,
             problems::cluster,
             projects::list,
@@ -529,6 +528,8 @@ pub struct Options {
     /// How object stores' S3 gateways are connected to: [`cluster::s3::Route::PortForward`] where
     /// the API runs on the person's computer.
     pub gateway_route: cluster::s3::Route,
+    /// The person's own terminal, where the API runs on their computer (see [`own_terminal`]).
+    pub own_terminal: Option<own_terminal::OwnTerminal>,
 }
 
 impl Default for Options {
@@ -550,6 +551,7 @@ impl Default for Options {
             catalog: None,
             s3_endpoint: None,
             gateway_route: cluster::s3::Route::Direct,
+            own_terminal: None,
         }
     }
 }
@@ -586,6 +588,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         catalog,
         s3_endpoint,
         gateway_route,
+        own_terminal,
     } = options;
     let tls = zeabur_http::tls(settings.trusted_ca.as_deref());
     let images = images.unwrap_or_else(|| {
@@ -647,6 +650,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         terminals,
         used,
         changes,
+        own_terminal,
     };
     // The in-cluster server reads the catalog now, so the first request does not wait for it.
     if state.terminals.is_some() && state.settings.namespace.is_some() {

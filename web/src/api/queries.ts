@@ -668,13 +668,12 @@ export const nodeMaintenancePlanQuery = (node: string, action: Schemas.NodeActio
     ...reviewOnce,
   })
 
-/** What draining `node` would meet now: pods a PodDisruptionBudget refuses, pods no other node
- * can take. */
-export const nodeDrainPreviewQuery = (node: string) =>
+/** What is on `node`, and during its maintenance what waits for a server. */
+export const nodeDrainQuery = (node: string) =>
   queryOptions({
-    queryKey: ["node-drain-preview", node],
-    queryFn: async ({ signal }) => await zeabur.previewNodeDrain(node, { signal }),
-    ...reviewOnce,
+    queryKey: ["cluster", "node-drain", node],
+    queryFn: async ({ signal }) => await zeabur.getNodeDrain(node, { signal }),
+    refetchInterval: CLUSTER_POLL,
   })
 
 export async function applyNodeMaintenance(node: string, body: Schemas.MaintenanceApply) {
@@ -940,11 +939,11 @@ export const serviceVulnerabilitiesQuery = (project: string, kind: string, name:
     refetchInterval: SCAN_POLL_MS,
   })
 
-export const clusterVulnerabilitiesQuery = queryOptions({
-  queryKey: ["cluster", "vulnerabilities"],
-  queryFn: async ({ signal }) => await zeabur.getClusterVulnerabilities({ signal }),
+/** The scans and the alerts of every service. The page of one service polls its alerts sooner. */
+export const clusterSecurityQuery = queryOptions({
+  queryKey: ["cluster", "security"],
+  queryFn: async ({ signal }) => await zeabur.getClusterSecurity({ signal }),
   staleTime: 60_000,
-  refetchInterval: SCAN_POLL_MS,
 })
 
 export const projectAlertsQuery = (project: string) =>

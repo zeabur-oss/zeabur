@@ -101,7 +101,7 @@ The **Projects** page lists the project with the name, description, and icon you
 | --- | --- |
 | **A namespace with this name already exists. You can use the existing namespace instead.** | Choose another name, or add that namespace to Zeabur OSS from **Other services in the cluster**. |
 | The cluster returns **Only an admin can change the namespace's labels** when adding or removing a project | Only administrators can change namespace labels. Ask an administrator to make the change. |
-| **Kubernetes reserves this namespace for its own components. It can't be used as a project.** | Namespaces that start with `kube-` can't be projects. The same goes for `zeabur-node-shell`, `zeabur-api-tokens` and `zeabur-s3-destinations`, which only administrators may use. |
+| **Kubernetes reserves this namespace for its own components. It can't be used as a project.** | Namespaces that start with `kube-` can't be projects. The same goes for `zeabur-api-tokens` and `zeabur-s3-destinations`, which only administrators may use. |
 | The review screen for a new project has no isolation item | The cluster has no namespace labeled `zeabur.com/platform: "true"`. Zeabur OSS can't tell where the Ingress controller runs, so it doesn't isolate the project, to keep public domains working. The Ingress controller is the component that passes domain traffic to services. Ask an administrator to label its namespace, then isolate the project from its **Settings**. |
 | The public domain doesn't open after isolation | The Ingress controller's namespace doesn't have the `zeabur.com/platform: "true"` label. Add the label, or add a rule to `zeabur-project` that lets it in. |
 

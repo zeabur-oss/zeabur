@@ -116,6 +116,15 @@ export function install(scenario: Scenario) {
       switch (command) {
         case "snapshot":
           return snapshot
+        case "terminals":
+          return {
+            chosen: null,
+            apps: [
+              { id: "com.apple.Terminal", name: "Terminal", missing: false },
+              { id: "com.googlecode.iterm2", name: "iTerm2", missing: false },
+              { id: "com.mitchellh.ghostty", name: "Ghostty", missing: false },
+            ],
+          }
         case "start_cluster":
           return Promise.reject(scenario.failure ?? "")
         case "plugin:app|version":

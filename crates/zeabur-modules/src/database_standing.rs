@@ -11,7 +11,7 @@ use zeabur_model::Status;
 
 use crate::backups::{Outcome, Run};
 use crate::database_backups::Time;
-use crate::databases::{Database, Engine, RecoveryWindow};
+use crate::databases::{ArchiveBreak, Database, Engine, RecoveryWindow};
 
 /// A PostgreSQL backup still running after this long has stalled: CloudNativePG starts no other
 /// backup of the cluster until it ends.
@@ -59,6 +59,9 @@ pub struct Standing {
     /// backups can.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub any_time_from: Option<Timestamp>,
+    /// Why a time may not be reachable, for the times before its `completeFrom`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_break: Option<ArchiveBreak>,
     /// Nothing records where the backups that these times need are. A restore finds them only when
     /// the database still keeps its backups there.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -222,16 +225,10 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
     let newest = read()
         .filter(|r| stored && r.outcome == Outcome::Succeeded && r.restore_from.is_some())
         .find_map(Run::time);
-    let window = backups
-        .recovery_window
-        .as_ref()
-        .filter(|_| stored)
-        .and_then(|w| any_time(w, now));
-    let any_time_location_unknown = window.is_some()
-        && backups
-            .recovery_window
-            .as_ref()
-            .is_some_and(|w| w.location_unknown);
+    let recovery_window = backups.recovery_window.as_ref().filter(|_| stored);
+    let window = recovery_window.and_then(|w| any_time(w, now));
+    let any_time_location_unknown =
+        window.is_some() && recovery_window.is_some_and(|w| w.location_unknown);
     let finished = read().find(|r| r.outcome != Outcome::Running);
     let stalled = stalled(database.engine, &backups.runs, now);
     let active: Vec<_> = backups
@@ -277,6 +274,9 @@ pub fn standing(database: &Database, unread: Option<&Status>, now: Timestamp) ->
         state,
         restorable_to: window.map(|(_, to)| to).or(newest),
         any_time_from: window.map(|(from, _)| from),
+        archive_break: recovery_window
+            .filter(|_| window.is_some())
+            .and_then(|w| w.archive_break),
         any_time_location_unknown,
         next_at: active
             .iter()
@@ -421,6 +421,7 @@ mod tests {
             earliest_at: at("2026-10-20T03:05:00Z"),
             lag_seconds: 300,
             stopped_at: None,
+            archive_break: None,
             location_unknown: false,
         });
         let working = of(&db);

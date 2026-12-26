@@ -65,6 +65,9 @@ pub struct AppState {
     pub used: Option<crate::used::Used>,
     /// Receives the answer to each save (see [`crate::measure`]).
     pub changes: Option<crate::measure::Changes>,
+    /// The person's own terminal, where Zeabur runs on their computer (see
+    /// [`crate::own_terminal`]).
+    pub own_terminal: Option<crate::own_terminal::OwnTerminal>,
 }
 
 impl std::fmt::Debug for AppState {

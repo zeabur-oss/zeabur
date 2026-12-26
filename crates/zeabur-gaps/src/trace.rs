@@ -17,12 +17,13 @@
 //!    unknown too: the controller then serves its default certificate, which may be a valid
 //!    wildcard Zeabur cannot read.
 //! 5. **Route.** An Ingress is taken up once its controller writes an address into its status; an
-//!    `HTTPRoute` once a Gateway sets `Accepted` (and `ResolvedRefs` is not `False`)
-//!    [gateway-route-status]. Ingress controllers that never write status leave this unknown.
+//!    `HTTPRoute` once a Gateway sets `Accepted` (and `ResolvedRefs` is not `False`) for its
+//!    present generation [gateway-route-status]. Ingress controllers that never write status leave
+//!    this unknown.
 //! 6. **Service.** The Service the route names exists, has the port it names, and selects this
 //!    service's pods [k8s-service].
 //! 7. **Target port.** The Service's `targetPort` is a port of the containers, as the diagnosis
-//!    reads it.
+//!    reads it. A number that no container declares is unknown, not failed.
 //! 8. **Ready.** At least one pod is ready; a Service sends only to ready pods.
 //!
 //! A domain with a host also gets a [`DomainCheck`]: the address its DNS should point to, whether
@@ -45,7 +46,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::Deserialize;
 use zeabur_graph::Snapshot;
-use zeabur_model::http_route::{ConditionStatus, HttpRoute};
+use zeabur_model::http_route::HttpRoute;
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{
     AddressKind, CertificateCheck, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord,
@@ -54,7 +55,7 @@ use zeabur_model::{
 };
 
 use crate::diagnose::fault::{fault, remedy, variant};
-use crate::diagnose::traffic::{declared, describe, sidecar_port, target_matches, target_of};
+use crate::diagnose::traffic::{TargetPort, declared, describe, target_of, target_port};
 use crate::{Component, ComponentKind, IngressClassFact};
 
 /// What looking up a name gave.
@@ -952,11 +953,7 @@ fn accepted(route: &HttpRoute) -> Hop {
             ))
             .evidence(evidence);
     }
-    if route
-        .gateway_parent_statuses()
-        .filter_map(zeabur_model::accepted)
-        .any(|c| c.status == ConditionStatus::True)
-    {
+    if route.is_served() {
         hop(HopStep::Route, HopStatus::Ok, "accepted").with("route", name)
     } else {
         hop(HopStep::Route, HopStatus::Unknown, "noStatus")
@@ -1053,11 +1050,11 @@ fn backend_hops(
             })
             .collect()
     };
-    hops.push(target_port(input, service, backend, &chosen));
+    hops.push(target_port_hop(input, service, backend, &chosen));
     hops.push(ready(service));
 }
 
-fn target_port(
+fn target_port_hop(
     input: &TraceInput<'_>,
     service: &Service,
     backend: &str,
@@ -1074,35 +1071,37 @@ fn target_port(
             .with("endpoint", backend);
     }
     let mut declared = declared(workload);
-    let mut sidecars = Vec::new();
-    let mut undeclared = false;
+    let ports = describe(&declared);
+    let mut undeclared = Vec::new();
     for (port, raw) in chosen {
-        if let Some(sidecar) = sidecar_port(workload, raw) {
-            if !sidecars.contains(&sidecar) {
-                sidecars.push(sidecar);
+        match target_port(workload, raw) {
+            // A sidecar's port is named once a Service port sends to it.
+            TargetPort::Declared(found) => {
+                if !declared.contains(&found) {
+                    declared.push(found);
+                }
             }
-            continue;
-        }
-        // A numeric target with no application port declarations can still have a listener.
-        undeclared |= declared.is_empty();
-        let target = target_of(port);
-        if !target_matches(&target, &declared) {
-            return hop(HopStep::TargetPort, HopStatus::Failed, "mismatch")
-                .with("endpoint", backend)
-                .with("targetPort", &target)
-                .with("ports", describe(&declared))
-                .expected(describe(&declared))
-                .saw(target)
-                .evidence(port.origin.clone());
+            TargetPort::Undeclared => undeclared.push(target_of(port)),
+            TargetPort::Missing => {
+                let target = target_of(port);
+                return hop(HopStep::TargetPort, HopStatus::Failed, "mismatch")
+                    .with("endpoint", backend)
+                    .with("targetPort", &target)
+                    .with("ports", &ports)
+                    .expected(ports)
+                    .saw(target)
+                    .evidence(port.origin.clone());
+            }
         }
     }
     let targets: Vec<String> = chosen.iter().map(|(p, _)| target_of(p)).collect();
-    if undeclared {
+    if !undeclared.is_empty() {
         return hop(HopStep::TargetPort, HopStatus::Unknown, "undeclared")
             .with("endpoint", backend)
+            .with("targetPort", undeclared.join(", "))
+            .with("ports", ports)
             .saw(targets.join(", "));
     }
-    declared.extend(sidecars);
     hop(HopStep::TargetPort, HopStatus::Ok, "ok")
         .with("endpoint", backend)
         .expected(describe(&declared))

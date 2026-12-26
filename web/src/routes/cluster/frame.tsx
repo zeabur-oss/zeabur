@@ -20,6 +20,7 @@ const paths = {
   events: "/cluster/events",
   disks: "/cluster/disks",
   backups: "/cluster/backups",
+  security: "/cluster/security",
   components: "/cluster/components",
   settings: "/cluster/settings",
 } as const
@@ -44,6 +45,7 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
             <TabsTrigger value="events">{t("clusterEvents.title")}</TabsTrigger>
             <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
             <TabsTrigger value="backups">{t("cluster.backups")}</TabsTrigger>
+            <TabsTrigger value="security">{t("findings.title")}</TabsTrigger>
             <TabsTrigger value="components">{t("settings.components")}</TabsTrigger>
             <TabsTrigger value="settings">{t("cluster.settings")}</TabsTrigger>
           </TabsList>

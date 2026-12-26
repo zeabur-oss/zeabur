@@ -2,10 +2,12 @@
 //!
 //! A listener accepts a route when its `allowedRoutes.namespaces` admits the route's namespace
 //! (`Same` by default, `All`, or a `Selector` of namespace labels) and its `allowedRoutes.kinds`
-//! lists `HTTPRoute` or is empty. An `HTTPRoute` hostname that does not match the listener's
+//! lists `HTTPRoute` or is empty. Its protocol decides too: a `TCP`, `UDP` or `TLS` listener takes
+//! no `HTTPRoute` [gw-protocols]. An `HTTPRoute` hostname that does not match the listener's
 //! hostname is ignored [gw-hostnames].
 //!
 //! [gw-listener]: https://gateway-api.sigs.k8s.io/reference/spec/#allowedroutes
+//! [gw-protocols]: https://github.com/kubernetes-sigs/gateway-api/blob/v1.4.0/apis/v1/gateway_types.go
 //! [gw-hostnames]: https://gateway-api.sigs.k8s.io/reference/spec/#httproutespec
 
 use std::collections::BTreeMap;
@@ -66,7 +68,11 @@ pub fn attachable(
                 .spec
                 .listeners
                 .iter()
-                .filter(|l| admits_namespace(l, own, namespace, labels) && admits_kind(l))
+                .filter(|l| {
+                    !matches!(l.protocol.as_str(), "TCP" | "UDP" | "TLS")
+                        && admits_namespace(l, own, namespace, labels)
+                        && admits_kind(l)
+                })
                 .map(|l| Listener {
                     name: l.name.clone(),
                     hostname: l.hostname.clone(),
@@ -138,7 +144,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn listeners_accept_by_namespace_kind_and_hostname() {
+    fn listeners_accept_by_protocol_namespace_kind_and_hostname() {
         let gateways: [Gateway; 1] = [serde_json::from_value(json!({
             "apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway",
             "metadata": {"namespace": "gateway", "name": "public"},
@@ -150,14 +156,22 @@ mod tests {
                  "allowedRoutes": {"namespaces": {"from": "All"}, "kinds": [{"kind": "TCPRoute"}]}},
                 {"name": "projects", "port": 443, "protocol": "HTTP",
                  "allowedRoutes": {"namespaces": {"from": "Selector",
-                   "selector": {"matchLabels": {"zeabur.com/project": "true"}}}}}
+                   "selector": {"matchLabels": {"zeabur.com/project": "true"}}}}},
+                {"name": "https", "port": 443, "protocol": "HTTPS",
+                 "allowedRoutes": {"namespaces": {"from": "All"}}},
+                {"name": "postgres", "port": 5432, "protocol": "TCP",
+                 "allowedRoutes": {"namespaces": {"from": "All"}}},
+                {"name": "dns", "port": 53, "protocol": "UDP",
+                 "allowedRoutes": {"namespaces": {"from": "All"}}},
+                {"name": "passthrough", "port": 8443, "protocol": "TLS", "tls": {"mode": "Passthrough"},
+                 "allowedRoutes": {"namespaces": {"from": "All"}}}
             ]}
         }))
         .unwrap()];
         let labels = BTreeMap::from([("zeabur.com/project".to_owned(), "true".to_owned())]);
         let found = attachable(&gateways, "shop", &labels);
         let names: Vec<&str> = found[0].listeners.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(names, ["all", "projects"]);
+        assert_eq!(names, ["all", "projects", "https"]);
         assert!(
             attachable(&gateways, "shop", &BTreeMap::new())[0].serves(Some("all"), "a.example.com")
         );
@@ -165,7 +179,7 @@ mod tests {
         assert!(found[0].serves(None, "example.org"));
         let own = attachable(&gateways, "gateway", &BTreeMap::new());
         let names: Vec<&str> = own[0].listeners.iter().map(|l| l.name.as_str()).collect();
-        assert_eq!(names, ["same", "all"]);
+        assert_eq!(names, ["same", "all", "https"]);
     }
 
     #[test]

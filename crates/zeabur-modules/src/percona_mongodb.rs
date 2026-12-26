@@ -262,6 +262,7 @@ fn backups_of(
                     .and_then(|s3| filled(s3.endpoint_url.as_ref()))
             })
             .collect(),
+        mariadb_s3: None,
         store,
         schedules,
         runs,
@@ -453,6 +454,7 @@ pub fn database(
         app: app_user(&spec.users, &name),
         backups,
         backup_abilities: None,
+        shell: None,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
         per_thread_caches: caches,
         object: databases::written(cluster),

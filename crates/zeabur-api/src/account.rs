@@ -50,6 +50,7 @@ use zeabur_model::ProjectDetails;
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
+use crate::own_terminal::{OwnTerminal, OwnTerminalUse};
 
 /// How many projects are reviewed at the same time.
 const CONCURRENCY: usize = 8;
@@ -117,6 +118,10 @@ pub struct AccountView {
     /// The issuer's page for your sign-in methods, when it names one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manage_sign_in_url: Option<String>,
+    /// How terminals open where Zeabur runs on your computer; absent in the cluster, where they
+    /// open in the page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_terminal: Option<OwnTerminalUse>,
 }
 
 /// The person's role in `project`, whose read-only answer is `read_only` (see the module docs).
@@ -205,6 +210,7 @@ pub(crate) async fn get(
         cluster_admin: admin,
         projects,
         manage_sign_in_url: page,
+        own_terminal: state.own_terminal.as_ref().map(OwnTerminal::used),
     }))
 }
 

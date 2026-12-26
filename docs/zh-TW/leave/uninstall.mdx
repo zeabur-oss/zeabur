@@ -133,13 +133,19 @@ kubectl delete rolebindings,clusterrolebindings --all-namespaces \
 移除 chart 時，`zeabur-terminals` Namespace 和裡面的 tools Pod 會一起刪除，伺服器終端機 Pod 則會留下。關閉終端機後，列出還在的伺服器終端機 Pod：
 
 ```sh
-kubectl get pods --all-namespaces -l zeabur.com/node-shell=true
+kubectl get pods --namespace kube-system -l zeabur.com/server-terminal
 ```
 
 確認沒有使用中的終端機後，再依清單中的實際名稱與 Namespace 刪除：
 
 ```sh
 kubectl delete pod <pod-name> --namespace <namespace>
+```
+
+0.3 版以前，伺服器終端機用的是另一個 Namespace。叢集裡還有的話，把它刪除：
+
+```sh
+kubectl delete namespace zeabur-node-shell --ignore-not-found
 ```
 
 伺服器終端機 Pod 到了最長執行時間會自己結束，但 Zeabur 開源版移除後，就沒有人刪除這些 Pod 物件。除錯容器會留到原本的副本替換為止。只為了移除除錯容器而重新啟動應用程式，會中斷那個副本，可以等下次部署時一起處理。

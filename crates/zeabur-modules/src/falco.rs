@@ -16,7 +16,7 @@
 //!
 //! [sidekick-policyreport]: https://github.com/falcosecurity/falcosidekick/blob/2.35.0/outputs/policyreport.go
 
-use k8s_openapi::jiff::Timestamp;
+use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::Serialize;
 use utoipa::ToSchema;
 #[expect(
@@ -24,7 +24,7 @@ use utoipa::ToSchema;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
-use zeabur_model::{ObjectReference, Status};
+use zeabur_model::{ObjectReference, Status, WorkloadKind, WorkloadRef};
 
 use self::crd::{PolicyResult, Report};
 use crate::{Module, Read};
@@ -58,6 +58,12 @@ pub const CLUSTER_POLICY_REPORTS: Read = Read {
     resource: "clusterpolicyreports",
     kind: "ClusterPolicyReport",
 };
+
+/// The results a report keeps when Zeabur Catalog installs Falco (`policyreport.maxevents`).
+const KEPT: usize = 100;
+
+/// How long an alert is something to look at first: nobody can mark one as seen.
+const RECENT: SignedDuration = SignedDuration::from_hours(7 * 24);
 
 /// The `source` falcosidekick gives its results; other producers share the API.
 const SOURCE: &str = "Falco";
@@ -100,12 +106,20 @@ pub struct Alert {
     pub rule: String,
     /// How serious Falco's rule says it is.
     pub severity: Severity,
-    /// When it happened.
+    /// When it happened, the last time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub happened_at: Option<Timestamp>,
+    /// Whether it happened in the last 7 days, or at a time that is not known.
+    pub recent: bool,
+    /// How many times the report has it: the same rule, container and command.
+    pub count: u32,
     /// The pod it concerns.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pod: Option<String>,
+    /// The service of that pod, told by the pod's name, as the pod can be gone; absent for a pod
+    /// of no service, and when the services could not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub workload: Option<WorkloadRef>,
     /// The container it concerns.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub container: Option<String>,
@@ -119,8 +133,17 @@ pub struct Alert {
     pub output: String,
     /// Falco's event source (`syscall`, `k8s_audit`).
     pub source: String,
-    /// The report result it was read from.
+    /// The report result it was read from, the newest one.
     pub origin: ObjectReference,
+}
+
+impl Alert {
+    /// Sets `recent` for the time `now`.
+    pub fn judge(&mut self, now: Timestamp) {
+        self.recent = self
+            .happened_at
+            .is_none_or(|at| now.duration_since(at) <= RECENT);
+    }
 }
 
 /// What a list of reports gives: the alerts, newest first, and the reports that did not read.
@@ -128,6 +151,8 @@ pub struct Alert {
 pub struct Alerts {
     /// The alerts, newest first.
     pub items: Vec<Alert>,
+    /// A report holds as many results as it keeps, so older alerts can be gone.
+    pub full: bool,
     /// The reports that do not read as their kind, so their alerts are not known.
     pub errors: Vec<Status>,
 }
@@ -171,6 +196,7 @@ pub fn cluster_alerts(reports: &[DynamicObject]) -> Alerts {
 fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
     let mut items = Vec::new();
     let mut gaps = Vec::new();
+    let mut full = false;
     for object in reports {
         let name = object.metadata.name.clone().unwrap_or_default();
         let report = match serde_json::from_value::<Report>(object.data.clone()) {
@@ -186,6 +212,7 @@ fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
             object.metadata.namespace.as_deref(),
             &name,
         );
+        full |= report.results.len() >= KEPT;
         for (index, result) in report.results.iter().enumerate() {
             if result.source.as_deref() == Some(SOURCE) {
                 items.push(alert(
@@ -201,8 +228,129 @@ fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
             .then_with(|| a.rule.cmp(&b.rule))
     });
     Alerts {
-        items,
+        items: once(items),
+        full,
         errors: gaps,
+    }
+}
+
+/// Each alert once, with how many times it is in `alerts`, which are newest first.
+fn once(alerts: Vec<Alert>) -> Vec<Alert> {
+    let mut found: Vec<Alert> = Vec::new();
+    for alert in alerts {
+        let same = found.iter_mut().find(|a| {
+            a.rule == alert.rule
+                && a.origin.namespace == alert.origin.namespace
+                && a.pod == alert.pod
+                && a.container == alert.container
+                && a.command == alert.command
+        });
+        match same {
+            Some(known) => known.count += 1,
+            None => found.push(alert),
+        }
+    }
+    found
+}
+
+/// The workload of `workloads` whose controller gives a pod the name `pod`. For a pod that is gone:
+/// one that is there names its controller itself.
+///
+/// It is the one with the longest name, as `web-api-7d9f-x2x4z` is of `web-api` and not of `web`.
+/// None when two fit equally: two kinds of one name, such as a `DaemonSet` and a `Job`, or two long
+/// names that are the same where Kubernetes cuts them.
+#[must_use]
+pub fn workload_of<'a>(
+    pod: &str,
+    workloads: impl IntoIterator<Item = &'a WorkloadRef>,
+) -> Option<&'a WorkloadRef> {
+    let fitting: Vec<(usize, &WorkloadRef)> = workloads
+        .into_iter()
+        .filter_map(|workload| Some((shared(pod, workload)?, workload)))
+        .collect();
+    let longest = fitting.iter().map(|(shared, _)| *shared).max()?;
+    let mut found = fitting
+        .into_iter()
+        .filter_map(|(shared, workload)| (shared == longest).then_some(workload));
+    found.next().filter(|_| found.next().is_none())
+}
+
+/// The random end of a pod's name, and the longest text Kubernetes keeps before it ([names]).
+///
+/// [names]: https://github.com/kubernetes/kubernetes/blob/v1.34.1/staging/src/k8s.io/apiserver/pkg/storage/names/generate.go
+const RANDOM: usize = 5;
+const KEPT_NAME: usize = 58;
+
+/// How much of the workload's name the name of its pod starts with; `None` for another's pod.
+fn shared(pod: &str, workload: &WorkloadRef) -> Option<usize> {
+    let WorkloadRef { kind, name } = workload;
+    let whole = pod
+        .strip_prefix(name.as_str())
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|rest| names(*kind, rest));
+    if whole {
+        return Some(name.len());
+    }
+    if *kind == WorkloadKind::StatefulSet || pod.len() != KEPT_NAME + RANDOM {
+        return None;
+    }
+    let (kept, end) = pod.split_at_checked(KEPT_NAME)?;
+    if !random(end) {
+        return None;
+    }
+    // An Indexed Job keeps its index, and its name is cut before it.
+    let indexed = kept
+        .strip_suffix('-')
+        .and_then(|kept| kept.rsplit_once('-'))
+        .filter(|(_, index)| *kind == WorkloadKind::Job && number(index))
+        .map(|(kept, _)| kept);
+    [Some(kept), indexed]
+        .into_iter()
+        .flatten()
+        .find_map(|kept| {
+            if format!("{name}-").starts_with(kept) {
+                return Some(kept.len().min(name.len()));
+            }
+            // The cut is in what the controller puts after the name.
+            let made = kept.strip_prefix(name.as_str())?.strip_prefix('-')?;
+            let fits = match kind {
+                WorkloadKind::Deployment => hash(made),
+                WorkloadKind::CronJob => number(made),
+                WorkloadKind::DaemonSet | WorkloadKind::Job | WorkloadKind::StatefulSet => false,
+            };
+            fits.then_some(name.len())
+        })
+}
+
+fn random(s: &str) -> bool {
+    s.len() == RANDOM && s.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+fn number(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The hash of a pod template, in the name of a `ReplicaSet`.
+fn hash(s: &str) -> bool {
+    (1..=10).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// Whether a controller of `kind` ends the name of a pod with `rest`, after its own name and `-`.
+fn names(kind: WorkloadKind, rest: &str) -> bool {
+    let numbered = |s: &str| {
+        s.split_once('-')
+            .is_some_and(|(n, end)| number(n) && random(end))
+    };
+    match kind {
+        WorkloadKind::Deployment => rest
+            .split_once('-')
+            .is_some_and(|(made, end)| hash(made) && random(end)),
+        WorkloadKind::StatefulSet => number(rest),
+        WorkloadKind::DaemonSet => random(rest),
+        // An Indexed Job puts the index before the random end.
+        WorkloadKind::Job => random(rest) || numbered(rest),
+        // **Run now** makes a Job named `<cron job>-manual-<time>`.
+        WorkloadKind::CronJob => numbered(rest.strip_prefix("manual-").unwrap_or(rest)),
     }
 }
 
@@ -230,7 +378,10 @@ fn alert(result: &PolicyResult, origin: ObjectReference) -> Alert {
                 .and_then(|ns| ns.parse::<i128>().ok())
                 .and_then(|ns| Timestamp::from_nanosecond(ns).ok())
         }),
+        recent: true,
+        count: 1,
         pod: property("k8s.pod.name").or(subject),
+        workload: None,
         container: property("container.name"),
         command: property("proc.cmdline"),
         user: property("user.name"),
@@ -346,6 +497,82 @@ mod tests {
         );
         assert_eq!(alerts[0].severity, Severity::Low);
         assert_eq!(alerts[0].origin.field_path.as_deref(), Some("results[2]"));
+    }
+
+    #[test]
+    fn the_same_alert_is_listed_once_with_its_count_and_its_last_time() {
+        let mut later = shadow_read();
+        later["timestamp"]["seconds"] = json!(1_792_679_700_i64);
+        let mut other = shadow_read();
+        other["properties"]["proc.cmdline"] = json!("head /etc/shadow");
+        let alerts = items(report(&json!([shadow_read(), other, later])));
+        let counts: Vec<_> = alerts
+            .iter()
+            .map(|a| (a.command.as_deref().unwrap(), a.count))
+            .collect();
+        assert_eq!(counts, [("cat /etc/shadow", 2), ("head /etc/shadow", 1)]);
+        assert_eq!(alerts[0].origin.field_path.as_deref(), Some("results[2]"));
+    }
+
+    #[test]
+    fn a_pod_is_of_the_workload_whose_controller_would_name_it() {
+        use WorkloadKind::{CronJob, DaemonSet, Deployment, Job, StatefulSet};
+        let workloads = [
+            (Deployment, "web"),
+            (Deployment, "web-api"),
+            (StatefulSet, "db"),
+            (DaemonSet, "agent"),
+            (CronJob, "nightly"),
+            (DaemonSet, "sync"),
+            (Job, "sync"),
+            (Job, "batch"),
+        ]
+        .map(|(kind, name)| WorkloadRef {
+            kind,
+            name: name.to_owned(),
+        });
+        for (pod, workload) in [
+            ("web-7d9f8c-x2x4z", Some("web")),
+            ("web-api-7d9f8c-x2x4z", Some("web-api")),
+            ("db-0", Some("db")),
+            ("db-backup", None),
+            ("agent-x2x4z", Some("agent")),
+            ("nightly-29012345-x2x4z", Some("nightly")),
+            ("nightly-manual-1023101530-x2x4z", Some("nightly")),
+            ("webhook-7d9f8c-x2x4z", None),
+            ("sync-x2x4z", None),
+            ("batch-x2x4z", Some("batch")),
+            ("batch-0-x2x4z", Some("batch")),
+        ] {
+            let found = workload_of(pod, &workloads).map(|w| w.name.as_str());
+            assert_eq!(found, workload, "{pod}");
+        }
+    }
+
+    #[test]
+    fn a_long_name_that_kubernetes_cuts_still_tells_the_workload() {
+        use WorkloadKind::{CronJob, DaemonSet, Deployment, Job};
+        let long = "a".repeat(52);
+        let named = |kind, name: String| WorkloadRef { kind, name };
+        let of = |pod: String, workloads: &[WorkloadRef]| {
+            assert_eq!(pod.len(), 63, "{pod}");
+            workload_of(&pod, workloads).cloned()
+        };
+
+        let agent = named(DaemonSet, format!("{long}-agent-of-all"));
+        let web = named(Deployment, long.clone());
+        let nightly = named(CronJob, format!("{long}b"));
+        let batch = named(Job, format!("{long}-batch-of-all"));
+        let all = [agent.clone(), web.clone(), nightly.clone(), batch.clone()];
+        // The name itself, the hash of the pod template, the time of a run, and a kept index.
+        assert_eq!(of(format!("{long}-agentx2x4z"), &all), Some(agent));
+        assert_eq!(of(format!("{long}-7d9f8x2x4z"), &all), Some(web));
+        assert_eq!(of(format!("{long}b-2901x2x4z"), &all), Some(nightly));
+        assert_eq!(of(format!("{long}-ba-0-x2x4z"), &all), Some(batch));
+
+        // Two names that are the same up to the cut.
+        let two = ["one", "two"].map(|end| named(DaemonSet, format!("{long}-agent-{end}")));
+        assert_eq!(of(format!("{long}-agentx2x4z"), &two), None);
     }
 
     #[test]

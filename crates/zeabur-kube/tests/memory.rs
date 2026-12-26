@@ -121,11 +121,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_kind_is_described_with_every_schema_it_refers_to() {
-        contract::a_kind_is_described_with_every_schema_it_refers_to(&cluster()).await;
-    }
-
-    #[tokio::test]
     async fn a_creation_as_a_manager_is_an_apply_that_never_changes_an_object() {
         contract::a_creation_as_a_manager_is_an_apply_that_never_changes_an_object(
             &cluster(),
@@ -364,6 +359,11 @@ mod tests {
             .await
             .unwrap();
         assert!(found.more);
+    }
+
+    #[tokio::test]
+    async fn a_kind_is_described_with_every_schema_it_refers_to() {
+        contract::a_kind_is_described_with_every_schema_it_refers_to(&cluster()).await;
     }
 
     #[tokio::test]

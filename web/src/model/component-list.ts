@@ -129,3 +129,7 @@ export const idleMemory = (entries: ComponentEntry[]) =>
 /** No component of its capability runs on this cluster. */
 export const notHere = ({ capability, installed }: ComponentEntry) =>
   !installed && !capability.existing && !capability.install
+
+/** The components that check for or block attacks: the cluster's Security page shows what they
+ * found. */
+export const securityComponents: readonly string[] = ["trivy-operator", "falco", "crowdsec"]

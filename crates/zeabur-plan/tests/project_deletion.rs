@@ -376,8 +376,8 @@ mod tests {
                 "zeabur_namespace",
             ),
             (
-                "node shells'",
-                namespace("zeabur-node-shell", &json!({"zeabur.com/project": "true"})),
+                "API tokens'",
+                namespace("zeabur-api-tokens", &json!({"zeabur.com/project": "true"})),
                 "zeabur_namespace",
             ),
             (

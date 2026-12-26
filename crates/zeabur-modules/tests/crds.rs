@@ -88,6 +88,7 @@ mod tests {
     fn the_mariadb_operator_kinds_are_in_its_crds() {
         aligned::<mariadb_operator::crd::MariaDB>("mariadb-operator");
         aligned::<mariadb_operator::crd::Backup>("mariadb-operator");
+        aligned::<mariadb_operator::crd::SqlJob>("mariadb-operator");
     }
 
     #[test]

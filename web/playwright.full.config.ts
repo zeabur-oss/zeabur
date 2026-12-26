@@ -24,7 +24,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
-  globalTimeout: 45 * 60_000,
+  globalTimeout: 75 * 60_000,
   reporter: process.env.CI ? "list" : "line",
   use: {
     baseURL: url,

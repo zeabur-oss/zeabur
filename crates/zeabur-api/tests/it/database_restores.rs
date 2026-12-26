@@ -60,17 +60,18 @@ mod tests {
         ),
         ("batch", "v1", "jobs", "Job"),
     ];
-    const MARIA_KINDS: [(&str, &str, &str, &str); 3] = [
+    const MARIA_KINDS: [(&str, &str, &str, &str); 4] = [
         ("k8s.mariadb.com", "v1alpha1", "mariadbs", "MariaDB"),
         ("k8s.mariadb.com", "v1alpha1", "backups", "Backup"),
+        ("k8s.mariadb.com", "v1alpha1", "sqljobs", "SqlJob"),
         ("batch", "v1", "jobs", "Job"),
     ];
 
-    /// A cluster that serves `kinds` and holds `objects`, with the Secret `secret` of `values`.
+    /// A cluster that serves `kinds` and holds `objects`, with the values of the Secrets `secrets`.
     fn cluster(
         kinds: &[(&str, &str, &str, &str)],
         objects: Value,
-        (secret, values): (&str, &[(&str, &str)]),
+        secrets: &[(&str, &[(&str, &str)])],
     ) -> MemoryCluster {
         let dynamic: Vec<DynamicObject> = serde_json::from_value(objects).unwrap();
         let core = [
@@ -93,13 +94,16 @@ mod tests {
                     ..NamespaceObjects::default()
                 },
             )]),
-            secret_values: BTreeMap::from([(
-                format!("shop/{secret}"),
-                values
-                    .iter()
-                    .map(|(key, value)| ((*key).to_owned(), value.as_bytes().to_vec()))
-                    .collect(),
-            )]),
+            secret_values: secrets
+                .iter()
+                .map(|(secret, values)| {
+                    let values = values
+                        .iter()
+                        .map(|(key, value)| ((*key).to_owned(), value.as_bytes().to_vec()))
+                        .collect();
+                    (format!("shop/{secret}"), values)
+                })
+                .collect(),
             ..State::default()
         })
     }
@@ -174,6 +178,11 @@ mod tests {
 
     /// `pg` archives as `pg-2025`; `enabled` says whether its backups are on.
     fn postgresql(enabled: bool) -> MemoryCluster {
+        postgresql_promoted_at(enabled, "2026-10-18T23:00:00.000000Z")
+    }
+
+    /// [`postgresql`] whose primary became the primary at `promoted`.
+    fn postgresql_promoted_at(enabled: bool, promoted: &str) -> MemoryCluster {
         let plugin = "barman-cloud.cloudnative-pg.io";
         cluster(
             &PG_KINDS,
@@ -186,7 +195,8 @@ mod tests {
                                       {"name": plugin, "enabled": enabled, "isWALArchiver": true,
                                        "parameters": {"barmanObjectName": "pg-backups",
                                                       "serverName": "pg-2025"}}]},
-                 "status": {"conditions": [{"type": "ContinuousArchiving", "status": "True",
+                 "status": {"currentPrimaryTimestamp": promoted,
+                            "conditions": [{"type": "ContinuousArchiving", "status": "True",
                      "message": "", "reason": "Reason", "lastTransitionTime": "2026-10-19T00:00:00Z"}]}},
                 {"apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore",
                  "metadata": {"name": "pg-backups", "namespace": "shop",
@@ -207,7 +217,7 @@ mod tests {
                           "pluginConfiguration": {"name": plugin}},
                  "status": {"phase": "failed", "startedAt": "2026-10-21T03:00:00Z"}}
             ]),
-            ("none", &[]),
+            &[],
         )
     }
 
@@ -257,6 +267,15 @@ mod tests {
                 "{outside}: {body}"
             );
         }
+    }
+
+    /// The old primary may have lost what it had not archived, and nothing says whether it did: a
+    /// time from before the next backup can still be tried.
+    #[tokio::test]
+    async fn postgresql_can_be_restored_to_a_time_behind_a_possible_gap_in_the_log() {
+        let cluster = postgresql_promoted_at(true, "2026-10-21T10:00:00Z");
+        let from = json!({"type": "time", "at": "2026-10-21T10:30:00Z"});
+        created(&cluster, "postgresql/pg", from).await;
     }
 
     /// `postgresql`, whose backup `pg-1` records that it went to `destination`.
@@ -376,7 +395,7 @@ mod tests {
                  "status": {"state": "ready", "destination": "s3://b/mongo/2026",
                             "start": "2026-10-22T03:01:00Z", "completed": "2026-10-22T03:02:00Z"}}
             ]),
-            ("mongo-users", USERS),
+            &[("mongo-users", USERS)],
         )
     }
 
@@ -561,7 +580,7 @@ mod tests {
                      "envFrom": [{"secretRef": {"name": "mysql-backups-s3"}}]}}},
                 job("moco-backup-mysql-1", ("CronJob", "moco-backup-mysql"))
             ]),
-            ("mysql-app", &[("password", "p4ss")]),
+            &[("mysql-app", &[("password", "p4ss")])],
         );
         let (bodies, ..) = created(&cluster, "mysql/mysql", backup("moco-backup-mysql-1")).await;
         let account = of_kind(&bodies, "ServiceAccount");
@@ -614,23 +633,33 @@ mod tests {
                 {"apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "Backup",
                  "metadata": {"name": "maria-scheduled", "namespace": "shop"},
                  "spec": {"mariaDbRef": {"name": "maria"}, "schedule": {"cron": "0 3 * * *"},
-                          "storage": {"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test"}}}},
+                          "storage": {"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test",
+                              "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+                              "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}}}}},
                 job("maria-scheduled-1", ("CronJob", "maria-scheduled"))
             ]),
-            ("maria-root", &[("password", "p4ss")]),
+            &[
+                ("maria-root", &[("password", "p4ss")]),
+                ("maria-app", &[("pw", "4pp")]),
+            ],
         )
     }
 
-    /// The dump holds `root`'s password, so the copy keeps it; the app user gets a new one. A
-    /// catalogue database owns its workload account, so the copy has its own.
+    /// It names the bucket: the scheduled `Backup` counts as complete only when its last run
+    /// worked, and the operator waits for that. The dump holds the passwords of `root` and of the
+    /// app user, so the copy keeps both, each under the original's key. A catalogue database owns
+    /// its workload account, so the copy has its own.
     #[tokio::test]
-    async fn mariadb_starts_from_the_scheduled_backup_with_secrets_of_its_own() {
+    async fn mariadb_starts_from_the_bucket_with_secrets_of_its_own() {
         let cluster = mariadb("maria-workload");
         let (bodies, ..) = created(&cluster, "mariadb/maria", backup("maria-scheduled-1")).await;
         let copy = &of_kind(&bodies, "MariaDB")["spec"];
         assert_eq!(
             copy["bootstrapFrom"],
-            json!({"backupRef": {"name": "maria-scheduled"}, "targetRecoveryTime": "2026-10-22T03:01:00Z"})
+            json!({"s3": {"bucket": "b", "prefix": "maria", "endpoint": "s3.test",
+                          "accessKeyIdSecretKeyRef": {"name": "own", "key": "id"},
+                          "tls": {"enabled": true, "caSecretKeyRef": {"name": "own", "key": "ca.crt"}}},
+                   "targetRecoveryTime": "2026-10-22T03:01:00Z"})
         );
         assert!(copy.get("suspend").is_none(), "{copy}");
         assert_eq!(
@@ -639,16 +668,27 @@ mod tests {
         );
         assert_eq!(
             copy["passwordSecretKeyRef"],
-            json!({"name": "copy-app", "key": "password", "generate": false})
+            json!({"name": "copy-app", "key": "pw", "generate": false})
+        );
+        let users = of_kind(&bodies, "SqlJob");
+        assert_eq!(
+            users["metadata"]["labels"],
+            json!({"zeabur.com/database": "copy"})
+        );
+        assert_eq!(users["spec"]["mariaDbRef"], json!({"name": "copy"}));
+        assert_eq!(users["spec"]["sql"], "FLUSH PRIVILEGES;");
+        assert_eq!(
+            users["spec"]["passwordSecretKeyRef"],
+            json!({"name": "copy-root", "key": "password"})
         );
         assert_eq!(copy["serviceAccountName"], "copy-workload");
         let account = of_kind(&bodies, "ServiceAccount");
         assert_eq!(account["metadata"]["name"], "copy-workload");
         assert_eq!(account["automountServiceAccountToken"], false);
-        for secret in ["copy-root", "copy-app"] {
+        for (secret, key) in [("copy-root", "password"), ("copy-app", "pw")] {
             assert_eq!(
                 secret_named(&bodies, secret)["stringData"],
-                json!({"password": FILLED_AT_APPLY})
+                json!({key: FILLED_AT_APPLY})
             );
         }
     }

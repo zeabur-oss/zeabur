@@ -42,8 +42,9 @@ import {
   type GroupNames,
   type Item,
 } from "@/components/shell/palette-items"
-import { localeName, locales, useI18n, useT, type Translate } from "@/i18n"
-import { dock, openKubectl, openShell, toggleDock } from "@/lib/dock"
+import { useOpenTerminal, useOwnTerminal } from "@/components/open-terminal"
+import { localeName, locales, useI18n, useT, type Locale, type Translate } from "@/i18n"
+import { dock, openKubectl, toggleDock } from "@/lib/dock"
 import { databaseLink, objectStorageLink, serviceLink, usePlace } from "@/lib/place"
 import { useOutside } from "@/lib/project-name"
 import { palette, recent, remember } from "@/lib/stores"
@@ -108,6 +109,8 @@ export function PaletteBody() {
   const outside = useOutside(place.project)
   const added = outside ? undefined : place.project
   const adds = useAddChoices(added)
+  const own = useOwnTerminal()
+  const open = useOpenTerminal()
 
   const items: Item[] = []
   const g = {
@@ -127,59 +130,15 @@ export function PaletteBody() {
   const currentProject = views.find((v) => v.data?.namespace === place.project)?.data
   const current = currentProject?.services.find((s) => serviceId(s) === currentKey)
   // Verbs for the service on screen; for the others, they show once the query names them.
-  const verbs = (project: string, s: Service, prefix: string) => [
-    ...(logs(project)
-      ? [
-          {
-            id: `${prefix}:logs`,
-            keywords: `logs log ${s.name}`,
-            group: g.actions,
-            label: t("palette.openLogs", serviceTitle(s)),
-            icon: TextAlignLeftIcon,
-            href: href(project, s, { tab: "logs" }),
-          },
-        ]
-      : []),
-    ...(isTask(s.kind)
-      ? []
-      : [
-          {
-            id: `${prefix}:terminal`,
-            keywords: `terminal shell exec ${s.name}`,
-            group: g.actions,
-            label: t("palette.openTerminal", serviceTitle(s)),
-            icon: TerminalWindowIcon,
-            run: () => openShell(project, s),
-          },
-        ]),
-    {
-      id: `${prefix}:variables`,
-      keywords: `variables env ${s.name}`,
-      group: g.actions,
-      label: t("palette.openVariables", serviceTitle(s)),
-      icon: SlidersHorizontalIcon,
-      href: href(project, s, { tab: "variables" }),
-    },
-    {
-      id: `${prefix}:changes`,
-      keywords: `deployments changes releases history rollback ${s.name}`,
-      group: g.actions,
-      label: t("palette.openChanges", serviceTitle(s)),
-      icon: ClockCounterClockwiseIcon,
-      href: href(project, s, { tab: "deployments" }),
-    },
-  ]
+  const verbs = (project: string, s: Service, prefix: string) =>
+    serviceVerbs(t, g.actions, prefix, s, {
+      href: (tab) => href(project, s, { tab }),
+      logs: logs(project),
+      openTerminal: () => open.service(project, s),
+    })
   if (current && place.project) items.push(...verbs(place.project, current, "action"))
   const project = place.project
-  if (project && tools.data?.available)
-    items.push({
-      id: "action:tools",
-      keywords: "kubectl helm terminal shell",
-      group: g.actions,
-      label: t("action.openToolsTerminal"),
-      icon: TerminalWindowIcon,
-      run: () => openKubectl(project),
-    })
+  if (project && tools.data?.available) items.push(toolsItem(t, g.actions, project))
   if (added && adds)
     items.push(
       ...addItems(
@@ -231,14 +190,7 @@ export function PaletteBody() {
 
   items.push(...stores)
 
-  items.push({
-    id: "action:dock",
-    keywords: "terminal shell dock console",
-    group: g.actions,
-    label: dock.get().open ? t("dock.hide") : t("dock.show"),
-    icon: TerminalWindowIcon,
-    run: toggleDock,
-  })
+  items.push(...dockItems(t, g.actions, own))
   items.push({
     id: "action:theme",
     group: g.actions,
@@ -247,15 +199,7 @@ export function PaletteBody() {
     run: cycleTheme,
   })
   items.push(...pageActions(t, g, { components: mayComponents }))
-  for (const value of locales)
-    if (value !== locale)
-      items.push({
-        id: `action:locale:${value}`,
-        group: g.actions,
-        label: `${t("settings.language")}${t("common.colon")}${localeName(value)}`,
-        icon: TranslateIcon,
-        run: () => setLocale(value),
-      })
+  items.push(...localeItems(t, g.actions, locale, setLocale))
 
   const shown = shownItems(items, query, g)
 
@@ -446,3 +390,99 @@ function addItems(
     })
   return items
 }
+
+/** Zeabur Desktop has no dock to show. */
+function dockItems(t: Translate, group: string, own: ReturnType<typeof useOwnTerminal>): Item[] {
+  if (own === "app") return []
+  return [
+    {
+      id: "action:dock",
+      keywords: "terminal shell dock console",
+      group,
+      label: dock.get().open ? t("dock.hide") : t("dock.show"),
+      icon: TerminalWindowIcon,
+      run: toggleDock,
+    },
+  ]
+}
+
+const toolsItem = (t: Translate, group: string, project: string): Item => ({
+  id: "action:tools",
+  keywords: "kubectl helm terminal shell",
+  group,
+  label: t("action.openToolsTerminal"),
+  icon: TerminalWindowIcon,
+  run: () => openKubectl(project),
+})
+
+function serviceVerbs(
+  t: Translate,
+  group: string,
+  prefix: string,
+  s: Service,
+  to: {
+    href: (tab: "logs" | "variables" | "deployments") => string
+    logs: boolean
+    openTerminal: () => void
+  },
+): Item[] {
+  const title = serviceTitle(s)
+  return [
+    ...(to.logs
+      ? [
+          {
+            id: `${prefix}:logs`,
+            keywords: `logs log ${s.name}`,
+            group,
+            label: t("palette.openLogs", title),
+            icon: TextAlignLeftIcon,
+            href: to.href("logs"),
+          },
+        ]
+      : []),
+    ...(isTask(s.kind)
+      ? []
+      : [
+          {
+            id: `${prefix}:terminal`,
+            keywords: `terminal shell exec ${s.name}`,
+            group,
+            label: t("palette.openTerminal", title),
+            icon: TerminalWindowIcon,
+            run: to.openTerminal,
+          },
+        ]),
+    {
+      id: `${prefix}:variables`,
+      keywords: `variables env ${s.name}`,
+      group,
+      label: t("palette.openVariables", title),
+      icon: SlidersHorizontalIcon,
+      href: to.href("variables"),
+    },
+    {
+      id: `${prefix}:changes`,
+      keywords: `deployments changes releases history rollback ${s.name}`,
+      group,
+      label: t("palette.openChanges", title),
+      icon: ClockCounterClockwiseIcon,
+      href: to.href("deployments"),
+    },
+  ]
+}
+
+const localeItems = (
+  t: Translate,
+  group: string,
+  current: Locale,
+  choose: (value: Locale) => void,
+): Item[] =>
+  locales
+    .filter((value) => value !== current)
+    .map((value) => ({
+      id: `action:locale:${value}`,
+      group,
+      label: `${t("settings.language")}${t("common.colon")}${localeName(value)}`,
+      icon: TranslateIcon,
+      run: () => choose(value),
+    }))
