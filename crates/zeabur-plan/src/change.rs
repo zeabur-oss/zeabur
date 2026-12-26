@@ -915,7 +915,6 @@ impl Change {
                 gateways: true,
                 ..none
             },
-            Self::StopKeepingFile { .. } => none,
             Self::KeepFile { .. } | Self::Data { .. } => ChangeReads {
                 config_reload: true,
                 ..none
@@ -948,6 +947,7 @@ impl Change {
                 ..none
             },
             Self::Env { .. }
+            | Self::StopKeepingFile { .. }
             | Self::RenameDomain { .. }
             | Self::RemoveDomain { .. }
             | Self::Redirect(_)

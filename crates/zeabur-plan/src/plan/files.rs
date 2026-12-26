@@ -2,7 +2,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use k8s_openapi::api::core::v1::{PodSpec, Volume, VolumeMount};
 use serde_json::json;
-use sha2::{Digest as _, Sha256};
+use zeabur_model::kernel::digest::{hex, sha256};
 use zeabur_model::kernel::names::{KEPT_FILE, ORIGINAL_FILE, kept_file};
 use zeabur_model::{LocalObjectRef, Message, WorkloadKind, WorkloadRef};
 
@@ -41,7 +41,7 @@ impl FileContent {
     pub fn bytes(&self) -> Result<Vec<u8>, PlanError> {
         let bytes = match self {
             Self::Text(text) => text.as_bytes().to_vec(),
-            Self::Base64(data) => STANDARD.decode(data).map_err(|_| {
+            Self::Base64(data) => STANDARD.decode(data).map_err(|_encoding| {
                 problem(
                     "file_encoding",
                     "Couldn't read the file. Check the base64 encoding.",
@@ -90,11 +90,8 @@ fn file_name(workload: &WorkloadRef, container: &str, path: &str) -> Result<Stri
     };
     let service = slug(&workload.name, 30);
     let file = slug(parts.rsplit('/').next().unwrap_or_default(), 19);
-    let hash = Sha256::digest(kept_file(workload, container, path))
-        .iter()
-        .take(6)
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>();
+    let mut hash = hex(&sha256(kept_file(workload, container, path).as_bytes()));
+    hash.truncate(12);
     Ok(format!(
         "{}-{}-{}",
         service.trim_matches('-'),
@@ -150,6 +147,7 @@ impl Planner<'_> {
         object.map(Some)
     }
 
+    #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
     pub(super) fn keep_file(
         &mut self,
         workload: &WorkloadRef,
@@ -268,7 +266,7 @@ impl Planner<'_> {
             if (path
                 .strip_prefix(parent)
                 .is_some_and(|s| s.starts_with('/'))
-                && !volume(&mount.name).is_some_and(|v| v.empty_dir.is_some()))
+                && volume(&mount.name).is_none_or(|v| v.empty_dir.is_none()))
                 || parent
                     .strip_prefix(path)
                     .is_some_and(|s| s.starts_with('/'))
@@ -408,7 +406,11 @@ mod tests {
         let modes = std::collections::BTreeMap::from([(0, 0o751)]);
         let mut input = Input::new(snapshot, "2026-01-01T00:00:00Z");
         input.cluster.kinds = &kinds;
-        input.reads.file_modes = &modes;
+        let reads = crate::Reads {
+            file_modes: &modes,
+            ..crate::Reads::default()
+        };
+        input.reads = &reads;
         plan(
             input,
             &PlanRequest {

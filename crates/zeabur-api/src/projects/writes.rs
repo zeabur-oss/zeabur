@@ -325,7 +325,7 @@ async fn compute_changes(
             snapshot: &snapshot,
             http_routes: &routes,
             now,
-            reads: Reads {
+            reads: &Reads {
                 file_modes: &files::modes(cluster, &snapshot, request).await?,
                 secret_values: &secret_values,
                 releases: &releases,

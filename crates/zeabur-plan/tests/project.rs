@@ -47,7 +47,7 @@ mod tests {
         let snapshot = Snapshot::default();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     namespace,
                     ..Reads::default()
                 },
@@ -448,7 +448,7 @@ mod tests {
         let snapshot = Snapshot::default();
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     namespace: Some(namespace),
                     ..Reads::default()
                 },
@@ -527,7 +527,7 @@ mod tests {
             changes: vec![change],
         };
         let input = Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: Some(&stored),
                 ..Reads::default()
             },
@@ -543,7 +543,7 @@ mod tests {
         assert!(after["metadata"]["labels"].get(LABEL).is_none());
 
         let named = Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: Some(&after),
                 ..input.reads
             },
@@ -566,7 +566,7 @@ mod tests {
         );
         let zeaburs = shop(true);
         let theirs = Input {
-            reads: Reads {
+            reads: &Reads {
                 namespace: Some(&zeaburs),
                 ..input.reads
             },
@@ -595,7 +595,7 @@ mod tests {
         };
         plan(
             Input {
-                reads: Reads {
+                reads: &Reads {
                     namespace: existing,
                     ..Reads::default()
                 },
@@ -670,7 +670,7 @@ mod tests {
             }];
             plan(
                 Input {
-                    reads: Reads {
+                    reads: &Reads {
                         objects: &reads,
                         ..Reads::default()
                     },
