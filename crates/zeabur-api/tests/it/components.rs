@@ -370,6 +370,179 @@ mod tests {
         );
     }
 
+    const GAPS: &str = "/api/v1/cluster/gaps";
+
+    #[tokio::test]
+    async fn cluster_gaps_stop_after_the_chart_list_for_packaged_traefik() {
+        let recorded = Recording::new(cluster());
+        let router = TestApi::new(&recorded).signed_in(TOKEN).router();
+        let (status, _) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let calls = recorded.calls();
+        let mut reads = calls.iter().skip_while(|call| !call.contains("helmcharts"));
+        assert_eq!(
+            reads.next().map(String::as_str),
+            Some("list_labelled helmcharts.helm.cattle.io kube-system")
+        );
+        assert_eq!(reads.next(), None, "{calls:?}");
+    }
+
+    fn proxy_cluster() -> MemoryCluster {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.nodes = ["one", "two", "three"]
+                .map(|name| {
+                    serde_json::from_value(json!({
+                        "metadata": {"name": name},
+                        "status": {"conditions": [{"type": "Ready", "status": "True"}]}
+                    }))
+                    .unwrap()
+                })
+                .into();
+        });
+        let catalog = zeabur_catalog::api::fixture().unwrap();
+        let file = catalog.components.get("traefik").expect("Traefik");
+        let release = file.declaration.release("traefik").unwrap().helm().unwrap();
+        put(
+            &cluster,
+            json!({
+                "apiVersion":"helm.cattle.io/v1","kind":"HelmChart",
+                "metadata":{"name":"traefik","namespace":"kube-system","labels":{
+                    MANAGED_BY: MANAGED_BY_ZEABUR, COMPONENT:"traefik"
+                }},
+                "spec":{"version":release.version,"chart":release.chart,"valuesContent":"deployment: {replicas: 1}"}
+            }),
+        );
+        cluster
+    }
+
+    fn proxy_deployment(cluster: &MemoryCluster) {
+        put(
+            cluster,
+            json!({
+                "apiVersion":"apps/v1","kind":"Deployment",
+                "metadata":{"namespace":"traefik","name":"traefik","labels":{"app.kubernetes.io/name":"traefik"}},
+                "spec":{"selector":{},"template":{"spec":{"containers":[]}}}
+            }),
+        );
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_report_a_refused_server_list_once() {
+        let cluster = proxy_cluster();
+        proxy_deployment(&cluster);
+        cluster.update(|state| {
+            state.granted_reads = Some(
+                [
+                    "list ingressclasses.networking.k8s.io",
+                    "list namespaces",
+                    "list networkpolicies.networking.k8s.io",
+                    "list helmcharts.helm.cattle.io",
+                    "get helmcharts.helm.cattle.io",
+                    "get helmchartconfigs.helm.cattle.io",
+                    "list deployments.apps",
+                ]
+                .map(str::to_owned)
+                .into(),
+            );
+        });
+        let router = TestApi::new(&cluster).signed_in(TOKEN).router();
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(gaps.get("items"), Some(&json!([])), "{gaps}");
+        let [error] = gaps
+            .get("errors")
+            .and_then(Value::as_array)
+            .expect("read errors")
+            .as_slice()
+        else {
+            panic!("{gaps}")
+        };
+        assert_eq!(
+            error.pointer("/denied/resource"),
+            Some(&json!("nodes")),
+            "{gaps}"
+        );
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_leave_legacy_choices_alone() {
+        let cluster = proxy_cluster();
+        proxy_deployment(&cluster);
+        cluster.update(|state| {
+            let chart = state
+                .dynamic
+                .iter_mut()
+                .find(|o| {
+                    o.metadata.name.as_deref() == Some("traefik")
+                        && o.metadata.namespace.as_deref() == Some("kube-system")
+                })
+                .unwrap();
+            chart.metadata.annotations = Some(BTreeMap::from([(
+                INPUTS.to_owned(),
+                json!({"replicas":1}).to_string(),
+            )]));
+        });
+        let recorded = Recording::new(cluster);
+        let router = TestApi::new(&recorded).signed_in(TOKEN).router();
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(gaps.get("items"), Some(&json!([])), "{gaps}");
+        assert!(
+            !recorded
+                .calls()
+                .iter()
+                .any(|c| c.contains("deployments.apps") || c.starts_with("list nodes"))
+        );
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_skip_a_traefik_daemon_set() {
+        let cluster = proxy_cluster();
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "apps/v1", "kind": "DaemonSet",
+                "metadata": {"namespace":"traefik","name":"traefik","labels":{"app.kubernetes.io/name":"traefik"}},
+                "spec": {"selector":{},"template":{"spec":{"containers":[]}}}
+            }),
+        );
+        let recorded = Recording::new(cluster);
+        let router = TestApi::new(&recorded).signed_in(TOKEN).router();
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(gaps.get("items"), Some(&json!([])), "{gaps}");
+        assert!(!recorded.calls().iter().any(|c| c.starts_with("list nodes")));
+    }
+
+    #[tokio::test]
+    async fn cluster_gaps_respect_the_persons_replica_count() {
+        let cluster = proxy_cluster();
+        let router = TestApi::new(&cluster).signed_in(TOKEN).router();
+        let (_, installing) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(installing.get("items"), Some(&json!([])), "{installing}");
+        proxy_deployment(&cluster);
+        let (_, gaps) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(
+            gaps.pointer("/items/0/fix"),
+            Some(&json!({
+                "type":"reviewSetting","component":"traefik","input":"replicas","value":2
+            })),
+            "{gaps}"
+        );
+        assert_eq!(
+            gaps.pointer("/items/0/message/params/servers"),
+            Some(&json!("3"))
+        );
+        put(
+            &cluster,
+            json!({
+                "apiVersion":"helm.cattle.io/v1","kind":"HelmChartConfig",
+                "metadata":{"name":"traefik","namespace":"kube-system"},
+                "spec":{"values":{"deployment":{"replicas":1}}}
+            }),
+        );
+        let (_, chosen) = send(&router, "GET", GAPS, None).await;
+        assert_eq!(chosen.get("items"), Some(&json!([])), "{chosen}");
+    }
+
     fn app(cluster: &MemoryCluster, down: bool) -> Router {
         TestApi::new(cluster)
             .signed_in(TOKEN)

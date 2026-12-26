@@ -338,7 +338,12 @@ export const clusterDisksSearch = z.object({ q: text, server: text, withoutPod: 
 export type ClusterDisksSearch = z.output<typeof clusterDisksSearch>
 
 /** Cluster → Components: the search, and the component whose details are open. */
-export const componentsSearch = z.object({ q: text })
+export const componentsSearch = z.object({
+  q: text,
+  component: text,
+  input: text,
+  value: z.catch(z.optional(z.int().check(z.positive())), undefined),
+})
 
 const projectOrders = ["changed", "memory", "cpu", "name"] as const
 

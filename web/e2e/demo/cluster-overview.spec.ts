@@ -84,3 +84,22 @@ test("a server that is not in the cluster says so", async ({ page }) => {
   await page.goto("/cluster/servers/gone")
   await expect(page.getByText("The cluster has no server named gone.")).toBeVisible()
 })
+
+test.describe("with Longhorn", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_LONGHORN: "1" } })
+
+  test("reviewing a suggestion fills in the setting without saving", async ({ page }) => {
+    await page.goto("/cluster")
+    await expect(page.getByText(/Longhorn keeps 1 copy/)).toBeVisible()
+    await page.getByRole("link", { name: "Review setting" }).click()
+    const copies = page.getByRole("textbox", { name: "Copies of each volume" })
+    await expect(copies).toHaveValue("2")
+    await expect(copies).toBeFocused()
+    await page.reload()
+    await expect(copies).toHaveValue("2")
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog")).toBeHidden()
+    await page.goto("/cluster")
+    await expect(page.getByText(/Longhorn keeps 1 copy/)).toBeVisible()
+  })
+})

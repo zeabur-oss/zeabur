@@ -14,7 +14,7 @@ import { useDeploy } from "@/components/plan/deploy"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { usePlanner } from "@/components/plan/planner"
 import { StoreFenceDialog } from "@/components/store-fence"
-import { useSentence, useT } from "@/i18n"
+import { useSentence, useT, type Translate } from "@/i18n"
 import { yamlLink } from "@/lib/place"
 import { useOutside } from "@/lib/project-name"
 import { connectionsForm, fixForm, type FixForm } from "@/model/fixes"
@@ -33,11 +33,26 @@ type Unexplained = Extract<Rule, "no-network-policy" | "project-without-network-
 const explained = (rule: Rule): rule is Exclude<Rule, Unexplained> =>
   rule !== "no-network-policy" && rule !== "project-without-network-policy"
 
+function settingRisk(
+  t: Translate,
+  rule: "longhorn-copies" | "traefik-replicas",
+  message: Schemas.Gap["message"],
+) {
+  return rule === "longhorn-copies" && message.params?.current === "2"
+    ? t("gap.twoCopies")
+    : t(`gap.why.${rule}`)
+}
+
 /** What a row says: what is wrong, and what can happen. */
 export function useRowText() {
+  const write = useSentence()
   const t = useT()
   return (row: SuggestionRow): { title: string; why?: string } => {
     const { rule, names, noun } = row
+    if (rule === "longhorn-copies" || rule === "traefik-replicas") {
+      const [gap] = row.gaps as [Schemas.ListedGap]
+      return { title: write(gap.message), why: settingRisk(t, rule, gap.message) }
+    }
     const who = t("gap.who", names, noun)
     const why = explained(rule) ? t(`gap.why.${rule}`) : undefined
     // The title has the count alone when there are many.
@@ -349,6 +364,14 @@ function ClusterGapRow({ row }: { row: SuggestionRow }) {
         {t("gap.limitConnections")}
       </Button>
     )
+  if (fix.type === "reviewSetting") {
+    const { component, input, value } = fix
+    button = (
+      <Link className={outline} to="/cluster/components" search={{ component, input, value }}>
+        {t("gap.reviewSetting")}
+      </Link>
+    )
+  }
   if (fix.type === "installComponent")
     button = (
       <OpenComponentButton id={fix.component} className={outline}>

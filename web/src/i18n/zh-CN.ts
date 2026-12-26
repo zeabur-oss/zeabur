@@ -3111,6 +3111,13 @@ export const zhCN: Messages = {
   "gap.title.volume-without-backup": (who) => `${who}${latinEnd(who)}没有备份`,
   "gap.why.volume-without-backup": "磁盘损坏或误删数据时无法还原",
   "gap.nodeWarnings": (n) => `查看 ${n} 个警告`,
+  "gap.why.longhorn-copies":
+    "如果唯一的副本所在的服务器停机，使用这个卷的服务就会中断。已有卷的副本数保持不变。",
+  "gap.why.traefik-replicas":
+    "如果这台服务器停机，网站将无法访问，直到 Traefik 在另一台服务器上启动。",
+  "gap.twoCopies":
+    "如果存放副本的两台服务器都停机，使用这个卷的服务就会中断。已有卷的副本数保持不变。",
+  "gap.reviewSetting": "查看设置",
   "gap.install": "安装",
   "gap.setUpBackups": "设置备份",
   "gap.openSettings": "打开设置",

@@ -511,6 +511,13 @@ pub(crate) fn gap_fix(gap: &Gap) -> String {
             "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
         }
         Fix::InstallComponent { component } => format!("install {component}"),
+        Fix::ReviewSetting {
+            component,
+            input,
+            value,
+        } => {
+            format!("review {component} {input} = {value} in `zeaburctl ui`")
+        }
         Fix::LimitConnections => {
             "choose who can connect in the project's settings in `zeaburctl ui`".to_owned()
         }

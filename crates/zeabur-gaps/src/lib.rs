@@ -28,8 +28,8 @@ pub use problem::{
 };
 pub use rules::{
     BUILTIN, ClusterTraits, DanglingRoute, IngressClassFact, Input, NamespaceFact, OpenStore,
-    ProjectPolicy, RETIRED_INGRESS_CONTROLLERS, Rule, cluster_gaps, evaluate, pod_security_warn,
-    policies_not_enforced,
+    ProjectPolicy, RETIRED_INGRESS_CONTROLLERS, Rule, SERVER_SETTINGS, ServerSetting, cluster_gaps,
+    evaluate, pod_security_warn, policies_not_enforced,
 };
 pub use trace::{
     Certificate, Certificates, Challenge, Resolved, TraceInput, diagnoses as trace_diagnoses,

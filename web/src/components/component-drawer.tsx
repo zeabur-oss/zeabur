@@ -1,7 +1,7 @@
 // One component in one drawer: what it does and how it is, its settings, and the button that
 // installs, updates or changes it.
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useSearch } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -15,6 +15,7 @@ import {
   isFieldRefused,
   isOtherRefused,
   MainInputs,
+  suggestedDraft,
   OtherInputs,
 } from "@/components/component-inputs"
 import { Conflicts, Failures, LogsLink, NotReady, Warnings } from "@/components/component-notices"
@@ -119,16 +120,24 @@ function useFirstPlan(id: string, installed: ComponentEntry["installed"], manage
   return { data, foreign, loading: isLoading, error: foreign || data ? null : error }
 }
 
+function useDraft(id: string, install: Install | undefined, plan: Plan | undefined) {
+  const [edited, setDraft] = useState<Values | undefined>(() => install?.values)
+  const search = useSearch({ from: "/cluster/components", shouldThrow: false })
+  const focus = search?.component === id ? search.input : undefined
+  const draft = edited ?? suggestedDraft(plan, id, focus, search?.value)
+  return { draft, setDraft, focus }
+}
+
 /** The plan to show, the values the person gives, and what applies them. The plan is the one this
  * tab last applied, else the last one checked, else the first one read. */
 function useInstall({ component, installed }: ComponentEntry, manageable: boolean) {
   const { id, displayName: name } = component
   const { job, install } = useJob(id)
-  const [draft, setDraft] = useState<Values>(() => install?.values ?? {})
   // The last plan checked, and what the person let Zeabur take over in it.
   const [checked, setChecked] = useState<{ plan: Plan; takeOver: Schemas.TakeOver[] }>()
   const first = useFirstPlan(id, installed, manageable)
   const plan = install?.plan ?? checked?.plan ?? first.data
+  const { draft, setDraft, focus } = useDraft(id, install, plan)
   const check = useMutation({
     mutationFn: (request: Pick<Install, "values" | "takeOver">) =>
       planComponent(id, { action: "install", ...request }),
@@ -149,6 +158,7 @@ function useInstall({ component, installed }: ComponentEntry, manageable: boolea
     job,
     plan,
     next: plan && nextOf(plan, installed, attemptOf(plan, draft, install)),
+    focus,
     foreign: first.foreign,
     draft,
     setDraft,
@@ -377,7 +387,13 @@ function Settings({
       {refused && isOtherRefused(plan, draft) ? (
         <p className="type-body text-pretty text-destructive">{t("components.otherRefused")}</p>
       ) : null}
-      <MainInputs fields={plan} values={draft} checked={tried} onChange={install.setDraft} />
+      <MainInputs
+        focus={install.focus}
+        fields={plan}
+        values={draft}
+        checked={tried}
+        onChange={install.setDraft}
+      />
     </>
   )
 }

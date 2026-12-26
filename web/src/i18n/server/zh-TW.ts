@@ -293,6 +293,10 @@ export const serverZhTw = {
     `專案 ${p.namespace ?? ""} 沒有 NetworkPolicy ${p.policy ?? ""}。`,
   "sentence.gap.podSecurityWarn": (p: P) =>
     `專案 ${p.namespace ?? ""} 沒有 Pod Security 的 warn 標籤，無法指出哪些服務達不到「嚴格」。`,
+  "sentence.gap.longhorn-copies": (p: P) =>
+    `Longhorn 為每個磁碟區保留 ${p.current ?? ""} 份副本。叢集有 ${p.servers ?? ""} 台就緒的伺服器。`,
+  "sentence.gap.traefik-replicas": (p: P) =>
+    `Traefik 目前有 ${p.current ?? ""} 個副本。叢集有 ${p.servers ?? ""} 台就緒的伺服器。`,
   "sentence.gap.storeOpen": (p: P) =>
     `${p.namespace ?? ""} 裡的 ${p.service ?? ""} 存有每個專案的歷史資料，但沒有 NetworkPolicy 限制誰可以連線。`,
   "sentence.gap.storePolicy": (p: P) =>

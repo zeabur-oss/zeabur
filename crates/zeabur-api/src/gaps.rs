@@ -22,18 +22,32 @@ use std::collections::{BTreeMap, BTreeSet};
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use zeabur_catalog::api::ComponentFile;
+use zeabur_catalog::format::common::WorkloadKind;
+use zeabur_catalog::format::component::HelmRelease;
+use zeabur_catalog::format::input::{Input as ChartInput, InputValue, Scalar};
+use zeabur_catalog::format::values::Values;
+use zeabur_catalog_engine::inputs::lookup;
+use zeabur_catalog_engine::objects::{CHART_NAMESPACE, COMPONENT, MANAGED_BY, MANAGED_BY_ZEABUR};
 use zeabur_core::isolation::{
     PLATFORM_LABEL, PROJECT_POLICY, STORE_FENCES, StoreFence, store_policy,
 };
 use zeabur_core::names::LABEL_PROJECT;
-use zeabur_core::problem::Status;
+use zeabur_core::problem::{Denied, Status};
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
-    ProjectPolicy, cluster_gaps, evaluate, pod_security_warn, policies_not_enforced,
+    ProjectPolicy, SERVER_SETTINGS, ServerSetting, cluster_gaps, evaluate, pod_security_warn,
+    policies_not_enforced,
 };
+use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
+use zeabur_kube::helm_controller::helmcharts::HelmChart;
+use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
+use zeabur_kube::k8s_openapi::api::core::v1::{Node, PodSpec};
 use zeabur_kube::k8s_openapi::api::networking::v1::{IngressClass, NetworkPolicy};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
+use zeabur_model::node_match::selector_matches;
+use zeabur_model::tolerations::{restricts, tolerated};
 use zeabur_model::{Gap, GapGroup, GapRule, SkippedSuggestions};
 
 use crate::error::{ApiError, Problems, get_read, project_read, read_problem};
@@ -515,6 +529,315 @@ async fn open_stores(
     open
 }
 
+fn eligible(node: &Node, pod: &PodSpec) -> bool {
+    let spec = node.spec.as_ref();
+    if !crate::cluster::maintenance::is_ready(node)
+        || node.metadata.deletion_timestamp.is_some()
+        || spec.and_then(|s| s.unschedulable) == Some(true)
+    {
+        return false;
+    }
+    let empty = BTreeMap::new();
+    let labels = node.metadata.labels.as_ref().unwrap_or(&empty);
+    let name = node.metadata.name.as_deref().unwrap_or_default();
+    let required = pod
+        .affinity
+        .as_ref()
+        .and_then(|a| a.node_affinity.as_ref())
+        .and_then(|a| {
+            a.required_during_scheduling_ignored_during_execution
+                .as_ref()
+        });
+    let tolerations = pod.tolerations.as_deref().unwrap_or_default();
+    pod.node_name.as_deref().is_none_or(|n| n == name)
+        && pod
+            .node_selector
+            .as_ref()
+            .is_none_or(|selector| selector.iter().all(|(k, v)| labels.get(k) == Some(v)))
+        && required.is_none_or(|selector| selector_matches(selector, labels, name))
+        && spec
+            .and_then(|s| s.taints.as_ref())
+            .into_iter()
+            .flatten()
+            .all(|taint| !restricts(taint) || tolerated(tolerations, taint))
+}
+
+fn setting_read<T>(
+    result: Result<T, ClusterError>,
+    request: Denied,
+    errors: &mut Vec<Status>,
+) -> Option<T> {
+    match result {
+        Ok(value) => Some(value),
+        Err(error) => {
+            if !error.is_not_found() {
+                let status = error.into_unreadable(request).map_or_else(
+                    |other| other.into_problem("component settings").to_status(),
+                    Into::into,
+                );
+                errors.push(status);
+            }
+            None
+        }
+    }
+}
+
+async fn workload(
+    cluster: &dyn Cluster,
+    file: &ComponentFile,
+    namespace: &str,
+    errors: &mut Vec<Status>,
+) -> Option<PodSpec> {
+    let detectors = &file.declaration.detection.workloads;
+    // Replica settings apply only to the Deployment when both modes are available.
+    let detector = detectors
+        .iter()
+        .find(|d| d.kind == WorkloadKind::Deployment)
+        .or_else(|| detectors.iter().find(|d| d.kind == WorkloadKind::DaemonSet))?;
+    let matches = |meta: &ObjectMeta| {
+        meta.deletion_timestamp.is_none()
+            && meta.labels.as_ref().is_some_and(|labels| {
+                detector
+                    .labels
+                    .iter()
+                    .all(|(key, value)| labels.get(key) == Some(value))
+            })
+    };
+    let ns = Some(namespace);
+    match detector.kind {
+        WorkloadKind::Deployment => {
+            setting_read(
+                cluster.list::<Deployment>(ns).await,
+                ResourceRef::of::<Deployment>().listed_in(ns),
+                errors,
+            )?
+            .into_iter()
+            .find(|d| matches(&d.metadata))?
+            .spec?
+            .template
+            .spec
+        }
+        WorkloadKind::DaemonSet => {
+            setting_read(
+                cluster.list::<DaemonSet>(ns).await,
+                ResourceRef::of::<DaemonSet>().listed_in(ns),
+                errors,
+            )?
+            .into_iter()
+            .find(|d| matches(&d.metadata))?
+            .spec?
+            .template
+            .spec
+        }
+        WorkloadKind::StatefulSet | WorkloadKind::Unknown => None,
+    }
+}
+
+fn release_input(file: &ComponentFile, rule: ServerSetting) -> Option<(&HelmRelease, &ChartInput)> {
+    file.declaration.releases.iter().find_map(|release| {
+        let chart = release.helm()?;
+        let input = chart.inputs.iter().find(|i| i.name == rule.input)?;
+        Some((chart, input))
+    })
+}
+
+fn invalid_chart(name: &str, field: &str) -> Status {
+    Status::invalid_field(
+        "helm.cattle.io/v1",
+        "HelmChart",
+        name,
+        field,
+        &"Couldn't read the settings.",
+    )
+}
+
+fn packaged_value(
+    chart: &HelmChart,
+    name: &str,
+    path: &str,
+    input: &ChartInput,
+    errors: &mut Vec<Status>,
+) -> Option<i64> {
+    if let Some(values) = &chart.spec.values
+        && let Some(value) = lookup(values.as_object()?, path)
+    {
+        return value.as_i64();
+    }
+    if let Some(yaml) = chart
+        .spec
+        .values_content
+        .as_deref()
+        .filter(|v| !v.is_empty())
+    {
+        let values = serde_saphyr::from_str::<Values>(yaml)
+            .inspect_err(|_error| errors.push(invalid_chart(name, "spec.valuesContent")))
+            .ok()?;
+        if let Some(value) = lookup(&values, path) {
+            return value.as_i64();
+        }
+    }
+    let InputValue::Scalar(Scalar::Integer(default)) = input.schema.default.as_ref()? else {
+        return None;
+    };
+    Some(*default)
+}
+
+fn accepts(input: &ChartInput, value: i64) -> bool {
+    input
+        .schema
+        .problem(&Scalar::Integer(value).into())
+        .is_none()
+}
+
+async fn current_setting(
+    cluster: &dyn Cluster,
+    rule: ServerSetting,
+    release: &HelmRelease,
+    input: &ChartInput,
+    errors: &mut Vec<Status>,
+) -> Option<i64> {
+    let ns = Some(CHART_NAMESPACE);
+    let name = release.helm_name();
+    let chart = setting_read(
+        cluster.find::<HelmChart>(ns, name).await,
+        ResourceRef::of::<HelmChart>().got(ns, name),
+        errors,
+    )??;
+    if chart.metadata.deletion_timestamp.is_some()
+        || chart.spec.version.as_deref() != Some(release.version.as_str())
+        || chart.spec.set.is_some()
+        || chart.spec.values_secrets.is_some()
+    {
+        return None;
+    }
+    if let Some(old) = chart
+        .metadata
+        .annotations
+        .as_ref()
+        .and_then(|a| a.get(zeabur_catalog::migrate::INPUTS))
+        && serde_json::from_str::<Values>(old)
+            .inspect_err(|_error| errors.push(invalid_chart(name, "metadata.annotations")))
+            .ok()?
+            .contains_key(&input.name)
+    {
+        return None;
+    }
+    let paths = input.values_paths()?;
+    let [path] = paths.as_slice() else {
+        return None;
+    };
+    let path = path.join(".");
+    let current = packaged_value(&chart, name, &path, input, errors)?;
+    if !accepts(input, current)
+        || !rule
+            .targets
+            .into_iter()
+            .any(|value| value > current && accepts(input, value))
+    {
+        return None;
+    }
+    let config = setting_read(
+        cluster.find::<HelmChartConfig>(ns, name).await,
+        ResourceRef::of::<HelmChartConfig>().got(ns, name),
+        errors,
+    )?;
+    if let Some(config) = config {
+        if config
+            .spec
+            .values_content
+            .as_deref()
+            .is_some_and(|v| !v.is_empty())
+            || config.spec.values_secrets.is_some()
+        {
+            return None;
+        }
+        if let Some(values) = config.spec.values
+            && lookup(values.as_object()?, &path).is_some()
+        {
+            return None;
+        }
+    }
+    Some(current)
+}
+
+async fn server_settings(
+    cluster: &dyn Cluster,
+    state: &AppState,
+    errors: &mut Vec<Status>,
+) -> Vec<(ServerSetting, i64, usize)> {
+    let resource = ResourceRef::of::<HelmChart>();
+    let ns = Some(CHART_NAMESPACE);
+    let charts = setting_read(
+        cluster
+            .list_labelled(&resource, ns, MANAGED_BY, MANAGED_BY_ZEABUR)
+            .await,
+        resource.listed_in(ns),
+        errors,
+    )
+    .unwrap_or_default();
+    let installed = |rule: &ServerSetting| {
+        charts.iter().find(|meta| {
+            meta.deletion_timestamp.is_none()
+                && meta
+                    .labels
+                    .as_ref()
+                    .and_then(|l| l.get(COMPONENT))
+                    .is_some_and(|id| id == rule.component)
+        })
+    };
+    if !SERVER_SETTINGS.iter().any(|rule| installed(rule).is_some()) {
+        return Vec::new();
+    }
+    let snapshot = match crate::cluster::catalog::read(state).await {
+        Ok((snapshot, _)) => snapshot,
+        Err(error) => {
+            errors.push(error.0.to_status());
+            return Vec::new();
+        }
+    };
+    let mut candidates = Vec::new();
+    for rule in SERVER_SETTINGS {
+        let Some(meta) = installed(&rule) else {
+            continue;
+        };
+        let Some(file) = snapshot.components.get(rule.component) else {
+            continue;
+        };
+        let Some((release, input)) = release_input(file, rule) else {
+            continue;
+        };
+        if meta.name.as_deref() != Some(release.helm_name()) {
+            continue;
+        }
+        let Some(current) = current_setting(cluster, rule, release, input, errors).await else {
+            continue;
+        };
+        candidates.push((rule, current, input, file, &release.namespace));
+    }
+    let mut pods = Vec::new();
+    for (rule, current, input, file, namespace) in candidates {
+        if let Some(pod) = workload(cluster, file, namespace, errors).await {
+            pods.push((rule, current, input, pod));
+        }
+    }
+    if pods.is_empty() {
+        return Vec::new();
+    }
+    let nodes = setting_read(
+        cluster.list::<Node>(None).await,
+        ResourceRef::of::<Node>().listed_in(None),
+        errors,
+    )
+    .unwrap_or_default();
+    pods.into_iter()
+        .filter_map(|(rule, current, input, pod)| {
+            let servers = nodes.iter().filter(|node| eligible(node, &pod)).count();
+            let value = rule.target(current, servers)?;
+            accepts(input, value).then_some((rule, current, servers))
+        })
+        .collect()
+}
+
 /// What the cluster itself is missing, apart from any project: an IngressClass served by a
 /// retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
 /// Catalog that every pod can query or whose NetworkPolicy is not the one Zeabur writes.
@@ -530,8 +853,9 @@ pub(crate) async fn cluster(
     let classes = ingress_class_facts(cluster, &mut unreadable).await?;
     let (namespaces, policies) = namespace_facts(cluster, &mut unreadable).await?;
     let stores = open_stores(cluster, &state, policies.as_ref(), &mut unreadable).await;
+    let settings = server_settings(cluster, &state, &mut unreadable).await;
     Ok(Json(GapList {
-        items: cluster_gaps(&classes, &namespaces, &stores)
+        items: cluster_gaps(&classes, &namespaces, &stores, &settings)
             .into_iter()
             .map(|gap| ListedGap::new(gap, &SkippedSuggestions::default()))
             .collect(),
@@ -544,6 +868,49 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn the_catalog_accepts_the_suggested_values() {
+        let catalog = zeabur_catalog::api::fixture().unwrap();
+        for rule in SERVER_SETTINGS {
+            let file = catalog
+                .components
+                .get(rule.component)
+                .expect("catalog component");
+            let (_, input) = release_input(file, rule).unwrap();
+            assert!(input.values_paths().is_some());
+            for servers in [2, 3] {
+                let value = rule.target(1, servers).unwrap();
+                assert_eq!(input.schema.problem(&Scalar::Integer(value).into()), None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_server_must_accept_the_pod() {
+        let pod: PodSpec = serde_json::from_value(json!({
+            "containers": [], "nodeSelector": {"pool":"data"},
+            "tolerations":[{"key":"disk","operator":"Exists"}],
+            "affinity":{"nodeAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":{
+                "nodeSelectorTerms":[{"matchExpressions":[{"key":"zone","operator":"In","values":["west"]}]}]
+            }}}
+        })).unwrap();
+        let accepts = |pool, zone, key, cordon, ready| {
+            let node = serde_json::from_value(json!({
+                "metadata":{"labels":{"pool":pool,"zone":zone}},
+                "spec":{"unschedulable":cordon,"taints":[{"key":key,"effect":"NoSchedule"}]},
+                "status":{"conditions":[{"type":"Ready","status":ready}]}
+            }))
+            .unwrap();
+            eligible(&node, &pod)
+        };
+        assert!(accepts("data", "west", "disk", false, "True"));
+        assert!(!accepts("data", "west", "disk", false, "False"));
+        assert!(!accepts("data", "west", "disk", true, "True"));
+        assert!(!accepts("data", "west", "other", false, "True"));
+        assert!(!accepts("data", "east", "disk", false, "True"));
+        assert!(!accepts("web", "west", "disk", false, "True"));
+    }
 
     fn class(name: &str, spec: &serde_json::Value) -> DynamicObject {
         serde_json::from_value(json!({
