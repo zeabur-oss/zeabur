@@ -1,8 +1,9 @@
 //! Which level of the Pod Security Standards [k8s-pss] a pod spec meets, by the rules that
 //! kube-apiserver v1.38 applies [k8s-psa].
 //!
-//! For a pod with `hostUsers: false` the answer is stricter than the server's, never looser. The
-//! rules for Windows and for the annotations of old versions are left out.
+//! For a pod with `hostUsers: false` the answer is stricter than the server's. The rules for
+//! Windows, for `cgroupOptions` (not in the types that Zeabur reads pods with) and for the
+//! annotations of old versions are left out.
 //!
 //! [k8s-pss]: https://kubernetes.io/docs/concepts/security/pod-security-standards/
 //! [k8s-psa]: https://github.com/kubernetes/kubernetes/tree/v1.38.0/staging/src/k8s.io/pod-security-admission/policy
