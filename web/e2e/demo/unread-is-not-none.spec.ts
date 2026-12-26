@@ -172,13 +172,17 @@ test("the public addresses are not called missing while they are unread", async 
   await expect(page.getByText("Couldn't find it, so the DNS record")).toHaveCount(0)
 })
 
-test("a server says that a problem may be missing when the problems are unread", async ({
-  page,
-}) => {
-  await fail(page, "cluster/problems")
-  await open(page, "/cluster/servers/vps-3", (main) =>
-    expect(main.getByText("so a problem may be missing here")).toBeVisible(),
-  )
+test.describe("with an unready server", () => {
+  test.use({ demoEnv: { ZEABUR_DEMO_DOWN: "vps-3" } })
+
+  test("a server says that a problem may be missing when the problems are unread", async ({
+    page,
+  }) => {
+    await fail(page, "cluster/problems")
+    await open(page, "/cluster/servers/vps-3", (main) =>
+      expect(main.getByText("so a problem may be missing here")).toBeVisible(),
+    )
+  })
 })
 
 test("the form of an app says that the cluster's settings are unread, not that they are unset", async ({
