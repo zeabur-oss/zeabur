@@ -489,7 +489,9 @@ test("a service opens its YAML beside its other objects", async ({ page }) => {
   await expect(
     page.getByRole("textbox", { name: "YAML of ConfigMap/editor-config" }),
   ).toContainText(/mode: (blue|green)/)
-  await expect(page.locator("main")).toContainText(`of Deployment/${editor}`)
+  await expect(page.locator("main")).toContainText(
+    `Run settings ${editor} is linked to this object through`,
+  )
   await page.goBack()
   await expect(page.getByRole("textbox", { name: `YAML of Deployment/${editor}` })).toBeVisible()
 })
